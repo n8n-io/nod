@@ -1,17 +1,20 @@
 import type { LocalSpeechControls, SpeechProvider } from '../ports/speech.ts';
 import type { ProviderUsageEvent } from '../ports/provider-usage.ts';
 
+interface TranscriptionProvider {
+  configured: boolean;
+  transcribe(
+    audio: { bytes: Uint8Array; mimeType: string; name: string },
+    signal?: AbortSignal,
+    report?: (usage: ProviderUsageEvent) => void,
+  ): Promise<string>;
+}
+
 export interface SpeechRouterInput {
   openAISpeech: SpeechProvider;
   openRouterSpeech: SpeechProvider;
-  openRouterTranscription: {
-    configured: boolean;
-    transcribe(
-      audio: { bytes: Uint8Array; mimeType: string; name: string },
-      signal?: AbortSignal,
-      report?: (usage: ProviderUsageEvent) => void,
-    ): Promise<string>;
-  };
+  openRouterTranscription: TranscriptionProvider;
+  compatibleTranscription: TranscriptionProvider;
   elevenLabsSpeech: SpeechProvider;
   localSpeech: SpeechProvider & LocalSpeechControls;
   selectedVoice(): Promise<string | null>;
@@ -21,6 +24,7 @@ export function createSpeechRouter({
   openAISpeech,
   openRouterSpeech,
   openRouterTranscription,
+  compatibleTranscription,
   elevenLabsSpeech,
   localSpeech,
   selectedVoice,
@@ -46,6 +50,7 @@ export function createSpeechRouter({
     },
     get transcriptionConfigured() {
       return (
+        compatibleTranscription.configured ||
         openAISpeech.configured ||
         openRouterTranscription.configured ||
         elevenLabsSpeech.configured ||
@@ -80,6 +85,8 @@ export function createSpeechRouter({
       return selected.synthesize(text, signal, report, options);
     },
     transcribe: async (audio, signal, report) => {
+      if (compatibleTranscription.configured)
+        return compatibleTranscription.transcribe(audio, signal, report);
       const voice = await selectedVoice();
       const local = voice?.startsWith('local:');
       signal?.throwIfAborted();
