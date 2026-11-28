@@ -81,6 +81,30 @@ function scriptedReply(messages: Entry[]) {
   });
   if (task) {
     const instruction = pending.map((request) => request.text).join(' / ');
+    if (instruction.includes('pause-all') && !calls.some((call) => call.includes('schedule_pause')))
+      return {
+        call: {
+          name: 'codemode',
+          arguments: {
+            code: `const ids = new Set();
+const walk = (node) => {
+  if (typeof node === 'string') {
+    const start = node.search(/[[{]/);
+    const end = Math.max(node.lastIndexOf(']'), node.lastIndexOf('}'));
+    if (start >= 0 && end > start) {
+      try { walk(JSON.parse(node.slice(start, end + 1))); } catch {}
+    }
+  } else if (Array.isArray(node)) node.forEach(walk);
+  else if (node && typeof node === 'object') {
+    if (typeof node.id === 'string' && String(node.title).startsWith('Synthetic')) ids.add(node.id);
+    Object.values(node).forEach(walk);
+  }
+};
+walk(await tools.nod({ action: 'schedule_list', args: {} }));
+for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } });`,
+          },
+        },
+      };
     if (!calls.some((call) => call.includes('\\"action\\":\\"finish\\"')))
       return {
         hold: pending.find((request) => request.text.includes('hold:'))?.text,
@@ -131,7 +155,12 @@ function scriptedReply(messages: Entry[]) {
   const answers = pending
     .filter((request) => !request.text.startsWith('task:'))
     .map((request) => `Answer: ${request.text}`);
-  return { text: answers.join('\n') };
+  return {
+    hold: pending.find(
+      (request) => request.text.startsWith('task:') && request.text.includes('linger:'),
+    )?.text,
+    text: answers.join('\n'),
+  };
 }
 
 async function waitForGate(path: string, signal?: AbortSignal) {
@@ -157,6 +186,8 @@ async function serve() {
     { createIntegrationFixture },
     { accessKey },
     { fakeComputer, fakeWorkspace },
+    { createModelTraces },
+    { capturePiModelCall },
   ] = await Promise.all([
     import('../src/server/composition.ts'),
     import('../src/providers/pi/index.ts'),
@@ -166,6 +197,8 @@ async function serve() {
     import('../scripts/e2e-fixtures.ts'),
     import('../src/server/access.ts'),
     import('./runtime-fixtures.ts'),
+    import('../src/server/traces.ts'),
+    import('../src/providers/pi/traces.ts'),
   ]);
   const workspacePath = join(directory, 'workspace');
   await mkdir(workspacePath, { recursive: true });
@@ -174,15 +207,37 @@ async function serve() {
     throw new Error('Speech is not part of the scripted harness.');
   };
   const integration = createIntegrationFixture(`http://localhost:${port}`, () => {});
+  const checker = {
+    id: 'scripted-checker',
+    configured: true,
+    async curate(request: { task: string; input: object }) {
+      const input = request.input as {
+        action?: { name?: string };
+        userMessages?: Array<{ text: string; canAuthorize?: boolean }>;
+      };
+      if (request.task !== 'review' || !input.action) return undefined;
+      const said = input.userMessages ?? [];
+      const index = said.findLastIndex(
+        (message) => message.canAuthorize !== false && /^pause my synthetic/i.test(message.text),
+      );
+      return input.action.name === 'NOD_schedule_pause' && index >= 0
+        ? { run: true, source: `message:${index}`, because: said[index]!.text, terms: [] }
+        : { run: false };
+    },
+  };
+  const traces = createModelTraces();
   const application = await createApplication(
     {
+      traces,
       agent: createPiAgent({
+        traces,
         provider: 'openai',
         apiKey: 'scripted',
         sessionRoot: join(directory, '.local', 'sessions'),
         createSession: async (options) => {
           const result = await createAgentSession(options);
-          result.session.agent.streamFunction = (_model, request, streamOptions) => {
+          result.session.agent.streamFunction = (model, request, streamOptions) => {
+            const startedAt = new Date().toISOString();
             const stream = createAssistantMessageEventStream();
             void (async () => {
               const next = scriptedReply(request.messages as Entry[]);
@@ -197,6 +252,11 @@ async function serve() {
                     stopReason: 'toolUse',
                   })
                 : fauxAssistantMessage(next.text!, { stopReason: 'stop' });
+              capturePiModelCall(
+                traces,
+                { model, context: request, message, startedAt },
+                { source: 'agent' },
+              );
               stream.push({ type: 'start', partial: message });
               stream.push({
                 type: 'done',
@@ -221,6 +281,7 @@ async function serve() {
       speech: { id: 'disabled', configured: false, synthesize: unavailable },
       keyStore: { id: 'scripted', configured: true, getKey: async () => key },
       model: { provider: 'openai', name: 'scripted', configured: true },
+      ...(process.env.NOD_E2E_CHECKER === '1' ? { onboardingCurator: checker } : {}),
     },
     { heartbeat: false },
   );
@@ -236,7 +297,7 @@ async function freePort() {
   return port;
 }
 
-export async function startNod() {
+export async function startNod(options: { checker?: boolean; nodeEnv?: string } = {}) {
   const base = new URL(process.env.TEST_DATABASE_URL!);
   const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
   const schema = `e2e_${suffix}`;
@@ -266,7 +327,8 @@ export async function startNod() {
         DATABASE_URL: database.href,
         PGBOSS_SCHEMA: bossSchema,
         PORT: String(port),
-        NODE_ENV: 'test',
+        NODE_ENV: options.nodeEnv ?? 'test',
+        ...(options.checker ? { NOD_E2E_CHECKER: '1' } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

@@ -27,10 +27,9 @@ import {
   type createDiscoveredConnections,
 } from './discovered-connections.ts';
 import { bundledApps } from './app-catalog.ts';
-import { transaction } from './transaction.ts';
+import { afterRollback, transaction } from './transaction.ts';
 import type { WorkAdmission } from './work-admission.ts';
 import type { SiteIcon } from '../ports/link-preview.ts';
-import { BrowserConnectionError } from './browser-connections.ts';
 import type { TurnRef } from './thread.ts';
 import { noMailCheck, privateEmailResult, type MailCheck } from './integration-result.ts';
 import type { ObservationQuery } from '../ports/proactivity.ts';
@@ -53,12 +52,7 @@ import {
 } from './integration-files.ts';
 import { fileBytes } from '../shared/files.ts';
 import { IntegrationError, verifyIntegrationCompletion } from './integration-connection.ts';
-import {
-  normalizedEmail,
-  verificationCode,
-  verificationSenderDomain,
-  type EmailCodeRequest,
-} from './email-code.ts';
+import { normalizedEmail } from './email-address.ts';
 import { logFailure } from './failure-log.ts';
 import { isLocalFilesAction, type LocalFiles } from './local-files.ts';
 
@@ -176,7 +170,6 @@ type IntegrationOptions = {
   discovered?: Awaited<ReturnType<typeof createDiscoveredConnections>>;
   localFiles?: LocalFiles;
   browserAccounts?: (client?: PoolClient) => Promise<VaultLoginEntry[]>;
-  browserConnections?: (client?: PoolClient) => Promise<Connection[]>;
   icon?: (origin: string) => Promise<SiteIcon | null>;
   mailCheck?: MailCheck;
   paused?(): Promise<boolean>;
@@ -711,11 +704,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     listing: { refresh?: boolean; client?: PoolClient } = {},
   ): Promise<Connection[]> {
     assertOwner(ownerId);
-    const [rows, browserAccounts, discovered, browserConnections] = await Promise.all([
+    const [rows, browserAccounts, discovered] = await Promise.all([
       connectionRows(ownerId, listing.client),
       options.browserAccounts?.(listing.client) ?? [],
       options.discovered?.list(listing.client) ?? [],
-      options.browserConnections?.(listing.client) ?? [],
     ]);
     if (listing.refresh !== false && provider.configured && !closed && !refreshing) {
       refreshing = background(() => refreshAccounts(rows))
@@ -832,7 +824,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     return [
       ...result,
       ...discovered,
-      ...browserConnections,
       ...browserAccounts.map((entry): Connection => {
         const service = browserService(entry.origin);
         return {
@@ -866,7 +857,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         supportsTriggers: connection.supportsTriggers,
         triggersEnabled: connection.triggersEnabled,
         triggerStatus: connection.triggerStatus,
-        browserState: connection.browserState,
         checkedAt: connection.checkedAt,
         ...(withAccount && connection.accountId ? { accountId: connection.accountId } : {}),
       }));
@@ -993,10 +983,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           'The connection provider did not return a valid sign-in link.',
           502,
         );
-      const client = await pool.connect();
       let discarded: ConnectionRow[] = [];
-      try {
-        await client.query('BEGIN');
+      await transaction(async (client) => {
         const pending = await client.query<ConnectionRow>(
           `SELECT *,callback_expires<=now() AS callback_expired FROM app_connections
            WHERE owner_id=$1 AND slug=$2 AND callback_hash IS NOT NULL FOR UPDATE`,
@@ -1060,13 +1048,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             'Your app connection changed while this was starting. Try again.',
             409,
           );
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
+      }, pool);
       for (const previous of discarded) await discardReconnect(previous);
       watchExpiry(slug, hash);
       return {
@@ -2000,104 +1982,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     }
   }
 
-  function gmailMailbox(value: string) {
-    const email = normalizedEmail(value);
-    if (!email) return;
-    const [local, domain] = email.split('@');
-    const name = local.split('+')[0];
-    if (!name) return;
-    const canonicalDomain = domain === 'googlemail.com' ? 'gmail.com' : domain;
-    return `${canonicalDomain === 'gmail.com' ? name.replaceAll('.', '') : name}@${canonicalDomain}`;
-  }
-
-  async function emailCode(ownerId: string, input: EmailCodeRequest, signal: AbortSignal) {
-    try {
-      assertOwner(ownerId);
-      signal.throwIfAborted();
-      const recipient = normalizedEmail(input.recipient);
-      const mailbox = recipient && gmailMailbox(recipient);
-      const senderDomain = verificationSenderDomain(input.origin);
-      const now = Date.now();
-      if (
-        !provider.verificationEmails ||
-        !recipient ||
-        !mailbox ||
-        !senderDomain ||
-        !Number.isFinite(input.after) ||
-        !Number.isFinite(input.before) ||
-        input.after < now - 6 * 60_000 ||
-        input.after > now ||
-        input.before < input.after ||
-        input.before > now + 30_000
-      )
-        return;
-      const matches = (await connectionRows(ownerId)).filter(
-        (row) =>
-          row.slug === 'gmail' &&
-          row.provider_id === providerId &&
-          configurationMatches(row) &&
-          row.account_id &&
-          row.account_active &&
-          !row.revoked &&
-          gmailMailbox(row.account_email ?? '') === mailbox,
-      );
-      if (matches.length !== 1) return;
-      const row = matches[0];
-      const primaryEmail = normalizedEmail(row.account_email ?? '');
-      const remote = await provider.inspectAccount(row.account_id!, ownerId);
-      signal.throwIfAborted();
-      if (
-        !remote.active ||
-        remote.service !== 'gmail' ||
-        normalizedEmail(remote.accountEmail ?? '') !== primaryEmail
-      )
-        return;
-      const current = async (database: Pick<PoolClient, 'query'> = pool) =>
-        (
-          await database.query(
-            `SELECT id FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND account_active AND NOT revoked AND lower(trim(account_email))=$5
-             AND ($6::text IS NULL OR configuration_id=$6) FOR SHARE NOWAIT`,
-            [
-              row.id,
-              ownerId,
-              providerId,
-              row.account_id,
-              primaryEmail,
-              provider.configurationId ?? null,
-            ],
-          )
-        ).rowCount === 1;
-      if (!(await current())) return;
-      let before = input.before;
-      let messages = await provider.verificationEmails(
-        row.account_id!,
-        { recipient, senderDomain, after: input.after, before },
-        signal,
-      );
-      while (messages?.length === 0) {
-        await delay(5000, undefined, { signal });
-        before = Date.now();
-        messages = await provider.verificationEmails(
-          row.account_id!,
-          { recipient, senderDomain, after: input.after, before },
-          signal,
-        );
-      }
-      signal.throwIfAborted();
-      if (!messages || !(await current())) return;
-      const code = verificationCode(messages, { ...input, before, recipient });
-      return code
-        ? {
-            code,
-            current: async (database?: Pick<PoolClient, 'query'>) =>
-              !signal.aborted && (await current(database)),
-          }
-        : undefined;
-    } catch {
-      return;
-    }
-  }
-
   async function inboxSnippets(signal: AbortSignal) {
     const row = (await connectionRows(configuredOwner)).find(
       (item) =>
@@ -2164,8 +2048,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
   }
 
-  async function watchable(connectionIds: string[]) {
-    const rows = await connectionRows(configuredOwner);
+  async function watchable(connectionIds: string[], client?: PoolClient) {
+    const rows = await connectionRows(configuredOwner, client);
     return connectionIds.every((id) => rows.some((row) => row.id === id && changeSignal(row)));
   }
 
@@ -2349,10 +2233,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       );
       await Promise.all(
         rows.map(async (row) => {
-          let client: PoolClient | undefined;
           const pollDeadline = AbortSignal.timeout(30_000);
           const pollSignal = AbortSignal.any([stop.signal, pollDeadline]);
           let pollFinished = false;
+          let checkpointStarted = false;
+          let checkpointRolledBack = false;
           try {
             serviceWait('background');
             const result = await provider.pollInbox!(row.account_id!, row.inbox_cursor, pollSignal);
@@ -2376,55 +2261,59 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               ),
             );
             stop.signal.throwIfAborted();
-            client = await pool.connect();
-            await client.query('BEGIN');
-            const saved = await client.query(
-              `UPDATE app_connections SET inbox_cursor=$1,inbox_checked_at=now(),inbox_failed=false,
+            const changed = await transaction(async (client) => {
+              checkpointStarted = true;
+              afterRollback(client, () => {
+                checkpointRolledBack = true;
+              });
+              const saved = await client.query(
+                `UPDATE app_connections SET inbox_cursor=$1,inbox_checked_at=now(),inbox_failed=false,
              inbox_poll_at=CASE WHEN $2 THEN now()+$10::integer * interval '1 millisecond' ELSE inbox_poll_at END
              WHERE id=$3 AND owner_id=$4 AND provider_id=$5 AND account_id=$6 AND watch_revision=$7 AND inbox_claim_id=$8
              AND watch_requested AND account_active AND NOT revoked
              AND ($9::text IS NULL OR configuration_id=$9) RETURNING id`,
-              [
-                result.cursor,
-                result.hasMore,
-                row.id,
-                configuredOwner,
-                providerId,
-                row.account_id,
-                row.watch_revision,
-                row.inbox_claim_id,
-                provider.configurationId ?? null,
-                Number.isSafeInteger(result.retryAfterMs) && (result.retryAfterMs ?? 0) > 0
-                  ? Math.min(result.retryAfterMs!, 300_000)
-                  : 0,
-              ],
-            );
-            if (saved.rowCount) {
-              for (const [index, message] of result.messages.entries()) {
-                const summary = `Source connectionId: ${row.id}.\n${overviews[index]}`;
-                await client.query(
-                  `INSERT INTO integration_events (id,owner_id,summary,slug,account_id,provider_id,poll_connection_id)
+                [
+                  result.cursor,
+                  result.hasMore,
+                  row.id,
+                  configuredOwner,
+                  providerId,
+                  row.account_id,
+                  row.watch_revision,
+                  row.inbox_claim_id,
+                  provider.configurationId ?? null,
+                  Number.isSafeInteger(result.retryAfterMs) && (result.retryAfterMs ?? 0) > 0
+                    ? Math.min(result.retryAfterMs!, 300_000)
+                    : 0,
+                ],
+              );
+              if (saved.rowCount) {
+                for (const [index, message] of result.messages.entries()) {
+                  const summary = `Source connectionId: ${row.id}.\n${overviews[index]}`;
+                  await client.query(
+                    `INSERT INTO integration_events (id,owner_id,summary,slug,account_id,provider_id,poll_connection_id)
                  VALUES ($1,$2,$3,'gmail',$4,$5,$6) ON CONFLICT(id) DO UPDATE SET poll_connection_id=EXCLUDED.poll_connection_id,
                  state=CASE WHEN integration_events.state='discarded' THEN 'queued' ELSE integration_events.state END
                  WHERE integration_events.owner_id=EXCLUDED.owner_id AND integration_events.provider_id=EXCLUDED.provider_id
                  AND integration_events.account_id=EXCLUDED.account_id AND integration_events.state<>'delivered'`,
-                  [
-                    `${providerId}:gmail:${row.account_id}:${message.id}`,
-                    configuredOwner,
-                    summary,
-                    row.account_id,
-                    providerId,
-                    row.id,
-                  ],
-                );
+                    [
+                      `${providerId}:gmail:${row.account_id}:${message.id}`,
+                      configuredOwner,
+                      summary,
+                      row.account_id,
+                      providerId,
+                      row.id,
+                    ],
+                  );
+                }
               }
-            }
-            await client.query('COMMIT');
-            if (saved.rowCount) options.refresh?.();
+              return saved.rowCount;
+            }, pool);
+            if (changed) options.refresh?.();
           } catch (error) {
-            if (client) await client.query('ROLLBACK');
+            if (checkpointStarted && !checkpointRolledBack) throw error;
             if (stop.signal.aborted) {
-              await (client ?? pool).query(
+              await pool.query(
                 `UPDATE app_connections SET inbox_poll_at=now(),inbox_claim_id=NULL
                  WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND watch_revision=$5 AND inbox_claim_id=$6`,
                 [
@@ -2444,7 +2333,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 : !pollFinished && pollDeadline.aborted
                   ? 60_000
                   : null;
-            await (client ?? pool).query(
+            await pool.query(
               `WITH failed AS (UPDATE app_connections SET inbox_failed=true,inbox_reconnect_required=$7,
                inbox_poll_at=CASE WHEN $11::integer IS NULL THEN inbox_poll_at ELSE now()+$11::integer * interval '1 millisecond' END
                WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND watch_revision=$5 AND inbox_claim_id=$6
@@ -2467,8 +2356,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               ],
             );
             options.refresh?.();
-          } finally {
-            client?.release();
           }
         }),
       );
@@ -2577,8 +2464,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           error instanceof IntegrationError ||
           error instanceof IntegrationCatalogFailure ||
           error instanceof IntegrationConnectionError ||
-          error instanceof DiscoveredConnectionError ||
-          error instanceof BrowserConnectionError
+          error instanceof DiscoveredConnectionError
             ? error.statusCode
             : error instanceof z.ZodError
               ? 400
@@ -2593,8 +2479,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             error instanceof IntegrationError ||
             error instanceof IntegrationCatalogFailure ||
             error instanceof IntegrationConnectionError ||
-            error instanceof DiscoveredConnectionError ||
-            error instanceof BrowserConnectionError
+            error instanceof DiscoveredConnectionError
               ? error.message
               : status === 400
                 ? 'Check the connection request.'
@@ -3036,7 +2921,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     executeApproved,
     serviceWait,
     prepare,
-    emailCode,
     inboxSnippets,
     list,
     catalog,
@@ -3117,24 +3001,14 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           .replace(/^[a-z][a-z\d+.-]*:\/\//, '')
           .replace(/^www\./, '')
           .split('/')[0]!;
-        const connections = (await list())
-          .filter(
-            (connection) =>
-              !connection.accessPaths?.some((path) => path.kind === 'browser') ||
-              !connection.browserState ||
-              ['saved', 'needs_sign_in', 'pending'].includes(connection.browserState),
-          )
-          .map(
-            ({
-              accountId: _accountId,
-              browserUrl: _browserUrl,
-              canRename: _canRename,
-              ...connection
-            }) => ({
-              ...connection,
-              ...(connection.browserState ? { browserAccess: 'browser_session' } : {}),
-            }),
-          );
+        const connections = (await list()).map(
+          ({
+            accountId: _accountId,
+            browserUrl: _browserUrl,
+            canRename: _canRename,
+            ...connection
+          }) => connection,
+        );
         const logins = connections.filter((connection) => connection.savedLogin);
         const matching = site
           ? logins.filter((connection) => {

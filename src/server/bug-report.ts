@@ -6,7 +6,6 @@ import type { Pool } from 'pg';
 import { feedbackLimits, type FeedbackContext } from '../shared/feedback.ts';
 import { parseFeedbackActivity, type FeedbackActivity } from '../shared/feedback-activity.ts';
 import { integrationServiceIds } from '../shared/integrations.ts';
-import { browserSignInGuard } from '../shared/browser-errors.ts';
 import { feedbackTechnicalContext } from './feedback-context.ts';
 import { createFeedbackRedactor } from './feedback-redaction.ts';
 import type { PersonalProfile } from './personal-data.ts';
@@ -84,13 +83,15 @@ const tools = [
   'usage_get',
   'ask_user',
   'browser',
-  'browser_session',
+  'browser_run',
   'computer',
   'create_audio',
   'delegate',
   'follow_up',
   'manage_apps',
   'manage_personal_context',
+  'memory',
+  'nod',
   'pay',
   'react_to_message',
   'send_message',
@@ -115,6 +116,10 @@ const usageOperations = [
   'reflect',
   'style',
   'plan',
+  'ideas',
+  'brief',
+  'activity',
+  'check',
   'classify',
   'vision',
   'recall',
@@ -188,6 +193,12 @@ function tool(value: unknown) {
 
 export async function buildFeedbackReport(options: FeedbackReportOptions) {
   const now = Date.now();
+  const databasePool = {
+    max: amount(options.pool.options?.max),
+    total: amount(options.pool.totalCount),
+    idle: amount(options.pool.idleCount),
+    waiting: amount(options.pool.waitingCount),
+  };
   let redact: ReturnType<typeof createFeedbackRedactor> | undefined;
   let profileTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -426,18 +437,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
       [options.ownerId],
     ),
     collect(
-      'browserConnections',
-      `SELECT id,state,checked_at,created_at FROM browser_connections
-       WHERE owner_id=$1 ORDER BY created_at DESC,id DESC`,
-      (row) => ({
-        id: alias('connection', row.id),
-        method: 'browser',
-        status: choice(row.state, ['pending', 'saved', 'needs_sign_in', 'disconnecting']),
-        checkedAgeMs: age(row.checked_at),
-      }),
-      [options.ownerId],
-    ),
-    collect(
       'directConnections',
       `SELECT id,reconnect_required,replaced_at IS NOT NULL AS replaced,
        ARRAY(SELECT p->>'kind' FROM jsonb_array_elements(paths) p) AS methods,created_at
@@ -492,7 +491,7 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
     ),
     collect(
       'schedules',
-      `SELECT s.id,s.kind,s.enabled,s.delivery_channel,s.next_run_at,
+      `SELECT s.id,s.kind,s.enabled,s.next_run_at,
        (SELECT count(*)::int FROM schedule_runs r WHERE r.owner_id=s.owner_id AND r.schedule_id=s.id
          AND r.created_at BETWEEN $2 AND $3) AS recent_runs,
        (SELECT count(*)::int FROM schedule_runs r JOIN turns t ON t.id=r.turn_id AND t.owner_id=r.owner_id
@@ -503,7 +502,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
         id: alias('schedule', row.id),
         kind: choice(row.kind, ['once', 'recurring']),
         enabled: row.enabled === true,
-        channel: choice(row.delivery_channel, channels, 'other'),
         overdue: row.enabled === true && timestamp(row.next_run_at) < now,
         recentRuns: amount(row.recent_runs),
         failedRuns: amount(row.failed_runs),
@@ -628,7 +626,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
           enabled: row.enabled === true,
           managed: summary.managed === true,
           mode: choice(summary.mode, ['polling', 'webhook', 'linked']),
-          linkMode: choice(summary.linkMode, ['bot', 'self-chat']),
           connectionState: choice(summary.connectionState, [
             'connecting',
             'awaiting_scan',
@@ -712,8 +709,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
       error.code,
       error.status,
       record(data.context).reason,
-      browserSignInGuard(record(data.context).signInGuard),
-      choice(record(data.context).method, ['signInMethods', 'selectSignInMethod']),
     ]);
     const previous = repeated.get(key);
     repeated.delete(key);
@@ -806,6 +801,7 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
       node: bounded(process.versions.node, /^[\w.+-]{1,40}$/),
       electron: bounded(environment.NOD_ELECTRON_VERSION, /^[\w.+-]{1,40}$/),
       database,
+      databasePool,
       container: existsSync('/.dockerenv'),
       uptimeSeconds: Math.round(process.uptime()),
       timeZone: bounded(Intl.DateTimeFormat().resolvedOptions().timeZone, /^[\w+/-]{1,64}$/),
