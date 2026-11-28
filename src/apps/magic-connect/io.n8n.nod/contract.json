@@ -1,0 +1,30 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "source": "https://github.com/mkc909/hermes-magic-connect#gateway-contract",
+  "output": {
+    "ok": true,
+    "blueprint": "core-management",
+    "values_returned": false
+  },
+  "type": "mcp",
+  "tool": {
+    "name": "mymcp_status",
+    "description": "Show stable-shell, Blueprint, Package, live-catalog, and caller-scope status without returning credentials or secret values.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "blueprint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Blueprint id. Omit to use the server-selected default; discover current ids with mymcp_search kind=blueprints."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {}
+}

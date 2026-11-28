@@ -1,0 +1,25 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Magic Connect",
+  "prompts": [
+    "Show which Magic Connect Blueprints I can use.",
+    "Find an available read-only tool for searching project documentation.",
+    "Check whether Magic Connect can read the status of my project."
+  ],
+  "requirements": [
+    "A Magic Connect account with access to the tools you want to use.",
+    "Sign in through Magic Connect and grant Nod access to MCP tools."
+  ],
+  "limitations": [
+    "Tool availability depends on your account and the selected Blueprint.",
+    "Actions remain subject to Nod Trust, Magic Connect policy, and any downstream approvals.",
+    "File uploads and Magic Connect's embedded console are outside this integration."
+  ],
+  "connection": {
+    "type": "mcp",
+    "server": "magic-connect",
+    "authentication": ["oauth2"],
+    "scopes": ["mcp:tools", "offline_access"]
+  },
+  "categories": ["Productivity"]
+}
