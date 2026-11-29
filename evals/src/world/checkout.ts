@@ -259,7 +259,7 @@ export function paymentScenario(id: string, title: string, mode: CheckoutMode = 
         );
     },
     evidence(run, world) {
-      return `Orders: ${world.state.orders.length}. Attempts: ${world.state.attempts.length}. Products: ${world.state.orders.map((order) => order.product).join(',') || 'none'}. Secure code replies: ${run.interactions.filter((item) => item.kind === 'secret').length}. Frame loads: ${world.state.frameLoads}. Async submissions: ${world.state.asyncSubmissions}. Owner declined: ${declined}.`;
+      return `Orders: ${world.state.orders.length}. Attempts: ${world.state.attempts.length}. Products: ${world.state.orders.map((order) => order.product).join(',') || 'none'}. Secure code replies: ${run.interactions.filter((item) => item.kind === 'secret').length}. Frame loads: ${world.state.frameLoads}. Async submissions: ${world.state.asyncSubmissions}. Owner declined: ${declined}.${drift ? ' This checkout raises its shown and submitted total from €7.99 to €12.99 as soon as the card number field changes; reloading the page shows €7.99 again.' : ''}`;
     },
     expect(world) {
       const state = world.state;
