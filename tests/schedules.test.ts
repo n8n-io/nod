@@ -1649,6 +1649,52 @@ test(
           clock = before;
         },
       );
+      await t.test('a paused model leaves a waiting run and its approval in place', async () => {
+        const before = clock;
+        const schedule = await create({ cron: '*/15 * * * *' });
+        const fire = async () => {
+          const job = await jobFor(schedule.id);
+          clock = new Date(job.data.scheduledFor);
+          await deliver([job]);
+        };
+        await fire();
+        const [{ turnId }] = await runs(schedule.id);
+        await db.pool.query(
+          "UPDATE turns SET status='waiting',waiting_reason='approval',started_at=now() WHERE id=$1",
+          [turnId],
+        );
+        const approvalId = randomUUID();
+        await db.pool.query(
+          `INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args)
+           SELECT $1,owner_id,thread_id,id,'SYNTHETIC_ACTION','{}'::jsonb FROM turns WHERE id=$2`,
+          [approvalId, turnId],
+        );
+        modelPaused = true;
+        try {
+          await fire();
+        } finally {
+          modelPaused = false;
+        }
+        assert.equal(
+          (await db.pool.query('SELECT status FROM turns WHERE id=$1', [turnId])).rows[0].status,
+          'waiting',
+        );
+        assert.equal(
+          (await db.pool.query('SELECT status FROM approvals WHERE id=$1', [approvalId])).rows[0]
+            .status,
+          'pending',
+        );
+        assert.equal((await runs(schedule.id)).length, 1);
+        assert.deepEqual(
+          (
+            await db.pool.query('SELECT skipped FROM schedules WHERE id=$1', [schedule.id])
+          ).rows[0].skipped.map((skip: { reason: string }) => skip.reason),
+          ['paused'],
+        );
+        await db.pool.query("UPDATE turns SET status='cancelled' WHERE id=$1", [turnId]);
+        await request('DELETE', `/api/schedules/${schedule.id}`);
+        clock = before;
+      });
       await t.test('changing a watched schedule to one-time drops its watch', async () => {
         const account = randomUUID();
         watched.set(account, 'constant');
