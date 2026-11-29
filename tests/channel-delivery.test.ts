@@ -171,6 +171,16 @@ test('channel verification keeps service failures specific and removes submitted
       { error: { message: 'context length exceeded', input: 'x'.repeat(20_000) } },
       'context length exceeded',
     ],
+    [
+      {
+        error: {
+          prompt: 'say "message": "wrong reason"',
+          message: 'real reason',
+          input: 'x'.repeat(20_000),
+        },
+      },
+      'real reason',
+    ],
   ] as const) {
     const shaped = await modelServiceError(Response.json(body, { status: 400 }), 'Svc');
     assert.equal(shaped.reason, reason);

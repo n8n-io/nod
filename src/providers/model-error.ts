@@ -52,7 +52,7 @@ export async function modelServiceError(
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunks.push(value.subarray(0, 16_384 - size));
+        chunks.push(value.slice(0, 16_384 - size));
         size += value.length;
         if (size >= 16_384) break;
       }
@@ -61,9 +61,16 @@ export async function modelServiceError(
       try {
         body = JSON.parse(text);
       } catch (cause) {
-        const literal = /"(?:message|detail)"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(text)?.[1];
-        if (!literal) throw cause;
-        body = { message: JSON.parse(literal) };
+        const tokens = text.match(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/g) ?? [];
+        const at = tokens.findIndex(
+          (token, index) =>
+            (token === '"message"' || token === '"detail"') &&
+            (tokens[index - 1] === '{' || tokens[index - 1] === ',') &&
+            tokens[index + 1] === ':' &&
+            tokens[index + 2]?.startsWith('"'),
+        );
+        if (at < 0) throw cause;
+        body = { message: JSON.parse(tokens[at + 2]) };
       }
       const root = Array.isArray(body) ? body[0] : body;
       const error = root?.error ?? root;
