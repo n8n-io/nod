@@ -273,7 +273,7 @@ export interface ThreadDependencies {
     threadId: string,
     input:
       | { kind: 'interrupted'; work?: string; outsideAction: boolean }
-      | { kind: 'failed'; error: string; work?: string },
+      | { kind: 'failed'; error: string; next?: string; work?: string },
     signal?: AbortSignal,
     turnId?: string,
   ) => Promise<string>;
