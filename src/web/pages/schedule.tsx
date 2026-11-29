@@ -483,18 +483,6 @@ function ScheduleRuns({
     history.runs.find((run) => run.id === selectedId) ??
     history.runs.find((run) => run.turnId === resultTurnId) ??
     history.runs[0];
-  const waitingRun = questionMessageId
-    ? (history.runs.find(
-        (run) => run.status === 'waiting' && run.turnId === schedule.activeRun?.turnId,
-      ) ??
-      history.runs.find((run) => run.status === 'waiting' && run.messageId === questionMessageId) ??
-      history.runs.find(
-        (run) =>
-          run.status === 'waiting' &&
-          schedule.lastRun?.status === 'waiting' &&
-          run.id === schedule.lastRun.id,
-      ))
-    : undefined;
   return (
     <section className="schedule-runs" aria-label={`Runs for ${schedule.title}`}>
       <h3>Runs</h3>
@@ -543,7 +531,7 @@ function ScheduleRuns({
           <ScheduleRunDetail
             run={selected}
             id={detailId}
-            questionMessageId={selected.id === waitingRun?.id ? questionMessageId : null}
+            questionMessageId={selected.id === schedule.activeRun?.runId ? questionMessageId : null}
           />
         </div>
       )}
