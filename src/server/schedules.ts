@@ -527,8 +527,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   async function dispatch(job: Job<ScheduleJob>) {
     job.signal.throwIfAborted();
     const watched = (
-      await pool.query<Pick<ScheduleRow, 'watch' | 'kind'>>(
-        'SELECT watch,kind FROM schedules WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$3 AND revision=$4 AND next_run_at=$5',
+      await pool.query<Pick<ScheduleRow, 'watch' | 'kind' | 'model'>>(
+        'SELECT watch,kind,model FROM schedules WHERE id=$1 AND owner_id=$2 AND enabled AND job_id=$3 AND revision=$4 AND next_run_at=$5',
         [job.data.scheduleId, ownerId, job.id, job.data.revision, job.data.scheduledFor],
       )
     ).rows[0];
@@ -537,7 +537,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         ? await dependencies.watchState?.(watched.watch).catch(() => null)
         : null;
     job.signal.throwIfAborted();
-    if (watched?.kind === 'recurring') await cancelWaitingRun(job.data.scheduleId);
+    if (watched?.kind === 'recurring' && !dependencies.modelPaused?.(watched.model))
+      await cancelWaitingRun(job.data.scheduleId);
     job.signal.throwIfAborted();
     const accepted = await transaction(async (client) => {
       const row = (
@@ -573,8 +574,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           nextOccurrence(row, new Date(Math.max(now().getTime(), row.nextRun!.getTime()))),
         );
       }
-      if (busy) return true;
-      if (row.kind === 'recurring' && dependencies.modelPaused?.(row.model)) {
+      const paused = row.kind === 'recurring' && dependencies.modelPaused?.(row.model);
+      if (busy && !(paused && busy.status === 'waiting')) return true;
+      if (paused) {
         await client.query(
           `UPDATE schedules SET skipped=(CASE WHEN jsonb_array_length(skipped)>=$4 THEN skipped-0 ELSE skipped END)
              ||jsonb_build_array(jsonb_build_object('at',$3::text,'reason','paused'))
