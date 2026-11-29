@@ -103,12 +103,16 @@ function withoutCard(error: { path: string; schema: unknown }, params: unknown) 
   if (!params || typeof params !== 'object' || Array.isArray(params)) return;
   const { presentation, ...rest } = params as Record<string, unknown>;
   if (typeof rest.text !== 'string' || !rest.text.trim()) return;
-  if (presentation && typeof presentation === 'object' && 'pick' in presentation) return;
+  if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return;
+  if ('pick' in presentation) return;
   return rest;
 }
-function withNote(output: unknown, note: string): AgentToolResult {
-  const result = isToolResult(output) ? output : textResult(output);
-  return { ...result, content: [...result.content, { type: 'text', text: note }] };
+function withNote(output: unknown, note: string) {
+  if (isToolResult(output))
+    return { ...output, content: [...output.content, { type: 'text' as const, text: note }] };
+  return output && typeof output === 'object' && !Array.isArray(output)
+    ? { ...output, note }
+    : { result: output, note };
 }
 const inlineChars = 40_000;
 const imageBudget = 16 * 1024 * 1024;

@@ -3753,6 +3753,12 @@ test(
         'a cut-off reply or invalid tool calls count as model failures without withdrawing the turn',
         async () => {
           dependencies.modelAlternative = () => 'Synthetic alternative connection.';
+          const previousPresenter = presentInterruption;
+          const presented: Array<Record<string, unknown>> = [];
+          presentInterruption = async (_threadId, input) => {
+            presented.push(input as Record<string, unknown>);
+            return 'Synthetic presenter text.';
+          };
           try {
             for (const [prompt, error, failureClass] of [
               ['output limit fixture', 'Synthetic output limit.', 'output_limit'],
@@ -3772,7 +3778,12 @@ test(
               await waitFor(async () => (await shown()).length === 1);
               const [message] = await shown();
               assert.equal(message.presentation, null);
-              assert.match(message.text, /Synthetic alternative connection\./);
+              assert.equal(message.text, 'Synthetic presenter text.');
+              assert.deepEqual(presented.at(-1), {
+                kind: 'failed',
+                error,
+                next: 'Synthetic alternative connection.',
+              });
               assert.equal(
                 (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0].count,
                 drafts,
@@ -3799,6 +3810,7 @@ test(
               assert.equal(completed.properties.failure_class, failureClass);
             }
           } finally {
+            presentInterruption = previousPresenter;
             delete dependencies.modelAlternative;
           }
         },

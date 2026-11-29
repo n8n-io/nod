@@ -1781,13 +1781,13 @@ async function failTurn(
         turn.thread_id,
         error === interrupted
           ? { kind: 'interrupted', outsideAction: turn.outside_action, ...(work ? { work } : {}) }
-          : { kind: 'failed', error, ...(work ? { work } : {}) },
+          : { kind: 'failed', error, ...(next ? { next } : {}), ...(work ? { work } : {}) },
         undefined,
         turnId,
       ).catch(() => undefined);
   const body =
     typeof presented === 'string' && presented.trim()
-      ? `${presented.trim()}${next ? ` ${next}` : ''}`
+      ? presented
       : error === interrupted
         ? `I was interrupted before I finished${work ? ` “${work}”` : ''}. ${turn.outside_action ? 'Something I started outside Nod may not have finished, so check it before you ask me to continue.' : 'Nothing was sent, submitted or deleted since your last message. Reply to continue.'}`
         : `I couldn't finish ${work ? `“${work}”` : 'this'}. ${error}${next && (work || failure !== 'offline') ? ` ${next}` : ''}`;
@@ -2620,6 +2620,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           signal,
         ).catch((error: unknown) => {
           if (signal.aborted || dependencies.workspaceAvailable?.() !== false) throw error;
+          logFailure('attachment_staging_skipped', error, { threadId, turnId });
         });
         if (name) stagedFiles.set(upload.id, name);
         const source = items.find((item) => item.id === upload.id)?.source;
