@@ -222,3 +222,47 @@ export function canDeliverWhatsAppLiteral(markdown: string, literal: string) {
     splitMessage(formatted).length === 1
   );
 }
+
+function keepFences(parts: string[]) {
+  let open = '';
+  return parts.map((part) => {
+    let text = part;
+    if (open) {
+      const [first, ...rest] = text.split('\n');
+      text = first.trim() === open.slice(0, 3) ? rest.join('\n') : `${open}\n${text}`;
+    }
+    open = '';
+    for (const line of text.split('\n')) {
+      const fence = /^\s*(```|~~~)(.*)$/.exec(line);
+      if (!fence) continue;
+      if (!open) open = `${fence[1]}${fence[2].trim()}`;
+      else if (fence[1] === open.slice(0, 3) && !fence[2].trim()) open = '';
+    }
+    return open ? `${text}\n${open.slice(0, 3)}` : text;
+  });
+}
+
+export const whatsappTextLimit = 4000;
+
+export function splitText(text: string, limit: number) {
+  const parts: string[] = [];
+  let rest = text;
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  while (rest.length > limit) {
+    const slice = rest.slice(0, limit);
+    let cut = slice.lastIndexOf('\n\n');
+    if (cut < limit / 2) cut = slice.lastIndexOf('\n');
+    if (cut < limit / 2) cut = limit;
+    let boundary = 0;
+    for (const { index, segment } of graphemes.segment(rest)) {
+      if (index + segment.length > cut) break;
+      boundary = index + segment.length;
+    }
+    cut = boundary || cut;
+    const last = rest.charCodeAt(cut - 1);
+    if (last >= 0xd800 && last <= 0xdbff) cut--;
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  return keepFences(rest ? [...parts, rest] : parts);
+}

@@ -128,6 +128,19 @@ test('managed connection observations require usable channel configuration', () 
   );
 });
 
+test('a long reply split inside a code block keeps every part a whole code block', async () => {
+  const { splitText } = await import('../src/providers/chat-sdk/format.ts');
+  const code = Array.from({ length: 400 }, (_, line) => `def f${line}(*args, **kwargs): pass`);
+  const parts = splitText(`Here:\n\n\`\`\`python\n${code.join('\n')}\n\`\`\`\n\nDone.`, 4000);
+  assert.ok(parts.length > 2);
+  for (const part of parts) {
+    assert.ok(part.length <= 4096);
+    assert.equal(part.split('\n').filter((line) => line.startsWith('```')).length % 2, 0);
+  }
+  assert.ok(parts.slice(1).every((part) => part.startsWith('```python\n')));
+  assert.equal(parts.join('\n').split('def f').length - 1, 400);
+});
+
 test('channel verification keeps service failures specific and removes submitted secrets', async () => {
   const { modelServiceError } = await import('../src/providers/model-error.ts');
   const modelError = await modelServiceError(
