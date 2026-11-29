@@ -14,7 +14,12 @@ function command(program, args, stdio = 'inherit', signal = interruption.signal)
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const detached = process.platform !== 'win32';
-    const child = spawn(program, args, { stdio, detached, signal: signal ?? undefined });
+    // Windows installs pnpm (and docker) as .cmd shims, which spawn() cannot
+    // start without a shell. Use the shim explicitly instead of shell: true so
+    // arguments are still passed verbatim.
+    const executable =
+      process.platform === 'win32' && !/\.(cmd|exe|bat)$/i.test(program) ? `${program}.cmd` : program;
+    const child = spawn(executable, args, { stdio, detached, signal: signal ?? undefined });
     const stop = () => {
       if (detached && child.pid) {
         try {
