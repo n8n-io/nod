@@ -23,7 +23,7 @@ Docs: [Sandbox and browser](https://nod.n8n.io/docs/how-it-works/sandbox-and-bro
 
 ## Uncertain and interrupted actions
 
-A cancelled, timed-out or interrupted browser or workspace action may have already happened. Recover by opening the site or checking the result. Never automatically retry an action after any side effect, approval or reply has started.
+A cancelled, timed-out or interrupted browser or workspace action may have already happened. Do not retry it. Check the result first, either by asking the owner to inspect the site or by inspecting it when the owner asks. A new attempt needs an explicit owner request. Never automatically retry an action after any side effect, approval or reply has started.
 
 ## Workspace commands
 

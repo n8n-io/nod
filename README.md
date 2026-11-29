@@ -337,28 +337,8 @@ See [Install from source](https://nod.n8n.io/docs/get-started/install-from-sourc
 <summary><strong>Agents marketplace</strong></summary>
 <br />
 
-This repository ships an agent-agnostic skills marketplace for Nod. Primary
-catalog: [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json).
-It lists the `nod` plugin under [`plugins/nod`](plugins/nod) with skills for
-local setup, trust and approvals, sandboxed browsing, and custom app connectors.
-Claude Code and Codex manifests are included for those agents; they are not the
-primary install path.
-
-```sh
-# Agents marketplace (any client that reads .agents/plugins/marketplace.json)
-# add n8n-io/nod as a marketplace, then install nod@nod
-
-# Codex
-codex plugin marketplace add n8n-io/nod
-codex plugin add nod@nod
-
-# Claude Code
-claude plugin marketplace add n8n-io/nod
-claude plugin install nod@nod
-```
-
-Manual: copy the folders under [`plugins/nod/skills`](plugins/nod/skills) into
-your agent's skills directory.
+Install agent skills for Nod from the marketplace. See
+[Agents marketplace](https://nod.n8n.io/docs/contribute/agents-marketplace/).
 
 </details>
 

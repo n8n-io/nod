@@ -10,5 +10,4 @@ This plugin ships no MCP server. Nod consumes MCP from connected apps.
 
 ## Install
 
-See the [Agents marketplace](../../README.md#agents-marketplace) section in the
-repository README.
+See [Agents marketplace](https://nod.n8n.io/docs/contribute/agents-marketplace/).
