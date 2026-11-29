@@ -31,10 +31,10 @@ const appFile =
 const className = /^[A-Za-z][A-Za-z0-9_$]{0,80}$/;
 const hostPattern =
   /\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})\b(?:\.(?=[:/?#]))?(?::\d{1,5})?/gi;
-const pathTail = String.raw`[/?#][^\s<>"']*(?:[ \t]+(?:[^\s<>"']*[/\\][^\s<>"']*|[^\s<>"'./]+\.[A-Za-z0-9]{2,5}\b))*`;
+const pathTail = String.raw`[/?#][^\r\n<>"']*`;
 const linkTail = new RegExp(pathTail, 'y');
 const localHost = new RegExp(
-  String.raw`(?<![\w.-])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])(?::\d{1,5})?(?=[/?#])${pathTail}`,
+  String.raw`(?<![\w.-])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+(?:%(?:25)?[\w.~-]+)?\])(?::\d{1,5})?(?=[/?#])${pathTail}`,
   'gi',
 );
 const reasonCodes =
@@ -134,7 +134,12 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
     decodeDepth = 0,
   ) {
     const spans: RedactionSpan[] = [];
-    const links: Array<{ start: number; end: number }> = [];
+    const links: RedactionSpan[] = [];
+    const link = (start: number, end: number, replacement: string) => {
+      if (end <= start) return;
+      addRedactionSpan(spans, start, end, replacement);
+      links.push(spans[spans.length - 1]);
+    };
     for (const span of [...personalSpans(input), ...literalSpans(input), ...secretTextSpans(input)])
       addRedactionSpan(spans, span.start, span.end, span.replacement);
     const whole = (pattern: RegExp, replacement: string) =>
@@ -161,13 +166,11 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
       tailPattern.lastIndex = match.index + match[0].length;
       const tail = tailPattern.exec(input)?.[0] ?? '';
       const end = match.index + match[0].length + tail.length;
-      if (tail) links.push({ start: match.index, end });
-      addRedactionSpan(spans, match.index, end, tail ? linkMarker(tail) : '[host]');
+      if (tail) link(match.index, end, linkMarker(tail));
+      else addRedactionSpan(spans, match.index, end, '[host]');
     });
     redactionMatches(input, localHost, (match) => {
-      const end = match.index + match[0].length;
-      links.push({ start: match.index, end });
-      addRedactionSpan(spans, match.index, end, linkMarker(match[0]));
+      link(match.index, match.index + match[0].length, linkMarker(match[0]));
     });
     redactionMatches(input, /[^\s<>"']*%[0-9a-f]{2}[^\s<>"']*/gi, (match) => {
       const encoded = match[0];
@@ -251,13 +254,9 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
           )
             return;
           const position = stack ? (match[0].match(/:\d+:\d+[),;]*$/)?.[0] ?? '') : '';
-          if (typeof replacement === 'function') links.push({ start, end: end - position.length });
-          addRedactionSpan(
-            spans,
-            start,
-            end - position.length,
-            typeof replacement === 'function' ? replacement(match[0]) : replacement,
-          );
+          if (typeof replacement === 'function')
+            link(start, end - position.length, replacement(match[0]));
+          else addRedactionSpan(spans, start, end - position.length, replacement);
         },
         true,
       );
@@ -274,15 +273,16 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
       '[path]',
     );
     for (const frame of frames) addRedactionSpan(spans, frame.start, frame.end, frame.replacement);
-    return spans.filter(
-      (span) =>
-        !links.some(
-          (link) =>
-            span.start >= link.start &&
-            span.end <= link.end &&
-            (span.start > link.start || span.end < link.end),
-        ),
-    );
+    return spans.filter((span) => {
+      const own = links.indexOf(span);
+      return !links.some(
+        (cover, index) =>
+          cover !== span &&
+          span.start >= cover.start &&
+          span.end <= cover.end &&
+          !(own >= 0 && own < index && span.start === cover.start && span.end === cover.end),
+      );
+    });
   }
 
   function value(input: unknown): unknown {
