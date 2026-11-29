@@ -1220,6 +1220,16 @@ test('a card goes only into the approved fields on the approved sites and stays 
       (error: unknown) =>
         error instanceof BrowserActionError && error.code === 'browser_card_total',
     );
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    let reads = 0;
+    model.text = () => (++reads < 3 ? 'Checkout\nTotal €39.90' : 'Checkout\nTotal €49.90');
+    const delayed = await computer.cardDestinations('shop', fields);
+    await assert.rejects(
+      computer.fillCard({ ...entry, ...delayed, submitSelector: '@e3' }),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_total',
+    );
+    assert.equal(reads, 3);
     model.text = undefined;
     await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
     await assert.rejects(
