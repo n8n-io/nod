@@ -160,6 +160,22 @@ test('channel verification keeps service failures specific and removes submitted
     ['https://fixture.example.test/v1'],
   );
   assert.equal(literal.reason, 'https://fixtureXexampleXtest/v1 | [redacted]');
+  for (const [body, reason] of [
+    [[{ error: { code: 429, message: 'Quota exceeded' } }], 'Quota exceeded'],
+    [{ detail: 'Not authenticated' }, 'Not authenticated'],
+    [
+      { detail: [{ msg: 'field required' }, { msg: 'value too long' }] },
+      'field required; value too long',
+    ],
+    [
+      { error: { message: 'context length exceeded', input: 'x'.repeat(20_000) } },
+      'context length exceeded',
+    ],
+  ] as const) {
+    const shaped = await modelServiceError(Response.json(body, { status: 400 }), 'Svc');
+    assert.equal(shaped.reason, reason);
+    assert.ok(shaped.message.includes(reason));
+  }
   const whatsapp = {
     accessToken: 'synthetic-meta-access-token',
     appSecret: 'a'.repeat(32),
