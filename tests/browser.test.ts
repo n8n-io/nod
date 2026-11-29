@@ -1060,6 +1060,7 @@ test('a card goes only into the approved fields on the approved sites and stays 
     ],
     frameOf: { '@e3': 'main', '#expiry': 'main', '@e4': 'pay', '@e5': 'pay', '@e9': 'ads' },
     values: new Map(),
+    text: 'Checkout\nTotal €43.20, order 737-12',
   };
   let documents = 0;
   const devtools = await fakeDevtools(model);
@@ -1211,6 +1212,21 @@ test('a card goes only into the approved fields on the approved sites and stays 
     await computer.fillCard({ ...entry, ...fresh });
     assert.equal(model.values.get('@e4'), card.cardNumber);
     assert.doesNotMatch((await computer.act('shop', { action: 'snapshot' })).text, /4242/);
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    const priced = await computer.cardDestinations('shop', fields);
+    model.text = 'Checkout\nTotal €49.90 with card surcharge, order 737-12';
+    await assert.rejects(
+      computer.fillCard({ ...entry, ...priced, submitSelector: '@e3' }),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_total',
+    );
+    model.text = undefined;
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    await assert.rejects(
+      computer.cardDestinations('shop', fields),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_unread',
+    );
   } finally {
     await computer.dispose();
     await devtools.close();

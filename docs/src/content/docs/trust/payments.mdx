@@ -69,9 +69,11 @@ sequenceDiagram
 ## When Nod never pays
 
 - With an expired, replaced or already-used request.
+- When an amount on the checkout page changed after you approved, for example a card surcharge or currency conversion added while the card was entered. The card details are on the page by then, but Nod doesn't submit it.
+- When it can't read the checkout page's text to record its amounts.
 
 :::caution[Limits]
-A saved card can't make your card issuer enforce the amount or the shop. Nod binds its own operation, but a website can still change the cart. Saving a card in Vault isn't a PCI DSS compliance claim.
+A saved card can't make your card issuer enforce the amount or the shop. Nod binds its own operation and checks the amounts the page shows before it submits, but a website can still charge a different amount than it shows, or change the cart after submission. Saving a card in Vault isn't a PCI DSS compliance claim.
 :::
 
 ## Where this is enforced

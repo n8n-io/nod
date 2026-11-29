@@ -63,6 +63,7 @@ interface BrowserState {
   pageSize?: [number, number];
   privateDocument?: string;
   sealedDocument?: string;
+  checkoutAmounts?: { document: string; amounts: Map<string, number> };
   uploads: Set<string>;
   root?: string;
   browser?: string;
@@ -1779,6 +1780,19 @@ export function createAgentBrowserComputer(options: {
     return document;
   }
 
+  async function pageAmounts(devtools: Awaited<ReturnType<typeof openDevtools>>) {
+    const read = await devtools.readOnly('document.body ? document.body.innerText : ""');
+    if (typeof read?.value !== 'string') throw new BrowserActionError('browser_card_unread');
+    const amounts = new Map<string, number>();
+    for (const [token] of read.value.matchAll(
+      /(?:[€$£¥₩₹₺₽₪฿₫]|\b[A-Z]{3}\b)[\s\u00a0\u202f]?\d(?:[\d.,'\s\u00a0\u202f]*\d)?|\d(?:[\d.,'\s\u00a0\u202f]*\d)?[\s\u00a0\u202f]?(?:[€$£¥₩₹₺₽₪฿₫]|\b[A-Z]{3}\b)/g,
+    )) {
+      const amount = token.replace(/[\s\u00a0\u202f]/g, '');
+      amounts.set(amount, (amounts.get(amount) ?? 0) + 1);
+    }
+    return amounts;
+  }
+
   async function cardDestinations(
     id: string,
     fields: CardFields,
@@ -1800,8 +1814,10 @@ export function createAgentBrowserComputer(options: {
               await focusField(state, devtools, typeof field === 'string' ? field : field.selector)
             ).origin;
         await devtools.blur();
+        const amounts = await pageAmounts(devtools);
         if ((await devtools.document()) !== document)
           throw new BrowserActionError('browser_card_changed');
+        state.checkoutAmounts = { document, amounts };
         return { document, destinations };
       } finally {
         devtools.close();
@@ -1919,6 +1935,13 @@ export function createAgentBrowserComputer(options: {
           )
             throw new BrowserActionError('browser_card_site');
         }
+        await devtools.blur();
+        const approved = state.checkoutAmounts;
+        if (approved?.document !== input.document)
+          throw new BrowserActionError('browser_card_total');
+        for (const [amount, count] of await pageAmounts(devtools))
+          if (count > (approved.amounts.get(amount) ?? 0))
+            throw new BrowserActionError('browser_card_total');
       },
       steps.map((step) => input.destinations[step.field]!),
       signal,
