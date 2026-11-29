@@ -11687,6 +11687,10 @@ test(
             output: `signed in as ${Object.values(environment).join(' and ')}`,
           };
         },
+        verifyCli: async (_cli, _argv, environment) => ({
+          exitCode: 3,
+          output: `denied for ${Object.values(environment).join(' and ')}`,
+        }),
       });
       discovered.registerRoutes(app);
       const cli = {
@@ -11820,6 +11824,33 @@ test(
         new AbortController().signal,
       );
       assert.match(JSON.stringify(accountResult), /signed in as \[redacted\] and 42/);
+      const checked = await discovered.propose({
+        service: 'fixture-checked',
+        name: 'Fixture checked',
+        paths: [{ ...cli, env: ['FIXTURE_TOKEN', 'FIXTURE_ACCOUNT_ID'], testArgv: ['whoami'] }],
+      });
+      const checkedFailure = await app.inject({
+        method: 'POST',
+        url: `/api/apps/discovery/${new URL(checked.url, 'http://localhost:4310').searchParams.get('connect')}/complete`,
+        payload: {
+          token: { FIXTURE_TOKEN: 'synthetic-checked-token', FIXTURE_ACCOUNT_ID: '42' },
+          accountName: 'Checked',
+        },
+      });
+      assert.equal(checkedFailure.statusCode, 409);
+      assert.match(checkedFailure.body, /denied for \[redacted\] and 42/);
+      assert.doesNotMatch(checkedFailure.body, /synthetic-checked-token/);
+      const userOnly = await discovered.propose({
+        service: 'fixture-user',
+        name: 'Fixture user',
+        paths: [{ ...cli, env: ['FIXTURE_USERNAME'], testArgv: ['whoami'] }],
+      });
+      const singleFailure = await app.inject({
+        method: 'POST',
+        url: `/api/apps/discovery/${new URL(userOnly.url, 'http://localhost:4310').searchParams.get('connect')}/complete`,
+        payload: { token: 'synthetic-user', accountName: 'User' },
+      });
+      assert.match(singleFailure.body, /denied for synthetic-user/);
     } finally {
       await app.close();
       await pool.end();

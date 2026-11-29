@@ -873,17 +873,23 @@ export async function createDiscoveredConnections(
           error: cause,
           path,
         });
-        const values = typeof entered === 'string' ? [entered] : credentialValues(entered);
+        const settings =
+          typeof entered !== 'string'
+            ? entered
+            : names.length === 1
+              ? { [names[0]]: entered }
+              : undefined;
+        const values =
+          path.kind === 'cli' && settings
+            ? [...(names.length > 1 ? [token] : []), ...credentialValues(settings)]
+            : [token];
         const reason =
           cause instanceof Error && cause.message
             ? cause.message
             : status
               ? `The service answered ${status}.`
               : 'The service did not confirm access.';
-        const safe = [token, ...values].reduce(
-          (value, secret) => String(redact(value, secret)),
-          reason,
-        );
+        const safe = values.reduce((value, secret) => String(redact(value, secret)), reason);
         throw error(`The connection could not be verified: ${safe}`, 409);
       }
     }
@@ -1688,7 +1694,13 @@ export async function createDiscoveredConnections(
               : path.env.length > 1
                 ? z.record(envName, z.string()).parse(JSON.parse(token))
                 : { [path.env[0]]: token };
-          secrets.push(...credentialValues(environment));
+          if (path.kind === 'cli' && path.env)
+            secrets.splice(
+              0,
+              secrets.length,
+              ...(path.env.length > 1 ? [token] : []),
+              ...credentialValues(environment),
+            );
           let result: unknown;
           if (call.kind === 'http')
             result = await via(call.path).transport.http(
