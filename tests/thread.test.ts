@@ -14626,6 +14626,13 @@ test('a web search label keeps a known secret out even when operators or quotes 
   );
   assert.deepEqual(label, { detail: 'forecast' });
   assert.doesNotMatch(JSON.stringify(label), /alpha|beta/);
+  for (const emoji of ['🎉', '👨‍👩‍👧', '🇵🇹'])
+    assert.deepEqual(
+      webTarget('web_search', { query: `${'x'.repeat(38)}${emoji} party` }, String),
+      {
+        detail: `${'x'.repeat(38)}${emoji}…`,
+      },
+    );
 });
 
 test(

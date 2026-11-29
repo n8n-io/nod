@@ -191,7 +191,10 @@ export function webTarget(name: string, params: unknown, redact: (text: string) 
       .replace(/\s+/g, ' ')
       .trim();
     if (!text) return {};
-    const chars = Array.from(text);
+    const chars = Array.from(
+      new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text),
+      (part) => part.segment,
+    );
     return { detail: chars.length > 40 ? `${chars.slice(0, 39).join('').trimEnd()}…` : text };
   }
   if (name !== 'fetch_content') return {};
