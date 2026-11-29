@@ -10651,7 +10651,7 @@ test('Cloudflare catalogs and streams use only the owned account and gateway wit
               name:
                 url.searchParams.get('page') === '1'
                   ? '@cf/openai/gpt-oss-120b'
-                  : '@cf/moonshotai/kimi-k2.6',
+                  : '@cf/zai-org/glm-5.3',
             },
           ],
           result_info: { total_pages: 2 },
