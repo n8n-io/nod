@@ -590,7 +590,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           (
             await client.query<{ status: TurnStatus }>(
               `SELECT u.status FROM schedule_runs r ${runTurn}
-               WHERE r.owner_id=$1 AND r.schedule_id=$2 ORDER BY r.scheduled_for DESC,r.created_at DESC,r.id DESC LIMIT 1`,
+               WHERE r.owner_id=$1 AND r.schedule_id=$2 ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
               [ownerId, row.id],
             )
           ).rows[0]?.status === 'succeeded'
