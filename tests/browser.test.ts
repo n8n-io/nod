@@ -4912,6 +4912,18 @@ test('rich feedback redaction handles embedded JSON, identifying addresses, enco
     `${'a.zz/'.repeat(6000)} then example.com:8443 and example.com./synthetic-chained?q=1 at example.com.`,
   );
   assert.ok(chained.endsWith(' then [host] and [url] at [host].'), chained.slice(-60));
+  const links = createFeedbackRedactor({ secrets: [], profile: { names: [] } });
+  for (const [input, expected] of [
+    ['Open example.com/Private Records/Tax Return.pdf failed', 'Open [url] failed'],
+    ['fetch 10.1.2.3:8080/private-path failed', 'fetch [url] failed'],
+    ['fetch localhost:5678/private-path failed', 'fetch [url] failed'],
+    [
+      'request to http://localhost:5678/mcp failed, reason: connect ECONNREFUSED 127.0.0.1:5678',
+      'request to [url] (ECONNREFUSED)',
+    ],
+    ['GET https://example.com/private returned status 503', 'GET [url] (HTTP 503)'],
+  ])
+    assert.equal(links.text(input), expected);
   const concealedType = createFeedbackRedactor({ secrets: ['image'], profile: { names: [] } });
   assert.ok(
     !JSON.stringify(concealedType.value({ type: 'image', data: 'c3ludGhldGljIGltYWdl' })).includes(

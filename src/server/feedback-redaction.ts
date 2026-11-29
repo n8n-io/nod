@@ -31,7 +31,21 @@ const appFile =
 const className = /^[A-Za-z][A-Za-z0-9_$]{0,80}$/;
 const hostPattern =
   /\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})\b(?:\.(?=[:/?#]))?(?::\d{1,5})?/gi;
-const linkTail = /[/?#][^\s<>"']*/y;
+const pathTail = String.raw`[/?#][^\s<>"']*(?:[ \t]+(?:[^\s<>"']*[/\\][^\s<>"']*|[^\s<>"'./]+\.[A-Za-z0-9]{2,5}\b))*`;
+const linkTail = new RegExp(pathTail, 'y');
+const localHost = new RegExp(
+  String.raw`(?<![\w.-])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])(?::\d{1,5})?(?=[/?#])${pathTail}`,
+  'gi',
+);
+const reasonCodes =
+  /\b(?:ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|EPROTO|UND_ERR_[A-Z_]{1,30}|ERR_[A-Z_]{1,40}|CERT_[A-Z_]{1,30}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\b|\b(?:HTTP|status) ?([1-5]\d\d)\b/g;
+
+function linkMarker(removed: string) {
+  const codes = [
+    ...new Set([...removed.matchAll(reasonCodes)].map((m) => (m[1] ? `HTTP ${m[1]}` : m[0]))),
+  ].slice(0, 4);
+  return codes.length ? `[url] (${codes.join(', ')})` : '[url]';
+}
 
 function normalize(key: string) {
   return key.replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -120,6 +134,7 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
     decodeDepth = 0,
   ) {
     const spans: RedactionSpan[] = [];
+    const links: Array<{ start: number; end: number }> = [];
     for (const span of [...personalSpans(input), ...literalSpans(input), ...secretTextSpans(input)])
       addRedactionSpan(spans, span.start, span.end, span.replacement);
     const whole = (pattern: RegExp, replacement: string) =>
@@ -145,12 +160,14 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
       const tailPattern = new RegExp(linkTail);
       tailPattern.lastIndex = match.index + match[0].length;
       const tail = tailPattern.exec(input)?.[0] ?? '';
-      addRedactionSpan(
-        spans,
-        match.index,
-        match.index + match[0].length + tail.length,
-        tail ? '[url]' : '[host]',
-      );
+      const end = match.index + match[0].length + tail.length;
+      if (tail) links.push({ start: match.index, end });
+      addRedactionSpan(spans, match.index, end, tail ? linkMarker(tail) : '[host]');
+    });
+    redactionMatches(input, localHost, (match) => {
+      const end = match.index + match[0].length;
+      links.push({ start: match.index, end });
+      addRedactionSpan(spans, match.index, end, linkMarker(match[0]));
     });
     redactionMatches(input, /[^\s<>"']*%[0-9a-f]{2}[^\s<>"']*/gi, (match) => {
       const encoded = match[0];
@@ -210,7 +227,11 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
       );
     }
     const quotedLocations: Array<{ start: number; end: number }> = [];
-    const location = (pattern: RegExp, replacement: string, quoted = false) =>
+    const location = (
+      pattern: RegExp,
+      replacement: string | ((removed: string) => string),
+      quoted = false,
+    ) =>
       redactionMatches(
         input,
         pattern,
@@ -230,14 +251,20 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
           )
             return;
           const position = stack ? (match[0].match(/:\d+:\d+[),;]*$/)?.[0] ?? '') : '';
-          addRedactionSpan(spans, start, end - position.length, replacement);
+          if (typeof replacement === 'function') links.push({ start, end: end - position.length });
+          addRedactionSpan(
+            spans,
+            start,
+            end - position.length,
+            typeof replacement === 'function' ? replacement(match[0]) : replacement,
+          );
         },
         true,
       );
     location(/(["'])(?:https?|wss?|ftp|file):\/\/[^\r\n]*?\1/gi, '[url]', true);
     location(/(["'])(?:[A-Za-z]:[\\/]|~?\/)[^\r\n]*?\1/g, '[path]', true);
-    location(/\b(?:https?|wss?|ftp|file):\/\/[^\r\n]+/gi, '[url]');
-    location(/\b(?:https?|wss?|ftp|file)%3a(?:%2f){2}[^\r\n]+/gi, '[url]');
+    location(/\b(?:https?|wss?|ftp|file):\/\/[^\r\n]+/gi, linkMarker);
+    location(/\b(?:https?|wss?|ftp|file)%3a(?:%2f){2}[^\r\n]+/gi, linkMarker);
     location(
       /(?:[A-Za-z]:[\\/]|(?:~\/|\/(?:Users|home)\/[^/\r\n]+\/|\/(?:root|private|var|tmp|Volumes|mnt|media|run\/media|workspace|app|data)\/))[^\r\n]*/g,
       '[path]',
@@ -247,7 +274,15 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
       '[path]',
     );
     for (const frame of frames) addRedactionSpan(spans, frame.start, frame.end, frame.replacement);
-    return spans;
+    return spans.filter(
+      (span) =>
+        !links.some(
+          (link) =>
+            span.start >= link.start &&
+            span.end <= link.end &&
+            (span.start > link.start || span.end < link.end),
+        ),
+    );
   }
 
   function value(input: unknown): unknown {
