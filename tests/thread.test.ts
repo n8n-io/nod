@@ -28,6 +28,7 @@ import {
 import {
   ContextLimitError,
   ModelRequestError,
+  InvalidToolCallsError,
   OutputLimitError,
   ToolFailureError,
   type RuntimeContext,
@@ -691,6 +692,8 @@ test(
           throw new Error('Synthetic runtime failure.');
         if (context.prompt === 'output limit fixture')
           throw new OutputLimitError('Synthetic output limit.');
+        if (context.prompt === 'invalid tool calls fixture')
+          throw new InvalidToolCallsError('Synthetic invalid tool calls.');
         if (context.prompt === 'tool refusal fixture')
           throw new ToolFailureError('The bash tool failed five times. Trust refused the command.');
         if (context.prompt === 'disk full fixture')
@@ -805,7 +808,7 @@ test(
           taken.set(context.turnId, messages);
           if (messages.length) await context.manage('provenance_fixture', {});
         }
-        if (context.attachments.length)
+        if (context.attachments[0]?.workspaceFile)
           stagedReads.set(context.prompt, await readFile(context.attachments[0].path, 'utf8'));
         workspaceListings.set(context.prompt, await readdir(context.workspacePath));
         const modelError = modelErrors.get(context.prompt);
@@ -3746,29 +3749,60 @@ test(
         assert.doesNotMatch(draft.summary, /Synthetic runtime failure/);
       });
 
-      await t.test('a reply cut off at its output limit offers no bug report', async () => {
-        const failed = await thread.submitUserMessage('output limit fixture');
-        await waitFor(settled(failed.turnId));
-        const shown = async () =>
-          (
-            await db.pool.query(
-              "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant' AND stream_id=$2",
-              [failed.turnId, `failure:${failed.turnId}`],
-            )
-          ).rows.map((row) => row.presentation);
-        await waitFor(async () => (await shown()).length === 1);
-        assert.equal((await shown())[0]?.type, undefined);
-        const turn = (
-          await db.pool.query('SELECT status,error,withdrawn FROM turns WHERE id=$1', [
-            failed.turnId,
-          ])
-        ).rows[0];
-        assert.deepEqual(turn, {
-          status: 'failed',
-          error: 'Synthetic output limit.',
-          withdrawn: false,
-        });
-      });
+      await t.test(
+        'a cut-off reply or invalid tool calls count as model failures without withdrawing the turn',
+        async () => {
+          dependencies.modelAlternative = () => 'Synthetic alternative connection.';
+          try {
+            for (const [prompt, error, failureClass] of [
+              ['output limit fixture', 'Synthetic output limit.', 'output_limit'],
+              ['invalid tool calls fixture', 'Synthetic invalid tool calls.', 'invalid_tool_calls'],
+            ] as const) {
+              const drafts = (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0]
+                .count;
+              const failed = await thread.submitUserMessage(prompt);
+              await waitFor(settled(failed.turnId));
+              const shown = async () =>
+                (
+                  await db.pool.query(
+                    "SELECT text,presentation FROM messages WHERE turn_id=$1 AND role='assistant' AND stream_id=$2",
+                    [failed.turnId, `failure:${failed.turnId}`],
+                  )
+                ).rows;
+              await waitFor(async () => (await shown()).length === 1);
+              const [message] = await shown();
+              assert.equal(message.presentation, null);
+              assert.match(message.text, /Synthetic alternative connection\./);
+              assert.equal(
+                (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0].count,
+                drafts,
+              );
+              const turn = (
+                await db.pool.query('SELECT status,error,withdrawn FROM turns WHERE id=$1', [
+                  failed.turnId,
+                ])
+              ).rows[0];
+              assert.deepEqual(turn, { status: 'failed', error, withdrawn: false });
+              await waitFor(() =>
+                analyticsEvents.some(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(failed.turnId),
+                ),
+              );
+              const completed = analyticsEvents.find(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(failed.turnId),
+              )!;
+              assert.equal(completed.properties.failure_reason, 'model');
+              assert.equal(completed.properties.failure_class, failureClass);
+            }
+          } finally {
+            delete dependencies.modelAlternative;
+          }
+        },
+      );
 
       await t.test('an exhausted tool refusal reports the cause without a bug report', async () => {
         const drafts = (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0].count;
@@ -4059,6 +4093,66 @@ test(
             await readFile(join(workspace, staged), 'utf8'),
             'synthetic attachment bytes',
           );
+        },
+      );
+
+      await t.test(
+        'an attachment reaches the model while the private computer is down',
+        async () => {
+          const pixel = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5ZkAAAAASUVORK5CYII=',
+            'base64',
+          );
+          const photo = await storeArtifact(pixel, 'down.png', 'image/png');
+          const notes = await storeArtifact(
+            Buffer.from('synthetic notes'),
+            'down.txt',
+            'text/plain',
+          );
+          const reads = new Map<string, string>();
+          inspectObserver = async (context) => {
+            if (context.prompt === 'computer down fixture')
+              reads.set(
+                context.turnId,
+                Buffer.from(
+                  await context.readAttachment!(
+                    { id: photo.id, mimeType: photo.mimeType },
+                    1024,
+                    context.signal,
+                  ),
+                ).toString('base64'),
+              );
+            return undefined;
+          };
+          let available = false;
+          dependencies.writeArtifact = async () => {
+            throw new Error('Nod’s private computer is unavailable. Synthetic setup failure.');
+          };
+          dependencies.workspaceAvailable = () => available;
+          try {
+            const down = await thread.submitUserMessage('computer down fixture', [photo, notes]);
+            await waitFor(settled(down.turnId));
+            assert.equal(await turnStatus(down.turnId), 'succeeded');
+            assert.deepEqual(
+              ran(down.turnId)?.attachments.map(({ mimeType, workspaceFile }) => ({
+                mimeType,
+                workspaceFile,
+              })),
+              [
+                { mimeType: 'image/png', workspaceFile: undefined },
+                { mimeType: 'text/plain', workspaceFile: undefined },
+              ],
+            );
+            assert.equal(reads.get(down.turnId), pixel.toString('base64'));
+            available = true;
+            const failing = await thread.submitUserMessage('computer down fixture', [photo]);
+            await waitFor(settled(failing.turnId));
+            assert.equal(await turnStatus(failing.turnId), 'failed');
+          } finally {
+            inspectObserver = undefined;
+            delete dependencies.writeArtifact;
+            delete dependencies.workspaceAvailable;
+          }
         },
       );
 

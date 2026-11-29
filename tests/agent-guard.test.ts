@@ -16,6 +16,7 @@ import {
   appConfirmation,
   ContextLimitError,
   ModelRequestError,
+  InvalidToolCallsError,
   OutputLimitError,
   ToolFailureError,
 } from '../src/ports/agent.ts';
@@ -439,6 +440,51 @@ test('native visual replies need no filler and deduplicate only identical conten
       ...(!background ? [{ text: 'An additional verified result.' }] : []),
     ]);
   }
+});
+
+test('a card still invalid after one correction is dropped so its text reaches the owner', async () => {
+  const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+  const invalid = { type: 'items', title: 'Synthetic options', items: [] };
+  const result = await fixture(
+    async (tools, emit, options) => {
+      const first = await call(tools, 'send_message', {
+        text: 'The synthetic comparison is ready.',
+        presentation: invalid,
+      }).catch((error: unknown) => error);
+      assert.ok(first instanceof Error);
+      assert.match(first.message, /Invalid send_message arguments at \/presentation/);
+      assert.equal(options.shouldStop([{ name: 'send_message', error: first.message }]), false);
+      await assert.rejects(
+        call(tools, 'send_message', {
+          text: 'Choose one synthetic option.',
+          presentation: { ...invalid, pick: { question: 'Which?' } },
+        }),
+        /Invalid send_message arguments at \/presentation/,
+      );
+      await assert.rejects(
+        call(tools, 'send_message', { text: ' ', presentation: invalid }),
+        /Invalid send_message arguments at \/presentation/,
+      );
+      const sent = await call(tools, 'send_message', {
+        text: 'The synthetic comparison is ready.',
+        presentation: invalid,
+      });
+      const notes = sent.content.flatMap((part) => (part.type === 'text' ? [part.text] : []));
+      assert.equal(JSON.parse(notes[0]!).delivered, true);
+      assert.match(
+        notes.at(-1)!,
+        /delivered without its card.*\/presentation.*Do not send it again/,
+      );
+      emit({ type: 'final', text: '' });
+    },
+    {
+      reply: async (text, _id, _replyTo, presentation) => {
+        delivered.push({ text, ...(presentation ? { presentation } : {}) });
+      },
+    },
+  );
+  assert.equal(result.result.status, 'succeeded');
+  assert.deepEqual(delivered, [{ text: 'The synthetic comparison is ready.' }]);
 });
 
 test('final replies finish after persistence, retain staged files and speech, and leave later messages queued', async () => {
@@ -3821,7 +3867,9 @@ test('repeated input, sign-in and action review failures stop while source text 
         }
       }),
       (error: unknown) =>
-        error instanceof ToolFailureError && /failed five times/.test(error.message),
+        error instanceof ToolFailureError &&
+        /failed five times/.test(error.message) &&
+        error instanceof InvalidToolCallsError === reason.startsWith('Invalid '),
     );
     assert.equal(calls, 5);
   }
