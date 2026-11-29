@@ -799,6 +799,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       let local = assistantModels(
         provider === 'ant-ling' ? [antLingModel] : (await runtime()).getModels(provider),
       );
+      if (provider === 'openai') {
+        const own = openAIModels(credential?.type === 'api_key' ? credential.region : undefined);
+        local = [...local.filter((m) => !own.some(({ id }) => id === m.id)), ...own];
+      }
       if (provider === 'openai' && method === 'api_key') {
         const baseUrl = openAIBaseUrl(
           credential?.type === 'api_key' ? credential.region : undefined,
@@ -904,12 +908,6 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         const ids = new Set(
           list.filter((m) => !m.visibility || m.visibility === 'list').map((m) => m.slug ?? m.id),
         );
-        if (provider === 'openai')
-          local.push(
-            ...openAIModels(credential.type === 'api_key' ? credential.region : undefined).filter(
-              (model) => !local.some(({ id }) => id === model.id),
-            ),
-          );
         return local.filter((m) => ids.has(m.id)).map(definition);
       }
       const list = entries(
