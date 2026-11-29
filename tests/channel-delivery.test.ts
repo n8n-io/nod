@@ -139,6 +139,15 @@ test('a long reply split inside a code block keeps every part a whole code block
   }
   assert.ok(parts.slice(1).every((part) => part.startsWith('```python\n')));
   assert.equal(parts.join('\n').split('def f').length - 1, 400);
+  const indented = splitText(`\`\`\`python\n${'a = 1\n'.repeat(5)}    return a\n\`\`\``, 30);
+  assert.ok(indented.some((part) => part.includes('\n    return a')));
+  const quoted = splitText(`> \`\`\`\n${'> line\n'.repeat(20)}> \`\`\``, 40);
+  assert.ok(quoted.slice(1).every((part) => part.startsWith('> ```\n')));
+  assert.ok(quoted.slice(0, -1).every((part) => part.endsWith('\n> ```')));
+  assert.deepEqual(splitText('👨‍👩‍👧x', 1), ['👨‍👩‍👧', 'x']);
+  const { canDeliverWhatsAppLiteral } = await import('../src/providers/chat-sdk/format.ts');
+  const literal = 'x'.repeat(4050);
+  assert.equal(canDeliverWhatsAppLiteral(`\`\`\`\n${literal}\n\`\`\``, literal), false);
 });
 
 test('channel verification keeps service failures specific and removes submitted secrets', async () => {
