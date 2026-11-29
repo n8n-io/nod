@@ -11,20 +11,21 @@ function redactPreview(value, secrets) {
 
 export function assistantNotificationPreview(message, secrets = []) {
   function plain(value) {
-    const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-    const source = redactPreview(value, secrets).slice(0, 16_384);
+    const entities = { amp: '&', lt: '', gt: '', quot: '"', apos: "'", nbsp: ' ' };
+    const source = redactPreview(value, secrets).slice(0, 16_384).replace(/[]/g, '');
     const text = source
       .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity) => {
         if (!entity.startsWith('#')) return entities[entity.toLowerCase()] || match;
         const code =
           entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+        if (code === 60 || code === 62) return code === 60 ? '' : '';
         return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
       })
       .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
       .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
       .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, '')
       .replace(/^\s*\[[^\]\n]+\]:[^\n]*$/gm, '')
-      .replace(/!?\[([^\]\n]*)\]\([^\n)]*\)/g, '$1')
+      .replace(/!?\[([^\]\n]*)\]\((?:[^\n()]|\([^\n()]*\))*\)/g, '$1')
       .replace(/!?\[([^\]\n]+)\]\[[^\]\n]*\]/g, '$1')
       .replace(/<[A-Za-z/!?][^>]*>/g, '')
       .replace(/\bhttps?:\/\/[^\s<>()]+/gi, (url) => {
@@ -42,7 +43,9 @@ export function assistantNotificationPreview(message, secrets = []) {
       .replace(
         /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069]/g,
         '',
-      );
+      )
+      .replace(//g, '<')
+      .replace(//g, '>');
     return redactPreview(text, secrets).replace(/\s+/g, ' ').trim();
   }
   let text = plain(typeof message?.text === 'string' ? message.text : '');
