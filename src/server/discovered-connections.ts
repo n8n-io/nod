@@ -139,6 +139,15 @@ function credentialExpression(variant: string) {
 
 type CredentialVariant = { value: string; expression: RegExp };
 
+function credentialValues(environment: Record<string, string>) {
+  return Object.entries(environment)
+    .filter(
+      ([name]) =>
+        /TOKEN|KEY|SECRET|PASSWORD/.test(name) || !/(?:_ID|_SID|USERNAME|USER|EMAIL)$/.test(name),
+    )
+    .map(([, value]) => value);
+}
+
 function redactText(value: string, variants: CredentialVariant[]) {
   return variants.reduce((text, variant) => text.replace(variant.expression, '[redacted]'), value);
 }
@@ -864,7 +873,7 @@ export async function createDiscoveredConnections(
           error: cause,
           path,
         });
-        const values = typeof entered === 'string' ? [entered] : Object.values(entered);
+        const values = typeof entered === 'string' ? [entered] : credentialValues(entered);
         const reason =
           cause instanceof Error && cause.message
             ? cause.message
@@ -1679,7 +1688,7 @@ export async function createDiscoveredConnections(
               : path.env.length > 1
                 ? z.record(envName, z.string()).parse(JSON.parse(token))
                 : { [path.env[0]]: token };
-          secrets.push(...Object.values(environment));
+          secrets.push(...credentialValues(environment));
           let result: unknown;
           if (call.kind === 'http')
             result = await via(call.path).transport.http(

@@ -11786,6 +11786,40 @@ test(
         new AbortController().signal,
       );
       assert.deepEqual(environments.at(-1), { FIXTURE_TOKEN: 'synthetic-tool-token' });
+      const account = await discovered.propose({
+        service: 'fixture-account',
+        name: 'Fixture account',
+        paths: [{ ...cli, env: ['FIXTURE_TOKEN', 'FIXTURE_ACCOUNT_ID'] }],
+      });
+      const accountId = new URL(account.url, 'http://localhost:4310').searchParams.get('connect');
+      assert.equal(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/apps/discovery/${accountId}/complete`,
+            payload: {
+              token: { FIXTURE_TOKEN: 'synthetic-account-token', FIXTURE_ACCOUNT_ID: '42' },
+              accountName: 'Account',
+            },
+          })
+        ).statusCode,
+        200,
+      );
+      const accountRow = await pool.query<{ id: string; paths: Array<{ id: string }> }>(
+        "SELECT id,paths FROM discovered_connections WHERE owner_id=$1 AND service='fixture-account'",
+        [owner],
+      );
+      const accountResult = await discovered.execute(
+        'CONNECTED_CLI',
+        {
+          connectionId: accountRow.rows[0].id,
+          pathId: accountRow.rows[0].paths[0].id,
+          argv: ['whoami'],
+        },
+        { threadId: randomUUID(), turnId: randomUUID() },
+        new AbortController().signal,
+      );
+      assert.match(JSON.stringify(accountResult), /signed in as \[redacted\] and 42/);
     } finally {
       await app.close();
       await pool.end();
