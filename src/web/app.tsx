@@ -5,7 +5,7 @@ import { Usage } from './pages/usage';
 import { Vault } from './pages/vault';
 import { Apps } from './pages/apps';
 import { Channels } from './pages/channels';
-import { Credentials, Payment } from './pages/credentials';
+import { Payment } from './pages/payment';
 import { Scheduled } from './pages/tasks';
 import { PreparedWork } from './pages/prepared';
 import { useAppState } from './hooks/use-app-state';
@@ -18,6 +18,7 @@ import { SetupProgress } from './components/setup-progress';
 import { ServerAccess } from './components/server-access';
 import { Sidebar } from './components/sidebar';
 import { DesktopToolbar } from './components/desktop-toolbar';
+import { ComputerNotice } from './components/computer-notice';
 import { DesktopUpdateToast } from './components/desktop-update-toast';
 import { SidebarToggle } from './components/sidebar-toggle';
 import { FeedbackDialog } from './components/feedback';
@@ -39,6 +40,7 @@ import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
 import { finishOnboarding } from './lib/onboarding';
 import {
+  desktopRuntimeAvailable,
   desktopSettingsAvailable,
   desktopRendererReady,
   onFeedbackRequested,
@@ -108,7 +110,9 @@ function Workspace({
   settings: ReactNode;
   onReturnToMemory?(): void;
 }) {
-  const { state, streams, error, connected, refresh } = useAppState(session.user!.id);
+  const { state, streams, error, connected, refresh, resetConversation } = useAppState(
+    session.user!.id,
+  );
   const unread = useChatUnread(session.user!.id, state);
   useBrowserNotifications(session.user!.id, state);
   useSavedDateFormat();
@@ -226,6 +230,12 @@ function Workspace({
             <div className="chat-route" hidden={path !== '/'}>
               {state ? (
                 <Chat
+                  turnTraces={session.capabilities.turnTraces === true}
+                  onReset={
+                    session.capabilities.turnTraces === true
+                      ? (threadId) => resetConversation(threadId, true)
+                      : undefined
+                  }
                   ownerId={session.user!.id}
                   state={state}
                   streams={streams}
@@ -265,7 +275,7 @@ function Workspace({
             {(path === '/usage' || path === '/vault') && (
               <>
                 <Usage hidden={path !== '/usage'} />
-                <Vault hidden={path !== '/vault'} onAsk={askInChat} />
+                <Vault hidden={path !== '/vault'} />
               </>
             )}
             {path === '/apps' && (
@@ -400,11 +410,7 @@ function AuthenticatedApp({
   const onboarding =
     finishingOnboarding || !session.settings!.onboardingCompleted || replayingOnboarding(path);
   useEffect(() => {
-    if (
-      !onboarding ||
-      path === '/browser' ||
-      /^\/(vault|credentials|payments)\/[^/]+\/?$/.test(path)
-    )
+    if (!onboarding || path === '/browser' || /^\/payments\/[^/]+\/?$/.test(path))
       desktopRendererReady();
   }, [onboarding, path]);
   const [settingsRequest, setSettingsRequest] = useState(0);
@@ -530,7 +536,7 @@ function AuthenticatedApp({
     onTraces: (traces) => onAccountUpdate({ traces }),
   };
   const allowed = path !== '/browser' || session.capabilities.developer;
-  const match = /^\/(vault|credentials|payments)\/([^/]+)\/?$/.exec(path);
+  const payment = /^\/payments\/([^/]+)\/?$/.exec(path);
   return (
     <>
       {!allowed ? (
@@ -550,12 +556,8 @@ function AuthenticatedApp({
             onFocusMessage={setBrowserNotificationTarget}
           />
         )
-      ) : match ? (
-        match[1] === 'payments' ? (
-          <Payment key={match[2]} id={match[2]} />
-        ) : (
-          <Credentials key={match[2]} id={match[2]} />
-        )
+      ) : payment ? (
+        <Payment key={payment[1]} id={payment[1]} />
       ) : onboarding ? (
         <Onboarding
           user={session.user!}
@@ -679,7 +681,7 @@ function AccountApp({
   }, [sessionState.loading, session?.user, session?.settings]);
   useLayoutEffect(() => {
     if (sessionState.loading || !session?.user) return;
-    const secure = /^\/(?:vault|credentials|payments)\/[^/]+\/?$/.test(path) || path === '/browser';
+    const secure = /^\/payments\/[^/]+\/?$/.test(path) || path === '/browser';
     if (path === '/memory' && session.settings?.onboardingCompleted) return;
     capturePageview(
       (!session.settings?.onboardingCompleted || replayingOnboarding(path)) && !secure
@@ -696,7 +698,7 @@ function AccountApp({
   }, [path, sessionState.loading, session]);
   useEffect(() => {
     if (sessionState.loading || !session?.user || !session.settings) return;
-    const secure = /^\/(?:vault|credentials|payments)\/[^/]+\/?$/.test(path) || path === '/browser';
+    const secure = /^\/payments\/[^/]+\/?$/.test(path) || path === '/browser';
     const next =
       !session.settings.onboardingCompleted && !secure
         ? '/onboarding'
@@ -784,7 +786,12 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
           onFeedbackHandled={() => setFeedbackRequest(0)}
         />
       )}
-      {desktopSettingsAvailable() && !updating && <DesktopUpdateToast />}
+      {desktopSettingsAvailable() && !updating && (
+        <div className="desktop-toasts">
+          {desktopRuntimeAvailable() && <ComputerNotice />}
+          <DesktopUpdateToast />
+        </div>
+      )}
     </>
   );
 }

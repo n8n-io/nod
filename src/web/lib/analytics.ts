@@ -26,12 +26,15 @@ type AnalyticsEvents = {
   app_opened: {
     entry: 'native_setup' | 'app_ui';
     server_connection_telemetry_available?: true;
+    login_item?: 'registered' | 'not_registered' | 'unknown';
+    since_boot?: 'under_5m' | 'under_1h' | 'over_1h';
   };
+  login_item_observed: { login_item: 'registered' | 'not_registered' };
   onboarding_step_viewed: {
     step: OnboardingStep;
     direction: 'forward' | 'back';
   };
-  onboarding_step_skipped: { step: 'email' };
+  onboarding_step_skipped: { step: 'email' | 'notifications' };
   onboarding_profile_answered: {
     scope: ProfileScope | 'skipped';
     role_owner: boolean;
@@ -58,7 +61,10 @@ type AnalyticsEvents = {
   onboarding_updates_email_submitted: undefined;
   local_setting_changed:
     | { setting: 'theme'; value: 'light' | 'dark' | 'system' }
-    | { setting: 'launch_at_login' | 'desktop_notifications'; value: 'enabled' | 'disabled' }
+    | {
+        setting: 'launch_at_login' | 'keep_awake' | 'desktop_notifications' | 'notification_sound';
+        value: 'enabled' | 'disabled';
+      }
     | { setting: 'browser_notifications'; value: 'enabled' | 'disabled' | 'dismissed' };
   notification_opened: { kind: 'reply' };
   app_connection_completed: { entry: 'apps' | 'chat' | 'onboarding' | 'manage' };
@@ -107,7 +113,7 @@ type AnalyticsEvents = {
   };
   app_connect_clicked: {
     entry: 'apps' | 'chat' | 'onboarding' | 'manage';
-    result: 'opened' | 'needs_access_setup';
+    result: 'opened' | 'needs_access_setup' | 'channels';
   };
   model_selected: {
     provider: ModelProvider | 'other';
@@ -151,6 +157,11 @@ const presentationKinds = [
   'chart',
   'apps',
   'diagram',
+  'items',
+  'schedule',
+  'facts',
+  'compare',
+  'draft',
 ];
 const artifactKinds = [
   'image',
@@ -170,12 +181,18 @@ const artifactKinds = [
   'file',
 ];
 const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unknown[]>> = {
-  app_opened: { entry: ['native_setup', 'app_ui'], server_connection_telemetry_available: [true] },
+  app_opened: {
+    entry: ['native_setup', 'app_ui'],
+    server_connection_telemetry_available: [true],
+    login_item: ['registered', 'not_registered', 'unknown'],
+    since_boot: ['under_5m', 'under_1h', 'over_1h'],
+  },
+  login_item_observed: { login_item: ['registered', 'not_registered'] },
   onboarding_step_viewed: {
     step: onboardingSteps,
     direction: ['forward', 'back'],
   },
-  onboarding_step_skipped: { step: ['email'] },
+  onboarding_step_skipped: { step: ['email', 'notifications'] },
   onboarding_profile_answered: {
     scope: [...profileScopes.map((option) => option.id), 'skipped'],
     role_owner: booleans,
@@ -201,7 +218,14 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   onboarding_community_opened: { channel: ['discord', 'forum'] },
   onboarding_updates_email_submitted: {},
   local_setting_changed: {
-    setting: ['theme', 'launch_at_login', 'desktop_notifications', 'browser_notifications'],
+    setting: [
+      'theme',
+      'launch_at_login',
+      'keep_awake',
+      'desktop_notifications',
+      'notification_sound',
+      'browser_notifications',
+    ],
     value: ['light', 'dark', 'system', 'enabled', 'disabled', 'dismissed'],
   },
   notification_opened: { kind: ['reply'] },
@@ -255,7 +279,7 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   },
   app_connect_clicked: {
     entry: ['apps', 'chat', 'onboarding', 'manage'],
-    result: ['opened', 'needs_access_setup'],
+    result: ['opened', 'needs_access_setup', 'channels'],
   },
   model_selected: {
     provider: [...modelProviders, 'other'],
@@ -485,6 +509,7 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
     (event.event === 'answer_choices_viewed' ||
       event.event === 'answer_choices_selected' ||
       event.event === 'chat_message_sent' ||
+      event.event === 'login_item_observed' ||
       event.event === 'presentation_action') &&
     Object.entries(allowed).some(([key, values]) => !values.includes(event.properties[key]))
   )
@@ -688,6 +713,12 @@ function captureAppOpened(path: string) {
               ...(opening.entry === 'native_setup' &&
               opening.serverConnectionTelemetryAvailable === true
                 ? { server_connection_telemetry_available: true }
+                : {}),
+              ...(opening.entry === 'app_ui' && opening.loginItem
+                ? { login_item: opening.loginItem }
+                : {}),
+              ...(opening.entry === 'app_ui' && opening.sinceBoot
+                ? { since_boot: opening.sinceBoot }
                 : {}),
             },
             {

@@ -1,20 +1,23 @@
 import { transaction } from './transaction.ts';
-import { mkdir } from 'node:fs/promises';
+import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { isEnterKey } from '../shared/browser-keys.ts';
 import { z } from 'zod';
 import {
   appConfirmation,
+  ContextLimitError,
+  ModelRequestError,
+  OutputLimitError,
   type Agent,
   type BrowserStep,
   type RuntimeObservation,
 } from '../ports/agent.ts';
 import {
   apiKeyConnectionProviders,
-  lightestEffort,
+  checkEffort,
   modelProviderInfo,
   modelProviderNames,
   modelProviders,
@@ -53,7 +56,6 @@ import { hasWorkspaceFiles, saveIntegrationFiles } from './integration-files.ts'
 import { privateEmailResult } from './integration-result.ts';
 import { createMailCheck } from './mail-check.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
-import type { PasswordManager } from '../ports/password-manager.ts';
 import type { Trash } from '../ports/trash.ts';
 import type { DesktopControl } from '../ports/desktop.ts';
 import { desktopTrash } from '../providers/trash.ts';
@@ -79,11 +81,6 @@ import { createWhatsAppLinkedTransport } from '../providers/chat-sdk/whatsapp.ts
 import { combineMessagingTransports } from '../providers/chat-sdk/combined.ts';
 import { createChatSdkSetupVerifier } from '../providers/chat-sdk/settings.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
-import {
-  createOnePassword,
-  desktopOnePassword,
-  forkedOnePassword,
-} from '../providers/onepassword/index.ts';
 import { createComposioProvider } from '../providers/composio/integrations.ts';
 import { createComposioProxy } from '../providers/composio/proxy.ts';
 import {
@@ -91,6 +88,7 @@ import {
   ownerAddress,
   ownerFetch,
   publicHttps,
+  safeRemoteFetch,
 } from '../providers/discovered/remote.ts';
 import { createDiscoveredOAuth } from '../providers/discovered/oauth.ts';
 import { createDiscoveredConnections } from './discovered-connections.ts';
@@ -128,7 +126,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { createAgentRuntime } from '../runtime/index.ts';
 import { coreSkills } from '../runtime/prompt.ts';
 import { createApp } from './app.ts';
-import { credentialRequestKey, traceKey } from './access.ts';
+import { traceKey } from './access.ts';
 import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
 import { createChatVerification } from './chat-verification.ts';
@@ -152,7 +150,6 @@ import type { TrustBasis } from './trust-basis.ts';
 import {
   validateInstructionRevision,
   validateScheduledInstructions,
-  instructionSourceMessageIds,
   type InstructionRevision,
 } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
@@ -161,9 +158,17 @@ import { createChannels } from './channels.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
 import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
-import { configuration, dataRoot, desktopMode, ownerId, publicOrigin } from './config.ts';
+import {
+  configuration,
+  dataRoot,
+  desktopMode,
+  developmentMode,
+  ownerId,
+  publicOrigin,
+} from './config.ts';
 import { createAccountStore } from './account-store.ts';
 import { createModelTraces, type ModelTraceGate } from './traces.ts';
+import { createTurnTraces } from './turn-traces.ts';
 import { runtimeAccount } from './account-profile.ts';
 import { createAccountSession } from './account.ts';
 import { connectedGmail } from '../shared/onboarding.ts';
@@ -186,7 +191,7 @@ import {
   createTextRedactor,
   environmentSecrets,
 } from './redaction.ts';
-import { createLedger, limitsInput } from './ledger.ts';
+import { createLedger, limitsInput, spendingLimitReached } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds, recordedTitle } from './action-presentation.ts';
 import { usageFileName, usagePdf } from './usage-report.ts';
@@ -197,6 +202,7 @@ import { createPersonalService } from './personal.ts';
 import { createOnboardingSuggestions } from './onboarding-suggestions.ts';
 import { createOnboardingProfile } from './onboarding-profile.ts';
 import { createMemoryLearning, initializeMemoryLearning } from './memory-learning.ts';
+import { createProcedureCurator } from './procedure-curator.ts';
 import { createScheduleIdeas } from './schedule-ideas.ts';
 import { createMemoryService, importMemoryFile } from './memory.ts';
 import { createMemoryRecall } from './memory-recall.ts';
@@ -212,12 +218,11 @@ import {
   lockThread,
   reactToAssistantMessage,
   resumeAfterConnection,
-  resumeAfterCredentials,
   resumeAfterPayment,
-  retryCredentials,
   startThreadWorkers,
   stopSignal,
   stopThreadWorkers,
+  sweepExpiredTurns,
   withTurnLock,
   workOrigin,
   type TurnRef,
@@ -235,7 +240,6 @@ import {
 } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
-import { BrowserConnectionError, createBrowserConnections } from './browser-connections.ts';
 import { cachedIcons, registerLinkOpened } from './link-previews.ts';
 import { appPages } from '../shared/app-links.ts';
 export interface ApplicationAdapters {
@@ -254,7 +258,6 @@ export interface ApplicationAdapters {
   integrations: IntegrationProvider;
   observations?: ObservationProvider[];
   keyStore: CredentialKeyStore;
-  passwordManager?: PasswordManager;
   trash?: Trash;
   desktop?: DesktopControl;
   keepAwake?: KeepAwake;
@@ -343,6 +346,7 @@ export function modelEnvironment(
 
 export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
+  computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
 ): ApplicationAdapters {
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
@@ -401,6 +405,12 @@ export function createDefaultAdapters(
     }),
     env.NOD_APP_VERSION,
   );
+  const captureOnly = {
+    active: () => false,
+    record: () => {},
+    capturing: () => traces.capturing(),
+    capture: (...args: Parameters<typeof traces.capture>) => traces.capture(...args),
+  };
   const modelCurator = createPiMemoryCurator({
     get provider() {
       return models.current.provider;
@@ -417,12 +427,12 @@ export function createDefaultAdapters(
       const access = await models.resolve();
       return {
         ...access,
-        effort: lightestEffort(access.definition.choice.efforts),
+        effort: checkEffort(access.definition.choice.efforts),
         ...(access.textModel
           ? {
               textModel: {
                 ...access.textModel,
-                effort: lightestEffort(access.textModel.definition.choice.efforts),
+                effort: checkEffort(access.textModel.definition.choice.efforts),
               },
             }
           : {}),
@@ -518,9 +528,10 @@ export function createDefaultAdapters(
       configRoot: join(dataRoot, 'pi'),
       traces,
     }),
-    computer: createContainerBrowserComputer({ dataRoot, container: env.BROWSER_CONTAINER }),
-    passwordManager: createOnePassword({
-      open: desktopMode ? desktopOnePassword() : forkedOnePassword(env.NOD_APP_VERSION || 'source'),
+    computer: createContainerBrowserComputer({
+      dataRoot,
+      container: env.BROWSER_CONTAINER,
+      ready: computer?.ready,
     }),
     trash: desktopMode ? desktopTrash() : undefined,
     desktop: desktopMode ? desktopControl() : undefined,
@@ -528,6 +539,8 @@ export function createDefaultAdapters(
     workspace: createDockerWorkspace({
       container: env.WORKSPACE_CONTAINER || 'nod-workspace',
       workspaceRoot: join(dataRoot, 'workspaces'),
+      ready: computer?.ready,
+      available: computer?.available,
     }),
     localSpeech,
     speechInputFormat: (voice) => {
@@ -632,6 +645,7 @@ export function createDefaultAdapters(
       },
       resolve: () => models.resolveClassification(true),
       configured: () => models.hasClassificationModel(true),
+      traces: captureOnly,
     }),
     classificationCurator: createPiMemoryCurator({
       get provider() {
@@ -639,6 +653,7 @@ export function createDefaultAdapters(
       },
       resolve: () => models.resolveClassification(),
       configured: () => models.hasClassificationModel(),
+      traces: captureOnly,
     }),
     imageCurator: createPiMemoryCurator({
       get provider() {
@@ -695,6 +710,8 @@ export function createDefaultAdapters(
   };
 }
 
+const devTools = developmentMode && !desktopMode;
+
 function alternativeModel(models: ApplicationAdapters['models']) {
   const view = models?.view();
   const other = view?.connections.find(
@@ -709,7 +726,7 @@ function alternativeModel(models: ApplicationAdapters['models']) {
     ? {
         connectionId: other.id,
         modelId: choice.id,
-        effort: defaultEffort(other.provider, choice),
+        effort: defaultEffort(choice),
         label: `${modelProviderNames[other.provider]} · ${choice.name}`,
       }
     : undefined;
@@ -722,7 +739,6 @@ export async function createApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
-    runtimeReady?: Promise<void>;
     starting?: (step: string) => void;
   } = {},
 ) {
@@ -758,7 +774,6 @@ async function initializeApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
-    runtimeReady?: Promise<void>;
     starting?: (step: string) => void;
   },
   diagnostics: {
@@ -833,28 +848,6 @@ async function initializeApplication(
   const admission = createWorkAdmission();
   const consumers = createWorkConsumers();
   const closing = new AbortController();
-  if (options.runtimeReady) await consumers.pause();
-  const runtimeReady =
-    options.runtimeReady?.then(() => {
-      if (!closing.signal.aborted) return consumers.resume();
-    }) ?? Promise.resolve();
-  void runtimeReady.catch(() => {});
-  async function prepareRuntime(signal: AbortSignal) {
-    const lifetime = AbortSignal.any([signal, closing.signal]);
-    lifetime.throwIfAborted();
-    let aborted: () => void;
-    try {
-      await Promise.race([
-        runtimeReady,
-        new Promise<never>((_, reject) => {
-          aborted = () => reject(lifetime.reason);
-          lifetime.addEventListener('abort', aborted, { once: true });
-        }),
-      ]);
-    } finally {
-      lifetime.removeEventListener('abort', aborted!);
-    }
-  }
   const privacyNotice = await loadPrivacyNoticeFile(process.env.NOD_PRIVACY_NOTICE_FILE);
   await mkdir(dataRoot, { recursive: true, mode: 0o700 });
   options.starting?.('database');
@@ -1113,13 +1106,25 @@ async function initializeApplication(
     curator,
     analytics: captureAnalytics,
   });
+  const builtInSkillNames = [...skillLibrary.catalog.map((skill) => skill.name), ...coreSkills];
   const learnedSkills = createLearnedSkills({
     memory,
     curator,
-    builtIn: [...skillLibrary.catalog.map((skill) => skill.name), ...coreSkills],
+    builtIn: builtInSkillNames,
     redact: createErrorRedactor(secrets),
     analytics: captureAnalytics,
   });
+  const procedureCurator = createProcedureCurator({
+    pool,
+    ownerId,
+    memory,
+    learnedSkills,
+    curator,
+    builtIn: builtInSkillNames,
+    redact: createErrorRedactor(secrets),
+    consumers,
+  });
+  const turnUsedSkills = new Map<string, Set<string>>();
   let retireScheduleConfirmations:
     | ((client: import('pg').PoolClient, id: string, waitForSend: boolean) => Promise<void>)
     | undefined;
@@ -1201,6 +1206,76 @@ async function initializeApplication(
     analytics: captureAnalytics,
     refresh,
     clearBrowser: (id) => adapters.computer.clear(id),
+    evaluateWakeCheck: async (threadId, taskId, check) => {
+      if (check.kind === 'file_exists') {
+        const taskRoot = resolve(dataRoot, 'workspaces', threadId, 'tasks', taskId);
+        const full = resolve(taskRoot, check.target);
+        if (!full.startsWith(`${taskRoot}/`) && full !== taskRoot) return { changed: false };
+        const realTaskRoot = await realpath(taskRoot).catch(() => taskRoot);
+        const info = await lstat(full).catch(() => null);
+        if (!info || info.isSymbolicLink() || (!info.isFile() && !info.isDirectory())) {
+          return check.baseline === 'absent'
+            ? { changed: false, baseline: 'absent' }
+            : { changed: false, baseline: 'absent' };
+        }
+        const realFull = await realpath(full).catch(() => null);
+        if (!realFull || (!realFull.startsWith(`${realTaskRoot}/`) && realFull !== realTaskRoot))
+          return { changed: false };
+        if (check.baseline === 'present') return { changed: false, baseline: 'present' };
+        return {
+          changed: true,
+          baseline: 'present',
+          summary: `Workspace path ${check.target} is now present.`,
+        };
+      }
+      const response = await safeRemoteFetch(check.target, {
+        method: 'GET',
+        headers: { accept: 'text/plain, text/html, application/json;q=0.9, */*;q=0.5' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        const fingerprint = `http:${response.status}`;
+        if (!check.baseline || check.baseline === fingerprint)
+          return { changed: false, baseline: fingerprint };
+        return {
+          changed: true,
+          baseline: fingerprint,
+          summary: `URL returned HTTP ${response.status}.`,
+        };
+      }
+      const reader = response.body?.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      const limit = 65_536;
+      if (reader) {
+        try {
+          while (total < limit) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value?.byteLength) {
+              const take = Math.min(value.byteLength, limit - total);
+              chunks.push(take === value.byteLength ? value : value.subarray(0, take));
+              total += take;
+            }
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+        }
+      }
+      const hash = createHash('sha256');
+      for (const chunk of chunks) hash.update(chunk);
+      const fingerprint = hash.digest('hex');
+      if (!check.baseline) return { changed: false, baseline: fingerprint };
+      if (fingerprint === check.baseline) return { changed: false, baseline: fingerprint };
+      return {
+        changed: true,
+        baseline: fingerprint,
+        summary: `Content at ${check.target} changed.`,
+      };
+    },
+    onTaskDone: (taskId) => {
+      if (options.workers !== false) void procedureCurator.enqueue(taskId);
+    },
     ...(adapters.models
       ? { validateModel: (choice: ModelSelection) => adapters.models!.validateChoice(choice) }
       : {}),
@@ -1274,8 +1349,8 @@ async function initializeApplication(
     },
     sweep: async () => {
       await sweepArtifacts();
+      await sweepExpiredTurns().catch((error) => logFailure('turn_lease_sweep', error));
       await tasks.wakeDue().catch((error) => logFailure('task_wake', error));
-      await vault.forgetExpiredHolds().catch((error) => logFailure('vault_expiry', error));
     },
     due: () => proactivity.due(),
   });
@@ -1337,7 +1412,6 @@ async function initializeApplication(
   let vault!: Awaited<ReturnType<typeof createVault>>;
   let vaultAccess!: Awaited<ReturnType<typeof createVaultAccess>>;
   let payments!: Awaited<ReturnType<typeof createPayments>>;
-  let browserConnections!: Awaited<ReturnType<typeof createBrowserConnections>>;
   const previews = adapters.linkPreviews;
   const icon = previews ? cachedIcons((origin) => previews.icon(origin)) : undefined;
   const computerUse = createComputerUse(pool, ownerId, { desktop: adapters.desktop });
@@ -1389,7 +1463,6 @@ async function initializeApplication(
     callbackReturnTo: desktopMode ? 'window' : undefined,
     discovered,
     browserAccounts: (client) => vault.list(ownerId, client),
-    browserConnections: (client) => browserConnections.list(client),
     icon,
   });
   const scheduleIdeas = createScheduleIdeas({
@@ -1405,56 +1478,16 @@ async function initializeApplication(
   vault = await createVault(pool, {
     signal: closing.signal,
     analytics: captureAnalytics,
-    refresh,
     keyStore: adapters.keyStore,
-    requestKey: Buffer.from(await credentialRequestKey(dataRoot), 'base64url'),
-    resume: resumeAfterCredentials,
-    retry: retryCredentials,
     inject: computer.injectCredentials,
     page: computer.currentPage,
-    signInMethods: computer.signInMethods,
-    selectSignInMethod: computer.selectSignInMethod,
-    checkMethods: async (turn, methods) => {
-      for (const { selector, page } of methods) {
-        const step = { action: 'click' as const, selector };
-        const verdict = await trust.check(
-          turn,
-          'NOD_browser',
-          browserStepArgs({ step, page, typed: [], subagent: false }),
-        );
-        if (verdict.confirm)
-          throw new Error(
-            'This control needs the normal browser confirmation before it can run. Choose only sign-in methods covered by the owner’s request.',
-          );
-      }
-    },
-    emailCode: (input, signal) => integrations.emailCode(ownerId, input, signal),
     icon,
-    passwordManager: adapters.passwordManager,
     onOwnerUse: (entry, client) => vaultAccess.ownerUse(entry, client),
-    onUse: (use, client) =>
-      vaultAccess.used(
-        { threadId: use.threadId, turnId: use.turnId },
-        {
-          origin: use.origin,
-          reason: use.reason,
-          ...(use.entryId ? { itemId: use.entryId } : {}),
-        },
-        client,
-      ),
-  });
-  browserConnections = await createBrowserConnections(pool, {
-    analytics: captureAnalytics,
-    analyticsConsent,
-    ownerId,
-    computer,
-    refresh,
   });
   const chatVerification = await createChatVerification(pool, {
     ownerId,
     present: communication.present,
     keyStore: adapters.keyStore,
-    submitCode: vault.submitChatCode,
     submitPayment: (turnId, code, paymentId) => payments.submitCode(turnId, code, paymentId),
     refresh,
   });
@@ -1797,7 +1830,6 @@ async function initializeApplication(
                             .object({
                               rules: z.string(),
                               standingInstruction: z.string().optional(),
-                              sourceMessageIds: z.array(z.uuid()).optional(),
                               chat: z
                                 .object({ threadId: z.uuid(), id: z.uuid() })
                                 .strict()
@@ -1817,12 +1849,7 @@ async function initializeApplication(
                             !instruction.success ||
                             (origin.source === 'event' &&
                               instruction.data.standingInstruction === undefined) ||
-                            (origin.source === 'schedule' &&
-                              (!origin.scheduleInstruction ||
-                                !isDeepStrictEqual(
-                                  instruction.data.sourceMessageIds,
-                                  instructionSourceMessageIds(origin.scheduleInstruction),
-                                ))) ||
+                            (origin.source === 'schedule' && !origin.scheduleInstruction) ||
                             !saved ||
                             typeof saved !== 'object' ||
                             Array.isArray(saved) ||
@@ -1847,11 +1874,7 @@ async function initializeApplication(
                                     turnLock,
                                     async () => {
                                       if (origin.source === 'schedule')
-                                        await validateScheduledInstructions(
-                                          client,
-                                          ownerId,
-                                          origin.scheduleInstruction,
-                                        );
+                                        validateScheduledInstructions(origin.scheduleInstruction);
                                       await validateInstructionRevision(
                                         client,
                                         ownerId,
@@ -2183,7 +2206,6 @@ async function initializeApplication(
                   await Promise.all([
                     integrations.analyticsConnections(),
                     discovered.analyticsConnections(),
-                    browserConnections.analyticsConnections(),
                   ])
                 ).flat(),
           () => (only === 'apps' ? [] : (adapters.models?.analyticsConnections() ?? [])),
@@ -2210,16 +2232,17 @@ async function initializeApplication(
     turn: TurnRef,
     target: {
       origin: string;
-      kind: 'sign_in' | 'session' | 'form';
+      kind: 'sign_in';
       account?: string;
       itemId?: string;
-      sessionOrigin?: string;
     },
+    admit?: (asks: boolean, read?: boolean) => Promise<void>,
   ): Promise<{ reason: VaultActivityReason; basis?: TrustBasis } | { question: string }> {
-    const access = await vaultAccess.authorize(turn, target);
+    const access = await vaultAccess.authorize(turn, target, admit);
     if (access.ok)
       return { reason: access.reason, ...(access.basis ? { basis: access.basis } : {}) };
     const result = await approvals.request(turn, 'NOD_vault_allow', access.args, {
+      admit,
       details: access.details,
     });
     if (result && typeof result === 'object' && appConfirmation in result)
@@ -2392,7 +2415,8 @@ async function initializeApplication(
   payments = await createPayments(pool, {
     ownerId,
     analytics: captureAnalytics,
-    present: (turn, input) => communication.presentPayment(turn.threadId, input),
+    present: (turn, input) =>
+      communication.presentPayment(turn.threadId, input, undefined, turn.turnId),
     uses: vault.uses,
     page: (threadId) => computer.currentPage(threadId),
     destinations: (threadId, fields) => computer.cardDestinations(threadId, fields),
@@ -2442,6 +2466,7 @@ async function initializeApplication(
       consumers,
       run: () => analytics.withSystemWork(ownerId, 'memory_learning', learning.run),
     });
+    await procedureCurator.start();
     startThreadConsumers = startThreadWorkers.bind(undefined, {
       present: communication.present,
       taskChecks: tasks.resumeDue,
@@ -2501,20 +2526,28 @@ async function initializeApplication(
               ids,
             )
             .finally(() => {
+              const due = () => proactivity.due();
               void admission
-                .run(() => proactivity.due())
+                .run(() => (adapters.traces ? adapters.traces.outsideTurn(due) : due()))
                 ?.catch((error) => logFailure('proactivity_wake', error));
             });
-        return adapters.traces?.withTurn({ turnId, sessionId }, observe) ?? observe();
+        const traces = adapters.traces;
+        return traces
+          ? traces.captureTurn(turnId, () => traces.withTurn({ turnId, sessionId }, observe))
+          : observe();
       },
       consumers,
       artifacts,
       writeArtifact: workspace.writeArtifact.bind(workspace),
+      workspaceAvailable: () => workspace.available?.() !== false,
       readArtifact: workspace.readArtifact.bind(workspace),
+      cardImage: previews?.image ? (url, signal) => previews.image!(url, signal) : undefined,
+      mapTile: previews?.mapTile
+        ? (zoom, x, y, signal) => previews.mapTile!(zoom, x, y, signal)
+        : undefined,
       mailCheck,
       executeConfirmation: approvals.executeConfirmed,
       stoppedOutcomes: approvals.stoppedOutcomes,
-      credentialRequestStatuses: vault.requestStatuses,
       bindVerificationQuestion: chatVerification.bindQuestion,
       reactToMessage: reactions.react,
       proactivity: proactivity.context,
@@ -2530,12 +2563,47 @@ async function initializeApplication(
                 )
               ).rowCount,
             ));
+        const origin = adapters.models && (await workOrigin(context.turnId));
+        const follows = origin ? adapters.models!.workModel(origin).follows : 'chat';
+        const modelChosen = follows !== 'chat' && follows !== 'light';
+        const delegateModel = modelChosen ? undefined : (adapters.models?.light() ?? undefined);
         const run = () =>
           ledger.withTurn(
             context.turnId,
             () =>
               runtime
-                .runTurn({ ...context, runtimeHost: desktopMode ? 'desktop' : 'server' })
+                .runTurn({
+                  ...context,
+                  ...(modelChosen ? { modelChosen } : {}),
+                  ...(delegateModel ? { delegateModel } : {}),
+                  runtimeHost: desktopMode ? 'desktop' : 'server',
+                })
+                .then(
+                  (result) => {
+                    const used = turnUsedSkills.get(context.turnId);
+                    if (used?.size) {
+                      turnUsedSkills.delete(context.turnId);
+                      for (const name of used) void learnedSkills.recordOutcome(name, true);
+                    }
+                    return result;
+                  },
+                  (error) => {
+                    const used = turnUsedSkills.get(context.turnId);
+                    if (used?.size) {
+                      turnUsedSkills.delete(context.turnId);
+                      const transient =
+                        context.signal?.aborted ||
+                        error instanceof ModelRequestError ||
+                        error instanceof ContextLimitError ||
+                        error instanceof OutputLimitError ||
+                        (error instanceof Error &&
+                          (error.name === 'AbortError' || error.message === spendingLimitReached));
+                      if (!transient)
+                        for (const name of used) void learnedSkills.recordOutcome(name, false);
+                    }
+                    throw error;
+                  },
+                )
                 .finally(() => proactivity.release(context.turnId)),
             Boolean(context.spendingLimitReached),
             Boolean(context.automatic),
@@ -2556,7 +2624,7 @@ async function initializeApplication(
       taskContext: tasks.context,
       settleTask: tasks.settle,
       taskLedger: tasks.read,
-      task: async (turn, raw, sourceMessageId, priorMessageId, priorHandoff) => {
+      task: async (turn, raw, sourceMessageId, priorMessageId, priorHandoff, sourcePrompt) => {
         const request = raw as { action?: unknown; model?: unknown } | undefined;
         if (request?.action === 'start' && request.model) {
           const current = (
@@ -2587,14 +2655,22 @@ async function initializeApplication(
             sourceMessageId,
             priorMessageId,
             priorHandoff,
+            sourcePrompt,
           );
         }
-        return tasks.execute(turn, raw, sourceMessageId, priorMessageId, priorHandoff);
+        return tasks.execute(
+          turn,
+          raw,
+          sourceMessageId,
+          priorMessageId,
+          priorHandoff,
+          sourcePrompt,
+        );
       },
       startTurn: async (turn) => {
         const origin = await turnOrigin(turn.turnId);
         if (origin?.source === 'schedule')
-          await validateScheduledInstructions(pool, ownerId, origin.scheduleInstruction);
+          validateScheduledInstructions(origin.scheduleInstruction);
         await tasks.inherit(turn);
       },
       connections: async (...args) => {
@@ -2604,13 +2680,18 @@ async function initializeApplication(
         const turn = args[2];
         try {
           if (!turn) throw new Error('The connection needs an active conversation.');
-          const message = await communication.present(turn.threadId, {
-            kind: 'connection',
-            app: result.name,
-            operation: 'operation' in result ? result.operation : 'connect',
-            ...('account' in result ? { account: result.account } : {}),
-            next: 'complete_private_sign_in',
-          });
+          const message = await communication.present(
+            turn.threadId,
+            {
+              kind: 'connection',
+              app: result.name,
+              operation: 'operation' in result ? result.operation : 'connect',
+              ...('account' in result ? { account: result.account } : {}),
+              next: 'complete_private_sign_in',
+            },
+            undefined,
+            turn.turnId,
+          );
           return { ...result, message };
         } catch (error) {
           await integrations
@@ -2622,7 +2703,7 @@ async function initializeApplication(
           throw error;
         }
       },
-      browserStep: async (turn, request, signal) => {
+      browserStep: async (turn, request, signal, admit) => {
         const args = browserStepArgs(request);
         const verdict = await trust.check(turn, 'NOD_browser', args, signal);
         const prepareConfirmation = async () => {
@@ -2691,8 +2772,9 @@ async function initializeApplication(
           const handoff = await approvals.request(turn, 'NOD_browser', args, {
             allowed: true,
             prepareConfirmation,
-            admit: async (asks) => {
+            admit: async (asks, read) => {
               if (asks && request.subagent) throw new Error('A subagent cannot ask the owner.');
+              await admit?.(asks, read);
             },
             signal,
             run: async () => 'run',
@@ -2706,40 +2788,13 @@ async function initializeApplication(
         if (request.subagent) return 'refused';
         const result = await approvals.request(turn, 'NOD_browser', args, {
           signal,
+          admit,
           details: { reason: verdict.reason },
           prepareConfirmation,
         });
         return result && typeof result === 'object' && appConfirmation in result
           ? result
           : { result };
-      },
-      browserConnection: async (request, turn, signal, launch) => {
-        const target = await browserConnections.target(request);
-        if (!target)
-          return browserConnections.request(request, turn, signal, launch).catch(async (error) => {
-            if (
-              error instanceof BrowserConnectionError &&
-              error.statusCode === 404 &&
-              (await vault.list(ownerId)).some((entry) => entry.id === request.connectionId)
-            )
-              throw new Error(
-                'This ID is a saved Vault login, not a browser profile. Open the sign-in page with browser, then use sign_in with savedLoginId set to this ID.',
-              );
-            throw error;
-          });
-        const access = await permitVault(turn, target);
-        if ('question' in access) return { [appConfirmation]: access.question };
-        const result = await browserConnections.request(request, turn, signal, launch);
-        if (result.status === 'session_opened')
-          await vaultAccess.record(turn, {
-            action: 'session',
-            origin: target.origin,
-            reason: access.reason,
-            itemId: result.connectionId,
-            itemKind: 'session',
-            ...(access.basis ? { basis: access.basis } : {}),
-          });
-        return result;
       },
       speech,
       audioReplies: async () => (await speechPreferences.get()).speechReply,
@@ -2896,7 +2951,29 @@ async function initializeApplication(
             details: verdict.confirm ? { reason: verdict.reason } : {},
           });
         }
-        if (action === 'skill_read') return learnedSkills.read(String(args.name));
+        if (action === 'skill_read') {
+          const name = String(args.name);
+          const result = await learnedSkills.read(name);
+          let used = turnUsedSkills.get(turn.turnId);
+          if (!used) {
+            used = new Set();
+            turnUsedSkills.set(turn.turnId, used);
+          }
+          used.add(name);
+          return result;
+        }
+        if (action === 'skill_overlays') {
+          const overlays = await learnedSkills.overlayFor(String(args.name));
+          if (overlays?.length) {
+            let used = turnUsedSkills.get(turn.turnId);
+            if (!used) {
+              used = new Set();
+              turnUsedSkills.set(turn.turnId, used);
+            }
+            for (const overlay of overlays) used.add(overlay.name);
+          }
+          return overlays;
+        }
         if (action === 'skill_save' || action === 'skill_patch') {
           const origin = await turnOrigin(turn.turnId);
           if (!origin || !['user', 'schedule', 'task'].includes(origin.source))
@@ -2952,98 +3029,54 @@ async function initializeApplication(
           );
         return personal.manage(action, args, source);
       },
-      requestPayment: async (turn, input, show) => {
+      requestPayment: async (turn, input, show, admit) => {
+        await admit?.(true);
         const { image, ...result } = await payments.request(turn, input);
         await show(image);
         return result;
       },
-      requestCredential: async (turn, input) => {
-        if (input.kind === 'method') {
-          const origin = credentialOrigin(input.origin);
-          const access = await permitVault(turn, { origin, kind: 'sign_in' });
-          if ('question' in access) return { [appConfirmation]: access.question };
-          return vault.request(turn, ownerId, {
-            origin,
-            label: input.label,
-            kind: 'method',
-            methods: input.methods,
-          });
-        }
-        const { savedLoginId, ...request } = input;
+      requestCredential: async (turn, { savedLoginId, ...request }, admit) => {
         const origin = credentialOrigin(request.origin);
-        if (request.kind === 'otp' && !request.emailCode) {
-          const login = await vault.authenticatorLogin(turn, ownerId, origin, savedLoginId);
-          if (login) {
-            const access = await permitVault(turn, {
-              origin,
-              kind: 'sign_in',
-              itemId: login.id,
-              account: [login.label, login.usernameHint].filter(Boolean).join(' · '),
-            });
-            if ('question' in access) return { [appConfirmation]: access.question };
-            if (await vault.fillAuthenticatorCode(turn, ownerId, login.id, request)) {
-              await vaultAccess.record(turn, {
-                action: 'code',
-                origin,
-                reason: access.reason,
-                itemId: login.id,
-                itemKind: 'login',
-                ...(access.basis ? { basis: access.basis } : {}),
-              });
-              return { filled: true as const };
-            }
-          }
-        }
-        const origins = credentialOrigins(origin);
-        const saved = (await vault.list(ownerId)).filter((entry) => origins.includes(entry.origin));
-        const chosen =
-          savedLoginId !== undefined
-            ? saved.find((entry) => entry.id === savedLoginId)
-            : saved.length === 1
-              ? saved[0]
-              : undefined;
-        const access = await permitVault(turn, {
-          origin,
-          kind:
-            request.kind === 'otp'
-              ? request.emailCode
-                ? 'sign_in'
-                : 'form'
-              : chosen
-                ? 'sign_in'
-                : 'form',
-          ...(chosen
-            ? {
-                itemId: chosen.id,
-                account: [chosen.label, chosen.usernameHint].filter(Boolean).join(' · '),
-              }
-            : {}),
-        });
-        if ('question' in access) return { [appConfirmation]: access.question };
-        const filled = async (itemId?: string) => {
-          await vaultAccess.record(turn, {
-            action: request.kind === 'otp' ? 'code' : 'sign_in',
-            origin,
-            reason: request.kind === 'otp' ? 'mailbox' : access.reason,
-            ...(itemId ? { itemId, itemKind: 'login' as const } : {}),
-            ...(access.basis ? { basis: access.basis } : {}),
-          });
-          return { filled: true as const };
+        const saved = async () =>
+          (await vault.list(ownerId)).filter((entry) =>
+            credentialOrigins(origin).includes(entry.origin),
+          );
+        const login =
+          request.kind === 'otp'
+            ? await vault.authenticatorLogin(turn, ownerId, origin, savedLoginId)
+            : await saved().then((entries) =>
+                savedLoginId !== undefined
+                  ? entries.find((entry) => entry.id === savedLoginId)
+                  : entries.length === 1
+                    ? entries[0]
+                    : undefined,
+              );
+        const handoff = async () => {
+          await admit?.(true);
+          return { handoff: true as const };
         };
-        if (request.kind === 'otp')
-          return (await vault.fillEmailCode(turn, ownerId, request))
-            ? filled()
-            : vault.request(turn, ownerId, request);
-        if (savedLoginId !== undefined)
-          return (await vault.fillSaved(turn, ownerId, savedLoginId, request))
-            ? filled(savedLoginId)
-            : vault.request(turn, ownerId, request);
-        const selected = await vault.fillSelected(turn, ownerId, request);
-        if (selected) return filled();
-        if (selected === undefined && chosen) {
-          if (await vault.fillSaved(turn, ownerId, chosen.id, request)) return filled(chosen.id);
-        }
-        return vault.request(turn, ownerId, request);
+        if (!login) return handoff();
+        const access = await permitVault(
+          turn,
+          {
+            origin,
+            kind: 'sign_in',
+            itemId: login.id,
+            account: [login.label, login.usernameHint].filter(Boolean).join(' · '),
+          },
+          admit,
+        );
+        if ('question' in access) return { [appConfirmation]: access.question };
+        if (!(await vault.fill(turn, ownerId, login.id, request))) return handoff();
+        await vaultAccess.record(turn, {
+          action: request.kind === 'otp' ? 'code' : 'sign_in',
+          origin,
+          reason: access.reason,
+          itemId: login.id,
+          itemKind: 'login',
+          ...(access.basis ? { basis: access.basis } : {}),
+        });
+        return { filled: true as const };
       },
       localFiles: localFiles.available,
       computerUse: computerUse.available,
@@ -3351,9 +3384,11 @@ async function initializeApplication(
     attributeAudioUsage: ledger.attributeMediaUsage,
     verification: chatVerification,
     taskLedger: tasks.read,
+    forgetLearned: devTools ? async () => void (await memory.control({ clear: true })) : undefined,
     activity: activity.current,
     planningTasks: onboardingSuggestions.planning,
     computer,
+    saveLogin: (login) => vault.saveLogin(login),
     configuration: () => {
       const alternative = alternativeModel(adapters.models);
       return configuration({
@@ -3413,14 +3448,21 @@ async function initializeApplication(
     analytics: captureAnalytics,
   });
   registerPrivacyNotice(app, privacyNotice);
+  const developerIds = desktopMode ? new Set<string>() : new Set([ownerId]);
+  const turnTraceIds = devTools ? developerIds : new Set<string>();
+  if (turnTraceIds.has(ownerId)) {
+    const turnTraces = createTurnTraces({ pool, ownerId });
+    turnTraces.registerRoutes(app);
+    adapters.traces?.configure({ capture: turnTraces.record });
+  }
   createAccountSession({
     analytics,
     model: () => adapters.model,
     accounts: localAccounts,
     localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-    developerIds: desktopMode ? new Set() : new Set([ownerId]),
+    developerIds,
+    turnTraceIds,
     start: welcome,
-    prepare: prepareRuntime,
     onboardingMissing: async () => (adapters.model.configured ? null : 'brain'),
     traces: adapters.traces?.available ?? false,
     onTraces: (enabled) => adapters.traces?.configure({ enabled }),
@@ -3438,7 +3480,6 @@ async function initializeApplication(
   vault.registerRoutes(app);
   payments.registerRoutes(app);
   vaultAccess.registerRoutes(app);
-  browserConnections.registerRoutes(app);
   adapters.integrationBrowser?.registerRoutes(app);
   integrations.registerRoutes(app);
   localFiles.registerRoutes(app);
@@ -3613,6 +3654,19 @@ async function initializeApplication(
           stopSignal,
         });
       },
+      acceptInteraction: async (client, input) =>
+        (
+          await userMessages.submit(input.text, [], {
+            threadId: input.threadId,
+            sourceId: input.sourceId,
+            channel: input.channel,
+            client,
+            clientMessageId: input.messageId,
+            replyToMessageId: input.replyToMessageId,
+            questionAnswer: { choiceIds: input.choiceIds },
+            stopSignal: input.stopSignal,
+          })
+        ).turnId,
     });
     channels.registerRoutes(app);
     await channelSettings?.recover();
@@ -3656,7 +3710,6 @@ async function initializeApplication(
     const failures: unknown[] = [];
     for (const close of [
       () => adapters.integrationBrowser?.close(),
-      () => adapters.passwordManager?.close(),
       () => adapters.localSpeech?.close(),
       () => channels?.close(),
       () => activity.close(),
@@ -3665,6 +3718,15 @@ async function initializeApplication(
       () => runtime.dispose(),
       () => ledger.flush(),
       () => artifacts.close(),
+      () => {
+        const seconds = process.uptime();
+        captureAnalytics({
+          event: 'runtime_stopped',
+          properties: {
+            uptime: seconds < 3600 ? 'under_1h' : seconds < 86_400 ? 'under_1d' : 'over_1d',
+          },
+        });
+      },
       () => analytics.shutdown(),
       () => adapters.telemetry?.shutdown(),
       () => diagnostics.log?.close(),

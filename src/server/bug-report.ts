@@ -6,7 +6,6 @@ import type { Pool } from 'pg';
 import { feedbackLimits, type FeedbackContext } from '../shared/feedback.ts';
 import { parseFeedbackActivity, type FeedbackActivity } from '../shared/feedback-activity.ts';
 import { integrationServiceIds } from '../shared/integrations.ts';
-import { browserSignInGuard } from '../shared/browser-errors.ts';
 import { feedbackTechnicalContext } from './feedback-context.ts';
 import { createFeedbackRedactor } from './feedback-redaction.ts';
 import type { PersonalProfile } from './personal-data.ts';
@@ -84,7 +83,7 @@ const tools = [
   'usage_get',
   'ask_user',
   'browser',
-  'browser_session',
+  'browser_run',
   'computer',
   'create_audio',
   'delegate',
@@ -118,6 +117,9 @@ const usageOperations = [
   'style',
   'plan',
   'ideas',
+  'brief',
+  'activity',
+  'check',
   'classify',
   'vision',
   'recall',
@@ -435,18 +437,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
       [options.ownerId],
     ),
     collect(
-      'browserConnections',
-      `SELECT id,state,checked_at,created_at FROM browser_connections
-       WHERE owner_id=$1 ORDER BY created_at DESC,id DESC`,
-      (row) => ({
-        id: alias('connection', row.id),
-        method: 'browser',
-        status: choice(row.state, ['pending', 'saved', 'needs_sign_in', 'disconnecting']),
-        checkedAgeMs: age(row.checked_at),
-      }),
-      [options.ownerId],
-    ),
-    collect(
       'directConnections',
       `SELECT id,reconnect_required,replaced_at IS NOT NULL AS replaced,
        ARRAY(SELECT p->>'kind' FROM jsonb_array_elements(paths) p) AS methods,created_at
@@ -719,8 +709,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
       error.code,
       error.status,
       record(data.context).reason,
-      browserSignInGuard(record(data.context).signInGuard),
-      choice(record(data.context).method, ['signInMethods', 'selectSignInMethod']),
     ]);
     const previous = repeated.get(key);
     repeated.delete(key);

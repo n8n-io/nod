@@ -198,11 +198,87 @@ test(
         }
       },
     );
+    await t.test('dev turn traces stay owner-scoped and keep secrets out', async () => {
+      const { createTurnTraces } = await import('../src/server/turn-traces.ts');
+      const { createModelTraces } = await import('../src/server/traces.ts');
+      const currentThread = (await thread.activeThread()).id;
+      const otherOwner = 'synthetic-other-owner';
+      const mine = randomUUID();
+      const theirs = randomUUID();
+      const secret = 'fixture-model-key-5d21';
+      const nested = 'hunter2hunter2-private';
+      await db.pool.query(
+        `INSERT INTO turns(id,owner_id,thread_id,source,prompt,status)
+         VALUES($1,$3,$4,'user','hi','done'),($2,$5,$4,'user','hi','done')`,
+        [mine, theirs, ownerId, currentThread, otherOwner],
+      );
+      try {
+        const own = createTurnTraces({ pool: db.pool, ownerId });
+        const other = createTurnTraces({ pool: db.pool, ownerId: otherOwner });
+        const traces = createModelTraces();
+        traces.configure({ secrets: [secret], capture: own.record });
+        const call = (turnId: string) => ({
+          id: randomUUID(),
+          source: 'agent',
+          turnId,
+          provider: 'fixture',
+          model: 'fixture-model',
+          startedAt: '2026-11-25T10:00:00.000Z',
+          endedAt: '2026-11-25T10:00:01.000Z',
+          systemPrompt: `You are Nod. Key ${secret}`,
+          tools: [
+            {
+              name: 'read',
+              description: 'Read a file',
+              parameters: { type: 'object', default: { apiKey: nested } },
+            },
+          ],
+          messages: [
+            { role: 'user', content: JSON.stringify({ password: { value: nested } }) },
+            { role: 'user', content: `use ${secret}`, apiKey: secret },
+          ],
+          output: { content: [{ type: 'text', text: 'done' }], stopReason: 'stop' },
+          usage: {
+            inputTokens: 1,
+            outputTokens: 1,
+            totalTokens: 2,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            costUsd: null,
+          },
+          stopReason: 'stop',
+        });
+        traces.capture(() => call(mine), mine);
+        traces.capture(() => call(theirs), theirs);
+        traces.withTurn({ sessionId: mine, turnId: mine }, () => traces.capture(() => call(mine)));
+        traces.captureTurn(mine, () => traces.outsideTurn(() => traces.capture(() => call(mine))));
+        traces.captureTurn(mine, () => traces.capture(() => call(mine)));
+        let found;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          found = await own.read(mine);
+          if (found?.calls.length === 2) break;
+          await delay(10);
+        }
+        assert.equal(found?.calls.length, 2);
+        assert.equal(found?.calls[0]?.tools[0]?.name, 'read');
+        const stored = JSON.stringify(
+          (await db.pool.query('SELECT call FROM model_call_traces')).rows,
+        );
+        assert.ok(!stored.includes(secret));
+        assert.ok(!stored.includes(nested));
+        assert.equal(await own.read(theirs), undefined);
+        assert.equal((await other.read(theirs))?.calls.length, 0);
+        assert.equal(
+          (await db.pool.query('SELECT count(*)::int AS n FROM model_call_traces')).rows[0].n,
+          2,
+        );
+      } finally {
+        await db.pool.query('DELETE FROM turns WHERE id=ANY($1::uuid[])', [[mine, theirs]]);
+      }
+    });
     await thread.initializeThreads();
     await t.test('periodic checks use an installation-spread five-minute schedule', async () => {
-      const { createWorkConsumers } = await import('../src/server/work-admission.ts');
-      const consumers = createWorkConsumers();
-      await consumers.pause();
+      const consumers = { register: async () => {}, close: async () => {} };
       await thread.boss.createQueue('heartbeat', { retryLimit: 0 });
       await thread.boss.schedule('heartbeat', '*/5 * * * *', {}, { tz: 'UTC' });
       try {
@@ -258,17 +334,11 @@ test(
       refresh() {},
     });
     await personal.initialize({ workers: false });
-    let injected = 0;
     let executed = 0;
     const fixtureKey = randomBytes(32);
     const vault = await createVault(db.pool, {
-      requestKey: Buffer.alloc(32, 42),
       keyStore: { id: 'fixture', configured: true, getKey: async () => fixtureKey },
-      inject: async () => {
-        injected++;
-      },
-      resume: thread.resumeAfterCredentials,
-      retry: thread.retryCredentials,
+      inject: async () => {},
     });
     const { createChatVerification } = await import('../src/server/chat-verification.ts');
     const { createSpeech } = await import('../src/server/speech.ts');
@@ -305,11 +375,15 @@ test(
         };
       },
     });
+    await db.pool.query(`CREATE TABLE IF NOT EXISTS vault_payments (
+      id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL, turn_id uuid NOT NULL,
+      status text NOT NULL DEFAULT 'pending'
+    )`);
     const verification = await createChatVerification(db.pool, {
       ownerId,
       keyStore: { getKey: async () => fixtureKey },
       refresh() {},
-      submitCode: async (_owner, _turn, code) => {
+      submitPayment: async (_turn, code) => {
         privateAudioCodes.push(code);
         return { status: 'submitted' };
       },
@@ -490,6 +564,10 @@ test(
     const abortedPrompts = new Set<string>();
     const fileContexts = new Map<string, RuntimeContext>();
     const integrationReads: string[] = [];
+    const syntheticEvents = Array.from(
+      { length: 1000 },
+      (_, index) => `Event ${index + 1}: Synthetic planning review in Room ${index % 12}.`,
+    ).join('\n');
     let failRelease = 0;
 
     let limitReached = false;
@@ -514,7 +592,6 @@ test(
           return operation();
         }),
       executeConfirmation: async () => undefined,
-      credentialRequestStatuses: vault.requestStatuses,
       bindVerificationQuestion: verification.bindQuestion,
       connectedApps: readConnectedApps,
       spendingLimit: async () => (limitReached ? { monthlyUsd: 25 } : null),
@@ -534,6 +611,7 @@ test(
               },
             },
           };
+        if (action === 'CALENDAR_LIST_EVENTS') return { text: syntheticEvents };
         integrationReads.push(action);
         return { successful: true, data: { threads: 2 } };
       },
@@ -638,6 +716,19 @@ test(
             mimeType: 'text/plain',
           });
           await context.publishScreenshot!(Buffer.from('synthetic image'), 'research.png');
+          assert.deepEqual(
+            await context.integration('CALENDAR_LIST_EVENTS', {}, undefined, undefined, true),
+            { text: syntheticEvents },
+          );
+          const preview = (await context.integration('CALENDAR_LIST_EVENTS', {})) as {
+            workspaceFile: string;
+            preview: string;
+          };
+          assert.equal(preview.preview.length, 2000);
+          assert.equal(
+            (await readFile(join(context.workspacePath, preview.workspaceFile))).toString(),
+            JSON.stringify({ text: syntheticEvents }),
+          );
           const download = (await context.integration('SLACK_DOWNLOAD_SLACK_FILE', {})) as {
             content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
           };
@@ -737,16 +828,14 @@ test(
         if (context.prompt === 'ask-approval')
           return { status: 'waiting_user', waitingFor: 'approval' };
         if (context.prompt === 'ask-credentials') {
-          const request = randomUUID();
           await db.pool.query(
-            `INSERT INTO credential_requests(id,token_hash,owner_id,thread_id,turn_id,root_turn_id,origin,label,kind,selectors,inspection)
-             VALUES($1,$2,$3,$4,$5,$5,'https://fixture.test','Synthetic code','otp','{}','{}')`,
-            [request, `synthetic-${request}`, ownerId, context.threadId, context.turnId],
+            'INSERT INTO vault_payments(id,owner_id,thread_id,turn_id) VALUES($1,$2,$3,$4)',
+            [randomUUID(), ownerId, context.threadId, context.turnId],
           );
           return {
             status: 'waiting_credentials',
             waitingFor: 'credentials',
-            message: 'Enter the synthetic password. [Sign in](/vault/fixture)',
+            message: 'Approve the synthetic payment.',
           };
         }
         await context.reply(`done: ${context.prompt}`);
@@ -1549,17 +1638,17 @@ test(
         },
       );
 
-      await t.test('credential resume and source-keyed messages are idempotent', async () => {
+      await t.test('payment resume and source-keyed messages are idempotent', async () => {
         const id = randomUUID();
         await db.pool.query(
           "INSERT INTO turns(id,owner_id,thread_id,source,prompt,channel,status,waiting_reason,finished_at) VALUES($1,'local-development',$2,'user','Resume fixture','telegram:fixture','waiting','credentials',now())",
           [id, threadId],
         );
-        await Promise.all([
-          thread.resumeAfterCredentials(id),
-          thread.resumeAfterCredentials(id),
-          thread.resumeAfterCredentials(id),
-        ]);
+        await Promise.all(
+          Array.from({ length: 3 }, () =>
+            thread.resumeAfterPayment(id, 'The payment step has completed.'),
+          ),
+        );
         const resumed = await db.pool.query(
           'SELECT source,channel,background,thread_id FROM turns WHERE source_id=$1',
           [`credentials:${id}`],
@@ -2279,6 +2368,43 @@ test(
               start: startMessage,
               expected: ['I found urgent synthetic inbox messages and flagged them.', startMessage],
               anchor: 1,
+            },
+            {
+              prompt: 'Check my synthetic flight to Lisbon.',
+              prior: 'Let me know your flight details',
+              start: 'Checking your flight number for Lisbon',
+              expected: [
+                'Let me know your flight details',
+                'Checking your flight number for Lisbon',
+              ],
+              anchor: 1,
+            },
+            {
+              prompt: 'Check the synthetic booking for Lisbon.',
+              prior: "I'll need your synthetic booking reference for Lisbon",
+              start: 'Checking your synthetic booking reference for Lisbon',
+              expected: [
+                "I'll need your synthetic booking reference for Lisbon",
+                'Checking your synthetic booking reference for Lisbon',
+              ],
+              anchor: 1,
+            },
+            {
+              prompt: 'Check the synthetic morning flight to Lisbon.',
+              prior: 'On it, I will check the synthetic 9:40 flight to Lisbon',
+              start: 'Checking the synthetic flight to Lisbon',
+              expected: [
+                'On it, I will check the synthetic 9:40 flight to Lisbon',
+                'Checking the synthetic flight to Lisbon',
+              ],
+              anchor: 1,
+            },
+            {
+              prompt: 'Check the synthetic 9:40 flight to Lisbon.',
+              prior: 'On it, I will check the synthetic 9:40 flight to Lisbon',
+              start: 'Checking the synthetic 9:40 flight to Lisbon',
+              expected: ['On it, I will check the synthetic 9:40 flight to Lisbon'],
+              anchor: 0,
             },
             {
               prompt: 'Check the synthetic invoice due Friday.',
@@ -3009,8 +3135,10 @@ test(
             for (let step = 0; step < 2; step++) {
               const messages = await context.takeMessages!();
               batches.push(messages.map((message) => message.id));
-              if (messages[0]) await context.reply(`Answered: ${messages[0].text}`);
+              for (const message of messages)
+                await context.reply(`Answered: ${message.text}`, undefined, message.id);
             }
+            await context.reply('Synthetic summary');
             return { status: 'succeeded' };
           };
           try {
@@ -3038,16 +3166,17 @@ test(
             assert.equal(await turnStatus(active.turnId), 'succeeded');
             assert.equal(await turnStatus(first.turnId), 'succeeded');
             assert.equal(await turnStatus(second.turnId), 'succeeded');
-            assert.deepEqual(batches, [[first.messageId], [second.messageId]]);
+            assert.deepEqual(batches, [[first.messageId, second.messageId], []]);
             const answers = (
               await db.pool.query(
-                "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant' ORDER BY created_at,id",
+                "SELECT text,reply_to_message_id::text AS reply FROM messages WHERE turn_id=$1 AND role='assistant' ORDER BY created_at,id",
                 [active.turnId],
               )
-            ).rows.map((row) => row.text);
+            ).rows;
             assert.deepEqual(answers, [
-              'Answered: What is the first synthetic result?',
-              'Answered: What is the second synthetic result?',
+              { text: 'Answered: What is the first synthetic result?', reply: first.messageId },
+              { text: 'Answered: What is the second synthetic result?', reply: second.messageId },
+              { text: 'Synthetic summary', reply: null },
             ]);
           } finally {
             release(prompt);
@@ -3083,6 +3212,25 @@ test(
             );
           await start(context.currentMessageId);
           await start(later!.id);
+          const earlier = (
+            await db.pool.query<{ id: string }>(
+              `SELECT id::text FROM messages WHERE thread_id=$1 AND role='user' AND hidden_at IS NULL
+                 AND id<>ALL($2::uuid[]) ORDER BY created_at DESC LIMIT 1`,
+              [context.threadId, [context.currentMessageId, later!.id]],
+            )
+          ).rows[0];
+          await start(earlier!.id).then(
+            () => outcomes.push('started earlier'),
+            (error: Error) => outcomes.push(error.message),
+          );
+          await context.task!({
+            action: 'reply',
+            request: randomUUID(),
+            message: 'Synthetic reply',
+          }).then(
+            () => outcomes.push('replied'),
+            (error: Error) => outcomes.push(error.message),
+          );
           return { status: 'succeeded' };
         };
         try {
@@ -3096,6 +3244,8 @@ test(
           assert.deepEqual(outcomes, [
             'The owner sent several messages during this turn. Set request to the messageId of the one this work serves.',
             'request must be currentMessageId or the messageId of an owner message sent while you worked.',
+            'request must be currentMessageId or the messageId of an owner message sent while you worked.',
+            'request must be currentMessageId or the messageId of an owner message sent while you worked.',
           ]);
           const { rows } = await db.pool.query<{ source: string; prompt: string }>(
             `SELECT t.source_message_id::text AS source,u.prompt FROM tasks t
@@ -3108,6 +3258,15 @@ test(
             { source: active.messageId, prompt },
             { source: later.messageId, prompt: 'Synthetic second request' },
           ]);
+          const replies = await db.pool.query<{ reply: string | null }>(
+            `SELECT m.reply_to_message_id::text AS reply FROM tasks t JOIN messages m ON m.id=t.message_id
+             WHERE t.source_message_id IN ($1,$2) ORDER BY t.created_at,t.id`,
+            [active.messageId, later.messageId],
+          );
+          assert.deepEqual(
+            replies.rows.map((row) => row.reply),
+            [active.messageId, later.messageId],
+          );
         } finally {
           release(prompt);
           dependencies.runTurn = original;
@@ -3205,6 +3364,42 @@ test(
             background: true,
           });
           await completed(taskCheck, 'scheduled', false, 'reply');
+          const privateValue = 'synthetic-private-provider-value';
+          const failures = [
+            [
+              { kind: 'rate_limited', status: 429 },
+              { failure_class: 'rate_limited', provider_status: 429 },
+            ],
+            [{ kind: 'tools_unsupported', status: 99400 }, { failure_class: 'tools_unsupported' }],
+            [undefined, { failure_class: 'unknown' }],
+          ] as const;
+          for (const [index, [failure, expected]] of failures.entries()) {
+            const prompt = `Synthetic analytics model failure ${index}`;
+            modelErrors.set(
+              prompt,
+              Object.assign(new ModelRequestError(`${privateValue} (HTTP 429)`), {
+                code: privateValue,
+                failure,
+              }),
+            );
+            try {
+              const failed = await thread.submitUserMessage(prompt);
+              await completed(failed.turnId, 'immediate', true, 'failed', 'failed');
+              const event = analyticsEvents.find(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(failed.turnId),
+              )!;
+              const { failure_reason, failure_class, provider_status } = event.properties;
+              assert.deepEqual(
+                JSON.parse(JSON.stringify({ failure_reason, failure_class, provider_status })),
+                { failure_reason: 'model', ...expected },
+              );
+              assert.equal(JSON.stringify(event).includes(privateValue), false);
+            } finally {
+              modelErrors.delete(prompt);
+            }
+          }
           assert.deepEqual(
             [requested.turnId, schedule, task, answer.turnId, signedIn, taskCheck].map(
               (id) => ran(id)?.automatic,
@@ -3641,6 +3836,40 @@ test(
         assert.equal(local.presentation.type, 'bug-report');
         assert.match(local.presentation.summary, /\(EADDRINUSE\)/);
         assert.doesNotMatch(local.presentation.summary, /127\.0\.0\.1|59024/);
+      });
+
+      await t.test('a queued chat turn sees no message sent after it', async (t) => {
+        const approvalId = randomUUID();
+        t.after(async () => {
+          release('history busy fixture');
+          await db.pool.query('DELETE FROM approvals WHERE id=$1', [approvalId]);
+        });
+        await db.pool.query(
+          `INSERT INTO approvals(id,owner_id,thread_id,action,args,status,title)
+           VALUES($1,$2,$3,'GMAIL_CREATE_EMAIL_DRAFT','{}','expired','Draft synthetic email')`,
+          [approvalId, ownerId, threadId],
+        );
+        block('history busy fixture');
+        const busy = await thread.submitUserMessage('history busy fixture', [], { channel: 'web' });
+        await waitFor(() => Boolean(ran(busy.turnId)));
+        const first = await thread.submitUserMessage('history first fixture', [], {
+          channel: 'web',
+        });
+        const second = await thread.submitUserMessage('history second fixture', [], {
+          channel: 'web',
+        });
+        release('history busy fixture');
+        await waitFor(settled(first.turnId));
+        await waitFor(settled(second.turnId));
+        const seen = (turnId: string) => ran(turnId)!.history.map(({ text }) => text);
+        assert.ok(seen(first.turnId).includes('history busy fixture'));
+        assert.ok(!seen(first.turnId).includes('history second fixture'));
+        assert.ok(seen(second.turnId).includes('history first fixture'));
+        assert.equal(
+          ran(first.turnId)!.approvals?.find(({ title }) => title === 'Draft synthetic email')
+            ?.status,
+          'expired',
+        );
       });
 
       await t.test('a reached spending limit pauses all but owner messages', async (t) => {
@@ -4160,7 +4389,7 @@ test(
               },
             },
             refresh() {},
-            submitCode: async (_owner, _turn, code) => {
+            submitPayment: async (_turn, code) => {
               codes.push(code);
               return { status: 'submitted' };
             },
@@ -4170,7 +4399,7 @@ test(
             verification: delayedVerification,
             configuration: () => ({ ...configuration(), llmReady: true }),
           });
-          transcript = '382916';
+          transcript = '3829';
           const message = { threadId, clientMessageId: randomUUID() };
           const pending = isolated.inject(audioRequest(message)).then((response) => response);
           let stopping: typeof pending | undefined;
@@ -4197,23 +4426,22 @@ test(
             await pending;
             transcript = 'Synthetic spoken request';
             await isolated.close();
-            await db.pool.query(
-              "UPDATE credential_requests SET status='superseded' WHERE turn_id=$1",
-              [waiting.turnId],
-            );
+            await db.pool.query("UPDATE vault_payments SET status='superseded' WHERE turn_id=$1", [
+              waiting.turnId,
+            ]);
           }
         },
       );
 
       await t.test(
-        'spoken verification codes reach private entry without saving their recording or transcript',
+        'spoken security codes reach private entry without saving their recording or transcript',
         async () => {
           await waitFor(settledThread);
           const waiting = await thread.submitUserMessage('ask-credentials');
           await waitFor(settled(waiting.turnId));
           const before = (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0]
             .n;
-          transcript = '739218';
+          transcript = '7392';
           chatReady = false;
           try {
             const message = {
@@ -4226,7 +4454,7 @@ test(
             );
             assert.equal(accepted.statusCode, 200, accepted.body);
             assert.equal(accepted.json().verificationStatus, 'submitted');
-            assert.equal(privateAudioCodes.at(-1), '739218');
+            assert.equal(privateAudioCodes.at(-1), '7392');
             assert.equal(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,
               before,
@@ -4234,7 +4462,7 @@ test(
             assert.equal(
               (
                 await db.pool.query(
-                  "SELECT 1 FROM messages WHERE text LIKE '%739218%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%739218%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%739218%'",
+                  "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
                 )
               ).rowCount,
               0,
@@ -4248,10 +4476,9 @@ test(
           } finally {
             transcript = 'Synthetic spoken request';
             chatReady = true;
-            await db.pool.query(
-              "UPDATE credential_requests SET status='superseded' WHERE turn_id=$1",
-              [waiting.turnId],
-            );
+            await db.pool.query("UPDATE vault_payments SET status='superseded' WHERE turn_id=$1", [
+              waiting.turnId,
+            ]);
           }
         },
       );
@@ -4356,9 +4583,8 @@ test(
               if (fixture.multiple) {
                 const second = randomUUID();
                 await db.pool.query(
-                  `INSERT INTO credential_requests(id,token_hash,owner_id,thread_id,turn_id,root_turn_id,origin,label,kind,selectors,inspection)
-                   VALUES($1,$2,$3,$4,$5,$5,'https://fixture.test','Synthetic second code','otp','{}','{}')`,
-                  [second, `synthetic-${second}`, ownerId, threadId, waiting.turnId],
+                  'INSERT INTO vault_payments(id,owner_id,thread_id,turn_id) VALUES($1,$2,$3,$4)',
+                  [second, ownerId, threadId, waiting.turnId],
                 );
               }
               const artifactsBefore = (
@@ -4399,7 +4625,7 @@ test(
               } finally {
                 transcript = 'Synthetic spoken request';
                 await db.pool.query(
-                  "UPDATE credential_requests SET status='superseded' WHERE turn_id=$1",
+                  "UPDATE vault_payments SET status='superseded' WHERE turn_id=$1",
                   [waiting.turnId],
                 );
                 await waitFor(settledThread);
@@ -4417,23 +4643,22 @@ test(
             const waiting = await thread.submitUserMessage('ask-credentials');
             await waitFor(settled(waiting.turnId));
             const requestId = (
-              await db.pool.query('SELECT id FROM credential_requests WHERE turn_id=$1', [
+              await db.pool.query('SELECT id FROM vault_payments WHERE turn_id=$1', [
                 waiting.turnId,
               ])
             ).rows[0].id;
             if (multiple) {
               const second = randomUUID();
               await db.pool.query(
-                `INSERT INTO credential_requests(id,token_hash,owner_id,thread_id,turn_id,root_turn_id,origin,label,kind,selectors,inspection)
-                 VALUES($1,$2,$3,$4,$5,$5,'https://fixture.test','Synthetic second code','otp','{}','{}')`,
-                [second, `synthetic-${second}`, ownerId, threadId, waiting.turnId],
+                'INSERT INTO vault_payments(id,owner_id,thread_id,turn_id) VALUES($1,$2,$3,$4)',
+                [second, ownerId, threadId, waiting.turnId],
               );
             }
             let releaseTranscription!: () => void;
             transcriptionGate = new Promise<void>((resolve) => {
               releaseTranscription = resolve;
             });
-            transcript = '482613';
+            transcript = '4826';
             const before = transcriptions.length;
             const privateBefore = privateAudioCodes.length;
             const artifactsBefore = (
@@ -4443,10 +4668,9 @@ test(
             const pending = sendAudio(message).then((response) => response);
             try {
               await waitFor(() => transcriptions.length > before);
-              await db.pool.query(
-                "UPDATE credential_requests SET status='superseded' WHERE id=$1",
-                [requestId],
-              );
+              await db.pool.query("UPDATE vault_payments SET status='superseded' WHERE id=$1", [
+                requestId,
+              ]);
               transcriptionGate = undefined;
               releaseTranscription();
               const response = await pending;
@@ -4474,7 +4698,7 @@ test(
               await pending;
               transcript = 'Synthetic spoken request';
               await db.pool.query(
-                "UPDATE credential_requests SET status='superseded' WHERE turn_id=$1",
+                "UPDATE vault_payments SET status='superseded' WHERE turn_id=$1",
                 [waiting.turnId],
               );
             }
@@ -4489,9 +4713,7 @@ test(
           const waiting = await thread.submitUserMessage('ask-credentials');
           await waitFor(settled(waiting.turnId));
           const requestId = (
-            await db.pool.query('SELECT id FROM credential_requests WHERE turn_id=$1', [
-              waiting.turnId,
-            ])
+            await db.pool.query('SELECT id FROM vault_payments WHERE turn_id=$1', [waiting.turnId])
           ).rows[0].id;
           const held = await db.pool.connect();
           await held.query('BEGIN');
@@ -4503,7 +4725,7 @@ test(
           let finished = false;
           const pending = assert
             .rejects(
-              verification.accept('582614', {
+              verification.accept('5826', {
                 threadId,
                 clientMessageId: messageId,
                 verificationRequestId: requestId,
@@ -4542,10 +4764,9 @@ test(
             await held.query('ROLLBACK');
             held.release();
             await pending;
-            await db.pool.query(
-              "UPDATE credential_requests SET status='superseded' WHERE turn_id=$1",
-              [waiting.turnId],
-            );
+            await db.pool.query("UPDATE vault_payments SET status='superseded' WHERE turn_id=$1", [
+              waiting.turnId,
+            ]);
           }
         },
       );
@@ -4784,10 +5005,9 @@ test(
                   queued.push(await thread.submitUserMessage('Synthetic trailing text'));
                   release(prompt);
                   await waitFor(settled(first.turnId));
-                  const absorbed = initialAudio ? queued : queued.slice(0, 1);
                   assert.deepEqual(
                     taken.get(first.turnId)!.map(({ id }) => id),
-                    absorbed.map(({ messageId }) => messageId),
+                    queued.map(({ messageId }) => messageId),
                   );
                   assert.equal(spoken.length, before + 1);
                   assert.equal(spoken.at(-1), `done: ${prompt}`);
@@ -4804,11 +5024,7 @@ test(
                     await localArtifacts.readArtifact(replies[1].attachments[0].id),
                     Buffer.from('Synthetic generated audio'),
                   );
-                  for (const message of absorbed) assert.equal(ran(message.turnId), undefined);
-                  for (const message of queued.slice(absorbed.length)) {
-                    await waitFor(settled(message.turnId));
-                    assert.ok(ran(message.turnId));
-                  }
+                  for (const message of queued) assert.equal(ran(message.turnId), undefined);
                 } finally {
                   release(prompt);
                 }
@@ -6124,9 +6340,16 @@ test(
           await waitFor(() => planInputs.length === 1);
           assert.equal((await prepare()).statusCode, 202);
           const landing = () => request('POST', '/api/account/welcome', {});
-          assert.deepEqual((await request('GET', '/api/onboarding/introduction')).json(), {
-            messageId: null,
-          });
+          const beforeSetup = (
+            await db.pool.query('SELECT id FROM messages WHERE owner_id=$1', [ownerId])
+          ).rows.map((row) => row.id);
+          const firstMessages = () =>
+            db.pool.query(
+              `SELECT id,text,thread_id AS "threadId",turn_id AS "turnId",suggestions FROM messages
+               WHERE owner_id=$1 AND turn_id IS NULL AND NOT (id=ANY($2::uuid[]))
+               ORDER BY created_at,id`,
+              [ownerId, beforeSetup],
+            );
           assert.equal((await landing()).statusCode, 409);
           const complete = () => request('PATCH', '/api/account', { onboardingCompleted: true });
           for (const response of await Promise.all([complete(), complete(), complete()]))
@@ -6150,16 +6373,8 @@ test(
               sources: ['gmail', 'web'],
             },
           });
-          const introduction = (await request('GET', '/api/onboarding/introduction')).json();
-          assert.equal(typeof introduction.messageId, 'string');
-          const posted = await db.pool.query(
-            `SELECT id,text,thread_id AS "threadId",turn_id AS "turnId",suggestions FROM messages
-             WHERE owner_id=$1 AND turn_id IS NULL AND (suggestions IS NOT NULL OR id=$2)
-             ORDER BY created_at,id`,
-            [ownerId, introduction.messageId],
-          );
+          const posted = await firstMessages();
           assert.equal(posted.rowCount, 2);
-          assert.equal(posted.rows[0].id, introduction.messageId);
           assert.equal(posted.rows[0].suggestions, null);
           const { tasks } = posted.rows[1].suggestions;
           assert.deepEqual(
@@ -6199,18 +6414,9 @@ test(
           assert.equal((await request('GET', '/api/state')).json().planningTasks, false);
           await onboarding.complete('Alex');
           await onboarding.delivered();
-          assert.equal(
-            (
-              await db.pool.query(
-                'SELECT 1 FROM messages WHERE owner_id=$1 AND (suggestions IS NOT NULL OR id=$2)',
-                [ownerId, introduction.messageId],
-              )
-            ).rowCount,
-            2,
-          );
           assert.deepEqual(
-            (await request('GET', '/api/onboarding/introduction')).json(),
-            introduction,
+            (await firstMessages()).rows.map((row) => row.id),
+            posted.rows.map((row) => row.id),
           );
           await db.pool.query("UPDATE messages SET role='user' WHERE id=ANY($1::uuid[])", [
             existingOwnerMessages.rows.map((message) => message.id),
@@ -6631,33 +6837,6 @@ test(
               (task: { origin?: string }) => task.origin,
             ),
             ['fixed', 'fixed', 'fixed', 'common', 'common'],
-          );
-          const firstGreeting = (
-            await db.pool.query(
-              'SELECT greeting_message_id FROM onboarding_suggestions WHERE owner_id=$1',
-              [ownerId],
-            )
-          ).rows[0].greeting_message_id;
-          assert.equal(
-            (await request('GET', '/api/onboarding/introduction')).json().messageId,
-            firstGreeting,
-          );
-          const otherGreeting = (
-            await db.pool.query(
-              'SELECT greeting_message_id FROM onboarding_suggestions WHERE owner_id=$1',
-              ['synthetic-other-owner'],
-            )
-          ).rows[0].greeting_message_id;
-          await db.pool.query(
-            'UPDATE onboarding_suggestions SET greeting_message_id=$2 WHERE owner_id=$1',
-            [ownerId, otherGreeting],
-          );
-          assert.deepEqual((await request('GET', '/api/onboarding/introduction')).json(), {
-            messageId: null,
-          });
-          await db.pool.query(
-            'UPDATE onboarding_suggestions SET greeting_message_id=$2 WHERE owner_id=$1',
-            [ownerId, firstGreeting],
           );
           assert.deepEqual(
             (await ownerCards('synthetic-other-owner')).map((row) => row.suggestions.intro),
@@ -7611,17 +7790,6 @@ test(
             randomUUID(),
             ownerId,
           ]);
-          const credentialTurn = await running('Old credential task');
-          const credential = await vault.request(credentialTurn, ownerId, {
-            origin: 'https://example.com',
-            label: 'Example',
-            kind: 'password',
-            passwordSelector: '#password',
-          });
-          await db.pool.query(
-            "UPDATE turns SET status='waiting',waiting_reason='credentials' WHERE id=$1",
-            [credentialTurn.turnId],
-          );
           const approvalTurn = await running('Old approval task');
           await approvals.request(approvalTurn, 'FIXTURE_WRITE', {});
           const confirmationMessageId = (
@@ -7770,18 +7938,7 @@ test(
             ).statusCode,
             404,
           );
-          assert.equal(
-            (
-              await request(
-                'POST',
-                credential.url.replace('/vault/', '/api/credential-requests/'),
-                { password: 'must-not-inject' },
-              )
-            ).statusCode,
-            409,
-          );
           assert.equal(executed, 0);
-          assert.equal(injected, 0);
           assert.ok(
             (await request('GET', '/api/tasks'))
               .json()
@@ -11058,10 +11215,8 @@ test(
               assert.equal(await turnStatus(active!.turnId), 'running');
               return resumed.id as string;
             };
-            await thread.resumeAfterCredentials(research);
-            const resumed = await checkResume(`credentials:${research}`);
-            await thread.retryCredentials(resumed);
-            await checkResume(`credentials-retry:${resumed}`);
+            await thread.resumeAfterPayment(research, 'The payment step has completed.');
+            await checkResume(`credentials:${research}`);
             assert.equal(await thread.resumeAfterConnection(research, 'Synthetic source'), true);
             const connected = await checkResume(`connection:${research}`);
             let handoffTurn = connected;
@@ -11941,118 +12096,6 @@ test(
             limitReached = false;
           }
           assert.equal(sends, 3);
-        },
-      );
-
-      await t.test(
-        'expired sign-in links reach the next turn without closing another session',
-        async () => {
-          await waitFor(settledThread);
-          const originalObserver = inspectObserver;
-          const mainPrompt = 'Synthetic Google sign-in request';
-          const otherPrompt = 'Synthetic separate sign-in request';
-          const mainOrigin = 'https://lab897-main.test';
-          const otherOrigin = 'https://lab897-other.test';
-          const links = new Map<string, string>();
-          inspectObserver = async (context) => {
-            if (context.prompt !== mainPrompt && context.prompt !== otherPrompt) return;
-            const main = context.prompt === mainPrompt;
-            const { url } = await vault.request(
-              { threadId: context.threadId, turnId: context.turnId, browserId: context.sessionId },
-              ownerId,
-              {
-                origin: main ? mainOrigin : otherOrigin,
-                label: main ? 'Synthetic Google sign-in' : 'Synthetic other sign-in',
-                kind: 'password',
-                passwordSelector: '#password',
-              },
-            );
-            links.set(context.prompt, url);
-            return {
-              status: 'waiting_credentials',
-              waitingFor: 'credentials',
-              message: `Sign in. [Continue](${url})`,
-            };
-          };
-          const formStatus = async (url: string) =>
-            (await request('GET', url.replace('/vault/', '/api/credential-requests/'))).json()
-              .status as string;
-          try {
-            const signIn = await thread.submitUserMessage(mainPrompt);
-            await waitFor(settled(signIn.turnId));
-            assert.equal(await turnStatus(signIn.turnId), 'waiting');
-            const mainLink = links.get(mainPrompt)!;
-            assert.equal(await formStatus(mainLink), 'pending');
-
-            const other = await thread.enqueueTurn(otherPrompt, {
-              source: 'event',
-              sessionId: randomUUID(),
-            });
-            await waitFor(settled(other));
-            assert.equal(await turnStatus(other), 'waiting');
-            const otherLink = links.get(otherPrompt)!;
-            assert.equal(await formStatus(otherLink), 'pending');
-
-            const next = await thread.submitUserMessage('Synthetic reminder follow-up');
-            await waitFor(settled(next.turnId));
-            assert.equal(await formStatus(mainLink), 'expired');
-            assert.equal(await formStatus(otherLink), 'pending');
-            assert.ok(ran(next.turnId)!.history.some(({ text }) => text.includes(mainLink)));
-            assert.deepEqual(
-              (ran(next.turnId)!.credentialRequests ?? []).filter(
-                (item) => item.origin === mainOrigin || item.origin === otherOrigin,
-              ),
-              [
-                {
-                  turnId: signIn.turnId,
-                  origin: mainOrigin,
-                  label: 'Synthetic Google sign-in',
-                  kind: 'password',
-                  status: 'expired',
-                },
-              ],
-            );
-            const instruction = firstInstruction(ran(next.turnId)!, true, new Set());
-            const requestData = JSON.parse(
-              instruction.split('Request data (JSON):\n')[1]!.split('\n\n')[0]!,
-            ) as { credentialRequests: string };
-            assert.match(requestData.credentialRequests, /lab897-main\.test/);
-            assert.match(requestData.credentialRequests, /"status":"expired"/);
-
-            const batchId = randomUUID();
-            const added = await db.pool.query<{ id: string }>(
-              `INSERT INTO credential_requests (
-                 id,token_hash,owner_id,thread_id,turn_id,root_turn_id,origin,label,kind,
-                 status,selectors,inspection,browser_id,flow_id,flow_expires_at,created_at
-               ) SELECT md5($2||':'||series.n::text),md5($2||':token:'||series.n::text),
-                 r.owner_id,r.thread_id,r.turn_id,r.root_turn_id,
-                 'https://lab897-extra-'||series.n::text||'.test','Synthetic previous sign-in',r.kind,
-                 'superseded',r.selectors,r.inspection,r.browser_id,r.flow_id,r.flow_expires_at,
-                 r.created_at+series.n*interval '1 second'
-               FROM credential_requests r CROSS JOIN generate_series(1,30) AS series(n)
-               WHERE r.turn_id=$1 RETURNING id`,
-              [signIn.turnId, batchId],
-            );
-            try {
-              const sessionId = (
-                await db.pool.query<{ session_id: string }>(
-                  'SELECT session_id FROM turns WHERE id=$1',
-                  [signIn.turnId],
-                )
-              ).rows[0]!.session_id;
-              const statuses = await vault.requestStatuses(signIn.threadId, sessionId, [
-                signIn.turnId,
-              ]);
-              assert.equal(statuses.length, 31);
-              assert.equal(statuses.find((item) => item.origin === mainOrigin)?.status, 'expired');
-            } finally {
-              await db.pool.query('DELETE FROM credential_requests WHERE id=ANY($1::text[])', [
-                added.rows.map((row) => row.id),
-              ]);
-            }
-          } finally {
-            inspectObserver = originalObserver;
-          }
         },
       );
     } finally {
@@ -13110,7 +13153,6 @@ test(
       CREATE TABLE model_usage(id text,owner_id text,turn_id uuid,session_id uuid,run_id uuid,parent_run_id uuid,cost_usd double precision,details jsonb,created_at timestamptz DEFAULT now());
       CREATE TABLE tasks(id uuid,owner_id text,turn_id uuid,session_id uuid,state text,step_index integer,steps jsonb,revision integer,applied_revision integer,updated_at timestamptz DEFAULT now());
       CREATE TABLE app_connections(id uuid,owner_id text,slug text,account_id text,account_active boolean,revoked boolean,callback_expires timestamptz,triggers_enabled boolean,watch_failures integer,inbox_failed boolean,inbox_reconnect_required boolean,account_checked_at timestamptz,inbox_checked_at timestamptz,created_at timestamptz DEFAULT now());
-      CREATE TABLE browser_connections(id uuid,owner_id text,state text,checked_at timestamptz,created_at timestamptz DEFAULT now());
       CREATE TABLE discovered_connections(id uuid,owner_id text,reconnect_required boolean,replaced_at timestamptz,paths jsonb,created_at timestamptz DEFAULT now());
       CREATE TABLE model_connections(id uuid,owner_id text,provider text,method text,status text,managed boolean,models jsonb,request_failures jsonb,created_at timestamptz DEFAULT now());
       CREATE TABLE model_settings(owner_id text,selection jsonb,routes jsonb);
@@ -13251,10 +13293,6 @@ test(
         [randomUUID(), owner, privateText, privateText],
       );
       await f.pool.query(
-        `INSERT INTO browser_connections(id,owner_id,state) VALUES($1,$2,'needs_sign_in')`,
-        [randomUUID(), owner],
-      );
-      await f.pool.query(
         `INSERT INTO discovered_connections(id,owner_id,reconnect_required,paths) VALUES($1,$2,true,$3)`,
         [
           randomUUID(),
@@ -13341,54 +13379,7 @@ test(
       `${new Date(Date.now() - 5000).toISOString()} update check result=offered version=9.9.9 for Marta Vidal\n`,
     );
     const scope = { turnId, sessionId, runId: childRun, parentRunId: mainRun, callId };
-    const { createBrowserWorkerFixture } = await import('./browser-fixture.ts');
     const { withFailureLog } = await import('../src/ports/failure-log.ts');
-    let pickerGuard = 'control_covered';
-    const refusePicker = async () => {
-      throw Object.assign(new Error(privateText), {
-        signInGuard: pickerGuard,
-        cause: privateText,
-      });
-    };
-    const bridge = await createBrowserWorkerFixture({
-      computer: fakeComputer({
-        signInMethods: refusePicker,
-        selectSignInMethod: refusePicker,
-      }),
-    });
-    try {
-      const client = bridge.client('/synthetic/diagnostic-picker');
-      for (const [method, guard] of [
-        ['signInMethods', 'control_covered'],
-        ['signInMethods', 'control_changed'],
-        ['selectSignInMethod', 'control_changed'],
-      ]) {
-        pickerGuard = guard;
-        await assert.rejects(
-          withFailureLog(
-            (event, error, context) =>
-              failureJournal.record('failure', { event, error, context }, scope),
-            () =>
-              method === 'signInMethods'
-                ? client.signInMethods!('task', 'https://example.test', [
-                    { label: privateValues[0], selector: `[data-account="${privateValues[1]}"]` },
-                  ])
-                : client.selectSignInMethod!('task', {
-                    origin: 'https://example.test',
-                    document: 'synthetic-document',
-                    methodId: randomUUID(),
-                  }),
-          ),
-          (error: unknown) => {
-            assert.equal(Object(error).signInGuard, guard);
-            assert.ok(privateValues.every((value) => !Object(error).message.includes(value)));
-            return true;
-          },
-        );
-      }
-    } finally {
-      await bridge.close();
-    }
     const { createDecisionModel } = await import('../src/providers/decisions.ts');
     const { createMailCheck } = await import('../src/server/mail-check.ts');
     const { privateEmailResult } = await import('../src/server/integration-result.ts');
@@ -13617,7 +13608,7 @@ test(
     assert.equal(report.logs[0].data.tool, 'apps');
     assert.equal(report.logs[0].data.input.query, 'Find the failed workflow');
     assert.equal(report.logs[1].data.output.statusCode, 503);
-    assert.equal(report.failures.length, 8);
+    assert.equal(report.failures.length, 5);
     const mailFailures = report.failures.filter(
       (row: any) => row.data.event === 'mail_check_failed',
     );
@@ -13636,25 +13627,6 @@ test(
       (row: any) =>
         row.data.event === 'browser_bridge_failed' && row.data.context.reason === 'exit',
     );
-    const pickerFailure = report.failures.find(
-      (row: any) => row.data.context?.signInGuard === 'control_covered',
-    );
-    const pickerFailures = report.failures.filter((row: any) => row.data.context?.signInGuard);
-    assert.deepEqual(
-      pickerFailures
-        .map((row: any) => [row.data.context.method, row.data.context.signInGuard, row.count])
-        .sort(),
-      [
-        ['selectSignInMethod', 'control_changed', 1],
-        ['signInMethods', 'control_changed', 1],
-        ['signInMethods', 'control_covered', 1],
-      ],
-    );
-    assert.equal(pickerFailure.data.error.code, 'unavailable');
-    assert.equal(pickerFailure.data.context.method, 'signInMethods');
-    assert.equal(pickerFailure.data.context.reason, 'error_response');
-    assert.equal(pickerFailure.count, 1);
-    assert.equal(pickerFailure.runId, child.runId);
     assert.match(requestFailure.data.error.message, /Gmail fetch failed with HTTP 503/);
     assert.equal(requestFailure.count, 1);
     assert.equal(bridgeFailure.data.context.exitCode, 137);
@@ -13726,7 +13698,6 @@ test(
     assert.equal(report.connections[0].status, 'reconnect');
     assert.equal(report.connections[0].watchFailures, 3);
     assert.equal(report.connections[0].inboxFailed, true);
-    assert.equal(report.browserConnections.length, 1);
     assert.equal(report.directConnections.length, 1);
     assert.deepEqual(report.directConnections[0].methods, ['mcp', 'other']);
     assert.equal(report.modelConnections[0].provider, 'other');
@@ -14523,6 +14494,16 @@ test('the onboarding brief masks each link and keeps the fields after it', async
   assert.deepEqual(JSON.parse(masked(JSON.stringify({ items: [event, event] }))), {
     items: [event, event].map((item) => ({ ...item, htmlLink: '[link]' })),
   });
+  const textResult = { data: { text: JSON.stringify({ items: [event, event] }) } };
+  assert.deepEqual(JSON.parse(masked(JSON.stringify(textResult))), {
+    data: { text: { items: [event, event].map((item) => ({ ...item, htmlLink: '[link]' })) } },
+  });
+  const secretText = {
+    data: { text: JSON.stringify({ accessToken: 'synthetic-inner-value', summary: 'Planning' }) },
+  };
+  assert.deepEqual(JSON.parse(masked(secretText)), {
+    data: { text: { accessToken: '[redacted]', summary: 'Planning' } },
+  });
   const quoted = { note: 'Open https://files.example.test/a"b?token=zzz then reply', next: 'kept' };
   const brief = masked(JSON.stringify(quoted));
   assert.deepEqual(JSON.parse(brief), { note: 'Open [link] then reply', next: 'kept' });
@@ -15019,6 +15000,115 @@ test(
       assert.deepEqual(seen, [true, false, true, false]);
     } finally {
       activity.close();
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  'card interactions enforce idempotent selection, revision superseding, expiry, and DB offer hydration',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const schema = `test_card_interactions_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const url = new URL(process.env.TEST_DATABASE_URL!);
+    url.searchParams.set('options', `-c search_path=${schema}`);
+    const pool = new pg.Pool({ connectionString: url.href });
+    const owner = 'interaction-owner';
+    try {
+      const { createCardInteractions } = await import('../src/server/card-interactions.ts');
+      await pool.query(`
+        CREATE TABLE threads(id uuid PRIMARY KEY, owner_id text NOT NULL);
+        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL);
+        CREATE TABLE messages(id uuid PRIMARY KEY, owner_id text NOT NULL);
+        CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, revision integer NOT NULL DEFAULT 1);
+        CREATE TABLE card_offers (
+          id text NOT NULL, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),
+          kind text NOT NULL, payload jsonb NOT NULL,
+          valid_until timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+          PRIMARY KEY(owner_id,thread_id,id)
+        );
+        CREATE TABLE card_interactions (
+          id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),
+          message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+          turn_id uuid REFERENCES turns(id), session_id uuid NOT NULL,
+          task_id uuid, task_revision integer,
+          options jsonb NOT NULL, multiple boolean NOT NULL DEFAULT false,
+          status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','selected','fulfilled','superseded','expired','cancelled')),
+          selected_option_ids jsonb, valid_until timestamptz,
+          created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      const threadId = randomUUID();
+      const messageId = randomUUID();
+      const messageId2 = randomUUID();
+      const messageId3 = randomUUID();
+      const taskId = randomUUID();
+      await pool.query('INSERT INTO threads(id,owner_id) VALUES($1,$2)', [threadId, owner]);
+      await pool.query('INSERT INTO messages(id,owner_id) VALUES($1,$4),($2,$4),($3,$4)', [
+        messageId,
+        messageId2,
+        messageId3,
+        owner,
+      ]);
+      await pool.query('INSERT INTO tasks(id,owner_id,revision) VALUES($1,$2,1)', [taskId, owner]);
+
+      const store = createCardInteractions(pool, owner);
+      await store.saveOffers(pool, threadId, 'flights', [
+        { id: 'A1', payload: { price: '$420' }, validUntil: new Date(Date.now() + 60_000) },
+      ]);
+      const loaded = await store.loadOffers(pool, threadId, 'flights', ['A1', 'missing']);
+      assert.equal(loaded.size, 1);
+      assert.deepEqual(loaded.get('A1'), { payload: { price: '$420' }, expired: false });
+
+      const interactionId = await store.openInteraction(pool, {
+        threadId,
+        messageId,
+        sessionId: taskId,
+        taskId,
+        taskRevision: 1,
+        options: [
+          { id: 'opt-1', label: 'LH 402' },
+          { id: 'opt-2', label: 'BA 981' },
+        ],
+      });
+      const first = await store.selectInteraction(pool, interactionId, ['opt-1']);
+      assert.equal(first.ok, true);
+      assert.equal(first.alreadySelected, false);
+      const dup = await store.selectInteraction(pool, interactionId, ['opt-1']);
+      assert.equal(dup.ok, true);
+      assert.equal(dup.alreadySelected, true);
+      const conflict = await store.selectInteraction(pool, interactionId, ['opt-2']);
+      assert.equal(conflict.ok, false);
+      assert.equal(conflict.code, 'closed');
+
+      const staleId = await store.openInteraction(pool, {
+        threadId,
+        messageId: messageId2,
+        sessionId: taskId,
+        taskId,
+        taskRevision: 1,
+        options: [{ id: 'opt-a', label: 'A' }],
+      });
+      await pool.query('UPDATE tasks SET revision=2 WHERE id=$1', [taskId]);
+      const staleResult = await store.selectInteraction(pool, staleId, ['opt-a']);
+      assert.equal(staleResult.ok, false);
+      assert.equal(staleResult.status, 'superseded');
+
+      const expiredId = await store.openInteraction(pool, {
+        threadId,
+        messageId: messageId3,
+        sessionId: taskId,
+        options: [{ id: 'opt-x', label: 'X' }],
+        validUntil: new Date(Date.now() - 1000),
+      });
+      const expiredResult = await store.selectInteraction(pool, expiredId, ['opt-x']);
+      assert.equal(expiredResult.ok, false);
+      assert.equal(expiredResult.code, 'expired');
+    } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
       await admin.end();
