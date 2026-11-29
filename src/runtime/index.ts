@@ -191,7 +191,8 @@ export function webTarget(name: string, params: unknown, redact: (text: string) 
       .replace(/\s+/g, ' ')
       .trim();
     if (!text) return {};
-    return { detail: text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text };
+    const chars = Array.from(text);
+    return { detail: chars.length > 40 ? `${chars.slice(0, 39).join('').trimEnd()}…` : text };
   }
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
