@@ -11,16 +11,19 @@ function redactPreview(value, secrets) {
 
 export function assistantNotificationPreview(message, secrets = []) {
   function plain(value) {
-    const entities = { amp: '&', lt: '', gt: '', quot: '"', apos: "'", nbsp: ' ' };
-    const source = redactPreview(value, secrets).slice(0, 16_384).replace(/[]/g, '');
-    const text = source
-      .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity) => {
-        if (!entity.startsWith('#')) return entities[entity.toLowerCase()] || match;
-        const code =
-          entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
-        if (code === 60 || code === 62) return code === 60 ? '' : '';
+    const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+    const decode = (text, markup) =>
+      text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity) => {
+        const code = !entity.startsWith('#')
+          ? entities[entity.toLowerCase()].codePointAt(0)
+          : entity[1].toLowerCase() === 'x'
+            ? parseInt(entity.slice(2), 16)
+            : Number(entity.slice(1));
+        if ([38, 60, 62].includes(code) !== markup) return match;
         return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-      })
+      });
+    const source = redactPreview(value, secrets).slice(0, 16_384);
+    const text = decode(source, false)
       .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
       .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
       .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, '')
@@ -40,12 +43,11 @@ export function assistantNotificationPreview(message, secrets = []) {
       .replace(/(?<![\p{L}\p{N}_])(_{1,3})(?=\S)([\s\S]*?\S)\1(?![\p{L}\p{N}_])/gu, '$2')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/\\([\\`*_{}\[\]()#+.!-])/g, '$1')
+      .replace(/&[^;\s]{1,12};/g, (match) => decode(match, true))
       .replace(
         /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069]/g,
         '',
-      )
-      .replace(//g, '<')
-      .replace(//g, '>');
+      );
     return redactPreview(text, secrets).replace(/\s+/g, ' ').trim();
   }
   let text = plain(typeof message?.text === 'string' ? message.text : '');

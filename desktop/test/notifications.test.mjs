@@ -73,6 +73,10 @@ test('notification previews extract readable message text without link targets o
     'Use <b> for bold <i> text',
   );
   assert.equal(
+    assistantNotificationPreview({ text: 'Keep  &#xE000; and &amp;lt; as written' }),
+    'Keep   and &lt; as written',
+  );
+  assert.equal(
     assistantNotificationPreview({
       text: 'Open [Foo](https://example.test/wiki/Foo_(bar)?token=synthetic-paren-secret) now',
     }),
