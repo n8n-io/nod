@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ChannelProvider, PhoneOffer } from '../../shared/contracts';
 import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
 import { errorMessage, post } from '../lib/api';
 import { navigate } from '../lib/navigation';
-import { Button, Notice } from './ui';
+import { ChoiceBadge, ChoiceCopy } from './answer-choices';
+import { ChevronRight } from './icons';
 
 const names: Record<ChannelProvider, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
 
@@ -18,6 +19,7 @@ export function PhoneOfferCard({
   viewKey: string;
   onAnswered?(): void;
 }) {
+  const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const root = useRef<HTMLElement>(null);
@@ -26,6 +28,7 @@ export function PhoneOfferCard({
     return observeAnalyticsView(root.current, viewKey, 'phone_offer_viewed', { path });
   }, [path, viewKey]);
   async function answer(choice: ChannelProvider | 'not_now') {
+    if (busy) return;
     const capture = analyticsForCurrentSession();
     setBusy(true);
     setError('');
@@ -41,27 +44,49 @@ export function PhoneOfferCard({
     }
   }
   return (
-    <aside ref={root} className="notification-choice phone-offer" aria-label="Phone channel">
-      <div className="notification-choice-copy">
-        <strong>Get the result on your phone too?</strong>
+    <section
+      ref={root}
+      className="action-card choice-card phone-offer"
+      aria-labelledby={`${id}-question`}
+      aria-busy={busy}
+    >
+      <div className="choice-card-heading">
+        <div id={`${id}-question`} className="choice-card-title">
+          Get the result on your phone too?
+        </div>
       </div>
-      <div className="notification-choice-actions">
+      <div className="choice-card-list" role="group" aria-labelledby={`${id}-question`}>
         {offer.channels.map((channel) => (
-          <Button
+          <button
             key={channel}
-            size="sm"
-            variant="outline"
-            disabled={busy}
+            type="button"
+            className="choice-card-row"
+            aria-disabled={busy}
             onClick={() => void answer(channel)}
           >
-            {names[channel]}
-          </Button>
+            <ChoiceBadge>
+              <img src={`/logos/${channel}.svg`} alt="" width={24} height={24} />
+            </ChoiceBadge>
+            <ChoiceCopy label={names[channel]} />
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
         ))}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer('not_now')}>
-          Not now
-        </Button>
       </div>
-      {error && <Notice>{error}</Notice>}
-    </aside>
+      <div className="choice-card-footer">
+        {error && (
+          <p className="choice-card-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          className="choice-card-skip"
+          aria-disabled={busy || undefined}
+          onClick={() => void answer('not_now')}
+        >
+          Not now
+        </button>
+      </div>
+    </section>
   );
 }
