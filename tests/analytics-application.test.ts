@@ -338,6 +338,59 @@ test(
           );
         },
       );
+      await t.test(
+        'a chat keeps one random AI session ID and a proactive turn sends none',
+        async () => {
+          const { enqueueTurn } = await import('../src/server/thread.ts');
+          currentClassification = classification();
+          currentClassification.released.resolve();
+          const traced = async (start: () => Promise<string>) => {
+            const before = events.length;
+            const id = await start();
+            await settle(id);
+            await waitFor(
+              async () => events.slice(before).some((event) => event.event === '$ai_trace'),
+              'AI trace',
+            );
+            const trace = events.slice(before).find((event) => event.event === '$ai_trace')!;
+            const generation = events
+              .slice(before)
+              .find(
+                (event) =>
+                  event.event === '$ai_generation' &&
+                  event.properties.purpose === 'agent' &&
+                  event.properties.$ai_trace_id === trace.properties.$ai_trace_id,
+              )!;
+            assert.ok(generation);
+            return { id, trace, generation };
+          };
+          const first = await traced(() => send('Summarize a synthetic note.'));
+          const session = first.trace.properties.$ai_session_id;
+          assert.match(
+            String(session),
+            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+          );
+          assert.equal(first.generation.properties.$ai_session_id, session);
+          const saved = await pool.query('SELECT session_id FROM turns WHERE id=$1', [first.id]);
+          assert.notEqual(session, saved.rows[0].session_id);
+          const second = await traced(() => send('Summarize another synthetic note.'));
+          assert.notEqual(
+            second.trace.properties.$ai_trace_id,
+            first.trace.properties.$ai_trace_id,
+          );
+          assert.equal(second.trace.properties.$ai_session_id, session);
+          assert.equal(second.generation.properties.$ai_session_id, session);
+          const proactive = await traced(() =>
+            enqueueTurn('Check a synthetic source.', {
+              source: 'event',
+              background: true,
+              proactive: true,
+            }),
+          );
+          assert.equal(Object.hasOwn(proactive.trace.properties, '$ai_session_id'), false);
+          assert.equal(Object.hasOwn(proactive.generation.properties, '$ai_session_id'), false);
+        },
+      );
       await t.test('orderly shutdown sends runtime_stopped only while sharing is on', async () => {
         const shared = events.length;
         await application.app.close();
