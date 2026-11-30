@@ -2,7 +2,7 @@
 title: Change analytics
 description: Change product analytics, protect private content, and keep the PostHog dashboards accurate.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 Change the event schema, collectors, privacy checks, and dashboards together.

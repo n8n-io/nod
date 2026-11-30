@@ -1,0 +1,185 @@
+---
+title: Windows desktop
+description: How the Windows app starts, how to read a Windows setup error, and how to test a change on GitHub's Windows runners.
+sidebar:
+  order: 6
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The Windows app runs Nod's workspace and browser in its own WSL 2 distribution. You can't run it on a Mac or in Linux, so you test Windows changes on GitHub's `windows-2025` runners.
+
+For what the app installs on an owner's computer, see [Desktop app](/deploy/desktop-app/#windows).
+
+## How the Windows app starts
+
+```mermaid
+flowchart TD
+  app[nod.exe]:::accent --> db[(PostgreSQL)]
+  db --> engine[Background service]
+  db --> wsl{{WSL 2 ready?}}
+  engine --> chat[Chat]:::go
+  wsl -- no --> install[Install WSL]:::stop
+  wsl -- yes --> computer[Nod's WSL distribution]
+  computer --> containers[Workspace and browser]:::go
+```
+
+1. **The database opens first.** PostgreSQL runs on Windows itself, in the profile's `database` folder, and listens only on `127.0.0.1`.
+2. **The background service starts, and chat opens.** On the first start after an install or update, virus scanning checks each of the service's files, so this start is the slowest.
+3. **The private computer gets ready at the same time.** Nod checks WSL, protects the profile folder, imports the runtime pack into its own distribution, and starts Docker with the workspace and browser containers inside it. Tools that need the workspace or browser wait for it.
+4. **Without WSL, chat still works.** Nod offers **Install WSL**, which needs an administrator and a restart.
+
+Updates download a signed installer, run it silently over the current install, and open Nod again. The profile and the distribution stay.
+
+| Part             | Where it lives                        | Code                                                                                                                                                                                    |
+| ---------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App              | `%LOCALAPPDATA%\Programs\nod\nod.exe` | [`windows-installer.nsi`](https://github.com/n8n-io/nod/blob/main/desktop/scripts/windows-installer.nsi)                                                                                |
+| Profile          | `%APPDATA%\nod\profiles\local`        | [`protect-profile.ps1`](https://github.com/n8n-io/nod/blob/main/desktop/runtime/protect-profile.ps1)                                                                                    |
+| Startup log      | `logs\startup.log` in the profile     |                                                                                                                                                                                         |
+| Database         | `database` in the profile             | [`database.mjs`](https://github.com/n8n-io/nod/blob/main/desktop/runtime/database.mjs)                                                                                                  |
+| Private computer | WSL distribution `nod-<id>`           | [`windows.mjs`](https://github.com/n8n-io/nod/blob/main/desktop/runtime/windows.mjs) and [`windows-guest.py`](https://github.com/n8n-io/nod/blob/main/desktop/runtime/windows-guest.py) |
+| Updates          | The installer, run by Nod             | [`windows-update.mjs`](https://github.com/n8n-io/nod/blob/main/desktop/main/windows-update.mjs)                                                                                         |
+
+## Read a Windows setup error
+
+Start with the exit code in the error or in `startup.log`.
+
+| You see                                      | What failed                                                                                                                         |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Exit code `4294967295`                       | `wsl.exe` itself, usually because WSL is missing or broken.                                                                         |
+| A small exit code, such as `1`               | A command inside Nod's distribution, Docker, or a PowerShell step. The error ends with the last 300 characters the command printed. |
+| Exit code `3221225781`                       | A program couldn't find a DLL it needs.                                                                                             |
+| **Nod's background service did not respond** | The service didn't start in time. Check whether virus scanning slowed the first start after an install or update.                   |
+
+## Test a change on the runners
+
+Pull requests and the merge queue skip the Windows jobs to save runner time, so you start them yourself.
+
+| You want to                                                 | Do this                                                             |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| Run Nod's Windows checks on your branch                     | [Run CI on your branch](#run-ci-on-your-branch)                     |
+| Answer a question CI doesn't, such as how a release behaves | [Try something on a probe branch](#try-something-on-a-probe-branch) |
+| Run your branch's code in your own experiment               | [Build your branch on a runner](#build-your-branch-on-a-runner)     |
+
+### Run CI on your branch
+
+<Steps>
+
+1. Push your branch, then start CI on it.
+
+   ```sh title="Terminal"
+   gh workflow run ci.yml --ref <your-branch>
+   ```
+
+2. Find the run and watch it.
+
+   ```sh title="Terminal"
+   gh run list --workflow ci.yml --branch <your-branch> --limit 1
+   gh run watch <run-id>
+   ```
+
+3. If a Windows job fails, read the failed step and download the job's files.
+
+   ```sh title="Terminal"
+   gh run view <run-id> --log-failed
+   gh run download <run-id> -n windows-startup -D /tmp/windows-startup
+   ```
+
+</Steps>
+
+A manual run uses every check, including both Windows jobs:
+
+| Job                                            | What it checks                                                                                                                                                       | Usual time |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| **Windows setup and installer**                | Credential storage, the keep-awake request, the app sign-in bridge, local file rules, the host database, the PowerShell installer, and updates that keep the profile | 7 minutes  |
+| **Windows first setup, update and next start** | Builds the installer from your branch, checks WSL recovery, then installs the latest release with virus scanning on, updates it to your build and starts it again    | 21 minutes |
+
+- The jobs save their files as `windows-setup-reports` and `windows-startup`. In `windows-startup`, `windows-startup.log` is Nod's startup log from the runner and `windows-startup.json` records each launch.
+- Starting another run on the same branch cancels the first.
+- Both jobs also run on `main` every night at 03:17 UTC.
+- GitHub shows a job's log only after the job ends. A job that reaches its 75-minute limit can lose both its log and its files.
+
+### Try something on a probe branch
+
+When CI doesn't answer your question, run your own workflow on a branch of its own. Every other workflow runs only on pushes to `main`, so pushing this branch starts nothing else.
+
+<Steps>
+
+1. Create a branch from `main`, such as `probe/windows-startup`.
+
+2. Add a workflow that runs only on pushes to that branch. This one installs the latest release, opens it, and shows the startup log.
+
+   ```yaml title=".github/workflows/probe-windows.yml"
+   name: Probe Windows
+   on:
+     push:
+       branches: [probe/windows-startup]
+   permissions:
+     contents: read
+   jobs:
+     probe:
+       runs-on: windows-2025
+       timeout-minutes: 30
+       steps:
+         - name: Install the latest release and open it
+           shell: pwsh
+           env:
+             GH_TOKEN: ${{ github.token }}
+           run: |
+             gh release download --repo $env:GITHUB_REPOSITORY --dir release `
+               --pattern nod-Setup-x64.exe --pattern nod-Runtime-win32-x64.tar.gz
+             Start-Process release\nod-Setup-x64.exe -ArgumentList '/S' -Wait
+             Start-Process "$env:LOCALAPPDATA\Programs\nod\nod.exe"
+             Start-Sleep -Seconds 600
+         - name: Show the startup log
+           if: always()
+           shell: pwsh
+           run: Get-Content "$env:APPDATA\nod\profiles\local\logs\startup.log" -Tail 200
+   ```
+
+3. Push the branch. Read the output when the job ends, change the workflow, and push again. A round takes about 15 minutes.
+
+4. Delete the branch when you're done.
+
+   ```sh title="Terminal"
+   git push origin --delete probe/windows-startup
+   ```
+
+</Steps>
+
+The installer uses the runtime archive next to it instead of downloading one. A fresh profile starts setup on its own. A later launch waits on the welcome screen until the profile's `settings.json` has `onboardingPreferenceStep` set to `complete`.
+
+### Build your branch on a runner
+
+To run your own code in a probe, copy the **Windows first setup, update and next start** job from [`ci.yml`](https://github.com/n8n-io/nod/blob/main/.github/workflows/ci.yml) into your workflow. Keep its `env` block and its steps up to **Package the Windows installer**.
+
+Those steps reuse the published runtime and build the installer in about six minutes. They put `nod-Setup-x64.exe` and `nod-Runtime-win32-x64.tar.gz` in `dist/windows`. Install from that folder as in the probe above.
+
+These builds are versioned 999.0.0, so they can't download a runtime. Keep the archive next to the installer.
+
+### Make the runner behave like a real computer
+
+Runners differ from most Windows computers. Recreate the difference your change depends on.
+
+| On the runner                                    | To match a real computer                                                                                                                                                                                         |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Everything runs as an administrator              | Run [`drop-admin-privileges.ps1`](https://github.com/n8n-io/nod/blob/main/desktop/scripts/drop-admin-privileges.ps1) `-ProcessId <pid>`. The process and its children lose the privileges a standard user lacks. |
+| Real-time virus scanning is off, with exclusions | Run `Set-MpPreference -DisableRealtimeMonitoring $false`, then remove each path in `(Get-MpPreference).ExclusionPath`.                                                                                           |
+| The Visual C++ runtime is installed              | Take ownership of `vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll` in `C:\Windows\System32` with `takeown /a` and `icacls`, then rename them.                                                         |
+| **Do not disturb** is on                         | Turn it off in the notification center before you check notifications.                                                                                                                                           |
+| The computer never sleeps                        | No runner workaround. Check sleep on a real laptop.                                                                                                                                                              |
+
+### Save time on a runner
+
+- Start child programs from Node, not PowerShell. PowerShell can wait forever on a missing-DLL dialog.
+- Open `nod.exe` detached with `stdio: 'ignore'`, so your step doesn't wait for Nod to quit.
+- Close the WSL **Welcome** window. It can open over Nod during setup.
+- In PowerShell strings, write `"${name}:"`. `"$name:"` is a parse error.
+- Many desktop tests mock macOS. On Windows, run only the test name patterns that the **Windows setup and installer** job runs.
+
+## Related resources
+
+- [Contribute to Nod](/contribute/)
+- [Checks and tests](/contribute/checks-and-tests/)
+- [Desktop releases](/contribute/desktop-releases/)
+- [Desktop app](/deploy/desktop-app/)

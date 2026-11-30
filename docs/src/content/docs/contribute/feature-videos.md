@@ -2,7 +2,7 @@
 title: Feature videos
 description: Make a short video that shows a new feature in the real Nod interface, and attach it to your pull request.
 sidebar:
-  order: 9
+  order: 10
 ---
 
 This page explains how to make a short video of a feature you built, so reviewers and users can see it working.
