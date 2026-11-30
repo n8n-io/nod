@@ -248,7 +248,7 @@ function learnedIntro(sources: string[], apps: Array<{ slug: string; name: strin
   return `I looked at your recent ${read} and picked the first three ideas from what I saw. The rest are popular with most people. Tap one and I’ll get started.`;
 }
 
-const offerQuietMinutes = 10;
+const offerQuietMinutes = 2;
 const offerWindowHours = 24;
 
 function welcomeGreeting(name: string | undefined) {

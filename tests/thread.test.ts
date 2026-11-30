@@ -7206,7 +7206,7 @@ test(
             assert.equal(await turnStatus(sent.turnId), 'succeeded');
             return sent;
           };
-          const quietFor = (turnId: string, age = '11 minutes') =>
+          const quietFor = (turnId: string, age = '3 minutes') =>
             db.pool.query(`UPDATE turns SET finished_at=now()-interval '${age}' WHERE id=$1`, [
               turnId,
             ]);
@@ -7268,7 +7268,7 @@ test(
             const child = randomUUID();
             const task = randomUUID();
             await db.pool.query(
-              "INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,parent_turn_id,finished_at) VALUES($1,$2,$3,'task','Synthetic task','succeeded',true,$4,now()-interval '2 minutes')",
+              "INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,parent_turn_id,finished_at) VALUES($1,$2,$3,'task','Synthetic task','succeeded',true,$4,now()-interval '1 minute')",
               [child, ownerId, first.threadId, first.turnId],
             );
             await offers.offer();
