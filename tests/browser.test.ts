@@ -5182,7 +5182,8 @@ test('navigation stays available when a saved script fence cannot reach the insp
         return { stdout: '{"success":false}', stderr: '', exitCode: 1 };
       if (
         !args[1].includes('--profile') &&
-        ['back', 'forward', 'reload', 'open'].includes(command[0])
+        ['back', 'forward', 'reload', 'open'].includes(command[0]) &&
+        command[1] !== 'about:blank'
       )
         navigated.push(command[0]);
       const result = await fixture.run(...args);

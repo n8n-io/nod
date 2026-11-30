@@ -1184,7 +1184,7 @@ export function createAgentBrowserComputer(options: {
           state.saved.locale = browserLocale(input.locale);
         }
         try {
-          if (!state.socket && viewport)
+          if (!state.socket)
             await command(state, { action: 'navigate', url: 'about:blank' }, { signal });
           await command(state, { action: 'navigate', url: url.href }, { signal });
           state.saved.navigationFailed = false;
