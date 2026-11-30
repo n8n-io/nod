@@ -7,6 +7,7 @@ import {
   telegramSecret,
   type ChannelSetupVerifier,
 } from '../../ports/channel-settings.ts';
+import { telegramUpdateTypes } from './telegram.ts';
 
 const webhookUrl = z.url().max(2048).optional();
 const telegramInput = z
@@ -183,30 +184,18 @@ export function createChatSdkSetupVerifier(
           };
         }
         const linked = z
-          .object({
-            mode: z.enum(['bot', 'self-chat']),
-            allowedNumber: z
-              .string()
-              .trim()
-              .regex(/^\d{7,15}$/)
-              .optional(),
-            policyConfirmed: z.literal(true),
-          })
+          .object({ mode: z.literal('linked'), policyConfirmed: z.literal(true) })
           .strict()
           .safeParse(input);
-        if (linked.success) {
-          if (linked.data.mode === 'bot' && !linked.data.allowedNumber)
-            throw new ChannelSetupFailure('invalid_input');
+        if (linked.success)
           return {
             environment: {
               WHATSAPP_ENABLED: 'true',
-              WHATSAPP_MODE: linked.data.mode,
-              WHATSAPP_ALLOWED_NUMBER: linked.data.allowedNumber ?? '',
+              WHATSAPP_MODE: 'linked',
               WHATSAPP_POLICY_CONFIRMED: 'true',
             },
-            summary: { provider, enabled: true, mode: 'linked', linkMode: linked.data.mode },
+            summary: { provider, enabled: true, mode: 'linked' },
           };
-        }
         const parsed = whatsappInput.safeParse(input);
         if (!parsed.success) throw new ChannelSetupFailure('invalid_input');
         const value = parsed.data;
@@ -282,7 +271,7 @@ export function createChatSdkSetupVerifier(
             body: JSON.stringify({
               url: webhookEndpoint,
               secret_token: secret,
-              allowed_updates: ['message', 'message_reaction'],
+              allowed_updates: telegramUpdateTypes,
               drop_pending_updates: false,
             }),
           },

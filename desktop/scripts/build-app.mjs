@@ -17,6 +17,7 @@ import { packager } from '@electron/packager';
 import { copyBundleSource as copy, copyEngineDependencies } from './engine-dependencies.mjs';
 import { assetHash, runtimeRelease as readRuntimeRelease } from '../runtime/assets.mjs';
 import { runtimeInputs } from './runtime-inputs.mjs';
+import { copyPostgres } from './postgres-binaries.mjs';
 import { buildDesktopUI } from './build-ui.mjs';
 import { checkRelease } from '../../.github/scripts/prepare-desktop-release.mjs';
 import {
@@ -26,6 +27,7 @@ import {
   hardenElectron,
   minimumSystemVersion as supportedMinimumSystemVersion,
   notarize,
+  resolveRuntimeDescriptor,
   run,
   signApplication,
   signingArguments,
@@ -37,6 +39,7 @@ import {
   verifyIdentity,
   verifyRuntimeRelease,
   verifySignature,
+  copyAgentDesktop,
 } from './release-tools.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -48,18 +51,7 @@ const appSource = join(stage, 'app');
 const runtimeAssets = resolve(
   process.env.NOD_RUNTIME_ASSETS || join(root, '.local', 'desktop-runtime-assets'),
 );
-const descriptorOption = process.argv.indexOf('--runtime-descriptor');
-if (
-  descriptorOption >= 0 &&
-  (!process.argv[descriptorOption + 1] || process.argv[descriptorOption + 1].startsWith('--'))
-)
-  throw new Error('Pass the path to runtime-release.json after --runtime-descriptor.');
-const runtimeRelease = resolve(
-  root,
-  descriptorOption < 0
-    ? join(root, '.local', 'desktop-runtime-release', 'runtime-release.json')
-    : process.argv[descriptorOption + 1],
-);
+const runtimeRelease = resolveRuntimeDescriptor(root, process.argv);
 const full = process.argv.includes('--full');
 const signed = process.argv.includes('--release');
 const skipArchive = process.argv.includes('--no-runtime-archive');
@@ -69,8 +61,6 @@ if (signed && (full || stageOnly))
 if (full && skipArchive) throw new Error('Full builds cannot omit their runtime assets.');
 if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(process.arch))
   throw new Error('This desktop build requires an Intel or Apple Silicon Mac.');
-if (basename(runtimeRelease) !== 'runtime-release.json')
-  throw new Error('The runtime descriptor must be named runtime-release.json.');
 
 const signing = signed ? signingConfiguration() : undefined;
 const configuration = JSON.parse(await readFile(join(desktop, 'package.json'), 'utf8'));
@@ -137,6 +127,7 @@ await mkdir(appSource, { recursive: true });
 await mkdir(output, { recursive: true });
 await copyEngineSource({ root, target: engine });
 await copyEngineDependencies({ root, target: engine, arch: process.arch });
+await copyPostgres({ target: engine });
 for (const path of ['main', 'preload']) await copy(join(desktop, path), join(appSource, path));
 await buildDesktopUI(join(appSource, 'ui'));
 if (full)
@@ -217,6 +208,7 @@ const licenses = join(application, 'Contents', 'Resources', 'licenses');
 await mkdir(licenses, { recursive: true });
 for (const name of ['LICENSE', 'LICENSES.chromium.html'])
   await copy(join(paths[0], name), join(licenses, name));
+await copyAgentDesktop(application);
 let nativeBinaries;
 let applicationNotarization;
 await hardenElectron(application);

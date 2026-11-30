@@ -8,7 +8,11 @@ import type {
   ModelCredential,
   ModelDefinition,
 } from '../ports/models.ts';
-import { ModelAuthError, ModelWorkspaceSelectionError } from '../ports/models.ts';
+import {
+  ModelAuthError,
+  ModelCatalogError,
+  ModelWorkspaceSelectionError,
+} from '../ports/models.ts';
 import { ModelRequestError } from '../ports/agent.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type {
@@ -33,10 +37,12 @@ import {
   bedrockRegionPattern,
   cloudflareAccountPattern,
   cloudflareGatewayPattern,
+  lighterEffort,
   lightestEffort,
   modelSource,
   openAIRegions,
   routeModel,
+  supportsLongCacheWrites,
 } from '../shared/models.ts';
 import { signInPage } from '../shared/sign-in-page.ts';
 import { appPages } from '../shared/app-links.ts';
@@ -77,27 +83,37 @@ export const modelSelectionInput = z
   .strict();
 class ConnectionError extends ModelRequestError {}
 
+const rates = {
+  input: z.number().finite(),
+  output: z.number().finite(),
+  cacheRead: z.number().finite().optional(),
+  cacheWrite: z.number().finite().optional(),
+};
+const modelRates = z.object({
+  ...rates,
+  tiers: z.array(z.object({ ...rates, inputTokensAbove: z.number().nonnegative() })).optional(),
+});
+
 function modelPricing(model: ModelDefinition): ModelChoice['pricing'] {
+  if (model.spec.provider === 'compatible') return undefined;
   if (model.choice.id === 'openrouter/auto') return 'variable';
-  const cost = z
-    .object({
-      input: z.number().finite(),
-      output: z.number().finite(),
-      cacheRead: z.number().finite().optional(),
-      cacheWrite: z.number().finite().optional(),
-    })
-    .safeParse(model.spec.cost).data;
+  const cost = modelRates.safeParse(model.spec.cost).data;
   if (!cost) return undefined;
-  if (Object.values(cost).some((value) => value < 0)) return 'variable';
+  const { tiers, ...rates } = cost;
+  if ([rates, ...(tiers ?? [])].some((rate) => Object.values(rate).some((value) => value < 0)))
+    return 'variable';
   return {
-    input: cost.input,
-    output: cost.output,
-    ...(cost.cacheRead !== undefined ? { cacheRead: cost.cacheRead } : {}),
-    ...(cost.cacheWrite !== undefined ? { cacheWrite: cost.cacheWrite } : {}),
+    ...rates,
+    ...(tiers?.length ? { tiers } : {}),
+    ...(supportsLongCacheWrites(model.spec.api) ? { longCacheWrites: true } : {}),
   };
 }
 
+const auxiliaryEffort = (efforts: ModelChoice['efforts']) =>
+  efforts.find((level) => ['off', 'low', 'medium'].includes(level)) ?? efforts[0];
+
 export const modelRouteInput = z.union([modelSelectionInput, z.literal('light'), z.null()]);
+export const modelBackupsInput = z.array(modelSelectionInput).max(3);
 
 export interface WorkOrigin {
   kind: WorkKind;
@@ -364,6 +380,7 @@ export function createModelService(options: {
   let initialized = false;
   let selection: ModelSelection | null = null;
   let routes: ModelRoutes = {};
+  let backups: ModelSelection[] = [];
   let starting: Promise<unknown> = Promise.resolve();
   const pendingControllers = new Set<AbortController>();
   let closed = false;
@@ -455,6 +472,7 @@ export function createModelService(options: {
     });
     selection = state.selection;
     routes = state.routes;
+    backups = state.backups;
     checkSelection(state);
     options.changed?.();
   }
@@ -469,7 +487,10 @@ export function createModelService(options: {
     const port = saved?.type === 'endpoint' ? new URL(saved.url).port : undefined;
     const check = selectionCheck()
       .catch((error: unknown) => {
-        if (pendingCheck === check)
+        if (
+          pendingCheck === check &&
+          !(Object(error).providerStatus === 429 && Object(error).providerRetryable)
+        )
           checkIssue = {
             reason: createTextRedactor([...secrets])(
               modelFailureReason(error instanceof Error ? error.message : String(error)),
@@ -523,7 +544,7 @@ export function createModelService(options: {
           throw new ConnectionError(
             `${modelProviderNames[row.provider]} failed the last request to ${modelId} (${failure.reason}). Automatic requests to this model are paused until a request succeeds. Check this connection in ${appPages['/settings/models']} or ask again to make a new request.`,
           );
-        return async (error) => {
+        return async (error, status) => {
           if (!tag || closed) return;
           if (
             !error &&
@@ -568,6 +589,8 @@ export function createModelService(options: {
                   .trim()
                   .slice(0, 300),
               };
+              if (status === 401 && !saved.managed && saved.status === 'connected')
+                saved.status = 'reconnect';
             });
             await reload();
           } catch (error) {
@@ -604,6 +627,25 @@ export function createModelService(options: {
         models[0];
       if (definition) return { row, definition };
     }
+  }
+  function usableBackups(connectionId: string | undefined, modelId: string) {
+    const seen = new Set([`${connectionId}:${modelId}`]);
+    return backups.flatMap((item) => {
+      const row = rows.find((candidate) => candidate.id === item.connectionId);
+      const definition =
+        row?.status === 'connected'
+          ? row.models.find(
+              (model) =>
+                model.choice.id === item.modelId &&
+                !model.choice.audio &&
+                model.choice.efforts.length > 0,
+            )
+          : undefined;
+      const key = `${item.connectionId}:${item.modelId}`;
+      if (!row || !definition || seen.has(key)) return [];
+      seen.add(key);
+      return [{ row, definition, item }];
+    });
   }
   function classificationModel(otherConnections = false) {
     const selected = selection && { ...selection };
@@ -708,7 +750,7 @@ export function createModelService(options: {
     return {
       connectionId: row.id,
       modelId: definition.choice.id,
-      effort: defaultEffort(row.provider, definition.choice),
+      effort: lighterEffort(definition.choice.efforts, defaultEffort(definition.choice)),
     };
   }
   function textChoice(
@@ -814,10 +856,36 @@ export function createModelService(options: {
       return await backend.catalog(provider, method, value);
     } catch (error) {
       if (error instanceof ModelAuthError && error.requiresReconnect) await rejected?.();
+      let keyPattern: RegExp | undefined;
+      let variants: string[] = [];
+      if (value?.type === 'endpoint' && value.key) {
+        variants = [
+          ...new Set([
+            value.key,
+            encodeURIComponent(value.key),
+            JSON.stringify(value.key).slice(1, -1),
+          ]),
+        ].sort((left, right) => right.length - left.length);
+        keyPattern = new RegExp(
+          variants.map((key) => key.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')).join('|'),
+          'g',
+        );
+      }
+      const text = createTextRedactor([
+        ...secrets,
+        value?.type === 'endpoint' ? value.url : '',
+        ...variants,
+      ]);
+      const redact = (message: string) => {
+        const safe = text(message);
+        return keyPattern ? safe.replace(keyPattern, '[redacted]') : safe;
+      };
       throw new ConnectionError(
-        createTextRedactor([...secrets])(
-          error instanceof Error ? error.message : String(error),
-        ).slice(0, 2000),
+        error instanceof ModelCatalogError
+          ? new ModelCatalogError(
+              error.failures.map((failure) => ({ ...failure, detail: redact(failure.detail) })),
+            ).message
+          : redact(error instanceof Error ? error.message : String(error)).slice(0, 2000),
       );
     }
   }
@@ -928,7 +996,7 @@ export function createModelService(options: {
       state.selection = {
         connectionId: id,
         modelId: preferred.id,
-        effort: defaultEffort(provider, preferred),
+        effort: defaultEffort(preferred),
       };
       state.selectionSet = true;
     }
@@ -1173,8 +1241,22 @@ export function createModelService(options: {
     paused(origin: WorkOrigin) {
       try {
         const { selection: work } = service.workModel(origin);
-        const row = rows.find((item) => item.id === work.connectionId);
-        return requested(row, work.modelId).some((id) => (row?.retry?.[id] ?? 0) > Date.now());
+        const paused = (choice: ModelSelection) => {
+          const row = rows.find((item) => item.id === choice.connectionId);
+          return requested(row, choice.modelId).some((id) => (row?.retry?.[id] ?? 0) > Date.now());
+        };
+        const usable = (choice: ModelSelection) => {
+          try {
+            return Boolean(chosen(false, choice));
+          } catch {
+            return false;
+          }
+        };
+        return (
+          paused(work) &&
+          (!usable(work) ||
+            usableBackups(work.connectionId, work.modelId).every(({ item }) => paused(item)))
+        );
       } catch {
         return false;
       }
@@ -1182,27 +1264,47 @@ export function createModelService(options: {
     async automaticRequestsAllowed(origin: WorkOrigin, auxiliary = false) {
       try {
         const work = service.workModel(origin);
-        for (const access of [
-          await service.resolve(false, work.selection),
-          ...(auxiliary ? [await service.resolve(true)] : []),
-        ]) {
-          await access.prepareRequest?.(
-            access.textModel?.definition.choice.id ?? access.definition.choice.id,
-            true,
-          );
-        }
-        return true;
+        const takes = async (access: ModelAccess) => {
+          try {
+            await access.prepareRequest?.(
+              access.textModel?.definition.choice.id ?? access.definition.choice.id,
+              true,
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        for (const access of await service.candidates(work.selection))
+          if (await takes(access)) return !auxiliary || (await takes(await service.resolve(true)));
+        return false;
       } catch {
         return false;
       }
     },
     light: lightModel,
     unpricedPreparationModel,
+    pricingThresholds() {
+      return rows.flatMap(({ models }) =>
+        models.flatMap((model) => {
+          const pricing = modelPricing(model);
+          return pricing && pricing !== 'variable'
+            ? (pricing.tiers?.map((tier) => tier.inputTokensAbove) ?? [])
+            : [];
+        }),
+      );
+    },
     priceOf(choice: ModelSelection | null | undefined) {
-      const definition = rows
-        .find((row) => row.id === choice?.connectionId)
-        ?.models.find((model) => model.choice.id === choice?.modelId);
-      return definition && { modelId: definition.choice.id, pricing: modelPricing(definition) };
+      const row = rows.find((row) => row.id === choice?.connectionId);
+      const definition = row?.models.find((model) => model.choice.id === choice?.modelId);
+      return (
+        definition && {
+          modelId: definition.choice.id,
+          pricing: modelPricing(definition),
+          audio: definition.choice.audio,
+          plan: row?.method === 'subscription',
+        }
+      );
     },
     pricing(kind: WorkKind, own: ModelSelection | null = null) {
       return service.priceOf(
@@ -1245,8 +1347,50 @@ export function createModelService(options: {
       if (definition.choice.efforts.includes(work.selection.effort)) return work;
       return {
         ...work,
-        selection: { ...work.selection, effort: defaultEffort(row.provider, definition.choice) },
+        selection: { ...work.selection, effort: defaultEffort(definition.choice) },
       };
+    },
+    async candidates(
+      choice: ModelSelection | null = selection,
+      auxiliary = false,
+    ): Promise<ModelAccess[]> {
+      const primary = await service.resolve(auxiliary, choice);
+      return [
+        primary,
+        ...usableBackups(primary.connectionId, primary.definition.choice.id).map(
+          ({ row, definition, item }): ModelAccess => ({
+            connectionId: row.id,
+            provider: row.provider,
+            method: row.method,
+            definition,
+            effort: auxiliary
+              ? auxiliaryEffort(definition.choice.efforts)
+              : definition.choice.efforts.includes(item.effort)
+                ? item.effort
+                : defaultEffort(definition.choice),
+            ...requestAccess(row),
+            needsReconnect: (credential) =>
+              needsReconnect(row.id, { models: row.models, credential }),
+          }),
+        ),
+      ];
+    },
+    async setBackups(value: ModelSelection[]) {
+      const list = modelBackupsInput.parse(value);
+      await store.change((state) => {
+        const key = (choice: ModelSelection) =>
+          `${choice.connectionId}:${choice.modelId}:${choice.effort}`;
+        const saved = new Set(state.backups.map(key));
+        const seen = new Set<string>();
+        state.backups = list.filter((choice) => {
+          if (!saved.has(key(choice))) textChoice(state.connections, choice);
+          const model = `${choice.connectionId}:${choice.modelId}`;
+          if (seen.has(model)) return false;
+          seen.add(model);
+          return true;
+        });
+      });
+      await reload();
     },
     async setRoute(
       lane: ModelLane,
@@ -1310,6 +1454,7 @@ export function createModelService(options: {
         selection,
         ...(selectionIssue ? { selectionIssue } : {}),
         routes,
+        backups,
         light: lightModel(),
         ...(unpriced ? { unpricedPreparationModel: unpriced } : {}),
       };
@@ -1323,6 +1468,9 @@ export function createModelService(options: {
         );
         if (!state.connections.some((row) => row.id === state.selection?.connectionId))
           state.selection = null;
+        state.backups = state.backups.filter((choice) =>
+          state.connections.some((row) => row.id === choice.connectionId),
+        );
         for (const row of state.connections) {
           try {
             if (!credential(row)) row.status = 'reconnect';
@@ -1381,9 +1529,9 @@ export function createModelService(options: {
           const connected = await backend.connectKey(provider, value).catch((error) => {
             if (error instanceof ModelWorkspaceSelectionError) throw error;
             throw new ConnectionError(
-              error instanceof ModelAuthError
-                ? error.message
-                : 'The model list couldn’t be loaded. Try again.',
+              createTextRedactor([...secrets])(
+                error instanceof Error ? error.message : String(error),
+              ).slice(0, 2000),
             );
           });
           return save(provider, 'api_key', connected.credential, connected.models);
@@ -1399,11 +1547,7 @@ export function createModelService(options: {
       remember(value);
       return tracked('compatible', 'api_key', async () => {
         await checkStorage();
-        const definitions = await backend.catalog('compatible', 'api_key', value).catch(() => {
-          throw new ConnectionError(
-            'Nod couldn’t list this server’s models. Check the address, the API key and that the server is running.',
-          );
-        });
+        const definitions = await catalog('compatible', 'api_key', value);
         if (!definitions.length)
           throw new ConnectionError(
             'This server has no models Nod can use. Nod needs models with tool support.',
@@ -1468,6 +1612,7 @@ export function createModelService(options: {
             ([, route]) => route === 'light' || route?.connectionId !== id,
           ),
         );
+        state.backups = state.backups.filter((choice) => choice.connectionId !== id);
         return { row, selectionCleared };
       });
       if (removed.selectionCleared)
@@ -1562,20 +1707,18 @@ export function createModelService(options: {
     ): Promise<ModelAccess> {
       const { selected, row, definition, companion } = chosen(auxiliary, choice);
       return {
+        connectionId: row.id,
         provider: row.provider,
         method: row.method,
         definition,
-        effort: auxiliary
-          ? (definition.choice.efforts.find((level) => ['off', 'low', 'medium'].includes(level)) ??
-            definition.choice.efforts[0])
-          : selected.effort,
+        effort: auxiliary ? auxiliaryEffort(definition.choice.efforts) : selected.effort,
         ...(companion
           ? {
               textModel: {
                 definition: companion,
                 effort: auxiliary
                   ? lightestEffort(companion.choice.efforts)
-                  : defaultEffort(row.provider, companion.choice),
+                  : defaultEffort(companion.choice),
               },
             }
           : {}),
@@ -1590,17 +1733,17 @@ export function createModelService(options: {
     register(app: FastifyInstance, capture?: CaptureAnalytics) {
       analytics = capture;
       void app.register(async (routes) => {
-        routes.setErrorHandler((error, _request, reply) =>
-          reply.code(400).send({
-            error:
-              error instanceof ConnectionError || error instanceof ModelAuthError
-                ? error.message
-                : 'The model connection request failed. Check the service and try again.',
+        routes.setErrorHandler((error, _request, reply) => {
+          if (error instanceof z.ZodError)
+            return reply.code(400).send({ error: 'Check the supplied values.' });
+          if (!(error instanceof ConnectionError || error instanceof ModelAuthError)) throw error;
+          return reply.code(400).send({
+            error: error.message,
             ...(error instanceof ModelWorkspaceSelectionError
               ? { workspaces: error.workspaces }
               : {}),
-          }),
-        );
+          });
+        });
         routes.get('/api/models', async () => service.view());
         routes.post('/api/models/keys', async (request) => {
           const { provider, key, ...settings } = keySchema.parse(request.body);
@@ -1626,6 +1769,11 @@ export function createModelService(options: {
         });
         routes.put('/api/models/selection', async (request) => {
           await service.select(modelSelectionInput.parse(request.body));
+          return service.view();
+        });
+        routes.put('/api/models/backups', async (request) => {
+          const input = z.object({ backups: modelBackupsInput }).strict().parse(request.body);
+          await service.setBackups(input.backups);
           return service.view();
         });
         routes.put('/api/models/routes', async (request) => {

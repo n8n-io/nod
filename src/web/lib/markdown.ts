@@ -29,6 +29,13 @@ export function rehypeMessageBreaks() {
   };
 }
 
+export function rehypeDropBlankMessage() {
+  return (tree: Root) => {
+    if (tree.children.every((child) => child.type === 'text' && /^[\t\n\f\r ]*$/.test(child.value)))
+      tree.children = [];
+  };
+}
+
 function unlinkCode(node: Element) {
   node.children = node.children.flatMap((child) => {
     if (child.type !== 'element') return [child];
@@ -49,8 +56,7 @@ export function rehypeLocalLinks() {
       }
       if (node.type !== 'text' || index === undefined || !parent) return;
       const parts: (Text | Element)[] = [];
-      const pattern =
-        /(?<![\w/:])\/(?:api\/artifacts|vault|credentials)\/[A-Za-z0-9_-]+(?:[?#][^\s<>"'\[\]()]+)?/g;
+      const pattern = /(?<![\w/:])\/api\/artifacts\/[A-Za-z0-9_-]+(?:[?#][^\s<>"'\[\]()]+)?/g;
       let cursor = 0;
       for (const match of node.value.matchAll(pattern)) {
         if (match.index > cursor)

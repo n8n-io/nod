@@ -22,6 +22,14 @@ import {
 import type { RuntimeObservation } from '../ports/agent.ts';
 
 export type { AnalyticsEvent } from './analytics-events.ts';
+type TraceIds = { thread_id: string; turn_id: string };
+
+function safeTraceIds(ids?: TraceIds): TraceIds | undefined {
+  return ids && [ids.thread_id, ids.turn_id].every((id) => /^[0-9a-f]{32}$/.test(id))
+    ? { thread_id: ids.thread_id, turn_id: ids.turn_id }
+    : undefined;
+}
+
 export interface AnalyticsDelivery {
   uuid?: string;
   timestamp?: Date;
@@ -82,7 +90,7 @@ async function installationId(root: string, supplied?: string) {
 }
 
 const hostedProvider = z.enum([...apiKeyModelProviders, 'typesafe']);
-const systemActivity = z.enum(['memory_learning', 'onboarding', 'writing_style']);
+const systemActivity = z.enum(['memory_learning', 'onboarding', 'schedule_ideas', 'writing_style']);
 
 export function analyticsModel(provider: string, model?: string) {
   const hosted = hostedProvider.safeParse(provider).data;
@@ -163,11 +171,10 @@ export async function createAnalytics(options: {
   dataRoot: string;
   installationId?: string;
   appVersion?: string;
+  withTraceContext?: <T>(operation: (ids: TraceIds) => T) => T;
 }) {
   const appVersion = analyticsVersion.safeParse(options.appVersion).data;
-  const localId = options.provider
-    ? await installationId(options.dataRoot, options.installationId).catch(() => null)
-    : null;
+  const localId = await installationId(options.dataRoot, options.installationId).catch(() => null);
   const available = Boolean(options.provider && localId);
   const personProfileAvailable = Boolean(options.provider?.setPersonProperties && localId);
   const states = new Map<
@@ -180,6 +187,7 @@ export async function createAnalytics(options: {
     id: string;
     consent: ReturnType<typeof consent>;
     session?: { id: string; last: number };
+    traceIds?: TraceIds;
     model?: ReturnType<typeof analyticsModel>;
     work?: { work_type: 'immediate' | 'scheduled' | 'background'; owner_requested: boolean };
   }>();
@@ -188,6 +196,7 @@ export async function createAnalytics(options: {
     activity: z.infer<typeof systemActivity>;
     consent: ReturnType<typeof consent>;
     trace: string;
+    traceIds?: TraceIds;
   }>();
   const sessions = new Map<string, { id: string; last: number; version: number }>();
   let closed = false;
@@ -302,6 +311,7 @@ export async function createAnalytics(options: {
             capture_source: 'server',
             ...(version ? { app_version: version } : {}),
             ...(runId ? { run_id: runId } : {}),
+            ...(context?.traceIds ?? {}),
             ...(run?.work ??
               (system
                 ? {
@@ -396,18 +406,20 @@ export async function createAnalytics(options: {
     }
   }
   return {
+    distinctId: localId ? `local:${localId}` : undefined,
     configuration,
     consent,
     personProfileAvailable,
     setOnboardingProfileAnswers,
     setOnboardingProfileProperties,
     setUpdatesEmail,
-    withRun<T>(owner: string, operation: () => T, session?: string): T {
+    withRun<T>(owner: string, operation: () => T, traceIds?: TraceIds, session?: string): T {
       return runs.run(
         {
           owner,
           id: randomUUID(),
           consent: consent(owner),
+          traceIds: safeTraceIds(traceIds),
           ...(session ? { session: analyticsSession(owner, session) } : {}),
         },
         operation,
@@ -420,10 +432,18 @@ export async function createAnalytics(options: {
     ): T {
       const parsed = systemActivity.safeParse(activity);
       if (runs.getStore() || systems.getStore() || !parsed.success) return operation();
-      return systems.run(
-        { owner, activity: parsed.data, consent: consent(owner), trace: randomUUID() },
-        operation,
-      );
+      const run = (ids?: TraceIds) =>
+        systems.run(
+          {
+            owner,
+            activity: parsed.data,
+            consent: consent(owner),
+            trace: randomUUID(),
+            traceIds: safeTraceIds(ids),
+          },
+          operation,
+        );
+      return options.withTraceContext ? options.withTraceContext(run) : run();
     },
     currentRun(owner: string) {
       const run = runs.getStore();
@@ -518,8 +538,7 @@ export const analyticsRoutes = new Map<
     channel((provider) => (provider === 'telegram' ? 'connect_started' : 'update')),
   ],
   ['POST /api/channel-settings/telegram/pairing', channel('connect_started')],
-  ['POST /api/channel-settings/telegram/confirm', channel('update')],
-  ['POST /api/channel-settings/telegram/user', channel('update')],
+  ['POST /api/channel-settings/whatsapp/phone', channel('connect_started')],
   ['POST /api/channel-settings/whatsapp/pairing', channel('connect_started')],
   ['POST /api/channel-settings/:provider/reconnect', channel('connect_started')],
   ['DELETE /api/channel-settings/whatsapp/pairing', channel('disconnect')],

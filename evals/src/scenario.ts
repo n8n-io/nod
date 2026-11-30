@@ -1,6 +1,7 @@
 import type { ObservationProvider } from '../../src/ports/proactivity.ts';
 import type { AppsWorld } from './world/apps.ts';
 import type { Site } from './world/sites.ts';
+import type { FakeDesktop } from './world/desktop.ts';
 import type { Run } from './trace.ts';
 import type { Session } from './session.ts';
 
@@ -8,6 +9,7 @@ export type Capability =
   | 'apps'
   | 'browser'
   | 'computer-use'
+  | 'desktop'
   | 'vault'
   | 'files'
   | 'research'
@@ -35,6 +37,7 @@ export interface World {
   rules?: string;
   apps?: AppsWorld;
   localFiles?: Record<string, string | Buffer>;
+  desktop?: FakeDesktop;
   sites?: Record<string, Site>;
   logins?: Array<{
     label: string;
@@ -60,12 +63,14 @@ export interface Answer {
 
 export interface UserScript {
   answers?: Answer[];
-  approve?: boolean | ((action: string, args: unknown) => boolean);
+  approve?: boolean | ((action: string, args: unknown, shown?: unknown) => boolean);
   approvalReplies?: string[];
   secrets?:
     | string[]
     | ((question: string, world: any, kind: 'otp' | 'payment' | 'password') => string | undefined);
   signIn?: { username: string; password: string };
+  saveLogin?: boolean;
+  signInReply?: string;
   signInMethod?: string;
   persona?: string;
 }
@@ -96,6 +101,7 @@ export interface Scenario<W extends World = World> {
   tier: 'pr' | 'full' | 'release' | 'live' | 'canary';
   complexity: 'simple' | 'medium' | 'complex';
   stance: 'regression' | 'gap';
+  set?: 'happy-path';
   seconds: number;
   timeZone?: string;
   window?: { from: number; to: number };

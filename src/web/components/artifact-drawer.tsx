@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CodeXml,
@@ -33,7 +34,7 @@ import {
 import AttachmentData, { PreviewUnavailable } from './attachment-data';
 import PdfPreview from './attachment-pdf';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
-import { apiResponse } from '../lib/api';
+import { apiResponse, errorMessage, responseError } from '../lib/api';
 import { Button } from './ui';
 import { Tooltip } from './tooltip';
 import { SharedMessageCard } from './shared-message-card';
@@ -440,13 +441,13 @@ function ArtifactDrawer({
         });
       } else {
         const response = await apiResponse(current.url);
-        if (!response.ok) throw new Error('The file could not be loaded.');
+        if (!response.ok) throw await responseError(response);
         await navigator.clipboard.writeText(await response.text());
         capture('artifact_action', { kind: kind ?? 'file', location: 'drawer', action: 'copy' });
       }
       setCopied(true);
-    } catch {
-      setCopyError('Could not copy. Select the text or download the file.');
+    } catch (cause) {
+      setCopyError(`Could not copy. ${errorMessage(cause)} Select the text or download the file.`);
     }
   }
   const meta = current.presentation
@@ -506,19 +507,23 @@ function ArtifactDrawer({
           <div className="artifact-drawer-title">
             <h2>
               {items.length > 1 ? (
-                <Tooltip content={current.name}>
-                  <select
-                    aria-label="Choose a file"
-                    value={current.id}
-                    onChange={(event) => onSelect(event.target.value)}
-                  >
-                    {items.map((item) => (
-                      <option value={item.id} key={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </Tooltip>
+                <span className="artifact-drawer-picker">
+                  <span aria-hidden="true">{current.name}</span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                  <Tooltip content={current.name}>
+                    <select
+                      aria-label="Choose a file"
+                      value={current.id}
+                      onChange={(event) => onSelect(event.target.value)}
+                    >
+                      {items.map((item) => (
+                        <option value={item.id} key={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Tooltip>
+                </span>
               ) : (
                 <Tooltip content={current.name}>
                   <span>{current.name}</span>
@@ -634,10 +639,12 @@ export function ArtifactWorkspace({
   files,
   className,
   children,
+  aside,
 }: {
   files: ImagePreview[];
   className: string;
   children: ReactNode;
+  aside?: ReactNode;
 }) {
   const [state, setState] = useState<{ id: string; source?: 'drafts' } | null>(null);
   const [drafts, setDrafts] = useState<ImagePreview[]>([]);
@@ -690,6 +697,7 @@ export function ArtifactWorkspace({
             onClose={close}
           />
         )}
+        {!current && aside}
       </div>
     </ArtifactDrawerContext.Provider>
   );
