@@ -4919,6 +4919,8 @@ test('rich feedback redaction handles embedded JSON, identifying addresses, enco
     '127.0.0.1:8080',
     '10.1.2.3',
     '[fd00::1]:8080',
+    '[fe80::1%en0]:8080',
+    '[fe80::1%25en0]',
   ]) {
     const masked = localHosts.text(`Fetch ${host}/synthetic-private?q=1 failed with HTTP 502.`);
     assert.ok(!masked.includes('synthetic-private'), masked);

@@ -155,7 +155,7 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
     });
     redactionMatches(
       input,
-      /(?<![\p{L}\p{N}_.:@-])(localhost|\d{1,3}(?:\.\d{1,3}){3}|\[([0-9a-f:.]+)\])(?::\d{1,5})?(?=[/?#])/giu,
+      /(?<![\p{L}\p{N}_.:@-])(localhost|\d{1,3}(?:\.\d{1,3}){3}|\[([0-9a-f:.]+)(?:%[\w.~-]+)?\])(?::\d{1,5})?(?=[/?#])/giu,
       (match) => {
         if (match[1].toLowerCase() !== 'localhost' && !isIP(match[2] ?? match[1])) return;
         const tailPattern = new RegExp(linkTail);
