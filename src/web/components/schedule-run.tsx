@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
 import { scheduleRunLate, type ScheduleRunPresentation } from '../../shared/presentation';
 import { appPages } from '../../shared/app-links';
+import { useAnalyticsView } from '../hooks/use-analytics-view';
+import {
+  analyticsForCurrentSession,
+  captureAnalytics,
+  type ScheduleNoticeKind,
+} from '../lib/analytics';
 import { api, errorMessage } from '../lib/api';
 import { formatDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconciliation';
@@ -28,6 +34,17 @@ function skippedText(run: ScheduleRunPresentation) {
     .join(' ');
 }
 
+function noticeKind(run: ScheduleRunPresentation): ScheduleNoticeKind {
+  if (run.outcome === 'ran') return scheduleRunLate(run) ? 'ran_late' : 'ran_after_skips';
+  return run.link === 'models'
+    ? 'failed_model'
+    : run.link === 'usage'
+      ? 'failed_usage'
+      : run.link === 'server'
+        ? 'failed_offline'
+        : 'failed_other';
+}
+
 function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: () => void }) {
   const [state, setState] = useState<'idle' | 'busy'>('idle');
   const [error, setError] = useState('');
@@ -39,6 +56,7 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
       requestId: crypto.randomUUID(),
       expectedRevision: run.revision,
     });
+    const capture = analyticsForCurrentSession();
     try {
       await api(`${schedulesPath}/${encodeURIComponent(run.scheduleId)}/run`, {
         method: 'POST',
@@ -46,6 +64,7 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
         signal: AbortSignal.timeout(45_000),
       });
       pending.current = null;
+      capture('schedule_notice_action', { kind: noticeKind(run), action: 'run_now' });
       onStarted();
     } catch (cause) {
       const uncertain = uncertainScheduleMutation(cause);
@@ -83,6 +102,14 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
   const format = useDateFormat();
   const zoned = { ...format, timeZone: run.timeZone };
   const [restarted, setRestarted] = useState(false);
+  const kind = noticeKind(run);
+  const root = useAnalyticsView<HTMLElement, 'schedule_notice_viewed'>(
+    'schedule_notice_viewed',
+    { kind },
+    `${run.scheduleId}:${run.dueAt}`,
+  );
+  const followed = (action: 'models' | 'usage' | 'server') => () =>
+    captureAnalytics('schedule_notice_action', { kind, action });
   const failed = run.outcome === 'failed';
   const late = scheduleRunLate(run);
   const day = (value: string | number) =>
@@ -100,6 +127,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
       : `${run.title} ran after skipped runs`;
   return (
     <section
+      ref={root}
       className="schedule-run-track"
       data-outcome={settled ? 'ran' : 'failed'}
       aria-label={headline}
@@ -141,18 +169,19 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
               href="https://nod.n8n.io/docs/deploy/self-host/"
               target="_blank"
               rel="noreferrer"
+              onClick={followed('server')}
             >
               <Server size={14} aria-hidden="true" />
               Keep schedules running while this computer sleeps
             </a>
           )}
           {run.link === 'models' && (
-            <a className="schedule-run-hint" href="/settings/models">
+            <a className="schedule-run-hint" href="/settings/models" onClick={followed('models')}>
               Check the model in {appPages['/settings/models']}
             </a>
           )}
           {run.link === 'usage' && (
-            <a className="schedule-run-hint" href="/usage">
+            <a className="schedule-run-hint" href="/usage" onClick={followed('usage')}>
               Raise or remove the limit in {appPages['/usage']}
             </a>
           )}

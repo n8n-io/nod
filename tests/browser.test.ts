@@ -6319,6 +6319,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(viewed().length, oldViews);
       await finish(true);
       assert.equal(selected().length, 3);
+      const beforeNotice = sent.length;
+      captureAnalytics('schedule_notice_action', {
+        kind: 'failed_model', action: 'run_now', title: 'PRIVATE_SCHEDULE_TITLE', reason: 'PRIVATE_REASON',
+      });
+      assert.equal(sent.length, beforeNotice + 1);
+      assert.equal(sent.at(-1).properties.kind, 'failed_model');
+      assert.doesNotMatch(JSON.stringify(sent.at(-1)), /PRIVATE_/);
       const beforeInvalid = sent.length;
       for (const value of [undefined, 0, 7, -1, 1.5, NaN, '2']) {
         captureAnalytics('answer_choices_viewed', { multiple: false, option_count: value });
@@ -6328,6 +6335,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source: 'composer' });
       for (const input of [undefined, null, '', 'invalid', 'audio', false, 0])
         captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source: 'composer', input });
+      captureAnalytics('schedule_notice_viewed', { kind: 'PRIVATE_SCHEDULE_TITLE' });
+      captureAnalytics('schedule_notice_action', { kind: 'failed_model', action: 'PRIVATE_LINK' });
       assert.equal(sent.length, beforeInvalid);
       for (const [source, input] of [['answer_choice', 'text'], ['composer', 'text'], ['composer', 'voice']]) {
         const before = sent.length;
