@@ -141,8 +141,10 @@ Model `request_kind` separates `chat`, `task`, `observer`, `helper`, `compaction
 | `browser_handoff_action`                          | Successful done, back, reload, expand, or collapse operation.                                                                                                                                                                    |
 | `message_reaction_changed`, `message_action`      | Fixed reaction/action, input method, and assistant/user role. Copy follows clipboard success.                                                                                                                                    |
 | `attachment_added`                                | Picker/drop/paste, first-file category, and count bucket (`1`, `2-5`, `6+`).                                                                                                                                                     |
-| `app_connect_clicked`, `app_connection_completed` | Entry point and result: sign-in opened, access setup needed, or Channels opened instead; or a completed connection flow.                                                                                                         |
+| `app_connect_clicked`, `app_connection_completed` | Entry point (Apps page, chat, onboarding, app management, or the first idea cards' offer) and result: sign-in opened, access setup needed, or Channels opened instead; or a completed connection flow.                           |
 | `app_connection_chat_requested`                   | Selection of Open chat in an Apps connection-success notice. No app, account, sign-in link, or message content.                                                                                                                  |
+| `phone_offer_viewed`                              | The offer shown after a new schedule is saved came into view, and whether it was in chat or after the schedule form. No schedule, turn or channel details.                                                                       |
+| `phone_offer_answered`                            | Answer to the offer shown after a new schedule is saved: `telegram`, `whatsapp` or `not_now`, and whether it came from chat or the schedule form. No schedule, turn, account or pairing details.                                 |
 | `model_selected`                                  | Provider, settings/onboarding entry, and whether the recommendation was chosen.                                                                                                                                                  |
 | `ui_error`                                        | Fixed area and action, without error text.                                                                                                                                                                                       |
 | `feedback_sent`                                   | Bug/feature/other category and attachment/report booleans, without feedback content.                                                                                                                                             |
@@ -270,15 +272,17 @@ Category views show the observed mix, execution outcomes and duration, known mod
 
 ### Outputs and answer choices
 
-| Event                     | What it records                                                                                                       |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `output_created`          | Committed assistant presentation or file delivery, by kind and count.                                                 |
-| `presentation_viewed`     | Visible image/map/flights/seats/booking/chart/apps/diagram/items/schedule/facts/compare/draft presentation.           |
-| `presentation_action`     | Presentation kind, message/drawer location, and successful open/copy action.                                          |
-| `artifact_viewed`         | Artifact kind and message/drawer location.                                                                            |
-| `artifact_action`         | Kind, message/drawer/commands/composer location, and copy/download/download-request/open/reveal/reuse-request action. |
-| `answer_choices_viewed`   | Single/multiple mode and number offered (one to six).                                                                 |
-| `answer_choices_selected` | The same context and number successfully selected (one to six).                                                       |
+| Event                     | What it records                                                                                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `output_created`          | Committed assistant presentation or file delivery, by kind and count.                                                                                                                  |
+| `presentation_viewed`     | Visible image/map/flights/seats/booking/chart/apps/diagram/items/schedule/facts/compare/draft presentation.                                                                            |
+| `presentation_action`     | Presentation kind, message/drawer location, and successful open/copy action.                                                                                                           |
+| `schedule_notice_viewed`  | A visible schedule notice in chat, by kind: failed at the model, at the spending limit, offline or another way, ran late, or ran after skipped runs. No schedule name, time or reason. |
+| `schedule_notice_action`  | The same kind and what was used on the notice: a started **Run now**, or the Models, Usage or server link.                                                                             |
+| `artifact_viewed`         | Artifact kind and message/drawer location.                                                                                                                                             |
+| `artifact_action`         | Kind, message/drawer/commands/composer location, and copy/download/download-request/open/reveal/reuse-request action.                                                                  |
+| `answer_choices_viewed`   | Single/multiple mode and number offered (one to six).                                                                                                                                  |
+| `answer_choices_selected` | The same context and number successfully selected (one to six).                                                                                                                        |
 
 Views require a visible app and content intersecting its viewport. Repeated mounting doesn't count again within the current capture period. These observations aren't unique files or a linked conversion funnel.
 

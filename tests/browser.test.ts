@@ -6477,6 +6477,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(viewed().length, oldViews);
       await finish(true);
       assert.equal(selected().length, 3);
+      const beforeNotice = sent.length;
+      captureAnalytics('schedule_notice_action', {
+        kind: 'failed_model', action: 'run_now', title: 'PRIVATE_SCHEDULE_TITLE', reason: 'PRIVATE_REASON',
+      });
+      assert.equal(sent.length, beforeNotice + 1);
+      assert.equal(sent.at(-1).properties.kind, 'failed_model');
+      assert.doesNotMatch(JSON.stringify(sent.at(-1)), /PRIVATE_/);
       const beforeInvalid = sent.length;
       for (const value of [undefined, 0, 7, -1, 1.5, NaN, '2']) {
         captureAnalytics('answer_choices_viewed', { multiple: false, option_count: value });
@@ -6486,6 +6493,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source: 'composer' });
       for (const input of [undefined, null, '', 'invalid', 'audio', false, 0])
         captureAnalytics('chat_message_sent', { has_attachments: false, is_reply: true, source: 'composer', input });
+      captureAnalytics('schedule_notice_viewed', { kind: 'PRIVATE_SCHEDULE_TITLE' });
+      captureAnalytics('schedule_notice_action', { kind: 'failed_model', action: 'PRIVATE_LINK' });
       assert.equal(sent.length, beforeInvalid);
       for (const [source, input] of [['answer_choice', 'text'], ['composer', 'text'], ['composer', 'voice']]) {
         const before = sent.length;
@@ -7235,8 +7244,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           field.dispatchEvent(new Event('input', { bubbles: true }));
           await new Promise((resolve) => setTimeout(resolve, 20));
         });
-        await settle(() => currentText === typedDraft && JSON.parse(localStorage.getItem(typedDraftKey) ?? 'null')?.text === typedDraft);
+        await settle(() => currentText === typedDraft);
         await act(async () => root.unmount());
+        assert.equal(JSON.parse(localStorage.getItem(typedDraftKey)).text, typedDraft);
         closed = true;
         root = createRoot(document.getElementById('root'));
         closed = false;
@@ -7244,6 +7254,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle(() => currentText === typedDraft && document.querySelector('[contenteditable]')?.textContent === typedDraft);
         await submit();
         assert.equal(sends.at(-1).text, typedDraft);
+        assert.equal(localStorage.getItem(typedDraftKey), null);
         await assertVisiblePaste(sends.at(-1), typedDraft);
         await act(async () => displayRoot.unmount());
         displayHost.remove();
@@ -9396,6 +9407,106 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
         await settle(() => document.body.textContent.includes(failure));
       } finally { await act(async () => root.unmount()); dom.window.close(); }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('the first idea cards offer only unconnected catalog apps that email the owner and finish their sign-in', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://nod.fixture.invalid', pretendToBeVisual: true });
+      Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage,
+        IS_REACT_ACT_ENVIRONMENT: true, getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window) });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser', 'DocumentFragment']) globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      globalThis.BroadcastChannel = class { close() {} };
+      window.open = () => ({ closed: false, location: { href: '' }, close() { this.closed = true; } });
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      const { setRequestAccount } = await import('./src/web/lib/api.ts');
+      const { setupLinkHash } = await import('./src/web/lib/connection-url.ts');
+      const { configureAnalytics, setAnalyticsClient } = await import('./src/web/lib/analytics.ts');
+      const url = 'https://example.test/sign-in';
+      const hash = await setupLinkHash(url);
+      const attempt = 'A'.repeat(43);
+      const app = slug => ({ slug, name: slug, status: 'disconnected', triggersEnabled: false, direct: true });
+      const linked = slug => ({ ...app(slug), status: 'connected', connectionId: 'synthetic-' + slug });
+      let connected = false, releaseApps, releaseStatus, holdStatus = false, statusReads = 0;
+      const expired = { ...linked('trello'), reconnectRequired: true };
+      const requests = [], captured = [], sent = [];
+      globalThis.fetch = async (path, options = {}) => {
+        requests.push([path, options.method ?? 'GET']);
+        if (path === '/api/apps') {
+          const list = connected ? [linked('linear'), expired, linked('slack')] : [linked('linear'), expired];
+          if (!releaseApps) return new Promise(resolve => { releaseApps = () => resolve(Response.json(list)); });
+          return Response.json(list);
+        }
+        if (path === '/api/apps/catalog') return Response.json(['slack', 'linear', 'trello', 'notion', 'asana'].map(app));
+        if (path === '/api/apps/slack/connect') return Response.json({ url, attempt });
+        if (path === '/api/apps/setup-status') {
+          statusReads++;
+          const body = () => Response.json({ completed: connected ? [hash] : [], apps: [{ hash, slug: 'slack', name: 'slack', available: true }] });
+          return holdStatus ? new Promise(resolve => { releaseStatus = () => resolve(body()); }) : body();
+        }
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: false });
+        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
+        throw new Error('Unexpected fixture request: ' + path);
+      };
+      setRequestAccount('synthetic-owner');
+      setAnalyticsClient({ init(_key, options) { this.options = options; }, capture(event, properties = {}) {
+        sent.push({ event, properties });
+        const value = this.options.before_send({ event, properties }); if (value) captured.push(value); return value;
+      }, _send_request() {}, set_config(options) { this.options = { ...this.options, ...options }; }, reset() {} });
+      configureAnalytics({ enabled: true, distinctId: 'synthetic-installation', environment: 'development' }, 'web');
+      const state = {
+        threadId: 'synthetic-thread', turns: [], activity: [], tasks: [], verificationRequests: [], configuration: { llmReady: true },
+        messages: [{ id: 'synthetic-suggestions', role: 'assistant', text: 'Synthetic ideas', attachments: [], turnId: null, createdAt: '2026-10-26T12:00:00Z',
+          suggestions: { intro: 'Synthetic ideas', tasks: [{ id: 'synthetic-task', title: 'Synthetic task', source: 'web', kind: 'now', origin: 'learned' }],
+            apps: ['github', 'linear', 'slack', 'trello', 'notion', 'asana'] } }],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const settle = async check => {
+        for (let i = 0; i < 100 && !check(); i++) await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected the offer to settle');
+      };
+      const offer = () => document.querySelector('.task-follow-up');
+      const buttons = () => [...offer().querySelectorAll('button.sender-app')].map(button => button.getAttribute('aria-label'));
+      const events = event => captured.filter(item => item.event === event).map(item => item.properties.entry);
+      try {
+        await act(async () => root.render(createElement(Chat, { ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {} })));
+        await settle(() => releaseApps && requests.some(([path]) => path === '/api/apps/catalog'));
+        await act(async () => new Promise(resolve => setTimeout(resolve, 50)));
+        assert.deepEqual(buttons(), []);
+        assert.doesNotMatch(offer().textContent, /Linear|Slack|GitHub/);
+        await act(async () => releaseApps());
+        await settle(() => buttons().length);
+        assert.deepEqual(buttons(), ['Connect Slack', 'Connect Trello', 'Connect Notion']);
+        assert.doesNotMatch(offer().textContent, /Linear|GitHub|Asana/);
+        await act(async () => offer().querySelector('button').click());
+        await settle(() => statusReads > 0);
+        assert.ok(requests.some(([path, method]) => path === '/api/apps/slack/connect' && method === 'POST'));
+        assert.deepEqual(events('app_connect_clicked'), ['suggestions']);
+        connected = true;
+        holdStatus = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await settle(() => releaseStatus && !/Slack/.test(offer().textContent));
+        assert.deepEqual(buttons(), ['Connect Trello', 'Connect Notion', 'Connect Asana']);
+        assert.deepEqual(events('app_connection_completed'), []);
+        await act(async () => releaseStatus());
+        await settle(() => events('app_connection_completed').length);
+        assert.deepEqual(events('app_connection_completed'), ['suggestions']);
+        assert.doesNotMatch(JSON.stringify([sent, captured]), new RegExp('example[.]test|' + attempt));
+      } finally { configureAnalytics(undefined); await act(async () => root.unmount()); dom.window.close(); }
     `,
     });
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);

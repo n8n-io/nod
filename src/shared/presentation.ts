@@ -158,11 +158,23 @@ const scheduleRunPresentation = z.strictObject({
   skipped: z.array(z.strictObject({ at: instant, reason: z.enum(['stopped', 'paused']) })).max(100),
   reason: text(2400).optional(),
   code: text(40).optional(),
-  link: z.enum(['server', 'models']).optional(),
+  link: z.enum(['server', 'models', 'usage']).optional(),
   nextRunAt: instant.optional(),
   timeZone: text(80),
 });
 export type ScheduleRunPresentation = z.infer<typeof scheduleRunPresentation>;
+
+export const scheduleLateAfterMs = 10 * 60_000;
+
+export function scheduleRunLate(run: Pick<ScheduleRunPresentation, 'dueAt' | 'startedAt'>) {
+  return Date.parse(run.startedAt) - Date.parse(run.dueAt) > scheduleLateAfterMs;
+}
+
+export function scheduleRunText(
+  run: Pick<ScheduleRunPresentation, 'title' | 'dueAt' | 'startedAt'>,
+) {
+  return `“${run.title}” ${scheduleRunLate(run) ? "didn't run on time, but it has run now" : 'ran after skipped runs'}. You don't need to do anything.`;
+}
 
 const fact = z.strictObject({ label: text(80), value: text(400) });
 const place = z.strictObject({

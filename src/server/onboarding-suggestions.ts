@@ -3,7 +3,12 @@ import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
-import type { SuggestedTask, TaskSuggestions } from '../shared/onboarding.ts';
+import {
+  profileJobs,
+  type ProfileJob,
+  type SuggestedTask,
+  type TaskSuggestions,
+} from '../shared/onboarding.ts';
 import { senderApps as knownSenders, moreIdeasLine } from '../shared/sender-apps.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
 import { ownerLanguage } from './communication.ts';
@@ -245,7 +250,7 @@ const sourceName = (slug: string, apps: Array<{ slug: string; name: string }>) =
 function learnedIntro(sources: string[], apps: Array<{ slug: string; name: string }>) {
   const names = [...new Set(sources.map((slug) => sourceName(slug, apps)))];
   const read = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-  return `I looked at your recent ${read} and picked the first three ideas from what I saw. The rest are popular with most people. Tap one and I’ll get started.`;
+  return `I looked at your recent ${read} and picked the first two ideas from what I saw. Tap one and I’ll get started.`;
 }
 
 const offerQuietMinutes = 2;
@@ -263,13 +268,35 @@ const commonTasks: Task[] = [
   { kind: 'now', title: 'Find a cheaper plan for a bill I pay', source: 'web' },
 ];
 
-function withCommonTasks(tasks: Task[]) {
-  const seen = new Set(tasks.map((task) => task.title.toLowerCase()));
+const profileIdeas: Record<ProfileJob, { title: string; apps?: string[] }> = {
+  email: { title: 'Summarize what needs my reply every evening', apps: ['gmail', 'outlook'] },
+  calendar: { title: 'Plan my week every Monday morning', apps: ['googlecalendar'] },
+  meetings: { title: 'Brief me on my day every morning' },
+  errands: { title: 'Check my bills for cheaper plans every month' },
+  research: { title: 'Scan news in my field every Monday' },
+  routines: { title: 'Send me a recap every Friday' },
+};
+
+function withCommonTasks(tasks: Task[], answers: string[], connected: string[]) {
+  const kept = tasks.slice(0, 2);
+  const seen = new Set(kept.map((task) => task.title.toLowerCase()));
+  const profile = answers.join(' ');
+  const wanted = profileJobs
+    .map((job) => {
+      const { title, apps } = profileIdeas[job.id];
+      const source = apps ? apps.find((slug) => connected.includes(slug)) : 'web';
+      return { at: profile.indexOf(job.label), title, source };
+    })
+    .filter((idea) => idea.at >= 0)
+    .sort((first, second) => first.at - second.at)
+    .flatMap((idea): Task[] =>
+      idea.source ? [{ kind: 'ongoing', title: idea.title, source: idea.source }] : [],
+    );
   return [
-    ...tasks,
-    ...commonTasks
-      .filter((task) => !seen.has(task.title.toLowerCase()))
-      .slice(0, 3)
+    ...kept,
+    ...[...wanted, ...commonTasks]
+      .filter((task) => task.kind === 'ongoing' && !seen.has(task.title.toLowerCase()))
+      .slice(0, 1)
       .map((task) => ({ ...task, origin: 'common' as const })),
   ];
 }
@@ -284,7 +311,7 @@ function fallbackSuggestions(options: { gmail: boolean; telegram: boolean }): Pr
   return {
     accounts: [],
     intro:
-      'Here’s one thing I can do right now and two I can keep doing for you, followed by a few popular ideas. Tap one and I’ll get going.',
+      'Here’s one thing I can do right now and two I can keep doing for you. Tap one and I’ll get going.',
     tasks: (
       [
         options.gmail
@@ -308,6 +335,7 @@ export function createOnboardingSuggestions(options: {
   answers(): Promise<string[]>;
   timeZone(): Promise<string | null>;
   telegram(): Promise<boolean>;
+  connectable(): Promise<string[]>;
   mailCheck: MailCheck;
   signal?: AbortSignal;
   quiet?(): Promise<boolean>;
@@ -628,10 +656,20 @@ export function createOnboardingSuggestions(options: {
     return id;
   }
 
+  async function offered(seen: string[]) {
+    if (!seen.length) return [];
+    const catalog = await abortable(options.connectable(), AbortSignal.timeout(10_000)).catch(
+      (): string[] => [],
+    );
+    return seen.filter((slug) => catalog.includes(slug));
+  }
+
   function deliver() {
     delivering ??= (async () => {
       let prepared = await prepare();
       if (!(await sameAccounts(prepared.accounts))) prepared = await prepare(true);
+      const apps = await offered(prepared.seen ?? []);
+      const answers = await options.answers().catch((): string[] => []);
       await transaction(async (client) => {
         const thread = await lockThread(client, owner);
         if (
@@ -645,22 +683,24 @@ export function createOnboardingSuggestions(options: {
           [owner],
         );
         if (!claimed.rowCount) return;
-        const tasks = withCommonTasks(prepared.tasks).map((task) => ({
+        const tasks = withCommonTasks(
+          prepared.tasks,
+          answers,
+          prepared.accounts.map((account) => account.slug),
+        ).map((task) => ({
           id: randomUUID(),
           ...task,
         }));
         await insert(
           client,
           thread.id,
-          [
-            prepared.intro,
-            ...tasks.map((task) => `- ${task.title}`),
-            moreIdeasLine(prepared.seen ?? []),
-          ].join('\n'),
+          [prepared.intro, ...tasks.map((task) => `- ${task.title}`), moreIdeasLine(apps)].join(
+            '\n',
+          ),
           {
             intro: prepared.intro,
             tasks,
-            ...(prepared.seen?.length ? { apps: prepared.seen } : {}),
+            ...(apps.length ? { apps } : {}),
           },
         );
       }, pool);
@@ -695,7 +735,7 @@ export function createOnboardingSuggestions(options: {
     refresh();
   }
 
-  async function offered(client?: PoolClient) {
+  async function nextStep(client?: PoolClient) {
     const found = await (client ?? pool).query<{
       cards: TaskSuggestions;
       prepared: PreparedSuggestions | null;
@@ -757,14 +797,14 @@ export function createOnboardingSuggestions(options: {
     await recordAnswer();
     if (
       options.signal?.aborted ||
-      !(await offered()) ||
+      !(await nextStep()) ||
       (await options.quiet?.()) ||
       (await options.paused?.())
     )
       return;
     const sent = await transaction(async (client) => {
       const thread = await lockThread(client, owner);
-      const chosen = await offered(client);
+      const chosen = await nextStep(client);
       if (!chosen || options.signal?.aborted) return;
       const claimed = await client.query(
         'UPDATE onboarding_suggestions SET offered_at=now() WHERE owner_id=$1 AND offered_at IS NULL',
