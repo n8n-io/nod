@@ -441,7 +441,12 @@ test(
             return planAnswer(owner);
           },
         },
-        answers: async () => [`Working on: a synthetic newsletter for ${owner}`],
+        answers: async () => [
+          `Working on: a synthetic newsletter for ${owner}`,
+          ...(owner === 'synthetic-other-owner'
+            ? ['What they want off their plate first: Take care of recurring tasks.']
+            : []),
+        ],
         discovery: {
           accounts: async () =>
             (suggestionApps.get(owner) ?? (currentApps as Connection[]))
@@ -6942,6 +6947,7 @@ test(
           const fallback = await failing.prepare();
           assert.deepEqual((planInputs.at(-1)!.input as { answers: string[] }).answers, [
             'Working on: a synthetic newsletter for synthetic-other-owner',
+            'What they want off their plate first: Take care of recurring tasks.',
           ]);
           await failing.complete('Sam');
           await failing.delivered();
@@ -6951,6 +6957,10 @@ test(
               (task: { origin?: string }) => task.origin,
             ),
             ['fixed', 'fixed', 'common'],
+          );
+          assert.equal(
+            (await ownerCards('synthetic-other-owner'))[0].suggestions.tasks[2].title,
+            'Send me a recap every Friday',
           );
           assert.deepEqual(
             (await ownerCards('synthetic-other-owner')).map((row) => row.suggestions.intro),

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
-import type { SuggestedTask } from '../shared/onboarding.ts';
+import { profileJobs, type ProfileJob, type SuggestedTask } from '../shared/onboarding.ts';
 import { senderApps as knownSenders, moreIdeasLine } from '../shared/sender-apps.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
 import { ownerLanguage } from './communication.ts';
@@ -246,7 +246,7 @@ function learnedIntro(sources: string[], apps: Array<{ slug: string; name: strin
     ),
   ];
   const read = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-  return `I looked at your recent ${read} and picked the first two ideas from what I saw. The third is popular with most people. Tap one and I’ll get started.`;
+  return `I looked at your recent ${read} and picked the first two ideas from what I saw. Tap one and I’ll get started.`;
 }
 
 function welcomeGreeting(name: string | undefined) {
@@ -261,12 +261,27 @@ const commonTasks: Task[] = [
   { kind: 'now', title: 'Find a cheaper plan for a bill I pay', source: 'web' },
 ];
 
-function withCommonTasks(tasks: Task[]) {
+const profileIdeas: Record<ProfileJob, string> = {
+  email: 'Summarize what needs my reply every evening',
+  calendar: 'Plan my week every Monday morning',
+  meetings: 'Brief me on my day every morning',
+  errands: 'Check my bills for cheaper plans every month',
+  research: 'Scan news in my field every Monday',
+  routines: 'Send me a recap every Friday',
+};
+
+function withCommonTasks(tasks: Task[], answers: string[]) {
   const kept = tasks.slice(0, 2);
   const seen = new Set(kept.map((task) => task.title.toLowerCase()));
+  const profile = answers.join(' ');
+  const wanted = profileJobs
+    .map((job) => ({ at: profile.indexOf(job.label), title: profileIdeas[job.id] }))
+    .filter((idea) => idea.at >= 0)
+    .sort((first, second) => first.at - second.at)
+    .map((idea): Task => ({ kind: 'ongoing', title: idea.title, source: 'web' }));
   return [
     ...kept,
-    ...commonTasks
+    ...[...wanted, ...commonTasks]
       .filter((task) => task.kind === 'ongoing' && !seen.has(task.title.toLowerCase()))
       .slice(0, 1)
       .map((task) => ({ ...task, origin: 'common' as const })),
@@ -642,6 +657,7 @@ export function createOnboardingSuggestions(options: {
       let prepared = await prepare();
       if (!(await sameAccounts(prepared.accounts))) prepared = await prepare(true);
       const apps = await offered(prepared.seen ?? []);
+      const answers = await options.answers().catch((): string[] => []);
       await transaction(async (client) => {
         const thread = await lockThread(client, owner);
         if (
@@ -655,7 +671,7 @@ export function createOnboardingSuggestions(options: {
           [owner],
         );
         if (!claimed.rowCount) return;
-        const tasks = withCommonTasks(prepared.tasks).map((task) => ({
+        const tasks = withCommonTasks(prepared.tasks, answers).map((task) => ({
           id: randomUUID(),
           ...task,
         }));
