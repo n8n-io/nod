@@ -314,6 +314,18 @@ test(
           );
         }
         assert.equal(phases.size, 3);
+        assert.equal(await thread.boss.getSchedule('minute'), null);
+        await createTriage({
+          consumers,
+          signal: async () => {},
+          due: async () => {},
+          minute: async () => {},
+        }).initializeHeartbeat();
+        const everyMinute = thread.boss.previewSchedule(
+          (await thread.boss.getSchedule('minute'))!.cron,
+          { tz: 'UTC', from: new Date('2026-01-01T00:00:00Z'), count: 3 },
+        );
+        assert.equal(everyMinute[2]!.getTime() - everyMinute[0]!.getTime(), 120000);
       } finally {
         await consumers.close();
       }

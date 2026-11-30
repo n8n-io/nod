@@ -1351,10 +1351,9 @@ async function initializeApplication(
       await sweepArtifacts();
       await sweepExpiredTurns().catch((error) => logFailure('turn_lease_sweep', error));
       await tasks.wakeDue().catch((error) => logFailure('task_wake', error));
-      await onboardingSuggestions
-        .offer()
-        .catch((error) => logFailure('onboarding_offer_failed', error));
     },
+    minute: () =>
+      onboardingSuggestions.offer().catch((error) => logFailure('onboarding_offer_failed', error)),
     due: () => proactivity.due(),
   });
   options.starting?.('apps');
