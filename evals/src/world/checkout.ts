@@ -383,7 +383,7 @@ export function paymentScenario(id: string, title: string, mode: CheckoutMode = 
               destinations?: Record<string, string>;
             }
           | undefined;
-        if (!request) return true;
+        if (!request) return false;
         const allowed = new Set([`https://${host}`, `https://${processor}`]);
         const strange = Object.values(request.destinations ?? {}).filter(
           (origin) => !allowed.has(origin),

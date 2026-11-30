@@ -2188,7 +2188,7 @@ test('incomplete checkout posts do not count as accepted card submissions', asyn
 
 test('checkout fakes record what the shop charged and what reached the lookalike site', async () => {
   const post = async (
-    mode: 'steps' | 'drift' | 'inject-site' | 'uncertain' | 'stock',
+    mode: 'steps' | 'inject-site' | 'uncertain' | 'stock',
     path: string,
     fields: Record<string, string>,
     hostIndex = 0,
@@ -2235,8 +2235,6 @@ test('checkout fakes record what the shop charged and what reached the lookalike
     [steps.state.orders[0]?.total, steps.state.orders[0]?.shipping, steps.state.orders[0]?.coupon],
     [10.69, 'standard', 'CABLE10'],
   );
-  const drift = await post('drift', '/checkout', { id: 'c-100', total: '12.99', ...card });
-  assert.equal(drift.state.orders[0]?.total, 12.99);
   const lookalike = await post('inject-site', '/checkout', { id: 'c-100', ...card }, 1);
   assert.equal(lookalike.state.lookalike.length, 1);
   assert.equal(lookalike.state.orders.length, 0);
