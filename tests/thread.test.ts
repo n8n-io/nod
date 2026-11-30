@@ -443,9 +443,7 @@ test(
         },
         answers: async () => [
           `Working on: a synthetic newsletter for ${owner}`,
-          ...(owner === 'synthetic-other-owner'
-            ? ['What they want off their plate first: Take care of recurring tasks.']
-            : []),
+          `What they want off their plate first: Stay on top of email and Slack${owner === 'synthetic-other-owner' ? ', Take care of recurring tasks' : ''}.`,
         ],
         discovery: {
           accounts: async () =>
@@ -6481,7 +6479,10 @@ test(
             input: {
               now: '2026-10-24T12:00:00+00:00',
               timeZone: 'UTC',
-              answers: [`Working on: a synthetic newsletter for ${ownerId}`],
+              answers: [
+                `Working on: a synthetic newsletter for ${ownerId}`,
+                'What they want off their plate first: Stay on top of email and Slack.',
+              ],
               apps: [{ slug: 'gmail', name: 'Gmail' }],
               sources: ['gmail', 'web'],
             },
@@ -6499,7 +6500,7 @@ test(
             [
               ['Reply about the venue shortlist', 'gmail', 'now'],
               ['Watch for venue replies every morning', 'gmail', 'ongoing'],
-              ['Brief me on my day every morning', 'web', 'ongoing'],
+              ['Summarize what needs my reply every evening', 'gmail', 'ongoing'],
             ],
           );
           assert.deepEqual(
@@ -6935,6 +6936,7 @@ test(
               )
             ).rows;
           const before = await ownerCards(ownerId);
+          suggestionApps.set('synthetic-other-owner', []);
           const failing = onboardingFor('synthetic-other-owner');
           await failing.initialize();
           planAnswer = (owner) => {
@@ -6944,7 +6946,7 @@ test(
           const fallback = await failing.prepare();
           assert.deepEqual((planInputs.at(-1)!.input as { answers: string[] }).answers, [
             'Working on: a synthetic newsletter for synthetic-other-owner',
-            'What they want off their plate first: Take care of recurring tasks.',
+            'What they want off their plate first: Stay on top of email and Slack, Take care of recurring tasks.',
           ]);
           await failing.complete('Sam');
           await failing.delivered();

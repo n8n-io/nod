@@ -261,24 +261,30 @@ const commonTasks: Task[] = [
   { kind: 'now', title: 'Find a cheaper plan for a bill I pay', source: 'web' },
 ];
 
-const profileIdeas: Record<ProfileJob, string> = {
-  email: 'Summarize what needs my reply every evening',
-  calendar: 'Plan my week every Monday morning',
-  meetings: 'Brief me on my day every morning',
-  errands: 'Check my bills for cheaper plans every month',
-  research: 'Scan news in my field every Monday',
-  routines: 'Send me a recap every Friday',
+const profileIdeas: Record<ProfileJob, { title: string; apps?: string[] }> = {
+  email: { title: 'Summarize what needs my reply every evening', apps: ['gmail', 'outlook'] },
+  calendar: { title: 'Plan my week every Monday morning', apps: ['googlecalendar'] },
+  meetings: { title: 'Brief me on my day every morning' },
+  errands: { title: 'Check my bills for cheaper plans every month' },
+  research: { title: 'Scan news in my field every Monday' },
+  routines: { title: 'Send me a recap every Friday' },
 };
 
-function withCommonTasks(tasks: Task[], answers: string[]) {
+function withCommonTasks(tasks: Task[], answers: string[], connected: string[]) {
   const kept = tasks.slice(0, 2);
   const seen = new Set(kept.map((task) => task.title.toLowerCase()));
   const profile = answers.join(' ');
   const wanted = profileJobs
-    .map((job) => ({ at: profile.indexOf(job.label), title: profileIdeas[job.id] }))
+    .map((job) => {
+      const { title, apps } = profileIdeas[job.id];
+      const source = apps ? apps.find((slug) => connected.includes(slug)) : 'web';
+      return { at: profile.indexOf(job.label), title, source };
+    })
     .filter((idea) => idea.at >= 0)
     .sort((first, second) => first.at - second.at)
-    .map((idea): Task => ({ kind: 'ongoing', title: idea.title, source: 'web' }));
+    .flatMap((idea): Task[] =>
+      idea.source ? [{ kind: 'ongoing', title: idea.title, source: idea.source }] : [],
+    );
   return [
     ...kept,
     ...[...wanted, ...commonTasks]
@@ -671,7 +677,11 @@ export function createOnboardingSuggestions(options: {
           [owner],
         );
         if (!claimed.rowCount) return;
-        const tasks = withCommonTasks(prepared.tasks, answers).map((task) => ({
+        const tasks = withCommonTasks(
+          prepared.tasks,
+          answers,
+          prepared.accounts.map((account) => account.slug),
+        ).map((task) => ({
           id: randomUUID(),
           ...task,
         }));
