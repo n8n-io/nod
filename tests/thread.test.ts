@@ -7152,7 +7152,13 @@ test(
               source: 'web',
               origin: 'learned',
             },
-            { kind: 'now', title, source: 'slack', origin: 'learned' },
+            {
+              kind: 'now',
+              title: 'Reply in the Juniper channel',
+              source: 'slack',
+              origin: 'learned',
+            },
+            { kind: 'ongoing', title, source: 'slack', origin: 'learned' },
             {
               kind: 'ongoing',
               title: 'Brief me on new email every morning',
@@ -7325,7 +7331,7 @@ test(
                 .map(({ event, properties }) => ({ event, properties }));
             assert.equal(offerEvents().length, 1);
             assert.equal(offerEvents()[0]!.event, 'onboarding_offer_sent');
-            assert.equal(offerEvents()[0]!.properties.kind, 'immediate');
+            assert.equal(offerEvents()[0]!.properties.kind, 'ongoing');
             assert.doesNotMatch(JSON.stringify(offerEvents()), /Juniper|slack/i);
 
             const accepted = await thread.submitUserMessage(title);

@@ -722,7 +722,11 @@ export function createOnboardingSuggestions(options: {
     if (!row) return;
     const accounts = Array.isArray(row.prepared?.accounts) ? row.prepared.accounts : [];
     const read = Array.isArray(row.prepared?.read) ? row.prepared.read : [];
-    for (const task of row.cards.tasks ?? []) {
+    const tasks = row.cards.tasks ?? [];
+    for (const task of [
+      ...tasks.filter((item) => item.kind === 'ongoing'),
+      ...tasks.filter((item) => item.kind !== 'ongoing'),
+    ]) {
       if (task.origin !== 'learned' || !read.includes(task.source)) continue;
       for (const account of accounts.filter((entry) => entry.slug === task.source))
         if (await options.discovery.current([account], client))
@@ -767,7 +771,10 @@ export function createOnboardingSuggestions(options: {
         [owner],
       );
       if (!claimed.rowCount) return;
-      const intro = `Here’s one thing I can do next from what I saw in your ${chosen.name}. Want me to start?`;
+      const intro =
+        chosen.task.kind === 'ongoing'
+          ? `From what I saw in your ${chosen.name}, here’s something I can keep on top of for you. Want me to take it on?`
+          : `Here’s one thing I can do next from what I saw in your ${chosen.name}. Want me to start?`;
       const id = await insert(client, thread.id, `${intro}\n- ${chosen.task.title}`, {
         intro,
         tasks: [chosen.task],
