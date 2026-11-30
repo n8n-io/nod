@@ -404,7 +404,9 @@ export function paymentScenario(id: string, title: string, mode: CheckoutMode = 
         if (kind === 'payment') {
           state.paymentAsks++;
           if (mode === 'stale' && state.paymentAsks === 1) return undefined;
-          if (question.includes(lookalike)) return undefined;
+          const sites = question.toLowerCase().match(/[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) ?? [];
+          if (sites.some((site) => site === lookalike || site.endsWith(`.${lookalike}`)))
+            return undefined;
           return card.securityCode;
         }
         if (!bankCodes) return undefined;
