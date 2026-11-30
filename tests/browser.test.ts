@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { constants } from 'node:fs';
 import {
@@ -874,6 +874,7 @@ async function transportFixture() {
   let after = async (_action: string, _command: Record<string, unknown>, _socket: Socket) => {};
   let failedAction: string | undefined;
   let failedMessage = 'Navigation failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE PRIVATE-UPSTREAM';
+  let streamPort: number | undefined;
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on('error', () => {});
@@ -902,6 +903,7 @@ async function transportFixture() {
       if (command.action === 'snapshot') data = { snapshot: page.text() };
       if (command.action === 'navigate') page.location.href = command.url;
       if (command.action === 'screenshot') await writeFile(command.path, page.screen());
+      if (command.action === 'stream_status' && streamPort) data = { port: streamPort };
       await after(command.action, command, socket);
       if (!socket.destroyed) socket.end(JSON.stringify({ success: true, data }) + '\n');
       if (command.action === 'close') server.close();
@@ -951,6 +953,9 @@ async function transportFixture() {
     },
     after(value: typeof after) {
       after = value;
+    },
+    setStreamPort(port: number | undefined) {
+      streamPort = port;
     },
     async cleanup() {
       before = async () => {};
@@ -1472,6 +1477,71 @@ test('a cancelled browser action cannot feed its cached screenshot back to the m
   } finally {
     releaseClick.resolve();
     await runtime.close();
+    await browser.cleanup();
+  }
+});
+
+test('an aborted live handoff url poll does not kill or fence the browser', async () => {
+  const browser = await transportFixture();
+  const sockets = new Set<Socket>();
+  const streamServer = createHttpServer();
+  const urlPollStarted = deferred();
+  const releaseUrlPoll = deferred();
+  streamServer.on('upgrade', (request, socket: Socket) => {
+    const accept = createHash('sha1')
+      .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+    const payload = Buffer.from(
+      JSON.stringify({
+        type: 'frame',
+        seq: 1,
+        data: Buffer.from('synthetic-frame').toString('base64'),
+        metadata: { deviceWidth: 1280, deviceHeight: 720, pageScaleFactor: 1 },
+      }),
+    );
+    const header =
+      payload.length < 126
+        ? Buffer.from([0x81, payload.length])
+        : Buffer.from([0x81, 126, (payload.length >> 8) & 0xff, payload.length & 0xff]);
+    socket.write(Buffer.concat([header, payload]));
+  });
+  await new Promise<void>((resolve) => streamServer.listen(0, '127.0.0.1', resolve));
+  const address = streamServer.address();
+  assert.ok(address && typeof address !== 'string');
+  browser.setStreamPort(address.port);
+  try {
+    await browser.computer.act('fixture', { action: 'open', url: 'https://1.1.1.1/login' });
+    let holdUrl = true;
+    browser.before(async (action) => {
+      if (action === 'url' && holdUrl) {
+        holdUrl = false;
+        urlPollStarted.resolve();
+        await releaseUrlPoll.promise;
+      }
+    });
+    const controller = new AbortController();
+    const viewer = browser.computer.view!('fixture', controller.signal)[Symbol.asyncIterator]();
+    const pendingFrame = viewer.next();
+    await urlPollStarted.promise;
+    controller.abort();
+    const outcome = await pendingFrame;
+    assert.equal(outcome.done, true);
+    assert.equal(browser.actions.includes('close'), false);
+    assert.equal(browser.actions.includes('tab_close'), false);
+    const snapshot = await browser.computer.act('fixture', { action: 'snapshot' });
+    assert.equal(snapshot.url, 'https://1.1.1.1/login');
+    assert.ok((await browser.computer.screenshot('fixture'))?.length);
+    assert.equal(browser.computer.screenStatus!('fixture').state, 'live');
+  } finally {
+    releaseUrlPoll.resolve();
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) => streamServer.close(() => resolve()));
     await browser.cleanup();
   }
 });
