@@ -922,15 +922,17 @@ button.message-work:is(:hover, :focus-visible) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 1px 8px 1px 6px;
+  margin: -3px 0;
+  padding: 3px 8px 3px 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
   color: var(--foreground);
   font: inherit;
+  font-size: 0.85em;
   font-weight: 500;
-  line-height: 1.4;
-  vertical-align: baseline;
+  line-height: 1;
+  vertical-align: middle;
   cursor: pointer;
 }
 .sender-app:is(:hover, :focus-visible):not(:disabled) {
