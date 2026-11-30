@@ -1,0 +1,79 @@
+---
+title: Debug a Windows problem
+description: Go from a Windows setup or startup report to a fix you've proved on a runner.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Most Windows problems show up during setup or the first start. Work through these steps in order. They take you from a report to a fix you've proved on a Windows runner.
+
+```mermaid
+flowchart TD
+  report[Startup log or bug report]:::accent --> step[Find the step and the code]
+  step --> known{{Known cause?}}
+  known -- yes --> fix[Fix the cause]
+  known -- no --> repro[Reproduce it on a runner]
+  repro --> fix
+  fix --> prove[Prove it on a runner]:::go
+```
+
+## Debug it step by step
+
+<Steps>
+
+1. **Get the startup log or the bug report.**
+
+   When setup fails, the error screen offers **Show startup log** and **Report bug**. The log is `logs\startup.log` in the profile, `%APPDATA%\nod\profiles\local`. A bug report includes the failed step, the error code, the exit code and the WSL code, without names or paths.
+
+2. **Find the step that failed.**
+
+   The log and the report name the step Nod was on:
+
+   | Step                                       | What Nod was doing                                                 |
+   | ------------------------------------------ | ------------------------------------------------------------------ |
+   | `wsl`                                      | Checking that WSL 2 works                                          |
+   | `profile`                                  | Protecting the profile folder                                      |
+   | `assets`, `download`, `extract`            | Finding, downloading and unpacking the runtime pack                |
+   | `import`, `update`                         | Creating or updating Nod's WSL distribution                        |
+   | `start`, `storage`, `workspace`, `browser` | Starting Docker and the workspace and browser containers inside it |
+   | `loading` to `listening`                   | Starting the background service                                    |
+
+3. **Match the code to a known cause.**
+
+   | You see                                                    | Likely cause                                                                                                   | What to check                                                                                                                              |
+   | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+   | `NOD_WSL_REQUIRED`, or exit code `4294967295`              | WSL is missing, turned off or broken. `4294967295` means `wsl.exe` itself failed.                              | Whether WSL is installed, and whether the owner can approve an administrator request. Without administrator rights, Nod can't install WSL. |
+   | A small exit code, such as `1`                             | A command inside Nod's distribution, Docker, or a PowerShell step failed.                                      | The end of the error message. It holds the last 300 characters the command printed.                                                        |
+   | `NOD_COMPUTER_STORAGE_FULL`                                | The drive doesn't have room for the distribution.                                                              | Free space on the drive that holds the profile or the folder the owner chose for the private computer.                                     |
+   | `NOD_DATABASE_SETUP_FAILED` with exit code `3221225781`    | `initdb.exe` couldn't find a DLL, usually from the Visual C++ runtime.                                         | Whether the app's PostgreSQL `bin` folder has `vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll`.                                 |
+   | **Nod's background service did not respond**, at `loading` | The service didn't start in time. Virus scanning makes the first start after an install or update much slower. | Whether **Try again** works. If it does, the start was slow, not broken.                                                                   |
+
+   Exit codes are shown as unsigned numbers, so a Windows error such as `0xC0000135` appears as `3221225781`.
+
+4. **Reproduce it on a runner.**
+
+   If the cause isn't clear, reproduce it on a `windows-2025` runner. Install the version the owner had, recreate what's different about their computer, and keep the startup log. Runners run as an administrator with virus scanning off, so start there. See [Try something on a probe branch](/windows/runners/#try-something-on-a-probe-branch) and [Make the runner behave like a real computer](/windows/runners/#make-the-runner-behave-like-a-real-computer).
+
+5. **Fix the cause, then prove it.**
+
+   Fix the shared cause once, where every case passes through it. Then start CI on your branch. The **Windows first setup, update and next start** job installs the latest release, updates it to your build and starts it again. See [Run CI on your branch](/windows/runners/#run-ci-on-your-branch).
+
+   Report what you saw as counts, such as "the banner showed in 4 of 4 runs", not as "fixed".
+
+</Steps>
+
+## Lessons from earlier Windows bugs
+
+- **Runners are administrators, owners aren't.** Profile protection once failed on every launch after the first, but only for standard users. CI passed until the check dropped administrator privileges.
+- **Runners don't scan files.** On an idle runner with scanning on, the background service took 56 to 85 seconds to load, instead of 11. A fixed two-minute wait failed on slower PCs.
+- **PostgreSQL behaves differently on Windows.** It refuses some settings that work on Mac and Linux. A Windows check must run a real chat turn, not only confirm that setup finished.
+- **A detached PowerShell started by Nod exits before it runs.** Start PowerShell normally and let it call `Start-Process`. Until this was fixed, Windows updates never installed.
+- **Reproduce before you fix.** The first theory for the update bug sounded right and was wrong. A runner reproduction caught it before it shipped.
+
+## Related resources
+
+- [Windows desktop](/windows/)
+- [Test on Windows runners](/windows/runners/)
+- [Troubleshooting](/deploy/troubleshooting/)

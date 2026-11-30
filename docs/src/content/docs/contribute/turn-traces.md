@@ -2,7 +2,7 @@
 title: Turn traces
 description: See every model call a turn makes while you develop Nod, with the exact system prompt, tools, messages, response, tokens and cost.
 sidebar:
-  order: 11
+  order: 10
 ---
 
 When you change a prompt, a tool or how a turn runs, you need to see what the model actually received. Turn traces show it beside the chat, one model call at a time, without leaving the app.

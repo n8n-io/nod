@@ -2,7 +2,7 @@
 title: Interface design
 description: The colors, type, spacing and icons Nod's interface uses, the rules that keep it simple, and how to check a UI change.
 sidebar:
-  order: 8
+  order: 7
 ---
 
 This page lists the design rules for Nod's web and desktop interface, and how to check a UI change before you open a pull request.
