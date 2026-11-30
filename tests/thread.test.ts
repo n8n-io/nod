@@ -7143,7 +7143,7 @@ test(
           const title = 'Draft replies to the Juniper workshop thread';
           const cards = (tasks: Array<Record<string, string>>) => ({
             intro: 'Choose a first task.',
-            tasks: tasks.map((task) => ({ id: randomUUID(), ...task })),
+            tasks: tasks.map((task): Record<string, string> => ({ id: randomUUID(), ...task })),
           });
           const learned = cards([
             {
@@ -7351,10 +7351,18 @@ test(
               ],
             );
 
-            const second = await fresh(learned);
+            const second = await fresh({
+              ...learned,
+              tasks: learned.tasks.filter((task) => task.title !== title),
+            });
             await quietFor(second.turnId);
             await offers.offer();
-            assert.equal((await offerMessages()).length, 1);
+            assert.deepEqual(
+              (await offerMessages()).map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [['Reply in the Juniper channel']],
+            );
             const typed = await thread.submitUserMessage('Yes');
             await waitFor(settled(typed.turnId));
             const { words } = await recentOwnerWords(db.pool, ownerId, second.threadId, [
@@ -7365,11 +7373,14 @@ test(
             assert.equal(yes?.replyTo, undefined);
             await offers.offer();
             assert.deepEqual(
-              offerEvents().map(({ event, properties }) => [event, properties.started]),
+              offerEvents().map(({ event, properties }) => [
+                event,
+                properties.kind ?? properties.started,
+              ]),
               [
-                ['onboarding_offer_sent', undefined],
+                ['onboarding_offer_sent', 'ongoing'],
                 ['onboarding_offer_answered', true],
-                ['onboarding_offer_sent', undefined],
+                ['onboarding_offer_sent', 'immediate'],
                 ['onboarding_offer_answered', false],
               ],
             );
