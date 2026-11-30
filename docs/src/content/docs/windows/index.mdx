@@ -42,7 +42,7 @@ flowchart TD
 1. **The database opens first.** PostgreSQL runs on Windows itself, in the profile's `database` folder, and listens only on `127.0.0.1`.
 2. **The background service starts.** On a profile that's already set up, chat opens when it's ready. The first start after an install or update is the slowest, because Microsoft Defender scans each file the service loads.
 3. **The private computer gets ready at the same time.** Nod checks WSL, then locks the profile folder so only the user, SYSTEM, and Administrators can open it. On first setup, Nod installs the runtime pack as the private computer. Later starts reuse it. Docker then starts the workspace and browser containers. Tools that need them wait until they're ready.
-4. **Without WSL, chat still works.** Nod starts installing WSL once by itself. Windows asks for administrator approval, and the PC must restart. If that fails or the user declines, the error screen offers **Install WSL**.
+4. **Without WSL, chat still works.** Nod starts installing WSL once by itself. Windows asks for administrator approval, and the PC must restart. If that fails or the user declines, the error screen offers **Install WSL**. With usage sharing on, Nod records how each attempt ends as [`wsl_install_changed`](/deploy/analytics/#setup-and-app-interaction).
 
 ## How updates install
 

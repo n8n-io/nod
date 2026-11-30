@@ -500,11 +500,14 @@ const lifecycle = createDesktopLifecycle({
     sendComputerState();
     preloadPendingUpdate();
     if (engineReady && computerState.error?.code === 'NOD_WSL_REQUIRED') void installWslOnce();
+    reportWslReady();
   },
 });
 
 let wslInstall;
 let wslInstalled = false;
+let wslReadyReport;
+const wslInstallMarker = () => join(profileRoot, 'wsl-install.json');
 
 async function installWslOnce() {
   if (process.platform !== 'win32' || remoteConnection || quitting) return;
@@ -521,28 +524,94 @@ async function installWslOnce() {
     return;
   }
   if (wslInstall) return;
-  const marker = join(profileRoot, 'wsl-install.json');
   wslInstall = (async () => {
     if (
-      await access(marker).then(
+      await access(wslInstallMarker()).then(
         () => true,
         () => false,
       )
     )
       return;
-    await writeFile(marker, JSON.stringify({ requestedAt: new Date().toISOString() }), {
-      mode: 0o600,
-    });
-    const { installWsl } = await import(
-      pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
-    );
-    await lifecycle.install(async (options) => {
-      await installWsl(options);
-      wslInstalled = true;
-    });
+    await installWslWith('automatic');
   })().catch(
     (error) => void writeDiagnostic(`WSL install failed. ${error.message}`).catch(() => {}),
   );
+}
+
+async function installWslWith(trigger, options) {
+  const { installWsl } = await import(
+    pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
+  );
+  await lifecycle.install(async (installOptions) => {
+    await writeFile(
+      wslInstallMarker(),
+      JSON.stringify({ requestedAt: new Date().toISOString(), trigger }),
+      { mode: 0o600 },
+    );
+    captureWslInstall({ status: 'started', trigger });
+    try {
+      await installWsl(installOptions);
+    } catch (error) {
+      captureWslInstall(
+        error.exitCode === 1223
+          ? { status: 'not_started', trigger }
+          : {
+              status: 'failed',
+              trigger,
+              ...(Number.isInteger(error.exitCode) && { failure_exit_code: error.exitCode }),
+            },
+      );
+      throw error;
+    }
+    wslInstalled = true;
+    captureWslInstall({ status: 'installed', trigger });
+  }, options);
+}
+
+function reportWslReady() {
+  if (
+    process.platform !== 'win32' ||
+    remoteConnection ||
+    !engineReady ||
+    !computerState ||
+    computerState.error ||
+    wslReadyReport
+  )
+    return;
+  wslReadyReport = (async () => {
+    const marker = JSON.parse(await readFile(wslInstallMarker(), 'utf8'));
+    if (marker.readyAt) return;
+    await writeFile(
+      wslInstallMarker(),
+      JSON.stringify({ ...marker, readyAt: new Date().toISOString() }),
+      { mode: 0o600 },
+    );
+    captureWslInstall({
+      status: 'ready',
+      trigger: marker.trigger === 'manual' ? 'manual' : 'automatic',
+    });
+  })().catch(() => {});
+}
+
+function captureWslInstall(properties) {
+  const openedAt = Date.now();
+  void (async () => {
+    const analytics = await analyticsConfiguration();
+    if (!analytics.enabled || !analytics.distinctId || testInstall) return;
+    await captureNativeAnalytics({
+      event: 'wsl_install_changed',
+      distinctId: analytics.distinctId,
+      openedAt,
+      uuid: randomUUID(),
+      properties,
+      verifyConsent: async () => {
+        const response = await engineRequest('/api/session');
+        if (!response.ok) return false;
+        const session = await response.json();
+        return session.settings?.usageData === true && session.analytics?.enabled === true;
+      },
+    });
+  })().catch(() => {});
 }
 
 function sendComputerState() {
@@ -2451,6 +2520,7 @@ async function finishEnginePreparation() {
   engineReady = true;
   sendComputerState();
   if (computerState?.error?.code === 'NOD_WSL_REQUIRED') void installWslOnce();
+  reportWslReady();
   update({
     phase: 'ready',
     stage: 'ready',
@@ -4104,10 +4174,7 @@ else {
           noLink: true,
         });
         if (response === 1) return status;
-        const { installWsl } = await import(
-          pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
-        );
-        await lifecycle.install(installWsl, { warmup: false });
+        await installWslWith('manual', { warmup: false });
         const restart = 'Restart your PC, then open Nod again.';
         if (engineReady)
           update({

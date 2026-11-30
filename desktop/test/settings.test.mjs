@@ -1956,6 +1956,58 @@ test('Windows prerequisite recovery keeps the WSL cause and installer failures i
   }
 });
 
+test('a WSL install that Nod ran reports the first ready private computer once, only while usage sharing is on', async (t) => {
+  for (const usageData of [false, true]) {
+    const f = await runningDesktop(
+      t,
+      async (resource) =>
+        new URL(resource).pathname === '/api/session'
+          ? Response.json({ settings: { usageData }, analytics: { enabled: true } })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        platform: 'win32',
+        packaged: true,
+        buildMetadata: { release: true },
+        allowStart: true,
+        prepareRuntime: async () => ({ environment: {} }),
+      },
+    );
+    try {
+      const marker = join(f.profileRoot, 'wsl-install.json');
+      await mkdir(f.profileRoot, { recursive: true });
+      await writeFile(
+        marker,
+        JSON.stringify({ requestedAt: '2026-11-30T10:00:00.000Z', trigger: 'manual' }),
+      );
+      const events = () => f.nativeAnalytics.filter((item) => item.event === 'wsl_install_changed');
+      await f.launch();
+      await f.prepare();
+      await waitFor(async () => assert.ok(JSON.parse(await readFile(marker, 'utf8')).readyAt), {
+        attempts: 60,
+        interval: 10,
+      });
+      if (usageData)
+        await waitFor(() => assert.equal(events().length, 1), { attempts: 60, interval: 10 });
+      await f.prepare({ retry: true });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(events().length, usageData ? 1 : 0);
+      if (usageData) {
+        const { status, trigger, ...rest } = events()[0].properties;
+        assert.deepEqual({ status, trigger }, { status: 'ready', trigger: 'manual' });
+        assert.deepEqual(
+          Object.keys(rest)
+            .filter((key) => !key.startsWith('$'))
+            .sort(),
+          ['analytics_schema', 'app_version', 'environment', 'route', 'surface'],
+        );
+      }
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test('native Welcome waits for local selection and the database before system-key access', async (t) => {
   const storage = deferred();
   let preparing = false;
