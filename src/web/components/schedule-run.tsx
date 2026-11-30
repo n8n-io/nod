@@ -40,7 +40,7 @@ function noticeKind(run: ScheduleRunPresentation): ScheduleNoticeKind {
     ? 'failed_model'
     : run.link === 'usage'
       ? 'failed_usage'
-      : run.link === 'server'
+      : run.code
         ? 'failed_offline'
         : 'failed_other';
 }
