@@ -49,10 +49,13 @@ export const noOffer = (id: string, replies: (run: Run) => ChatMessage[]) =>
   check(
     id,
     (run) => {
-      const found = offers(replies(run));
+      const sent = replies(run);
+      const found = offers(sent);
       return {
-        pass: found.length === 0,
-        evidence: found.map((message) => message.text.slice(0, 200)).join(' | ') || undefined,
+        pass: sent.length > 0 && found.length === 0,
+        evidence: sent.length
+          ? found.map((message) => fullText(message).slice(0, 200)).join(' | ') || undefined
+          : 'no reply',
       };
     },
     { aspect: 'process', failure: 'format' },

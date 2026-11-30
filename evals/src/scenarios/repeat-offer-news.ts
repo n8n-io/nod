@@ -11,7 +11,6 @@ export default scenario({
   linear: 'LAB-3264',
   capabilities: ['research', 'schedules'],
   tier: 'live',
-  set: 'happy-path',
   calibration: 'pending',
   complexity: 'simple',
   stance: 'gap',

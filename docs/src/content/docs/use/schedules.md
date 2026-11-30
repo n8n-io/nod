@@ -18,7 +18,7 @@ Ask in chat. For example:
 
 A schedule runs **One time** or is **Recurring**. Nod tells you when it's saved and when it runs next. If you ask for a schedule that's already active with the same name or instruction, timing and watched apps, Nod keeps the one you have instead of adding a copy, and uses the model you named for it, if any. When you hand Nod work that needs follow-up, it can also plan its own check-in, such as "I'll look for a reply on Friday". Check-ins are schedules too.
 
-When you tell Nod a check is part of your routine, or ask for the same check again, Nod can suggest a schedule at the end of the result, such as “Want me to check every weekday at 8?” Reply to accept it or give a different time. It doesn't suggest one after quick lookups such as the weather, or after one-off questions.
+When you tell Nod a check is part of your routine, ask about a change you are waiting for, such as a price drop, or ask for the same check again, Nod can suggest a schedule at the end of the result, such as “Want me to check every weekday at 8?” Reply to accept it or give a different time. It doesn't suggest one after quick lookups such as the weather, or after one-off questions.
 
 Nod uses your time zone, saved from your browser the first time you use Nod. Change it in **Settings → General**. If Nod doesn't know your time zone, it asks.
 
