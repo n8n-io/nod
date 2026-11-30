@@ -246,7 +246,7 @@ function learnedIntro(sources: string[], apps: Array<{ slug: string; name: strin
     ),
   ];
   const read = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-  return `I looked at your recent ${read} and picked the first three ideas from what I saw. The rest are popular with most people. Tap one and I’ll get started.`;
+  return `I looked at your recent ${read} and picked the first two ideas from what I saw. The third is popular with most people. Tap one and I’ll get started.`;
 }
 
 function welcomeGreeting(name: string | undefined) {
@@ -262,12 +262,13 @@ const commonTasks: Task[] = [
 ];
 
 function withCommonTasks(tasks: Task[]) {
-  const seen = new Set(tasks.map((task) => task.title.toLowerCase()));
+  const kept = tasks.slice(0, 2);
+  const seen = new Set(kept.map((task) => task.title.toLowerCase()));
   return [
-    ...tasks,
+    ...kept,
     ...commonTasks
-      .filter((task) => !seen.has(task.title.toLowerCase()))
-      .slice(0, 3)
+      .filter((task) => task.kind === 'ongoing' && !seen.has(task.title.toLowerCase()))
+      .slice(0, 1)
       .map((task) => ({ ...task, origin: 'common' as const })),
   ];
 }
@@ -282,7 +283,7 @@ function fallbackSuggestions(options: { gmail: boolean; telegram: boolean }): Pr
   return {
     accounts: [],
     intro:
-      'Here’s one thing I can do right now and two I can keep doing for you, followed by a few popular ideas. Tap one and I’ll get going.',
+      'Here’s one thing I can do right now and two I can keep doing for you. Tap one and I’ll get going.',
     tasks: (
       [
         options.gmail

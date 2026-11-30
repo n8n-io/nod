@@ -27,8 +27,11 @@ import type { TrustView } from '../../shared/trust';
 import { appPages } from '../../shared/app-links';
 import { choiceAnswerText, type QuestionAnswer } from '../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
-import { moreIdeasLine, senderApps } from '../../shared/sender-apps';
-import { ConnectApps } from '../components/presentation-apps';
+import { moreIdeasLead, senderApps, senderOfferClose } from '../../shared/sender-apps';
+import { reconnectable } from '../../shared/onboarding';
+import { SignInActions, signInIssue } from '../components/connect-row';
+import { useAppSignIn } from '../hooks/use-app-sign-in';
+import { navigate } from '../lib/navigation';
 import { presentationChoices, presentationPick, presentationText } from '../../shared/presentation';
 import { classifyVerificationReply, securityCodeIn } from '../../shared/verification-code';
 import { ChatTools } from '../components/chat-tools';
@@ -185,31 +188,64 @@ function Working({
 }
 
 function SenderOffer({ apps }: { apps: string[] }) {
-  const connections = usePageData<Connection[]>('/api/apps').data;
+  const connections = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
-  if (!connections) return <p className="task-bubble">{moreIdeasLine([])}</p>;
-  const connectable = apps.filter(
-    (slug) => Object.hasOwn(senderApps, slug) && catalog.data?.some((entry) => entry.slug === slug),
-  );
-  const offered = connectable
-    .filter(
-      (slug) => !connections.some((entry) => entry.slug === slug && entry.status === 'connected'),
-    )
-    .slice(0, 3);
+  const signIn = useAppSignIn({
+    entry: 'suggestions',
+    name: (slug) => senderApps[slug]?.name ?? slug,
+    onSettled: () => void connections.refresh(),
+    onSetup: (url) => navigate(url),
+  });
+  const offered = connections.data
+    ? apps
+        .filter(
+          (slug) =>
+            Object.hasOwn(senderApps, slug) &&
+            catalog.data?.some((entry) => entry.slug === slug) &&
+            !connections.data!.some((entry) => entry.slug === slug && entry.status === 'connected'),
+        )
+        .slice(0, 3)
+    : [];
+  if (!offered.length) return <p className="task-bubble">{moreIdeasLead}</p>;
+  const start = (slug: string) =>
+    void signIn.connect({
+      service: slug,
+      connectionId: connections.data?.find((item) => item.slug === slug && reconnectable(item))
+        ?.connectionId,
+    });
+  const issue = signInIssue(signIn) || signIn.error;
   return (
     <>
-      <p className="task-bubble">{moreIdeasLine(offered)}</p>
-      {connectable.length > 0 && (
-        <ConnectApps
-          entry="suggestions"
-          visual={{
-            version: 1,
-            type: 'apps',
-            title: 'Apps that email you',
-            sources: [],
-            services: offered,
-          }}
-        />
+      <p className="task-bubble">
+        {moreIdeasLead} You also get email from{' '}
+        {offered.map((slug, index) => (
+          <Fragment key={slug}>
+            {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
+            <button
+              type="button"
+              className="sender-app"
+              aria-label={`Connect ${senderApps[slug]!.name}`}
+              disabled={Boolean(signIn.pending)}
+              onClick={() => start(slug)}
+            >
+              <ServiceLogo
+                slug={slug}
+                logoUrl={catalog.data?.find((entry) => entry.slug === slug)?.logoUrl}
+                size={14}
+              />
+              {senderApps[slug]!.name}
+            </button>
+          </Fragment>
+        ))}
+        . {senderOfferClose(offered.length)}
+      </p>
+      {signIn.pending && signIn.service && (
+        <SignInActions signIn={signIn} onRestart={() => start(signIn.service!)} />
+      )}
+      {issue && (
+        <p className="sender-offer-issue" role="alert">
+          {issue}
+        </p>
       )}
     </>
   );
@@ -237,8 +273,6 @@ function TaskCards({
     const frame = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(frame);
   }, []);
-  const learned = suggestions.tasks.filter((task) => task.origin !== 'common');
-  const common = suggestions.tasks.filter((task) => task.origin === 'common');
   const card = (task: SuggestedTask, index: number) => {
     const state = status(task);
     const connection = connections.find((entry) => entry.slug === task.source);
@@ -333,17 +367,12 @@ function TaskCards({
     >
       <div className="task-suggestions">
         <p className="task-bubble">{suggestions.intro}</p>
-        <div className="task-cards">{learned.map(card)}</div>
-        {common.length > 0 && (
-          <div className="task-cards task-cards-common">
-            {common.map((task, index) => card(task, learned.length + index))}
-          </div>
-        )}
+        <div className="task-cards">{suggestions.tasks.map(card)}</div>
         <Rise show={shown} index={suggestions.tasks.length} className="task-follow-up">
           {suggestions.apps?.length ? (
             <SenderOffer apps={suggestions.apps} />
           ) : (
-            <p className="task-bubble">{moreIdeasLine([])}</p>
+            <p className="task-bubble">{moreIdeasLead}</p>
           )}
         </Rise>
       </div>

@@ -6494,17 +6494,14 @@ test(
             [
               ['Reply about the venue shortlist', 'gmail', 'now'],
               ['Watch for venue replies every morning', 'gmail', 'ongoing'],
-              ['Track synthetic newsletter sponsors every week', 'web', 'ongoing'],
               ['Brief me on my day every morning', 'web', 'ongoing'],
-              ['Send me a recap every Friday', 'web', 'ongoing'],
-              ['Scan news in my field every Monday', 'web', 'ongoing'],
             ],
           );
           assert.deepEqual(
             tasks.map((task: { origin?: string }) => task.origin),
-            ['learned', 'learned', 'learned', 'common', 'common', 'common'],
+            ['learned', 'learned', 'common'],
           );
-          assert.equal(new Set(tasks.map((task: { id: string }) => task.id)).size, 6);
+          assert.equal(new Set(tasks.map((task: { id: string }) => task.id)).size, 3);
           assert.equal(
             (
               await db.pool.query("SELECT 1 FROM messages WHERE owner_id=$1 AND role='user'", [
@@ -6875,7 +6872,7 @@ test(
               assert.equal(posted[0]!.text.split('\n').at(-1), moreIdeasLine(offered ?? []));
               assert.match(
                 posted[0]!.suggestions.intro,
-                /^I looked at your recent (?:slack and fixture-mcp|fixture-mcp and slack) and picked the first three ideas/,
+                /^I looked at your recent (?:slack and fixture-mcp|fixture-mcp and slack) and picked the first two ideas/,
               );
               assert.doesNotMatch(
                 JSON.stringify(posted),
@@ -6953,7 +6950,7 @@ test(
             (await ownerCards('synthetic-other-owner'))[0].suggestions.tasks.map(
               (task: { origin?: string }) => task.origin,
             ),
-            ['fixed', 'fixed', 'fixed', 'common', 'common'],
+            ['fixed', 'fixed', 'common'],
           );
           assert.deepEqual(
             (await ownerCards('synthetic-other-owner')).map((row) => row.suggestions.intro),
