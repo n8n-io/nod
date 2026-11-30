@@ -359,7 +359,7 @@ export function createSession(options: {
         pending.request?.kind === 'payment'
           ? (
               await pool.query(
-                `SELECT origin, amount_minor::text AS "amountMinor", currency, destinations FROM vault_payments WHERE id::text=$1`,
+                `SELECT origin, amount_minor::text AS "amountMinor", currency, destinations FROM vault_payments WHERE id::text=$1 AND status='pending'`,
                 [pending.request.id],
               )
             ).rows[0]
