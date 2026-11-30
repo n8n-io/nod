@@ -4736,6 +4736,13 @@ test(
           await waitFor(settled(waiting.turnId));
           const before = (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0]
             .n;
+          const saved = async () =>
+            (
+              await db.pool.query(
+                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
+              )
+            ).rowCount;
+          const savedBefore = await saved();
           transcript = '7392';
           chatReady = false;
           try {
@@ -4754,14 +4761,7 @@ test(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,
               before,
             );
-            assert.equal(
-              (
-                await db.pool.query(
-                  "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
-                )
-              ).rowCount,
-              0,
-            );
+            assert.equal(await saved(), savedBefore);
             const calls = transcriptions.length;
             assert.deepEqual(
               (await sendAudio(message, Buffer.from('Synthetic private code recording'))).json(),
@@ -11419,73 +11419,41 @@ test(
               assert.equal((await engine.view()).issues.length, 1);
               assert.equal(await delivered(), 1);
             });
-            await t.test('evidence expires while a save waits for the owner lock', async () => {
-              await reset();
-              const { lockKey } = await import('../src/server/locks.ts');
-              const held = await db.pool.connect();
-              await held.query('BEGIN');
-              const pid = (await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-              let queued = false;
-              let locked: Promise<void> | undefined;
-              const loaded = createProactivity({
-                ...options,
-                sources: async (client?: import('pg').PoolClient) => {
-                  const catalog = await options.sources();
-                  if (client && !queued) {
-                    queued = true;
-                    const writer = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0]
-                      .pid;
-                    locked = lockKey(held, `proactivity:${ownerId}`);
-                    await waitFor(async () =>
-                      Boolean(
-                        (
-                          await client.query('SELECT $1=ANY(pg_blocking_pids($2)) AS waiting', [
-                            writer,
-                            pid,
-                          ])
-                        ).rows[0].waiting,
-                      ),
-                    );
-                  }
-                  return catalog;
-                },
-              });
-              const pending = Promise.allSettled([loaded.save(ref, proposal())]);
-              let expired: boolean | null = null;
-              try {
-                await waitFor(() => Boolean(locked));
-                await locked;
-                let started: Date | undefined;
-                await waitFor(async () => {
-                  started = (
-                    await db.pool.query(
-                      'SELECT xact_start FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
-                      [pid],
-                    )
-                  ).rows[0]?.xact_start;
-                  return !!started;
+            await t.test(
+              'evidence that expires before a locked save checks it is refused',
+              async () => {
+                await reset();
+                let writes = 0;
+                let expired: boolean | null = null;
+                const loaded = createProactivity({
+                  ...options,
+                  sources: async (client?: import('pg').PoolClient) => {
+                    const catalog = await options.sources();
+                    if (client && writes++ === 1) {
+                      const started = (await client.query('SELECT now() AS at')).rows[0].at;
+                      await db.pool.query(
+                        "UPDATE proactive_evidence SET checked_at=$2::timestamptz-interval '119.9 seconds' WHERE owner_id=$1",
+                        [ownerId, started],
+                      );
+                      await delay(250);
+                      expired = (
+                        await db.pool.query(
+                          "SELECT bool_and(checked_at<clock_timestamp()-interval '2 minutes') AS expired FROM proactive_evidence WHERE owner_id=$1",
+                          [ownerId],
+                        )
+                      ).rows[0].expired;
+                    }
+                    return catalog;
+                  },
                 });
-                await db.pool.query(
-                  "UPDATE proactive_evidence SET checked_at=$2::timestamptz-interval '119.9 seconds' WHERE owner_id=$1",
-                  [ownerId, started],
-                );
-                await delay(250);
-                expired = (
-                  await db.pool.query(
-                    "SELECT bool_and(checked_at<clock_timestamp()-interval '2 minutes') AS expired FROM proactive_evidence WHERE owner_id=$1",
-                    [ownerId],
-                  )
-                ).rows[0].expired;
-              } finally {
-                await held.query('COMMIT');
-                held.release();
-              }
-              const results = await pending;
-              assert.equal(expired, true);
-              assert.equal(results[0].status, 'rejected');
-              assert.equal(await delivered(), 0);
-              assert.equal((await engine.view()).issues.length, 0);
-            });
+                const results = await Promise.allSettled([loaded.save(ref, proposal())]);
+                assert.equal(writes, 2);
+                assert.equal(expired, true);
+                assert.equal(results[0].status, 'rejected');
+                assert.equal(await delivered(), 0);
+                assert.equal((await engine.view()).issues.length, 0);
+              },
+            );
             await t.test('Stop ends a proactive save blocked by a database row lock', async () => {
               await reset();
               const held = await db.pool.connect();

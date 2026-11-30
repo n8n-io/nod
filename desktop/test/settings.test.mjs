@@ -5499,7 +5499,7 @@ test('a ready update installs by itself only when Nod is idle, closed and no run
 
 async function fixture(t, platform = 'win32') {
   const directory = await mkdtemp(join(tmpdir(), 'nod-desktop-settings-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10 }));
   const path = join(directory, 'profile', 'settings.json');
   const key = randomBytes(32);
   const encryption = {
