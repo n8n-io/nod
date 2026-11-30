@@ -2265,6 +2265,18 @@ test('payment code requests get the card code only from an owner who approves', 
           }
           if (sql.includes("role='assistant'"))
             return { rows: [{ text: 'Send the security code to pay.' }], rowCount: 1 };
+          if (sql.includes('FROM vault_payments'))
+            return {
+              rows: [
+                {
+                  origin: `https://${Object.keys(world.sites!)[0]}`,
+                  amountMinor: '799',
+                  currency: 'EUR',
+                  destinations: {},
+                },
+              ],
+              rowCount: 1,
+            };
           if (sql.includes('FROM turn_events') || sql.includes('information_schema'))
             return { rows: [{}], rowCount: 1 };
           return { rows: [], rowCount: 0 };
