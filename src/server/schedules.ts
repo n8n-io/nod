@@ -21,6 +21,7 @@ import {
   type ModelSelection,
   type WorkUsage,
 } from '../shared/models.ts';
+import { scheduleLateAfterMs } from '../shared/presentation.ts';
 import { activeThreadSql } from './history.ts';
 import { waitingTurnSql } from './turn-chain.ts';
 import type { WorkConsumers } from './work-admission.ts';
@@ -37,7 +38,6 @@ import {
 } from './owner-instructions.ts';
 
 const queue = 'scheduled-task';
-const lateAfterMs = 10 * 60_000;
 const skippedCountLimit = 100;
 const runTurn = `JOIN LATERAL (
   SELECT u.* FROM turns u WHERE u.owner_id=r.owner_id AND (u.id=r.turn_id OR u.session_id=r.turn_id)
@@ -298,7 +298,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
 
   function missedFires(schedule: ScheduleRow, due: Date, started: Date) {
     const fires: Date[] = [];
-    if (schedule.kind === 'recurring' && started.getTime() - due.getTime() > lateAfterMs)
+    if (schedule.kind === 'recurring' && started.getTime() - due.getTime() > scheduleLateAfterMs)
       for (
         let next = nextOccurrence(schedule, due)!;
         next <= started && fires.length < skippedCountLimit;
@@ -309,7 +309,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   }
 
   function lateNote(schedule: ScheduleRow, due: Date, started: Date, skipped: number) {
-    if (started.getTime() - due.getTime() <= lateAfterMs) return '';
+    if (started.getTime() - due.getTime() <= scheduleLateAfterMs) return '';
     const format = new Intl.DateTimeFormat('en-GB', {
       timeZone: schedule.timeZone,
       weekday: 'short',

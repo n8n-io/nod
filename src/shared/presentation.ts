@@ -164,8 +164,10 @@ const scheduleRunPresentation = z.strictObject({
 });
 export type ScheduleRunPresentation = z.infer<typeof scheduleRunPresentation>;
 
+export const scheduleLateAfterMs = 10 * 60_000;
+
 export function scheduleRunLate(run: Pick<ScheduleRunPresentation, 'dueAt' | 'startedAt'>) {
-  return Date.parse(run.startedAt) - Date.parse(run.dueAt) > 10 * 60_000;
+  return Date.parse(run.startedAt) - Date.parse(run.dueAt) > scheduleLateAfterMs;
 }
 
 export function scheduleRunText(
