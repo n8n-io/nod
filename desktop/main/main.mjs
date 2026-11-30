@@ -507,31 +507,48 @@ const lifecycle = createDesktopLifecycle({
 let wslInstall;
 let wslInstalled = false;
 let wslReadyReport;
+const bootedAt = Date.now() - secondsSinceBootAtLaunch * 1000;
+const wslTriggers = ['automatic', 'manual', 'installer'];
 const wslInstallMarker = () => join(profileRoot, 'wsl-install.json');
+
+async function readWslInstall() {
+  const handoff = join(app.getPath('userData'), 'wsl-installer.json');
+  const installed = await stat(handoff).catch(() => undefined);
+  if (installed) {
+    const at = installed.mtime.toISOString();
+    await writeFile(
+      wslInstallMarker(),
+      JSON.stringify({ requestedAt: at, installedAt: at, trigger: 'installer' }),
+      { mode: 0o600 },
+    );
+    await rm(handoff, { force: true });
+  }
+  return JSON.parse(await readFile(wslInstallMarker(), 'utf8'));
+}
+
+function showWslRestart() {
+  update({
+    runtime: {
+      ...status.runtime,
+      message:
+        'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
+      needsWsl: false,
+    },
+  });
+}
 
 async function installWslOnce() {
   if (process.platform !== 'win32' || remoteConnection || quitting) return;
   if (!welcomePassed && !onboardingCompleted) return;
-  if (wslInstalled) {
-    update({
-      runtime: {
-        ...status.runtime,
-        message:
-          'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
-        needsWsl: false,
-      },
-    });
-    return;
-  }
+  if (wslInstalled) return showWslRestart();
   if (wslInstall) return;
   wslInstall = (async () => {
-    if (
-      await access(wslInstallMarker()).then(
-        () => true,
-        () => false,
-      )
-    )
-      return;
+    const marker = await readWslInstall().catch(() => undefined);
+    if (marker && !marker.readyAt && Date.parse(marker.installedAt) > bootedAt) {
+      wslInstalled = true;
+      return showWslRestart();
+    }
+    if (marker) return;
     await installWslWith('automatic');
   })().catch(
     (error) => void writeDiagnostic(`WSL install failed. ${error.message}`).catch(() => {}),
@@ -543,11 +560,12 @@ async function installWslWith(trigger, options) {
     pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
   );
   await lifecycle.install(async (installOptions) => {
-    await writeFile(
-      wslInstallMarker(),
-      JSON.stringify({ requestedAt: new Date().toISOString(), trigger }),
-      { mode: 0o600 },
-    );
+    const requestedAt = new Date().toISOString();
+    const mark = (fields) =>
+      writeFile(wslInstallMarker(), JSON.stringify({ requestedAt, trigger, ...fields }), {
+        mode: 0o600,
+      }).catch(() => {});
+    await mark();
     captureWslInstall({ status: 'started', trigger });
     try {
       await installWsl(installOptions);
@@ -564,6 +582,7 @@ async function installWslWith(trigger, options) {
       throw error;
     }
     wslInstalled = true;
+    await mark({ installedAt: new Date().toISOString() });
     captureWslInstall({ status: 'installed', trigger });
   }, options);
 }
@@ -579,21 +598,19 @@ function reportWslReady() {
   )
     return;
   wslReadyReport = (async () => {
-    const marker = JSON.parse(await readFile(wslInstallMarker(), 'utf8'));
-    if (marker.readyAt) return;
+    const marker = await readWslInstall();
+    if (marker.readyAt || !wslTriggers.includes(marker.trigger)) return;
     await writeFile(
       wslInstallMarker(),
       JSON.stringify({ ...marker, readyAt: new Date().toISOString() }),
       { mode: 0o600 },
     );
-    captureWslInstall({
-      status: 'ready',
-      trigger: marker.trigger === 'manual' ? 'manual' : 'automatic',
-    });
+    captureWslInstall({ status: 'ready', trigger: marker.trigger });
   })().catch(() => {});
 }
 
 function captureWslInstall(properties) {
+  if (quitting) return;
   const openedAt = Date.now();
   void (async () => {
     const analytics = await analyticsConfiguration();
@@ -605,6 +622,7 @@ function captureWslInstall(properties) {
       uuid: randomUUID(),
       properties,
       verifyConsent: async () => {
+        if (quitting) return false;
         const response = await engineRequest('/api/session');
         if (!response.ok) return false;
         const session = await response.json();
