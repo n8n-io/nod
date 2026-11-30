@@ -1065,8 +1065,10 @@ test('a card goes only into the approved fields on the approved sites and stays 
     ],
     frameOf: { '@e3': 'main', '#expiry': 'main', '@e4': 'pay', '@e5': 'pay', '@e9': 'ads' },
     values: new Map(),
+    text: 'Checkout\nTotal €43.20, order 737-12',
   };
   let documents = 0;
+  let clicks = 0;
   const devtools = await fakeDevtools(model);
   const computer = createBrowserFixture({
     dataRoot: directory,
@@ -1093,6 +1095,7 @@ test('a card goes only into the approved fields on the approved sites and stays 
         model.field = command[1]!;
         model.focused = model.frameOf[command[1]!];
       }
+      if (command[0] === 'click') clicks++;
       if (command[0] === 'eval') data = { result: options?.input?.length ?? 0 };
       if (command[0] === 'screenshot') {
         if (command.includes('--full')) maskedShot = model.masked;
@@ -1216,6 +1219,33 @@ test('a card goes only into the approved fields on the approved sites and stays 
     await computer.fillCard({ ...entry, ...fresh });
     assert.equal(model.values.get('@e4'), card.cardNumber);
     assert.doesNotMatch((await computer.act('shop', { action: 'snapshot' })).text, /4242/);
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    const priced = await computer.cardDestinations('shop', fields);
+    const submitted = clicks;
+    model.text = 'Checkout\nTotal €49.90 with card surcharge, order 737-12';
+    await assert.rejects(
+      computer.fillCard({ ...entry, ...priced, submitSelector: '@e3' }),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_total',
+    );
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    let reads = 0;
+    model.text = () => (++reads < 3 ? 'Checkout\nTotal €39.90' : 'Checkout\nTotal €49.90');
+    const delayed = await computer.cardDestinations('shop', fields);
+    await assert.rejects(
+      computer.fillCard({ ...entry, ...delayed, submitSelector: '@e3' }),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_total',
+    );
+    assert.equal(reads, 3);
+    assert.equal(clicks, submitted);
+    model.text = undefined;
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    await assert.rejects(
+      computer.cardDestinations('shop', fields),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_unread',
+    );
   } finally {
     await computer.dispose();
     await devtools.close();
@@ -5182,7 +5212,8 @@ test('navigation stays available when a saved script fence cannot reach the insp
         return { stdout: '{"success":false}', stderr: '', exitCode: 1 };
       if (
         !args[1].includes('--profile') &&
-        ['back', 'forward', 'reload', 'open'].includes(command[0])
+        ['back', 'forward', 'reload', 'open'].includes(command[0]) &&
+        command[1] !== 'about:blank'
       )
         navigated.push(command[0]);
       const result = await fixture.run(...args);

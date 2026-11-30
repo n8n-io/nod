@@ -609,7 +609,7 @@ export const toolDefinitions = {
   ),
   pay: defineTool(
     'pay',
-    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement.',
+    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement. A newer owner message closes an unanswered request without entering the card; call pay again when the owner still wants to pay.',
     Type.Object({
       amount: Type.String(),
       currency: Type.String(),

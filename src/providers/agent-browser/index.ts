@@ -63,6 +63,7 @@ interface BrowserState {
   pageSize?: [number, number];
   privateDocument?: string;
   sealedDocument?: string;
+  checkoutAmounts?: { document: string; amounts: Map<string, number> };
   uploads: Set<string>;
   root?: string;
   browser?: string;
@@ -1184,7 +1185,7 @@ export function createAgentBrowserComputer(options: {
           state.saved.locale = browserLocale(input.locale);
         }
         try {
-          if (!state.socket && viewport)
+          if (!state.socket)
             await command(state, { action: 'navigate', url: 'about:blank' }, { signal });
           await command(state, { action: 'navigate', url: url.href }, { signal });
           state.saved.navigationFailed = false;
@@ -1619,6 +1620,7 @@ export function createAgentBrowserComputer(options: {
     operation: (devtools: Awaited<ReturnType<typeof openDevtools>>, document: string) => Promise<T>,
     submitOrigins: string[] | undefined,
     signal?: AbortSignal,
+    beforeSubmit?: (devtools: Awaited<ReturnType<typeof openDevtools>>) => Promise<void>,
   ): Promise<T> {
     if (state.injecting) throw new BrowserLockedError();
     const assertOpen = () => {
@@ -1689,6 +1691,7 @@ export function createAgentBrowserComputer(options: {
                 },
                 { signal },
               );
+              await beforeSubmit?.(devtools);
               assertOpen();
               await command(state, { action: 'click', selector: control }, { signal });
             }
@@ -1815,6 +1818,24 @@ export function createAgentBrowserComputer(options: {
     return document;
   }
 
+  const currency = String.raw`(?:\p{Sc}|\b(?:${Intl.supportedValuesOf('currency').join('|')})\b)`;
+  const digits = String.raw`\d(?:[\d.,'\s\u00a0\u202f]*\d)?`;
+  const moneyAmounts = new RegExp(
+    String.raw`[-−]?${currency}[\s\u00a0\u202f]?${digits}|[-−]?${digits}[\s\u00a0\u202f]?${currency}`,
+    'gu',
+  );
+
+  async function pageAmounts(devtools: Awaited<ReturnType<typeof openDevtools>>) {
+    const read = await devtools.readOnly('document.body ? document.body.innerText : ""');
+    if (typeof read?.value !== 'string') throw new BrowserActionError('browser_card_unread');
+    const amounts = new Map<string, number>();
+    for (const [token] of read.value.matchAll(moneyAmounts)) {
+      const amount = token.replace(/[\s\u00a0\u202f]/g, '');
+      amounts.set(amount, (amounts.get(amount) ?? 0) + 1);
+    }
+    return amounts;
+  }
+
   async function cardDestinations(
     id: string,
     fields: CardFields,
@@ -1836,8 +1857,10 @@ export function createAgentBrowserComputer(options: {
               await focusField(state, devtools, typeof field === 'string' ? field : field.selector)
             ).origin;
         await devtools.blur();
+        const amounts = await pageAmounts(devtools);
         if ((await devtools.document()) !== document)
           throw new BrowserActionError('browser_card_changed');
+        state.checkoutAmounts = { document, amounts };
         return { document, destinations };
       } finally {
         devtools.close();
@@ -1926,6 +1949,13 @@ export function createAgentBrowserComputer(options: {
     for (const step of steps)
       if (!input.destinations[step.field])
         throw new Error('The approved card destinations are missing.');
+    const sameAmounts = async (devtools: Awaited<ReturnType<typeof openDevtools>>) => {
+      const approved = state.checkoutAmounts;
+      if (approved?.document !== input.document) throw new BrowserActionError('browser_card_total');
+      for (const [amount, count] of await pageAmounts(devtools))
+        if (count > (approved.amounts.get(amount) ?? 0))
+          throw new BrowserActionError('browser_card_total');
+    };
     await privateEntry(
       state,
       input.submitSelector,
@@ -1955,9 +1985,12 @@ export function createAgentBrowserComputer(options: {
           )
             throw new BrowserActionError('browser_card_site');
         }
+        await devtools.blur();
+        await sameAmounts(devtools);
       },
       steps.map((step) => input.destinations[step.field]!),
       signal,
+      sameAmounts,
     );
   }
 
