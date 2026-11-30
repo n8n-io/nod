@@ -3238,6 +3238,12 @@ describe('native browser controls', { concurrency: 3 }, () => {
           action: 'tab_close',
           tabId: tabs.tabs.find((tab) => tab.active)!.targetId,
         });
+        while (
+          (
+            (await existingDaemonCommand(socket('d'), { action: 'tab_list' })) as typeof tabs
+          ).tabs.some((tab) => tab.active)
+        )
+          await delay(50);
         assert.equal(await heading('d'), 'done d signed in');
 
         computer = start();

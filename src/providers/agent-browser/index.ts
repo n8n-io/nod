@@ -1108,7 +1108,8 @@ export function createAgentBrowserComputer(options: {
 
   async function alive(state: BrowserState) {
     if (!state.socket || state.browser !== owner.cdpUrl) return false;
-    if (state.root && owner.watch?.open() && !owner.watch.tabs(state.root).length) return false;
+    if (state.root && owner.watch?.open() && !(await owner.watch.openTabs(state.root)).length)
+      return false;
     return requestDaemon(
       state.socket,
       { action: 'dialog', response: 'status' },
