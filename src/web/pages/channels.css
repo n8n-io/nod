@@ -7,6 +7,65 @@
   gap: 20px;
 }
 
+.channel-slack-form {
+  display: grid;
+  gap: 14px;
+}
+
+.channel-slack-form .field-label-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.channel-slack-form .channel-field-help {
+  width: 28px;
+  height: 28px;
+  color: var(--muted-foreground);
+}
+
+.channel-field-help-panel {
+  z-index: 60;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--input-radius);
+  background: var(--surface-overlay);
+  box-shadow: 0 4px 18px var(--shadow-overlay);
+  font-size: var(--text-control);
+  line-height: 1.5;
+}
+
+.channel-slack-option {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--input-radius);
+}
+
+.channel-slack-option-copy {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-control);
+  line-height: 1.5;
+}
+
+.channel-slack-option h3 {
+  font-weight: 600;
+}
+
+.channel-slack-option p {
+  color: var(--muted-foreground);
+}
+
+.channel-slack-option .switch {
+  flex: none;
+}
+
 .channel-modes {
   display: grid;
   gap: 8px;

@@ -102,6 +102,8 @@ export function removeConnection(connections: Connection[], connectionId: string
 }
 
 type ChannelStatus = {
+  rich?: boolean;
+  richError?: string;
   provider: string;
   status: 'disabled' | 'setup_required' | 'configured';
   missing: string[];
@@ -122,6 +124,14 @@ export function channelSetupBody(
   policyConfirmed: boolean,
 ) {
   const webhookUrl = fields.webhookUrl?.trim() || undefined;
+  if (provider === 'slack')
+    return {
+      botToken: fields.botToken?.trim() || undefined,
+      appToken: fields.appToken?.trim() || undefined,
+      teamId: fields.teamId?.trim() || undefined,
+      allowedUserId: fields.allowedUserId?.trim() || undefined,
+      richEnabled: fields.richEnabled === 'true',
+    };
   if (provider === 'telegram')
     return {
       botToken: fields.botToken?.trim(),

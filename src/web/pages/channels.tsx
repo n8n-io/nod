@@ -1,11 +1,13 @@
 import { PageTitle } from '../components/page-title';
 import { useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import * as Popover from '@radix-ui/react-popover';
 import {
   ArrowLeft,
   ArrowRight,
   Bot,
   CircleCheck,
+  CircleHelp,
   ExternalLink,
   Settings,
   Unlink,
@@ -30,6 +32,7 @@ import {
   Input,
   Loading,
   Notice,
+  Switch,
 } from '../components/ui';
 
 const providers = [
@@ -43,6 +46,7 @@ const providers = [
     name: 'WhatsApp',
     description: 'Chat with Nod in WhatsApp.',
   },
+  { id: 'slack' as const, name: 'Slack', description: 'Chat with Nod in a private Slack DM.' },
 ];
 const channelStatus = {
   'needs-setup': 'Needs setup',
@@ -268,8 +272,9 @@ function ChannelCard({
       (setup.mode === 'linked' && setup.connectionState !== 'connected')),
   );
   const retrying =
-    setup?.mode === 'linked' &&
-    (setup.connectionState === 'connecting' || setup.connectionState === 'disconnected');
+    (setup?.mode === 'linked' &&
+      (setup.connectionState === 'connecting' || setup.connectionState === 'disconnected')) ||
+    (provider.id === 'slack' && configured && available === false && !error);
   const status: keyof typeof channelStatus | null = connected
     ? retrying
       ? 'connecting'
@@ -392,6 +397,7 @@ function ChannelCard({
 }
 
 export function Channels() {
+  const slackFormId = useId();
   const [editing, setEditing] = useState<ChannelProvider | null>(null);
   const {
     data,
@@ -438,6 +444,8 @@ export function Channels() {
       available: live?.available,
       error: live?.error,
       lastMessageAt: live?.lastMessageAt,
+      rich: live?.rich,
+      richError: live?.richError,
     };
   });
   const telegramSetup = channels[0].setup;
@@ -553,9 +561,11 @@ export function Channels() {
     setRemoving(provider);
   }
   const selected = channels.find((channel) => channel.provider.id === editing);
+  const updatingSlack = editing === 'slack' && selected?.setup?.enabled === true;
   const managing = Boolean(
     selected?.setup?.enabled &&
     !whatsappCloud &&
+    fields.connection !== 'socket' &&
     (editing === 'telegram' ? telegramStatus.paired : selected.setup.mode !== 'linked'),
   );
   function cards(items: typeof channels) {
@@ -649,7 +659,9 @@ export function Channels() {
               )?.focus({ preventScroll: true });
           }}
         >
-          <DialogTitle>Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?</DialogTitle>
+          <DialogTitle>
+            Disconnect {providers.find((provider) => provider.id === removing)?.name}?
+          </DialogTitle>
           <DialogDescription>
             Nod will stop receiving messages here. You can connect again later.
           </DialogDescription>
@@ -721,7 +733,11 @@ export function Channels() {
                   )}
                   <span className="app-account-status">
                     <CircleCheck size={12} aria-hidden="true" />
-                    Connected
+                    {editing === 'slack' && selected?.available === false
+                      ? selected.error
+                        ? 'Connection needs attention'
+                        : 'Connecting'
+                      : 'Connected'}
                   </span>
                 </div>
                 <div className="app-account-actions">
@@ -774,6 +790,36 @@ export function Channels() {
                     Link another account
                   </Button>
                 ))}
+              {editing === 'slack' && (
+                <>
+                  {(selected?.setup?.richEnabled || selected?.rich) && <p>Rich Slack requested</p>}
+                  {selected?.richError && <Notice kind="error">{selected.richError}</Notice>}
+                  {(error || selected?.error) && (
+                    <Notice kind="error">{error || selected?.error}</Notice>
+                  )}
+                  <div className="dialog-actions app-manage-actions">
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void reconnect('slack')}
+                    >
+                      Reconnect
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        setFields({
+                          connection: 'socket',
+                          richEnabled: String(selected?.setup?.richEnabled === true),
+                        })
+                      }
+                    >
+                      Update connection
+                    </Button>
+                  </div>
+                </>
+              )}
               {editing === 'telegram' && telegramUrl ? (
                 <TelegramChat key={telegramUrl} url={telegramUrl} />
               ) : editing === 'whatsapp' ? (
@@ -791,6 +837,125 @@ export function Channels() {
                   </Button>
                 </div>
               ) : null}
+            </>
+          ) : editing === 'slack' ? (
+            <>
+              <DialogTitle className="channel-wizard-title">
+                <img src="/logos/slack.svg" alt="" width={24} height={24} />
+                {updatingSlack ? 'Update Slack connection' : 'Connect Slack'}
+              </DialogTitle>
+              <DialogDescription>
+                {updatingSlack
+                  ? 'Leave any field blank to keep its saved value.'
+                  : 'Connect a Slack app in Socket Mode to your own direct message.'}
+              </DialogDescription>
+              <p>
+                <ExternalLinkText href="https://nod.n8n.io/docs/use/channels/#slack-setup">
+                  Slack setup and required permissions
+                </ExternalLinkText>
+              </p>
+              <form
+                className="channel-slack-form"
+                onSubmit={(event) => void submit(event)}
+                data-analytics-private
+              >
+                {[
+                  {
+                    name: 'botToken',
+                    label: 'Bot token',
+                    placeholder: 'xoxb-',
+                    secret: true,
+                    help: 'Lets Nod read and reply in your DM as the bot. Find the xoxb- token under OAuth & Permissions after installing your Slack app.',
+                  },
+                  {
+                    name: 'appToken',
+                    label: 'App-level token',
+                    placeholder: 'xapp-',
+                    secret: true,
+                    help: 'Opens the Socket Mode connection so Nod can receive Slack events. Create the xapp- token under Basic Information with connections:write.',
+                  },
+                  {
+                    name: 'teamId',
+                    label: 'Workspace ID',
+                    placeholder: 'T…',
+                    help: 'Restricts the connection to your workspace. Copy the T-prefixed ID from the Slack workspace URL.',
+                  },
+                  {
+                    name: 'allowedUserId',
+                    label: 'Your Slack member ID',
+                    placeholder: 'U…',
+                    help: 'Restricts incoming DMs to your Slack account. Open your Slack profile menu and choose Copy member ID.',
+                  },
+                ].map(({ name, label, placeholder, secret, help }) => (
+                  <Field
+                    key={name}
+                    label={label}
+                    labelAction={
+                      <Popover.Root>
+                        <Popover.Trigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="channel-field-help"
+                            aria-label={`${label} help`}
+                          >
+                            <CircleHelp size={16} aria-hidden="true" />
+                          </Button>
+                        </Popover.Trigger>
+                        <Popover.Portal>
+                          <Popover.Content
+                            className="channel-field-help-panel"
+                            align="start"
+                            sideOffset={6}
+                            collisionPadding={12}
+                            aria-label={`${label} help`}
+                            aria-describedby={`${slackFormId}-${name}-help`}
+                          >
+                            <p id={`${slackFormId}-${name}-help`}>{help}</p>
+                          </Popover.Content>
+                        </Popover.Portal>
+                      </Popover.Root>
+                    }
+                  >
+                    <Input
+                      type={secret ? 'password' : 'text'}
+                      value={fields[name] ?? ''}
+                      placeholder={updatingSlack ? 'Saved' : placeholder}
+                      autoComplete="off"
+                      required={!updatingSlack}
+                      disabled={busy || !settings?.ready}
+                      onChange={(event) =>
+                        setFields((current) => ({ ...current, [name]: event.target.value }))
+                      }
+                    />
+                  </Field>
+                ))}
+                <div className="channel-slack-option">
+                  <div className="channel-slack-option-copy">
+                    <h3 id={`${slackFormId}-label`}>Rich Slack</h3>
+                    <p id={`${slackFormId}-description`}>
+                      Keep replies in threads and show task progress in Slack. Requires agent setup
+                      in your Slack app.
+                    </p>
+                  </div>
+                  <Switch
+                    aria-labelledby={`${slackFormId}-label`}
+                    aria-describedby={`${slackFormId}-description`}
+                    checked={fields.richEnabled === 'true'}
+                    disabled={busy || !settings?.ready}
+                    onCheckedChange={(checked) =>
+                      setFields((current) => ({ ...current, richEnabled: String(checked) }))
+                    }
+                  />
+                </div>
+                {(error || loadError) && <Notice kind="error">{error || loadError}</Notice>}
+                <div className="dialog-actions">
+                  <Button type="submit" disabled={busy || !settings?.ready} aria-busy={busy}>
+                    {updatingSlack ? 'Save changes' : 'Connect Slack'}
+                  </Button>
+                </div>
+              </form>
             </>
           ) : editing === 'telegram' ? (
             <>

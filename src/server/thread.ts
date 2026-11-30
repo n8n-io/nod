@@ -38,6 +38,7 @@ import { afterCommit, afterRollback, transaction } from './transaction.ts';
 import {
   laterSupersedingTurnSql,
   turnChainSql,
+  waitingTurnSql,
   withdrawnSql,
   workKindSql,
   workOriginSql,
@@ -245,6 +246,7 @@ interface SubmitUserMessageOptions {
   persistSubmission?: (client: PoolClient, result: SubmitUserMessageResult) => Promise<void>;
   onInserted?: () => void;
   stopSignal?: AbortSignal;
+  replyContext?: 'none';
 }
 export interface SubmitUserMessageResult {
   threadId: string;
@@ -833,6 +835,8 @@ async function readAnswer(
   confirmAction?: ConfirmAction,
   arrival = options.stopSignal,
 ) {
+  assertReplyContext(options);
+  if (options.replyContext === 'none') return undefined;
   if (!confirmAction) return undefined;
   const threadId = options.threadId ?? (await activeThread(pool)).id;
   if (arrival) await messageIntakeSignal(arrival, { ...options, threadId });
@@ -844,6 +848,93 @@ async function readAnswer(
     seenMessageId: options.seenMessageId,
     hasAttachments,
   });
+}
+
+function assertReplyContext(options: SubmitUserMessageOptions) {
+  if (
+    options.replyContext === 'none' &&
+    (options.replyToMessageId !== undefined ||
+      options.replyQuote !== undefined ||
+      options.seenMessageId !== undefined ||
+      options.questionAnswer !== undefined ||
+      options.approvalAnswer !== undefined ||
+      options.answer !== undefined)
+  )
+    throw httpError('A new request cannot answer a previous message.', 400);
+}
+
+async function assertFreshRequest(client: PoolClient, threadId: string) {
+  const unavailable = (
+    message = 'Nod is waiting for an answer. Reply to the current question or send a new direct message.',
+  ) => Object.assign(httpError(message, 409), { code: 'reply_context_unavailable' });
+  const candidates = await client
+    .query(
+      `WITH candidates AS MATERIALIZED (
+       (SELECT id FROM turns WHERE owner_id=$1 AND session_id=$2 AND status='running' ORDER BY id LIMIT 2)
+       UNION (SELECT id FROM turns WHERE owner_id=$1 AND session_id=$2
+         AND NOT (status='succeeded' AND started_at IS NULL AND message_id IS NOT NULL AND source IN ('user','task'))
+         ORDER BY created_at DESC,id DESC LIMIT 1)
+       UNION (SELECT id FROM turns WHERE owner_id=$1 AND session_id=$2 AND started_at IS NOT NULL ORDER BY started_at DESC LIMIT 1)
+       UNION (SELECT id FROM turns WHERE owner_id=$1 AND session_id=$2 AND status='waiting' AND waiting_reason='credentials' AND started_at IS NULL
+         ORDER BY created_at DESC,id DESC LIMIT 1))
+     SELECT u.id,u.status,u.waiting_reason,u.created_at::text,u.started_at::text FROM turns u JOIN candidates c ON c.id=u.id
+     WHERE u.owner_id=$1 AND u.thread_id=$2 ORDER BY u.id FOR NO KEY UPDATE OF u NOWAIT`,
+      [ownerId, threadId],
+    )
+    .catch((cause: unknown) => {
+      if (cause instanceof Error && 'code' in cause && cause.code === '55P03')
+        throw unavailable(
+          'Nod is busy with the current request. Try your new request again shortly.',
+        );
+      throw cause;
+    });
+  if (candidates.rows.filter((row) => row.status === 'running').length > 1)
+    throw unavailable(
+      'Nod cannot safely start a new request while more than one turn is running in this conversation.',
+    );
+  const credentials = (await client.query("SELECT to_regclass('credential_requests') AS name"))
+    .rows[0]?.name;
+  for (const row of candidates.rows) {
+    const current = (
+      await client.query(
+        `SELECT NOT EXISTS (SELECT 1 FROM (
+           SELECT n.created_at,n.id FROM turns n WHERE n.owner_id=$1 AND n.session_id=$2
+             AND NOT (n.status='succeeded' AND n.started_at IS NULL AND n.message_id IS NOT NULL AND n.source IN ('user','task'))
+           ORDER BY n.created_at DESC,n.id DESC LIMIT 1) latest WHERE (latest.created_at,latest.id)>(u.created_at,u.id)) AS question_current,
+         (${waitingTurnSql('u', 'credentials')}) AS credentials_current
+       FROM (SELECT $1::text AS owner_id,$2::uuid AS session_id,$3::timestamptz AS created_at,$4::uuid AS id,
+         $5::timestamptz AS started_at,$6::text AS status,$7::text AS waiting_reason,$2::uuid AS thread_id) u`,
+        [ownerId, threadId, row.created_at, row.id, row.started_at, row.status, row.waiting_reason],
+      )
+    ).rows[0];
+    if (
+      row.status === 'waiting' &&
+      (row.waiting_reason === 'credentials'
+        ? current.credentials_current
+        : current.question_current)
+    )
+      throw unavailable();
+    if (row.status !== 'running') continue;
+    if (
+      (
+        await client.query(
+          "SELECT 1 FROM approvals WHERE owner_id=$1 AND turn_id=$2 AND status='pending' LIMIT 1",
+          [ownerId, row.id],
+        )
+      ).rowCount
+    )
+      throw unavailable();
+    if (
+      credentials &&
+      (
+        await client.query(
+          "SELECT 1 FROM credential_requests WHERE owner_id=$1 AND turn_id=$2 AND status='pending' LIMIT 1",
+          [ownerId, row.id],
+        )
+      ).rowCount
+    )
+      throw unavailable();
+  }
 }
 
 type TaskReply = (
@@ -864,6 +955,8 @@ export async function submitUserMessage(
   onAccepted?: (channel: string) => void,
 ): Promise<SubmitUserMessageResult> {
   const stop = options.stopSignal ?? stopSignal();
+  const noReplyContext = options.replyContext === 'none';
+  assertReplyContext(options);
   validateSource(options.sourceId, options.channel);
   const channel = options.channel ?? 'web';
   const confirmation = {
@@ -884,13 +977,14 @@ export async function submitUserMessage(
       confirmation.hasAttachments)
   )
     throw httpError('Answer the approval with the button you chose.', 400);
-  const answer = options.questionAnswer
-    ? undefined
-    : options.approvalAnswer
-      ? options.approvalAnswer
-      : options.client
-        ? options.answer
-        : await readAnswer(text, confirmation.hasAttachments, options, confirmAction, stop);
+  const answer =
+    noReplyContext || options.questionAnswer
+      ? undefined
+      : options.approvalAnswer
+        ? options.approvalAnswer
+        : options.client
+          ? options.answer
+          : await readAnswer(text, confirmation.hasAttachments, options, confirmAction, stop);
   let inserted = false;
   const markInserted = () => {
     inserted = true;
@@ -903,7 +997,7 @@ export async function submitUserMessage(
     if (options.clientMessageId) {
       const previous = (
         await client.query(
-          'SELECT id,owner_id,role,text,display_text,audio_caption,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,question_answer,card_choice,approval_answer,(SELECT a.id FROM approvals a WHERE a.execution_turn_id=messages.turn_id AND a.owner_id=messages.owner_id LIMIT 1) AS approval_id FROM messages WHERE id=$1',
+          'SELECT id,owner_id,role,text,display_text,audio_caption,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,question_answer,card_choice,approval_answer,no_reply_context,(SELECT a.id FROM approvals a WHERE a.execution_turn_id=messages.turn_id AND a.owner_id=messages.owner_id LIMIT 1) AS approval_id FROM messages WHERE id=$1',
           [options.clientMessageId],
         )
       ).rows[0];
@@ -911,6 +1005,7 @@ export async function submitUserMessage(
         if (
           previous.owner_id !== ownerId ||
           previous.role !== 'user' ||
+          previous.no_reply_context !== noReplyContext ||
           previous.thread_id !== thread.id ||
           previous.text !== text ||
           previous.display_text !== (options.displayText ?? null) ||
@@ -931,12 +1026,15 @@ export async function submitUserMessage(
     }
     if (options.sourceId) {
       const prior = (
-        await client.query('SELECT id,message_id FROM turns WHERE owner_id=$1 AND source_id=$2', [
-          ownerId,
-          options.sourceId,
-        ])
+        await client.query(
+          'SELECT u.id,u.message_id,m.no_reply_context FROM turns u LEFT JOIN messages m ON m.id=u.message_id AND m.owner_id=u.owner_id WHERE u.owner_id=$1 AND u.source_id=$2',
+          [ownerId, options.sourceId],
+        )
       ).rows[0];
-      if (prior) return { threadId: thread.id, turnId: prior.id, messageId: prior.message_id };
+      if (prior) {
+        if (Boolean(prior.no_reply_context) !== noReplyContext) throw messageIdInUse();
+        return { threadId: thread.id, turnId: prior.id, messageId: prior.message_id };
+      }
     }
     await messageIntakeSignal(stop, { ...options, threadId: thread.id }, client);
     await assertReplyTarget(client, thread.id, options.replyToMessageId);
@@ -982,7 +1080,7 @@ export async function submitUserMessage(
       throw httpError('Select a passage of 4,000 characters or fewer.');
     const live = !stop.aborted;
     const confirmed =
-      options.questionAnswer || !live
+      noReplyContext || options.questionAnswer || !live
         ? undefined
         : await confirmAction?.accept(
             client,
@@ -1010,22 +1108,24 @@ export async function submitUserMessage(
       live &&
       options.replyToMessageId &&
       (await taskReply?.(client, thread.id, options.replyToMessageId));
-    const question = live
-      ? taskTarget ||
-        choiceQuestion ||
-        confirmed?.waiting ||
-        (
-          await client.query(
-            `SELECT u.id,u.session_id,u.background FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id
+    if (noReplyContext && live) await assertFreshRequest(client, thread.id);
+    const question =
+      live && !noReplyContext
+        ? taskTarget ||
+          choiceQuestion ||
+          confirmed?.waiting ||
+          (
+            await client.query(
+              `SELECT u.id,u.session_id,u.background FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id
        WHERE u.owner_id=$1 AND u.thread_id=$2 AND (u.channel=$3 OR $4::uuid IS NOT NULL) AND u.status='waiting' AND u.waiting_reason='question'
          AND m.role='assistant' AND (($4::uuid IS NOT NULL AND m.id=$4) OR ($4::uuid IS NULL AND u.session_id=$2))
          AND m.id=(SELECT q.id FROM messages q WHERE q.turn_id=u.id AND q.owner_id=u.owner_id AND q.role='assistant' ORDER BY q.created_at DESC,q.id DESC LIMIT 1)
          AND NOT ${laterSupersedingTurnSql}
        ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,
-            [ownerId, thread.id, channel, options.replyToMessageId ?? null],
-          )
-        ).rows[0]
-      : undefined;
+              [ownerId, thread.id, channel, options.replyToMessageId ?? null],
+            )
+          ).rows[0]
+        : undefined;
     const sessionId = question?.session_id ?? thread.id;
     const coalesce =
       live &&
@@ -1074,7 +1174,7 @@ export async function submitUserMessage(
     }
     const prepared = (await options.prepareAttachments?.(client, thread.id)) ?? [];
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,no_reply_context) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
       [
         messageId,
         ownerId,
@@ -1088,6 +1188,7 @@ export async function submitUserMessage(
         options.audioCaption ?? null,
         options.questionAnswer ? JSON.stringify(options.questionAnswer) : null,
         options.cardChoice === true,
+        noReplyContext,
       ],
     );
     if (live) await sendDrain(client, thread.id, startAfter ?? undefined);
@@ -1150,6 +1251,8 @@ export async function cancelTurns(
   scope: {
     sessionId?: string;
     background?: boolean;
+    expectedTurnId?: string;
+    channel?: string;
     withdrawRequest?: boolean;
     withdrawWholeRequest?: boolean;
   } = {},
@@ -1157,21 +1260,38 @@ export async function cancelTurns(
   actor: 'owner' | 'agent' = 'owner',
 ) {
   const capture = snapshotAnalytics(analytics);
+  if (scope.channel && !scope.expectedTurnId) throw new Error('The stop target is incomplete.');
+  if (scope.expectedTurnId) {
+    if (!scope.sessionId || !scope.channel) throw new Error('The stop target is incomplete.');
+    const current = await client.query(
+      `SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND session_id=$4
+       AND channel=$5 AND status='running'`,
+      [scope.expectedTurnId, ownerId, threadId, scope.sessionId, scope.channel],
+    );
+    if (!current.rowCount) throw new Error('The work is no longer running in this channel.');
+  }
   if (!scope.sessionId && !scope.background) {
     nextStop.abort();
     nextStop = new AbortController();
   }
-  const values = [threadId, ownerId, scope.sessionId ?? null, scope.background ?? false];
+  const values = [
+    threadId,
+    ownerId,
+    scope.sessionId ?? null,
+    scope.background ?? false,
+    scope.expectedTurnId ?? null,
+    scope.channel ?? null,
+  ];
   const candidates = await client.query<{ id: string; live: boolean }>(
     `SELECT u.id,u.status<>'waiting' OR NOT ${laterSupersedingTurnSql} AS live FROM turns u
-     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND (NOT $4 OR u.session_id<>$1) AND u.status IN ('queued','running','waiting')`,
+     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND (NOT $4 OR u.session_id<>$1) AND ($5::uuid IS NULL OR u.id=$5) AND ($6::text IS NULL OR u.channel=$6) AND u.status IN ('queued','running','waiting')`,
     values,
   );
   const cancelledIds = candidates.rows.map(({ id }) => id);
   abortTurns(cancelledIds);
   afterCommit(client, () => abortTurns(cancelledIds));
   const current = await client.query(
-    "UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND (NOT $4 OR session_id<>$1) AND status IN ('queued','running','waiting') RETURNING id,session_id",
+    "UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND (NOT $4 OR session_id<>$1) AND ($5::uuid IS NULL OR id=$5) AND ($6::text IS NULL OR channel=$6) AND status IN ('queued','running','waiting') RETURNING id,session_id",
     values,
   );
   if (actor === 'owner' && scope.withdrawRequest !== false) {
@@ -1187,7 +1307,7 @@ export async function cancelTurns(
     await client.query(
       `SELECT DISTINCT to_jsonb(u)->>'task_id' AS id FROM turns u
        WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND (NOT $4 OR u.session_id<>$1)
-         AND to_jsonb(u)->>'task_id' IS NOT NULL`,
+         AND ($5::uuid IS NULL OR u.id=$5) AND ($6::text IS NULL OR u.channel=$6) AND to_jsonb(u)->>'task_id' IS NOT NULL`,
       values,
     )
   ).rows.map((row) => row.id);
@@ -1935,15 +2055,20 @@ async function takeQueuedMessages(turnId: string, sessionId: string, channel: st
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
-      `SELECT u.id,u.status,u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
+      `SELECT u.id,u.status,u.source,u.channel,u.message_id,u.prompt,EXISTS(SELECT 1 FROM messages m WHERE m.id=u.message_id AND m.owner_id=u.owner_id AND m.no_reply_context) AS no_reply_context,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
        WHERE u.thread_id=$1 AND u.owner_id=$2 AND u.session_id=$4 AND (u.status='queued' OR u.id=$3)
        ORDER BY u.created_at,u.id FOR UPDATE OF u`,
       [thread.id, ownerId, turnId, sessionId],
     );
     if (!rows.some((row) => row.id === turnId && row.status === 'running')) throw turnStopped();
+    if (rows.find((row) => row.id === turnId)?.no_reply_context) return [];
     const queued = rows.filter((row) => row.status === 'queued');
     const end = queued.findIndex(
-      (row) => !['user', 'task'].includes(row.source) || row.channel !== channel || !row.message_id,
+      (row) =>
+        !['user', 'task'].includes(row.source) ||
+        row.channel !== channel ||
+        !row.message_id ||
+        row.no_reply_context,
     );
     const taken = end < 0 ? queued : queued.slice(0, end);
     if (!taken.length) return [];
@@ -2257,9 +2382,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     ...work,
     ...(dependencies.taskClassification ? { task_taxonomy_version: 1 as const } : {}),
     source: turn.source as TurnSource,
-    channel: (['web', 'telegram', 'whatsapp'].includes(providerChannel)
+    channel: (['web', 'telegram', 'whatsapp', 'slack'].includes(providerChannel)
       ? providerChannel
-      : 'other') as 'web' | 'telegram' | 'whatsapp' | 'other',
+      : 'other') as 'web' | 'telegram' | 'whatsapp' | 'slack' | 'other',
     background: Boolean(turn.background),
     ...model,
   };

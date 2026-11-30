@@ -197,6 +197,7 @@ export async function recentOwnerWords(
     reply_text: string | null;
     reply_presentation: unknown;
     reply_withdrawn: boolean | null;
+    slack_top_level: boolean;
   }>(
     `WITH cleared AS (SELECT COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$2 AND owner_id=$1),'-infinity'::timestamptz) AS at),
      visible AS NOT MATERIALIZED (SELECT m.id,m.created_at FROM messages m
@@ -231,7 +232,7 @@ export async function recentOwnerWords(
                : ''
            })
      SELECT m.id,m.text,m.created_at,r.id AS reply_id,r.text AS reply_text,r.presentation AS reply_presentation,
-       r.withdrawn AS reply_withdrawn,EXISTS (SELECT 1 FROM approvals p
+       r.withdrawn AS reply_withdrawn,COALESCE(u.channel LIKE 'slack:%' AND m.reply_to_message_id IS NULL,false) AS slack_top_level,EXISTS (SELECT 1 FROM approvals p
          JOIN turns e ON e.id=p.execution_turn_id AND e.owner_id=p.owner_id
          WHERE p.owner_id=$1 AND e.message_id=m.id) AS answer
      FROM (SELECT id FROM recent UNION SELECT unnest($3::uuid[])) ids
@@ -242,7 +243,7 @@ export async function recentOwnerWords(
            AND a.hidden_at IS NULL AND (a.text<>'' OR a.presentation IS NOT NULL)) explicit ON TRUE
      LEFT JOIN LATERAL (SELECT * FROM (SELECT a.id,a.turn_id,a.text,a.presentation,${withdrawnSql('a')} AS withdrawn FROM messages a
          LEFT JOIN turns t ON t.id=a.turn_id AND t.owner_id=a.owner_id
-         WHERE m.reply_to_message_id IS NULL AND a.owner_id=$1 AND a.thread_id=$2 AND a.role='assistant'
+         WHERE NOT m.no_reply_context AND m.reply_to_message_id IS NULL AND a.owner_id=$1 AND a.thread_id=$2 AND a.role='assistant'
            AND a.hidden_at IS NULL AND (a.text<>'' OR a.presentation IS NOT NULL)
            AND (a.created_at,a.id)<(m.created_at,m.id) AND a.created_at>m.created_at-interval '24 hours'
            AND a.created_at>=CASE WHEN m.created_at>=cleared.at THEN cleared.at ELSE '-infinity'::timestamptz END
@@ -259,22 +260,28 @@ export async function recentOwnerWords(
      ORDER BY m.created_at,m.id`,
     taskId ? [ownerId, threadId, requestIds, taskId] : [ownerId, threadId, requestIds],
   );
-  const messages = rows.map((row) => {
-    const replied = row.reply_id && !row.reply_withdrawn;
-    const visual = replied ? presentationSchema.safeParse(row.reply_presentation) : undefined;
-    const reply = replied
-      ? [row.reply_text ?? '', visual?.success ? presentationText(visual.data) : '']
-          .filter(Boolean)
-          .join('\n\n')
-      : '';
-    return {
-      id: row.id,
-      at: row.created_at.toISOString(),
-      text: row.text,
-      answer: row.answer,
-      ...(row.reply_id && reply ? { replyTo: { id: row.reply_id, text: reply } } : {}),
-    };
-  });
+  const messages = await Promise.all(
+    rows.map(async (row) => {
+      const replied =
+        row.reply_id &&
+        !row.reply_withdrawn &&
+        (!row.slack_top_level ||
+          !(await slackTopLevelUnanswered(pool, ownerId, row.id, row.reply_id)));
+      const visual = replied ? presentationSchema.safeParse(row.reply_presentation) : undefined;
+      const reply = replied
+        ? [row.reply_text ?? '', visual?.success ? presentationText(visual.data) : '']
+            .filter(Boolean)
+            .join('\n\n')
+        : '';
+      return {
+        id: row.id,
+        at: row.created_at.toISOString(),
+        text: row.text,
+        answer: row.answer,
+        ...(row.reply_id && reply ? { replyTo: { id: row.reply_id, text: reply } } : {}),
+      };
+    }),
+  );
   return {
     words: {
       userMessages: messages.map(({ replyTo, answer, ...message }) => ({
@@ -289,6 +296,31 @@ export async function recentOwnerWords(
         .map(({ id, at, text, replyTo }) => ({ id, at, text, ...(replyTo ? { replyTo } : {}) })),
     }),
   };
+}
+
+async function slackTopLevelUnanswered(
+  pool: Pick<Pool, 'query'>,
+  ownerId: string,
+  messageId: string,
+  answeredId: string,
+) {
+  if (
+    !(await pool.query("SELECT to_regclass('channel_main_work') IS NOT NULL AS rich")).rows[0].rich
+  )
+    return false;
+  return Boolean(
+    (
+      await pool.query(
+        `SELECT 1 FROM messages m JOIN channel_inbox i ON i.owner_id=m.owner_id AND i.message_id=m.id
+           AND i.provider='slack' AND i.provider_reply_id IS NULL
+         JOIN channel_main_work w ON w.owner_id=i.owner_id AND w.turn_id=i.turn_id
+         WHERE m.owner_id=$1 AND m.id=$2 AND m.reply_to_message_id IS NULL AND NOT EXISTS (
+           SELECT 1 FROM channel_outbox o WHERE o.message_id=$3 AND o.state='sent' AND NOT o.delivery_only
+             AND o.dispatched_installation_id IS NOT NULL AND o.dispatched_root_id IS NULL)`,
+        [ownerId, messageId, answeredId],
+      )
+    ).rowCount,
+  );
 }
 
 export async function validateInstructionChange(

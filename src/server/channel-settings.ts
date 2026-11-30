@@ -19,7 +19,7 @@ import type {
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type { ChannelPairingRequest } from '../ports/messaging.ts';
 
-const providerSchema = z.enum(['telegram', 'whatsapp']);
+const providerSchema = z.enum(['telegram', 'whatsapp', 'slack']);
 const linkedModes = new Set(['linked', 'bot', 'self-chat']);
 export type ChannelConnectionObservation = {
   channel: ChannelProvider;
@@ -27,6 +27,13 @@ export type ChannelConnectionObservation = {
 };
 
 function managedConfigurationReady(provider: ChannelProvider, values: Record<string, string>) {
+  if (provider === 'slack')
+    return (
+      /^xoxb-[A-Za-z0-9-]+$/.test(values.SLACK_BOT_TOKEN ?? '') &&
+      /^xapp-[A-Za-z0-9-]+$/.test(values.SLACK_APP_TOKEN ?? '') &&
+      /^T[A-Z0-9]{1,63}$/.test(values.SLACK_TEAM_ID ?? '') &&
+      /^[UW][A-Z0-9]{1,63}$/.test(values.SLACK_ALLOWED_USER_ID ?? '')
+    );
   if (provider === 'telegram')
     return (
       /^\d+:[A-Za-z0-9_-]+$/.test(values.TELEGRAM_BOT_TOKEN ?? '') &&
@@ -51,6 +58,7 @@ function managedConfigurationReady(provider: ChannelProvider, values: Record<str
 export function channelConnectionObservations(
   channels: ChannelSetupSummary[],
   managed: Partial<Record<ChannelProvider, Record<string, string>>> = {},
+  slackAvailable?: boolean,
 ): ChannelConnectionObservation[] {
   const telegram = channels.find((channel) => channel.provider === 'telegram');
   const whatsapp = channels.find((channel) => channel.provider === 'whatsapp');
@@ -78,16 +86,29 @@ export function channelConnectionObservations(
   return [
     { channel: 'telegram', state: telegramState },
     { channel: 'whatsapp', state: whatsappState },
+    ...channels
+      .filter((channel) => channel.provider === 'slack')
+      .map((channel) => ({
+        channel: 'slack' as const,
+        state: !channel.enabled
+          ? ('disabled' as const)
+          : managed.slack && !managedConfigurationReady('slack', managed.slack)
+            ? ('setup_pending' as const)
+            : slackAvailable
+              ? ('connected' as const)
+              : ('configured_unverified' as const),
+      })),
   ];
 }
 
 const summarySchema = z.object({
+  richEnabled: z.boolean().optional(),
   provider: providerSchema,
   enabled: z.boolean(),
   managed: z.boolean().optional(),
   accountName: z.string().max(200).optional(),
   accountHandle: z.string().max(200).optional(),
-  mode: z.enum(['polling', 'webhook', 'linked']).optional(),
+  mode: z.enum(['polling', 'webhook', 'linked', 'socket']).optional(),
   connectionState: z
     .enum([
       'connecting',
@@ -106,7 +127,10 @@ const summarySchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_]{1,64}$/)
     .optional(),
-  allowedUserId: z.string().regex(telegramUserId).optional(),
+  allowedUserId: z
+    .string()
+    .regex(/^(?:[1-9]\d{0,15}|[UW][A-Z0-9]{1,63})$/)
+    .optional(),
   pairingExpiresAt: z.iso.datetime().optional(),
 });
 const pairingSender = {
@@ -128,6 +152,14 @@ const pairingRequestSchema = z.object({
 });
 const pairingLifetimeMs = 15 * 60 * 1000;
 const fields: Record<ChannelProvider, Set<string>> = {
+  slack: new Set([
+    'SLACK_RICH_ENABLED',
+    'SLACK_ENABLED',
+    'SLACK_BOT_TOKEN',
+    'SLACK_APP_TOKEN',
+    'SLACK_TEAM_ID',
+    'SLACK_ALLOWED_USER_ID',
+  ]),
   telegram: new Set([
     'TELEGRAM_ENABLED',
     'TELEGRAM_BOT_TOKEN',
@@ -154,7 +186,7 @@ const fields: Record<ChannelProvider, Set<string>> = {
 };
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
   const managed: Partial<Record<ChannelProvider, Record<string, string>>> = {};
-  for (const provider of ['telegram', 'whatsapp'] as const) {
+  for (const provider of ['telegram', 'whatsapp', 'slack'] as const) {
     const values = Object.fromEntries(
       [...fields[provider]]
         .filter((name) => !name.includes('_PAIRING_') && name !== 'WHATSAPP_ALLOWED_LID')
@@ -167,6 +199,15 @@ export function managedChannelEnvironment(environment: Record<string, string | u
       if (values[name] !== undefined && !['true', 'false'].includes(values[name]))
         throw new Error(`${name} must be true, false or empty.`);
     values[enabled] ??= 'true';
+    if (provider === 'slack') {
+      if (
+        values.SLACK_RICH_ENABLED !== undefined &&
+        !['true', 'false'].includes(values.SLACK_RICH_ENABLED)
+      )
+        throw new Error('SLACK_RICH_ENABLED must be true, false or empty.');
+      managed[provider] = values;
+      continue;
+    }
     const mode = `${provider.toUpperCase()}_MODE`;
     values[mode] ??= provider === 'telegram' ? 'polling' : 'cloud';
     if (
@@ -332,6 +373,7 @@ export async function createChannelSettings(
     managed?: ReturnType<typeof managedChannelEnvironment>;
     apply(environment: Record<string, string>): Promise<void>;
     linkStatus?(): Promise<ChannelLinkStatus>;
+    available?(provider: ChannelProvider): boolean | undefined;
     cancelPairing?(pairingId: string, restart?: boolean): Promise<boolean>;
     unlink?(): Promise<void>;
     observed?(): (channels: ChannelConnectionObservation[]) => void;
@@ -352,6 +394,7 @@ export async function createChannelSettings(
     return key;
   }
   function accountId(provider: ChannelProvider, configured: Record<string, string>) {
+    if (provider === 'slack') return configured.SLACK_TEAM_ID;
     return provider === 'telegram'
       ? configured.TELEGRAM_BOT_TOKEN?.split(':')[0]
       : configured.WHATSAPP_PHONE_NUMBER_ID;
@@ -375,7 +418,7 @@ export async function createChannelSettings(
       observed = options.observed?.();
     } catch {}
     const rows = (await store.read()).filter((row) => !managed[row.provider]);
-    for (const provider of ['telegram', 'whatsapp'] as const) {
+    for (const provider of ['telegram', 'whatsapp', 'slack'] as const) {
       const values = managed[provider];
       if (!values) continue;
       const mode = values[`${provider.toUpperCase()}_MODE`];
@@ -384,9 +427,20 @@ export async function createChannelSettings(
         provider,
         enabled: values[`${provider.toUpperCase()}_ENABLED`] === 'true',
         managed: true,
-        mode: linked ? 'linked' : mode === 'polling' ? 'polling' : 'webhook',
+        ...(provider === 'slack' ? { richEnabled: values.SLACK_RICH_ENABLED === 'true' } : {}),
+        mode:
+          provider === 'slack'
+            ? 'socket'
+            : linked
+              ? 'linked'
+              : mode === 'polling'
+                ? 'polling'
+                : 'webhook',
         ...(provider === 'telegram' && telegramUserId.test(values.TELEGRAM_ALLOWED_USER_ID ?? '')
           ? { allowedUserId: values.TELEGRAM_ALLOWED_USER_ID }
+          : {}),
+        ...(provider === 'slack' && /^[UW][A-Z0-9]{1,63}$/.test(values.SLACK_ALLOWED_USER_ID ?? '')
+          ? { allowedUserId: values.SLACK_ALLOWED_USER_ID }
           : {}),
       });
       rows.push({ provider, enabled: summary.enabled, ciphertext: null, summary });
@@ -424,7 +478,9 @@ export async function createChannelSettings(
     };
     if (sequence === statusObservationSequence) {
       try {
-        observed?.(channelConnectionObservations(result.channels, managed));
+        observed?.(
+          channelConnectionObservations(result.channels, managed, options.available?.('slack')),
+        );
       } catch {}
     }
     return result;
@@ -473,7 +529,22 @@ export async function createChannelSettings(
       let pairingUrl: string | undefined;
       if (input !== undefined) {
         const encryption = await encryptionKey();
-        const verified = await options.verifier.verify(provider, input);
+        const update =
+          provider === 'slack' &&
+          oldEnvironment.SLACK_ENABLED === 'true' &&
+          input &&
+          typeof input === 'object' &&
+          !Array.isArray(input)
+            ? {
+                botToken: oldEnvironment.SLACK_BOT_TOKEN,
+                appToken: oldEnvironment.SLACK_APP_TOKEN,
+                teamId: oldEnvironment.SLACK_TEAM_ID,
+                allowedUserId: oldEnvironment.SLACK_ALLOWED_USER_ID,
+                richEnabled: oldEnvironment.SLACK_RICH_ENABLED === 'true',
+                ...input,
+              }
+            : input;
+        const verified = await options.verifier.verify(provider, update);
         configured = z.record(z.string(), z.string().max(8192)).parse(verified.environment);
         if (Object.keys(configured).some((key) => !fields[provider].has(key)))
           throw new Error('Invalid channel configuration.');
@@ -578,6 +649,7 @@ export async function createChannelSettings(
     const provider = providerSchema.safeParse(request.channelId);
     if (
       !provider.success ||
+      provider.data === 'slack' ||
       !pairingRequestSchema.safeParse(request).success ||
       !pairingSender[provider.data].safeParse(request).success
     )

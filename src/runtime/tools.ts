@@ -202,6 +202,19 @@ const scheduleObservation = Type.Union([
 ]);
 
 const taskNow = Type.String({ minLength: 1 });
+const taskPlanSteps = Type.Array(
+  Type.String({
+    minLength: 1,
+    maxLength: 200,
+    description:
+      'At most 200 raw UTF-16 code units before trimming; accepted titles are trimmed and must not be empty.',
+  }),
+  { maxItems: 50 },
+);
+const taskPlanVersions = {
+  expectedPlanRevision: Type.Integer({ minimum: 0 }),
+  expectedProgressRevision: Type.Integer({ minimum: 0 }),
+};
 const taskWaits = Type.Array(
   Type.Object(
     {
@@ -749,7 +762,7 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs); model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
+    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs); model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work. For structured progress, provide an ordered plan at task start and mark only the step you are starting, using the current plan and progress revisions.',
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -776,6 +789,7 @@ export const toolDefinitions = {
           now: Type.Optional(taskNow),
           brief: Type.Optional(Type.String({ minLength: 1 })),
           steps: Type.Optional(Type.Array(taskNow)),
+          plan: Type.Optional(taskPlanSteps),
           waitingFor: Type.Optional(taskWaits),
           nextCheck: Type.Optional(taskNextCheck),
           model: Type.Optional(
@@ -798,6 +812,18 @@ export const toolDefinitions = {
           title: Type.Optional(Type.String({ minLength: 1 })),
           now: Type.Optional(taskNow),
           steps: Type.Optional(Type.Array(taskNow)),
+          plan: Type.Optional(
+            Type.Union([
+              Type.Object(
+                { action: Type.Literal('replace'), steps: taskPlanSteps, ...taskPlanVersions },
+                { additionalProperties: false },
+              ),
+              Type.Object(
+                { action: Type.Literal('start'), stepId: uuid, ...taskPlanVersions },
+                { additionalProperties: false },
+              ),
+            ]),
+          ),
           stepIndex: Type.Optional(Type.Integer({ minimum: 0 })),
           waitingFor: Type.Optional(taskWaits),
           nextCheck: Type.Optional(taskNextCheck),
