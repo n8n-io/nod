@@ -2,6 +2,30 @@
 
 Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](https://github.com/n8n-io/nod/releases).
 
+## 0.10.5 - 2026-11-30
+
+### Features
+
+- **desktop:** Ask earlier Windows installs without WSL once more. [#1722](https://github.com/n8n-io/nod/pull/1722) (f3188d4)
+- **installer:** Install WSL with Nod on Windows and offer a restart. [#1720](https://github.com/n8n-io/nod/pull/1720) (770add6)
+- **desktop:** Measure how WSL installs end on Windows. [#1718](https://github.com/n8n-io/nod/pull/1718) (970e015)
+- **onboarding:** Offer one next step when a new owner goes quiet. [#1628](https://github.com/n8n-io/nod/pull/1628) (20b569d)
+
+### Fixes
+
+- **apps:** Keep the sign-in window open when a new connection starts. [#1721](https://github.com/n8n-io/nod/pull/1721) (5198064)
+- **release:** Install the pinned NSIS in release builds instead of Chocolatey. [#1714](https://github.com/n8n-io/nod/pull/1714) (7ef4cf4)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.4...f3188d4badd4c735789b26a669485935f675e40f)
+
+<details>
+<summary>Build details</summary>
+
+Source: `f3188d4badd4c735789b26a669485935f675e40f`
+Previous release: `nod-v0.10.4`
+
+</details>
+
 ## 0.10.4 - 2026-11-30
 
 ### Features
