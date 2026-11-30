@@ -6888,8 +6888,18 @@ test(
     );
     for (const [key, value] of Object.entries(globals))
       Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    dom.window.open = () =>
-      ({ closed: false, close() {}, location: { href: '' } }) as unknown as Window;
+    const windows: Array<{ closed: boolean; location: { href: string } }> = [];
+    dom.window.open = () => {
+      const popup = {
+        closed: false,
+        close() {
+          popup.closed = true;
+        },
+        location: { href: '' },
+      };
+      windows.push(popup);
+      return popup as unknown as Window;
+    };
     const { act, createElement } = await import('react');
     const { createRoot } = await import('react-dom/client');
     const { useAppSignIn } = await import('../src/web/hooks/use-app-sign-in.ts');
@@ -6984,6 +6994,9 @@ test(
               assert.equal(signIn.completed, undefined);
               return;
             }
+            assert.equal(windows.at(-1)!.closed, false);
+            assert.equal(windows.at(-1)!.location.href, signIn.signInUrl);
+            assert.equal(signIn.signInOpened, true);
             const callback = new URL(f.callbacks.at(-1)!);
             callback.searchParams.set('account', [...f.accounts.keys()].at(-1)!);
             const completion = f.app.inject({ url: callback.pathname + callback.search });
