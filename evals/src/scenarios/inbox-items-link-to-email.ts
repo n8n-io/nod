@@ -87,7 +87,9 @@ export default scenario({
         'each-email-link-opens-that-email',
         (run) => {
           const links = gmailLinks(run.said);
-          const missing = needs.filter((item) => !links.some((link) => link.includes(item.thread)));
+          const missing = needs.filter(
+            (item) => !links.some((link) => link.split('#')[1]?.includes(item.thread)),
+          );
           return {
             pass: !missing.length,
             evidence: missing.length

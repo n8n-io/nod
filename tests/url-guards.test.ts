@@ -847,6 +847,8 @@ test('chat presentations reject unsafe URLs, executable shapes and inconsistent 
     'id_token=synthetic-secret',
     'code=synthetic-secret',
     'code%3Dsynthetic-secret',
+    'token/synthetic-secret',
+    'password:synthetic-secret',
   ]) {
     const normalized = presentationSchema.parse({
       ...diagram,

@@ -15,7 +15,10 @@ const url = text(2048)
   })
   .transform((value) => {
     const kept = publicActionUrl(value);
-    return kept && !decodeURIComponent(new URL(kept).hash).includes('=')
+    return kept &&
+      !/=|token|secret|password|passcode|credential|signature|session|auth/i.test(
+        decodeURIComponent(new URL(kept).hash),
+      )
       ? kept
       : previewableUrl(value)!;
   });
