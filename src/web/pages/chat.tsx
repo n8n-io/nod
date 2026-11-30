@@ -2572,6 +2572,57 @@ export function Chat({
                           setReplyTo((current) => (replying(current?.id) ? null : current));
                         return result.sent;
                       }}
+                      onDismiss={async () => {
+                        const target = cardQuestions.get(message.id) ?? message;
+                        const replying = (id?: string) => id === message.id || id === target.id;
+                        const clearReply = () => {
+                          setUnavailableQuestions(
+                            (current) => new Set([...current, message.id, target.id]),
+                          );
+                          setReplyTo((current) => {
+                            if (!replying(current?.id)) return current;
+                            if (!composer.current?.hasDraft()) return null;
+                            if (!current?.answerQuestion) return current;
+                            const { answerQuestion: _, ...rest } = current;
+                            return rest;
+                          });
+                        };
+                        const interactionId = target.interaction?.id;
+                        if (interactionId) {
+                          if (target.interaction?.status !== 'open') {
+                            clearReply();
+                            return true;
+                          }
+                          try {
+                            await post(`/api/interactions/${interactionId}/dismiss`, {});
+                            clearReply();
+                            return true;
+                          } catch (caught) {
+                            const code = (caught as { code?: string })?.code;
+                            if (code === 'interaction_closed' || code === 'interaction_not_found') {
+                              clearReply();
+                              return true;
+                            }
+                            throw caught;
+                          }
+                        }
+                        if (!target.answerChoicesPending) {
+                          clearReply();
+                          return true;
+                        }
+                        try {
+                          await post(`/api/messages/${target.id}/dismiss`, {});
+                          clearReply();
+                          return true;
+                        } catch (caught) {
+                          const code = (caught as { code?: string })?.code;
+                          if (code === 'question_not_found' || code === 'question_unavailable') {
+                            clearReply();
+                            return true;
+                          }
+                          throw caught;
+                        }
+                      }}
                       onApprove={
                         message.approval
                           ? async (approved, label) => {

@@ -15424,7 +15424,7 @@ test(
       const { createCardInteractions } = await import('../src/server/card-interactions.ts');
       await pool.query(`
         CREATE TABLE threads(id uuid PRIMARY KEY, owner_id text NOT NULL);
-        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL);
+        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, status text NOT NULL DEFAULT 'waiting', waiting_reason text, finished_at timestamptz);
         CREATE TABLE messages(id uuid PRIMARY KEY, owner_id text NOT NULL);
         CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, revision integer NOT NULL DEFAULT 1);
         CREATE TABLE card_offers (
@@ -15510,6 +15510,35 @@ test(
       const expiredResult = await store.selectInteraction(pool, expiredId, ['opt-x']);
       assert.equal(expiredResult.ok, false);
       assert.equal(expiredResult.code, 'expired');
+
+      const waitingTurnId = randomUUID();
+      await pool.query(
+        `INSERT INTO turns(id,owner_id,status,waiting_reason)
+         VALUES($1,$2,'waiting','question')`,
+        [waitingTurnId, owner],
+      );
+      const dismissId = await store.openInteraction(pool, {
+        threadId,
+        messageId: messageId3,
+        turnId: waitingTurnId,
+        sessionId: taskId,
+        options: [
+          { id: 'opt-d1', label: 'Draft 1' },
+          { id: 'opt-d2', label: 'Draft 2' },
+        ],
+        multiple: true,
+      });
+      const dismissed = await store.cancelInteraction(pool, dismissId);
+      assert.equal(dismissed.ok, true);
+      assert.equal(dismissed.alreadyCancelled, false);
+      assert.equal(dismissed.interaction.status, 'cancelled');
+      const dismissedAgain = await store.cancelInteraction(pool, dismissId);
+      assert.equal(dismissedAgain.ok, true);
+      assert.equal(dismissedAgain.alreadyCancelled, true);
+      const afterDismiss = await store.selectInteraction(pool, dismissId, ['opt-d1']);
+      assert.equal(afterDismiss.ok, false);
+      assert.equal(afterDismiss.code, 'closed');
+      assert.equal(afterDismiss.status, 'cancelled');
     } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);

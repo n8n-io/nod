@@ -1116,8 +1116,20 @@ export async function submitUserMessage(
   return result;
 }
 
-async function withdraw(client: PoolClient, turnIds: string[], wholeRequest: boolean) {
+async function withdraw(
+  client: PoolClient,
+  turnIds: string[],
+  wholeRequest: boolean,
+  requireOwnerWords = true,
+) {
   if (!turnIds.length) return;
+  if (!requireOwnerWords && !wholeRequest) {
+    await client.query('UPDATE turns SET withdrawn=true WHERE owner_id=$2 AND id=ANY($1::uuid[])', [
+      turnIds,
+      ownerId,
+    ]);
+    return;
+  }
   await client.query(
     `WITH RECURSIVE line(id,parent,session_id,start) AS (
        SELECT id,parent_turn_id,session_id,id FROM turns WHERE owner_id=$2 AND id=ANY($1::uuid[])
@@ -1134,7 +1146,12 @@ async function withdraw(client: PoolClient, turnIds: string[], wholeRequest: boo
 export async function cancelTurns(
   client: PoolClient,
   threadId: string,
-  scope: { sessionId?: string; background?: boolean; withdrawRequest?: boolean } = {},
+  scope: {
+    sessionId?: string;
+    background?: boolean;
+    withdrawRequest?: boolean;
+    withdrawWholeRequest?: boolean;
+  } = {},
   analytics?: CaptureAnalytics,
   actor: 'owner' | 'agent' = 'owner',
 ) {
@@ -1161,7 +1178,8 @@ export async function cancelTurns(
     await withdraw(
       client,
       candidates.rows.flatMap(({ id, live }) => (live && stopped.has(id) ? [id] : [])),
-      true,
+      scope.withdrawWholeRequest !== false,
+      scope.withdrawWholeRequest !== false,
     );
   }
   const taskIds = (
