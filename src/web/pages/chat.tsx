@@ -38,14 +38,13 @@ import { MessageBubble, WorkLabel, type MessageWork } from '../components/messag
 import { conversationFiles } from '../components/attachment-card';
 import { ArtifactWorkspace } from '../components/artifact-drawer';
 import { PrivateEntryWorkspace } from '../components/private-entry';
-import { ChatNotifications } from '../components/chat-notifications';
 import { BrandMark } from '../components/brand';
 import { FeedbackLauncher } from '../components/feedback-discovery';
 import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { usePageData } from '../hooks/use-page-data';
-import { api, apiResponse, ApiError, errorMessage, post } from '../lib/api';
+import { api, apiResponse, ApiError, errorMessage, post, responseError } from '../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../lib/analytics';
 import {
   collapseScreenshotMessages,
@@ -938,14 +937,10 @@ export function Chat({
   const [welcoming, setWelcoming] = useState(
     () => allMessages.length === 0 && !working && state.configuration.llmReady,
   );
-  const introduction = usePageData<{ messageId: string | null }>('/api/onboarding/introduction');
   useEffect(() => {
     if (!welcoming) return;
     void post('/api/account/welcome', {})
-      .then(() => {
-        void introduction.refresh();
-        return refresh();
-      })
+      .then(() => refresh())
       .catch((cause) => setError(errorMessage(cause)))
       .finally(() => setWelcoming(false));
   }, []);
@@ -1644,7 +1639,10 @@ export function Chat({
         headers: recording ? undefined : { 'Content-Type': 'application/json' },
         body,
       });
-      const result = (await response.json()) as Partial<SubmitMessageResponse> & {
+      const result = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as Partial<SubmitMessageResponse> & {
         error?: string;
         attachments?: Artifact[];
         retryable?: boolean;
@@ -1667,7 +1665,7 @@ export function Chat({
           !privateVerification;
         if (response.status === 409 && verificationStatus === undefined)
           void refresh().catch(() => {});
-        throw new Error(result.error || 'The message could not be sent.');
+        throw await responseError(response);
       }
       if (threadRef.current !== sentThread) return { sent: true };
       if (result.messageId !== id || typeof result.turnId !== 'string')
@@ -2656,9 +2654,6 @@ export function Chat({
                           : undefined
                       }
                     />
-                  )}
-                  {message.id === introduction.data?.messageId && (
-                    <ChatNotifications ownerId={ownerId} messageId={message.id} />
                   )}
                 </Fragment>
               ))}
