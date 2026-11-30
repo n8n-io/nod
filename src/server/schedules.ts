@@ -22,6 +22,7 @@ import {
   type WorkUsage,
 } from '../shared/models.ts';
 import { scheduleLateAfterMs } from '../shared/presentation.ts';
+import { shorten } from '../shared/text.ts';
 import { activeThreadSql } from './history.ts';
 import { waitingTurnSql } from './turn-chain.ts';
 import type { WorkConsumers } from './work-admission.ts';
@@ -188,8 +189,7 @@ function invalid(message: string) {
 }
 
 function preview(text: string) {
-  const value = Array.from(text.replace(/\s+/g, ' ').trim());
-  return value.length > 160 ? `${value.slice(0, 159).join('').trimEnd()}…` : value.join('');
+  return shorten(text.replace(/\s+/g, ' ').trim(), 160);
 }
 
 function scheduleAnalytics(row: ScheduleRow) {
