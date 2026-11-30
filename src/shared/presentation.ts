@@ -164,6 +164,16 @@ const scheduleRunPresentation = z.strictObject({
 });
 export type ScheduleRunPresentation = z.infer<typeof scheduleRunPresentation>;
 
+export function scheduleRunLate(run: Pick<ScheduleRunPresentation, 'dueAt' | 'startedAt'>) {
+  return Date.parse(run.startedAt) - Date.parse(run.dueAt) > 10 * 60_000;
+}
+
+export function scheduleRunText(
+  run: Pick<ScheduleRunPresentation, 'title' | 'dueAt' | 'startedAt'>,
+) {
+  return `“${run.title}” ${scheduleRunLate(run) ? "didn't run on time, but it has run now" : 'ran after skipped runs'}. You don't need to do anything.`;
+}
+
 const fact = z.strictObject({ label: text(80), value: text(400) });
 const place = z.strictObject({
   place: text(80),

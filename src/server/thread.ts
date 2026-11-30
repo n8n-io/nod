@@ -6,6 +6,7 @@ import {
   presentationImages,
   presentationSchema,
   presentationText,
+  scheduleRunText,
   type Presentation,
   type ScheduleRunPresentation,
   withPictures,
@@ -3117,7 +3118,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           await insertAssistantMessage(
             client,
             ref,
-            `“${notice.title}” ${Date.parse(notice.startedAt) - Date.parse(notice.dueAt) > 10 * 60_000 ? "didn't run on time" : 'ran after skipped runs'}.`,
+            scheduleRunText(notice),
             [],
             undefined,
             undefined,
