@@ -572,6 +572,7 @@ test(
     const analyticsRuns = new Map<string, string>();
     let inspectAudioContext: ((context: RuntimeContext) => Promise<void>) | undefined;
     const sessionGates = new Map<string, Promise<void>>();
+    let onTakeMessagesFinished: ((turnId: string) => void) | undefined;
     const taken = new Map<
       string,
       Awaited<ReturnType<NonNullable<RuntimeContext['takeMessages']>>>
@@ -826,7 +827,9 @@ test(
           }
         }
         if (context.prompt.startsWith('steer-')) {
-          const messages = await context.takeMessages!();
+          const messages = await context.takeMessages!().finally(() => {
+            onTakeMessagesFinished?.(context.turnId);
+          });
           taken.set(context.turnId, messages);
           if (messages.length) await context.manage('provenance_fixture', {});
         }
@@ -3939,6 +3942,46 @@ test(
           'expired',
         );
       });
+
+      await t.test(
+        'a replaced lease leaves queued messages with their original turns',
+        async (t) => {
+          const prompt = 'steer-replaced-lease';
+          block(prompt);
+          t.after(async () => {
+            onTakeMessagesFinished = undefined;
+            release(prompt);
+            await thread.stopThread();
+          });
+          const active = await thread.submitUserMessage(prompt, [], { channel: 'web' });
+          await waitFor(() => Boolean(ran(active.turnId)));
+          const queued = await thread.submitUserMessage(
+            'Message waiting for the current worker',
+            [],
+            {
+              channel: 'web',
+            },
+          );
+          assert.equal(await turnStatus(queued.turnId), 'queued');
+          await db.pool.query('UPDATE turns SET fence_token=fence_token+1 WHERE id=$1', [
+            active.turnId,
+          ]);
+
+          let finished = false;
+          onTakeMessagesFinished = (turnId) => {
+            if (turnId === active.turnId) finished = true;
+          };
+          release(prompt);
+          await waitFor(() => finished);
+
+          assert.equal(await turnStatus(queued.turnId), 'queued');
+          const { rows } = await db.pool.query(
+            "SELECT turn_id FROM messages WHERE turn_id=$1 AND role='user'",
+            [queued.turnId],
+          );
+          assert.equal(rows.length, 1);
+        },
+      );
 
       await t.test('a reached spending limit pauses all but owner messages', async (t) => {
         const raced = await thread.submitUserMessage('limit race fixture');

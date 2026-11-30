@@ -1931,16 +1931,28 @@ export async function sweepExpiredTurns(present?: ThreadDependencies['present'])
   return swept;
 }
 
-async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
+async function takeQueuedMessages(
+  turnId: string,
+  sessionId: string,
+  channel: string,
+  fenceToken: number | undefined,
+) {
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
-      `SELECT u.id,u.status,u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
+      `SELECT u.id,u.status,u.fence_token,(u.lease_expires_at IS NOT NULL AND u.lease_expires_at<=now()) AS lease_expired,
+              u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
        WHERE u.thread_id=$1 AND u.owner_id=$2 AND u.session_id=$4 AND (u.status='queued' OR u.id=$3)
        ORDER BY u.created_at,u.id FOR UPDATE OF u`,
       [thread.id, ownerId, turnId, sessionId],
     );
-    if (!rows.some((row) => row.id === turnId && row.status === 'running')) throw turnStopped();
+    const runningTurn = rows.find((row) => row.id === turnId);
+    if (
+      runningTurn?.status !== 'running' ||
+      runningTurn.lease_expired ||
+      (fenceToken !== undefined && runningTurn.fence_token !== fenceToken)
+    )
+      throw turnStopped();
     const queued = rows.filter((row) => row.status === 'queued');
     const end = queued.findIndex(
       (row) => !['user', 'task'].includes(row.source) || row.channel !== channel || !row.message_id,
@@ -2574,7 +2586,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       !turn.background &&
       turn.session_id === threadId
     ) {
-      const extra = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
+      const extra = await takeQueuedMessages(turnId, turn.session_id, turn.channel, fenceToken);
       if (extra.length) {
         sourceMessageId = extra.at(-1)!.id;
         ownerMessageIds.push(...extra.map((message) => message.id));
@@ -2939,7 +2951,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                 logFailure('queued_message_limit_failed', error, { threadId, turnId });
                 return [];
               }
-              const taken = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
+              const taken = await takeQueuedMessages(
+                turnId,
+                turn.session_id,
+                turn.channel,
+                fenceToken,
+              );
               if (taken.length) {
                 sourceMessageId = taken.at(-1)!.id;
                 ownerMessageIds.push(...taken.map((message) => message.id));
