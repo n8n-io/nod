@@ -257,13 +257,16 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
     strict = Boolean(shadows),
   ) {
     const before = await documents();
-    try {
-      return await inspectFrames(expression, shadows, strict);
-    } catch (error) {
-      if ((await documents()) === before) throw error;
-      worlds.clear();
-      return inspectFrames(expression, shadows, strict);
+    const first = await inspectFrames(expression, shadows, strict).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    if ((await documents()) === before) {
+      if ('error' in first) throw first.error;
+      return first.value;
     }
+    worlds.clear();
+    return inspectFrames(expression, shadows, strict);
   }
 
   async function inspectFrames(
