@@ -44,11 +44,16 @@ Function .onInstSuccess
       Goto installed
     restart_question:
     MessageBox MB_YESNO|MB_ICONQUESTION "Nod is installed. Restart your PC now to finish installing WSL?$\r$\n$\r$\nNod's browser and workspace start after the restart. Until then, you can already chat with Nod." IDNO launch
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "Nod" '"$INSTDIR\nod.exe"'
     Reboot
   launch:
   IfSilent installed
   Exec '"$INSTDIR\nod.exe"'
   installed:
+FunctionEnd
+
+Function .onRebootFailed
+  Exec '"$INSTDIR\nod.exe"'
 FunctionEnd
 
 Function InstallWsl
@@ -60,6 +65,7 @@ Function InstallWsl
   wsl_check:
   nsExec::Exec `"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p=Start-Process -FilePath (Join-Path $$env:SYSTEMROOT 'System32\wsl.exe') -ArgumentList '--status' -WindowStyle Hidden -PassThru; $$null=$$p.Handle; if (-not $$p.WaitForExit(15000)) { exit 0 }; exit $$p.ExitCode"`
   Pop $0
+  StrCmp $0 "error" wsl_done
   StrCmp $0 "0" wsl_done
   MessageBox MB_YESNO|MB_ICONQUESTION "Nod runs its private browser and workspace in Windows Subsystem for Linux (WSL), which isn't on this PC yet.$\r$\n$\r$\nInstall it now? Windows asks for administrator approval, and you restart your PC afterwards." /SD IDYES IDNO wsl_done
   DetailPrint "Installing Windows Subsystem for Linux..."
@@ -67,6 +73,10 @@ Function InstallWsl
   Pop $0
   StrCmp $0 "0" 0 wsl_done
   SetRebootFlag true
+  CreateDirectory "$APPDATA\nod"
+  FileOpen $1 "$APPDATA\nod\wsl-installer.json" w
+  FileWrite $1 '{"trigger":"installer"}'
+  FileClose $1
   wsl_done:
   ClearErrors
 FunctionEnd
