@@ -1080,10 +1080,18 @@ export async function createApp(dependencies: AppDependencies = {}) {
           });
         }
         reply.raw.write(length);
-        if (!reply.raw.write(next.value.image))
-          await new Promise((resolve) => {
-            reply.raw.once('drain', resolve);
-            reply.raw.once('close', resolve);
+        if (!reply.raw.write(next.value.image) && !controller.signal.aborted)
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              reply.raw.off('drain', done);
+              reply.raw.off('close', done);
+              controller.signal.removeEventListener('abort', done);
+              resolve();
+            };
+            reply.raw.once('drain', done);
+            reply.raw.once('close', done);
+            controller.signal.addEventListener('abort', done, { once: true });
+            if (controller.signal.aborted) done();
           });
         await acknowledge;
         if (controller.signal.aborted) break;
