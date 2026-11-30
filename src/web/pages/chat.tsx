@@ -24,6 +24,7 @@ import type {
 } from '../../shared/contracts';
 import type { SuggestedTask, TaskSuggestions } from '../../shared/onboarding';
 import type { TrustView } from '../../shared/trust';
+import { describeModelFailure } from '../../shared/model-quota';
 import { appPages } from '../../shared/app-links';
 import { choiceAnswerText, type QuestionAnswer } from '../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
@@ -37,14 +38,13 @@ import { MessageBubble, WorkLabel, type MessageWork } from '../components/messag
 import { conversationFiles } from '../components/attachment-card';
 import { ArtifactWorkspace } from '../components/artifact-drawer';
 import { PrivateEntryWorkspace } from '../components/private-entry';
-import { ChatNotifications } from '../components/chat-notifications';
 import { BrandMark } from '../components/brand';
 import { FeedbackLauncher } from '../components/feedback-discovery';
 import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { usePageData } from '../hooks/use-page-data';
-import { api, apiResponse, ApiError, errorMessage, post } from '../lib/api';
+import { api, apiResponse, ApiError, errorMessage, post, responseError } from '../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../lib/analytics';
 import {
   collapseScreenshotMessages,
@@ -905,14 +905,10 @@ export function Chat({
   const [welcoming, setWelcoming] = useState(
     () => allMessages.length === 0 && !working && state.configuration.llmReady,
   );
-  const introduction = usePageData<{ messageId: string | null }>('/api/onboarding/introduction');
   useEffect(() => {
     if (!welcoming) return;
     void post('/api/account/welcome', {})
-      .then(() => {
-        void introduction.refresh();
-        return refresh();
-      })
+      .then(() => refresh())
       .catch((cause) => setError(errorMessage(cause)))
       .finally(() => setWelcoming(false));
   }, []);
@@ -1611,7 +1607,10 @@ export function Chat({
         headers: recording ? undefined : { 'Content-Type': 'application/json' },
         body,
       });
-      const result = (await response.json()) as Partial<SubmitMessageResponse> & {
+      const result = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as Partial<SubmitMessageResponse> & {
         error?: string;
         attachments?: Artifact[];
         retryable?: boolean;
@@ -1634,7 +1633,7 @@ export function Chat({
           !privateVerification;
         if (response.status === 409 && verificationStatus === undefined)
           void refresh().catch(() => {});
-        throw new Error(result.error || 'The message could not be sent.');
+        throw await responseError(response);
       }
       if (threadRef.current !== sentThread) return { sent: true };
       if (result.messageId !== id || typeof result.turnId !== 'string')
@@ -2562,6 +2561,57 @@ export function Chat({
                           setReplyTo((current) => (replying(current?.id) ? null : current));
                         return result.sent;
                       }}
+                      onDismiss={async () => {
+                        const target = cardQuestions.get(message.id) ?? message;
+                        const replying = (id?: string) => id === message.id || id === target.id;
+                        const clearReply = () => {
+                          setUnavailableQuestions(
+                            (current) => new Set([...current, message.id, target.id]),
+                          );
+                          setReplyTo((current) => {
+                            if (!replying(current?.id)) return current;
+                            if (!composer.current?.hasDraft()) return null;
+                            if (!current?.answerQuestion) return current;
+                            const { answerQuestion: _, ...rest } = current;
+                            return rest;
+                          });
+                        };
+                        const interactionId = target.interaction?.id;
+                        if (interactionId) {
+                          if (target.interaction?.status !== 'open') {
+                            clearReply();
+                            return true;
+                          }
+                          try {
+                            await post(`/api/interactions/${interactionId}/dismiss`, {});
+                            clearReply();
+                            return true;
+                          } catch (caught) {
+                            const code = (caught as { code?: string })?.code;
+                            if (code === 'interaction_closed' || code === 'interaction_not_found') {
+                              clearReply();
+                              return true;
+                            }
+                            throw caught;
+                          }
+                        }
+                        if (!target.answerChoicesPending) {
+                          clearReply();
+                          return true;
+                        }
+                        try {
+                          await post(`/api/messages/${target.id}/dismiss`, {});
+                          clearReply();
+                          return true;
+                        } catch (caught) {
+                          const code = (caught as { code?: string })?.code;
+                          if (code === 'question_not_found' || code === 'question_unavailable') {
+                            clearReply();
+                            return true;
+                          }
+                          throw caught;
+                        }
+                      }}
                       onApprove={
                         message.approval
                           ? async (approved, label) => {
@@ -2623,9 +2673,6 @@ export function Chat({
                           : undefined
                       }
                     />
-                  )}
-                  {message.id === introduction.data?.messageId && (
-                    <ChatNotifications ownerId={ownerId} messageId={message.id} />
                   )}
                 </Fragment>
               ))}
@@ -2802,38 +2849,46 @@ export function Chat({
             !state.chatRecovery &&
             (state.configuration.modelIssue ||
               (modelFailed &&
-                (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) && (
-              <Notice kind="info">
-                {state.configuration.modelIssue
-                  ? `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
-                  : 'Your model’s last request failed.'}
-                <span className="notice-actions">
-                  {modelAdvice && state.configuration.modelAlternative && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={recovering || working || sending}
-                      onClick={() => void recover(state.configuration.modelAlternative)}
-                    >
-                      Use {state.configuration.modelAlternative.label}
-                    </Button>
-                  )}
-                  {failedRequest && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={recovering || working || sending}
-                      onClick={() => void recover()}
-                    >
-                      Try again
-                    </Button>
-                  )}
-                  {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
-                </span>
-              </Notice>
-            )}
+                (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) &&
+            (() => {
+              const issueSummary = state.configuration.modelIssue
+                ? describeModelFailure(state.configuration.modelIssue.reason)
+                : undefined;
+              return (
+                <Notice kind="info">
+                  {state.configuration.modelIssue
+                    ? issueSummary
+                      ? `Your model connection needs attention: ${issueSummary.title}.`
+                      : `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
+                    : 'Your model’s last request failed.'}
+                  <span className="notice-actions">
+                    {modelAdvice && state.configuration.modelAlternative && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={recovering || working || sending}
+                        onClick={() => void recover(state.configuration.modelAlternative)}
+                      >
+                        Use {state.configuration.modelAlternative.label}
+                      </Button>
+                    )}
+                    {failedRequest && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={recovering || working || sending}
+                        onClick={() => void recover()}
+                      >
+                        Try again
+                      </Button>
+                    )}
+                    {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
+                  </span>
+                </Notice>
+              );
+            })()}
           {spendingPaused && trust?.limit && (
             <Notice kind="info">
               You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or

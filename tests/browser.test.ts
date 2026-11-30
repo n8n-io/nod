@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { constants } from 'node:fs';
 import {
@@ -40,6 +40,7 @@ import {
 } from '../src/providers/agent-browser/index.ts';
 import {
   DaemonCommandError,
+  DaemonTransportError,
   existingDaemonCommand,
 } from '../src/providers/agent-browser/screens.ts';
 import { RuntimeTimeLimitError, runProcess } from '../src/providers/process.ts';
@@ -873,6 +874,7 @@ async function transportFixture() {
   let after = async (_action: string, _command: Record<string, unknown>, _socket: Socket) => {};
   let failedAction: string | undefined;
   let failedMessage = 'Navigation failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE PRIVATE-UPSTREAM';
+  let streamPort: number | undefined;
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on('error', () => {});
@@ -901,6 +903,7 @@ async function transportFixture() {
       if (command.action === 'snapshot') data = { snapshot: page.text() };
       if (command.action === 'navigate') page.location.href = command.url;
       if (command.action === 'screenshot') await writeFile(command.path, page.screen());
+      if (command.action === 'stream_status' && streamPort) data = { port: streamPort };
       await after(command.action, command, socket);
       if (!socket.destroyed) socket.end(JSON.stringify({ success: true, data }) + '\n');
       if (command.action === 'close') server.close();
@@ -950,6 +953,9 @@ async function transportFixture() {
     },
     after(value: typeof after) {
       after = value;
+    },
+    setStreamPort(port: number | undefined) {
+      streamPort = port;
     },
     async cleanup() {
       before = async () => {};
@@ -1059,8 +1065,10 @@ test('a card goes only into the approved fields on the approved sites and stays 
     ],
     frameOf: { '@e3': 'main', '#expiry': 'main', '@e4': 'pay', '@e5': 'pay', '@e9': 'ads' },
     values: new Map(),
+    text: 'Checkout\nTotal €43.20, order 737-12',
   };
   let documents = 0;
+  let clicks = 0;
   const devtools = await fakeDevtools(model);
   const computer = createBrowserFixture({
     dataRoot: directory,
@@ -1087,6 +1095,7 @@ test('a card goes only into the approved fields on the approved sites and stays 
         model.field = command[1]!;
         model.focused = model.frameOf[command[1]!];
       }
+      if (command[0] === 'click') clicks++;
       if (command[0] === 'eval') data = { result: options?.input?.length ?? 0 };
       if (command[0] === 'screenshot') {
         if (command.includes('--full')) maskedShot = model.masked;
@@ -1210,6 +1219,33 @@ test('a card goes only into the approved fields on the approved sites and stays 
     await computer.fillCard({ ...entry, ...fresh });
     assert.equal(model.values.get('@e4'), card.cardNumber);
     assert.doesNotMatch((await computer.act('shop', { action: 'snapshot' })).text, /4242/);
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    const priced = await computer.cardDestinations('shop', fields);
+    const submitted = clicks;
+    model.text = 'Checkout\nTotal €49.90 with card surcharge, order 737-12';
+    await assert.rejects(
+      computer.fillCard({ ...entry, ...priced, submitSelector: '@e3' }),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_total',
+    );
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    let reads = 0;
+    model.text = () => (++reads < 3 ? 'Checkout\nTotal €39.90' : 'Checkout\nTotal €49.90');
+    const delayed = await computer.cardDestinations('shop', fields);
+    await assert.rejects(
+      computer.fillCard({ ...entry, ...delayed, submitSelector: '@e3' }),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_total',
+    );
+    assert.equal(reads, 3);
+    assert.equal(clicks, submitted);
+    model.text = undefined;
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    await assert.rejects(
+      computer.cardDestinations('shop', fields),
+      (error: unknown) =>
+        error instanceof BrowserActionError && error.code === 'browser_card_unread',
+    );
   } finally {
     await computer.dispose();
     await devtools.close();
@@ -1471,6 +1507,71 @@ test('a cancelled browser action cannot feed its cached screenshot back to the m
   } finally {
     releaseClick.resolve();
     await runtime.close();
+    await browser.cleanup();
+  }
+});
+
+test('an aborted live handoff url poll does not kill or fence the browser', async () => {
+  const browser = await transportFixture();
+  const sockets = new Set<Socket>();
+  const streamServer = createHttpServer();
+  const urlPollStarted = deferred();
+  const releaseUrlPoll = deferred();
+  streamServer.on('upgrade', (request, socket: Socket) => {
+    const accept = createHash('sha1')
+      .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+    const payload = Buffer.from(
+      JSON.stringify({
+        type: 'frame',
+        seq: 1,
+        data: Buffer.from('synthetic-frame').toString('base64'),
+        metadata: { deviceWidth: 1280, deviceHeight: 720, pageScaleFactor: 1 },
+      }),
+    );
+    const header =
+      payload.length < 126
+        ? Buffer.from([0x81, payload.length])
+        : Buffer.from([0x81, 126, (payload.length >> 8) & 0xff, payload.length & 0xff]);
+    socket.write(Buffer.concat([header, payload]));
+  });
+  await new Promise<void>((resolve) => streamServer.listen(0, '127.0.0.1', resolve));
+  const address = streamServer.address();
+  assert.ok(address && typeof address !== 'string');
+  browser.setStreamPort(address.port);
+  try {
+    await browser.computer.act('fixture', { action: 'open', url: 'https://1.1.1.1/login' });
+    let holdUrl = true;
+    browser.before(async (action) => {
+      if (action === 'url' && holdUrl) {
+        holdUrl = false;
+        urlPollStarted.resolve();
+        await releaseUrlPoll.promise;
+      }
+    });
+    const controller = new AbortController();
+    const viewer = browser.computer.view!('fixture', controller.signal)[Symbol.asyncIterator]();
+    const pendingFrame = viewer.next();
+    await urlPollStarted.promise;
+    controller.abort();
+    const outcome = await pendingFrame;
+    assert.equal(outcome.done, true);
+    assert.equal(browser.actions.includes('close'), false);
+    assert.equal(browser.actions.includes('tab_close'), false);
+    const snapshot = await browser.computer.act('fixture', { action: 'snapshot' });
+    assert.equal(snapshot.url, 'https://1.1.1.1/login');
+    assert.ok((await browser.computer.screenshot('fixture'))?.length);
+    assert.equal(browser.computer.screenStatus!('fixture').state, 'live');
+  } finally {
+    releaseUrlPoll.resolve();
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) => streamServer.close(() => resolve()));
     await browser.cleanup();
   }
 });
@@ -2971,6 +3072,62 @@ describe('native browser controls', { concurrency: 3 }, () => {
         for (const id of ['a', 'c'])
           assert.match((await page(id)).text, new RegExp(`${id} signed in`));
         assert.equal((await page('c')).url, `${origin}/c`);
+      } finally {
+        await computer.dispose().catch(() => {});
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test(
+    'native sessions report a driver failure during a tab switch instead of continuing on the old tab',
+    { skip: process.env.NOD_TEST_NATIVE_DOWNLOAD !== 'true', timeout: 120_000 },
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'nod-tab-switch-native-'));
+      const server = createHttpServer((request, response) => {
+        response.setHeader('content-type', 'text/html');
+        response.end(
+          request.url === '/popup'
+            ? '<h1>Popup page</h1>'
+            : '<h1>Opener</h1><a id="popup" href="/popup" target="_blank">Open popup</a>',
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+      const origin = `http://127.0.0.1:${address.port}`;
+      let failSwitch = false;
+      const computer = createAgentBrowserComputer({
+        ...(process.platform === 'linux'
+          ? containerBrowserOptions(directory)
+          : {
+              dataRoot: directory,
+              browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
+              headless: true,
+            }),
+        privateNetwork: true,
+        daemonCommand: async (path, command, signal, timeoutMs) => {
+          if (failSwitch && command.action === 'tab_switch')
+            throw new DaemonTransportError('timeout');
+          return existingDaemonCommand(path, command, signal, timeoutMs);
+        },
+      });
+      try {
+        await computer.act('a', { action: 'open', url: origin });
+        failSwitch = true;
+        await assert.rejects(
+          computer.act('a', { action: 'click', selector: '#popup' }),
+          (error) => {
+            assert.ok(error instanceof DaemonTransportError);
+            assert.equal(error.kind, 'timeout');
+            return true;
+          },
+        );
+        failSwitch = false;
+        await computer.act('a', { action: 'open', url: origin });
+        assert.match((await computer.act('a', { action: 'snapshot' })).text, /Opener/);
       } finally {
         await computer.dispose().catch(() => {});
         server.closeAllConnections();
@@ -5055,7 +5212,8 @@ test('navigation stays available when a saved script fence cannot reach the insp
         return { stdout: '{"success":false}', stderr: '', exitCode: 1 };
       if (
         !args[1].includes('--profile') &&
-        ['back', 'forward', 'reload', 'open'].includes(command[0])
+        ['back', 'forward', 'reload', 'open'].includes(command[0]) &&
+        command[1] !== 'about:blank'
       )
         navigated.push(command[0]);
       const result = await fixture.run(...args);
@@ -7840,7 +7998,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           if (url === '/api/speech') return Response.json({ transcription: true, transcriptionFormat: speechFormat });
           if (url === '/api/apps') return Response.json([]);
           if (url === '/api/trust') return Response.json({});
-          if (url === '/api/onboarding/introduction') return Response.json({ messageId: null });
           assert.equal(url, '/api/messages/audio');
           const body = options.body.get('message');
           const file = options.body.get('file');
@@ -8046,7 +8203,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
-        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
         assert.equal(path, '/api/messages');
         const message = JSON.parse(options.body);
         requests.push(message);
@@ -8239,7 +8395,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
-        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
         if (path === '/api/messages/around/' + older.id) {
           aroundChecks++;
           if (!retired && state.hiddenMessageCount === 152 && aroundChecks === 2)
@@ -8428,7 +8583,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
-        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
         if (path === '/api/messages/around/' + olderReply.id)
           return Response.json([target, olderReply]);
         if (String(path).startsWith('/api/messages?'))
@@ -8534,7 +8688,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
-        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
         if (path === '/api/messages/around/' + focusTarget.id) {
           focusChecks++;
           if (focusChecks === 1) return Response.json([focusTarget]);
@@ -8614,7 +8767,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           if (path === '/api/apps') return Response.json([]);
           if (path === '/api/trust') return Response.json({});
           if (path === '/api/speech') return Response.json({ transcription: true });
-          if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
           if (path === '/api/messages/around/' + pendingTarget.id)
             return new Promise(resolve => { releaseFocus = resolve; });
           if (String(path).startsWith('/api/messages?')) {
@@ -8706,7 +8858,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
-        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
         throw new Error('Unexpected request: ' + path);
       };
       const { createElement, act, StrictMode } = await import('react');
@@ -8860,7 +9011,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
-        if (path === '/api/onboarding/introduction') return Response.json({ messageId: null });
         if (path === '/api/thread/stop') {
           stops++;
           return Response.json({});

@@ -28,6 +28,7 @@ import {
 import {
   ContextLimitError,
   ModelRequestError,
+  InvalidToolCallsError,
   OutputLimitError,
   ToolFailureError,
   type RuntimeContext,
@@ -691,6 +692,8 @@ test(
           throw new Error('Synthetic runtime failure.');
         if (context.prompt === 'output limit fixture')
           throw new OutputLimitError('Synthetic output limit.');
+        if (context.prompt === 'invalid tool calls fixture')
+          throw new InvalidToolCallsError('Synthetic invalid tool calls.');
         if (context.prompt === 'tool refusal fixture')
           throw new ToolFailureError('The bash tool failed five times. Trust refused the command.');
         if (context.prompt === 'disk full fixture')
@@ -805,7 +808,7 @@ test(
           taken.set(context.turnId, messages);
           if (messages.length) await context.manage('provenance_fixture', {});
         }
-        if (context.attachments.length)
+        if (context.attachments[0]?.workspaceFile)
           stagedReads.set(context.prompt, await readFile(context.attachments[0].path, 'utf8'));
         workspaceListings.set(context.prompt, await readdir(context.workspacePath));
         const modelError = modelErrors.get(context.prompt);
@@ -3746,29 +3749,72 @@ test(
         assert.doesNotMatch(draft.summary, /Synthetic runtime failure/);
       });
 
-      await t.test('a reply cut off at its output limit offers no bug report', async () => {
-        const failed = await thread.submitUserMessage('output limit fixture');
-        await waitFor(settled(failed.turnId));
-        const shown = async () =>
-          (
-            await db.pool.query(
-              "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant' AND stream_id=$2",
-              [failed.turnId, `failure:${failed.turnId}`],
-            )
-          ).rows.map((row) => row.presentation);
-        await waitFor(async () => (await shown()).length === 1);
-        assert.equal((await shown())[0]?.type, undefined);
-        const turn = (
-          await db.pool.query('SELECT status,error,withdrawn FROM turns WHERE id=$1', [
-            failed.turnId,
-          ])
-        ).rows[0];
-        assert.deepEqual(turn, {
-          status: 'failed',
-          error: 'Synthetic output limit.',
-          withdrawn: false,
-        });
-      });
+      await t.test(
+        'a cut-off reply or invalid tool calls count as model failures without withdrawing the turn',
+        async () => {
+          dependencies.modelAlternative = () => 'Synthetic alternative connection.';
+          const previousPresenter = presentInterruption;
+          const presented: Array<Record<string, unknown>> = [];
+          presentInterruption = async (_threadId, input) => {
+            presented.push(input as Record<string, unknown>);
+            return 'Synthetic presenter text.';
+          };
+          try {
+            for (const [prompt, error, failureClass] of [
+              ['output limit fixture', 'Synthetic output limit.', 'output_limit'],
+              ['invalid tool calls fixture', 'Synthetic invalid tool calls.', 'invalid_tool_calls'],
+            ] as const) {
+              const drafts = (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0]
+                .count;
+              const failed = await thread.submitUserMessage(prompt);
+              await waitFor(settled(failed.turnId));
+              const shown = async () =>
+                (
+                  await db.pool.query(
+                    "SELECT text,presentation FROM messages WHERE turn_id=$1 AND role='assistant' AND stream_id=$2",
+                    [failed.turnId, `failure:${failed.turnId}`],
+                  )
+                ).rows;
+              await waitFor(async () => (await shown()).length === 1);
+              const [message] = await shown();
+              assert.equal(message.presentation, null);
+              assert.equal(message.text, 'Synthetic presenter text.');
+              assert.deepEqual(presented.at(-1), {
+                kind: 'failed',
+                error,
+                next: 'Synthetic alternative connection.',
+              });
+              assert.equal(
+                (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0].count,
+                drafts,
+              );
+              const turn = (
+                await db.pool.query('SELECT status,error,withdrawn FROM turns WHERE id=$1', [
+                  failed.turnId,
+                ])
+              ).rows[0];
+              assert.deepEqual(turn, { status: 'failed', error, withdrawn: false });
+              await waitFor(() =>
+                analyticsEvents.some(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(failed.turnId),
+                ),
+              );
+              const completed = analyticsEvents.find(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(failed.turnId),
+              )!;
+              assert.equal(completed.properties.failure_reason, 'model');
+              assert.equal(completed.properties.failure_class, failureClass);
+            }
+          } finally {
+            presentInterruption = previousPresenter;
+            delete dependencies.modelAlternative;
+          }
+        },
+      );
 
       await t.test('an exhausted tool refusal reports the cause without a bug report', async () => {
         const drafts = (await db.pool.query('SELECT count(*) FROM feedback_drafts')).rows[0].count;
@@ -4226,6 +4272,66 @@ test(
             await readFile(join(workspace, staged), 'utf8'),
             'synthetic attachment bytes',
           );
+        },
+      );
+
+      await t.test(
+        'an attachment reaches the model while the private computer is down',
+        async () => {
+          const pixel = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5ZkAAAAASUVORK5CYII=',
+            'base64',
+          );
+          const photo = await storeArtifact(pixel, 'down.png', 'image/png');
+          const notes = await storeArtifact(
+            Buffer.from('synthetic notes'),
+            'down.txt',
+            'text/plain',
+          );
+          const reads = new Map<string, string>();
+          inspectObserver = async (context) => {
+            if (context.prompt === 'computer down fixture')
+              reads.set(
+                context.turnId,
+                Buffer.from(
+                  await context.readAttachment!(
+                    { id: photo.id, mimeType: photo.mimeType },
+                    1024,
+                    context.signal,
+                  ),
+                ).toString('base64'),
+              );
+            return undefined;
+          };
+          let available = false;
+          dependencies.writeArtifact = async () => {
+            throw new Error('Nod’s private computer is unavailable. Synthetic setup failure.');
+          };
+          dependencies.workspaceAvailable = () => available;
+          try {
+            const down = await thread.submitUserMessage('computer down fixture', [photo, notes]);
+            await waitFor(settled(down.turnId));
+            assert.equal(await turnStatus(down.turnId), 'succeeded');
+            assert.deepEqual(
+              ran(down.turnId)?.attachments.map(({ mimeType, workspaceFile }) => ({
+                mimeType,
+                workspaceFile,
+              })),
+              [
+                { mimeType: 'image/png', workspaceFile: undefined },
+                { mimeType: 'text/plain', workspaceFile: undefined },
+              ],
+            );
+            assert.equal(reads.get(down.turnId), pixel.toString('base64'));
+            available = true;
+            const failing = await thread.submitUserMessage('computer down fixture', [photo]);
+            await waitFor(settled(failing.turnId));
+            assert.equal(await turnStatus(failing.turnId), 'failed');
+          } finally {
+            inspectObserver = undefined;
+            delete dependencies.writeArtifact;
+            delete dependencies.workspaceAvailable;
+          }
         },
       );
 
@@ -6507,9 +6613,16 @@ test(
           await waitFor(() => planInputs.length === 1);
           assert.equal((await prepare()).statusCode, 202);
           const landing = () => request('POST', '/api/account/welcome', {});
-          assert.deepEqual((await request('GET', '/api/onboarding/introduction')).json(), {
-            messageId: null,
-          });
+          const beforeSetup = (
+            await db.pool.query('SELECT id FROM messages WHERE owner_id=$1', [ownerId])
+          ).rows.map((row) => row.id);
+          const firstMessages = () =>
+            db.pool.query(
+              `SELECT id,text,thread_id AS "threadId",turn_id AS "turnId",suggestions FROM messages
+               WHERE owner_id=$1 AND turn_id IS NULL AND NOT (id=ANY($2::uuid[]))
+               ORDER BY created_at,id`,
+              [ownerId, beforeSetup],
+            );
           assert.equal((await landing()).statusCode, 409);
           const complete = () => request('PATCH', '/api/account', { onboardingCompleted: true });
           for (const response of await Promise.all([complete(), complete(), complete()]))
@@ -6533,16 +6646,8 @@ test(
               sources: ['gmail', 'web'],
             },
           });
-          const introduction = (await request('GET', '/api/onboarding/introduction')).json();
-          assert.equal(typeof introduction.messageId, 'string');
-          const posted = await db.pool.query(
-            `SELECT id,text,thread_id AS "threadId",turn_id AS "turnId",suggestions FROM messages
-             WHERE owner_id=$1 AND turn_id IS NULL AND (suggestions IS NOT NULL OR id=$2)
-             ORDER BY created_at,id`,
-            [ownerId, introduction.messageId],
-          );
+          const posted = await firstMessages();
           assert.equal(posted.rowCount, 2);
-          assert.equal(posted.rows[0].id, introduction.messageId);
           assert.equal(posted.rows[0].suggestions, null);
           const { tasks } = posted.rows[1].suggestions;
           assert.deepEqual(
@@ -6582,18 +6687,9 @@ test(
           assert.equal((await request('GET', '/api/state')).json().planningTasks, false);
           await onboarding.complete('Alex');
           await onboarding.delivered();
-          assert.equal(
-            (
-              await db.pool.query(
-                'SELECT 1 FROM messages WHERE owner_id=$1 AND (suggestions IS NOT NULL OR id=$2)',
-                [ownerId, introduction.messageId],
-              )
-            ).rowCount,
-            2,
-          );
           assert.deepEqual(
-            (await request('GET', '/api/onboarding/introduction')).json(),
-            introduction,
+            (await firstMessages()).rows.map((row) => row.id),
+            posted.rows.map((row) => row.id),
           );
           await db.pool.query("UPDATE messages SET role='user' WHERE id=ANY($1::uuid[])", [
             existingOwnerMessages.rows.map((message) => message.id),
@@ -7014,33 +7110,6 @@ test(
               (task: { origin?: string }) => task.origin,
             ),
             ['fixed', 'fixed', 'fixed', 'common', 'common'],
-          );
-          const firstGreeting = (
-            await db.pool.query(
-              'SELECT greeting_message_id FROM onboarding_suggestions WHERE owner_id=$1',
-              [ownerId],
-            )
-          ).rows[0].greeting_message_id;
-          assert.equal(
-            (await request('GET', '/api/onboarding/introduction')).json().messageId,
-            firstGreeting,
-          );
-          const otherGreeting = (
-            await db.pool.query(
-              'SELECT greeting_message_id FROM onboarding_suggestions WHERE owner_id=$1',
-              ['synthetic-other-owner'],
-            )
-          ).rows[0].greeting_message_id;
-          await db.pool.query(
-            'UPDATE onboarding_suggestions SET greeting_message_id=$2 WHERE owner_id=$1',
-            [ownerId, otherGreeting],
-          );
-          assert.deepEqual((await request('GET', '/api/onboarding/introduction')).json(), {
-            messageId: null,
-          });
-          await db.pool.query(
-            'UPDATE onboarding_suggestions SET greeting_message_id=$2 WHERE owner_id=$1',
-            [ownerId, firstGreeting],
           );
           assert.deepEqual(
             (await ownerCards('synthetic-other-owner')).map((row) => row.suggestions.intro),
@@ -15226,7 +15295,7 @@ test(
       const { createCardInteractions } = await import('../src/server/card-interactions.ts');
       await pool.query(`
         CREATE TABLE threads(id uuid PRIMARY KEY, owner_id text NOT NULL);
-        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL);
+        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, status text NOT NULL DEFAULT 'waiting', waiting_reason text, finished_at timestamptz);
         CREATE TABLE messages(id uuid PRIMARY KEY, owner_id text NOT NULL);
         CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, revision integer NOT NULL DEFAULT 1);
         CREATE TABLE card_offers (
@@ -15312,6 +15381,35 @@ test(
       const expiredResult = await store.selectInteraction(pool, expiredId, ['opt-x']);
       assert.equal(expiredResult.ok, false);
       assert.equal(expiredResult.code, 'expired');
+
+      const waitingTurnId = randomUUID();
+      await pool.query(
+        `INSERT INTO turns(id,owner_id,status,waiting_reason)
+         VALUES($1,$2,'waiting','question')`,
+        [waitingTurnId, owner],
+      );
+      const dismissId = await store.openInteraction(pool, {
+        threadId,
+        messageId: messageId3,
+        turnId: waitingTurnId,
+        sessionId: taskId,
+        options: [
+          { id: 'opt-d1', label: 'Draft 1' },
+          { id: 'opt-d2', label: 'Draft 2' },
+        ],
+        multiple: true,
+      });
+      const dismissed = await store.cancelInteraction(pool, dismissId);
+      assert.equal(dismissed.ok, true);
+      assert.equal(dismissed.alreadyCancelled, false);
+      assert.equal(dismissed.interaction.status, 'cancelled');
+      const dismissedAgain = await store.cancelInteraction(pool, dismissId);
+      assert.equal(dismissedAgain.ok, true);
+      assert.equal(dismissedAgain.alreadyCancelled, true);
+      const afterDismiss = await store.selectInteraction(pool, dismissId, ['opt-d1']);
+      assert.equal(afterDismiss.ok, false);
+      assert.equal(afterDismiss.code, 'closed');
+      assert.equal(afterDismiss.status, 'cancelled');
     } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);

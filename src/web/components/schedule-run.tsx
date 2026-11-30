@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import { scheduleRunLate, type ScheduleRunPresentation } from '../../shared/presentation';
 import { appPages } from '../../shared/app-links';
+import { describeModelFailure } from '../../shared/model-quota';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import {
   analyticsForCurrentSession,
   captureAnalytics,
   type ScheduleNoticeKind,
 } from '../lib/analytics';
+import { ModelFailureInline } from './model-failure';
 import { api, errorMessage } from '../lib/api';
 import { formatDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconciliation';
@@ -120,6 +122,8 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
       : formatDateTime(value, format, { timeZone: run.timeZone, weekday: true });
   const skipped = skippedText(run);
   const settled = !failed || restarted;
+  const attempt = `Due ${time(run.dueAt)}. ${late ? `Tried at ${time(run.startedAt)}, when Nod was running again. ` : ''}`;
+  const modelFailure = failed && run.reason ? describeModelFailure(run.reason) : undefined;
   const headline = failed
     ? `${run.title} didn't run`
     : late
@@ -141,13 +145,18 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
         <span className="schedule-run-track-title">{headline}</span>
       </header>
       {failed ? (
-        <p className="schedule-run-sentence">
-          Due {time(run.dueAt)}.{' '}
-          {late && `Tried at ${time(run.startedAt)}, when Nod was running again. `}
-          {run.reason}
-          {run.reason && !/[.!?]$/.test(run.reason) ? '.' : ''}
-          {run.code && <code className="schedule-run-code">{run.code}</code>}
-        </p>
+        modelFailure ? (
+          <div className="schedule-run-sentence">
+            <ModelFailureInline failure={modelFailure} prefix={attempt} code={run.code} />
+          </div>
+        ) : (
+          <p className="schedule-run-sentence">
+            {attempt}
+            {run.reason}
+            {run.reason && !/[.!?]$/.test(run.reason) ? '.' : ''}
+            {run.code && <code className="schedule-run-code">{run.code}</code>}
+          </p>
+        )
       ) : (
         late && (
           <p className="schedule-run-sentence">
