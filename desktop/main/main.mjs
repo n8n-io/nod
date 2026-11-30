@@ -564,8 +564,10 @@ async function installWslWith(trigger, options) {
     const mark = (fields) =>
       writeFile(wslInstallMarker(), JSON.stringify({ requestedAt, trigger, ...fields }), {
         mode: 0o600,
-      }).catch(() => {});
-    await mark();
+      });
+    await mark().catch((error) => {
+      if (trigger === 'automatic') throw error;
+    });
     captureWslInstall({ status: 'started', trigger });
     try {
       await installWsl(installOptions);
@@ -582,7 +584,7 @@ async function installWslWith(trigger, options) {
       throw error;
     }
     wslInstalled = true;
-    await mark({ installedAt: new Date().toISOString() });
+    await mark({ installedAt: new Date().toISOString() }).catch(() => {});
     captureWslInstall({ status: 'installed', trigger });
   }, options);
 }

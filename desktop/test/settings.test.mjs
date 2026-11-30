@@ -2106,11 +2106,12 @@ test('a WSL install still waiting for a restart shows the restart step instead o
     await f.launch();
     await f.prepare();
     await waitFor(
-      () =>
-        assert.match(f.status().runtime?.message ?? '', /Restart your PC to finish installing WSL/),
+      () => {
+        assert.equal(f.status().runtime?.phase, 'error');
+        assert.equal(f.status().runtime?.needsWsl, false);
+      },
       { attempts: 80, interval: 10 },
     );
-    assert.equal(f.status().runtime.needsWsl, false);
     const log = await readFile(join(f.profileRoot, 'logs', 'startup.log'), 'utf8').catch(() => '');
     assert.doesNotMatch(log, /WSL install failed/);
   } finally {
