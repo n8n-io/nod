@@ -14,15 +14,38 @@ const telegramFile = z.object({
   mime_type: z.string().min(1).max(200).optional(),
 });
 
+export const telegramGroupChatIds: readonly string[] = [
+  '-1000000000001',
+  '-1000000000002',
+  '-1000000000003',
+];
+
+export function telegramGroupAddressed(message: {
+  reply_to_message?: { from?: { is_bot?: boolean } };
+  entities?: { type: string }[];
+}): boolean {
+  if (message.reply_to_message?.from?.is_bot) return true;
+  return (message.entities ?? []).some(
+    (entity) => entity.type === 'mention' || entity.type === 'text_mention',
+  );
+}
+
 export const telegramMessage = z.object({
   message_id: z.number().int().nonnegative(),
   reply_to_message: z
-    .object({ message_id: z.number().int().nonnegative() })
+    .object({
+      message_id: z.number().int().nonnegative(),
+      from: z.object({ is_bot: z.boolean().optional() }).passthrough().optional(),
+    })
     .passthrough()
     .optional(),
   date: z.number().int().positive(),
   text: z.string().trim().max(100_000).default(''),
   caption: z.string().max(100_000).optional(),
+  entities: z
+    .array(z.object({ type: z.string().max(50) }))
+    .max(100)
+    .optional(),
   photo: z.array(telegramFile).max(32).optional(),
   document: telegramFile.optional(),
   video: telegramFile.optional(),
@@ -57,8 +80,8 @@ export const telegramMessage = z.object({
     username: z.string().optional(),
   }),
   chat: z.object({
-    id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    type: z.literal('private'),
+    id: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+    type: z.enum(['private', 'group', 'supergroup']),
   }),
 });
 

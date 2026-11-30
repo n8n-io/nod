@@ -18,6 +18,8 @@ import { logRepeatedFailure } from '../../ports/failure-log.ts';
 import { MessagingConnectionError } from '../../ports/messaging.ts';
 import {
   telegramAttachments,
+  telegramGroupAddressed,
+  telegramGroupChatIds,
   telegramMessage,
   telegramPairing,
   telegramUpdateTypes,
@@ -860,7 +862,15 @@ export function createChatSdkTransport(
           );
         }
         const parsed = telegramMessage.safeParse(update.success ? update.data.message : undefined);
-        if (!parsed.success || String(parsed.data.from.id) !== String(parsed.data.chat.id)) {
+        if (
+          !parsed.success ||
+          (String(parsed.data.from.id) !== String(parsed.data.chat.id) &&
+            !(
+              parsed.data.chat.type !== 'private' &&
+              telegramGroupChatIds.includes(String(parsed.data.chat.id)) &&
+              telegramGroupAddressed(parsed.data)
+            ))
+        ) {
           if (update.success && update.data.message !== undefined)
             dropped('telegram', 'unsupported_message');
           return accepted();
