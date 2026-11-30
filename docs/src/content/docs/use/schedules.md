@@ -18,6 +18,8 @@ Ask in chat. For example:
 
 A schedule runs **One time** or is **Recurring**. Nod tells you when it's saved and when it runs next. If you ask for a schedule that's already active with the same name or instruction, timing and watched apps, Nod keeps the one you have instead of adding a copy, and uses the model you named for it, if any. When you hand Nod work that needs follow-up, it can also plan its own check-in, such as "I'll look for a reply on Friday". Check-ins are schedules too.
 
+After a check, Nod can suggest a schedule if the result is likely to change. For example, after checking your inbox, it might ask “Want me to check every weekday at 8?” Reply to the offer to accept it or give a different time.
+
 ### Get results on your phone
 
 When you save a new schedule and haven't connected Telegram or WhatsApp yet, Nod asks "Get the result on your phone too?" In chat, the question appears as its own card after Nod's answer. After you schedule a finished task from **Tasks**, it appears under the "Scheduled" confirmation. Select **Telegram** or **WhatsApp** to open that channel's setup in **Channels**, where you connect it yourself. The question never connects anything or changes the schedule.
@@ -128,14 +130,14 @@ During quiet hours, Nod keeps checking new mail and app activity, but prepares o
 ## Keep Nod running
 
 :::caution[The assistant must stay running]
-A local desktop assistant runs schedules and background work only while Nod is open and your computer is awake. A [self-hosted server](/deploy/self-host/) keeps running after you close its web or desktop client, provided the server stays awake and connected.
+A local desktop assistant runs schedules and background work only while Nod is on and your computer is awake. A [self-hosted server](/deploy/self-host/) keeps running after you close its web or desktop client, provided the server stays awake and connected.
 :::
 
-For a local assistant, closing the window keeps Nod running in the menu bar or tray. **Quit Nod** stops it. **Open at login** is on after setup; keep it on in **Settings → General** if you rely on schedules. It starts Nod when you sign in to your computer, not when the computer turns on, so after a restart or power cut nothing runs until you sign in. On a Mac with FileVault turned on, automatic login is off, so someone has to enter your password after every restart.
+For a local assistant, closing the window or pressing `Cmd+Q` keeps Nod on in the menu bar or tray, which shows the next scheduled task. **Turn Off Nod** stops it. If work is running, a task is due within a day, or Telegram or WhatsApp is connected, it first says what will stop. **Open at login** and **Keep this computer awake when plugged in** are on after setup; keep them on in **Settings → General** if you rely on schedules. See [Keep Nod running](/get-started/install-desktop/#keep-nod-running). Open at login starts Nod in the background when you sign in to your computer, not when the computer turns on, so after a restart or power cut nothing runs until you sign in. On a Mac with FileVault turned on, automatic login is off, so someone has to enter your password after every restart.
 
 If a run comes due while the assistant is stopped, it runs once when Nod is running again. If a run starts more than 10 minutes late, its instructions include the due time and start time. If later runs of a recurring schedule were skipped, the instructions also include that count. Counts of 100 or more are shown as "100 or more".
 
-You see the same in chat. The first message of a late run, or of a run after skipped ones, starts with a run track: when the run was due, the runs Nod skipped while it wasn't running, and when it ran. A recurring schedule also skips its timed runs while automatic requests to its model are paused after failed requests; those show on the track of its next run, with that reason. A run that fails at the model shows the track with why it failed, a **Run now** button and, when the model request found no network, the error code. In the desktop app's local assistant, that failure also links to [running Nod on a server](/deploy/self-host/) so schedules keep running while the computer sleeps. The track is written by Nod, not by the model.
+You see the same in chat. The first message of a late run, or of a run after skipped ones, starts with a run track: when the run was due, the runs Nod skipped while it was off or the computer was asleep, and when it ran. A recurring schedule also skips its timed runs while automatic requests to its model are paused after failed requests; those show on the track of its next run, with that reason. A run that fails at the model shows the track with why it failed, a **Run now** button and, when the model request found no network, the error code. In the desktop app's local assistant, that failure also links to [running Nod on a server](/deploy/self-host/) so schedules keep running while the computer sleeps. The track is written by Nod, not by the model.
 
 ## Related resources
 

@@ -141,6 +141,7 @@ export function MessageQuote({
           )
         }
       >
+        {!composing && <CornerUpLeft className="message-reply-icon" size={14} />}
         <strong>
           {composing ? 'Replying to ' : ''}
           {message.role === 'assistant' ? 'Nod' : composing ? 'yourself' : 'You'}
@@ -218,6 +219,7 @@ export const MessageText = memo(function MessageText({
   handoffTurnId?: string;
 }) {
   const content = useRef<HTMLDivElement>(null);
+  const [kept, setKept] = useState(false);
   const telegramUrl = useTelegramChatUrl(text);
   const origin = typeof window === 'undefined' ? 'http://localhost:4310' : window.location.origin;
   const actions = messageSetupLinks(text, origin);
@@ -270,8 +272,7 @@ export const MessageText = memo(function MessageText({
                       : '_blank'
                   }
                   rel={
-                    setup?.setup === 'vault' &&
-                    /^\/(?:vault|credentials)\/[A-Za-z0-9_-]+\/?$/.test(link.href)
+                    setup?.setup === 'vault' && link.href.startsWith('/payments/')
                       ? 'opener'
                       : 'noopener noreferrer'
                   }
@@ -293,8 +294,13 @@ export const MessageText = memo(function MessageText({
           {text}
         </Markdown>
         <SetupActions actions={actions.filter((action) => !connected(action.href))} />
-        {handoff && handoffTurnId && (
-          <BrowserHandoff key={handoffTurnId} turnId={handoffTurnId} paused={handoffPaused} />
+        {(handoff || kept) && handoffTurnId && (
+          <BrowserHandoff
+            key={handoffTurnId}
+            turnId={handoffTurnId}
+            paused={handoffPaused}
+            onKeep={setKept}
+          />
         )}
       </div>
       <MessageLinkTooltip content={content} text={text} />
@@ -392,7 +398,7 @@ export function MessageBubble({
   onApprove?(approved: boolean, label: string): Promise<boolean | 'unavailable'>;
   onStopTask?(): Promise<void>;
   taskStopped?: boolean;
-  codeRequest?: 'otp' | 'payment';
+  codeRequest?: boolean;
   handoff?: boolean;
   handoffPaused?: boolean;
 }) {
@@ -491,7 +497,7 @@ export function MessageBubble({
   const openChosen = openChoices.findIndex(
     (choice) => chosenText !== undefined && choiceAnswerText([choice]) === chosenText,
   );
-  const openAnswered = openChosen >= 0;
+  const openAnswered = chosenText !== undefined;
   const interactionClosed = Boolean(
     pickQuestion?.interaction &&
     (pickQuestion.interaction.status === 'expired' ||
@@ -511,7 +517,6 @@ export function MessageBubble({
         )
       : [];
   const pickedChoices = picked.map((index) => pickChoices[index]!);
-  const pickedChoice = picked.length === 1 ? pickedChoices[0] : undefined;
   const cardPick: CardPick | null = pickChoices.length
     ? {
         chosen: answered.length ? answered : picked,
@@ -538,12 +543,6 @@ export function MessageBubble({
             !onAnswer ||
             answersDisabled === true ||
             sending,
-        label:
-          pickedChoice &&
-          (pickedChoice.description &&
-          pickChoices.filter((choice) => choice.label === pickedChoice.label).length > 1
-            ? `${pickedChoice.label} ${pickedChoice.description.split(' · ')[0]}`
-            : pickedChoice.label),
         choose(index) {
           if (sending || openAnswered) return;
           setPicked((current) =>
@@ -588,6 +587,32 @@ export function MessageBubble({
               if (result === true) {
                 setWritten('');
                 if (!chosen.length) setPicked([]);
+              } else if (result === 'unavailable') {
+                setGone(true);
+              } else if (result === false) {
+                setError('Your choice could not be sent. Try again.');
+              }
+            },
+            (cause) => {
+              setSending(false);
+              setError(errorMessage(cause));
+            },
+          );
+        },
+        skip() {
+          if (sending || openAnswered || gone) return;
+          const outcome = openChoices.length
+            ? onChoose?.('Skip')
+            : onAnswer?.('Skip', { custom: true });
+          if (!outcome) return;
+          setSending(true);
+          setError('');
+          void outcome.then(
+            (result) => {
+              setSending(false);
+              if (result === true) {
+                setWritten('');
+                setPicked([]);
               } else if (result === 'unavailable') {
                 setGone(true);
               } else if (result === false) {
@@ -1195,9 +1220,7 @@ export function MessageBubble({
             />
           </ApprovalCard>
         )}
-        {message.role === 'assistant' && !streaming && codeRequest && (
-          <CodeRequestCard kind={codeRequest} />
-        )}
+        {message.role === 'assistant' && !streaming && codeRequest && <CodeRequestCard />}
         {quote &&
           onReply &&
           createPortal(

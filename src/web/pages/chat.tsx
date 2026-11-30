@@ -37,7 +37,6 @@ import { MessageBubble, WorkLabel, type MessageWork } from '../components/messag
 import { conversationFiles } from '../components/attachment-card';
 import { ArtifactWorkspace } from '../components/artifact-drawer';
 import { PrivateEntryWorkspace } from '../components/private-entry';
-import { ChatNotifications } from '../components/chat-notifications';
 import { PhoneOfferCard } from '../components/phone-offer';
 import { BrandMark } from '../components/brand';
 import { FeedbackLauncher } from '../components/feedback-discovery';
@@ -45,7 +44,7 @@ import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { usePageData } from '../hooks/use-page-data';
-import { api, apiResponse, ApiError, errorMessage, post } from '../lib/api';
+import { api, apiResponse, ApiError, errorMessage, post, responseError } from '../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../lib/analytics';
 import {
   collapseScreenshotMessages,
@@ -85,10 +84,10 @@ function verificationFailure(
   ambiguous: boolean,
 ) {
   if (ambiguous)
-    return 'More than one sign-in needs a code. Reply to the verification request you want to complete.';
+    return 'More than one payment needs a security code. Reply to the payment request you want to complete.';
   if (status === 'unavailable')
-    return 'The result could not be confirmed. Check the sign-in or payment before trying again.';
-  return 'The verification code could not be confirmed. Check the sign-in request and try again.';
+    return 'The result could not be confirmed. Check the payment before trying again.';
+  return 'The security code could not be confirmed. Check the payment request and try again.';
 }
 function scrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
@@ -906,14 +905,10 @@ export function Chat({
   const [welcoming, setWelcoming] = useState(
     () => allMessages.length === 0 && !working && state.configuration.llmReady,
   );
-  const introduction = usePageData<{ messageId: string | null }>('/api/onboarding/introduction');
   useEffect(() => {
     if (!welcoming) return;
     void post('/api/account/welcome', {})
-      .then(() => {
-        void introduction.refresh();
-        return refresh();
-      })
+      .then(() => refresh())
       .catch((cause) => setError(errorMessage(cause)))
       .finally(() => setWelcoming(false));
   }, []);
@@ -938,12 +933,12 @@ export function Chat({
   };
   for (const id of streamTimes.current.keys())
     if (!streamIds.has(id)) streamTimes.current.delete(id);
-  const codeRequests = new Map(
+  const codeRequests = new Set(
     (state.verificationRequests ?? []).flatMap((request) => {
       const target = allMessages.findLast(
         (message) => message.role === 'assistant' && message.turnId === request.turnId,
       );
-      return target ? [[target.id, request.kind] as const] : [];
+      return target ? [target.id] : [];
     }),
   );
   const displayMessages: Message[] = [
@@ -1023,7 +1018,8 @@ export function Chat({
       message.role === 'user' &&
       message.replyTo?.role === 'assistant' &&
       !cardChoices.has(message.replyTo.id) &&
-      cardOptionTexts.get(message.replyTo.id)?.has(message.text)
+      cardOptionTexts.has(message.replyTo.id) &&
+      (message.cardChoice || cardOptionTexts.get(message.replyTo.id)!.has(message.text))
     )
       cardChoices.set(message.replyTo.id, message.text);
   const lastOwnerIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
@@ -1382,6 +1378,8 @@ export function Chat({
         state.pendingAnswerChoiceMessageIds?.includes(reply.id))
         ? { custom: true }
         : undefined;
+    const cardChoice =
+      source === 'answer_choice' && !questionAnswer && !approvalAnswer && Boolean(replyId);
     const directAnswer = source === 'answer_choice' || source === 'approval_card';
     const captureAnalytics = analyticsForCurrentSession();
     const sentThread = threadId;
@@ -1398,19 +1396,13 @@ export function Chat({
     );
     const explicitVerification =
       classifyVerificationReply(value).kind !== 'ordinary' || Boolean(securityCodeIn(value));
-    let privateVerification =
-      (classifyVerificationReply(value).kind !== 'ordinary' &&
-        verificationRequests.some((request) => request.kind === 'otp')) ||
-      (Boolean(securityCodeIn(value)) &&
-        verificationRequests.some((request) => request.kind === 'payment'));
+    let privateVerification = Boolean(securityCodeIn(value)) && verificationRequests.length > 0;
     const verificationRequestId =
       privateVerification && verificationRequests.length === 1
         ? verificationRequests[0].id
         : undefined;
     let verificationStatus: SubmitMessageResponse['verificationStatus'];
-    const masked = verificationRequests.every((request) => request.kind === 'payment')
-      ? 'Security code sent securely.'
-      : 'Verification code sent securely.';
+    const masked = 'Security code sent securely.';
     const recordingKey = recording && recordingSource(recording);
     if (recordingKey && !recordingIds.current.has(recordingKey))
       recordingIds.current.set(recordingKey, crypto.randomUUID());
@@ -1502,6 +1494,7 @@ export function Chat({
       ...((questionAnswer || approvalAnswer) && value.trim() && !attachments.length && !recording
         ? { cardAnswer: true as const }
         : {}),
+      ...(cardChoice ? { cardChoice: true as const } : {}),
       ...(reply
         ? {
             replyToMessageId: reply.id,
@@ -1609,6 +1602,7 @@ export function Chat({
           ...(seenMessageId ? { seenMessageId } : {}),
           ...(verificationRequestId ? { verificationRequestId } : {}),
           ...(questionAnswer ? { questionAnswer } : {}),
+          ...(cardChoice ? { cardChoice: true } : {}),
           ...(approvalAnswer ? { approvalAnswer } : {}),
         });
       submittedBody = messageBody;
@@ -1624,7 +1618,10 @@ export function Chat({
         headers: recording ? undefined : { 'Content-Type': 'application/json' },
         body,
       });
-      const result = (await response.json()) as Partial<SubmitMessageResponse> & {
+      const result = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as Partial<SubmitMessageResponse> & {
         error?: string;
         attachments?: Artifact[];
         retryable?: boolean;
@@ -1647,7 +1644,7 @@ export function Chat({
           !privateVerification;
         if (response.status === 409 && verificationStatus === undefined)
           void refresh().catch(() => {});
-        throw new Error(result.error || 'The message could not be sent.');
+        throw await responseError(response);
       }
       if (threadRef.current !== sentThread) return { sent: true };
       if (result.messageId !== id || typeof result.turnId !== 'string')
@@ -1765,7 +1762,7 @@ export function Chat({
       setOptimistic((current) => current.filter((item) => item.message.id !== id));
       const failure = privateVerification
         ? attachments.length
-          ? 'Send the verification code by itself, without attachments.'
+          ? 'Send the security code by itself, without attachments.'
           : verificationFailure(verificationStatus, verificationRequests.length > 1)
         : errorMessage(cause);
       if (!directAnswer) setError(failure);
@@ -2416,11 +2413,18 @@ export function Chat({
                       message.createdAt,
                       dateFormat,
                     )) && (
-                    <div className="day-divider">
+                    <div
+                      className="day-divider"
+                      ref={
+                        !index && !hasEarlier && message.id === unreadBoundary
+                          ? unreadDivider
+                          : undefined
+                      }
+                    >
                       <span>{formatDayLabel(message.createdAt, dateFormat)}</span>
                     </div>
                   )}
-                  {message.id === unreadBoundary && (
+                  {message.id === unreadBoundary && (index > 0 || hasEarlier) && (
                     <div
                       className="unread-divider"
                       ref={unreadDivider}
@@ -2587,7 +2591,7 @@ export function Chat({
                             }
                           : undefined
                       }
-                      codeRequest={codeRequests.get(message.id)}
+                      codeRequest={codeRequests.has(message.id)}
                       pendingAudio={
                         optimistic.find((item) => item.message.id === message.id)?.audio
                       }
@@ -2629,9 +2633,6 @@ export function Chat({
                           : undefined
                       }
                     />
-                  )}
-                  {message.id === introduction.data?.messageId && (
-                    <ChatNotifications ownerId={ownerId} messageId={message.id} />
                   )}
                   {message.id === phoneOfferMessageId && phoneOffer && (
                     <PhoneOfferCard

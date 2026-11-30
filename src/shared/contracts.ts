@@ -46,6 +46,7 @@ export interface Message {
   };
   approval?: MessageApproval;
   cardAnswer?: true;
+  cardChoice?: true;
   retryable?: boolean;
   work?: { kind: 'task' | 'schedule'; id: string; title: string; turnId?: string };
 }
@@ -75,7 +76,7 @@ export interface SubmitMessageResponse {
 export interface VerificationRequest {
   id: string;
   turnId: string;
-  kind: 'otp' | 'payment';
+  kind: 'payment';
 }
 export interface Turn {
   id: string;
@@ -198,26 +199,6 @@ export interface VaultImportResult {
   authenticatorKeys: number;
 }
 
-export interface CredentialRequest {
-  id: string;
-  turnId: string;
-  origin: string;
-  label: string;
-  kind: 'identifier' | 'password' | 'otp' | 'method';
-  methods?: { id: string; label: string }[];
-  fields?: { kind: 'identifier' | 'password' | 'otp'; selector: string; label: string }[];
-  status: 'pending' | 'entering' | 'uncertain' | 'filled' | 'expired';
-  notEntered?: boolean;
-  savedEntries?: (VaultLoginEntry & { username: string })[];
-  username?: string;
-  passwordManager?: { name: string; account?: string };
-}
-export interface PasswordManagerLogin {
-  id: string;
-  title: string;
-  username: string;
-  website: string;
-}
 export interface Connection {
   canReconnect?: boolean;
   canRename?: boolean;
@@ -363,6 +344,7 @@ export interface Schedule {
   nextRun: string | null;
   lastRun: ScheduleRun | null;
   activeRun: {
+    runId: string;
     turnId: string;
     status: 'queued' | 'running' | 'waiting';
     questionMessageId: string | null;

@@ -244,7 +244,6 @@ check('PO-viewed',client.capture('phone_offer_viewed',{path:'chat',turnId:'PRIVA
 check('PO-unknown',client.capture('phone_offer_answered',{choice:'PRIVATE_CHOICE_CANARY',path:'chat'})===null&&client.capture('phone_offer_answered',{choice:'not_now',path:'PRIVATE_PATH_CANARY'})===null);
 for(const [path,route] of [
  ['https://private-host.example.test/payments/private-id?code=PRIVATE_URL_CANARY#PRIVATE_FRAGMENT_CANARY','/payments'],
- ['/credentials/private-id?key=PRIVATE_URL_CANARY','/credentials'],
  ['/prepared/00000000-0000-4000-8000-000000000705?token=PRIVATE_URL_CANARY','/prepared'],
 ]){
  capturePageview(path);

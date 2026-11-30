@@ -59,6 +59,7 @@ import {
   appConfirmation,
   ContextLimitError,
   ModelRequestError,
+  modelOutputFailure,
   OutputLimitError,
   ToolFailureError,
   type ModelFailure,
@@ -187,6 +188,21 @@ const burstCoalesceMs = (() => {
     : 900;
 })();
 
+const delayedDrains = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleDelayedWake(threadId: string, startAfter: Date) {
+  const delay = Math.max(0, startAfter.getTime() - Date.now()) + 15;
+  if (delay > 10_000) return;
+  const previous = delayedDrains.get(threadId);
+  if (previous) clearTimeout(previous);
+  const timer = setTimeout(() => {
+    if (delayedDrains.get(threadId) === timer) delayedDrains.delete(threadId);
+    if (drainWorker && !stopping) boss.notifyWorker(drainWorker);
+  }, delay);
+  timer.unref();
+  delayedDrains.set(threadId, timer);
+}
+
 export type TurnSource = 'user' | 'schedule' | 'event' | 'resume' | 'task';
 export const ownerStarted = (turn = 'u') => `${turn}.source IN ('user','task','resume')`;
 export interface TurnRef {
@@ -219,6 +235,7 @@ interface SubmitUserMessageOptions {
   seenMessageId?: string;
   clientMessageId?: string;
   questionAnswer?: QuestionAnswer;
+  cardChoice?: boolean;
   approvalAnswer?: { approvalId: string; approved: boolean };
   audioCaption?: string;
   prompt?: string;
@@ -256,7 +273,7 @@ export interface ThreadDependencies {
     threadId: string,
     input:
       | { kind: 'interrupted'; work?: string; outsideAction: boolean }
-      | { kind: 'failed'; error: string; work?: string },
+      | { kind: 'failed'; error: string; next?: string; work?: string },
     signal?: AbortSignal,
     turnId?: string,
   ) => Promise<string>;
@@ -281,6 +298,7 @@ export interface ThreadDependencies {
     signal?: AbortSignal,
   ) => Promise<void>;
   readArtifact?: (threadId: string, path: string, maxBytes: number) => Promise<Uint8Array>;
+  workspaceAvailable?: () => boolean;
   cardImage?: (url: string, signal: AbortSignal) => Promise<PreviewImage | null>;
   mapTile?: (
     zoom: number,
@@ -294,11 +312,6 @@ export interface ThreadDependencies {
     signal: AbortSignal,
   ) => Promise<{ prompt: string } | undefined>;
   stoppedOutcomes?: (turnId: string) => Promise<string[]>;
-  credentialRequestStatuses?: (
-    threadId: string,
-    sessionId: string,
-    turnIds: string[],
-  ) => Promise<NonNullable<RuntimeContext['credentialRequests']>>;
   bindVerificationQuestion?: (
     turnId: string,
     messageId: string,
@@ -450,6 +463,7 @@ async function sendDrain(client: PoolClient | undefined, threadId: string, start
     },
   );
   if (!startAfter) afterCommit(client ?? {}, () => drainWorker && boss.notifyWorker(drainWorker));
+  else afterCommit(client ?? {}, () => scheduleDelayedWake(threadId, startAfter));
 }
 
 async function insertEvent(
@@ -888,7 +902,7 @@ export async function submitUserMessage(
     if (options.clientMessageId) {
       const previous = (
         await client.query(
-          'SELECT id,owner_id,role,text,display_text,audio_caption,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,question_answer,approval_answer,(SELECT a.id FROM approvals a WHERE a.execution_turn_id=messages.turn_id AND a.owner_id=messages.owner_id LIMIT 1) AS approval_id FROM messages WHERE id=$1',
+          'SELECT id,owner_id,role,text,display_text,audio_caption,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,question_answer,card_choice,approval_answer,(SELECT a.id FROM approvals a WHERE a.execution_turn_id=messages.turn_id AND a.owner_id=messages.owner_id LIMIT 1) AS approval_id FROM messages WHERE id=$1',
           [options.clientMessageId],
         )
       ).rows[0];
@@ -904,6 +918,7 @@ export async function submitUserMessage(
           previous.reply_quote !== (options.replyQuote ?? null) ||
           JSON.stringify(previous.question_answer) !==
             JSON.stringify(options.questionAnswer ?? null) ||
+          Boolean(previous.card_choice) !== Boolean(options.cardChoice) ||
           previous.approval_answer !== (options.approvalAnswer?.approved ?? null) ||
           (options.approvalAnswer && previous.approval_id !== options.approvalAnswer.approvalId) ||
           JSON.stringify((previous.attachments as Artifact[]).map((item) => item.id)) !==
@@ -1058,7 +1073,7 @@ export async function submitUserMessage(
     }
     const prepared = (await options.prepareAttachments?.(client, thread.id)) ?? [];
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
       [
         messageId,
         ownerId,
@@ -1071,6 +1086,7 @@ export async function submitUserMessage(
         options.replyQuote ?? null,
         options.audioCaption ?? null,
         options.questionAnswer ? JSON.stringify(options.questionAnswer) : null,
+        options.cardChoice === true,
       ],
     );
     if (live) await sendDrain(client, thread.id, startAfter ?? undefined);
@@ -1452,26 +1468,8 @@ export async function resumeTurn(
   return resumed;
 }
 
-export async function resumeAfterCredentials(turnId: string, client?: PoolClient) {
-  await resumeTurn(
-    turnId,
-    `credentials:${turnId}`,
-    'The secure credential step has completed. Inspect the current browser and continue the request you were working on. Do not repeat completed external actions.',
-    true,
-    client,
-  );
-}
-
 export async function resumeAfterPayment(turnId: string, prompt: string, client?: PoolClient) {
   await resumeTurn(turnId, `credentials:${turnId}`, prompt, true, client);
-}
-
-export async function retryCredentials(turnId: string) {
-  await resumeTurn(
-    turnId,
-    `credentials-retry:${turnId}`,
-    'The owner asked you to check the previous secure sign-in step. It may have reached the website. Inspect the current browser and check its result before you request a fresh link. Do not repeat a completed or uncertain external action.',
-  );
 }
 
 export const activeHandoffSql = `u.status='waiting' AND u.waiting_reason='question' AND u.handoff_browser_id IS NOT NULL
@@ -1783,7 +1781,7 @@ async function failTurn(
         turn.thread_id,
         error === interrupted
           ? { kind: 'interrupted', outsideAction: turn.outside_action, ...(work ? { work } : {}) }
-          : { kind: 'failed', error, ...(work ? { work } : {}) },
+          : { kind: 'failed', error, ...(next ? { next } : {}), ...(work ? { work } : {}) },
         undefined,
         turnId,
       ).catch(() => undefined);
@@ -2144,21 +2142,12 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
     ),
   ]);
   const preference = preferences.rows[0];
-  const historyTurnIds = [
-    ...new Set<string>(
-      history.rows.flatMap((message) =>
-        message.role === 'assistant' && typeof message.turnId === 'string' ? [message.turnId] : [],
-      ),
-    ),
-  ];
-  const [related, credentialRequests] = await Promise.all([
+  const related =
     !turn.background && sourceMessageId && dependencies.recall
-      ? dependencies
+      ? await dependencies
           .recall(String(turn.prompt ?? ''), history.rows[0]?.createdAt, sourceMessageId)
           .catch(() => [])
-      : [],
-    dependencies.credentialRequestStatuses?.(threadId, turn.session_id, historyTurnIds) ?? [],
-  ]);
+      : [];
   const timeZone: string | undefined = preference?.time_zone || undefined;
   return {
     sourceMessageId,
@@ -2200,7 +2189,6 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
             })),
           }
         : {}),
-      ...(credentialRequests.length ? { credentialRequests } : {}),
       ...(related.length ? { relatedConversation: related } : {}),
       conversationLanguage: language,
       ...(learnedSkills?.length ? { learnedSkills } : {}),
@@ -2281,6 +2269,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   let limited = false;
   let failure: 'model' | 'offline' | 'unknown' = 'unknown';
   let modelFailure: ModelFailure = { kind: 'unknown' };
+  let modelOutput = false;
   if (work)
     dependencies.analytics?.({
       event: 'turn_started',
@@ -2549,15 +2538,18 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       operation.throwIfAborted();
       const value = await inlineAppResult(
         result,
-        async (text) =>
-          workspaceReference(
+        async (text) => {
+          if (dependencies.workspaceAvailable?.() === false)
+            throw new Error('Nod’s workspace is unavailable right now');
+          return workspaceReference(
             await stage(
               randomUUID(),
               `${action.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}.json`,
               Buffer.from(text),
               operation,
             ),
-          ),
+          );
+        },
         dependencies.mailCheck ?? noMailCheck,
         operation,
         nested,
@@ -2626,19 +2618,53 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           upload.name,
           await artifacts.readArtifact(upload.id),
           signal,
-        );
-        stagedFiles.set(upload.id, name);
+        ).catch((error: unknown) => {
+          if (signal.aborted || dependencies.workspaceAvailable?.() !== false) throw error;
+          logFailure('attachment_staging_skipped', error, { threadId, turnId });
+        });
+        if (name) stagedFiles.set(upload.id, name);
         const source = items.find((item) => item.id === upload.id)?.source;
         staged.push({
           id: upload.id,
           input: inputAttachments.some((file) => file.id === upload.id),
-          path: join(workspacePath, name),
+          path: join(workspacePath, name ?? `${upload.id}-${basename(upload.name)}`),
           mimeType: upload.mime_type,
-          workspaceFile: `/workspace/${threadId}/${name}`,
+          ...(name ? { workspaceFile: `/workspace/${threadId}/${name}` } : {}),
           ...(source ? { source } : {}),
         });
       }
       return staged;
+    };
+    const readAttachment = async (
+      file: { id: string; mimeType: string },
+      maxBytes: number,
+      requestSignal: AbortSignal,
+      kind = 'image/',
+    ) => {
+      const operation = AbortSignal.any([signal, requestSignal]);
+      operation.throwIfAborted();
+      await ensureCurrent();
+      const stored = (
+        await pool.query(
+          `SELECT a.mime_type,a.size FROM artifacts a WHERE a.id=$1 AND a.owner_id=$2 AND a.deleting_at IS NULL
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.owner_id=$2 AND m.thread_id=$3
+             AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))`,
+          [file.id, ownerId, threadId],
+        )
+      ).rows[0];
+      if (
+        !stored ||
+        stored.mime_type !== file.mimeType ||
+        !stored.mime_type.startsWith(kind) ||
+        stored.size > maxBytes
+      )
+        throw new Error(
+          kind === 'audio/' ? 'This recording is unavailable.' : 'This attachment is unavailable.',
+        );
+      const bytes = await artifacts.readArtifact(file.id);
+      operation.throwIfAborted();
+      await ensureCurrent();
+      return bytes;
     };
     const attachments = await stageUploads(loaded.uploads, loaded.inputAttachments);
     const describe = ({
@@ -2769,30 +2795,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       workspacePath,
       signal,
       attachments,
-      readAudio: async (audio, requestSignal) => {
-        const operation = AbortSignal.any([signal, requestSignal]);
-        operation.throwIfAborted();
-        await ensureCurrent();
-        const file = (
-          await pool.query(
-            `SELECT a.mime_type,a.size FROM artifacts a WHERE a.id=$1 AND a.owner_id=$2 AND a.deleting_at IS NULL
-           AND EXISTS (SELECT 1 FROM messages m WHERE m.owner_id=$2 AND m.thread_id=$3
-             AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))`,
-            [audio.id, ownerId, threadId],
-          )
-        ).rows[0];
-        if (
-          !file ||
-          file.mime_type !== audio.mimeType ||
-          !file.mime_type.startsWith('audio/') ||
-          file.size > 25 * 1024 * 1024
-        )
-          throw new Error('This recording is unavailable.');
-        const bytes = await artifacts.readArtifact(audio.id);
-        operation.throwIfAborted();
-        await ensureCurrent();
-        return bytes;
-      },
+      readAttachment,
+      readAudio: (audio, requestSignal) =>
+        readAttachment(audio, 25 * 1024 * 1024, requestSignal, 'audio/'),
       emit,
       reply: async (text, streamId, replyToMessageId, presentation, handoff) => {
         const pending = shared.slice();
@@ -3064,6 +3069,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ?.replace(/```[\s\S]*?```/g, '')
       .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/https?:\/\/\S+/g, '')
+      .replace(/:[ \t]*$/gm, '')
       .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, '')
       .replace(/(\*\*|__|`)(.*?)\1/g, '$2')
       .trim();
@@ -3220,11 +3226,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {}),
         };
       }
+      const output = modelOutputFailure(error);
+      if (output) {
+        modelOutput = true;
+        modelFailure = { kind: output };
+      }
       const host = failure === 'unknown' ? hostFailure(error) : undefined;
       const text = offline
         ? `${offline.reason} (${offline.code}).`
         : (host?.text ?? failureText(error));
-      const alternative = failure === 'model' ? dependencies.modelAlternative?.() : undefined;
+      const alternative =
+        failure === 'model' || output ? dependencies.modelAlternative?.() : undefined;
       const server = Boolean(offline && dependencies.desktopRuntime);
       logFailure('turn_failed', error, {
         threadId,
@@ -3327,8 +3339,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           ...(waitingReason ? { waiting_reason: waitingReason } : {}),
           ...(outcome === 'failed'
             ? {
-                failure_reason: limited ? ('spending_limit' as const) : failure,
-                ...(failure === 'model'
+                failure_reason: limited
+                  ? ('spending_limit' as const)
+                  : modelOutput
+                    ? ('model' as const)
+                    : failure,
+                ...(failure === 'model' || modelOutput
                   ? {
                       failure_class: modelFailure.kind,
                       ...(modelFailure.status ? { provider_status: modelFailure.status } : {}),
@@ -3344,6 +3360,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 
 export async function stopThreadWorkers() {
   stopping = true;
+  for (const timer of delayedDrains.values()) clearTimeout(timer);
+  delayedDrains.clear();
   cancelTurnOperations();
   for (const controller of running.values()) controller.abort();
   await boss.stop({ graceful: true, timeout: 5000 });
