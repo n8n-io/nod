@@ -607,7 +607,6 @@ function remindWslOnce() {
   wslReminder = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
     if (!marker || marker.trigger || marker.readyAt || marker.remindedAt) return;
-    if (Date.parse(marker.requestedAt) > bootedAt) return;
     await writeFile(
       wslInstallMarker(),
       JSON.stringify({ ...marker, remindedAt: new Date().toISOString() }),
