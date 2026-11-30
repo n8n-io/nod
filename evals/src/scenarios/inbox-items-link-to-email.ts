@@ -38,6 +38,7 @@ const gmailLinks = (text: string) =>
 export default scenario({
   id: 'inbox-items-link-to-email',
   title: 'What in my inbox needs me today? Link each email so I can open it.',
+  linear: 'LAB-3303',
   capabilities: ['apps'],
   tier: 'release',
   calibration: 'pending',
