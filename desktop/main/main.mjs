@@ -528,14 +528,11 @@ async function readWslInstall() {
 }
 
 function showWslRestart() {
-  update({
-    runtime: {
-      ...status.runtime,
-      message:
-        'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
-      needsWsl: false,
-    },
-  });
+  const message =
+    'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.';
+  if (engineReady)
+    update({ runtime: { ...status.runtime, phase: 'error', message, needsWsl: false } });
+  else update({ phase: 'error', message, error: message, needsWsl: false });
 }
 
 async function installWslOnce() {
@@ -600,7 +597,8 @@ function remindWslOnce() {
     wslReminder ||
     wslInstalled ||
     !engineReady ||
-    (!welcomePassed && !onboardingCompleted) ||
+    !onboardingCompleted ||
+    !status.runtime?.needsWsl ||
     computerState?.error?.code !== 'NOD_WSL_REQUIRED'
   )
     return;
@@ -608,23 +606,26 @@ function remindWslOnce() {
   if (!window) return;
   wslReminder = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
-    if (!marker || marker.trigger || marker.readyAt) return;
+    if (!marker || marker.trigger || marker.readyAt || marker.remindedAt) return;
+    if (Date.parse(marker.requestedAt) > bootedAt) return;
     await writeFile(
       wslInstallMarker(),
-      JSON.stringify({ requestedAt: new Date().toISOString(), trigger: 'reminder' }),
+      JSON.stringify({ ...marker, remindedAt: new Date().toISOString() }),
       { mode: 0o600 },
     );
     const { response } = await dialog.showMessageBox(window, {
       type: 'question',
       message: 'Finish setting up Nod’s browser and workspace',
       detail:
-        'They need Windows Subsystem for Linux (WSL), which isn’t installed yet. Windows asks for administrator approval, and you restart your PC afterwards. Chat keeps working until then.',
+        'They need Windows Subsystem for Linux (WSL), which isn’t working on this PC yet. Windows asks for administrator approval, and you restart your PC afterwards. Chat keeps working until then.',
       buttons: ['Install WSL', 'Not now'],
       defaultId: 0,
       cancelId: 1,
       noLink: true,
     });
     if (response === 1) return captureWslInstall({ status: 'declined', trigger: 'reminder' });
+    for (let waited = 0; lifecycle.busy && waited < 120; waited++)
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     await installWslWith('reminder', { warmup: false });
     showWslRestart();
   })().catch(
@@ -4243,12 +4244,7 @@ else {
           return status;
         }
         await installWslWith('manual', { warmup: false });
-        const restart = 'Restart your PC, then open Nod again.';
-        if (engineReady)
-          update({
-            runtime: { ...status.runtime, phase: 'error', message: restart, needsWsl: false },
-          });
-        else update({ phase: 'error', message: restart, error: restart, needsWsl: false });
+        showWslRestart();
         return status;
       });
       ipcMain.handle('nod:runtime:choose-folder', (event) => {
