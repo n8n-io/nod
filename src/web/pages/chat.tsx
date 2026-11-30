@@ -202,7 +202,10 @@ function SenderOffer({ apps }: { apps: string[] }) {
           (slug) =>
             Object.hasOwn(senderApps, slug) &&
             catalog.data?.some((entry) => entry.slug === slug) &&
-            !connections.data!.some((entry) => entry.slug === slug && entry.status === 'connected'),
+            !connections.data!.some(
+              (entry) =>
+                entry.slug === slug && entry.status === 'connected' && !entry.reconnectRequired,
+            ),
         )
         .slice(0, 3)
     : [];

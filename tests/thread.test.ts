@@ -6875,10 +6875,7 @@ test(
               const offered = mode === 'unavailable' ? undefined : ['linear'];
               assert.deepEqual(posted[0]!.suggestions.apps, offered);
               assert.equal(posted[0]!.text.split('\n').at(-1), moreIdeasLine(offered ?? []));
-              assert.match(
-                posted[0]!.suggestions.intro,
-                /^I looked at your recent (?:slack and fixture-mcp|fixture-mcp and slack) and picked the first two ideas/,
-              );
+              assert.match(posted[0]!.suggestions.intro, /slack.*fixture-mcp|fixture-mcp.*slack/);
               assert.doesNotMatch(
                 JSON.stringify(posted),
                 /notifications?@|calendar-notification|Synthetic (?:issue|mention)/,

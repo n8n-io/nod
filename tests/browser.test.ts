@@ -9430,15 +9430,16 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const app = slug => ({ slug, name: slug, status: 'disconnected', triggersEnabled: false, direct: true });
       const linked = slug => ({ ...app(slug), status: 'connected', connectionId: 'synthetic-' + slug });
       let connected = false, releaseApps, releaseStatus, holdStatus = false, statusReads = 0;
-      const requests = [], captured = [];
+      const expired = { ...linked('trello'), reconnectRequired: true };
+      const requests = [], captured = [], sent = [];
       globalThis.fetch = async (path, options = {}) => {
         requests.push([path, options.method ?? 'GET']);
         if (path === '/api/apps') {
-          const list = connected ? [linked('linear'), linked('slack')] : [linked('linear')];
+          const list = connected ? [linked('linear'), expired, linked('slack')] : [linked('linear'), expired];
           if (!releaseApps) return new Promise(resolve => { releaseApps = () => resolve(Response.json(list)); });
           return Response.json(list);
         }
-        if (path === '/api/apps/catalog') return Response.json([app('slack'), app('linear')]);
+        if (path === '/api/apps/catalog') return Response.json(['slack', 'linear', 'trello', 'notion', 'asana'].map(app));
         if (path === '/api/apps/slack/connect') return Response.json({ url, attempt });
         if (path === '/api/apps/setup-status') {
           statusReads++;
@@ -9452,6 +9453,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       setRequestAccount('synthetic-owner');
       setAnalyticsClient({ init(_key, options) { this.options = options; }, capture(event, properties = {}) {
+        sent.push({ event, properties });
         const value = this.options.before_send({ event, properties }); if (value) captured.push(value); return value;
       }, _send_request() {}, set_config(options) { this.options = { ...this.options, ...options }; }, reset() {} });
       configureAnalytics({ enabled: true, distinctId: 'synthetic-installation', environment: 'development' }, 'web');
@@ -9459,7 +9461,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         threadId: 'synthetic-thread', turns: [], activity: [], tasks: [], verificationRequests: [], configuration: { llmReady: true },
         messages: [{ id: 'synthetic-suggestions', role: 'assistant', text: 'Synthetic ideas', attachments: [], turnId: null, createdAt: '2026-10-26T12:00:00Z',
           suggestions: { intro: 'Synthetic ideas', tasks: [{ id: 'synthetic-task', title: 'Synthetic task', source: 'web', kind: 'now', origin: 'learned' }],
-            apps: ['github', 'linear', 'slack'] } }],
+            apps: ['github', 'linear', 'slack', 'trello', 'notion', 'asana'] } }],
       };
       const root = createRoot(document.getElementById('root'));
       const settle = async check => {
@@ -9467,7 +9469,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.ok(check(), 'Expected the offer to settle');
       };
       const offer = () => document.querySelector('.task-follow-up');
-      const buttons = () => [...offer().querySelectorAll('button')].map(button => button.getAttribute('aria-label'));
+      const buttons = () => [...offer().querySelectorAll('button.sender-app')].map(button => button.getAttribute('aria-label'));
       const events = event => captured.filter(item => item.event === event).map(item => item.properties.entry);
       try {
         await act(async () => root.render(createElement(Chat, { ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {} })));
@@ -9477,9 +9479,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.doesNotMatch(offer().textContent, /Linear|Slack|GitHub/);
         await act(async () => releaseApps());
         await settle(() => buttons().length);
-        assert.deepEqual(buttons(), ['Connect Slack']);
-        assert.match(offer().textContent, /Slack/);
-        assert.doesNotMatch(offer().textContent, /Linear|GitHub/);
+        assert.deepEqual(buttons(), ['Connect Slack', 'Connect Trello', 'Connect Notion']);
+        assert.doesNotMatch(offer().textContent, /Linear|GitHub|Asana/);
         await act(async () => offer().querySelector('button').click());
         await settle(() => statusReads > 0);
         assert.ok(requests.some(([path, method]) => path === '/api/apps/slack/connect' && method === 'POST'));
@@ -9488,12 +9489,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         holdStatus = true;
         await act(async () => window.dispatchEvent(new Event('focus')));
         await settle(() => releaseStatus && !/Slack/.test(offer().textContent));
-        assert.deepEqual(buttons(), []);
+        assert.deepEqual(buttons(), ['Connect Trello', 'Connect Notion', 'Connect Asana']);
         assert.deepEqual(events('app_connection_completed'), []);
         await act(async () => releaseStatus());
         await settle(() => events('app_connection_completed').length);
         assert.deepEqual(events('app_connection_completed'), ['suggestions']);
-        assert.equal(JSON.stringify(captured).includes(url), false);
+        assert.doesNotMatch(JSON.stringify([sent, captured]), new RegExp('example[.]test|' + attempt));
       } finally { configureAnalytics(undefined); await act(async () => root.unmount()); dom.window.close(); }
     `,
     });
