@@ -7,7 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type SetStateAction,
+  type ComponentProps,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ArrowDown, Check, CornerUpLeft, LoaderCircle, Repeat, Route } from '../components/icons';
@@ -24,6 +24,7 @@ import type {
 } from '../../shared/contracts';
 import type { SuggestedTask, TaskSuggestions } from '../../shared/onboarding';
 import type { TrustView } from '../../shared/trust';
+import { describeModelFailure } from '../../shared/model-quota';
 import { appPages } from '../../shared/app-links';
 import { choiceAnswerText, type QuestionAnswer } from '../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
@@ -318,6 +319,29 @@ function TaskCards({
     </article>
   );
 }
+function ChatComposer({
+  ready,
+  modelReady,
+  onEdit,
+  ...props
+}: Omit<ComponentProps<typeof Composer>, 'text' | 'setText'> & {
+  modelReady: boolean;
+  onEdit?(): void;
+}) {
+  const [text, setText] = useState('');
+  return (
+    <Composer
+      {...props}
+      ready={ready && (modelReady || text.trim().toLowerCase() === '/clear')}
+      text={text}
+      setText={(value) => {
+        setText(value);
+        onEdit?.();
+      }}
+    />
+  );
+}
+
 export function Chat({
   ownerId,
   state,
@@ -398,11 +422,6 @@ export function Chat({
       ),
     [connections],
   );
-  const [text, setDraftText] = useState('');
-  function setText(value: SetStateAction<string>) {
-    setDraftText(value);
-    setReplyNotice('');
-  }
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [recovering, setRecovering] = useState(false);
@@ -1184,7 +1203,7 @@ export function Chat({
     pendingSends.current = 0;
     retry.current = null;
     requestedSends.current = [];
-    setText('');
+    setReplyNotice('');
     setSending(false);
     setError('');
     setStopping(false);
@@ -1816,11 +1835,7 @@ export function Chat({
         .filter((item) => item.result && !item.result.sent && item.result.restoreText)
         .map((item) => item.text);
       requestedSends.current = [];
-      if (unsent.length) {
-        const restored = unsent.join('\n\n');
-        if (!composer.current?.prependText(restored))
-          setText((current) => [restored, current].filter(Boolean).join('\n\n'));
-      }
+      if (unsent.length) composer.current?.prependText(unsent.join('\n\n'));
       composer.current?.focus();
     });
   }, [requestedMessage, state.configuration.llmReady, welcoming]);
@@ -2572,6 +2587,57 @@ export function Chat({
                           setReplyTo((current) => (replying(current?.id) ? null : current));
                         return result.sent;
                       }}
+                      onDismiss={async () => {
+                        const target = cardQuestions.get(message.id) ?? message;
+                        const replying = (id?: string) => id === message.id || id === target.id;
+                        const clearReply = () => {
+                          setUnavailableQuestions(
+                            (current) => new Set([...current, message.id, target.id]),
+                          );
+                          setReplyTo((current) => {
+                            if (!replying(current?.id)) return current;
+                            if (!composer.current?.hasDraft()) return null;
+                            if (!current?.answerQuestion) return current;
+                            const { answerQuestion: _, ...rest } = current;
+                            return rest;
+                          });
+                        };
+                        const interactionId = target.interaction?.id;
+                        if (interactionId) {
+                          if (target.interaction?.status !== 'open') {
+                            clearReply();
+                            return true;
+                          }
+                          try {
+                            await post(`/api/interactions/${interactionId}/dismiss`, {});
+                            clearReply();
+                            return true;
+                          } catch (caught) {
+                            const code = (caught as { code?: string })?.code;
+                            if (code === 'interaction_closed' || code === 'interaction_not_found') {
+                              clearReply();
+                              return true;
+                            }
+                            throw caught;
+                          }
+                        }
+                        if (!target.answerChoicesPending) {
+                          clearReply();
+                          return true;
+                        }
+                        try {
+                          await post(`/api/messages/${target.id}/dismiss`, {});
+                          clearReply();
+                          return true;
+                        } catch (caught) {
+                          const code = (caught as { code?: string })?.code;
+                          if (code === 'question_not_found' || code === 'question_unavailable') {
+                            clearReply();
+                            return true;
+                          }
+                          throw caught;
+                        }
+                      }}
                       onApprove={
                         message.approval
                           ? async (approved, label) => {
@@ -2817,38 +2883,46 @@ export function Chat({
             !state.chatRecovery &&
             (state.configuration.modelIssue ||
               (modelFailed &&
-                (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) && (
-              <Notice kind="info">
-                {state.configuration.modelIssue
-                  ? `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
-                  : 'Your model’s last request failed.'}
-                <span className="notice-actions">
-                  {modelAdvice && state.configuration.modelAlternative && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={recovering || working || sending}
-                      onClick={() => void recover(state.configuration.modelAlternative)}
-                    >
-                      Use {state.configuration.modelAlternative.label}
-                    </Button>
-                  )}
-                  {failedRequest && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={recovering || working || sending}
-                      onClick={() => void recover()}
-                    >
-                      Try again
-                    </Button>
-                  )}
-                  {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
-                </span>
-              </Notice>
-            )}
+                (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) &&
+            (() => {
+              const issueSummary = state.configuration.modelIssue
+                ? describeModelFailure(state.configuration.modelIssue.reason)
+                : undefined;
+              return (
+                <Notice kind="info">
+                  {state.configuration.modelIssue
+                    ? issueSummary
+                      ? `Your model connection needs attention: ${issueSummary.title}.`
+                      : `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
+                    : 'Your model’s last request failed.'}
+                  <span className="notice-actions">
+                    {modelAdvice && state.configuration.modelAlternative && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={recovering || working || sending}
+                        onClick={() => void recover(state.configuration.modelAlternative)}
+                      >
+                        Use {state.configuration.modelAlternative.label}
+                      </Button>
+                    )}
+                    {failedRequest && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={recovering || working || sending}
+                        onClick={() => void recover()}
+                      >
+                        Try again
+                      </Button>
+                    )}
+                    {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
+                  </span>
+                </Notice>
+              );
+            })()}
           {spendingPaused && trust?.limit && (
             <Notice kind="info">
               You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or
@@ -2860,7 +2934,7 @@ export function Chat({
               unreadPositioned.current = currentUnreadVisit.current;
             }}
           >
-            <Composer
+            <ChatComposer
               key={`${ownerId}.${threadId}`}
               active={visible}
               ref={composer}
@@ -2869,14 +2943,10 @@ export function Chat({
               restoreReply={(saved) => {
                 if (!saved || !hiddenMessageIds.current.has(saved.id)) setReplyTo(saved);
               }}
-              ready={
-                (state.configuration.llmReady || text.trim().toLowerCase() === '/clear') &&
-                !welcoming &&
-                !recovering
-              }
+              ready={!welcoming && !recovering}
+              modelReady={state.configuration.llmReady}
               busy={connected && working}
-              text={text}
-              setText={setText}
+              onEdit={replyNotice ? () => setReplyNotice('') : undefined}
               replyTo={replyTo}
               replyPreviewPending={Boolean(
                 replyTo && replyNeedsValidation(replyTo.id) && !replyValidationFailed(replyTo.id),

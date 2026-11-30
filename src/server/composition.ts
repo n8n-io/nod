@@ -2268,7 +2268,7 @@ async function initializeApplication(
   const trust = createTrust({
     pool,
     ownerId,
-    review: async (instructions, input, signal, question) => {
+    review: async (instructions, input, signal, question, responseSchema) => {
       if (question) {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
         instructions +=
@@ -2277,7 +2277,7 @@ async function initializeApplication(
             : `\nReply with only JSON with one property, ${JSON.stringify(question.name)}. Its value must be one of: ${values}.`;
       }
       return trustCurator.configured
-        ? trustCurator.curate({ task: 'review', instructions, input }, signal)
+        ? trustCurator.curate({ task: 'review', instructions, input, responseSchema }, signal)
         : undefined;
     },
     ...(adapters.trustModel === 'decision' && adapters.trustDecisions

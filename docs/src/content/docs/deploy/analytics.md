@@ -270,15 +270,17 @@ Category views show the observed mix, execution outcomes and duration, known mod
 
 ### Outputs and answer choices
 
-| Event                     | What it records                                                                                                       |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `output_created`          | Committed assistant presentation or file delivery, by kind and count.                                                 |
-| `presentation_viewed`     | Visible image/map/flights/seats/booking/chart/apps/diagram/items/schedule/facts/compare/draft presentation.           |
-| `presentation_action`     | Presentation kind, message/drawer location, and successful open/copy action.                                          |
-| `artifact_viewed`         | Artifact kind and message/drawer location.                                                                            |
-| `artifact_action`         | Kind, message/drawer/commands/composer location, and copy/download/download-request/open/reveal/reuse-request action. |
-| `answer_choices_viewed`   | Single/multiple mode and number offered (one to six).                                                                 |
-| `answer_choices_selected` | The same context and number successfully selected (one to six).                                                       |
+| Event                     | What it records                                                                                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `output_created`          | Committed assistant presentation or file delivery, by kind and count.                                                                                                                  |
+| `presentation_viewed`     | Visible image/map/flights/seats/booking/chart/apps/diagram/items/schedule/facts/compare/draft presentation.                                                                            |
+| `presentation_action`     | Presentation kind, message/drawer location, and successful open/copy action.                                                                                                           |
+| `schedule_notice_viewed`  | A visible schedule notice in chat, by kind: failed at the model, at the spending limit, offline or another way, ran late, or ran after skipped runs. No schedule name, time or reason. |
+| `schedule_notice_action`  | The same kind and what was used on the notice: a started **Run now**, or the Models, Usage or server link.                                                                             |
+| `artifact_viewed`         | Artifact kind and message/drawer location.                                                                                                                                             |
+| `artifact_action`         | Kind, message/drawer/commands/composer location, and copy/download/download-request/open/reveal/reuse-request action.                                                                  |
+| `answer_choices_viewed`   | Single/multiple mode and number offered (one to six).                                                                                                                                  |
+| `answer_choices_selected` | The same context and number successfully selected (one to six).                                                                                                                        |
 
 Views require a visible app and content intersecting its viewport. Repeated mounting doesn't count again within the current capture period. These observations aren't unique files or a linked conversion funnel.
 

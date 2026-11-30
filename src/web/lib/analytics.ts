@@ -75,6 +75,11 @@ type AnalyticsEvents = {
     action: 'open' | 'copy';
     location: 'message' | 'drawer';
   };
+  schedule_notice_viewed: { kind: ScheduleNoticeKind };
+  schedule_notice_action: {
+    kind: ScheduleNoticeKind;
+    action: 'run_now' | 'models' | 'usage' | 'server';
+  };
   answer_choices_viewed: { multiple: boolean; option_count: number };
   answer_choices_selected: { multiple: boolean; option_count: number; selected_count: number };
   phone_offer_viewed: { path: 'chat' | 'form' };
@@ -165,6 +170,15 @@ const presentationKinds = [
   'compare',
   'draft',
 ];
+const scheduleNoticeKinds = [
+  'failed_model',
+  'failed_usage',
+  'failed_offline',
+  'failed_other',
+  'ran_late',
+  'ran_after_skips',
+] as const;
+export type ScheduleNoticeKind = (typeof scheduleNoticeKinds)[number];
 const artifactKinds = [
   'image',
   'sticker',
@@ -238,6 +252,11 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
     kind: presentationKinds,
     action: ['open', 'copy'],
     location: ['message', 'drawer'],
+  },
+  schedule_notice_viewed: { kind: scheduleNoticeKinds },
+  schedule_notice_action: {
+    kind: scheduleNoticeKinds,
+    action: ['run_now', 'models', 'usage', 'server'],
   },
   answer_choices_viewed: { multiple: [true, false], option_count: [1, 2, 3, 4, 5, 6] },
   answer_choices_selected: {
@@ -516,7 +535,9 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       event.event === 'phone_offer_answered' ||
       event.event === 'chat_message_sent' ||
       event.event === 'login_item_observed' ||
-      event.event === 'presentation_action') &&
+      event.event === 'presentation_action' ||
+      event.event === 'schedule_notice_viewed' ||
+      event.event === 'schedule_notice_action') &&
     Object.entries(allowed).some(([key, values]) => !values.includes(event.properties[key]))
   )
     return null;
@@ -894,7 +915,11 @@ export function takeAppConnectionAnalytics(id: string) {
 
 export function observeAnalyticsView<
   Event extends
-    'presentation_viewed' | 'artifact_viewed' | 'answer_choices_viewed' | 'phone_offer_viewed',
+    | 'presentation_viewed'
+    | 'artifact_viewed'
+    | 'answer_choices_viewed'
+    | 'phone_offer_viewed'
+    | 'schedule_notice_viewed',
 >(element: HTMLElement, key: string, event: Event, properties: AnalyticsEvents[Event]) {
   const account = requestAccountVersion();
   let intersecting = false;
