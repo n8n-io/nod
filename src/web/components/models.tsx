@@ -110,6 +110,7 @@ const modelProviderLogos: Partial<Record<ModelProvider, string>> = {
   'xiaomi-token-plan-sgp': 'models/xiaomi',
   zai: 'models/zai',
   'zai-coding-cn': 'models/zai',
+  bifrost: 'models/bifrost',
   compatible: 'server',
 };
 
