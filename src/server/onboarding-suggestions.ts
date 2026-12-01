@@ -999,21 +999,25 @@ export function createOnboardingSuggestions(options: {
       const several = chosen.tasks.length > 1;
       const intro = several
         ? `${lead} are ${chosen.tasks.length === 2 ? 'two' : 'three'} things I can help with:`
-        : `${lead}’s one thing I can help with:`;
-      const close = chosen.connected
-        ? several
-          ? 'Reply with a number, or tell me to dig deeper for more ideas.'
-          : 'Want me to start, or should I dig deeper for more ideas?'
-        : several
-          ? 'Reply with a number and I’ll get started.'
-          : 'Want me to start?';
+        : first!.kind === 'ongoing'
+          ? `${lead}’s something I can keep on top of for you: “${first!.title}”. Want me to set it up?`
+          : `${lead}’s one thing I can do next: “${first!.title}”. Want me to start?`;
+      const more = 'tell me to dig deeper for more ideas.';
       const id = await insert(
         client,
         thread.id,
         [
           intro,
-          chosen.tasks.map((task, index) => `${index + 1}. ${task.title}`).join('\n'),
-          close,
+          ...(several
+            ? [
+                chosen.tasks.map((task, index) => `${index + 1}. ${task.title}`).join('\n'),
+                chosen.connected
+                  ? `Reply with a number, or ${more}`
+                  : 'Reply with a number and I’ll get started.',
+              ]
+            : chosen.connected
+              ? [`Or ${more}`]
+              : []),
           ...(chosen.connected && apps.length ? [senderLine(apps)] : []),
         ].join('\n\n'),
         {

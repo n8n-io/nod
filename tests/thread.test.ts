@@ -7582,6 +7582,7 @@ test(
               ),
               [[title, reply], [other]],
             );
+            assert.ok((await offerMessages())[1].text.includes(`“${other}”. Want me to`));
 
             const second = await fresh({
               ...learned,
