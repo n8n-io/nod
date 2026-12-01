@@ -577,6 +577,7 @@ export function startDesktopUpdateChecks({
   interval = 6 * 60 * 60 * 1000,
   retry = 60_000,
 }) {
+  return () => {};
   let timer;
   let failures = 0;
   let pending = false;
