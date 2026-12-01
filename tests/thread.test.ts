@@ -435,6 +435,8 @@ test(
     const discarded: string[] = [];
     const planInputs: Array<{ owner: string; input: object }> = [];
     let planAnswer: (owner: string) => unknown = () => null;
+    let followAnswer: unknown = { offer: null };
+    const followInputs: object[] = [];
     let planGate: Promise<void> | undefined;
     const suggestionApps = new Map<string, Connection[]>();
     const onboardingFor = (
@@ -452,6 +454,10 @@ test(
             return configured();
           },
           curate: async ({ task, input }) => {
+            if (task === 'ideas') {
+              followInputs.push(structuredClone(input));
+              return followAnswer;
+            }
             assert.equal(task, 'plan');
             planInputs.push({ owner, input: structuredClone(input) });
             await planGate;
@@ -7769,6 +7775,50 @@ test(
             );
             await offers.offer();
             assert.equal((await offerMessages()).length, 4);
+
+            const linked = await fresh(learned);
+            await quietFor(linked.turnId);
+            followAnswer = {
+              offer: 'See https://synthetic.example for the Juniper notes. Want me to open it?',
+              title: 'Open the Juniper notes',
+              kind: 'now',
+            };
+            await offers.offer();
+            assert.deepEqual(
+              (await offerMessages()).map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [[title, reply]],
+            );
+            const continued = await fresh(learned, 'Compare synthetic Juniper quotes');
+            await quietFor(continued.turnId);
+            const next = 'I compared the Juniper quotes. Want me to check for new ones every week?';
+            followAnswer = {
+              offer: next,
+              title: 'Check for new Juniper quotes every week',
+              kind: 'ongoing',
+            };
+            const asked = followInputs.length;
+            const followBefore = analyticsEvents.length;
+            await offers.offer();
+            await offers.offer();
+            const follow = await offerMessages();
+            assert.equal(follow.length, 1);
+            assert.equal(follow[0].text, next);
+            assert.equal(follow[0].turn_id, null);
+            assert.equal(followInputs.length, asked + 1);
+            assert.ok(
+              JSON.stringify(followInputs.at(-1)).includes('Compare synthetic Juniper quotes'),
+            );
+            const followEvents = analyticsEvents
+              .slice(followBefore)
+              .filter(({ event }) => event === 'onboarding_offer_sent');
+            assert.deepEqual(
+              followEvents.map(({ properties }) => [properties.kind, properties.source]),
+              [['ongoing', 'conversation']],
+            );
+            assert.doesNotMatch(JSON.stringify(followEvents), /Juniper/);
+            followAnswer = { offer: null };
           } finally {
             suggestionApps.delete(ownerId);
             await waitFor(settledThread);
