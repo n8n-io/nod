@@ -933,7 +933,9 @@ export function createOnboardingSuggestions(options: {
       ? accounts.find((account) => account.slug === first.source)?.name
       : undefined;
     return {
-      tasks: [first, ...(second ? [second] : [])].map((task) => ({ ...task, id: randomUUID() })),
+      tasks: [...new Set([first, ...(second ? [second] : []), ...queue])]
+        .slice(0, connected ? 3 : 2)
+        .map((task) => ({ ...task, id: randomUUID() })),
       connected,
       seen: connected
         ? (row.prepared?.seen ?? []).filter(
@@ -954,7 +956,8 @@ export function createOnboardingSuggestions(options: {
          ORDER BY m.created_at,m.id LIMIT 1) reply
        WHERE s.owner_id=$1 AND s.offer_answered_at IS NULL AND offer.id=s.offer_message_id AND offer.owner_id=s.owner_id
        RETURNING CASE WHEN reply.text<>'/clear' THEN EXISTS (
-         SELECT 1 FROM jsonb_array_elements(offer.suggestions->'tasks') task WHERE task->>'title'=reply.text) END AS started`,
+         SELECT 1 FROM jsonb_array_elements(offer.suggestions->'tasks') WITH ORDINALITY task(idea,position)
+         WHERE idea->>'title'=reply.text OR btrim(reply.text,' .')=position::text) END AS started`,
       [owner],
     );
     for (const row of answered.rows)
@@ -989,29 +992,35 @@ export function createOnboardingSuggestions(options: {
       if (!claimed.rowCount) return;
       const [first] = chosen.tasks;
       const lead = chosen.connected
-        ? `Now that ${chosen.connected} is connected, here`
+        ? `Done, ${chosen.connected} is connected. I took a quick look and here`
         : chosen.name
           ? `From what I saw in your ${chosen.name}, here`
           : 'Here';
-      const intro =
-        chosen.tasks.length > 1
-          ? `${lead} are two things I can take on. Tap one and I’ll get started.`
-          : first!.kind === 'ongoing'
-            ? `${lead}’s something I can keep on top of for you. Want me to take it on?`
-            : `${lead}’s one thing I can do next. Want me to start?`;
+      const several = chosen.tasks.length > 1;
+      const intro = several
+        ? `${lead} are ${chosen.tasks.length === 2 ? 'two' : 'three'} things I can help with:`
+        : `${lead}’s one thing I can help with:`;
+      const close = chosen.connected
+        ? several
+          ? 'Reply with a number, or tell me to dig deeper for more ideas.'
+          : 'Want me to start, or should I dig deeper for more ideas?'
+        : several
+          ? 'Reply with a number and I’ll get started.'
+          : 'Want me to start?';
       const id = await insert(
         client,
         thread.id,
         [
           intro,
-          ...chosen.tasks.map((task) => `- ${task.title}`),
+          chosen.tasks.map((task, index) => `${index + 1}. ${task.title}`).join('\n'),
+          close,
           ...(chosen.connected && apps.length ? [senderLine(apps)] : []),
-        ].join('\n'),
+        ].join('\n\n'),
         {
           intro,
           tasks: chosen.tasks,
           offer: true,
-          ...(chosen.connected ? { connected: true, ...(apps.length ? { apps } : {}) } : {}),
+          ...(chosen.connected ? { connected: true } : {}),
         },
       );
       await client.query(

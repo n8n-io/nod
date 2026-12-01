@@ -7534,6 +7534,7 @@ test(
               [title, reply],
             );
             assert.match(offered[0].text, /Slack/);
+            assert.ok(offered[0].text.includes(`1. ${title}\n2. ${reply}`));
             assert.equal(
               (
                 await db.pool.query('SELECT count(*)::int AS count FROM turns WHERE owner_id=$1', [
@@ -7552,7 +7553,7 @@ test(
             assert.equal(offerEvents()[0]!.properties.kind, 'ongoing');
             assert.doesNotMatch(JSON.stringify(offerEvents()), /Juniper|slack/i);
 
-            const accepted = await thread.submitUserMessage(title);
+            const accepted = await thread.submitUserMessage('1');
             await waitFor(settled(accepted.turnId));
             assert.equal(
               await assertStartedByOwner(db.pool, ownerId, accepted, 'Not started by the owner.'),
@@ -7719,11 +7720,17 @@ test(
               ),
               [
                 [title, reply],
-                ['Brief me on Juniper mail every morning', 'Triage the Juniper backlog'],
+                [
+                  'Brief me on Juniper mail every morning',
+                  'Triage the Juniper backlog',
+                  'Review new Juniper issues every Monday',
+                ],
               ],
             );
-            assert.match(joined[1].text, /Gmail/);
-            assert.deepEqual(joined[1].suggestions.apps, ['notion']);
+            assert.match(
+              joined[1].text,
+              /Gmail is connected[\s\S]*\n3\. [\s\S]*dig deeper[\s\S]*Notion/,
+            );
             assert.deepEqual(reads, ['gmail']);
             assert.deepEqual(
               analyticsEvents

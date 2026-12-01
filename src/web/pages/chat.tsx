@@ -189,7 +189,7 @@ function Working({
   );
 }
 
-function SenderOffer({ apps, lead = true }: { apps: string[]; lead?: boolean }) {
+function SenderOffer({ apps }: { apps: string[] }) {
   const connections = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const signIn = useAppSignIn({
@@ -211,7 +211,7 @@ function SenderOffer({ apps, lead = true }: { apps: string[]; lead?: boolean }) 
         )
         .slice(0, 3)
     : [];
-  if (!offered.length) return lead ? <p className="task-bubble">{moreIdeasLead}</p> : null;
+  if (!offered.length) return <p className="task-bubble">{moreIdeasLead}</p>;
   const start = (slug: string) =>
     void signIn.connect({
       service: slug,
@@ -222,7 +222,7 @@ function SenderOffer({ apps, lead = true }: { apps: string[]; lead?: boolean }) 
   return (
     <>
       <p className="task-bubble">
-        {lead && `${moreIdeasLead} `}You also get email from{' '}
+        {moreIdeasLead} You also get email from{' '}
         {offered.map((slug, index) => (
           <Fragment key={slug}>
             {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
@@ -372,18 +372,14 @@ function TaskCards({
     >
       <div className="task-suggestions">
         <p className="task-bubble">{suggestions.intro}</p>
-        <div className={`task-cards${suggestions.offer ? ' task-cards-offer' : ''}`}>
-          {suggestions.tasks.map(card)}
-        </div>
-        {(!suggestions.offer || Boolean(suggestions.apps?.length)) && (
-          <Rise show={shown} index={suggestions.tasks.length} className="task-follow-up">
-            {suggestions.apps?.length ? (
-              <SenderOffer apps={suggestions.apps} lead={!suggestions.offer} />
-            ) : (
-              <p className="task-bubble">{moreIdeasLead}</p>
-            )}
-          </Rise>
-        )}
+        <div className="task-cards">{suggestions.tasks.map(card)}</div>
+        <Rise show={shown} index={suggestions.tasks.length} className="task-follow-up">
+          {suggestions.apps?.length ? (
+            <SenderOffer apps={suggestions.apps} />
+          ) : (
+            <p className="task-bubble">{moreIdeasLead}</p>
+          )}
+        </Rise>
       </div>
     </article>
   );
@@ -2519,7 +2515,7 @@ export function Chat({
                       <span aria-hidden="true">New messages</span>
                     </div>
                   )}
-                  {message.suggestions ? (
+                  {message.suggestions && !message.suggestions.offer ? (
                     <TaskCards
                       id={message.id}
                       grouped={
@@ -2536,15 +2532,7 @@ export function Chat({
                           persistedIds,
                         )
                       }
-                      disabled={
-                        !state.configuration.llmReady ||
-                        welcoming ||
-                        spendingPaused ||
-                        (message.suggestions.offer === true &&
-                          allMessages
-                            .slice(allMessages.findIndex((item) => item.id === message.id) + 1)
-                            .some((item) => item.role === 'user' && !item.cardAnswer))
-                      }
+                      disabled={!state.configuration.llmReady || welcoming || spendingPaused}
                       onStart={(task, position) => {
                         captureAnalytics('task_card_started', {
                           ...(task.kind
