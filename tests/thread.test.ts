@@ -7747,8 +7747,9 @@ test(
             );
             assert.match(
               joined[1].text,
-              /Gmail[\s\S]*Brief you on Juniper mail every morning[\s\S]*Triage your Juniper backlog[\s\S]*Notion/,
+              /Gmail[\s\S]*Brief you on Juniper mail every morning[\s\S]*Triage your Juniper backlog/,
             );
+            assert.deepEqual(joined[1].suggestions.apps, ['notion']);
             assert.deepEqual(reads, ['gmail']);
             assert.deepEqual(
               analyticsEvents

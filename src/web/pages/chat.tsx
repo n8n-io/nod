@@ -189,7 +189,7 @@ function Working({
   );
 }
 
-function SenderOffer({ apps }: { apps: string[] }) {
+function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolean }) {
   const connections = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const signIn = useAppSignIn({
@@ -211,7 +211,7 @@ function SenderOffer({ apps }: { apps: string[] }) {
         )
         .slice(0, 3)
     : [];
-  if (!offered.length) return <p className="task-bubble">{moreIdeasLead}</p>;
+  if (!offered.length) return standalone ? null : <p className="task-bubble">{moreIdeasLead}</p>;
   const start = (slug: string) =>
     void signIn.connect({
       service: slug,
@@ -219,10 +219,10 @@ function SenderOffer({ apps }: { apps: string[] }) {
         ?.connectionId,
     });
   const issue = signInIssue(signIn) || signIn.error;
-  return (
+  const content = (
     <>
       <p className="task-bubble">
-        {moreIdeasLead} You also get email from{' '}
+        {!standalone && `${moreIdeasLead} `}You also get email from{' '}
         {offered.map((slug, index) => (
           <Fragment key={slug}>
             {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
@@ -253,6 +253,13 @@ function SenderOffer({ apps }: { apps: string[] }) {
         </p>
       )}
     </>
+  );
+  return standalone ? (
+    <article className="message message-assistant message-grouped" aria-label="Nod">
+      <div className="task-suggestions">{content}</div>
+    </article>
+  ) : (
+    content
   );
 }
 
@@ -2766,6 +2773,9 @@ export function Chat({
                       }
                     />
                   )}
+                  {message.suggestions?.offer && message.suggestions.apps?.length ? (
+                    <SenderOffer apps={message.suggestions.apps} standalone />
+                  ) : null}
                   {message.id === phoneOfferMessageId && phoneOffer && (
                     <PhoneOfferCard
                       offer={phoneOffer}

@@ -9,7 +9,7 @@ import {
   type SuggestedTask,
   type TaskSuggestions,
 } from '../shared/onboarding.ts';
-import { senderApps as knownSenders, moreIdeasLine, senderLine } from '../shared/sender-apps.ts';
+import { senderApps as knownSenders, moreIdeasLine } from '../shared/sender-apps.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
 import { ownerLanguage } from './communication.ts';
 import { pool } from './db.ts';
@@ -1140,7 +1140,6 @@ export function createOnboardingSuggestions(options: {
             : chosen.connected
               ? [`Or ${more}`]
               : []),
-          ...(chosen.connected && apps.length ? [senderLine(apps)] : []),
         ].join('\n\n'),
         {
           intro,
@@ -1148,7 +1147,7 @@ export function createOnboardingSuggestions(options: {
             said[index] ? { ...task, pitch: said[index] } : task,
           ),
           offer: true,
-          ...(chosen.connected ? { connected: true } : {}),
+          ...(chosen.connected ? { connected: true, ...(apps.length ? { apps } : {}) } : {}),
         },
       );
       await client.query(
