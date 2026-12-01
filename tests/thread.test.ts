@@ -7657,15 +7657,22 @@ test(
                     : {
                         intro: 'Choose a task.',
                         tasks: [
-                          { kind: 'now', title: 'Triage the Juniper backlog', source: 'gmail' },
+                          {
+                            kind: 'now',
+                            title: 'Triage the Juniper backlog',
+                            pitch: 'triage your Juniper backlog.',
+                            source: 'gmail',
+                          },
                           {
                             kind: 'ongoing',
                             title: 'Review new Juniper issues every Monday',
+                            pitch: 'review your new Juniper issues every Monday',
                             source: 'gmail',
                           },
                           {
                             kind: 'ongoing',
                             title: 'Brief me on Juniper mail every morning',
+                            pitch: 'brief you on Juniper mail every morning',
                             source: 'gmail',
                             daily: true,
                           },
@@ -7730,7 +7737,7 @@ test(
             );
             assert.match(
               joined[1].text,
-              /Gmail is connected[\s\S]*\n3\. [\s\S]*dig deeper[\s\S]*Notion/,
+              /Gmail is connected[\s\S]*\n1\. Brief you on Juniper mail every morning\n2\. Triage your Juniper backlog\n3\. [\s\S]*dig deeper[\s\S]*Notion/,
             );
             assert.deepEqual(reads, ['gmail']);
             assert.deepEqual(
