@@ -14719,9 +14719,9 @@ test('Ollama discovery uses the loaded context for model registration and comple
   assert.ok(!calls.includes('/api/ps'));
 });
 
-test('a model stream that stalls after its initial SSE event still times out on inter-event silence', async (t) => {
+test('a model stream that stalls after its first event outlasts the first-event limit and times out on the longer silence limit', async (t) => {
   const { setImmediate } = await import('node:timers/promises');
-  const { createPiModelBackend, createPiModelRuntime, modelFirstEventMs } =
+  const { createPiModelBackend, createPiModelRuntime, modelFirstEventMs, modelStreamSilenceMs } =
     await import('../src/providers/pi/models.ts');
   const backend = createPiModelBackend({
     fetch: async () => {
@@ -14779,8 +14779,11 @@ test('a model stream that stalls after its initial SSE event still times out on 
   await setImmediate();
   t.mock.timers.tick(modelFirstEventMs);
   await setImmediate();
+  assert.equal(streamAborted, false);
+  t.mock.timers.tick(modelStreamSilenceMs);
+  await setImmediate();
   assert.equal(streamAborted, true);
   const reply = await completion;
   assert.equal(reply.stopReason, 'error');
-  assert.match(reply.errorMessage!, /sent no response for 90 seconds, so the request timed out/);
+  assert.match(reply.errorMessage!, /stopped responding for 600 seconds, so the request timed out/);
 });

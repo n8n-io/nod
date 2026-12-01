@@ -69,6 +69,7 @@ const reconnectChatGpt = `Reconnect your ChatGPT account in ${appPages['/setting
 
 export const localModelSilenceMs = 30 * 60_000;
 export const modelFirstEventMs = 90_000;
+export const modelStreamSilenceMs = 10 * 60_000;
 
 function supportedModel(model: Model<Api>): Model<Api> {
   if (model.provider === 'groq' && model.id.startsWith('qwen/'))
@@ -1297,13 +1298,19 @@ export async function createPiModelRuntime(
     let completeRequest: ((error?: string, status?: number) => Promise<void>) | undefined;
     let settleBudget: ((spentUsd: number | null) => Promise<void>) | undefined;
     const silence = new AbortController();
-    const silenceBudgetMs =
-      access.provider === 'compatible' ? localModelSilenceMs : modelFirstEventMs;
+    const quiet = { ms: 0, streaming: false };
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const heard = () => clearTimeout(silenceTimer);
-    const armSilence = () => {
+    const armSilence = (streaming: boolean) => {
       heard();
-      silenceTimer = setTimeout(() => silence.abort(), silenceBudgetMs);
+      quiet.streaming = streaming;
+      quiet.ms =
+        access.provider === 'compatible'
+          ? localModelSilenceMs
+          : streaming
+            ? modelStreamSilenceMs
+            : modelFirstEventMs;
+      silenceTimer = setTimeout(() => silence.abort(), quiet.ms);
       silenceTimer.unref?.();
     };
     const guardedFetch =
@@ -1331,7 +1338,7 @@ export async function createPiModelRuntime(
         await options?.onResponse?.(response, model);
       },
       onProviderStreamEvent: async (event, model) => {
-        armSilence();
+        armSilence(true);
         phase = 'stream';
         if (model.api === 'openai-completions') textContentParts(event);
         await options?.onProviderStreamEvent?.(event, model);
@@ -1480,7 +1487,7 @@ export async function createPiModelRuntime(
             : null;
         });
         phase = 'payload';
-        armSilence();
+        armSilence(false);
         return prepared;
       },
     });
@@ -1504,7 +1511,7 @@ export async function createPiModelRuntime(
           if (event.type === 'done' || event.type === 'error') heard();
           if (event.type === 'error' && silence.signal.aborted && !options?.signal?.aborted) {
             event.error.stopReason = 'error';
-            event.error.errorMessage = `${modelProviderNames[access.provider]} sent no response for ${silenceBudgetMs / 1000} seconds, so the request timed out.`;
+            event.error.errorMessage = `${modelProviderNames[access.provider]} ${quiet.streaming ? 'stopped responding' : 'sent no response'} for ${quiet.ms / 1000} seconds, so the request timed out.`;
           }
           if (event.type === 'error') {
             const error = event.error;

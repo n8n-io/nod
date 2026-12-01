@@ -6342,7 +6342,10 @@ test(
             result: { id: 123456, is_bot: true, first_name: 'Fixture', username: 'fixture_bot' },
           }),
         );
-      if (url.includes('graph.facebook.com') && (!init?.method || init.method === 'GET'))
+      if (
+        new URL(url).hostname === 'graph.facebook.com' &&
+        (!init?.method || init.method === 'GET')
+      )
         return Promise.resolve(Response.json({ verified_name: 'Fixture' }));
       seenSignals.push(Boolean(init?.signal));
       return new Promise<Response>((_resolve, reject) => {
