@@ -32,6 +32,7 @@ import {
   modelProviders,
   modelSource,
   openAIRegions,
+  usesServerAddress,
   canReuseWorkCost,
   repriceUsd,
 } from '../../shared/models';
@@ -66,7 +67,7 @@ import {
 } from './ui';
 
 const listsPrices = (provider: ModelProvider) =>
-  provider === 'openrouter' || provider === 'hostinger';
+  provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';
 
 const modelProviderLogos: Partial<Record<ModelProvider, string>> = {
   openai: 'models/openai',
@@ -215,6 +216,8 @@ function providerDescription(provider: ModelProvider) {
       return 'Models through your Cloudflare gateway';
     case 'compatible':
       return 'Ollama, LM Studio, vLLM or any other server';
+    case 'bifrost':
+      return 'Models through your Bifrost gateway, with prices';
     default:
       return `Models with a ${modelProviderNames[provider]} API key`;
   }
@@ -231,7 +234,7 @@ function connectionName(connection: ModelConnection, short = false) {
 function ModelConnectionAvatar({ connection }: { connection: ModelConnection }) {
   return (
     <span className="model-connection-avatar" aria-hidden="true">
-      {connection.provider === 'compatible' ? (
+      {usesServerAddress(connection.provider) ? (
         <Server size={18} />
       ) : connection.method === 'api_key' ? (
         <KeyRound size={18} />
@@ -477,7 +480,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     keyProvider &&
     !keyFormatError &&
     (!models.workspaces.length || settings.workspaceId.trim()) &&
-    (keyProvider === 'compatible'
+    (usesServerAddress(keyProvider)
       ? url.trim()
       : key.trim() && keySettingsReady(keyProvider, settings)),
   );
@@ -502,10 +505,10 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       return false;
     }
     const saved = await models.change(
-      keyProvider === 'compatible' ? '/api/models/endpoints' : '/api/models/keys',
+      usesServerAddress(keyProvider) ? '/api/models/endpoints' : '/api/models/keys',
       'POST',
-      keyProvider === 'compatible'
-        ? { url: url.trim(), key }
+      usesServerAddress(keyProvider)
+        ? { url: url.trim(), key, provider: keyProvider }
         : keyConnection(keyProvider, key, settings),
     );
     if (saved) {
@@ -722,7 +725,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                                 ? 'ChatGPT plan'
                                 : connection.method === 'oauth'
                                   ? 'Connected with sign-in'
-                                  : connection.provider === 'compatible'
+                                  : usesServerAddress(connection.provider)
                                     ? 'Model server'
                                     : 'API key'}
                             {connection.status === 'reconnect'
@@ -779,7 +782,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                           >
                             {connection.method !== 'api_key'
                               ? 'Reconnect'
-                              : connection.provider === 'compatible'
+                              : usesServerAddress(connection.provider)
                                 ? 'Add server'
                                 : 'Add key'}
                           </Button>
@@ -883,14 +886,18 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     void saveKey();
                   }}
                 >
-                  {panel.provider === 'compatible' && (
+                  {usesServerAddress(panel.provider) && (
                     <Field label="Server address">
                       <Input
                         inputMode="url"
                         value={url}
                         required
                         maxLength={2000}
-                        placeholder={localServerAddress}
+                        placeholder={
+                          panel.provider === 'bifrost'
+                            ? 'http://localhost:8080'
+                            : localServerAddress
+                        }
                         autoComplete="off"
                         spellCheck={false}
                         autoFocus
@@ -910,12 +917,14 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     }}
                     disabled={busy}
                   />
-                  <Field label={panel.provider === 'compatible' ? 'API key (optional)' : 'API key'}>
+                  <Field
+                    label={usesServerAddress(panel.provider) ? 'API key (optional)' : 'API key'}
+                  >
                     <Input
                       type="password"
                       value={key}
-                      required={panel.provider !== 'compatible'}
-                      minLength={panel.provider === 'compatible' ? undefined : 8}
+                      required={!usesServerAddress(panel.provider)}
+                      minLength={usesServerAddress(panel.provider) ? undefined : 8}
                       maxLength={32000}
                       autoComplete="off"
                       spellCheck={false}
@@ -935,7 +944,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       <Notice>{keyError}</Notice>
                     </div>
                   )}
-                  {panel.provider !== 'compatible' && <ModelKeyHelp provider={panel.provider} />}
+                  {!usesServerAddress(panel.provider) && <ModelKeyHelp provider={panel.provider} />}
                   {panel.provider === 'compatible' && (
                     <p className="model-key-note">
                       Nod also uses this model to check actions. Smaller models decide less

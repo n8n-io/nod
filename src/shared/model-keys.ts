@@ -1,4 +1,4 @@
-import { modelProviderNames, type ModelProvider } from './models.ts';
+import { modelProviderNames, usesServerAddress, type ModelProvider } from './models.ts';
 
 const keyFormats: { prefix: string; providers: ModelProvider[]; name?: string }[] = [
   { prefix: 'sk-ant-', providers: ['anthropic'] },
@@ -13,7 +13,7 @@ const keyFormats: { prefix: string; providers: ModelProvider[]; name?: string }[
 ];
 
 export function modelKeyError(provider: ModelProvider, key: string) {
-  if (provider === 'compatible') return;
+  if (usesServerAddress(provider)) return;
   const value = key.trim();
   if (value.length < 8 || value.length > 32000)
     return 'Paste the complete API key from your provider.';
