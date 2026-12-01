@@ -6023,7 +6023,7 @@ test('trust.answer bounds reply interpretation with a timeout and honors caller 
   let receivedSignal: AbortSignal | undefined;
   let releaseCurate = () => {};
   const trust = createTrust({
-    review: (_instructions, _input, signal) => {
+    review: (_instructions: string, _input: unknown, signal?: AbortSignal) => {
       receivedSignal = signal;
       return new Promise((_resolve, reject) => {
         const onAbort = () => reject(signal?.reason ?? new DOMException('Cancelled', 'AbortError'));

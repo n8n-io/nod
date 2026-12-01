@@ -131,12 +131,14 @@ export function createDiscoveredOAuth(
       const { clientInformation, discovery } = saved;
       if (!refreshToken || !clientInformation || !discovery) throw new DiscoveredSignInRequired();
       signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(30_000);
+      const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
       const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
         metadata: discovery.authorizationServerMetadata as OAuthMetadata | undefined,
         clientInformation: clientInformation as OAuthClientInformationMixed,
         refreshToken,
         resource: discovery.resourceMetadata?.resource as URL | undefined,
-        fetchFn: bound(signal),
+        fetchFn: bound(deadline),
       }).catch((cause: unknown) => {
         if (!(cause instanceof OAuthError)) throw cause;
         const reason = [cause.errorCode, cause.message].filter(Boolean).join(': ').slice(0, 500);

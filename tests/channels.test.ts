@@ -6311,77 +6311,98 @@ test(
   },
 );
 
-test('Telegram and WhatsApp Cloud outbound requests abort on stalled upstream connections', async (t) => {
-  const { setTimeout: delay } = await import('node:timers/promises');
-  const { createChatSdkTransport } = await import('../src/providers/chat-sdk/index.ts');
-  const seenSignals: Array<boolean> = [];
-  const releasePending: Array<() => void> = [];
-  t.after(() => {
-    for (const release of releasePending) release();
-  });
-  t.mock.method(globalThis, 'fetch', (_input: RequestInfo | URL, init?: RequestInit) => {
-    seenSignals.push(Boolean(init?.signal));
-    return new Promise<Response>((_resolve, reject) => {
-      const abort = () =>
-        reject(init?.signal?.reason ?? new DOMException('Request timed out', 'TimeoutError'));
-      releasePending.push(abort);
-      if (init?.signal?.aborted) return abort();
-      init?.signal?.addEventListener('abort', abort, { once: true });
+test(
+  'Telegram and WhatsApp Cloud outbound requests abort on stalled upstream connections',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { setTimeout: delay } = await import('node:timers/promises');
+    const { createChatSdkTransport } = await import('../src/providers/chat-sdk/index.ts');
+    const schema = `test_channels_timeout_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
     });
-  });
-  const pool = {
-    query: async () => ({ rows: [], rowCount: 0 }),
-  } as unknown as import('pg').Pool;
-  const transport = createChatSdkTransport(
-    pool,
-    {
-      TELEGRAM_ENABLED: 'true',
-      TELEGRAM_BOT_TOKEN: '123456:synthetic-bot-token',
-      TELEGRAM_WEBHOOK_SECRET_TOKEN: 'synthetic-webhook-secret-token',
-      TELEGRAM_ALLOWED_USER_ID: '777000',
-      WHATSAPP_ENABLED: 'true',
-      WHATSAPP_MODE: 'cloud',
-      WHATSAPP_POLICY_CONFIRMED: 'true',
-      WHATSAPP_ACCESS_TOKEN: 'synthetic-wa-token',
-      WHATSAPP_APP_SECRET: 'synthetic-wa-secret',
-      WHATSAPP_PHONE_NUMBER_ID: '15550001',
-      WHATSAPP_VERIFY_TOKEN: 'synthetic-wa-verify',
-      WHATSAPP_ALLOWED_NUMBER: '4915123456789',
-    },
-    { requestTimeoutMs: 50 } as Record<string, unknown>,
-  );
-  t.after(() => transport.close());
+    const releasePending: Array<() => void> = [];
+    t.after(async () => {
+      for (const release of releasePending) release();
+      await transport.close().catch(() => {});
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const seenSignals: Array<boolean> = [];
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/getMe'))
+        return Promise.resolve(
+          Response.json({
+            ok: true,
+            result: { id: 123456, is_bot: true, first_name: 'Fixture', username: 'fixture_bot' },
+          }),
+        );
+      if (url.includes('graph.facebook.com') && (!init?.method || init.method === 'GET'))
+        return Promise.resolve(Response.json({ verified_name: 'Fixture' }));
+      seenSignals.push(Boolean(init?.signal));
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () =>
+          reject(init?.signal?.reason ?? new DOMException('Request timed out', 'TimeoutError'));
+        releasePending.push(abort);
+        if (init?.signal?.aborted) return abort();
+        init?.signal?.addEventListener('abort', abort, { once: true });
+      });
+    });
+    const transport = createChatSdkTransport(
+      pool,
+      {
+        TELEGRAM_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: '123456:synthetic-bot-token',
+        TELEGRAM_WEBHOOK_SECRET_TOKEN: 'synthetic-webhook-secret-token',
+        TELEGRAM_ALLOWED_USER_ID: '777000',
+        WHATSAPP_ENABLED: 'true',
+        WHATSAPP_MODE: 'cloud',
+        WHATSAPP_POLICY_CONFIRMED: 'true',
+        WHATSAPP_ACCESS_TOKEN: 'synthetic-wa-token',
+        WHATSAPP_APP_SECRET: 'synthetic-wa-secret',
+        WHATSAPP_PHONE_NUMBER_ID: '15550001',
+        WHATSAPP_VERIFY_TOKEN: 'synthetic-wa-verify',
+        WHATSAPP_ALLOWED_NUMBER: '4915123456789',
+      },
+      { requestTimeoutMs: 50 },
+    );
 
-  const tgOutcome = await Promise.race([
-    transport
-      .post({
-        channelId: 'telegram',
-        accountId: '123456',
-        threadId: 'telegram:777000',
-        text: 'Synthetic hello',
-      })
-      .then(
-        () => 'resolved',
-        () => 'aborted',
-      ),
-    delay(250).then(() => 'hung'),
-  ]);
-  assert.equal(tgOutcome, 'aborted');
+    const tgOutcome = await Promise.race([
+      transport
+        .post({
+          channelId: 'telegram',
+          accountId: '123456',
+          threadId: 'telegram:777000',
+          text: 'Synthetic hello',
+        })
+        .then(
+          () => 'resolved',
+          () => 'aborted',
+        ),
+      delay(300).then(() => 'hung'),
+    ]);
+    assert.equal(tgOutcome, 'aborted');
 
-  const waOutcome = await Promise.race([
-    transport
-      .post({
-        channelId: 'whatsapp',
-        accountId: '15550001',
-        threadId: 'whatsapp:15550001:4915123456789',
-        text: 'Synthetic hello',
-      })
-      .then(
-        () => 'resolved',
-        () => 'aborted',
-      ),
-    delay(250).then(() => 'hung'),
-  ]);
-  assert.equal(waOutcome, 'aborted');
-  assert.deepEqual(seenSignals, [true, true]);
-});
+    const waOutcome = await Promise.race([
+      transport
+        .post({
+          channelId: 'whatsapp',
+          accountId: '15550001',
+          threadId: 'whatsapp:15550001:4915123456789',
+          text: 'Synthetic hello',
+        })
+        .then(
+          () => 'resolved',
+          () => 'aborted',
+        ),
+      delay(300).then(() => 'hung'),
+    ]);
+    assert.equal(waOutcome, 'aborted');
+    assert.deepEqual(seenSignals, [true, true]);
+  },
+);

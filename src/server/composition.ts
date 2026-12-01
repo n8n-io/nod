@@ -2034,7 +2034,7 @@ async function initializeApplication(
         await personal.validateReview(action.slice('NOD_'.length), args, expectedRevision, client);
       } else await integrations.prepare(ownerId, action, args, undefined, undefined, false, client);
     },
-    (reply) => ledger.forOwner(() => trust.answer(reply)),
+    (reply, signal) => ledger.forOwner(() => trust.answer(reply, signal)),
     communication.describe,
     captureAnalytics,
     createErrorRedactor(secrets),

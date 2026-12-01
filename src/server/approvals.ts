@@ -81,6 +81,7 @@ export interface ChatConfirmationInput {
   clientMessageId?: string;
   sourceId?: string;
   hasAttachments?: boolean;
+  signal?: AbortSignal;
   answer?: { approvalId: string; approved?: boolean };
   clicked?: true;
 }
@@ -335,7 +336,7 @@ export async function createApprovals(
     expectedRevision?: number,
     client?: PoolClient,
   ) => Promise<void>,
-  interpret?: (reply: string) => Promise<boolean | undefined>,
+  interpret?: (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>,
   describe?: (
     proposal: ApprovalDescription,
     signal?: AbortSignal,
@@ -907,9 +908,10 @@ export async function createApprovals(
     const approvalId = approval.id as string;
     if (input.hasAttachments) return { approvalId };
     try {
-      const approved = await interpret(input.text);
+      const approved = await interpret(input.text, input.signal);
       return approved === undefined ? { approvalId } : { approvalId, approved };
-    } catch {
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
       return undefined;
     }
   }

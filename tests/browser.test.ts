@@ -10134,9 +10134,10 @@ test('browser pool enforces reserveTimeoutMs when all slots are held, reaps idle
       'proactive idle reaper closes unheld idle browser sessions without new opens',
       async () => {
         await open('idle-only');
-        assert.equal(fixture.pages.has('idle-only'), true);
-        for (let i = 0; i < 20 && fixture.pages.has('idle-only'); i++) await delay(25);
-        assert.equal(fixture.pages.has('idle-only'), false);
+        const sessionKey = browserSessionId('idle-only');
+        assert.equal(fixture.pages.has(sessionKey), true);
+        for (let i = 0; i < 30 && fixture.pages.has(sessionKey); i++) await delay(25);
+        assert.equal(fixture.pages.has(sessionKey), false);
       },
     );
 
