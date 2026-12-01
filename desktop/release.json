@@ -3,5 +3,8 @@
   "previousTag": "nod-v0.10.5",
   "source": "4f06c87443c26becb6c451b1d4825c1a8426a062",
   "highlights": "This update gets WhatsApp working with Nod again.\n\n## Fixed in this release\n\n- **WhatsApp connects again:** since 1 December, WhatsApp turned away Nod's connection, so setup showed no QR code and linked phones kept trying to reconnect. Nod now connects with the version WhatsApp currently accepts, and the QR code shows again. A phone you linked earlier tries to reconnect by itself after the update. If WhatsApp still shows as disconnected, open **Channels** and select **Reconnect** on WhatsApp.",
-  "video": null
+  "video": {
+    "url": "https://github.com/user-attachments/assets/a6d99e04-bb4b-43ad-9afe-134a0ff8dffd",
+    "releaseSha256": "dc6ab354d7888e1963a07534265b43219b67c1a1ffca2481ff4e8ec1a6908659"
+  }
 }
