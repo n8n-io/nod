@@ -1041,7 +1041,7 @@ export function createOnboardingSuggestions(options: {
     const title = fit(parsed.data.title ?? '', 90).replace(/[.!]+$/, '');
     if (
       !text ||
-      /https?:|www\.|@/i.test(text) ||
+      /https?:|www\.|@|[\p{L}\d-]+\.\p{L}{2,}/iu.test(`${text} ${title}`) ||
       !/^\p{L}/u.test(title) ||
       tried.includes(title.toLowerCase())
     )
