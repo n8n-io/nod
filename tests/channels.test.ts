@@ -1761,6 +1761,63 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
   );
 });
 
+test('WhatsApp connects with the current web version and stops when WhatsApp still refuses it', async (t) => {
+  type Options = Parameters<typeof createWhatsAppLinkedTransport>[0];
+  type Factory = NonNullable<Options['createSocket']>;
+  const sockets: { events: EventEmitter; config: Parameters<Factory>[0] }[] = [];
+  let latest: { version: [number, number, number]; isLatest: boolean } = {
+    version: [2, 3000, 1],
+    isLatest: false,
+  };
+  const transport = createWhatsAppLinkedTransport({
+    allowedNumber: '12025550101',
+    store: {
+      open: async () => ({
+        get: async () => undefined,
+        set: async () => {},
+        clear: async () => {},
+        close: async () => {},
+      }),
+    },
+    webVersion: async () => latest,
+    createSocket: (config) => {
+      const events = new EventEmitter();
+      sockets.push({ events, config });
+      return {
+        ev: events,
+        user: { id: '12025550102:1@s.whatsapp.net' },
+        end: () => {},
+      } as unknown as ReturnType<Factory>;
+    },
+  });
+  t.after(() => transport.close());
+  await transport.pairing!();
+  assert.deepEqual(sockets[0].config.version, [2, 3000, 1]);
+
+  latest = { version: [2, 3000, 2], isLatest: true };
+  sockets[0].events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 405 } } },
+  });
+  const retrying = await transport.pairing!();
+  assert.equal(retrying.state, 'disconnected');
+  assert.match(retrying.error ?? '', /too old \(405\).*trying again/);
+  const deadline = Date.now() + 5000;
+  while (sockets.length < 2 && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(sockets[1].config.version, [2, 3000, 2]);
+
+  sockets[1].events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 405 } } },
+  });
+  const failed = await transport.pairing!();
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.error ?? '', /current WhatsApp Web version \(405\)/);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(sockets.length, 2);
+});
+
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
   const acknowledgements: Record<string, unknown>[] = [];
   const transport = createChatSdkTransport({} as pg.Pool, fixtureEnv, {

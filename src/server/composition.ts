@@ -77,7 +77,10 @@ import { createOtlpTelemetry } from '../providers/otlp/telemetry.ts';
 import type { UsageTelemetry } from '../ports/provider-usage.ts';
 import { agentModels, defaultEffort, defaultModel } from '../shared/model-defaults.ts';
 import { createChatSdkTransport } from '../providers/chat-sdk/index.ts';
-import { createWhatsAppLinkedTransport } from '../providers/chat-sdk/whatsapp.ts';
+import {
+  createWhatsAppLinkedTransport,
+  fetchWhatsAppWebVersion,
+} from '../providers/chat-sdk/whatsapp.ts';
 import { combineMessagingTransports } from '../providers/chat-sdk/combined.ts';
 import { createChatSdkSetupVerifier } from '../providers/chat-sdk/settings.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
@@ -690,6 +693,7 @@ export function createDefaultAdapters(
             allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
             allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
             store: createChannelSessionStore({ pool, ownerId, keyStore }),
+            webVersion: fetchWhatsAppWebVersion,
             onDrop: (drop) =>
               logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
           }),

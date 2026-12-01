@@ -2,6 +2,7 @@ import makeWASocket, {
   BufferJSON,
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestWaWebVersion,
   generateMessageIDV2,
   initAuthCreds,
   jidNormalizedUser,
@@ -11,6 +12,7 @@ import makeWASocket, {
   type SocketConfig,
   type WASocket,
   type WAMessage,
+  type WAVersion,
 } from '@whiskeysockets/baileys';
 import { randomUUID } from 'node:crypto';
 import { splitMessage } from '@chat-adapter/whatsapp';
@@ -63,6 +65,15 @@ export type WhatsAppDrop = {
   suppressed: number;
 };
 
+type WebVersion = { version: WAVersion; isLatest: boolean };
+
+export async function fetchWhatsAppWebVersion(signal: AbortSignal): Promise<WebVersion> {
+  const { version, isLatest } = await fetchLatestWaWebVersion({
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  });
+  return { version, isLatest };
+}
+
 type Socket = Pick<
   WASocket,
   'ev' | 'sendMessage' | 'sendPresenceUpdate' | 'logout' | 'end' | 'user' | 'signalRepository'
@@ -74,6 +85,7 @@ export function createWhatsAppLinkedTransport(options: {
   store: ChannelSessionStore;
   createSocket?: (configuration: Parameters<typeof makeWASocket>[0]) => Socket;
   download?: typeof downloadMediaMessage;
+  webVersion?: (signal: AbortSignal) => Promise<WebVersion>;
   onDrop?: (drop: WhatsAppDrop) => void;
 }): MessagingTransport {
   let socket: Socket | undefined;
@@ -88,6 +100,7 @@ export function createWhatsAppLinkedTransport(options: {
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
+  let webVersion: WebVersion | undefined;
   let linkedAt = 0;
   let learnedLid: string | undefined;
   const revokedLids = new Set<string>();
@@ -416,6 +429,9 @@ export function createWhatsAppLinkedTransport(options: {
     });
     inputListener?.();
   }
+  async function refreshWebVersion() {
+    if (options.webVersion) webVersion = await options.webVersion(lifetime.signal);
+  }
   function connect() {
     if (closed || halted) return;
     state = {
@@ -428,6 +444,7 @@ export function createWhatsAppLinkedTransport(options: {
     channel.error = undefined;
     const current = (options.createSocket ?? makeWASocket)({
       auth,
+      ...(webVersion && { version: webVersion.version }),
       logger: silent,
       browser: ['nod', 'Chrome', '1.0'],
       syncFullHistory: false,
@@ -554,17 +571,25 @@ export function createWhatsAppLinkedTransport(options: {
             'failed',
             `${reason} (${code}). Select Reconnect. If it still fails, check Linked Devices in WhatsApp.`,
           );
+        } else if (code === 405 && webVersion?.isLatest) {
+          stop(
+            'failed',
+            `WhatsApp refused the connection with the current WhatsApp Web version (${code}). Select Reconnect. If it still fails, update Nod.`,
+          );
         } else {
-          state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
+          state.error =
+            code === 405
+              ? `WhatsApp rejected Nod's built-in WhatsApp Web version as too old (${code}) and Nod could not read the current version. Nod is trying again.`
+              : `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);
           reconnect = setTimeout(
             () => {
-              try {
-                connect();
-              } catch (cause) {
-                stop('failed', 'Nod could not reconnect to WhatsApp. Select Reconnect.', cause);
-              }
+              void refreshWebVersion()
+                .then(connect)
+                .catch((cause) => {
+                  stop('failed', 'Nod could not reconnect to WhatsApp. Select Reconnect.', cause);
+                });
             },
             Math.min(60_000, 1000 * 2 ** Math.min(attempt++, 6)),
           );
@@ -625,6 +650,7 @@ export function createWhatsAppLinkedTransport(options: {
         }, 5 * 60_000);
         expiry.unref();
       }
+      await refreshWebVersion();
       connect();
     })().catch((cause) => {
       if (!closed && !halted)
