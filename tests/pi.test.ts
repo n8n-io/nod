@@ -14718,3 +14718,69 @@ test('Ollama discovery uses the loaded context for model registration and comple
   await backend.catalog('compatible', 'api_key', credential);
   assert.ok(!calls.includes('/api/ps'));
 });
+
+test('a model stream that stalls after its initial SSE event still times out on inter-event silence', async (t) => {
+  const { setImmediate } = await import('node:timers/promises');
+  const { createPiModelBackend, createPiModelRuntime, modelFirstEventMs } =
+    await import('../src/providers/pi/models.ts');
+  const backend = createPiModelBackend({
+    fetch: async () => {
+      throw new Error('No live catalog request is allowed.');
+    },
+  });
+  const definition = (await backend.catalog('openai', 'api_key')).find(
+    ({ choice }) => choice.id === 'gpt-6.1-sol',
+  )!;
+  const { runtime, model } = await createPiModelRuntime({
+    provider: 'openai',
+    method: 'api_key',
+    definition,
+    effort: 'low',
+    read: async () => ({ type: 'api_key', key: 'fixture-key' }),
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let firstChunkDelivered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstChunkDelivered = resolve;
+  });
+  let streamAborted = false;
+  const encoder = new TextEncoder();
+  const completion = runtime.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: 'Synthetic mid-stream stall', timestamp: 1 }] },
+    {
+      fetch: async (_input, init) => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_stall","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]}}\n\n: keepalive\n\n',
+              ),
+            );
+            setImmediate().then(firstChunkDelivered);
+            const abort = () => {
+              streamAborted = true;
+              try {
+                controller.error(new DOMException('Stream aborted', 'AbortError'));
+              } catch {}
+            };
+            if (init?.signal?.aborted) abort();
+            else init?.signal?.addEventListener('abort', abort, { once: true });
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      },
+    },
+  );
+  await started;
+  await setImmediate();
+  t.mock.timers.tick(modelFirstEventMs);
+  await setImmediate();
+  assert.equal(streamAborted, true);
+  const reply = await completion;
+  assert.equal(reply.stopReason, 'error');
+  assert.match(reply.errorMessage!, /sent no response for 90 seconds, so the request timed out/);
+});

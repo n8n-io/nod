@@ -10101,3 +10101,76 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
 });
+
+test('browser pool enforces reserveTimeoutMs when all slots are held, reaps idle sessions proactively, cleans disk cache, and caps runProcess stdout', async (t) => {
+  const { createHash } = await import('node:crypto');
+  const { stat } = await import('node:fs/promises');
+  const { runProcess } = await import('../src/providers/process.ts');
+
+  await t.test('runProcess rejects when child stdout exceeds maxBytes', async () => {
+    await assert.rejects(
+      runProcess(process.execPath, ['-e', 'process.stdout.write("x".repeat(131072))'], {
+        maxBytes: 8192,
+      } as Parameters<typeof runProcess>[2]),
+      /limit|exceeded/i,
+    );
+  });
+
+  const directory = await mkdtemp(join(tmpdir(), 'nod-browser-wave3-'));
+  const fixture = stagedLoginBrowser();
+  const computer = createBrowserFixture({
+    dataRoot: directory,
+    run: fixture.run,
+    maxLiveSessions: 2,
+    evictIdleMs: 60,
+    ...({ reserveTimeoutMs: 80, idleSweepMs: 30 } as Record<string, unknown>),
+  });
+  const open = (id: string, signal?: AbortSignal) =>
+    computer.act(id, { action: 'open', url: 'https://1.1.1.1/login' }, signal);
+  const runtimeRoot = join(directory, 'runtime');
+  const namespace = `sk-${createHash('sha256').update(runtimeRoot).digest('hex').slice(0, 12)}`;
+  try {
+    await t.test(
+      'proactive idle reaper closes unheld idle browser sessions without new opens',
+      async () => {
+        await open('idle-only');
+        assert.equal(fixture.pages.has('idle-only'), true);
+        for (let i = 0; i < 20 && fixture.pages.has('idle-only'); i++) await delay(25);
+        assert.equal(fixture.pages.has('idle-only'), false);
+      },
+    );
+
+    await t.test(
+      'reserveBrowser fails fast after reserveTimeoutMs when all slots are held',
+      async () => {
+        await open('held-1');
+        await computer.hold('held-1', true);
+        await open('held-2');
+        await computer.hold('held-2', true);
+
+        const overflow = await Promise.race([
+          open('overflow').then(
+            () => 'opened',
+            (err: Error) => err.message,
+          ),
+          delay(350).then(() => 'hung'),
+        ]);
+        assert.match(overflow, /browser sessions are busy/i);
+      },
+    );
+
+    await t.test(
+      'clear removes /tmp/nod-browser-cache even when browser state was not resident',
+      async () => {
+        const unstartedCache = join('/tmp/nod-browser-cache', namespace, 'orphan-cache');
+        await mkdir(unstartedCache, { recursive: true });
+        await writeFile(join(unstartedCache, 'entry'), 'cached');
+        await computer.clear('orphan-cache');
+        await assert.rejects(stat(unstartedCache), { code: 'ENOENT' });
+      },
+    );
+  } finally {
+    await computer.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
