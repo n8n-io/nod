@@ -409,6 +409,7 @@ export function createOnboardingSuggestions(options: {
   let delivering: Promise<void> | undefined;
   let catching: Promise<void> | undefined;
   let followed: string | undefined;
+  let retried: string | undefined;
   let preparingController: AbortController | undefined;
   let step: string | undefined;
   const reading = new Map<DiscoveryAccount, string>();
@@ -1023,8 +1024,8 @@ export function createOnboardingSuggestions(options: {
     const latest = messages.at(-1)?.id;
     if (!latest || latest === followed) return;
     followed = latest;
-    const parsed = followReply.safeParse(
-      await options.curator.curate(
+    const raw = await options.curator
+      .curate(
         {
           task: 'ideas',
           instructions: followInstructions,
@@ -1036,8 +1037,15 @@ export function createOnboardingSuggestions(options: {
           },
         },
         AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(30_000)]),
-      ),
-    );
+      )
+      .catch((error) => {
+        if (retried !== latest) {
+          retried = latest;
+          followed = undefined;
+        }
+        throw error;
+      });
+    const parsed = followReply.safeParse(raw);
     if (!parsed.success || !parsed.data.offer) return;
     const text = fit(parsed.data.offer, 300);
     const title = fit(parsed.data.title ?? '', 90).replace(/[.!]+$/, '');
@@ -1045,6 +1053,7 @@ export function createOnboardingSuggestions(options: {
       !text ||
       /https?:|www\.|@|[\p{L}\d-]+\.\p{L}{2,}/iu.test(`${text} ${title}`) ||
       !/^\p{L}/u.test(title) ||
+      title.split(' ').length > 10 ||
       tried.includes(title.toLowerCase())
     )
       return;
@@ -1070,6 +1079,7 @@ export function createOnboardingSuggestions(options: {
         : undefined;
     if (!follow && !ready.tasks.length) return;
     const apps = await offered(ready.seen);
+    if (await options.quiet?.()) return;
     const sent = await transaction(async (client) => {
       const thread = await lockThread(client, owner);
       const chosen = await nextStep(client);
