@@ -2505,6 +2505,7 @@ export function createAgentBrowserComputer(options: {
       const results = await Promise.allSettled([...browsers.keys()].map((id) => closeBrowser(id)));
       owner.watch?.close();
       if (owner.cdpUrl) await ownerCommand(['close']).catch(() => {});
+      await rm(cacheRoot, { recursive: true, force: true }).catch(() => {});
       await owner.proxy?.dispose();
       if (results.some((result) => result.status === 'rejected'))
         throw new Error('The browser service could not finish closing its sessions.');
