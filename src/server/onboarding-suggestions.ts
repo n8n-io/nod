@@ -905,7 +905,8 @@ export function createOnboardingSuggestions(options: {
            AND EXISTS (SELECT 1 FROM messages m JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
              WHERE m.owner_id=s.owner_id AND m.thread_id=t.id AND m.role='user'
                AND u.status='succeeded' AND u.channel='web' AND u.background=false
-               AND (s.offered_at IS NULL OR m.created_at>s.offered_at)) AS quiet
+               AND m.created_at>COALESCE((SELECT max(o.created_at) FROM messages o WHERE o.owner_id=s.owner_id
+                 AND o.thread_id=t.id AND o.suggestions->>'offer'='true'),'-infinity')) AS quiet
        FROM onboarding_suggestions s
        JOIN threads t ON t.owner_id=s.owner_id AND t.archived_at IS NULL AND t.chat_cleared_at IS NULL
        JOIN messages cards ON cards.owner_id=s.owner_id AND cards.thread_id=t.id AND cards.role='assistant'
@@ -997,7 +998,8 @@ export function createOnboardingSuggestions(options: {
        WHERE s.owner_id=$1 AND s.offer_answered_at IS NULL AND offer.id=s.offer_message_id AND offer.owner_id=s.owner_id
        RETURNING CASE WHEN reply.text<>'/clear' THEN EXISTS (
          SELECT 1 FROM jsonb_array_elements(offer.suggestions->'tasks') WITH ORDINALITY task(idea,position)
-         WHERE idea->>'title'=reply.text OR btrim(reply.text,' .')=position::text) END AS started`,
+         WHERE idea->>'title'=reply.text OR btrim(reply.text,' .')=position::text
+           OR lower(btrim(reply.text,' .'))=lower(idea->>'pitch')) END AS started`,
       [owner],
     );
     for (const row of answered.rows)
@@ -1051,6 +1053,7 @@ export function createOnboardingSuggestions(options: {
 
   async function offer() {
     await recordAnswer();
+    if (await options.quiet?.()) return;
     catching ??= (options.observe ? options.observe(catchUp) : catchUp())
       .catch((error) => logFailure('onboarding_connected_read_failed', error))
       .finally(() => {
@@ -1058,7 +1061,7 @@ export function createOnboardingSuggestions(options: {
       });
     await catching;
     const ready = options.signal?.aborted ? undefined : await nextStep();
-    if (!ready || (await options.quiet?.()) || (await options.paused?.())) return;
+    if (!ready || (await options.paused?.())) return;
     const follow =
       ready.quiet && !ready.connected
         ? await followUp(ready.thread, ready.tried, ready.apps).catch((error) =>
@@ -1074,7 +1077,7 @@ export function createOnboardingSuggestions(options: {
       const next = follow && chosen.quiet && !chosen.connected ? follow : undefined;
       if (!next && !chosen.tasks.length) return;
       const claimed = await client.query(
-        `UPDATE onboarding_suggestions SET offered_at=now(),offer_answered_at=NULL,
+        `UPDATE onboarding_suggestions SET offered_at=CASE WHEN $2 THEN offered_at ELSE now() END,offer_answered_at=NULL,
            suggestions=CASE WHEN $2 THEN suggestions-'fresh'-'freshAt' ELSE suggestions END
          WHERE owner_id=$1 AND ($2 OR offered_at IS NULL OR offered_at<=now()-interval '1 day')`,
         [owner, Boolean(chosen.connected)],
@@ -1141,7 +1144,9 @@ export function createOnboardingSuggestions(options: {
         ].join('\n\n'),
         {
           intro,
-          tasks: chosen.tasks,
+          tasks: chosen.tasks.map((task, index) =>
+            said[index] ? { ...task, pitch: said[index] } : task,
+          ),
           offer: true,
           ...(chosen.connected ? { connected: true } : {}),
         },

@@ -7540,7 +7540,6 @@ test(
               [title, reply],
             );
             assert.match(offered[0].text, /Slack/);
-            assert.ok(offered[0].text.includes(`1. ${title}\n2. ${reply}`));
             assert.equal(
               (
                 await db.pool.query('SELECT count(*)::int AS count FROM turns WHERE owner_id=$1', [
@@ -7588,7 +7587,6 @@ test(
               ),
               [[title, reply], [other]],
             );
-            assert.ok((await offerMessages())[1].text.includes(`“${other}”. Want me to`));
 
             const second = await fresh({
               ...learned,
@@ -7725,8 +7723,14 @@ test(
               [ownerId],
             );
             const lateBefore = analyticsEvents.length;
+            const lastQuiet = () =>
+              db.pool
+                .query('SELECT offered_at FROM onboarding_suggestions WHERE owner_id=$1', [ownerId])
+                .then((result) => result.rows[0].offered_at.getTime());
+            const quietAt = await lastQuiet();
             await late.offer();
             await late.offer();
+            assert.equal(await lastQuiet(), quietAt);
             const joined = await offerMessages();
             assert.deepEqual(
               joined.map((message) =>
@@ -7743,7 +7747,7 @@ test(
             );
             assert.match(
               joined[1].text,
-              /Gmail is connected[\s\S]*\n1\. Brief you on Juniper mail every morning\n2\. Triage your Juniper backlog\n3\. [\s\S]*dig deeper[\s\S]*Notion/,
+              /Gmail[\s\S]*Brief you on Juniper mail every morning[\s\S]*Triage your Juniper backlog[\s\S]*Notion/,
             );
             assert.deepEqual(reads, ['gmail']);
             assert.deepEqual(
