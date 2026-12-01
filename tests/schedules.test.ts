@@ -2196,6 +2196,32 @@ test(
             await save(quiet, `Quiet reminder ${created.length}`);
             assert.equal(await offered(), null);
           }
+          const taskId = randomUUID();
+          const working = await thread.enqueueTurn('Synthetic task work.', {
+            source: 'resume',
+            parentTurnId: origin.turnId,
+            background: true,
+            sessionId: taskId,
+          });
+          const asked = randomUUID();
+          await db.pool.query(
+            `WITH task AS (INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+               VALUES($1,$2,$3,$1,'Synthetic task','Synthetic result','Working')),
+             question AS (INSERT INTO messages(id,owner_id,role,text,thread_id)
+               SELECT $4,$2,'assistant','Synthetic approval',thread_id FROM turns WHERE id=$3)
+             INSERT INTO approvals(id,owner_id,thread_id,turn_id,execution_turn_id,action,args,status,confirmation_message_id)
+             SELECT $5,$2,thread_id,$3,$3,'NOD_schedule_create','{}','done',$4 FROM turns WHERE id=$3`,
+            [taskId, ownerId, working, asked, randomUUID()],
+          );
+          await save(working, 'Task reminder');
+          assert.deepEqual(await phoneOffer.pending(), {
+            turnId: working,
+            messageId: asked,
+            channels: providers,
+          });
+          await answer('telegram');
+          await db.pool.query('DELETE FROM approvals WHERE execution_turn_id=$1', [working]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [taskId]);
           assert.deepEqual(await form('Form reminder'), { channels: providers });
           phoneChannels = [unlinked[0]!, { ...linked[0]!, provider: 'whatsapp' }];
           await save(origin.turnId, 'Connected reminder');

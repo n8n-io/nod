@@ -189,7 +189,7 @@ function Working({
   );
 }
 
-function SenderOffer({ apps }: { apps: string[] }) {
+function SenderOffer({ apps, lead = true }: { apps: string[]; lead?: boolean }) {
   const connections = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const signIn = useAppSignIn({
@@ -211,7 +211,7 @@ function SenderOffer({ apps }: { apps: string[] }) {
         )
         .slice(0, 3)
     : [];
-  if (!offered.length) return <p className="task-bubble">{moreIdeasLead}</p>;
+  if (!offered.length) return lead ? <p className="task-bubble">{moreIdeasLead}</p> : null;
   const start = (slug: string) =>
     void signIn.connect({
       service: slug,
@@ -222,7 +222,7 @@ function SenderOffer({ apps }: { apps: string[] }) {
   return (
     <>
       <p className="task-bubble">
-        {moreIdeasLead} You also get email from{' '}
+        {lead && `${moreIdeasLead} `}You also get email from{' '}
         {offered.map((slug, index) => (
           <Fragment key={slug}>
             {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
@@ -375,10 +375,10 @@ function TaskCards({
         <div className={`task-cards${suggestions.offer ? ' task-cards-offer' : ''}`}>
           {suggestions.tasks.map(card)}
         </div>
-        {!suggestions.offer && (
+        {(!suggestions.offer || Boolean(suggestions.apps?.length)) && (
           <Rise show={shown} index={suggestions.tasks.length} className="task-follow-up">
             {suggestions.apps?.length ? (
-              <SenderOffer apps={suggestions.apps} />
+              <SenderOffer apps={suggestions.apps} lead={!suggestions.offer} />
             ) : (
               <p className="task-bubble">{moreIdeasLead}</p>
             )}
@@ -1055,14 +1055,15 @@ export function Chat({
   const phoneOffer = state.phoneOffer;
   const phoneOfferTurn = phoneOffer?.turnId;
   const phoneOfferMessageId =
-    phoneOfferTurn &&
+    phoneOffer?.messageId ??
+    (phoneOfferTurn &&
     !state.turns.some(
       (turn) => turn.id === phoneOfferTurn && ['queued', 'running'].includes(turn.status),
     )
       ? visibleMessages.findLast(
           (message) => message.role === 'assistant' && message.turnId === phoneOfferTurn,
         )?.id
-      : undefined;
+      : undefined);
   const cardQuestions = new Map<string, Message>();
   const questionsOnCard = new Set<string>();
   visibleMessages.forEach((question, index) => {
