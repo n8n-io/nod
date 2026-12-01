@@ -946,7 +946,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     </div>
                   )}
                   {!usesServerAddress(panel.provider) && <ModelKeyHelp provider={panel.provider} />}
-                  {panel.provider === 'compatible' && (
+                  {usesServerAddress(panel.provider) && (
                     <p className="model-key-note">
                       Nod also uses this model to check actions. Smaller models decide less
                       reliably.

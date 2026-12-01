@@ -97,6 +97,7 @@ const routers = {
 } as const;
 const issuer = 'https://auth.openai.com';
 const bifrostPrices = 'https://getbifrost.ai/datasheet';
+const bifrostPriceBytes = 20_000_000;
 const bifrostPriceSchema = z.object({
   provider: z.string().nullish(),
   input_cost_per_token: z.number().nonnegative(),
@@ -304,6 +305,17 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       ? { Authorization: `Bearer ${credential.key}` }
       : {};
     const secrets = [credential.url, credential.key ?? ''];
+    const pendingPrices: Promise<Record<string, unknown>> =
+      provider === 'bifrost'
+        ? request(bifrostPrices, { redirect: 'error', signal: AbortSignal.timeout(30000) })
+            .then(async (response) => {
+              const text = response.ok ? await response.text() : '';
+              return text.length > bifrostPriceBytes
+                ? {}
+                : z.record(z.string(), z.unknown()).parse(JSON.parse(text));
+            })
+            .catch(() => ({}))
+        : Promise.resolve({});
     const failures: ModelCatalogFailure[] = [];
     let found: { url: string; data: unknown[] } | undefined;
     for (const url of credential.url.endsWith('/v1')
@@ -378,13 +390,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       z.object({ models: z.array(z.unknown()) }).safeParse(studio).data?.models ?? [],
       lmStudioModelSchema,
     );
-    const prices: Record<string, unknown> =
-      provider === 'bifrost'
-        ? await request(bifrostPrices, { redirect: 'error', signal: AbortSignal.timeout(30000) })
-            .then((response) => (response.ok ? response.json() : undefined))
-            .then((sheet) => z.record(z.string(), z.unknown()).parse(sheet))
-            .catch(() => ({}))
-        : {};
+    const prices = await pendingPrices;
     const models: ModelDefinition[] = [];
     for (let index = 0; index < listed.length; index += 3) {
       const batch = await Promise.all(
