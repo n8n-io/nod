@@ -53,10 +53,12 @@ The tools use the thread's Linux workspace path on every host, including Windows
 
 Both the workspace and browser containers drop all capabilities, set `no-new-privileges` and have these limits:
 
-| Container | Source install (`compose.yaml`)                            | Local desktop runtime                              | Self-hosted server defaults                                |
-| --------- | ---------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
-| Workspace | 8 GB memory, up to 4 CPUs, 4,096 processes                 | 2 GB memory, 2 CPUs, 1,024 processes               | 2 GB memory, no CPU limit, 512 processes                   |
-| Browser   | 8 GB memory, up to 6 CPUs, 4,096 processes, read-only root | 2 GB memory, 2 CPUs, 768 processes, read-only root | 3 GB memory, no CPU limit, 1,024 processes, read-only root |
+| Container | Source install (`compose.yaml`)                            | Local desktop runtime                                                                   | Self-hosted server defaults                                |
+| --------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Workspace | 8 GB memory, up to 4 CPUs, 4,096 processes                 | 12 GB memory and 6 CPUs on Windows, 2 GB and 2 CPUs on macOS and Linux, 1,024 processes | 2 GB memory, no CPU limit, 512 processes                   |
+| Browser   | 8 GB memory, up to 6 CPUs, 4,096 processes, read-only root | 2 GB memory, 2 CPUs, 768 processes, read-only root                                      | 3 GB memory, no CPU limit, 1,024 processes, read-only root |
+
+On Windows, the desktop runtime gives the workspace container the PC's GPU, 12 GB of memory and 6 CPUs. Nod passes the `/dev/dxg` device and mounts `/usr/lib/wsl` read-only, then sets `LD_LIBRARY_PATH` to `/usr/lib/wsl/lib`. The 12 GB hold a local model such as `stable-diffusion.cpp` next to Nod's tools: its weights need about 16 GB in total, of which roughly 10 GB fit on the graphics card and the rest in memory. Nod's local computer on Windows gets half of the PC's memory from WSL, so the container leaves room for Windows and Docker. macOS and Linux keep 2 GB, 2 CPUs and no GPU, because Nod's local computer there gets at most 6 GB of memory, shared by Docker, both containers and the guest system. The browser container gets no GPU.
 
 For source installs, `pnpm start` uses the Docker daemon's CPU count when it is lower than these caps. It also respects lower `NOD_WORKSPACE_CPUS` and `NOD_BROWSER_CPUS` values from the shell or `.env`. Direct Compose commands keep the listed defaults; set those variables when using a smaller Docker VM.
 
