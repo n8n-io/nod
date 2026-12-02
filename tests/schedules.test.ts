@@ -52,6 +52,7 @@ test(
     const { createChannels } = await import('../src/server/channels.ts');
     const { turnOrigin } = await import('../src/server/approvals.ts');
     const { createPhoneOffer } = await import('../src/server/phone-offer.ts');
+    const { createSleepNotice } = await import('../src/server/sleep-notice.ts');
     const ownerId = 'local-development';
     let clock = new Date('2035-10-26T12:00:00.000Z');
     type Data = { scheduleId: string; revision: number; scheduledFor: string };
@@ -76,6 +77,7 @@ test(
       },
       refresh() {},
     });
+    const sleepNotice = createSleepNotice({ pool: db.pool, ownerId, refresh() {} });
     const personal = createPersonalService({
       phoneOffer,
       pool: db.pool,
@@ -111,6 +113,7 @@ test(
     });
     personal.registerRoutes(app);
     phoneOffer.registerRoutes(app);
+    sleepNotice.registerRoutes(app);
     const tasks = createTasks({ pool: db.pool, ownerId });
     tasks.registerRoutes(app);
     const request = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
@@ -2413,6 +2416,29 @@ test(
           phoneStatusFails = false;
           phoneChannels = linked;
           for (const id of new Set(created)) await request('DELETE', `/api/schedules/${id}`);
+        }
+      });
+
+      await t.test('the sleep notice shows once a schedule is due until acknowledged', async () => {
+        const paused = (
+          await db.pool.query<{ id: string }>(
+            'UPDATE schedules SET enabled=false WHERE owner_id=$1 AND enabled RETURNING id',
+            [ownerId],
+          )
+        ).rows.map((row) => row.id);
+        const created: string[] = [];
+        const daily = { kind: 'recurring', cron: '0 9 * * *' };
+        try {
+          assert.equal(await sleepNotice.pending(), false);
+          created.push((await create({ ...daily, title: 'Notice reminder' })).id);
+          assert.equal(await sleepNotice.pending(), true);
+          assert.equal((await request('POST', '/api/sleep-notice')).statusCode, 200);
+          assert.equal(await sleepNotice.pending(), false);
+          created.push((await create({ ...daily, title: 'Second notice reminder' })).id);
+          assert.equal(await sleepNotice.pending(), false);
+        } finally {
+          for (const id of created) await request('DELETE', `/api/schedules/${id}`);
+          await db.pool.query('UPDATE schedules SET enabled=true WHERE id=ANY($1)', [paused]);
         }
       });
 

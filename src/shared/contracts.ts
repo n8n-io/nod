@@ -263,6 +263,7 @@ export interface AppState {
   turns: Turn[];
   activity?: Activity[];
   phoneOffer?: PhoneOffer;
+  sleepNotice?: true;
   configuration: Configuration;
 }
 export interface PhoneOffer {
