@@ -193,7 +193,9 @@ export function WhatsAppSetup({
     : justLinked
       ? 'linked'
       : state === 'connected'
-        ? lastMessageAt || paired
+        ? (lastMessageAt &&
+            (!link?.linkedAt || Date.parse(lastMessageAt) >= Date.parse(link.linkedAt))) ||
+          paired
           ? 'done'
           : 'hello'
         : hasAccount

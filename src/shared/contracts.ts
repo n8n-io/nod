@@ -412,6 +412,7 @@ export interface ChannelLinkStatus {
   qr?: string;
   expiresAt?: string;
   rescan?: boolean;
+  linkedAt?: string;
   accountHandle?: string;
   accountName?: string;
   error?: string;

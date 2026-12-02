@@ -539,6 +539,7 @@ export function createWhatsAppLinkedTransport(options: {
           linkedAt = Date.now() - 2000;
           void save({ 'intake-start': String(linkedAt) }).catch(() => {});
         }
+        state.linkedAt = new Date(linkedAt).toISOString();
       }
       if (update.connection === 'close') {
         channel.available = false;
