@@ -279,6 +279,115 @@ test(
         UNIQUE(schedule_id,schedule_revision,scheduled_for)`);
       await personal.initialize({ workers: false });
 
+      await t.test(
+        'one brief is planned the morning after the first app connects, and a yes to it is tagged',
+        async () => {
+          let connected = false;
+          const planner = createPersonalService({
+            pool: db.pool,
+            ownerId,
+            scheduler: thread.boss,
+            now: () => clock,
+            enqueueTurn: thread.enqueueTurn,
+            refresh() {},
+            firstBrief: {
+              connected: async () => connected,
+              timeZone: async () => 'Europe/Lisbon',
+            },
+          });
+          const { validateScheduledInstructions } =
+            await import('../src/server/owner-instructions.ts');
+          const tagged = async () =>
+            (
+              await db.pool.query<{
+                id: string;
+                default_key: string;
+                kind: string;
+                run_at: Date | null;
+                enabled: boolean;
+                model: unknown;
+                authority: Parameters<typeof validateScheduledInstructions>[0];
+              }>(
+                'SELECT id,default_key,kind,run_at,enabled,model,authority FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
+                [ownerId],
+              )
+            ).rows;
+
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
+
+          connected = true;
+          const own = await create({ title: 'Synthetic own schedule', cron: '0 7 * * *' });
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
+          assert.equal((await request('DELETE', `/api/schedules/${own.id}`)).statusCode, 200);
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
+          await db.pool.query('DELETE FROM first_briefs WHERE owner_id=$1', [ownerId]);
+
+          await planner.planFirstBrief();
+          await planner.planFirstBrief();
+          const [brief, ...others] = await tagged();
+          assert.deepEqual(others, []);
+          assert.deepEqual(
+            [brief!.default_key, brief!.kind, brief!.enabled, brief!.model],
+            ['first-brief', 'once', true, null],
+          );
+          assert.doesNotThrow(() => validateScheduledInstructions(brief!.authority));
+          const lisbon = (at: Date) =>
+            new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Europe/Lisbon',
+              dateStyle: 'short',
+              timeStyle: 'short',
+              hourCycle: 'h23',
+            }).format(at);
+          assert.equal(lisbon(brief!.run_at!).slice(-5), '08:00');
+          assert.notEqual(lisbon(brief!.run_at!).slice(0, 10), lisbon(clock).slice(0, 10));
+          const ahead = brief!.run_at!.getTime() - clock.getTime();
+          assert.ok(ahead > 0 && ahead < 48 * 3_600_000);
+          const page = (await request('GET', '/api/schedules')).json<Schedule[]>();
+          assert.ok(!page.some((schedule) => schedule.id === brief!.id));
+          assert.ok((await personal.listSchedules()).some((schedule) => schedule.id === brief!.id));
+
+          const run = await runNow(await saved(brief!.id));
+          assert.equal(run.statusCode, 200, run.body);
+          const runTurn = run.json().turnId as string;
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id) SELECT $1,owner_id,'assistant',$3,thread_id,id FROM turns WHERE id=$2",
+            [
+              randomUUID(),
+              runTurn,
+              'Good morning. Nothing from yesterday needs you. Want me to send you this brief every morning at 8:00?',
+            ],
+          );
+          const yes = await thread.submitUserMessage('Yes please');
+          const weekly = await createRouted(
+            { turnId: yes.turnId, sourceMessageId: yes.messageId },
+            { title: 'Rent reminder', kind: 'recurring', cron: '0 9 * * 5', runAt: undefined },
+          );
+          const weeklyKey = (
+            await db.pool.query('SELECT default_key FROM schedules WHERE id=$1', [weekly.id])
+          ).rows[0]?.default_key;
+          assert.equal(weeklyKey, null);
+          const daily = await createRouted(
+            { turnId: yes.turnId, sourceMessageId: yes.messageId },
+            { title: 'Morning brief', kind: 'recurring', cron: '0 8 * * *', runAt: undefined },
+          );
+          const dailyKey = (
+            await db.pool.query('SELECT default_key FROM schedules WHERE id=$1', [daily.id])
+          ).rows[0]?.default_key;
+          assert.equal(dailyKey, 'morning-brief');
+
+          await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=ANY($1::uuid[])", [
+            [runTurn, yes.turnId],
+          ]);
+          for (const id of [brief!.id, weekly.id, daily.id])
+            assert.equal((await request('DELETE', `/api/schedules/${id}`)).statusCode, 200);
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
+        },
+      );
+
       await t.test('a new schedule prices recent chat requests at the selected tier', async () => {
         const { createLedger } = await import('../src/server/ledger.ts');
         const threshold = 272_000;

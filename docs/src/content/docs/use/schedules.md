@@ -28,6 +28,16 @@ Select **Not now** to stop the question for good. Nod also stops asking once a c
 
 Nod uses your time zone, saved from your browser the first time you use Nod. Change it in **Settings → General**. If Nod doesn't know your time zone, it asks.
 
+## Your first morning brief
+
+When you connect your first app on a new profile, Nod sends you one brief at 8:00 the next morning, without announcing it first. It runs once and doesn't appear in **Scheduled**. If you don't want it, ask Nod to cancel it.
+
+The brief tells you only what you would regret missing from your connected apps, in at most three points. A point makes it in when someone is waiting on your answer, or when missing it soon would cost you money, access or a deadline. A person waiting on you comes before an automated notice, and a nearer deadline before a later one. Automated notices and newsletters stay out unless they need you to act, and anything already handled is left out. If nothing needs you, it says so in one line.
+
+It ends by asking whether you want it every morning at 8:00. Reply yes and Nod saves a daily schedule from your answer, like any schedule you ask for. Otherwise nothing more runs.
+
+Nod plans it only once, and not on a profile that existed before this feature or that already has schedules.
+
 ## Change, pause or delete a schedule
 
 Open **Scheduled**. Select **New schedule** to start a conversation with Nod, which asks one question at a time about what to do and when. Each schedule is one row with its timing, next run and model.
