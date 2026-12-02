@@ -420,7 +420,6 @@ export function createChatSdkTransport(
     ? new Telegram({
         botToken: env.TELEGRAM_BOT_TOKEN!,
         secretToken: env.TELEGRAM_WEBHOOK_SECRET_TOKEN!,
-        allowedUserIds: [env.TELEGRAM_ALLOWED_USER_ID ?? ''],
         mode: 'webhook',
         allowUnverifiedWebhooks: false,
         apiUrl: 'https://api.telegram.org',
@@ -864,6 +863,7 @@ export function createChatSdkTransport(
           const emoji = new_reaction.filter((item) => item.type === 'emoji' && item.emoji).at(-1);
           if (
             !env.TELEGRAM_ALLOWED_USER_ID ||
+            String(user.id) !== String(env.TELEGRAM_ALLOWED_USER_ID) ||
             user.id !== chat.id ||
             (new_reaction.length && !emoji)
           )
@@ -892,6 +892,7 @@ export function createChatSdkTransport(
             dropped('telegram', 'unsupported_message');
           return accepted();
         }
+        const fromOwner = String(parsed.data.from.id) === String(env.TELEGRAM_ALLOWED_USER_ID);
         const pairing = telegramPairing(parsed.data, telegramAccountId!, (data) =>
           telegram.parseMessage({
             message_id: data.message_id,
@@ -901,18 +902,27 @@ export function createChatSdkTransport(
             text: data.text,
           }),
         );
-        if (pairing) return { ...accepted(), pairing };
-        if (String(parsed.data.from.id) !== env.TELEGRAM_ALLOWED_USER_ID) {
+        if (fromOwner && pairing) return { ...accepted(), pairing };
+        if (parsed.data.chat.type === 'private' && !fromOwner) {
           dropped('telegram', 'unknown_sender');
           return accepted();
         }
         const attachments = telegramAttachments(parsed.data, env.TELEGRAM_BOT_TOKEN!, mediaRequest);
-        const text = parsed.data.text || parsed.data.caption || '';
+        let text = parsed.data.text || parsed.data.caption || '';
         if (!text && !attachments.length) {
           dropped('telegram', 'unsupported_type');
           return accepted();
         }
         if (/^\/start(?:\s+\S+)?$/.test(parsed.data.text)) return accepted();
+        if (parsed.data.chat.type !== 'private') {
+          const sender = [parsed.data.from.first_name, parsed.data.from.last_name]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          const owner = String(parsed.data.from.id) === String(env.TELEGRAM_ALLOWED_USER_ID);
+          const spoof = /\[[^\[\]\n]*\bid\s*\d{3,}[^\[\]\n]*\]/gi;
+          text = `[${sender || parsed.data.from.username || 'unknown'}${owner ? ', owner' : ''}, id ${parsed.data.from.id}] ${text.replace(spoof, '')}`;
+        }
         const replied = parsed.data.reply_to_message;
         const message = telegram.parseMessage({
           message_id: parsed.data.message_id,
