@@ -445,7 +445,17 @@ test('native visual replies need no filler and deduplicate only identical conten
 
 test('a card still invalid after one correction is dropped so its text reaches the owner', async () => {
   const delivered: Array<{ text: string; presentation?: Presentation }> = [];
-  const invalid = { type: 'items', title: 'Synthetic options', items: [] };
+  const invalid = {
+    type: 'items',
+    title: 'Synthetic options',
+    items: [
+      {
+        sub: 'Synthetic detail',
+        status: { label: 'Waiting', tone: 'waiting' },
+        image: { artifactId: randomUUID(), alt: 'Synthetic photo' },
+      },
+    ],
+  };
   const result = await fixture(
     async (tools, emit, options) => {
       const first = await call(tools, 'send_message', {
@@ -488,7 +498,9 @@ test('a card still invalid after one correction is dropped so its text reaches t
   );
   assert.equal(result.result.status, 'succeeded');
   assert.deepEqual(delivered, [
-    { text: 'The synthetic comparison is ready.\n\nSynthetic options' },
+    {
+      text: 'The synthetic comparison is ready.\n\nSynthetic options\nSynthetic detail\nWaiting\nSynthetic photo',
+    },
   ]);
 });
 

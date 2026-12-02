@@ -106,17 +106,21 @@ function withoutCard(error: { path: string; schema: unknown }, params: unknown) 
   if (typeof rest.text !== 'string' || !rest.text.trim()) return;
   if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return;
   if ('pick' in presentation) return;
-  const content = cardText(presentation);
+  const content = cardText(
+    (presentation as { type?: unknown }).type === 'draft'
+      ? { ...presentation, status: undefined }
+      : presentation,
+  );
   return content ? { ...rest, text: `${rest.text.trim()}\n\n${content}` } : rest;
 }
-const cardChrome = new Set(['version', 'type', 'sources', 'status', 'tone', 'pick']);
+const cardChrome = new Set(['version', 'type', 'sources', 'tone', 'pick', 'id']);
 function cardText(value: unknown): string {
   if (typeof value === 'string') return value.trim();
   if (typeof value === 'number') return String(value);
   if (Array.isArray(value)) return value.map(cardText).filter(Boolean).join('\n');
   if (!value || typeof value !== 'object') return '';
   return Object.entries(value)
-    .filter(([key]) => !cardChrome.has(key))
+    .filter(([key]) => !cardChrome.has(key) && !key.endsWith('Id'))
     .map(([, entry]) => cardText(entry))
     .filter(Boolean)
     .join('\n');
