@@ -1952,8 +1952,6 @@ async function takeQueuedMessages(
       (fenceToken !== undefined && runningTurn.fence_token !== fenceToken)
     )
       throw turnStopped();
-    // Both the thread lock and a later queued row can outlast the active lease.
-    // Read the database clock after the ordered row locks have all been acquired.
     const lease = await client.query(
       'SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND (lease_expires_at IS NULL OR lease_expires_at>clock_timestamp())',
       [turnId, ownerId],
