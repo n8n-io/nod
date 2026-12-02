@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scheduleDefaultKeys } from '../shared/morning-brief.ts';
 import { modelProviders } from '../shared/models.ts';
 
 export const analyticsVersion = z
@@ -230,6 +231,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
           ]),
           duration_ms: duration,
           queue_duration_ms: duration.optional(),
+          schedule_default: z.enum(scheduleDefaultKeys).optional(),
           result: z
             .enum([
               'reply',
@@ -340,7 +342,8 @@ export const analyticsEvent = z.discriminatedUnion('event', [
           operation: z.enum(['create', 'update', 'delete']),
           schedule_kind: z.enum(['once', 'recurring']).optional(),
           cadence: z.enum(['once', 'hourly', 'daily', 'weekly', 'monthly', 'custom']).optional(),
-          actor: z.enum(['user', 'agent']).optional(),
+          actor: z.enum(['user', 'agent', 'system']).optional(),
+          default_key: z.enum(scheduleDefaultKeys).optional(),
         })
         .strict(),
     })

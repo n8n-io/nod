@@ -919,7 +919,7 @@ test(
             assert.equal((await transport.pairing!()).qr, 'synthetic-qr');
             assert.equal(await transport.cancelPairing!('another-setup'), false);
             const me = { id: `${own}:1@s.whatsapp.net`, lid: '55555555@lid', name: 'Fixture' };
-            sockets[0].events.emit('creds.update', { me, registered: true });
+            sockets[0].events.emit('creds.update', { me });
             sockets[0].events.emit('connection.update', { isNewLogin: true, qr: undefined });
             assert.equal((await transport.pairing!()).qr, undefined);
             assert.equal((await transport.pairing!()).state, 'connecting');
@@ -1628,6 +1628,64 @@ test('Telegram voice, contact and location replies still send when the message t
   ]);
 });
 
+test('WhatsApp keeps a linked device that cannot connect for five minutes', async (t) => {
+  type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const start = async (saved: Map<string, string>) => {
+    const events = new EventEmitter();
+    const transport = createWhatsAppLinkedTransport({
+      store: {
+        open: async () => ({
+          get: async (slot) => saved.get(slot),
+          set: async (entries) => {
+            for (const [slot, value] of Object.entries(entries))
+              if (value === null) saved.delete(slot);
+              else saved.set(slot, value);
+          },
+          clear: async () => saved.clear(),
+          close: async () => {},
+        }),
+      },
+      createSocket: () => ({ ev: events, end: () => {} }) as unknown as ReturnType<Factory>,
+    });
+    t.after(() => transport.close());
+    await transport.pairing!();
+    return { transport, events };
+  };
+  const fiveMinutes = async () => {
+    t.mock.timers.tick(5 * 60_000);
+    await settle();
+  };
+
+  const unscanned = await start(new Map());
+  await fiveMinutes();
+  assert.equal((await unscanned.transport.pairing!()).state, 'expired');
+
+  const saved = new Map<string, string>();
+  const scanned = await start(saved);
+  scanned.events.emit('creds.update', {
+    me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' },
+  });
+  scanned.events.emit('connection.update', { isNewLogin: true });
+  await settle();
+  await fiveMinutes();
+  assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+  await scanned.transport.close();
+
+  const restarted = await start(saved);
+  restarted.events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 405 } } },
+  });
+  await fiveMinutes();
+  assert.notEqual((await restarted.transport.pairing!()).state, 'expired');
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+});
+
 test('WhatsApp accepts the linked phone by a confirmed private ID when mapping lookups miss', async (t) => {
   type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
   const events = new EventEmitter();
@@ -1763,13 +1821,32 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
 
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
   const acknowledgements: Record<string, unknown>[] = [];
+  const edits: Array<{ chat_id: number; reply_markup: { inline_keyboard: unknown[][] } }> = [];
+  let editFailure: string | undefined;
   const transport = createChatSdkTransport({} as pg.Pool, fixtureEnv, {
     fetch: async (input, init) => {
-      assert.equal(new URL(String(input)).pathname.split('/').at(-1), 'answerCallbackQuery');
-      acknowledgements.push(JSON.parse(String(init?.body)));
+      const method = new URL(String(input)).pathname.split('/').at(-1);
+      const body = JSON.parse(String(init?.body));
+      if (method === 'editMessageReplyMarkup') {
+        edits.push(body);
+        if (editFailure)
+          return Response.json(
+            { ok: false, error_code: 400, description: editFailure },
+            { status: 400 },
+          );
+      } else {
+        assert.equal(method, 'answerCallbackQuery');
+        acknowledgements.push(body);
+      }
       return Response.json({ ok: true, result: true });
     },
   });
+  const buttons = () =>
+    edits.map(({ reply_markup }) =>
+      reply_markup.inline_keyboard
+        .flat()
+        .map((button) => (button as { callback_data: string }).callback_data),
+    );
   const callback = {
     id: 'synthetic-tap',
     data: 'nod:approval:yes',
@@ -1804,6 +1881,8 @@ test('Telegram approval callbacks accept only taps on the paired bot message', a
     });
     assert.equal(acknowledgements.length, 0);
     await acknowledge('recorded');
+    assert.deepEqual(buttons(), [[]]);
+    assert.equal(edits[0]!.chat_id, 123456);
     const declined = await receive({
       ...callback,
       id: 'synthetic-second-tap',
@@ -1816,6 +1895,18 @@ test('Telegram approval callbacks accept only taps on the paired bot message', a
       ['synthetic-tap', 'synthetic-second-tap'],
     );
     assert.notEqual(acknowledgements[0]!.text, acknowledgements[1]!.text);
+    assert.equal(edits.length, 1);
+    const stale = await receive({ ...callback, id: 'synthetic-expired-tap' });
+    await stale.approvals![0]!.acknowledge('retry');
+    assert.equal(edits.length, 1);
+    await stale.approvals![0]!.acknowledge('expired');
+    assert.deepEqual(buttons(), [[], []]);
+    editFailure = 'Bad Request: message is not modified';
+    await stale.approvals![0]!.acknowledge('answered');
+    editFailure = 'Bad Request: not enough rights to edit the message';
+    await assert.rejects(stale.approvals![0]!.acknowledge('recorded'), /not enough rights/);
+    editFailure = undefined;
+    const tapCount = acknowledgements.length;
     assert.equal((await receive(callback, 'wrong-fixture-secret')).status, 401);
     for (const change of [
       { data: 'nod:approval:yes:untrusted' },
@@ -1831,7 +1922,7 @@ test('Telegram approval callbacks accept only taps on the paired bot message', a
       assert.deepEqual(rejected.messages, []);
       assert.equal(rejected.approvals, undefined);
     }
-    assert.equal(acknowledgements.length, 2);
+    assert.equal(acknowledgements.length, tapCount);
   } finally {
     await transport.close();
   }
@@ -1857,6 +1948,7 @@ test(
     let webhookChecks = 0;
     let callbackEnabled = true;
     let pollingAcknowledged = false;
+    let pollingCleared = false;
     let rejectMarkdown = false;
     let markdownRefusals = 0;
     let now = Date.now();
@@ -1906,6 +1998,11 @@ test(
         if (method === 'answerCallbackQuery') {
           assert.equal(body.callback_query_id, 'synthetic-polling-tap');
           pollingAcknowledged = true;
+          return Response.json({ ok: true, result: true });
+        }
+        if (method === 'editMessageReplyMarkup') {
+          assert.deepEqual(body.reply_markup, { inline_keyboard: [] });
+          pollingCleared = true;
           return Response.json({ ok: true, result: true });
         }
         assert.equal(method, 'sendMessage');
@@ -2015,6 +2112,7 @@ test(
         },
       );
       assert.ok(pollingAcknowledged);
+      assert.ok(pollingCleared);
     } finally {
       await Promise.all([transport.close(), polling.close()]);
     }

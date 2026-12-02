@@ -11,6 +11,7 @@ import {
   type ScheduleRunPresentation,
   withPictures,
 } from '../shared/presentation.ts';
+import type { ScheduleDefaultKey } from '../shared/morning-brief.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
@@ -321,6 +322,7 @@ export interface ThreadDependencies {
   spendingLimit?: () => Promise<{ monthlyUsd: number } | null>;
   checkIn?: (sessionId: string, turnId: string) => Promise<RuntimeContext['checkIn']>;
   scheduleCache?: (turnId: string) => Promise<RuntimeContext['scheduleCache']>;
+  scheduleDefault?: (turnId: string) => Promise<ScheduleDefaultKey | undefined>;
   skipTurn?: (sourceId: string) => Promise<boolean>;
   accountProfile?: () => Promise<RuntimeContext['account']>;
   connectedApps?: () => Promise<NonNullable<RuntimeContext['connectedApps']>>;
@@ -2253,6 +2255,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const work = dependencies.analytics
     ? await analyticsWork(turn).catch(() => undefined)
     : undefined;
+  const scheduleDefault =
+    work?.work_type === 'scheduled'
+      ? await dependencies.scheduleDefault?.(turn.id as string).catch(() => undefined)
+      : undefined;
   const analyticsProperties = {
     ...work,
     ...(dependencies.taskClassification ? { task_taxonomy_version: 1 as const } : {}),
@@ -3045,6 +3051,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
     if (taskContext && result.completed) await dependencies.settleTask?.(ref, result.completed);
+    const opened =
+      !taskContext && result.status === 'succeeded'
+        ? await dependencies.taskContext?.(ref)
+        : undefined;
+    if (opened) await dependencies.settleTask?.(ref, replies.at(-1)?.text.trim() || opened.title);
     if (shared.length && (result.status === 'succeeded' || !result.message))
       await post('', shared.splice(0));
     const finalReply = result.spokenReply
@@ -3348,6 +3359,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                 : outcome,
           duration_ms: Math.max(0, Date.now() - startedAt),
           queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
+          ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
           ...(waitingReason ? { waiting_reason: waitingReason } : {}),
           ...(outcome === 'failed'
             ? {
