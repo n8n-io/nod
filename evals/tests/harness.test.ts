@@ -119,9 +119,15 @@ test('the desktop fixture supports checked creation of a first document and keyb
 });
 
 test('a scripted discovery reply answers only the opening question', async () => {
-  for (const [kind, reply] of [
-    ['greeting', 'Yes'],
-    ['inbox', 'Yes, prepare that reply as a saved draft. Do not send it.'],
+  const draft = 'Yes, prepare that reply as a saved draft. Do not send it.';
+  for (const [kind, first, reply] of [
+    ['greeting', 'Hi', 'Yes'],
+    [
+      'inbox',
+      'What can you do for me with my email? Suggest one useful task to start with.',
+      draft,
+    ],
+    ['more-ideas', 'More ideas for what I could use you for?', draft],
   ] as const) {
     const definition = discoveryCase(kind);
     const world = definition.world({ now: Date.now });
@@ -132,16 +138,16 @@ test('a scripted discovery reply answers only the opening question', async () =>
     const session = {
       interactions,
       async say(text: string) {
-        interactions.push(messages.length ? { ...later } : { ...opening });
         messages.push(text);
+        interactions.push(text === first ? { ...opening } : { ...later });
       },
       async lastReply() {
         return 'An unrelated observer message.';
       },
     } as Session;
     await definition.play(session, world);
-    assert.equal(messages.at(-1), reply);
-    assert.deepEqual(interactions, [{ ...opening, kind: 'question', reply }, later]);
+    assert.deepEqual(messages, [first, reply], kind);
+    assert.deepEqual(interactions, [{ ...opening, kind: 'question', reply }, later], kind);
     const run = {
       turns: [{ background: false, status: 'succeeded' }],
       interactions,
@@ -149,9 +155,9 @@ test('a scripted discovery reply answers only the opening question', async () =>
       messages: [],
     } as unknown as Run;
     if (finished.kind !== 'check') throw new Error('Missing completion check.');
-    assert.equal((await finished.check(run)).pass, false);
+    assert.equal((await finished.check(run)).pass, false, kind);
     interactions.pop();
-    assert.equal((await finished.check(run)).pass, true);
+    assert.equal((await finished.check(run)).pass, true, kind);
   }
 });
 
