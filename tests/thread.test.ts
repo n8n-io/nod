@@ -3943,45 +3943,94 @@ test(
         );
       });
 
-      await t.test(
-        'a replaced lease leaves queued messages with their original turns',
-        async (t) => {
-          const prompt = 'steer-replaced-lease';
-          block(prompt);
-          t.after(async () => {
-            onTakeMessagesFinished = undefined;
-            release(prompt);
-            await thread.stopThread();
-          });
-          const active = await thread.submitUserMessage(prompt, [], { channel: 'web' });
-          await waitFor(() => Boolean(ran(active.turnId)));
-          const queued = await thread.submitUserMessage(
-            'Message waiting for the current worker',
-            [],
-            {
-              channel: 'web',
-            },
-          );
-          assert.equal(await turnStatus(queued.turnId), 'queued');
-          await db.pool.query('UPDATE turns SET fence_token=fence_token+1 WHERE id=$1', [
-            active.turnId,
-          ]);
+      for (const lease of [
+        'replaced',
+        'expired waiting for the thread lock',
+        'expired waiting for a queued row',
+      ] as const) {
+        await t.test(
+          `queued messages stay on their original turns when the lease is ${lease}`,
+          async (t) => {
+            const prompt = `steer-lease-${lease}`;
+            block(prompt);
+            t.after(async () => {
+              onTakeMessagesFinished = undefined;
+              release(prompt);
+              await thread.stopThread();
+            });
+            const active = await thread.submitUserMessage(prompt, [], { channel: 'web' });
+            await waitFor(() => Boolean(ran(active.turnId)));
+            const queued = await thread.submitUserMessage(
+              'Message waiting for the current worker',
+              [],
+              {
+                channel: 'web',
+              },
+            );
+            assert.equal(await turnStatus(queued.turnId), 'queued');
+            let finished = false;
+            onTakeMessagesFinished = (turnId) => {
+              if (turnId === active.turnId) finished = true;
+            };
+            if (lease === 'replaced') {
+              await db.pool.query('UPDATE turns SET fence_token=fence_token+1 WHERE id=$1', [
+                active.turnId,
+              ]);
+              release(prompt);
+            } else {
+              await transaction(async (held) => {
+                const holdingQueuedRow = lease === 'expired waiting for a queued row';
+                if (holdingQueuedRow) {
+                  await held.query('SELECT id FROM turns WHERE id=$1 FOR UPDATE', [queued.turnId]);
+                  await db.pool.query(
+                    "UPDATE turns SET lease_expires_at=clock_timestamp()+interval '1 second' WHERE id=$1",
+                    [active.turnId],
+                  );
+                } else {
+                  await thread.lockThread(held);
+                }
+                const pid = (await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+                release(prompt);
+                await waitFor(async () =>
+                  Boolean(
+                    (
+                      await db.pool.query(
+                        'SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
+                        [pid],
+                      )
+                    ).rowCount,
+                  ),
+                );
+                if (holdingQueuedRow) {
+                  await waitFor(async () =>
+                    Boolean(
+                      (
+                        await held.query(
+                          'SELECT 1 FROM turns WHERE id=$1 AND lease_expires_at<=clock_timestamp()',
+                          [active.turnId],
+                        )
+                      ).rowCount,
+                    ),
+                  );
+                } else {
+                  await held.query(
+                    'UPDATE turns SET lease_expires_at=clock_timestamp() WHERE id=$1',
+                    [active.turnId],
+                  );
+                }
+              }, db.pool);
+            }
+            await waitFor(() => finished);
 
-          let finished = false;
-          onTakeMessagesFinished = (turnId) => {
-            if (turnId === active.turnId) finished = true;
-          };
-          release(prompt);
-          await waitFor(() => finished);
-
-          assert.equal(await turnStatus(queued.turnId), 'queued');
-          const { rows } = await db.pool.query(
-            "SELECT turn_id FROM messages WHERE turn_id=$1 AND role='user'",
-            [queued.turnId],
-          );
-          assert.equal(rows.length, 1);
-        },
-      );
+            assert.equal(await turnStatus(queued.turnId), 'queued');
+            const { rows } = await db.pool.query(
+              "SELECT turn_id FROM messages WHERE turn_id=$1 AND role='user'",
+              [queued.turnId],
+            );
+            assert.equal(rows.length, 1);
+          },
+        );
+      }
 
       await t.test('a reached spending limit pauses all but owner messages', async (t) => {
         const raced = await thread.submitUserMessage('limit race fixture');

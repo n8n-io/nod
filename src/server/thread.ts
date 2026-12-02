@@ -1940,7 +1940,7 @@ async function takeQueuedMessages(
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
-      `SELECT u.id,u.status,u.fence_token,(u.lease_expires_at IS NOT NULL AND u.lease_expires_at<=now()) AS lease_expired,
+      `SELECT u.id,u.status,u.fence_token,
               u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
        WHERE u.thread_id=$1 AND u.owner_id=$2 AND u.session_id=$4 AND (u.status='queued' OR u.id=$3)
        ORDER BY u.created_at,u.id FOR UPDATE OF u`,
@@ -1949,10 +1949,16 @@ async function takeQueuedMessages(
     const runningTurn = rows.find((row) => row.id === turnId);
     if (
       runningTurn?.status !== 'running' ||
-      runningTurn.lease_expired ||
       (fenceToken !== undefined && runningTurn.fence_token !== fenceToken)
     )
       throw turnStopped();
+    // Both the thread lock and a later queued row can outlast the active lease.
+    // Read the database clock after the ordered row locks have all been acquired.
+    const lease = await client.query(
+      'SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND (lease_expires_at IS NULL OR lease_expires_at>clock_timestamp())',
+      [turnId, ownerId],
+    );
+    if (!lease.rowCount) throw turnStopped();
     const queued = rows.filter((row) => row.status === 'queued');
     const end = queued.findIndex(
       (row) => !['user', 'task'].includes(row.source) || row.channel !== channel || !row.message_id,
