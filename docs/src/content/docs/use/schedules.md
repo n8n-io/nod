@@ -37,10 +37,10 @@ Nod comes with two schedules of its own, labelled **Default** in **Scheduled**:
 
 Each one costs nothing until its app is connected. Until then **Scheduled** shows it as a waiting card with a button to connect. Once a default is on, each run uses your model like any other schedule.
 
-- **The brief starts for you.** When you connect your first app on a new profile, Nod creates the brief, turns it on and tells you once in chat. It uses a smaller model from your provider when one is connected.
-- **The alert is yours to turn on.** Once your email is connected, its card shows **Turn on**.
+- **Both are yours to turn on.** The brief's card shows **Turn on** once any app is connected, and the alert's once your email is. A default you turn on uses a smaller model from your provider when one is connected.
+- **You get one brief to try.** When you connect your first app on a new profile, Nod plans a single brief for 8:00 the next morning and tells you once in chat. It appears on **Scheduled** as **Your first morning brief**, runs once on your usual model, and ends by saying where to turn on the daily one. Delete it before then if you don't want it.
 
-On a profile that existed before default schedules, or when you already have schedules of your own, Nod doesn't start either one. The brief's card shows **Turn on** once any app is connected, and the alert's once your email is.
+On a profile that existed before default schedules, or when you already have schedules of your own, Nod doesn't plan that one brief.
 
 A default schedule is an ordinary schedule after that. You can change its timing, instruction or model, pause it or delete it. Nod doesn't create a default again after you delete it.
 

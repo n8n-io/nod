@@ -36,8 +36,11 @@ import {
   defaultScheduleKeys,
   defaultSchedules,
   emailApps,
+  firstBrief,
+  firstBriefKey,
   type DefaultScheduleKey,
   type DefaultScheduleState,
+  type ScheduleDefaultKey,
 } from '../shared/default-schedules.ts';
 import {
   mergeOwnerInstructions,
@@ -231,7 +234,7 @@ function scheduleAnalytics(row: ScheduleRow) {
   return {
     schedule_kind: row.kind,
     cadence,
-    ...(row.defaultKey ? { default_key: row.defaultKey as DefaultScheduleKey } : {}),
+    ...(row.defaultKey ? { default_key: row.defaultKey as ScheduleDefaultKey } : {}),
   };
 }
 
@@ -305,7 +308,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
 
   async function scheduleDefault(turnId: string) {
     const row = (
-      await pool.query<{ key: DefaultScheduleKey | null }>(
+      await pool.query<{ key: ScheduleDefaultKey | null }>(
         `WITH RECURSIVE chain AS (
            SELECT id,parent_turn_id,ARRAY[id] AS path FROM turns WHERE id=$1 AND owner_id=$2
            UNION ALL
@@ -1265,7 +1268,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     provenance?: ScheduleProvenance,
     shared?: PoolClient,
     system = false,
-    defaultKey?: DefaultScheduleKey,
+    defaultKey?: ScheduleDefaultKey,
   ) {
     const input = validateCreate(raw);
     await validateWatch(input.watch, shared);
@@ -1353,7 +1356,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     client: PoolClient,
     key: DefaultScheduleKey,
     apps: Array<{ connectionId: string }>,
-    system: boolean,
   ) {
     const claim = await client.query(
       'INSERT INTO schedule_defaults(owner_id,key) VALUES($1,$2) ON CONFLICT DO NOTHING',
@@ -1377,43 +1379,57 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       },
       undefined,
       client,
-      system,
+      false,
       key,
     );
     return true;
   }
 
   async function ensureDefaults() {
-    if (!dependencies.defaults) return;
-    if (
-      !(await defaultStates()).some(
-        (item) => item.state === 'ready' && defaultSchedules[item.key].auto,
-      )
-    )
-      return;
+    const defaults = dependencies.defaults;
+    if (!defaults) return;
+    const apps = await defaults.connections();
+    if (!apps.length) return;
+    const settled = await pool.query(
+      "SELECT 1 FROM schedule_defaults WHERE owner_id=$1 AND key IN ($2,'existing') LIMIT 1",
+      [ownerId, firstBriefKey],
+    );
+    if (settled.rowCount) return;
     await inTransaction(async (client) => {
-      const threadId = await dependencies.defaults!.thread(client);
+      const threadId = await defaults.thread(client);
       if (!threadId) return;
       await lockKey(client, `schedules:${ownerId}`);
       const own = await client.query(
         'SELECT 1 FROM schedules WHERE owner_id=$1 AND default_key IS NULL LIMIT 1',
         [ownerId],
       );
-      const existing = await client.query(
-        "SELECT 1 FROM schedule_defaults WHERE owner_id=$1 AND key='existing'",
-        [ownerId],
+      if (own.rowCount) return;
+      const claim = await client.query(
+        'INSERT INTO schedule_defaults(owner_id,key) VALUES($1,$2) ON CONFLICT DO NOTHING',
+        [ownerId, firstBriefKey],
       );
-      if (own.rowCount || existing.rowCount) return;
-      let app: string | undefined;
-      for (const item of await defaultStates(client)) {
-        if (item.state !== 'ready' || !defaultSchedules[item.key].auto) continue;
-        if (await createDefault(client, item.key, item.apps, true)) app = item.apps[0]!.name;
-      }
-      if (!app) return;
-      await dependencies.defaults!.say(
+      if (!claim.rowCount) return;
+      const timeZone =
+        (await defaults.timeZone()) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const day = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+      const runAt = scheduler
+        .previewSchedule(defaultSchedules['morning-brief'].cron, {
+          tz: timeZone,
+          count: 2,
+          from: now(),
+        })
+        .find((at) => day(at) !== day(now()))!;
+      await create(
+        { ...firstBrief, kind: 'once', runAt: runAt.toISOString(), timeZone },
+        undefined,
+        client,
+        true,
+        firstBriefKey,
+      );
+      await defaults.say(
         client,
         threadId,
-        `${app} is connected. I’ll send a short brief each morning at 8:00. Tell me if you’d rather I didn’t.`,
+        `${apps[0]!.name} is connected. I’ll send you one short brief tomorrow morning at 8:00, so you can see if it’s useful.`,
       );
     }, pool);
   }
@@ -1424,7 +1440,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       const item = (await defaultStates(client)).find((state) => state.key === key)!;
       if (item.state === 'waiting')
         throw invalid(`Connect ${defaultSchedules[key].email ? 'your email' : 'an app'} first.`);
-      if (item.state === 'ready') await createDefault(client, key, item.apps, false);
+      if (item.state === 'ready') await createDefault(client, key, item.apps);
       return { key, state: 'created' as const };
     }, pool);
   }

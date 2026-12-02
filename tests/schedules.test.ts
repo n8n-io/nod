@@ -280,7 +280,7 @@ test(
       await personal.initialize({ workers: false });
 
       await t.test(
-        'the default brief starts once when an app connects, and the alert only when the owner turns it on',
+        'one brief is planned for the next morning when an app connects, and daily defaults start only when the owner turns them on',
         async () => {
           const { validateScheduledInstructions } =
             await import('../src/server/owner-instructions.ts');
@@ -323,8 +323,10 @@ test(
                 model: unknown;
                 authority: Parameters<typeof validateScheduledInstructions>[0];
                 enabled: boolean;
+                kind: string;
+                run_at: Date | null;
               }>(
-                'SELECT id,default_key,watch,model,authority,enabled FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
+                'SELECT id,default_key,watch,model,authority,enabled,kind,run_at FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
                 [ownerId],
               )
             ).rows;
@@ -356,38 +358,51 @@ test(
           connections = [...connections, { slug: 'gmail', name: 'Gmail', connectionId: gmail }];
           await defaulted.ensureDefaultSchedules();
           await defaulted.ensureDefaultSchedules();
-          const brief = await defaults();
+          const first = await defaults();
           assert.deepEqual(
-            brief.map((row) => row.default_key),
-            ['morning-brief'],
+            first.map((row) => [row.default_key, row.kind, row.model]),
+            [['first-brief', 'once', null]],
           );
+          const lisbon = (at: Date) =>
+            new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Europe/Lisbon',
+              dateStyle: 'short',
+              timeStyle: 'short',
+              hourCycle: 'h23',
+            }).format(at);
+          const planned = first[0]!.run_at!;
+          assert.equal(lisbon(planned).slice(-5), '08:00');
+          assert.notEqual(lisbon(planned).slice(0, 10), lisbon(clock).slice(0, 10));
+          assert.ok(planned.getTime() - clock.getTime() < 48 * 3_600_000);
           assert.equal(said.length, 1);
 
           const defaultsApp = Fastify();
           defaulted.registerRoutes(defaultsApp);
-          const turnOn = await defaultsApp.inject({
-            method: 'POST',
-            url: '/api/schedules/defaults/important-email-alert',
-          });
-          assert.equal(turnOn.statusCode, 200, turnOn.body);
-          const again = await defaultsApp.inject({
-            method: 'POST',
-            url: '/api/schedules/defaults/important-email-alert',
-          });
-          assert.equal(again.statusCode, 200, again.body);
+          for (const key of ['important-email-alert', 'morning-brief', 'morning-brief']) {
+            const turnOn = await defaultsApp.inject({
+              method: 'POST',
+              url: `/api/schedules/defaults/${key}`,
+            });
+            assert.equal(turnOn.statusCode, 200, turnOn.body);
+          }
           const created = await defaults();
           assert.deepEqual(
-            created.map((row) => row.default_key),
-            ['important-email-alert', 'morning-brief'],
+            created.map((row) => [row.default_key, row.kind]),
+            [
+              ['first-brief', 'once'],
+              ['important-email-alert', 'recurring'],
+              ['morning-brief', 'recurring'],
+            ],
           );
           assert.equal(said.length, 1);
-          assert.deepEqual(created[0]!.watch, [gmail]);
-          assert.equal(created[1]!.watch, null);
+          assert.deepEqual(created[1]!.watch, [gmail]);
+          assert.equal(created[2]!.watch, null);
           for (const row of created) {
             assert.equal(row.enabled, true);
-            assert.deepEqual(row.model, model);
             assert.doesNotThrow(() => validateScheduledInstructions(row.authority));
           }
+          assert.deepEqual(created[1]!.model, model);
+          assert.deepEqual(created[2]!.model, model);
 
           for (const row of created)
             assert.equal((await request('DELETE', `/api/schedules/${row.id}`)).statusCode, 200);

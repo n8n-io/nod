@@ -11,7 +11,7 @@ import {
   type ScheduleRunPresentation,
   withPictures,
 } from '../shared/presentation.ts';
-import type { DefaultScheduleKey } from '../shared/default-schedules.ts';
+import type { ScheduleDefaultKey } from '../shared/default-schedules.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
@@ -322,7 +322,7 @@ export interface ThreadDependencies {
   spendingLimit?: () => Promise<{ monthlyUsd: number } | null>;
   checkIn?: (sessionId: string, turnId: string) => Promise<RuntimeContext['checkIn']>;
   scheduleCache?: (turnId: string) => Promise<RuntimeContext['scheduleCache']>;
-  scheduleDefault?: (turnId: string) => Promise<DefaultScheduleKey | undefined>;
+  scheduleDefault?: (turnId: string) => Promise<ScheduleDefaultKey | undefined>;
   skipTurn?: (sourceId: string) => Promise<boolean>;
   accountProfile?: () => Promise<RuntimeContext['account']>;
   connectedApps?: () => Promise<NonNullable<RuntimeContext['connectedApps']>>;
