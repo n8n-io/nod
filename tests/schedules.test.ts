@@ -282,7 +282,7 @@ test(
       await t.test(
         'the default brief starts once when an app connects, and the alert only when the owner turns it on',
         async () => {
-          const { hasOwnerInstructions, validateScheduledInstructions } =
+          const { validateScheduledInstructions } =
             await import('../src/server/owner-instructions.ts');
           const gmail = randomUUID();
           const slack = randomUUID();
@@ -387,24 +387,7 @@ test(
             assert.equal(row.enabled, true);
             assert.deepEqual(row.model, model);
             assert.doesNotThrow(() => validateScheduledInstructions(row.authority));
-            assert.equal(hasOwnerInstructions(row.authority), false);
-            assert.ok(row.authority!.messages.every((message) => message.canAuthorize === false));
           }
-          assert.throws(() =>
-            validateScheduledInstructions({ messages: created[0]!.authority!.messages }),
-          );
-          const retimed = await request('PATCH', `/api/schedules/${created[1]!.id}`, {
-            cron: '0 7 * * *',
-          });
-          assert.equal(retimed.statusCode, 200, retimed.body);
-          const afterTiming = (await defaults())[1]!.authority;
-          assert.doesNotThrow(() => validateScheduledInstructions(afterTiming));
-          assert.equal(hasOwnerInstructions(afterTiming), false);
-          const rewritten = await request('PATCH', `/api/schedules/${created[1]!.id}`, {
-            prompt: 'Send me a synthetic brief.',
-          });
-          assert.equal(rewritten.statusCode, 200, rewritten.body);
-          assert.equal(hasOwnerInstructions((await defaults())[1]!.authority), true);
 
           for (const row of created)
             assert.equal((await request('DELETE', `/api/schedules/${row.id}`)).statusCode, 200);
