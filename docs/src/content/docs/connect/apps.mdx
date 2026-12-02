@@ -106,7 +106,8 @@ During the pause:
 
 - A read you ask for, in chat or a task you started, still tries once. If the service refuses it, the same wait rules apply.
 - An action, such as sending an email, fails at once with the time the pause ends. Nod doesn't send it, so it can't run twice. Ask again after that time.
-- Background checks, scheduled reads and reads in tasks Nod starts skip these apps. They can try again later.
+- Background checks and reads in tasks Nod starts skip these apps. They can try again later.
+- A [scheduled run](/use/schedules/) doesn't read these apps either. It can finish the work another way and show **Succeeded**. Otherwise it shows **Failed** with the service's reason. The run isn't retried; the next scheduled run tries again.
 
 Errors name the service's reason, such as `installation_busy`, and the HTTP status. MCP servers, APIs, CLIs and local files don't use the connection service, so the pause doesn't affect them.
 

@@ -1702,7 +1702,7 @@ async function failTurn(
     type,
   }: {
     next?: string;
-    failure?: 'model' | 'offline' | 'unknown';
+    failure?: 'model' | 'offline' | 'connection_service' | 'unknown';
     contextExhausted?: boolean;
     cause?: Pick<ScheduleRunPresentation, 'reason' | 'code' | 'link'>;
     expected?: boolean;
@@ -2267,7 +2267,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     'failed';
   let waitingReason: 'question' | 'approval' | 'credentials' | undefined;
   let limited = false;
-  let failure: 'model' | 'offline' | 'unknown' = 'unknown';
+  let failure: 'model' | 'offline' | 'connection_service' | 'unknown' = 'unknown';
   let modelFailure: ModelFailure = { kind: 'unknown' };
   let modelOutput = false;
   if (work)
@@ -3040,7 +3040,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       },
       publishBrowserFile: attachFile,
     });
-    if (!['succeeded', 'waiting_credentials', 'waiting_user'].includes(result.status))
+    if (!['succeeded', 'failed', 'waiting_credentials', 'waiting_user'].includes(result.status))
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
@@ -3116,6 +3116,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
     }
     await current(async (client) => {
+      if (result.status === 'failed') return;
       if (result.status === 'succeeded') {
         await cardInteractions.fulfillSession(client, turn.session_id);
         if (!(await finishTurn(client, turnId, 'succeeded'))) return;
@@ -3190,6 +3191,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         dependencies.present,
         'This turn reached its 30-minute runtime limit and was stopped.',
         { expected: true, failure: 'unknown' },
+      );
+      return;
+    }
+    if (result.status === 'failed' && !signal.aborted) {
+      outcome = 'failed';
+      failure = 'connection_service';
+      await failTurn(
+        turnId,
+        dependencies.present,
+        result.error ?? 'The connection service refused a scheduled app read.',
+        { expected: true, failure },
       );
       return;
     }
