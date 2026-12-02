@@ -919,7 +919,7 @@ test(
             assert.equal((await transport.pairing!()).qr, 'synthetic-qr');
             assert.equal(await transport.cancelPairing!('another-setup'), false);
             const me = { id: `${own}:1@s.whatsapp.net`, lid: '55555555@lid', name: 'Fixture' };
-            sockets[0].events.emit('creds.update', { me, registered: true });
+            sockets[0].events.emit('creds.update', { me });
             sockets[0].events.emit('connection.update', { isNewLogin: true, qr: undefined });
             assert.equal((await transport.pairing!()).qr, undefined);
             assert.equal((await transport.pairing!()).state, 'connecting');
@@ -1626,6 +1626,64 @@ test('Telegram voice, contact and location replies still send when the message t
     'sendLocation',
     'sendVenue',
   ]);
+});
+
+test('WhatsApp keeps a linked device that cannot connect for five minutes', async (t) => {
+  type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const start = async (saved: Map<string, string>) => {
+    const events = new EventEmitter();
+    const transport = createWhatsAppLinkedTransport({
+      store: {
+        open: async () => ({
+          get: async (slot) => saved.get(slot),
+          set: async (entries) => {
+            for (const [slot, value] of Object.entries(entries))
+              if (value === null) saved.delete(slot);
+              else saved.set(slot, value);
+          },
+          clear: async () => saved.clear(),
+          close: async () => {},
+        }),
+      },
+      createSocket: () => ({ ev: events, end: () => {} }) as unknown as ReturnType<Factory>,
+    });
+    t.after(() => transport.close());
+    await transport.pairing!();
+    return { transport, events };
+  };
+  const fiveMinutes = async () => {
+    t.mock.timers.tick(5 * 60_000);
+    await settle();
+  };
+
+  const unscanned = await start(new Map());
+  await fiveMinutes();
+  assert.equal((await unscanned.transport.pairing!()).state, 'expired');
+
+  const saved = new Map<string, string>();
+  const scanned = await start(saved);
+  scanned.events.emit('creds.update', {
+    me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' },
+  });
+  scanned.events.emit('connection.update', { isNewLogin: true });
+  await settle();
+  await fiveMinutes();
+  assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+  await scanned.transport.close();
+
+  const restarted = await start(saved);
+  restarted.events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 405 } } },
+  });
+  await fiveMinutes();
+  assert.notEqual((await restarted.transport.pairing!()).state, 'expired');
+  assert.match(saved.get('creds') ?? '', /12025550102/);
 });
 
 test('WhatsApp accepts the linked phone by a confirmed private ID when mapping lookups miss', async (t) => {

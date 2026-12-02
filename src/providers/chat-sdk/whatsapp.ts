@@ -508,9 +508,10 @@ export function createWhatsAppLinkedTransport(options: {
     });
     current.ev.on('connection.update', (update) => {
       if (closed || halted || socket !== current) return;
-      if (update.isNewLogin)
+      if (update.isNewLogin) {
+        clearTimeout(expiry);
         state = { ...state, state: 'connecting', qr: undefined, expiresAt: undefined };
-      else if (update.qr)
+      } else if (update.qr)
         state = {
           ...state,
           state: 'awaiting_scan',
@@ -626,7 +627,7 @@ export function createWhatsAppLinkedTransport(options: {
         sentIds.add(id);
       identity();
       if (!credentials) await save({ creds: JSON.stringify(auth.creds, BufferJSON.replacer) });
-      if (!auth.creds.registered) {
+      if (!auth.creds.me) {
         expiry = setTimeout(() => {
           stop('expired', 'The WhatsApp QR setup expired. Start again to get a new code.');
           void clearSaved().catch(() => {
