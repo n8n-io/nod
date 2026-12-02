@@ -679,9 +679,9 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       !options.admission?.paused &&
       !options.admission?.closed &&
       permitted(identity);
-    let result: TapResult = 'unavailable';
+    let result: Parameters<InboundInteraction['acknowledge']>[0] = 'unavailable';
     if (active()) {
-      result = await transaction<TapResult>(
+      result = await transaction<Parameters<InboundInteraction['acknowledge']>[0]>(
         async (client) => {
           const current = await options.activeThread?.(client);
           const row = (
@@ -797,12 +797,11 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           const target = rows[0];
           if (!target) return 'unavailable';
           if (target.state === 'sending') return 'retry';
-          const settled = await settledTelegramApproval(client, target.message_id);
-          if (settled) return settled;
           const current = await options.activeThread?.(client);
           const approval = await pendingTelegramApproval(client, target.message_id);
-          if (!approval || (current && current.id !== approval.thread_id) || !active())
-            return 'unavailable';
+          if (!approval)
+            return (await settledTelegramApproval(client, target.message_id)) ?? 'unavailable';
+          if ((current && current.id !== approval.thread_id) || !active()) return 'unavailable';
           const earlier = await client.query(
             `SELECT 1 FROM channel_inbox WHERE owner_id=$1 AND provider='telegram' AND account_id=$2
            AND sender_id=$3 AND thread_id=$4 AND state='pending' LIMIT 1`,

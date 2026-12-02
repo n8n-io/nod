@@ -70,7 +70,7 @@ export interface InboundInteraction {
   messageId: string;
   interactionId: string;
   optionIndex: number;
-  acknowledge(result: TapResult): Promise<void>;
+  acknowledge(result: 'recorded' | 'unavailable' | 'retry'): Promise<void>;
 }
 
 export interface ChannelPairingRequest {
