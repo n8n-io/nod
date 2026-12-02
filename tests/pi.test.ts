@@ -4402,7 +4402,7 @@ test('send_message validates structured visuals and delivers each distinct prese
                 version: 1,
                 type: 'draft',
                 title: 'Draft reply',
-                to: ['sam@example.test'],
+                to: ' sam@example.test ',
                 subject: 'Schedule update',
                 body: 'Synthetic draft body.',
                 status: 'draft',
@@ -4494,6 +4494,7 @@ test('send_message validates structured visuals and delivers each distinct prese
     assert.equal(replies[0][3]?.type, 'draft');
     if (replies[0][3]?.type === 'draft') {
       assert.equal(replies[0][3].status, 'draft');
+      assert.deepEqual(replies[0][3].to, ['sam@example.test']);
     }
     assert.equal(replies[1][3]?.type, 'facts');
     if (replies[1][3]?.type === 'facts') {
