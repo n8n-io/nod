@@ -325,10 +325,9 @@ test(
           await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);
           assert.equal((await request('DELETE', `/api/schedules/${own.id}`)).statusCode, 200);
-
-          await db.pool.query('INSERT INTO first_briefs(owner_id) VALUES($1)', [ownerId]);
           await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);
+          assert.equal(said.length, 0);
           await db.pool.query('DELETE FROM first_briefs WHERE owner_id=$1', [ownerId]);
 
           await planner.planFirstBrief();

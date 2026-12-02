@@ -1333,15 +1333,15 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       const threadId = await planning.thread(client);
       if (!threadId) return;
       await lockKey(client, `schedules:${ownerId}`);
-      const own = await client.query('SELECT 1 FROM schedules WHERE owner_id=$1 LIMIT 1', [
-        ownerId,
-      ]);
-      if (own.rowCount) return;
       const claim = await client.query(
         'INSERT INTO first_briefs(owner_id) VALUES($1) ON CONFLICT DO NOTHING',
         [ownerId],
       );
       if (!claim.rowCount) return;
+      const own = await client.query('SELECT 1 FROM schedules WHERE owner_id=$1 LIMIT 1', [
+        ownerId,
+      ]);
+      if (own.rowCount) return;
       const timeZone =
         (await planning.timeZone()) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
       const day = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
