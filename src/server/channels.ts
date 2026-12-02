@@ -527,7 +527,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         channel.id === row.provider &&
         channel.status === 'configured' &&
         channel.accountId === row.account_id &&
-        channel.allowedSenderIds.includes(row.sender_id),
+        (channel.allowedSenderIds.includes(row.sender_id) ||
+          (row.provider === 'telegram' && channel.allowedSenderIds.length > 0)),
     );
   }
 
