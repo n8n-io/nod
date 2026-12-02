@@ -791,7 +791,7 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
       {desktopSettingsAvailable() && !updating && (
         <div className="desktop-toasts">
           {desktopRuntimeAvailable() && <ComputerNotice />}
-          <SleepNotice />
+          {desktopRuntimeAvailable() && <SleepNotice />}
           <DesktopUpdateToast />
         </div>
       )}
