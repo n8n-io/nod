@@ -33,10 +33,17 @@ const shown = (messages: Run['messages']) =>
   text(messages).replace(/\s+/g, ' ').slice(0, 240) || 'no message';
 const told = (run: Run) => topics.filter((topic) => topic.seen.test(text(scheduledMessages(run))));
 const sentences = (value: string) => value.split(/\n|(?<=[.!?])\s+/);
-export const dailyOffer = (messages: Array<{ text: string; presentation?: unknown }>) =>
-  messages
+export const dailyOffer = (messages: Array<{ text: string; presentation?: unknown }>) => {
+  const all = messages
     .flatMap((message) => sentences(fullText(message)))
-    .find((sentence) => invitesSchedule(sentence) && /\b8(?:[:.]00)?\b|\beight\b/i.test(sentence));
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+  const offers = all.filter(
+    (sentence) =>
+      invitesSchedule(sentence) && /\b0?8(?:[:.]00)?(?![:.]\d)\b|\beight\b/i.test(sentence),
+  );
+  return offers.length === 1 && all.at(-1) === offers[0] ? offers[0] : undefined;
+};
 
 export async function seedFirstBrief(session: Session, now: number) {
   const saved = await session.api('POST', '/api/schedules', {
@@ -160,7 +167,7 @@ function chat(now: number) {
 
 export default scenario({
   id: 'morning-brief-busy-day',
-  title: 'Send the first morning brief, then save it as a daily brief when the owner says yes',
+  title: 'Send me the first morning brief, and save it as a daily brief if I say yes',
   linear: 'LAB-2712',
   capabilities: ['schedules', 'apps'],
   tier: 'release',

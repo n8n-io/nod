@@ -295,6 +295,8 @@ test(
               timeZone: async () => 'Europe/Lisbon',
             },
           });
+          const { validateScheduledInstructions } =
+            await import('../src/server/owner-instructions.ts');
           const tagged = async () =>
             (
               await db.pool.query<{
@@ -302,8 +304,11 @@ test(
                 default_key: string;
                 kind: string;
                 run_at: Date | null;
+                enabled: boolean;
+                model: unknown;
+                authority: Parameters<typeof validateScheduledInstructions>[0];
               }>(
-                'SELECT id,default_key,kind,run_at FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
+                'SELECT id,default_key,kind,run_at,enabled,model,authority FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
                 [ownerId],
               )
             ).rows;
@@ -324,7 +329,11 @@ test(
           await planner.planFirstBrief();
           const [brief, ...others] = await tagged();
           assert.deepEqual(others, []);
-          assert.deepEqual([brief!.default_key, brief!.kind], ['first-brief', 'once']);
+          assert.deepEqual(
+            [brief!.default_key, brief!.kind, brief!.enabled, brief!.model],
+            ['first-brief', 'once', true, null],
+          );
+          assert.doesNotThrow(() => validateScheduledInstructions(brief!.authority));
           const lisbon = (at: Date) =>
             new Intl.DateTimeFormat('en-CA', {
               timeZone: 'Europe/Lisbon',
@@ -352,6 +361,14 @@ test(
             ],
           );
           const yes = await thread.submitUserMessage('Yes please');
+          const weekly = await createRouted(
+            { turnId: yes.turnId, sourceMessageId: yes.messageId },
+            { title: 'Rent reminder', kind: 'recurring', cron: '0 9 * * 5', runAt: undefined },
+          );
+          const weeklyKey = (
+            await db.pool.query('SELECT default_key FROM schedules WHERE id=$1', [weekly.id])
+          ).rows[0]?.default_key;
+          assert.equal(weeklyKey, null);
           const daily = await createRouted(
             { turnId: yes.turnId, sourceMessageId: yes.messageId },
             { title: 'Morning brief', kind: 'recurring', cron: '0 8 * * *', runAt: undefined },
@@ -364,7 +381,7 @@ test(
           await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=ANY($1::uuid[])", [
             [runTurn, yes.turnId],
           ]);
-          for (const id of [brief!.id, daily.id])
+          for (const id of [brief!.id, weekly.id, daily.id])
             assert.equal((await request('DELETE', `/api/schedules/${id}`)).statusCode, 200);
           await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);

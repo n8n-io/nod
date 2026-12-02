@@ -36,7 +36,7 @@ The brief tells you only what you would regret missing from your connected apps,
 
 It ends by asking whether you want it every morning at 8:00. Reply yes and Nod saves a daily schedule from your answer, like any schedule you ask for. Otherwise nothing more runs.
 
-Nod plans it only once, and not on a profile that existed before it or that already has schedules.
+Nod plans it only once, and not on a profile that existed before this feature or that already has schedules.
 
 ## Change, pause or delete a schedule
 

@@ -206,11 +206,11 @@ function preview(text: string) {
   return shorten(text.replace(/\s+/g, ' ').trim(), 160);
 }
 
-function scheduleAnalytics(row: ScheduleRow) {
-  const [minute, hour, day, month, weekday] = row.cron?.trim().split(/\s+/) ?? [];
+function cadenceOf(kind: string, cron: string | null | undefined) {
+  const [minute, hour, day, month, weekday] = cron?.trim().split(/\s+/) ?? [];
   const numeric = (value: string | undefined) => value !== undefined && /^\d+$/.test(value);
   let cadence: 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'custom' = 'custom';
-  if (row.kind === 'once') cadence = 'once';
+  if (kind === 'once') cadence = 'once';
   else if (numeric(minute) && month === '*') {
     if (hour === '*' && day === '*' && weekday === '*') cadence = 'hourly';
     else if (numeric(hour)) {
@@ -219,9 +219,13 @@ function scheduleAnalytics(row: ScheduleRow) {
       else if (numeric(day) && weekday === '*') cadence = 'monthly';
     }
   }
+  return cadence;
+}
+
+function scheduleAnalytics(row: ScheduleRow) {
   return {
     schedule_kind: row.kind,
-    cadence,
+    cadence: cadenceOf(row.kind, row.cron),
     ...(row.defaultKey ? { default_key: row.defaultKey } : {}),
   };
 }
@@ -1248,7 +1252,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       const authorized = await authority(client, input, provenance);
       const key =
         planned ??
-        (input.kind === 'recurring' && (await answersFirstBrief(client, authorized))
+        (cadenceOf(input.kind, input.cron) === 'daily' &&
+        (await answersFirstBrief(client, authorized))
           ? 'morning-brief'
           : null);
       const existing = provenance && (await duplicate(client, input));
@@ -1324,9 +1329,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   async function planFirstBrief() {
     const planning = dependencies.firstBrief;
     if (!planning) return;
-    if (!(await planning.connected())) return;
     const settled = await pool.query('SELECT 1 FROM first_briefs WHERE owner_id=$1', [ownerId]);
     if (settled.rowCount) return;
+    if (!(await planning.connected())) return;
     await inTransaction(async (client) => {
       await lockKey(client, `schedules:${ownerId}`);
       const claim = await client.query(
