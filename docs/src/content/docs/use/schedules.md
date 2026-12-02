@@ -30,7 +30,7 @@ Nod uses your time zone, saved from your browser the first time you use Nod. Cha
 
 ## Your first morning brief
 
-When you connect your first app on a new profile, Nod plans one brief for 8:00 the next morning and tells you once in chat. It runs once and doesn't appear in **Scheduled**. If you don't want it, tell Nod before then.
+When you connect your first app on a new profile, Nod sends you one brief at 8:00 the next morning, without announcing it first. It runs once and doesn't appear in **Scheduled**. If you don't want it, ask Nod to cancel it.
 
 The brief covers what is worth knowing from yesterday across your connected apps, in at most three points. Anything past due, or due within a few days and costly to miss, such as a failed payment, comes first. Routine reminders and newsletters stay out. If nothing matters, it says so in one line.
 

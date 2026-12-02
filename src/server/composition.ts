@@ -1159,21 +1159,6 @@ async function initializeApplication(
       connected: async () =>
         (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
       timeZone: async () => (await getPreferences()).timeZone,
-      thread: async (client) => {
-        const thread = await lockThread(client, ownerId);
-        const greeted = await client.query(
-          "SELECT 1 FROM messages WHERE owner_id=$1 AND thread_id=$2 AND role='assistant' LIMIT 1",
-          [ownerId, thread.id],
-        );
-        return greeted.rowCount ? thread.id : null;
-      },
-      say: async (client, threadId, text) => {
-        await client.query(
-          `INSERT INTO messages(id,owner_id,role,text,thread_id,created_at)
-           VALUES($1,$2,'assistant',$3,$4,GREATEST(now(),(SELECT max(created_at)+interval '1 millisecond' FROM messages WHERE owner_id=$2 AND thread_id=$4)))`,
-          [randomUUID(), ownerId, text, threadId],
-        );
-      },
     },
     phoneOffer,
     retireScheduleConfirmations: (client, id, waitForSend) => {

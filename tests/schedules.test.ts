@@ -283,8 +283,6 @@ test(
         'one brief is planned the morning after the first app connects, and a yes to it is tagged',
         async () => {
           let connected = false;
-          let greeted = false;
-          const said: string[] = [];
           const planner = createPersonalService({
             pool: db.pool,
             ownerId,
@@ -295,11 +293,6 @@ test(
             firstBrief: {
               connected: async () => connected,
               timeZone: async () => 'Europe/Lisbon',
-              thread: async (client) =>
-                greeted ? (await thread.lockThread(client, ownerId)).id : null,
-              say: async (_client, _threadId, text) => {
-                said.push(text);
-              },
             },
           });
           const tagged = async () =>
@@ -316,18 +309,15 @@ test(
             ).rows;
 
           await planner.planFirstBrief();
-          connected = true;
-          await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);
 
-          greeted = true;
+          connected = true;
           const own = await create({ title: 'Synthetic own schedule', cron: '0 7 * * *' });
           await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);
           assert.equal((await request('DELETE', `/api/schedules/${own.id}`)).statusCode, 200);
           await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);
-          assert.equal(said.length, 0);
           await db.pool.query('DELETE FROM first_briefs WHERE owner_id=$1', [ownerId]);
 
           await planner.planFirstBrief();
@@ -346,7 +336,6 @@ test(
           assert.notEqual(lisbon(brief!.run_at!).slice(0, 10), lisbon(clock).slice(0, 10));
           const ahead = brief!.run_at!.getTime() - clock.getTime();
           assert.ok(ahead > 0 && ahead < 48 * 3_600_000);
-          assert.equal(said.length, 1);
           const page = (await request('GET', '/api/schedules')).json<Schedule[]>();
           assert.ok(!page.some((schedule) => schedule.id === brief!.id));
           assert.ok((await personal.listSchedules()).some((schedule) => schedule.id === brief!.id));
@@ -379,7 +368,6 @@ test(
             assert.equal((await request('DELETE', `/api/schedules/${id}`)).statusCode, 200);
           await planner.planFirstBrief();
           assert.deepEqual(await tagged(), []);
-          assert.equal(said.length, 1);
         },
       );
 

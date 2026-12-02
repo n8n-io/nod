@@ -121,8 +121,6 @@ export interface ScheduleDependencies {
   firstBrief?: {
     connected(): Promise<boolean>;
     timeZone(): Promise<string | null>;
-    thread(client: PoolClient): Promise<string | null>;
-    say(client: PoolClient, threadId: string, text: string): Promise<void>;
   };
   awakeMs?: () => number;
   sessionCosts?(sessionIds: string[]): Promise<Record<string, number | null>>;
@@ -1330,8 +1328,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     const settled = await pool.query('SELECT 1 FROM first_briefs WHERE owner_id=$1', [ownerId]);
     if (settled.rowCount) return;
     await inTransaction(async (client) => {
-      const threadId = await planning.thread(client);
-      if (!threadId) return;
       await lockKey(client, `schedules:${ownerId}`);
       const claim = await client.query(
         'INSERT INTO first_briefs(owner_id) VALUES($1) ON CONFLICT DO NOTHING',
@@ -1353,11 +1349,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         undefined,
         client,
         'first-brief',
-      );
-      await planning.say(
-        client,
-        threadId,
-        'I’ll send you one short brief tomorrow at 8:00, so you can see if it’s useful. Tell me if you’d rather I didn’t.',
       );
     }, pool);
   }
