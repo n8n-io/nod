@@ -535,10 +535,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       : channel.status === 'setup_required';
   }
 
-  async function recentOwners(client: Pool | PoolClient, submitted: boolean) {
+  async function recentOwners(client: Pool | PoolClient, handled: boolean) {
     const rows = await client.query<ChannelIdentity & { channel: string; at: Date }>(
       `SELECT provider,account_id,sender_id,channel,max(created_at) AS at FROM channel_inbox
-       WHERE owner_id=$1 AND channel IS NOT NULL ${submitted ? "AND state='submitted'" : ''}
+       WHERE owner_id=$1 AND channel IS NOT NULL ${handled ? "AND state<>'pending'" : ''}
        GROUP BY provider,account_id,sender_id,channel ORDER BY max(created_at) DESC LIMIT 20`,
       [ownerId],
     );
@@ -1320,7 +1320,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
       JOIN channel_inbox i ON i.channel=u.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
         AND (u.channel_source_id IS NULL OR i.source_id=u.channel_source_id)
-      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state='submitted' AND u.channel<>'web'
+      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND u.channel<>'web'
         AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,(i.turn_id IS NOT DISTINCT FROM m.turn_id) DESC,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,

@@ -5,7 +5,11 @@ import Fastify from 'fastify';
 import pg from 'pg';
 import type { Job } from 'pg-boss';
 import { z } from 'zod';
-import type { InboundMessage, MessagingTransport } from '../src/ports/messaging.ts';
+import type {
+  ChannelPairingRequest,
+  InboundMessage,
+  MessagingTransport,
+} from '../src/ports/messaging.ts';
 import type {
   PhoneOffer,
   Schedule,
@@ -146,6 +150,7 @@ test(
         expectedRevision: schedule.revision,
       });
     const inbox: InboundMessage[] = [];
+    const pairings: ChannelPairingRequest[] = [];
     const sent: Array<Parameters<MessagingTransport['post']>[0]> = [];
     const transport: MessagingTransport = {
       channels: [
@@ -164,7 +169,8 @@ test(
           allowedSenderIds: ['fixture-owner'],
         },
       ],
-      async poll(accept) {
+      async poll(accept, pair) {
+        for (const request of pairings.splice(0)) await pair?.(request);
         for (const message of inbox.splice(0)) await accept(message);
       },
       async receive() {
@@ -183,6 +189,7 @@ test(
         transport,
         intervalMs: 60_000,
         subscribe: () => () => {},
+        pair: async () => true,
         submit: async (text, sourceId, client, channel, messageId) =>
           (
             await thread.submitUserMessage(text, [], {
@@ -2352,6 +2359,43 @@ test(
             (await db.pool.query('SELECT channel FROM turns WHERE id=$1', [later.json().turnId]))
               .rows[0].channel,
             moved.channel,
+          );
+          await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [
+            later.json().turnId,
+          ]);
+          pairings.push({
+            channelId: 'telegram',
+            accountId: 'fixture-bot',
+            senderId: 'fixture-owner',
+            senderName: 'Synthetic owner',
+            messageId: randomUUID(),
+            threadId: 'paired-thread',
+            code: 'fixture-code',
+            sentAt: new Date(),
+          });
+          await channels!.drain();
+          const paired = await runNow(await saved(schedule.id));
+          assert.equal(paired.statusCode, 200, paired.body);
+          const pairedTurn = paired.json().turnId;
+          assert.equal(
+            (await db.pool.query('SELECT channel FROM turns WHERE id=$1', [pairedTurn])).rows[0]
+              .channel,
+            origin.channel,
+          );
+          await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [pairedTurn]);
+          await db.pool.query(
+            `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text)
+             SELECT $1,owner_id,thread_id,id,'assistant',$3 FROM turns WHERE id=$2`,
+            [randomUUID(), pairedTurn, 'The synthetic reminder reached the paired chat.'],
+          );
+          await channels!.drain();
+          assert.ok(
+            sent.some(
+              (item) =>
+                item.channelId === 'telegram' &&
+                item.threadId === 'paired-thread' &&
+                item.text === 'The synthetic reminder reached the paired chat.',
+            ),
           );
           assert.deepEqual(
             (
