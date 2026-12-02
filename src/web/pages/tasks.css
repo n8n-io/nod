@@ -168,48 +168,6 @@
 .schedule-row-actions > :last-child {
   margin-left: auto;
 }
-.schedule-default-badge {
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.schedule-defaults {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.schedule-default {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 20px;
-  padding: 16px 20px;
-  border: 1px dashed var(--border);
-  border-radius: var(--card-radius);
-}
-.schedule-default-text {
-  flex: 1 1 260px;
-  min-width: 0;
-}
-.schedule-default h2 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  font-size: var(--text-body);
-  font-weight: 500;
-}
-.schedule-default p {
-  margin: 0;
-  color: var(--muted-foreground);
-}
-.schedule-default-error {
-  margin: 0;
-  color: var(--error);
-}
 .schedule-computer-note {
   margin: -24px 0 16px;
   color: var(--muted-foreground);

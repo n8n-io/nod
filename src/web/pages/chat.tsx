@@ -10,15 +10,7 @@ import {
   type ComponentProps,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import {
-  ArrowDown,
-  CalendarClock,
-  Check,
-  CornerUpLeft,
-  LoaderCircle,
-  Repeat,
-  Route,
-} from '../components/icons';
+import { ArrowDown, Check, CornerUpLeft, LoaderCircle, Repeat, Route } from '../components/icons';
 import { TraceDrawer } from '../components/trace-drawer';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import type {
@@ -289,8 +281,6 @@ function TaskCards({
   onStart(task: SuggestedTask, position: number): void;
 }) {
   const [shown, setShown] = useState(false);
-  const defaults = usePageData<Array<{ key: string; state: string }>>('/api/schedules/defaults');
-  const offered = (defaults.data ?? []).some((item) => item.state !== 'created');
   useEffect(() => {
     const frame = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(frame);
@@ -388,17 +378,6 @@ function TaskCards({
       tabIndex={-1}
     >
       <div className="task-suggestions">
-        {offered && (
-          <p className="task-bubble">
-            I also come with two default schedules: a <strong>morning brief</strong>, which needs a
-            connected app, and an <strong>important email alert</strong>, which needs your email.
-            Both are off until then.{' '}
-            <button type="button" className="sender-app" onClick={() => navigate('/tasks')}>
-              <CalendarClock className="sender-app-icon" aria-hidden="true" />
-              Check them out
-            </button>
-          </p>
-        )}
         <p className="task-bubble">{suggestions.intro}</p>
         <div className="task-cards">{suggestions.tasks.map(card)}</div>
         <Rise show={shown} index={suggestions.tasks.length} className="task-follow-up">

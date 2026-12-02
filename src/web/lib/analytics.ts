@@ -1,5 +1,4 @@
 import type { CaptureResult, PostHog } from 'posthog-js';
-import { defaultScheduleKeys, type DefaultScheduleKey } from '../../shared/default-schedules';
 import { posthogConfig, type AnalyticsConfiguration } from '../../shared/analytics';
 import { modelProviders, type ModelProvider } from '../../shared/models';
 import {
@@ -75,10 +74,6 @@ type AnalyticsEvents = {
     kind: Presentation['type'];
     action: 'open' | 'copy';
     location: 'message' | 'drawer';
-  };
-  default_schedule_action: {
-    default_key: DefaultScheduleKey;
-    action: 'connect' | 'turn_on';
   };
   schedule_notice_viewed: { kind: ScheduleNoticeKind };
   schedule_notice_action: {
@@ -257,10 +252,6 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
     kind: presentationKinds,
     action: ['open', 'copy'],
     location: ['message', 'drawer'],
-  },
-  default_schedule_action: {
-    default_key: [...defaultScheduleKeys],
-    action: ['connect', 'turn_on'],
   },
   schedule_notice_viewed: { kind: scheduleNoticeKinds },
   schedule_notice_action: {
@@ -545,7 +536,6 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       event.event === 'chat_message_sent' ||
       event.event === 'login_item_observed' ||
       event.event === 'presentation_action' ||
-      event.event === 'default_schedule_action' ||
       event.event === 'schedule_notice_viewed' ||
       event.event === 'schedule_notice_action') &&
     Object.entries(allowed).some(([key, values]) => !values.includes(event.properties[key]))

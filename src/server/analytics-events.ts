@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { scheduleDefaultKeys } from '../shared/default-schedules.ts';
+import { scheduleDefaultKeys } from '../shared/morning-brief.ts';
 import { modelProviders } from '../shared/models.ts';
 
 export const analyticsVersion = z

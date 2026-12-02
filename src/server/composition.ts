@@ -1155,13 +1155,10 @@ async function initializeApplication(
     enqueueTurn,
     refresh,
     ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
-    defaults: {
-      connections: async () =>
-        (await integrations.connectedApps()).flatMap(({ slug, name, connectionId }) =>
-          connectionId ? [{ slug, name, connectionId }] : [],
-        ),
+    firstBrief: {
+      connected: async () =>
+        (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
       timeZone: async () => (await getPreferences()).timeZone,
-      model: () => adapters.models?.light() ?? null,
       thread: async (client) => {
         const thread = await lockThread(client, ownerId);
         const greeted = await client.query(
@@ -1396,9 +1393,7 @@ async function initializeApplication(
       await tasks.wakeDue().catch((error) => logFailure('task_wake', error));
     },
     minute: async () => {
-      await personal
-        .ensureDefaultSchedules()
-        .catch((error) => logFailure('default_schedules_failed', error));
+      await personal.planFirstBrief().catch((error) => logFailure('first_brief_failed', error));
       await onboardingSuggestions
         .offer()
         .catch((error) => logFailure('onboarding_offer_failed', error));

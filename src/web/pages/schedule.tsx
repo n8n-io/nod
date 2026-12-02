@@ -227,7 +227,6 @@ export function ScheduleRow({
                 </Fragment>
               ))}
             </span>
-            {schedule.defaultKey && <span className="schedule-default-badge">Default</span>}
             {questionMessageId ? (
               <button
                 type="button"

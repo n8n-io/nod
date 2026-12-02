@@ -280,33 +280,21 @@ test(
       await personal.initialize({ workers: false });
 
       await t.test(
-        'one brief is planned for the next morning when an app connects, and daily defaults start only when the owner turns them on',
+        'one brief is planned the morning after the first app connects, and a yes to it is tagged',
         async () => {
-          const { validateScheduledInstructions } =
-            await import('../src/server/owner-instructions.ts');
-          const gmail = randomUUID();
-          const slack = randomUUID();
-          let connections: Array<{ slug: string; name: string; connectionId: string }> = [];
+          let connected = false;
           let greeted = false;
           const said: string[] = [];
-          const model = {
-            connectionId: randomUUID(),
-            modelId: 'synthetic-light',
-            effort: 'low' as const,
-          };
-          const defaulted = createPersonalService({
+          const planner = createPersonalService({
             pool: db.pool,
             ownerId,
             scheduler: thread.boss,
             now: () => clock,
             enqueueTurn: thread.enqueueTurn,
             refresh() {},
-            watchable: async (ids) => ids.every((id) => watched.has(id)),
-            validateModel: (choice) => choice,
-            defaults: {
-              connections: async () => connections,
+            firstBrief: {
+              connected: async () => connected,
               timeZone: async () => 'Europe/Lisbon',
-              model: () => model,
               thread: async (client) =>
                 greeted ? (await thread.lockThread(client, ownerId)).id : null,
               say: async (_client, _threadId, text) => {
@@ -314,55 +302,40 @@ test(
               },
             },
           });
-          const defaults = async () =>
+          const tagged = async () =>
             (
               await db.pool.query<{
                 id: string;
                 default_key: string;
-                watch: string[] | null;
-                model: unknown;
-                authority: Parameters<typeof validateScheduledInstructions>[0];
-                enabled: boolean;
                 kind: string;
                 run_at: Date | null;
               }>(
-                'SELECT id,default_key,watch,model,authority,enabled,kind,run_at FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
+                'SELECT id,default_key,kind,run_at FROM schedules WHERE owner_id=$1 AND default_key IS NOT NULL ORDER BY default_key',
                 [ownerId],
               )
             ).rows;
 
-          await defaulted.ensureDefaultSchedules();
-          assert.deepEqual(await defaults(), []);
-
-          connections = [{ slug: 'slack', name: 'Slack', connectionId: slack }];
-          await defaulted.ensureDefaultSchedules();
-          assert.deepEqual(await defaults(), []);
+          await planner.planFirstBrief();
+          connected = true;
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
 
           greeted = true;
           const own = await create({ title: 'Synthetic own schedule', cron: '0 7 * * *' });
-          await defaulted.ensureDefaultSchedules();
-          assert.deepEqual(await defaults(), []);
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
           assert.equal((await request('DELETE', `/api/schedules/${own.id}`)).statusCode, 200);
 
-          await db.pool.query("INSERT INTO schedule_defaults(owner_id,key) VALUES($1,'existing')", [
-            ownerId,
-          ]);
-          await defaulted.ensureDefaultSchedules();
-          assert.deepEqual(await defaults(), []);
-          await db.pool.query(
-            "DELETE FROM schedule_defaults WHERE owner_id=$1 AND key='existing'",
-            [ownerId],
-          );
+          await db.pool.query('INSERT INTO first_briefs(owner_id) VALUES($1)', [ownerId]);
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
+          await db.pool.query('DELETE FROM first_briefs WHERE owner_id=$1', [ownerId]);
 
-          watched.set(gmail, 'synthetic-marker');
-          connections = [...connections, { slug: 'gmail', name: 'Gmail', connectionId: gmail }];
-          await defaulted.ensureDefaultSchedules();
-          await defaulted.ensureDefaultSchedules();
-          const first = await defaults();
-          assert.deepEqual(
-            first.map((row) => [row.default_key, row.kind, row.model]),
-            [['first-brief', 'once', null]],
-          );
+          await planner.planFirstBrief();
+          await planner.planFirstBrief();
+          const [brief, ...others] = await tagged();
+          assert.deepEqual(others, []);
+          assert.deepEqual([brief!.default_key, brief!.kind], ['first-brief', 'once']);
           const lisbon = (at: Date) =>
             new Intl.DateTimeFormat('en-CA', {
               timeZone: 'Europe/Lisbon',
@@ -370,46 +343,43 @@ test(
               timeStyle: 'short',
               hourCycle: 'h23',
             }).format(at);
-          const planned = first[0]!.run_at!;
-          assert.equal(lisbon(planned).slice(-5), '08:00');
-          assert.notEqual(lisbon(planned).slice(0, 10), lisbon(clock).slice(0, 10));
-          assert.ok(planned.getTime() - clock.getTime() < 48 * 3_600_000);
+          assert.equal(lisbon(brief!.run_at!).slice(-5), '08:00');
+          assert.notEqual(lisbon(brief!.run_at!).slice(0, 10), lisbon(clock).slice(0, 10));
+          assert.ok(brief!.run_at!.getTime() - clock.getTime() < 48 * 3_600_000);
           assert.equal(said.length, 1);
+          const page = (await request('GET', '/api/schedules')).json<Schedule[]>();
+          assert.ok(!page.some((schedule) => schedule.id === brief!.id));
+          assert.ok((await personal.listSchedules()).some((schedule) => schedule.id === brief!.id));
 
-          const defaultsApp = Fastify();
-          defaulted.registerRoutes(defaultsApp);
-          for (const key of ['important-email-alert', 'morning-brief', 'morning-brief']) {
-            const turnOn = await defaultsApp.inject({
-              method: 'POST',
-              url: `/api/schedules/defaults/${key}`,
-            });
-            assert.equal(turnOn.statusCode, 200, turnOn.body);
-          }
-          const created = await defaults();
-          assert.deepEqual(
-            created.map((row) => [row.default_key, row.kind]),
+          const run = await runNow(await saved(brief!.id));
+          assert.equal(run.statusCode, 200, run.body);
+          const runTurn = run.json().turnId as string;
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id) SELECT $1,owner_id,'assistant',$3,thread_id,id FROM turns WHERE id=$2",
             [
-              ['first-brief', 'once'],
-              ['important-email-alert', 'recurring'],
-              ['morning-brief', 'recurring'],
+              randomUUID(),
+              runTurn,
+              'Good morning. Nothing from yesterday needs you. Want me to send you this brief every morning at 8:00?',
             ],
           );
-          assert.equal(said.length, 1);
-          assert.deepEqual(created[1]!.watch, [gmail]);
-          assert.equal(created[2]!.watch, null);
-          for (const row of created) {
-            assert.equal(row.enabled, true);
-            assert.doesNotThrow(() => validateScheduledInstructions(row.authority));
-          }
-          assert.deepEqual(created[1]!.model, model);
-          assert.deepEqual(created[2]!.model, model);
+          const yes = await thread.submitUserMessage('Yes please');
+          const daily = await createRouted(
+            { turnId: yes.turnId, sourceMessageId: yes.messageId },
+            { title: 'Morning brief', kind: 'recurring', cron: '0 8 * * *', runAt: undefined },
+          );
+          const dailyKey = (
+            await db.pool.query('SELECT default_key FROM schedules WHERE id=$1', [daily.id])
+          ).rows[0]?.default_key;
+          assert.equal(dailyKey, 'morning-brief');
 
-          for (const row of created)
-            assert.equal((await request('DELETE', `/api/schedules/${row.id}`)).statusCode, 200);
-          await defaulted.ensureDefaultSchedules();
-          assert.deepEqual(await defaults(), []);
+          await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=ANY($1::uuid[])", [
+            [runTurn, yes.turnId],
+          ]);
+          for (const id of [brief!.id, daily.id])
+            assert.equal((await request('DELETE', `/api/schedules/${id}`)).statusCode, 200);
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
           assert.equal(said.length, 1);
-          watched.delete(gmail);
         },
       );
 

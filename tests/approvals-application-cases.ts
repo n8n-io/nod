@@ -555,16 +555,7 @@ export const approvalCases = inParts(
                     ? (JSON.parse(text.split('Request data (JSON):\n')[1]!.split('\n')[0]!)
                         .currentInstruction as string)
                     : undefined;
-                const plain = (value: string) =>
-                  value.replace(
-                    /\nThe previous completed run of this schedule started at \S+\./,
-                    '',
-                  );
-                const plan =
-                  instruction === undefined
-                    ? undefined
-                    : (plans.get(instruction) ??
-                      [...plans].find(([key]) => plain(key) === plain(instruction))?.[1]);
+                const plan = instruction === undefined ? undefined : plans.get(instruction);
                 if (plan && instruction !== undefined) {
                   if (plan.tool === 'bash') {
                     const result = await options

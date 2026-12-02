@@ -32,16 +32,7 @@ import { logFailure } from './failure-log.ts';
 import { ianaTimeZone } from './preferences.ts';
 import { lockKey } from './locks.ts';
 import { awakeMs } from './awake.ts';
-import {
-  defaultScheduleKeys,
-  defaultSchedules,
-  emailApps,
-  firstBrief,
-  firstBriefKey,
-  type DefaultScheduleKey,
-  type DefaultScheduleState,
-  type ScheduleDefaultKey,
-} from '../shared/default-schedules.ts';
+import { firstBrief, morningBriefCron, type ScheduleDefaultKey } from '../shared/morning-brief.ts';
 import {
   mergeOwnerInstructions,
   ownerEdit,
@@ -127,10 +118,9 @@ export interface ScheduleDependencies {
   clearBrowser?(id: string): Promise<void>;
   retireScheduleConfirmations?(client: PoolClient, id: string, waitForSend: boolean): Promise<void>;
   now?: () => Date;
-  defaults?: {
-    connections(): Promise<Array<{ slug: string; name: string; connectionId: string }>>;
+  firstBrief?: {
+    connected(): Promise<boolean>;
     timeZone(): Promise<string | null>;
-    model(): ModelSelection | null;
     thread(client: PoolClient): Promise<string | null>;
     say(client: PoolClient, threadId: string, text: string): Promise<void>;
   };
@@ -176,7 +166,7 @@ interface ScheduleRow {
   watch: string[] | null;
   watchMarker: string | null;
   model: ModelSelection | null;
-  defaultKey: string | null;
+  defaultKey: ScheduleDefaultKey | null;
 }
 
 interface ScheduleJob {
@@ -234,7 +224,7 @@ function scheduleAnalytics(row: ScheduleRow) {
   return {
     schedule_kind: row.kind,
     cadence,
-    ...(row.defaultKey ? { default_key: row.defaultKey as ScheduleDefaultKey } : {}),
+    ...(row.defaultKey ? { default_key: row.defaultKey } : {}),
   };
 }
 
@@ -306,9 +296,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     })[0]!;
   }
 
-  async function scheduleDefault(turnId: string) {
+  async function scheduleDefault(turnId: string, client: Pool | PoolClient = pool) {
     const row = (
-      await pool.query<{ key: ScheduleDefaultKey | null }>(
+      await client.query<{ key: ScheduleDefaultKey | null }>(
         `WITH RECURSIVE chain AS (
            SELECT id,parent_turn_id,ARRAY[id] AS path FROM turns WHERE id=$1 AND owner_id=$2
            UNION ALL
@@ -440,23 +430,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     note = '',
     missed: Date[] = [],
   ) {
-    const previous = (
-      await client.query<{ at: Date }>(
-        `SELECT r.created_at AS at FROM schedule_runs r ${runTurn}
-         WHERE r.owner_id=$1 AND r.schedule_id=$2 AND u.status='succeeded'
-         ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
-        [ownerId, row.id],
-      )
-    ).rows[0]?.at;
-    const since = previous
-      ? `\nThe previous completed run of this schedule started at ${previous.toISOString()}.`
-      : '';
-    const observed =
-      row.baselineObservation || row.watch
-        ? '\nThis schedule keeps a saved observation. After checking the source and before any message, call nod schedule_record_observation; it returns the previous one. In value, keep each item the owner was told about with its deadline or status, and drop items that are handled. Send only items that are new or have materially changed since the previous observation; an item that is now handled is dropped without a message.'
-        : '';
     const turnId = await enqueueTurn(
-      `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message: the owner sees only what you send with it, never your final text. A requested digest, briefing or reminder is due even when an earlier message covered the same ground. When the schedule says to skip what it already told the owner, compare with its earlier messages and stay quiet when nothing changed. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question.${since}${observed}${note}`,
+      `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message, even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question.${note}`,
       {
         sourceId: `schedule:${row.id}:${jobId}`,
         source: 'schedule',
@@ -709,9 +684,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
 
   async function initialize(options: { workers?: boolean } = {}) {
     const fresh = (
-      await pool.query<{ fresh: boolean }>(
-        "SELECT to_regclass('schedule_defaults') IS NULL AS fresh",
-      )
+      await pool.query<{ fresh: boolean }>("SELECT to_regclass('first_briefs') IS NULL AS fresh")
     ).rows[0]!.fresh;
     await pool.query(`
       CREATE TABLE IF NOT EXISTS schedules (
@@ -751,9 +724,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS watch jsonb, ADD COLUMN IF NOT EXISTS watch_marker text;
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS model jsonb;
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS default_key text;
-      CREATE TABLE IF NOT EXISTS schedule_defaults (
-        owner_id text NOT NULL, key text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
-        PRIMARY KEY(owner_id,key)
+      CREATE TABLE IF NOT EXISTS first_briefs (
+        owner_id text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now()
       );
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS skipped jsonb NOT NULL DEFAULT '[]'::jsonb;
       ALTER TABLE schedules DROP COLUMN IF EXISTS delivery_channel, DROP COLUMN IF EXISTS channel_source_id;
@@ -769,7 +741,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     `);
     if (fresh)
       await pool.query(
-        "INSERT INTO schedule_defaults(owner_id,key) SELECT DISTINCT owner_id,'existing' FROM messages ON CONFLICT DO NOTHING",
+        'INSERT INTO first_briefs(owner_id) SELECT DISTINCT owner_id FROM messages ON CONFLICT DO NOTHING',
       );
     await scheduler.createQueue(queue, { retryLimit: 5, retryDelay: 15, retryBackoff: true });
     const schedules = await pool.query<{ id: string }>(
@@ -1046,16 +1018,17 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       baselineObservation: row.baselineObservation,
       watch: row.watch,
       model: row.model,
-      defaultKey: row.defaultKey,
       monthlyUsd: (monthly ?? (await monthlyCosts([row], turnId))).get(row.id) ?? null,
     };
   }
 
-  async function list() {
+  async function list(page = false) {
     const rows = (
       await pool.query<ScheduleRow>(
-        `SELECT ${columns} FROM schedules WHERE owner_id=$1 ORDER BY created_at DESC,id`,
-        [ownerId],
+        `SELECT ${columns} FROM schedules
+         WHERE owner_id=$1 AND NOT ($2 AND default_key IS NOT DISTINCT FROM 'first-brief')
+         ORDER BY created_at DESC,id`,
+        [ownerId, page],
       )
     ).rows;
     const monthly = await monthlyCosts(rows);
@@ -1267,8 +1240,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     raw: unknown,
     provenance?: ScheduleProvenance,
     shared?: PoolClient,
-    system = false,
-    defaultKey?: ScheduleDefaultKey,
+    planned?: 'first-brief',
   ) {
     const input = validateCreate(raw);
     await validateWatch(input.watch, shared);
@@ -1276,6 +1248,11 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       await sourceProvenance(client, provenance);
       assertChange(provenance, input);
       const authorized = await authority(client, input, provenance);
+      const key =
+        planned ??
+        (input.kind === 'recurring' && (await answersFirstBrief(client, authorized))
+          ? 'morning-brief'
+          : null);
       const existing = provenance && (await duplicate(client, input));
       if (existing) {
         const updated = input.model
@@ -1308,7 +1285,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
               : null,
             input.watch ? JSON.stringify(input.watch) : null,
             input.model ? JSON.stringify(input.model) : null,
-            defaultKey ?? null,
+            key,
           ],
         )
       ).rows[0]!;
@@ -1324,124 +1301,64 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         properties: {
           operation: 'create',
           ...scheduleAnalytics(row),
-          actor: system ? 'system' : provenance ? 'agent' : 'user',
+          actor: planned ? 'system' : provenance ? 'agent' : 'user',
         },
       });
     });
     return value(row, undefined, provenance?.turnId);
   }
 
-  async function defaultStates(client: Pool | PoolClient = pool) {
-    const connections = (await dependencies.defaults?.connections()) ?? [];
-    const claimed = (
-      await client.query<{ key: string }>('SELECT key FROM schedule_defaults WHERE owner_id=$1', [
-        ownerId,
-      ])
-    ).rows.map((row) => row.key);
-    const states = defaultScheduleKeys.map((key) => {
-      const apps = defaultSchedules[key].email
-        ? connections.filter((item) => emailApps.includes(item.slug))
-        : connections;
-      const state: DefaultScheduleState = claimed.includes(key)
-        ? 'created'
-        : apps.length
-          ? 'ready'
-          : 'waiting';
-      return { key, state, apps };
-    });
-    return states;
+  async function answersFirstBrief(client: PoolClient, instructions: OwnerInstructions | null) {
+    const replies = (instructions?.messages ?? []).flatMap(({ replyTo }) =>
+      replyTo && z.uuid().safeParse(replyTo.id).success ? [replyTo.id] : [],
+    );
+    if (!replies.length) return false;
+    const turns = await client.query<{ turnId: string }>(
+      `SELECT turn_id AS "turnId" FROM messages
+       WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND role='assistant' AND turn_id IS NOT NULL`,
+      [ownerId, replies],
+    );
+    for (const { turnId } of turns.rows)
+      if ((await scheduleDefault(turnId, client)) === 'first-brief') return true;
+    return false;
   }
 
-  async function createDefault(
-    client: PoolClient,
-    key: DefaultScheduleKey,
-    apps: Array<{ connectionId: string }>,
-  ) {
-    const claim = await client.query(
-      'INSERT INTO schedule_defaults(owner_id,key) VALUES($1,$2) ON CONFLICT DO NOTHING',
-      [ownerId, key],
-    );
-    if (!claim.rowCount) return false;
-    const { title, prompt, cron, email } = defaultSchedules[key];
-    const watch = email ? apps.map((item) => item.connectionId).slice(0, 10) : [];
-    const model = dependencies.defaults?.model();
-    await create(
-      {
-        title,
-        prompt,
-        cron,
-        kind: 'recurring',
-        timeZone:
-          (await dependencies.defaults?.timeZone()) ??
-          Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(model ? { model } : {}),
-        ...(watch.length && (await dependencies.watchable?.(watch, client)) ? { watch } : {}),
-      },
-      undefined,
-      client,
-      false,
-      key,
-    );
-    return true;
-  }
-
-  async function ensureDefaults() {
-    const defaults = dependencies.defaults;
-    if (!defaults) return;
-    const apps = await defaults.connections();
-    if (!apps.length) return;
-    const settled = await pool.query(
-      "SELECT 1 FROM schedule_defaults WHERE owner_id=$1 AND key IN ($2,'existing') LIMIT 1",
-      [ownerId, firstBriefKey],
-    );
+  async function planFirstBrief() {
+    const planning = dependencies.firstBrief;
+    if (!planning) return;
+    if (!(await planning.connected())) return;
+    const settled = await pool.query('SELECT 1 FROM first_briefs WHERE owner_id=$1', [ownerId]);
     if (settled.rowCount) return;
     await inTransaction(async (client) => {
-      const threadId = await defaults.thread(client);
+      const threadId = await planning.thread(client);
       if (!threadId) return;
       await lockKey(client, `schedules:${ownerId}`);
-      const own = await client.query(
-        'SELECT 1 FROM schedules WHERE owner_id=$1 AND default_key IS NULL LIMIT 1',
-        [ownerId],
-      );
+      const own = await client.query('SELECT 1 FROM schedules WHERE owner_id=$1 LIMIT 1', [
+        ownerId,
+      ]);
       if (own.rowCount) return;
       const claim = await client.query(
-        'INSERT INTO schedule_defaults(owner_id,key) VALUES($1,$2) ON CONFLICT DO NOTHING',
-        [ownerId, firstBriefKey],
+        'INSERT INTO first_briefs(owner_id) VALUES($1) ON CONFLICT DO NOTHING',
+        [ownerId],
       );
       if (!claim.rowCount) return;
       const timeZone =
-        (await defaults.timeZone()) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        (await planning.timeZone()) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
       const day = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
       const runAt = scheduler
-        .previewSchedule(defaultSchedules['morning-brief'].cron, {
-          tz: timeZone,
-          count: 2,
-          from: now(),
-        })
+        .previewSchedule(morningBriefCron, { tz: timeZone, count: 2, from: now() })
         .find((at) => day(at) !== day(now()))!;
       await create(
         { ...firstBrief, kind: 'once', runAt: runAt.toISOString(), timeZone },
         undefined,
         client,
-        true,
-        firstBriefKey,
+        'first-brief',
       );
-      await defaults.say(
+      await planning.say(
         client,
         threadId,
-        `${apps[0]!.name} is connected. I’ll send you one short brief tomorrow morning at 8:00, so you can see if it’s useful.`,
+        'I’ll send you one short brief tomorrow at 8:00, so you can see if it’s useful. Tell me if you’d rather I didn’t.',
       );
-    }, pool);
-  }
-
-  async function enableDefault(key: DefaultScheduleKey) {
-    return inTransaction(async (client) => {
-      await lockKey(client, `schedules:${ownerId}`);
-      const item = (await defaultStates(client)).find((state) => state.key === key)!;
-      if (item.state === 'waiting')
-        throw invalid(`Connect ${defaultSchedules[key].email ? 'your email' : 'an app'} first.`);
-      if (item.state === 'ready') await createDefault(client, key, item.apps);
-      return { key, state: 'created' as const };
     }, pool);
   }
 
@@ -1592,7 +1509,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   }
 
   function registerRoutes(app: FastifyInstance) {
-    app.get('/api/schedules', list);
+    app.get('/api/schedules', () => list(true));
     app.post<{ Params: { id: string } }>('/api/schedules/:id/run', (request) =>
       runNow(request.params.id, request.body),
     );
@@ -1620,12 +1537,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           })?.toISOString() ?? null,
       };
     });
-    app.get('/api/schedules/defaults', async () =>
-      (await defaultStates()).map(({ key, state }) => ({ key, state })),
-    );
-    app.post<{ Params: { key: string } }>('/api/schedules/defaults/:key', (request) =>
-      enableDefault(z.enum(defaultScheduleKeys).parse(request.params.key)),
-    );
     app.post('/api/schedules', async (request) => {
       const schedule = await create(request.body);
       const phoneOffer = await dependencies.phoneOffer?.offer();
@@ -1661,7 +1572,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     remove,
     history,
     registerRoutes,
-    ensureDefaults,
+    planFirstBrief,
     scheduleDefault,
     validateCreate,
     validateUpdate,

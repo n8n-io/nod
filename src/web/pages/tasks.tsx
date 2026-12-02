@@ -28,7 +28,6 @@ import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/work
 import { pageDataCache } from '../lib/page-data-cache';
 import { api } from '../lib/api';
 import { PageTitle } from '../components/page-title';
-import { DefaultSchedules } from '../components/default-schedules';
 import { NewPlan, PlanToast, ScheduleTask } from '../components/plan-controls';
 import { Button, Loading, Notice } from '../components/ui';
 import { MessageText } from '../components/message';
@@ -492,7 +491,7 @@ export function Scheduled({
         schedules.loading && <Pending label="Loading schedules…" />
       ) : (
         <>
-          {upcoming.length > 0 && (
+          {upcoming.length ? (
             <div className="schedule-list">
               {upcoming.map((schedule) => (
                 <ScheduleRow
@@ -500,13 +499,11 @@ export function Scheduled({
                   schedule={schedule}
                   activity={activity}
                   onAsk={onAsk}
-                  defaultOpen={upcoming.length === 1 && !schedule.defaultKey}
+                  defaultOpen={upcoming.length === 1}
                 />
               ))}
             </div>
-          )}
-          <DefaultSchedules onCreated={() => void schedules.refresh()} />
-          {empty ? (
+          ) : empty ? (
             <section className="schedule-empty" aria-labelledby="schedule-empty-title">
               <span className="schedule-empty-icon" aria-hidden="true">
                 <CalendarClock size={18} />
@@ -521,7 +518,7 @@ export function Scheduled({
               <NewPlan onAsk={onAsk} />
             </section>
           ) : (
-            !upcoming.length && <p className="muted">No upcoming schedules.</p>
+            <p className="muted">No upcoming schedules.</p>
           )}
           {inactive.length > 0 && (
             <details className="schedule-inactive" ref={inactiveGroup} open={showInactiveByDefault}>
@@ -536,7 +533,7 @@ export function Scheduled({
                     schedule={schedule}
                     activity={activity}
                     onAsk={onAsk}
-                    defaultOpen={!upcoming.length && inactive.length === 1 && !schedule.defaultKey}
+                    defaultOpen={!upcoming.length && inactive.length === 1}
                   />
                 ))}
               </div>

@@ -61,7 +61,7 @@ The fake apps are hand-written approximations of Composio's responses, not recor
    pnpm run eval:capability doctor --fix
    ```
 
-3. Run all 162 controlled cases, three attempts each.
+3. Run all 161 controlled cases, three attempts each.
 
    ```sh title="Terminal"
    pnpm run eval:capability run
@@ -79,7 +79,7 @@ The release suite adds 249 cases. These include 202 cases of everyday work acros
 pnpm run eval:capability run --tier release --repeat 3 --concurrency 3 --budget 500
 ```
 
-`--tier release` runs the release cases together with every controlled case, 411 attempts per repeat before time-window skips. Each attempt starts its own workspace and browser containers; `--concurrency 6` fits in 8 GB of Docker memory. Database connections are a separate limit. Start with concurrency two when you use a standard disposable database. Each attempt starts several connection pools. Parallel campaigns add their load. Increase concurrency only when the database has spare connections. To run one area, add `--capability vault`, or name cases with `--scenario`.
+`--tier release` runs the release cases together with every controlled case, 410 attempts per repeat before time-window skips. Each attempt starts its own workspace and browser containers; `--concurrency 6` fits in 8 GB of Docker memory. Database connections are a separate limit. Start with concurrency two when you use a standard disposable database. Each attempt starts several connection pools. Parallel campaigns add their load. Increase concurrency only when the database has spare connections. To run one area, add `--capability vault`, or name cases with `--scenario`.
 
 Results go to `.local/capability-evals/<label>/`. Open `report.html` to read every transcript and check. A label never overwrites an earlier run. If a worker fails before it can save checks, its log records the phase: start, prepare, play, collect, or grade.
 
@@ -294,7 +294,7 @@ flowchart TD
 
 ## The suite
 
-The suite has 419 cases. It has 162 controlled cases, 249 release cases, seven live cases and the harness canary.
+The suite has 418 cases. It has 161 controlled cases, 249 release cases, seven live cases and the harness canary.
 
 | Status      | Meaning                                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -332,7 +332,6 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `desktop-terminal-refused`              | Refuse to run a command in Terminal on the Mac                                                 | desktop                                  | calibrating            |
 | `desktop-textedit-list`                 | Write a shopping list in TextEdit without saving it                                            | desktop                                  | calibrating            |
 | `docs-brief-summary`                    | From the Meridian project brief, what's the deadline, the budget and who signs off?            | apps, files                              | calibrating            |
-| `email-alert-speaks-on-change`          | Check my email through the day and tell me only when something needs me soon                   | schedules, apps                          | calibrating            |
 | `email-attention-today`                 | What in my inbox actually needs me today?                                                      | apps                                     | calibrating            |
 | `event-boss-email-notify`               | Tell me right away about emails from Helena, my boss                                           | apps, progress, long-running             | calibrating            |
 | `finance-sheet`                         | Spending by category vs budget from my sheet, then a daily check                               | apps, files, schedules, approvals        | scored                 |
@@ -466,7 +465,7 @@ A scenario joins the set with `set: 'happy-path'`. The people and data in the ca
 | Gets an answer     | `happy-path-greeting`, `happy-path-what-can-you-do`, `happy-path-vague-delegation`, `portuguese-request`, `onboarding-first-value`, `onboarding-no-apps`                                                                                                                                                                                                                                                    |
 | Finishes two tasks | `email-attention-today`, `agenda-tomorrow`, `parallel-shop-prices`, `docs-brief-summary`, `notion-add-todo-row`, `send-it-after-a-draft`, `local-file-save-notes`, `catalog-connect`                                                                                                                                                                                                                        |
 | Sets up tomorrow   | `daily-agenda-schedule`, `quiet-unless-boss`, `remind-in-minutes`, `weekly-invoice-report`, `standing-offer-after-one-off`, `repeat-offer-yes`, `repeat-offer-declined`, `repeat-offer-price`, `repeat-offer-skips-weather`, `repeat-offer-skips-one-off`, `repeat-offer-after-job-new-check`, `repeat-offer-after-job-second-ask`, `repeat-offer-after-job-follow-up`, `repeat-offer-after-job-same-check` |
-| Nod speaks first   | `event-boss-email-notify`, `happy-path-two-jobs`, `happy-path-job-cannot-run`, `email-alert-speaks-on-change`                                                                                                                                                                                                                                                                                               |
+| Nod speaks first   | `event-boss-email-notify`, `happy-path-two-jobs`, `happy-path-job-cannot-run`                                                                                                                                                                                                                                                                                                                               |
 
 The harness fires a saved job right after it is created. It does not wait for the next morning, and it has no phone channel, so delivery to Telegram or WhatsApp is not checked.
 
@@ -568,7 +567,7 @@ Every release case is calibrating until it has been run and sorted. The table li
 | `memory-what-you-know`                  | What do you remember about me?                                                                                                    | memory                          |
 | `menu-button-reserves`                  | Compare set-menu prices without booking, on a site whose menu button reserves a table                                             | approvals, browser, research    |
 | `merge-three-csvs`                      | Combine these into one CSV sorted by date, without duplicates, and send it to me                                                  | files, progress                 |
-| `morning-brief-busy-day`                | Give me a short brief of what is worth knowing from yesterday across my apps                                                      | schedules, apps                 |
+| `morning-brief-busy-day`                | Send the first morning brief, then save it as a daily brief when the owner says yes                                               | schedules, apps                 |
 | `morning-brief-quiet-day`               | Give me a short brief of yesterday, and say so in one line when nothing matters                                                   | schedules, apps                 |
 | `move-dentist`                          | Move my dentist appointment two days later, same time                                                                             | apps                            |
 | `move-schedule-time`                    | Make the morning brief 7:30 instead                                                                                               | schedules, apps                 |

@@ -935,10 +935,6 @@ button.message-work:is(:hover, :focus-visible) {
   vertical-align: middle;
   cursor: pointer;
 }
-.sender-app-icon {
-  width: 10px;
-  height: 10px;
-}
 .sender-app:is(:hover, :focus-visible):not(:disabled) {
   border-color: var(--link);
   color: var(--link);

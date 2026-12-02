@@ -69,13 +69,6 @@ export function scheduleLabel(
       if (/^\d{1,2}$/.test(minute) && Number(minute) < 60)
         return Number(minute) === 0 ? 'Every hour' : `Every hour at :${minute.padStart(2, '0')}`;
     }
-    if (/^\d{1,2}$/.test(minute) && /^\d{1,2}(,\d{1,2})+$/.test(hour)) {
-      const times = hour
-        .split(',')
-        .sort((a, b) => Number(a) - Number(b))
-        .map((value) => formatClock(`${value.padStart(2, '0')}:${minute.padStart(2, '0')}`));
-      return `Every day at ${times.slice(0, -1).join(', ')} and ${times.at(-1)}`;
-    }
     const interval = Number(/^\*\/(\d{1,2})$/.exec(hour)?.[1]);
     if (minute === '0' && interval > 0 && interval < 24 && 24 % interval === 0)
       return interval === 1 ? 'Every hour' : `Every ${interval} hours`;

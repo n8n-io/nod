@@ -343,7 +343,6 @@ export interface Schedule {
   enabled: boolean;
   revision: number;
   nextRun: string | null;
-  defaultKey?: string | null;
   lastRun: ScheduleRun | null;
   activeRun: {
     runId: string;

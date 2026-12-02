@@ -11,7 +11,7 @@ import {
   type ScheduleRunPresentation,
   withPictures,
 } from '../shared/presentation.ts';
-import type { ScheduleDefaultKey } from '../shared/default-schedules.ts';
+import type { ScheduleDefaultKey } from '../shared/morning-brief.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,

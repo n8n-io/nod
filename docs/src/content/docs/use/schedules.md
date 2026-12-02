@@ -28,21 +28,15 @@ Select **Not now** to stop the question for good. Nod also stops asking once a c
 
 Nod uses your time zone, saved from your browser the first time you use Nod. Change it in **Settings → General**. If Nod doesn't know your time zone, it asks.
 
-## Default schedules
+## Your first morning brief
 
-Nod comes with two schedules of its own, labelled **Default** in **Scheduled**:
+When you connect your first app on a new profile, Nod plans one brief for 8:00 the next morning and tells you once in chat. It runs once and doesn't appear in **Scheduled**. If you don't want it, tell Nod before then.
 
-- **Morning brief** sends up to three things worth knowing from yesterday across your connected apps, every day at 8:00.
-- **Important email alert** checks your Gmail or Outlook three times a day, at 9:00, 13:00 and 17:00. It messages you when an email is past due or due within a few days and would cost you if you missed it. It sends at most one message a day, and another that day only when something new is due today or a deadline moves to today. It sends nothing when no email needs you.
+The brief covers what is worth knowing from yesterday across your connected apps, in at most three points. Anything past due, or due within a few days and costly to miss, such as a failed payment, comes first. Routine reminders and newsletters stay out. If nothing matters, it says so in one line.
 
-Each one costs nothing until its app is connected. Until then **Scheduled** shows it as a waiting card with a button to connect. Once a default is on, each run uses your model like any other schedule.
+It ends by asking whether you want it every morning at 8:00. Reply yes and Nod saves a daily schedule from your answer, like any schedule you ask for. Otherwise nothing more runs.
 
-- **Both are yours to turn on.** The brief's card shows **Turn on** once any app is connected, and the alert's once your email is. A default you turn on uses a smaller model from your provider when one is connected.
-- **You get one brief to try.** When you connect your first app on a new profile, Nod plans a single brief for 8:00 the next morning and tells you once in chat. It appears on **Scheduled** as **Your first morning brief**, runs once on your usual model, and ends by saying where to turn on the daily one. Delete it before then if you don't want it.
-
-On a profile that existed before default schedules, or when you already have schedules of your own, Nod doesn't plan that one brief.
-
-A default schedule is an ordinary schedule after that. You can change its timing, instruction or model, pause it or delete it. Nod doesn't create a default again after you delete it.
+Nod plans it only once, and not on a profile that existed before it or that already has schedules.
 
 ## Change, pause or delete a schedule
 
