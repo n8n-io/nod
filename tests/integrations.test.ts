@@ -8113,9 +8113,11 @@ test(
     const network = await connect('http://192.168.1.4:5678');
     assert.equal(network.statusCode, 502, network.body);
     assert.match(network.body, /gives its address as localhost:5678/);
+    assert.match(network.body, /Only public HTTP and HTTPS destinations/);
     assert.doesNotMatch(network.body, /did not answer/);
     const loopback = await connect('http://127.0.0.1:5678');
     assert.equal(loopback.statusCode, 502, loopback.body);
+    assert.match(loopback.body, /n8n did not answer at 127\.0\.0\.1:5678/);
     assert.doesNotMatch(loopback.body, /gives its address/);
   },
 );
