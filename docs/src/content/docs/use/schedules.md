@@ -32,7 +32,7 @@ Nod uses your time zone, saved from your browser the first time you use Nod. Cha
 
 When you connect your first app on a new profile, Nod sends you one brief at 8:00 the next morning, without announcing it first. It runs once and doesn't appear in **Scheduled**. If you don't want it, ask Nod to cancel it.
 
-The brief tells you only what you would regret missing from your connected apps, in at most three points. A point makes it in when someone is waiting on your answer, or when missing it soon would cost you money, access or a deadline. A person waiting on you comes first, then the nearest deadline. Automated notices and newsletters stay out unless they need you to act, and anything already handled is left out. If nothing needs you, it says so in one line.
+The brief tells you only what you would regret missing from your connected apps, in at most three points. A point makes it in when someone is waiting on your answer, or when missing it soon would cost you money, access or a deadline. A person waiting on you comes before an automated notice, and a nearer deadline before a later one. Automated notices and newsletters stay out unless they need you to act, and anything already handled is left out. If nothing needs you, it says so in one line.
 
 It ends by asking whether you want it every morning at 8:00. Reply yes and Nod saves a daily schedule from your answer, like any schedule you ask for. Otherwise nothing more runs.
 
