@@ -1167,7 +1167,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     provenance?: ScheduleProvenance,
     shipped = false,
   ): Promise<OwnerInstructions | null> {
-    if (!provenance) return shipped ? serverInstruction(String(input.prompt)) : ownerEdit(input);
+    if (shipped) return serverInstruction(String(input.prompt));
+    if (!provenance) return ownerEdit(input);
     if (provenance.instructionChange) {
       await validateInstructionChange(client, ownerId, provenance.instructionChange);
       return provenance.instructionChange.evidence;

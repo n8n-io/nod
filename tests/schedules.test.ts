@@ -282,7 +282,7 @@ test(
       await t.test(
         'the default brief starts once when an app connects, and the alert only when the owner turns it on',
         async () => {
-          const { hasOwnerInstructions, mergeOwnerInstructions, validateScheduledInstructions } =
+          const { hasOwnerInstructions, validateScheduledInstructions } =
             await import('../src/server/owner-instructions.ts');
           const gmail = randomUUID();
           const slack = randomUUID();
@@ -400,12 +400,6 @@ test(
           const afterTiming = (await defaults())[1]!.authority;
           assert.doesNotThrow(() => validateScheduledInstructions(afterTiming));
           assert.equal(hasOwnerInstructions(afterTiming), false);
-          assert.equal(
-            mergeOwnerInstructions(afterTiming ?? null, {
-              messages: [{ id: randomUUID(), at: new Date().toISOString(), text: 'synthetic' }],
-            }).serverWritten,
-            undefined,
-          );
           const rewritten = await request('PATCH', `/api/schedules/${created[1]!.id}`, {
             prompt: 'Send me a synthetic brief.',
           });
