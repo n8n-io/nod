@@ -345,7 +345,7 @@ export function WhatsAppSetup({
               <span className="whatsapp-step-marker">
                 {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 2}
               </span>
-              <span>
+              <div>
                 Go to <strong>Linked devices</strong>.
                 <dl className="whatsapp-paths">
                   <dt>iPhone</dt>
@@ -353,7 +353,7 @@ export function WhatsAppSetup({
                   <dt>Android</dt>
                   <dd>Three-dot menu → Linked devices</dd>
                 </dl>
-              </span>
+              </div>
             </li>
             <li>
               <span className="whatsapp-step-marker">

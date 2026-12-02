@@ -326,6 +326,8 @@
 .whatsapp-number {
   display: grid;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--muted-foreground);
   font-size: var(--text-control);
 }

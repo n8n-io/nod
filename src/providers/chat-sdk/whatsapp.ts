@@ -581,6 +581,7 @@ export function createWhatsAppLinkedTransport(options: {
               : 'WhatsApp turned down this version of Nod (405). Nod could not check the current WhatsApp version at web.whatsapp.com. Check the internet connection or firewall, then select Reconnect.',
           );
         } else {
+          if (code !== 405) refused = 0;
           state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);

@@ -1157,7 +1157,7 @@ test(
               presence.filter(([state]) => state === 'composing'),
               mode === 'own-number' ? [] : [['composing', jid]],
             );
-            assert.ok(presence.some(([state]) => state === 'unavailable'));
+            const beforeReply = presence.length;
             if (mode === 'own-number') {
               await assert.rejects(
                 transport.post({
@@ -1179,6 +1179,11 @@ test(
               replyToText: 'Fixture task question',
               attachments: [audioFile('reply.ogg', 'audio/ogg', oggOpus(1))],
             });
+            for (let tick = 0; tick < 3; tick++)
+              await new Promise((resolve) => setImmediate(resolve));
+            const afterReply = presence.slice(beforeReply).map(([state]) => state);
+            assert.ok(afterReply.includes('unavailable'));
+            assert.equal(afterReply.includes('paused'), mode !== 'own-number');
             assert.equal(sent[0].content.text, '*Task complete*');
             assert.equal(sent[1].content.ptt, true);
             assert.equal(sent[1].content.mimetype, 'audio/ogg; codecs=opus');
@@ -1746,9 +1751,10 @@ test('WhatsApp rotates the pairing secret when the server retires it before the 
   };
   const creds: { advSecretKey: string; me?: { id: string } } = { advSecretKey: 'retired' };
   let refreshed = 0;
+  const updates: unknown[] = [];
   const context = {
     creds,
-    emitCredsUpdate() {},
+    emitCredsUpdate: (update: unknown) => void updates.push(update),
     refreshQR: () => refreshed++,
     logger: { debug() {}, info() {}, warn() {} },
   };
@@ -1761,10 +1767,12 @@ test('WhatsApp rotates the pairing secret when the server retires it before the 
   assert.notEqual(creds.advSecretKey, 'retired');
   assert.equal(Buffer.from(creds.advSecretKey, 'base64').length, 32);
   assert.equal(refreshed, 1);
+  assert.deepEqual(updates, [{ advSecretKey: creds.advSecretKey }]);
   const rotated = creds.advSecretKey;
   creds.me = { id: '12025550102:1@s.whatsapp.net' };
   assert.equal(handleCompanionRegRefresh(notification, context), 'ignored_registered');
   assert.equal(creds.advSecretKey, rotated);
+  assert.equal(updates.length, 1);
 });
 
 test('WhatsApp accepts the linked phone by a confirmed private ID when mapping lookups miss', async (t) => {
