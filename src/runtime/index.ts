@@ -20,6 +20,7 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
+  MessageFailure,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
@@ -31,6 +32,7 @@ import {
   ContextLimitError,
   ModelRequestError,
   InvalidToolCallsError,
+  MessageRejectedError,
   OutputLimitError,
   ToolFailureError,
 } from '../ports/agent.ts';
@@ -707,6 +709,7 @@ export function createAgentRuntime(dependencies: {
           status: 'succeeded' | 'failed' | 'cancelled';
           output?: unknown;
           error?: string;
+          failure?: MessageFailure;
         }) =>
           observe({
             execution: source,
@@ -837,7 +840,13 @@ export function createAgentRuntime(dependencies: {
                   browserFailure ?? (error instanceof Error ? error.message : String(error)),
                 ),
               );
-          end({ status: signal.aborted ? 'cancelled' : 'failed', error: failure });
+          end({
+            status: signal.aborted ? 'cancelled' : 'failed',
+            error: failure,
+            ...(name === 'send_message' && !signal.aborted
+              ? { failure: error instanceof MessageRejectedError ? error.reason : 'delivery' }
+              : {}),
+          });
           if (
             !signal.aborted &&
             !stopped &&
@@ -1021,6 +1030,13 @@ export function createAgentRuntime(dependencies: {
                 if (browserTools.has(name)) await take();
                 assertActive();
                 const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
+                const rejected = (card: boolean, message: string) =>
+                  name === 'send_message'
+                    ? new MessageRejectedError(
+                        card ? 'invalid_presentation' : 'invalid_arguments',
+                        message,
+                      )
+                    : new Error(message);
                 const run = () =>
                   guard(
                     name,
@@ -1052,12 +1068,14 @@ export function createAgentRuntime(dependencies: {
                                 await execute(textOnly),
                                 `The message was delivered without its card, because the card was still invalid at ${problem}. Do not send it again. Read visual-replies before the next card.`,
                               );
-                            throw new Error(
+                            throw rejected(
+                              error.schema[Kind] === 'NodPresentation',
                               `Invalid ${name} arguments at ${problem}${error.schema[Kind] === 'NodPresentation' ? `. Correct the presentation and call ${name} again; read visual-replies for its current schema.` : ''}`,
                             );
                           }
                         }
-                        throw new Error(
+                        throw rejected(
+                          false,
                           `Invalid ${name} arguments${error ? ` at ${error.path || '/'}: ${error.message}` : ''}.`,
                         );
                       }

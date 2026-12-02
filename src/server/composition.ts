@@ -1374,7 +1374,9 @@ async function initializeApplication(
     },
     sweep: async () => {
       await sweepArtifacts();
-      await sweepExpiredTurns().catch((error) => logFailure('turn_lease_sweep', error));
+      await sweepExpiredTurns({ desktop: desktopMode }).catch((error) =>
+        logFailure('turn_lease_sweep', error),
+      );
       await tasks.wakeDue().catch((error) => logFailure('task_wake', error));
     },
     minute: async () => {

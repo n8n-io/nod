@@ -15,6 +15,7 @@ import {
   analyticsModel,
   createAnalytics,
   registerAnalyticsRoutes,
+  toolUsed,
   type AnalyticsDelivery,
 } from '../src/server/analytics.ts';
 import { analyticsEvent } from '../src/server/analytics-events.ts';
@@ -1179,6 +1180,37 @@ test('connection inventory captures zero and distinct safe app types only after 
   } finally {
     await analytics.shutdown();
   }
+});
+
+test('send_message failures carry a fixed reason and never the error text', () => {
+  const event = toolUsed({
+    type: 'tool_end',
+    id: randomUUID(),
+    name: 'send_message',
+    status: 'failed',
+    error: 'Invalid send_message arguments at /presentation/title: private-error-canary',
+    failure: 'invalid_presentation',
+    finishedAt: new Date().toISOString(),
+    durationMs: 12,
+  });
+  const { properties } = event as { properties: Record<string, unknown> };
+  assert.equal(analyticsEvent.safeParse(event).success, true);
+  assert.equal(properties.failure_reason, 'invalid_presentation');
+  assert.equal(JSON.stringify(event).includes('private-error-canary'), false);
+  assert.equal(
+    analyticsEvent.safeParse({
+      event: 'tool_used',
+      properties: { ...properties, failure_reason: 'private-error-canary' },
+    }).success,
+    false,
+  );
+  assert.equal(
+    analyticsEvent.safeParse({
+      event: 'tool_used',
+      properties: { ...properties, tool: 'browser' },
+    }).success,
+    false,
+  );
 });
 
 test('analytics reject the old provider field instead of accepting two contracts', () => {

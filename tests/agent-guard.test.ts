@@ -398,13 +398,26 @@ test('native visual replies need no filler and deduplicate only identical conten
     edges: [],
   };
   const updated = { ...visual, nodes: [{ id: 'finish', label: 'Finish' }] };
+  const choice = {
+    version: 1,
+    type: 'items',
+    title: 'Synthetic choice',
+    sources: [],
+    items: [{ title: 'One' }, { title: 'Two' }],
+    pick: { question: 'Which one?' },
+  };
   for (const background of [false, true]) {
     const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+    const failures: Array<string | undefined> = [];
     const result = await fixture(
       async (tools, emit) => {
         await assert.rejects(call(tools, 'send_message', { text: '   ' }));
         await assert.rejects(
           call(tools, 'send_message', { text: '', presentation: { ...visual, nodes: [] } }),
+        );
+        await assert.rejects(
+          call(tools, 'send_message', { text: '', presentation: choice, intent: 'final' }),
+          /cannot use intent "final"/,
         );
         const first = await call(tools, 'send_message', { text: '', presentation: visual });
         const repeated = await call(tools, 'send_message', { text: '  ', presentation: visual });
@@ -432,7 +445,19 @@ test('native visual replies need no filler and deduplicate only identical conten
           delivered.push({ text, ...(presentation ? { presentation } : {}) });
         },
       },
+      {
+        observe: (_turnId, event) => {
+          if (event.type === 'tool_end' && event.name === 'send_message')
+            failures.push(event.failure);
+        },
+      },
     );
+    assert.deepEqual(failures.slice(0, 3), [
+      'empty_message',
+      'invalid_presentation',
+      'pick_with_final',
+    ]);
+    assert.ok(failures.slice(3).every((failure) => failure === undefined));
     assert.equal(result.result.status, 'succeeded');
     assert.deepEqual(delivered, [
       { text: '', presentation: visual },
@@ -445,6 +470,7 @@ test('native visual replies need no filler and deduplicate only identical conten
 
 test('a card still invalid after one correction is dropped so its text reaches the owner', async () => {
   const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+  const failures: Array<string | undefined> = [];
   const invalid = { type: 'items', title: 'Synthetic options', items: [] };
   const result = await fixture(
     async (tools, emit, options) => {
@@ -485,9 +511,21 @@ test('a card still invalid after one correction is dropped so its text reaches t
         delivered.push({ text, ...(presentation ? { presentation } : {}) });
       },
     },
+    {
+      observe: (_turnId, event) => {
+        if (event.type === 'tool_end' && event.name === 'send_message')
+          failures.push(event.failure);
+      },
+    },
   );
   assert.equal(result.result.status, 'succeeded');
   assert.deepEqual(delivered, [{ text: 'The synthetic comparison is ready.' }]);
+  assert.deepEqual(failures, [
+    'invalid_presentation',
+    'invalid_presentation',
+    'invalid_presentation',
+    undefined,
+  ]);
 });
 
 test('final replies finish after persistence, retain staged files and speech, and leave later messages queued', async () => {
