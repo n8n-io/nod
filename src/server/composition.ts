@@ -156,6 +156,7 @@ import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
 import { createChannels } from './channels.ts';
 import { channelConnected, createPhoneOffer } from './phone-offer.ts';
+import { createSleepNotice } from './sleep-notice.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
 import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
@@ -1102,6 +1103,7 @@ async function initializeApplication(
     channels: async (client) => channels?.status(client),
     refresh,
   });
+  const sleepNotice = desktopMode ? createSleepNotice({ pool, ownerId, refresh }) : undefined;
   const communication = createCommunication({
     pool,
     ownerId,
@@ -3411,6 +3413,7 @@ async function initializeApplication(
     activity: activity.current,
     planningTasks: onboardingSuggestions.planning,
     phoneOffer: phoneOffer.pending,
+    sleepNotice: sleepNotice?.pending,
     computer,
     saveLogin: (login) => vault.saveLogin(login),
     configuration: () => {
@@ -3511,6 +3514,7 @@ async function initializeApplication(
   personal.registerRoutes(app);
   scheduleIdeas.registerRoutes(app);
   phoneOffer.registerRoutes(app);
+  sleepNotice?.registerRoutes(app);
   onboardingSuggestions.registerRoutes(app);
   onboardingProfile.registerRoutes(app);
   tasks.registerRoutes(app);
