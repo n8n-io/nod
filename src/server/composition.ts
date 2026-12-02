@@ -1155,6 +1155,11 @@ async function initializeApplication(
     enqueueTurn,
     refresh,
     ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    firstBrief: {
+      connected: async () =>
+        (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
+      timeZone: async () => (await getPreferences()).timeZone,
+    },
     phoneOffer,
     retireScheduleConfirmations: (client, id, waitForSend) => {
       if (!retireScheduleConfirmations) throw new Error('Approvals are not ready.');
@@ -1369,11 +1374,17 @@ async function initializeApplication(
     },
     sweep: async () => {
       await sweepArtifacts();
-      await sweepExpiredTurns().catch((error) => logFailure('turn_lease_sweep', error));
+      await sweepExpiredTurns({ desktop: desktopMode }).catch((error) =>
+        logFailure('turn_lease_sweep', error),
+      );
       await tasks.wakeDue().catch((error) => logFailure('task_wake', error));
     },
-    minute: () =>
-      onboardingSuggestions.offer().catch((error) => logFailure('onboarding_offer_failed', error)),
+    minute: async () => {
+      await personal.planFirstBrief().catch((error) => logFailure('first_brief_failed', error));
+      await onboardingSuggestions
+        .offer()
+        .catch((error) => logFailure('onboarding_offer_failed', error));
+    },
     due: () => proactivity.due(),
   });
   options.starting?.('apps');
@@ -2639,6 +2650,7 @@ async function initializeApplication(
       spendingLimit: ledger.reachedLimit,
       checkIn: ledger.checkIn,
       scheduleCache: personal.scheduleCache,
+      scheduleDefault: personal.scheduleDefault,
       skipTurn: async (sourceId) =>
         sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
       accountProfile,

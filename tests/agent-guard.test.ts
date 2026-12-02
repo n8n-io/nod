@@ -398,13 +398,26 @@ test('native visual replies need no filler and deduplicate only identical conten
     edges: [],
   };
   const updated = { ...visual, nodes: [{ id: 'finish', label: 'Finish' }] };
+  const choice = {
+    version: 1,
+    type: 'items',
+    title: 'Synthetic choice',
+    sources: [],
+    items: [{ title: 'One' }, { title: 'Two' }],
+    pick: { question: 'Which one?' },
+  };
   for (const background of [false, true]) {
     const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+    const failures: Array<string | undefined> = [];
     const result = await fixture(
       async (tools, emit) => {
         await assert.rejects(call(tools, 'send_message', { text: '   ' }));
         await assert.rejects(
           call(tools, 'send_message', { text: '', presentation: { ...visual, nodes: [] } }),
+        );
+        await assert.rejects(
+          call(tools, 'send_message', { text: '', presentation: choice, intent: 'final' }),
+          /cannot use intent "final"/,
         );
         const first = await call(tools, 'send_message', { text: '', presentation: visual });
         const repeated = await call(tools, 'send_message', { text: '  ', presentation: visual });
@@ -432,7 +445,19 @@ test('native visual replies need no filler and deduplicate only identical conten
           delivered.push({ text, ...(presentation ? { presentation } : {}) });
         },
       },
+      {
+        observe: (_turnId, event) => {
+          if (event.type === 'tool_end' && event.name === 'send_message')
+            failures.push(event.failure);
+        },
+      },
     );
+    assert.deepEqual(failures.slice(0, 3), [
+      'empty_message',
+      'invalid_presentation',
+      'pick_with_final',
+    ]);
+    assert.ok(failures.slice(3).every((failure) => failure === undefined));
     assert.equal(result.result.status, 'succeeded');
     assert.deepEqual(delivered, [
       { text: '', presentation: visual },
@@ -445,6 +470,7 @@ test('native visual replies need no filler and deduplicate only identical conten
 
 test('a card still invalid after one correction is dropped so its text reaches the owner', async () => {
   const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+  const failures: Array<string | undefined> = [];
   const invalid = {
     type: 'items',
     title: 'Synthetic options',
@@ -495,12 +521,24 @@ test('a card still invalid after one correction is dropped so its text reaches t
         delivered.push({ text, ...(presentation ? { presentation } : {}) });
       },
     },
+    {
+      observe: (_turnId, event) => {
+        if (event.type === 'tool_end' && event.name === 'send_message')
+          failures.push(event.failure);
+      },
+    },
   );
   assert.equal(result.result.status, 'succeeded');
   assert.deepEqual(delivered, [
     {
       text: 'The synthetic comparison is ready.\n\nSynthetic options\nSynthetic detail\nWaiting\nSynthetic photo',
     },
+  ]);
+  assert.deepEqual(failures, [
+    'invalid_presentation',
+    'invalid_presentation',
+    'invalid_presentation',
+    undefined,
   ]);
 });
 
@@ -511,7 +549,7 @@ test('a dropped draft card keeps its message in the text, after an error that na
     type: 'draft',
     title: 'Reply to the synthetic client',
     sources: [],
-    to: 'client@synthetic.example',
+    to: [{ email: 'client@synthetic.example' }],
     subject: 'Re: Synthetic proposal',
     body: 'The synthetic price covers three screens.',
   };
@@ -524,7 +562,7 @@ test('a dropped draft card keeps its message in the text, after an error that na
       }).catch((error: unknown) => error);
       assert.ok(first instanceof Error);
       assert.match(first.message, /\/presentation\/status/);
-      assert.equal(first.message.match(/\/presentation\/to:/g)?.length, 1);
+      assert.equal(first.message.match(/\/presentation\/to\/0:/g)?.length, 1);
       assert.equal(options.shouldStop([{ name: 'send_message', error: first.message }]), false);
       await call(tools, 'send_message', {
         text: 'Saved. Not sent.',
