@@ -10102,7 +10102,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 });
 
-test('a child process that writes more than its output limit is stopped', async () => {
+test('a child process that writes more than its output limit rejects with an output-limit error', async () => {
   const { runProcess, RuntimeOutputLimitError } = await import('../src/providers/process.ts');
   await assert.rejects(
     runProcess(process.execPath, ['-e', 'process.stdout.write("x".repeat(131072))'], {
