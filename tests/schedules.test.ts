@@ -344,7 +344,8 @@ test(
             }).format(at);
           assert.equal(lisbon(brief!.run_at!).slice(-5), '08:00');
           assert.notEqual(lisbon(brief!.run_at!).slice(0, 10), lisbon(clock).slice(0, 10));
-          assert.ok(brief!.run_at!.getTime() - clock.getTime() < 48 * 3_600_000);
+          const ahead = brief!.run_at!.getTime() - clock.getTime();
+          assert.ok(ahead > 0 && ahead < 48 * 3_600_000);
           assert.equal(said.length, 1);
           const page = (await request('GET', '/api/schedules')).json<Schedule[]>();
           assert.ok(!page.some((schedule) => schedule.id === brief!.id));
