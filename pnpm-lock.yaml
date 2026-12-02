@@ -33,7 +33,7 @@ patchedDependencies:
     hash: 5919936c043593969893cf5d65cfdb4ee43c5653ea3b3e1eaaa2bb99ebe28406
     path: patches/@earendil-works__pi-coding-agent@1.7.0.patch
   '@whiskeysockets/baileys@7.0.0':
-    hash: 4b39b1d960dd03c09cc725741416fca69f6b7fefefedd5cbe55c31dee50a78aa
+    hash: cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50
     path: patches/@whiskeysockets__baileys@7.0.0.patch
   libsignal@6.0.0:
     hash: c85a97bad5f112bb1fb62d6824af84561f086399ac2934b1e450eaad8a535447
@@ -108,7 +108,7 @@ importers:
         version: 0.2.1
       '@whiskeysockets/baileys':
         specifier: 7.0.0
-        version: 7.0.0(patch_hash=4b39b1d960dd03c09cc725741416fca69f6b7fefefedd5cbe55c31dee50a78aa)(sharp@0.35.5(@types/node@24.19.2))
+        version: 7.0.0(patch_hash=cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50)(sharp@0.35.5(@types/node@24.19.2))
       agent-browser:
         specifier: 0.43.0
         version: 0.43.0
@@ -6741,7 +6741,7 @@ snapshots:
       '@wasm-audio-decoders/common': 9.0.7
       codec-parser: 2.5.0
 
-  '@whiskeysockets/baileys@7.0.0(patch_hash=4b39b1d960dd03c09cc725741416fca69f6b7fefefedd5cbe55c31dee50a78aa)(sharp@0.35.5(@types/node@24.19.2))':
+  '@whiskeysockets/baileys@7.0.0(patch_hash=cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50)(sharp@0.35.5(@types/node@24.19.2))':
     dependencies:
       '@cacheable/node-cache': 1.7.6
       '@hapi/boom': 9.1.4

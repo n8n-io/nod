@@ -196,6 +196,16 @@
   font-size: var(--text-control);
 }
 
+.whatsapp-panel[data-attention] .whatsapp-viewfinder {
+  color: var(--primary);
+}
+
+.whatsapp-pill[data-attention] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 500;
+}
+
 .whatsapp-panel[data-done] .whatsapp-pill {
   color: var(--success);
   font-weight: 500;

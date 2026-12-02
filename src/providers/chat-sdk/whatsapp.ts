@@ -482,6 +482,7 @@ export function createWhatsAppLinkedTransport(options: {
     current.ev.on('creds.update', (update) => {
       if (closed || halted || socket !== current) return;
       Object.assign(auth.creds, update);
+      if (update.advSecretKey && !auth.creds.me) state = { ...state, rescan: true };
       void save({ creds: JSON.stringify(auth.creds, BufferJSON.replacer) }).catch(() => {});
     });
     current.ev.on('messages.upsert', (event) => {

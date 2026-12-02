@@ -1684,6 +1684,13 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   };
 
   const unscanned = await start(new Map());
+  unscanned.events.emit('connection.update', { qr: 'first-code' });
+  assert.equal((await unscanned.transport.pairing!()).rescan, undefined);
+  unscanned.events.emit('creds.update', { advSecretKey: 'rotated-secret' });
+  unscanned.events.emit('connection.update', { qr: 'second-code' });
+  const rescan = await unscanned.transport.pairing!();
+  assert.equal(rescan.qr, 'second-code');
+  assert.equal(rescan.rescan, true);
   await fiveMinutes();
   assert.equal((await unscanned.transport.pairing!()).state, 'expired');
 
@@ -1719,6 +1726,42 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.equal(refused.state, 'failed');
   assert.match(refused.error ?? '', /\(405\)\. Update Nod/);
   assert.match(saved.get('creds') ?? '', /12025550102/);
+});
+
+test('WhatsApp rotates the pairing secret when the server retires it before the scan', async () => {
+  type Refresh = (
+    node: { tag: string; attrs: Record<string, string>; content: unknown[] },
+    context: {
+      creds: { advSecretKey: string; me?: { id: string } };
+      emitCredsUpdate(update: unknown): void;
+      refreshQR(): void;
+      logger: Record<'debug' | 'info' | 'warn', () => void>;
+    },
+  ) => string;
+  const { handleCompanionRegRefresh } = (await import('@whiskeysockets/baileys')) as unknown as {
+    handleCompanionRegRefresh: Refresh;
+  };
+  const creds: { advSecretKey: string; me?: { id: string } } = { advSecretKey: 'retired' };
+  let refreshed = 0;
+  const context = {
+    creds,
+    emitCredsUpdate() {},
+    refreshQR: () => refreshed++,
+    logger: { debug() {}, info() {}, warn() {} },
+  };
+  const notification = {
+    tag: 'notification',
+    attrs: { id: '1', type: 'companion_reg_refresh', from: '@s.whatsapp.net' },
+    content: [{ tag: 'companion_reg_refresh', attrs: {} }],
+  };
+  assert.equal(handleCompanionRegRefresh(notification, context), 'rotated');
+  assert.notEqual(creds.advSecretKey, 'retired');
+  assert.equal(Buffer.from(creds.advSecretKey, 'base64').length, 32);
+  assert.equal(refreshed, 1);
+  const rotated = creds.advSecretKey;
+  creds.me = { id: '12025550102:1@s.whatsapp.net' };
+  assert.equal(handleCompanionRegRefresh(notification, context), 'ignored_registered');
+  assert.equal(creds.advSecretKey, rotated);
 });
 
 test('WhatsApp accepts the linked phone by a confirmed private ID when mapping lookups miss', async (t) => {

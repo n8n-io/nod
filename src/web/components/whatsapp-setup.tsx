@@ -241,6 +241,7 @@ export function WhatsAppSetup({
     setPhoneUrl(await onPhone());
   }
   const qr = link?.qr && link.expiresAt && Date.parse(link.expiresAt) > Date.now() ? link.qr : '';
+  const rescan = Boolean(qr && state === 'awaiting_scan' && link?.rescan);
   const problem = canRestart
     ? (link?.error ??
       (state === 'expired'
@@ -361,7 +362,11 @@ export function WhatsAppSetup({
               </span>
             </li>
           </ol>
-          <section className="whatsapp-panel" data-done={step === 'linked' || undefined}>
+          <section
+            className="whatsapp-panel"
+            data-done={step === 'linked' || undefined}
+            data-attention={rescan || undefined}
+          >
             <Viewfinder done={step === 'linked'}>
               {qr && state === 'awaiting_scan' ? (
                 <QRCodeSVG
@@ -383,6 +388,10 @@ export function WhatsAppSetup({
             ) : problem ? (
               <p className="whatsapp-pill" role="status">
                 {problem}
+              </p>
+            ) : rescan ? (
+              <p className="whatsapp-pill" role="status" data-attention>
+                WhatsApp asked to scan again. Scan this new code.
               </p>
             ) : (
               <Waiting>
