@@ -167,13 +167,15 @@ test(
             ).length === titles.length,
         );
         await nod.settle();
-        const tasks = await nod.api<Array<{ id: string; title: string; status: string }>>(
-          'GET',
-          '/api/tasks',
-        );
-        const status = (title: string) => tasks.find((task) => task.title === title)?.status;
+        const tasks = await nod.api<
+          Array<{ id: string; title: string; status: string; result?: string }>
+        >('GET', '/api/tasks');
+        const task = (title: string) => tasks.find((item) => item.title === title);
+        const status = (title: string) => task(title)?.status;
         assert.equal(status('CI report'), 'done');
         assert.equal(status('wait: CI report'), 'done');
+        for (const title of ['CI report', 'wait: CI report'])
+          assert.match(task(title)?.result ?? '', new RegExp(`^Answer: .*\\ntrack: ${title}\\n`));
         assert.equal(status('wait: check: CI report'), 'waiting');
         await nod.stopTask(tasks.find((task) => task.title === 'wait: check: CI report')!.id);
         assert.deepEqual(await nod.violations({ failed: 1 }), []);
