@@ -3045,6 +3045,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
     if (taskContext && result.completed) await dependencies.settleTask?.(ref, result.completed);
+    const opened =
+      !taskContext && result.status === 'succeeded'
+        ? await dependencies.taskContext?.(ref)
+        : undefined;
+    if (opened) await dependencies.settleTask?.(ref, replies.at(-1)?.text.trim() || opened.title);
     if (shared.length && (result.status === 'succeeded' || !result.message))
       await post('', shared.splice(0));
     const finalReply = result.spokenReply

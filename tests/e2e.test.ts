@@ -146,6 +146,40 @@ test(
       assert.deepEqual(await nod.violations({ failed: 1 }), []);
     });
 
+    await t.test(
+      'a scheduled run closes the task it opened unless a check is planned',
+      async () => {
+        const titles = ['CI report', 'wait: CI report', 'wait: check: CI report'];
+        for (const title of titles)
+          await nod.api('POST', '/api/schedules', {
+            title: `Synthetic ${title}`,
+            prompt: `track: ${title}`,
+            kind: 'once',
+            runAt: new Date(Date.now() + 2_000).toISOString(),
+            timeZone: 'UTC',
+          });
+        await nod.until(
+          async () =>
+            (
+              await nod.query(
+                "SELECT 1 FROM turns WHERE source='schedule' AND status='succeeded' AND prompt LIKE '%track: %'",
+              )
+            ).length === titles.length,
+        );
+        await nod.settle();
+        const tasks = await nod.api<Array<{ id: string; title: string; status: string }>>(
+          'GET',
+          '/api/tasks',
+        );
+        const status = (title: string) => tasks.find((task) => task.title === title)?.status;
+        assert.equal(status('CI report'), 'done');
+        assert.equal(status('wait: CI report'), 'done');
+        assert.equal(status('wait: check: CI report'), 'waiting');
+        await nod.stopTask(tasks.find((task) => task.title === 'wait: check: CI report')!.id);
+        assert.deepEqual(await nod.violations({ failed: 1 }), []);
+      },
+    );
+
     await t.test('quick questions are each answered', async () => {
       await nod.send('hold: think');
       await nod.running('hold: think');
