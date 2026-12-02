@@ -1056,7 +1056,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         void drain();
         return;
       }
-      if (verificationReply && options.acceptVerification) {
+      const verificationPending =
+        verificationReply &&
+        Boolean(options.acceptVerification) &&
+        (
+          await pool.query(
+            "SELECT 1 FROM vault_payments WHERE owner_id=$1 AND status='pending' LIMIT 1",
+            [ownerId],
+          )
+        ).rowCount > 0;
+      if (verificationPending) {
         try {
           const target = replyToMessageId
             ? await nativeReply(identity, threadId, replyToMessageId)
