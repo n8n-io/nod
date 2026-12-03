@@ -10159,7 +10159,7 @@ test('failed desktop updates expose safe details and allow an explicit retry wit
   const updater = {
     async check() {
       checks++;
-      if (checks < 3) throw failure;
+      if (checks < 4) throw failure;
     },
   };
   const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
@@ -10195,9 +10195,14 @@ test('failed desktop updates expose safe details and allow an explicit retry wit
   await assert.rejects(retry(event, reported.id + 1), /changed/);
   await retry(event, reported.id);
   assert.equal(checks, 3);
+  assert.equal(prompts.length, 0);
+  assert.equal(status(event).failure.id, reported.id);
+  assert.equal(status(event).failure.dismissed, true);
+  await retry(event, reported.id);
+  assert.equal(checks, 4);
   assert.equal(status(event).failure, undefined);
   await assert.rejects(retry(event, reported.id), /changed/);
-  assert.equal(checks, 3);
+  assert.equal(checks, 4);
 });
 
 test('update failure details mask paths with spaces and keep structured reasons and statuses', async (t) => {
@@ -10220,11 +10225,15 @@ test('update failure details mask paths with spaces and keep structured reasons 
     new Error('connect ECONNREFUSED [2001:db8::41]:443'),
     new Error('connect ECONNREFUSED ::ffff:192.0.2.41'),
     new Error('connect ECONNREFUSED fe80::41%synthetic-device'),
+    new Error('connect failed addr:2001:db8::41'),
     new Error('connect ECONNREFUSED localhost:443'),
     Object.assign(new Error('The update failed.'), { code: 'PRIVATE_UPDATE_TOKEN' }),
     new Error(
       'The update failed {"code":"PRIVATE_UPDATE_TOKEN","reason":"The signature is invalid."}',
     ),
+    Object.assign(new Error('net::ERR_INTERNET_DISCONNECTED'), {
+      code: 'ERR_INTERNET_DISCONNECTED',
+    }),
   ]) {
     const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'));
     f.showEngine();
@@ -10261,6 +10270,7 @@ test('update failure details mask paths with spaces and keep structured reasons 
     if (failure.cause || failure.message.includes('"reason"'))
       assert.match(message, /signature is invalid/);
     if (failure.code === 'EACCES') assert.match(message, /EACCES/);
+    if (failure.message.startsWith('net::')) assert.equal(message, failure.message);
   }
 });
 
@@ -10357,7 +10367,7 @@ test('a failed in-app restart keeps the verified update and retries it once with
     },
   };
   const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
-    prompt: () => ({ response: 2 }),
+    prompt: () => assert.fail('The update notice shows the restart failure.'),
   });
   f.showEngine();
   await new Promise(setImmediate);
@@ -10481,6 +10491,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
     },
     downloadUpdate: async () => {
       downloads++;
+      return true;
     },
   };
   page.window.eval(bundled.outputFiles[0].text);
@@ -10510,6 +10521,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
   view.flushSync(() => button('Try again').click());
   assert.deepEqual(retries, [1]);
   assert.equal(button('Please wait…').disabled, true);
+  assert.equal(button('Dismiss').disabled, false);
   retried.reject(new Error('The update failure has changed. Check the update notice.'));
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.match(document.body.textContent, /failure has changed/);
@@ -10520,7 +10532,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.equal(document.body.textContent.includes('failure has changed'), false);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, id: 2 } }));
   view.flushSync(() => button('Dismiss').click());
-  assert.deepEqual(dismissals, [2]);
+  assert.deepEqual(dismissals, [1, 2]);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
   assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
   view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
@@ -10528,7 +10540,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.equal(document.body.textContent.includes('failure has changed'), false);
   assert.equal(button('Restart to update').disabled, false);
   view.flushSync(() => button('Later').click());
-  assert.deepEqual(dismissals, [2, '0.5.2']);
+  assert.deepEqual(dismissals, [1, 2, '0.5.2']);
 });
 
 test('ready desktop updates share Later across engine windows and reopen for a new version', async (t) => {

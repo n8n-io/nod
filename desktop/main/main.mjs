@@ -267,6 +267,7 @@ let updateSource;
 let updates;
 let checkingUpdates;
 let updateRequestedManually = false;
+let updatePrompts = false;
 let updateRestartRequested = false;
 let updateRestartConfirmed = false;
 let updatePhase = 'idle';
@@ -2644,6 +2645,10 @@ function updateFailureDetails(error) {
     current = current.cause
   ) {
     seen.add(current);
+    if (/^net::ERR_[A-Z0-9_]{1,64}$/.test(current.message)) {
+      parts.push(current.message);
+      continue;
+    }
     let text = String(current.message || 'The update operation failed.').slice(0, 8000);
     const start = text.indexOf('{');
     let details;
@@ -2705,7 +2710,7 @@ function updateFailureDetails(error) {
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '<address>')
       .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d{1,5})?(?:[/?#][^\s<>"']*)?/g, '<host>')
       .replace(
-        /\[?(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}(?:%[a-z0-9_.-]+)?\]?(?::\d{1,5})?(?:[/?#][^\s<>"']*)?/gi,
+        /\[?(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}(?![\w:])(?:%[a-z0-9_.-]+)?\]?(?::\d{1,5})?(?:[/?#][^\s<>"']*)?/gi,
         '<host>',
       )
       .replace(
@@ -2724,7 +2729,7 @@ async function openUpdateDownload() {
   while (!installingUpdate) {
     try {
       await shell.openExternal('https://nod.n8n.io/docs/get-started/install-desktop/');
-      return;
+      return true;
     } catch (error) {
       const detail = updateFailureDetails(error);
       await updateEvent('download-page-failed', { message: detail });
@@ -2737,9 +2742,10 @@ async function openUpdateDownload() {
         cancelId: 1,
         noLink: true,
       });
-      if (response !== 0) return;
+      if (response !== 0) return false;
     }
   }
+  return false;
 }
 
 function publishUpdateStatus() {
@@ -2855,16 +2861,23 @@ function refreshUpdateMenu() {
   publishUpdateStatus();
 }
 
-async function checkForUpdates(manual = true, restartReady = false, confirmed = false) {
+async function checkForUpdates(
+  manual = true,
+  restartReady = false,
+  confirmed = false,
+  prompts = manual,
+) {
   if (!updates || quitting) return;
   if (checkingUpdates) {
     if (manual) updateRequestedManually = true;
+    if (prompts) updatePrompts = true;
     if (restartReady) updateRestartRequested = true;
     if (confirmed) updateRestartConfirmed = true;
     return checkingUpdates;
   }
   if (macInstallerBusy) {
     updateRequestedManually = manual;
+    updatePrompts = prompts;
     updateRestartRequested = restartReady;
     updateRestartConfirmed = confirmed;
     let waiting;
@@ -2876,6 +2889,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
           updateRequestedManually,
           updateRestartRequested && Boolean(updates.ready),
           updateRestartConfirmed,
+          updatePrompts,
         );
       })
       .finally(() => {
@@ -2887,6 +2901,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
     return waiting;
   }
   updateRequestedManually = manual;
+  updatePrompts = prompts;
   updateRestartConfirmed = confirmed;
   updateStep = 'checking';
   const release = () => {
@@ -2912,7 +2927,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         updateFailure = undefined;
         if (quitting) return;
         if (!candidate) {
-          if (updateRequestedManually)
+          if (updatePrompts)
             await dialog.showMessageBox({ message: 'Nod is up to date.', buttons: ['OK'] });
           return;
         }
@@ -2925,6 +2940,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
           if (!updateRequestedManually || quitting) return;
         }
         if (!updateRestartConfirmed) {
+          if (!updatePrompts) return;
           const { response } = await dialog.showMessageBox({
             message: `Nod ${candidate.version} is ready.`,
             buttons: ['Restart', 'Later'],
@@ -2945,11 +2961,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         if (quitting) return;
         const phase = restarting ? 'restart' : updateStep;
         const message = updateFailureDetails(error);
-        if (
-          updateRequestedManually ||
-          updateFailure?.phase !== phase ||
-          updateFailure?.message !== message
-        )
+        if (updatePrompts || updateFailure?.phase !== phase || updateFailure?.message !== message)
           updateFailure = { id: ++nextUpdateFailureId, phase, message };
         publishUpdateStatus();
         await updateEvent('error', {
@@ -2958,6 +2970,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         });
         if (quitting) return;
         if (!updateRequestedManually && !restarting) throw error;
+        if (!updatePrompts) return;
         const { response } = await dialog.showMessageBox({
           type: 'info',
           message: restarting ? 'Couldn’t restart Nod' : 'Couldn’t update Nod',
@@ -4005,13 +4018,13 @@ else {
         if (!updateFailure || updateFailure.id !== id || checkingUpdates || quitting)
           throw new Error('The update failure has changed. Check the update notice.');
         const restart = updateFailure.phase === 'restart';
-        await checkForUpdates(true, restart, restart);
+        await checkForUpdates(true, restart, restart, false);
       });
       ipcMain.handle('nod:updates:restart', async (event) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
         if ((!updates?.ready && !checkingUpdates) || quitting)
           throw new Error('No desktop update is ready.');
-        await checkForUpdates(true, true, true);
+        await checkForUpdates(true, true, true, false);
       });
       ipcMain.handle('nod:settings:get', (event) => {
         if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
