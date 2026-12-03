@@ -3250,7 +3250,10 @@ test('a task reads a newer conversation language at its next step, not as an own
   };
   const english = { at: '2026-01-05T10:00:05.000Z', text: 'Which synthetic newsletter name fits?' };
   const update = { id: randomUUID(), text: 'Synthetic task update', attachments: [] };
-  const german2 = { at: '2026-01-05T10:00:12.000Z', text: 'Danke, bitte kurz halten.' };
+  const german2 = {
+    at: '2026-01-05T10:00:12.000Z',
+    text: 'Danke, bitte kurz halten. Buche danach den synthetischen Tisch für Freitagabend.',
+  };
   let latest: { at: string; text: string } = german;
   let queued: (typeof update)[] = [];
   const steps: string[][] = [];
@@ -3298,7 +3301,8 @@ test('a task reads a newer conversation language at its next step, not as an own
     steps.map((texts) => texts.length),
     [0, 1, 0, 1, 0, 1],
   );
-  assert.ok(steps[5]![0]!.includes(german2.text));
+  assert.ok(steps[5]![0]!.includes('Danke, bitte kurz halten.'));
+  assert.ok(!steps[5]![0]!.includes('Freitagabend'));
   assert.ok(steps[1]![0]!.includes(english.text));
   assert.ok(steps[3]![0]!.includes(update.text));
   assert.equal(events.filter((type) => type === 'steered').length, 1);

@@ -40,6 +40,7 @@ import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/objec
 import { createAgentRuntime, webTarget } from '../src/runtime/index.ts';
 import { compactOwnerContext, firstInstruction, ownerContext } from '../src/runtime/prompt.ts';
 import { createPreferencesStore } from '../src/server/preferences.ts';
+import { createCommunication } from '../src/server/communication.ts';
 import type { ThreadDependencies } from '../src/server/thread.ts';
 import type {
   Artifact,
@@ -2945,6 +2946,20 @@ test(
         const later = 'Which synthetic newsletter name fits the language check?';
         const pending = 'Synthetic pending request for the language check.';
         const seen: Array<string | undefined> = [];
+        const written: Array<{
+          languageContext: {
+            conversationLanguage?: { owner?: { text: string } };
+            userMessages: Array<{ text: string }>;
+          };
+        }> = [];
+        const writer = createCommunication({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, input) => {
+            written.push(structuredClone(input) as (typeof written)[number]);
+            return { text: 'Synthetic notice.' };
+          },
+        });
         let taskTurn = '';
         let resume!: () => void;
         const resumed = new Promise<void>((resolve) => {
@@ -2966,6 +2981,12 @@ test(
           seen.push(context.conversationLanguage?.owner?.text);
           await resumed;
           seen.push((await context.currentLanguage!()).owner?.text);
+          await writer.present(
+            threadId,
+            { kind: 'media_failure', reason: 'text_too_long' },
+            undefined,
+            context.turnId,
+          );
           await context.task!({
             action: 'finish',
             id: context.taskContext.id,
@@ -3001,6 +3022,9 @@ test(
             ).rowCount,
         );
         assert.deepEqual(seen, [prompt, later]);
+        assert.equal(written[0]?.languageContext.conversationLanguage?.owner?.text, later);
+        assert.equal(written[0]?.languageContext.userMessages.at(-1)?.text, later);
+        assert.ok(!written[0]?.languageContext.userMessages.some((m) => m.text === pending));
       });
 
       await t.test('a failed task check enqueue keeps its planned time', async (t) => {

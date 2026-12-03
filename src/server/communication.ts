@@ -228,20 +228,22 @@ export function backgroundVisibilitySql(sessionParam: string, boundary = 'bounda
     OR (u.status IN ('succeeded','failed','cancelled') AND u.finished_at <= ${boundary}.at)))`;
 }
 
+export const ownerTaskSources = ['user', 'task', 'resume'];
+
+const languageBoundarySql = `WITH boundary AS (SELECT CASE WHEN task_id IS NOT NULL AND source IN (${ownerTaskSources.map((source) => `'${source}'`).join(',')}) THEN now() ELSE created_at END AS at,parent_turn_id,message_id FROM turns WHERE owner_id=$1 AND thread_id=$2 AND id=$3) `;
+
 export async function loadConversationLanguage(
   pool: Pick<Pool, 'query'>,
   ownerId: string,
   threadId: string,
   owner?: { text: string; created_at: Date | string },
-  background?: { turnId: string; sessionId: string; live?: boolean },
+  background?: { turnId: string; sessionId: string },
 ) {
   const receipts = owner
     ? undefined
     : (await pool.query("SELECT to_regclass('chat_verification_submissions') AS name")).rows[0]
         ?.name;
-  const boundaryCte = background
-    ? `WITH boundary AS (SELECT ${background.live ? 'now()' : 'created_at'} AS at,parent_turn_id,message_id FROM turns WHERE owner_id=$1 AND thread_id=$2 AND id=$3) `
-    : '';
+  const boundaryCte = background ? languageBoundarySql : '';
   const boundaryJoin = background ? 'CROSS JOIN boundary' : '';
   const boundaryFilter = background ? `AND ${backgroundVisibilitySql('$4')}` : '';
   const latest = (
@@ -313,7 +315,7 @@ export function createCommunication(options: {
     const background = turnId && session ? { turnId, sessionId: session } : undefined;
     const users = (
       await options.pool.query<{ text: string; created_at: Date }>(
-        `${background ? 'WITH boundary AS (SELECT created_at AS at,parent_turn_id,message_id FROM turns WHERE owner_id=$1 AND thread_id=$2 AND id=$3) ' : ''}SELECT m.text,m.created_at FROM messages m
+        `${background ? languageBoundarySql : ''}SELECT m.text,m.created_at FROM messages m
          ${background ? 'CROSS JOIN boundary' : ''}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.text<>'' AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}

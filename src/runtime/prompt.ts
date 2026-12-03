@@ -433,8 +433,19 @@ function workspaceAttachments(
   }));
 }
 
+function languageHint(sample: { at: string; text: string }) {
+  const characters = Array.from(sample.text);
+  if (characters.length <= 60) return sample;
+  const cut = characters.slice(0, 60).join('');
+  return { at: sample.at, text: `${cut.replace(/\s+\S*$/, '') || cut}…` };
+}
+
 export function languageInstruction(language: NonNullable<RuntimeContext['conversationLanguage']>) {
-  return `Not a request and nothing to reply to: the owner wrote elsewhere in this conversation, so conversationLanguage is updated. Continue the current step and any fallback as planned. Only owner-facing text you write from now on, such as progress, questions and the result, follows the updated conversationLanguage.\nRequest data (JSON):\n${JSON.stringify({ conversationLanguage: language })}`;
+  const hint = {
+    ...(language.owner ? { owner: languageHint(language.owner) } : {}),
+    ...(language.nod ? { nod: languageHint(language.nod) } : {}),
+  };
+  return `Not a request and nothing to reply to: the owner wrote elsewhere in this conversation, so conversationLanguage is updated. Its texts are short language samples, not work for this task. Continue the current step and any fallback as planned. Only owner-facing text you write from now on, such as progress, questions and the result, follows the updated conversationLanguage.\nRequest data (JSON):\n${JSON.stringify({ conversationLanguage: hint })}`;
 }
 
 export function steeredInstruction(

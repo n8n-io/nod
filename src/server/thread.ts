@@ -87,7 +87,11 @@ import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
 import { lockKey } from './locks.ts';
 import { redactSecretText } from './redaction.ts';
-import { backgroundVisibilitySql, loadConversationLanguage } from './communication.ts';
+import {
+  backgroundVisibilitySql,
+  loadConversationLanguage,
+  ownerTaskSources,
+} from './communication.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
@@ -2157,7 +2161,7 @@ async function loadMessage(messageId: string | null) {
   };
 }
 
-async function loadTurnContext(turn: any, dependencies: ThreadDependencies, task = false) {
+async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
   const threadId = turn.thread_id as string;
   const sourceMessageId: string | null = turn.message_id ?? null;
   const [
@@ -2222,7 +2226,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies, task
       ownerId,
       threadId,
       undefined,
-      turn.background ? { turnId: turn.id, sessionId: turn.session_id, live: task } : undefined,
+      turn.background ? { turnId: turn.id, sessionId: turn.session_id } : undefined,
     ),
     pool.query<{ title: string; status: string; createdAt: Date }>(
       `SELECT COALESCE(title,action) AS title,status,created_at AS "createdAt" FROM approvals
@@ -2655,7 +2659,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await dependencies.startTurn?.(ref);
     const taskContext = await dependencies.taskContext?.(ref);
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
-    const ownerTask = Boolean(taskContext) && ['user', 'task', 'resume'].includes(turn.source);
+    const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
     const workspacePath = join(dataRoot, 'workspaces', threadId);
     await mkdir(workspacePath, { recursive: true });
@@ -2706,7 +2710,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const confirmed = await dependencies.executeConfirmation?.(turnId, signal);
     if (confirmed) turn.prompt = confirmed.prompt;
     await ensureCurrent();
-    const loaded = await loadTurnContext(turn, dependencies, ownerTask);
+    const loaded = await loadTurnContext(turn, dependencies);
     const proactivity = await dependencies.proactivity?.(ref, signal);
     sourceMessageId = loaded.sourceMessageId;
     if (sourceMessageId) {
@@ -3158,7 +3162,6 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               loadConversationLanguage(pool, ownerId, threadId, undefined, {
                 turnId,
                 sessionId: turn.session_id,
-                live: true,
               })
           : undefined,
       createAudio: async (text) => {
