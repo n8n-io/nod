@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
+import { channelProviders } from '../shared/contracts.ts';
 import { feedbackLimits, type FeedbackContext } from '../shared/feedback.ts';
 import { parseFeedbackActivity, type FeedbackActivity } from '../shared/feedback-activity.ts';
 import { integrationServiceIds } from '../shared/integrations.ts';
@@ -129,7 +130,7 @@ const usageOperations = [
   'synthesize',
 ];
 const protectedLists = ['failures', 'startupLog', 'settings', 'modelSettings', 'channelSettings'];
-const channels = ['web', 'telegram', 'whatsapp'];
+const channels = ['web', ...channelProviders];
 const efforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const outcomes = ['succeeded', 'failed', 'cancelled'];
 const choice = (value: unknown, allowed: readonly string[], fallback = 'unknown') =>

@@ -77,9 +77,10 @@ const modelConnectionProperties = z.object({
   provider: z.enum(modelProviders),
   method: z.enum(['api_key', 'subscription', 'oauth']),
 });
+export const analyticsChannel = z.enum(['web', 'telegram', 'whatsapp', 'other']);
 const turnProperties = z.object({
   source: z.enum(['user', 'schedule', 'event', 'resume', 'task']),
-  channel: z.enum(['web', 'telegram', 'whatsapp', 'other']),
+  channel: analyticsChannel,
   background: z.boolean(),
   work_type: z.enum(['immediate', 'scheduled', 'background']),
   owner_requested: z.boolean(),
@@ -115,7 +116,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
   z
     .object({
       event: z.literal('owner_message_accepted'),
-      properties: z.object({ channel: z.enum(['web', 'telegram', 'whatsapp', 'other']) }).strict(),
+      properties: z.object({ channel: analyticsChannel }).strict(),
     })
     .strict(),
   z

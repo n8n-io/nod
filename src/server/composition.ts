@@ -39,6 +39,7 @@ import {
   toolUsed,
   type CaptureAnalytics,
 } from './analytics.ts';
+import { analyticsChannel } from './analytics-events.ts';
 import { clearConversationAnalytics } from './conversation-analytics.ts';
 import { createTaskClassification } from './task-classification.ts';
 import { captureConnectionInventory } from './analytics-connections.ts';
@@ -2124,8 +2125,7 @@ async function initializeApplication(
       capture?.({
         event: 'owner_message_accepted',
         properties: {
-          channel:
-            source === 'web' || source === 'telegram' || source === 'whatsapp' ? source : 'other',
+          channel: analyticsChannel.catch('other').parse(source),
         },
       });
     };

@@ -12,6 +12,7 @@ import {
   onboardingPersonProperties,
 } from '../shared/onboarding-analytics.ts';
 import { updatesEmailConsent, type OnboardingProfile } from '../shared/onboarding.ts';
+import { channelProviders, type ChannelProvider } from '../shared/contracts.ts';
 
 import {
   analyticsEvent,
@@ -440,17 +441,13 @@ const settings = (section: SettingsSection, operation: SettingsOperation): Analy
   properties: { section, operation },
 });
 const channel =
-  (operation: SettingsOperation | ((provider: 'telegram' | 'whatsapp') => SettingsOperation)) =>
+  (operation: SettingsOperation | ((provider: ChannelProvider) => SettingsOperation)) =>
   (request: FastifyRequest): AnalyticsEvent | undefined => {
     const provider = z
-      .enum(['telegram', 'whatsapp'])
+      .enum(channelProviders)
       .safeParse(
         (request.params as { provider?: string }).provider ??
-          (request.routeOptions.url?.includes('/telegram/')
-            ? 'telegram'
-            : request.routeOptions.url?.includes('/whatsapp/')
-              ? 'whatsapp'
-              : undefined),
+          channelProviders.find((provider) => request.routeOptions.url?.includes(`/${provider}/`)),
       ).data;
     if (!provider) return;
     return {

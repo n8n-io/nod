@@ -400,7 +400,8 @@ export interface Preferences {
   proactivePaused: boolean;
   localFilesEnabled: boolean;
 }
-export type ChannelProvider = 'telegram' | 'whatsapp';
+export const channelProviders = ['telegram', 'whatsapp'] as const;
+export type ChannelProvider = (typeof channelProviders)[number];
 export interface ChannelLinkStatus {
   pairingId?: string;
   state:
