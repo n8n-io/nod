@@ -46,7 +46,7 @@ export function DesktopUpdateToast() {
       ? `Downloading ${status.progress}%`
       : (steps[status.phase] ?? 'Please wait…');
   const title = failure
-    ? busy
+    ? pending
       ? 'Nod is trying again'
       : {
           checking: 'Nod could not check for updates',
@@ -64,7 +64,7 @@ export function DesktopUpdateToast() {
       <div className="desktop-update-toast-content">
         <strong>{title}</strong>
         {failure ? (
-          !busy && (
+          !pending && (
             <>
               <p role="alert">{failure.message}</p>
               <p>You can keep using Nod.</p>

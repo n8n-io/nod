@@ -2914,6 +2914,7 @@ async function checkForUpdates(
       try {
         if (restarting) {
           await updates.restart();
+          updateFailure = undefined;
           return;
         }
         const previousVersion = updates.ready?.version;
@@ -2924,7 +2925,7 @@ async function checkForUpdates(
         const candidate = restartReady ? updates.ready : await updates.check();
         if (!restartReady)
           void updateEvent('check-finished', { ready: candidate?.version ?? 'none' });
-        updateFailure = undefined;
+        if (!restartReady) updateFailure = undefined;
         if (quitting) return;
         if (!candidate) {
           if (updatePrompts)
@@ -2956,6 +2957,7 @@ async function checkForUpdates(
         }
         restarting = true;
         await updates.restart();
+        updateFailure = undefined;
         return;
       } catch (error) {
         if (quitting) return;

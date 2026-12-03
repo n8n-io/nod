@@ -10363,7 +10363,7 @@ test('a failed in-app restart keeps the verified update and retries it once with
     },
     async restart() {
       restarts++;
-      if (restarts === 1) throw new Error('The installer could not start (code 7).');
+      if (restarts < 3) throw new Error('The installer could not start (code 7).');
     },
   };
   const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
@@ -10382,12 +10382,17 @@ test('a failed in-app restart keeps the verified update and retries it once with
   const id = status(event).failure.id;
   const bridge = await engineBridge(window, f.handlers);
   const client = await onboardingClient(bridge.bridge);
+  f.handlers.get('nod:updates:dismiss')(event, id);
   await client.retryDesktopUpdate(id);
   assert.equal(restarts, 2);
+  assert.equal(status(event).failure.id, id);
+  assert.equal(status(event).failure.dismissed, true);
+  await client.retryDesktopUpdate(id);
+  assert.equal(restarts, 3);
   assert.equal(checks, 1);
   assert.equal(status(event).failure, undefined);
   await assert.rejects(client.retryDesktopUpdate(id), /changed/);
-  assert.equal(restarts, 2);
+  assert.equal(restarts, 3);
 });
 
 test('a failed browser open keeps an explicit retry and lets a stopped app quit', async (t) => {
@@ -10510,6 +10515,9 @@ test('the update notice shows failure recovery and keeps newer status after a la
   const document = page.window.document;
   assert.match(document.body.textContent, /could not download/);
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
+  view.flushSync(() => listener({ ...failed, checking: true }));
+  assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
+  view.flushSync(() => listener(failed));
   assert.equal(
     document.querySelector('a').href,
     'https://nod.n8n.io/docs/get-started/install-desktop/',
