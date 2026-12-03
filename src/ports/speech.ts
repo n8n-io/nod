@@ -6,6 +6,7 @@ export class SpeechProviderError extends Error {
 
 export interface SpeechSynthesisOptions {
   voice?: string;
+  preferredFormat?: 'mp3';
 }
 
 export interface GeneratedAudio {

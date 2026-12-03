@@ -1,7 +1,7 @@
 import { actionTarget, approvalTitle } from '../src/server/action-presentation.ts';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -20,6 +20,10 @@ import type { AgentToolResult, AgentSessionOptions } from '../src/ports/agent.ts
 import type { MessagingTransport } from '../src/ports/messaging.ts';
 import type { IntegrationBackoff, IntegrationSession } from '../src/ports/integrations.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
+import { cedarChannel } from '../src/shared/cedar-channel.ts';
+import { createCedarTransport } from '../src/providers/chat-sdk/cedar.ts';
+import { createRegisteredMessagingTransport } from '../src/providers/chat-sdk/combined.ts';
+import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { createDecisionModel } from '../src/providers/decisions.ts';
@@ -135,17 +139,34 @@ export const approvalCases = inParts(
     const runtimeRoot = await mkdtemp(join(tmpdir(), 'nod-test-runtime-'));
     t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
     process.env.NOD_DATA_ROOT = runtimeRoot;
+    const cedarToken = randomBytes(32).toString('base64url');
+    const cedarEnabled = part === 1 || part === 3;
+    if (cedarEnabled) {
+      const previous = process.env.NOD_AUTH_TOKEN;
+      process.env.NOD_AUTH_TOKEN = cedarToken;
+      t.after(() => {
+        if (previous === undefined) delete process.env.NOD_AUTH_TOKEN;
+        else process.env.NOD_AUTH_TOKEN = previous;
+      });
+    }
     const localHome = await realpath(await mkdtemp(join(tmpdir(), 'nod-test-home-')));
     t.after(() => rm(localHome, { recursive: true, force: true }));
     const { createApplication } = await import('../src/server/composition.ts');
     const { pool } = await import('../src/server/db.ts');
     const { dataRoot, ownerId, port } = await import('../src/server/config.ts');
-    const { enqueueTurn, submitUserMessage } = await import('../src/server/thread.ts');
+    const {
+      activeThread,
+      chatClearMarkerSql,
+      enqueueTurn,
+      submitNewChannelMessage,
+      submitUserMessage,
+    } = await import('../src/server/thread.ts');
+    const cedarModelRule = 'Use the synthetic light model for the isolated research task.';
     const phases = new Map<string, number>();
     const results = new Map<string, AgentToolResult>();
     const plans = new Map<
       string,
-      { tool?: string; action: string; args: Record<string, unknown> }
+      { tool?: string; action: string; args: Record<string, unknown>; once?: boolean }
     >();
     type FixtureCall = { tool?: string; action: string; args: Record<string, unknown> };
     const activePlan = new AsyncLocalStorage<string>();
@@ -226,6 +247,8 @@ export const approvalCases = inParts(
     let unoffered: string | undefined;
     let appResult: unknown;
     let calendarExecute: IntegrationSession['execute'] | undefined;
+    let gmailMessageExecute: IntegrationSession['execute'] | undefined;
+    let gmailModelInput: Map<string, string> | undefined;
     let calendarSession: (() => Promise<void>) | undefined;
     let calendarReadReview: (() => Promise<void>) | undefined;
     const calendarWording: Array<Record<string, any>> = [];
@@ -377,6 +400,13 @@ export const approvalCases = inParts(
                   action?: { name?: string; arguments?: { recipient_email?: unknown } };
                 };
                 ownerWords.push(...(words.userMessages ?? []).map((message) => message.text));
+                if (words.action?.name === 'NOD_model_select' && words.userRules === cedarModelRule)
+                  return { run: true, source: 'rules', terms: [] };
+                if (
+                  words.action?.name === 'GOOGLECALENDAR_CREATE_EVENT' &&
+                  words.userRules === 'Allow synthetic Calendar event creation.'
+                )
+                  return { run: true, source: 'rules', terms: [] };
                 const said = words.userMessages ?? [];
                 const fileIndex =
                   words.action?.name?.startsWith('LOCAL_FILES_') &&
@@ -454,8 +484,9 @@ export const approvalCases = inParts(
               resumed: phase > 0,
               abort() {},
               dispose() {},
-              async prompt(text) {
+              async prompt(text, _images, _audio, stablePrefixes) {
                 prompts.set(options.turnId, text);
+                gmailModelInput?.set(options.turnId, JSON.stringify([text, stablePrefixes]));
                 const tool = (name: string) => options.tools.find((item) => item.name === name)!;
                 if (
                   repeatAfterConfirm &&
@@ -557,6 +588,7 @@ export const approvalCases = inParts(
                     : undefined;
                 const plan = instruction === undefined ? undefined : plans.get(instruction);
                 if (plan && instruction !== undefined) {
+                  if (plan.once) plans.delete(instruction);
                   if (plan.tool === 'bash') {
                     const result = await options
                       .runTool('bash', plan.args, async () => {
@@ -755,6 +787,16 @@ export const approvalCases = inParts(
               if (appOutage) throw new Error('Synthetic provider outage.');
               if (calendarExecute && input[0].startsWith('GOOGLECALENDAR_'))
                 return calendarExecute(...input);
+              if (
+                gmailMessageExecute &&
+                [
+                  'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
+                  'GMAIL_MOVE_TO_TRASH',
+                  'GMAIL_UNTRASH_MESSAGE',
+                  'GMAIL_ADD_LABEL_TO_EMAIL',
+                ].includes(input[0])
+              )
+                return gmailMessageExecute(...input);
               if (appResult) return appResult;
               return execute(...input);
             };
@@ -808,6 +850,16 @@ export const approvalCases = inParts(
           },
         }),
         onboardingCurator: fixtureCurator,
+        ...(cedarEnabled
+          ? {
+              messagingSetup: {
+                verifier: createChatSdkSetupVerifier(),
+                cedarRelay: true,
+                create: () =>
+                  createRegisteredMessagingTransport(cedarChannel.id, createCedarTransport()),
+              },
+            }
+          : {}),
         trustModel: 'llm',
         trustCurator: {
           ...fixtureCurator,
@@ -818,13 +870,13 @@ export const approvalCases = inParts(
           },
         },
       },
-      { channels: false, rateLimit: false },
+      { channels: cedarEnabled, rateLimit: false },
     );
     integrationFixture.register(application.app);
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
-      cookie: `${accessCookie(port)}=${await accessKey(dataRoot)}`,
+      cookie: `${accessCookie(port)}=${cedarEnabled ? cedarToken : await accessKey(dataRoot)}`,
     };
     const request = (
       method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
@@ -1272,6 +1324,95 @@ export const approvalCases = inParts(
           }
         },
       );
+
+      await inPart('a model for a Cedar task still requires owner authority', async () => {
+        const { createPreferencesStore } = await import('../src/server/preferences.ts');
+        const preferences = createPreferencesStore(pool, ownerId);
+        const { rules: previousRules } = await preferences.get();
+        const { id: threadId } = await activeThread();
+        const snapshot = (
+          await pool.query<{ at: string | null }>(
+            `SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1 AND owner_id=$2`,
+            [threadId, ownerId],
+          )
+        ).rows[0]!;
+        const connection = models.view().connections[0]!;
+        const model = { connectionId: connection.id, modelId: 'gpt-6-luna' };
+        const text = 'Use the light model for the synthetic isolated research task.';
+        const title = 'Synthetic isolated research task';
+        asked.add(text);
+        const submit = async () => {
+          plans.set(text, {
+            tool: 'task',
+            action: 'start',
+            args: { title, doneWhen: 'Research complete', model },
+            once: true,
+          });
+          const messageId = randomUUID();
+          const turnId = await transaction(
+            (client) =>
+              submitNewChannelMessage(client, {
+                threadId,
+                chatClearedAt: snapshot.at,
+                text,
+                channel: 'cedar:fixture',
+                sourceId: 'cedar-model-fixture:' + messageId,
+                messageId,
+                signal: new AbortController().signal,
+              }),
+            pool,
+          );
+          assert.ok(turnId);
+          await waitFor(turnId, 'succeeded|failed');
+          return turnId;
+        };
+        const getTask = async () =>
+          (
+            await pool.query<{ id: string; model: { modelId: string } }>(
+              'SELECT id,model FROM tasks WHERE owner_id=$1 AND title=$2',
+              [ownerId, title],
+            )
+          ).rows[0];
+        try {
+          const rejected = await submit();
+          const status = (await pool.query('SELECT error FROM turns WHERE id=$1', [rejected]))
+            .rows[0];
+          assert.match(
+            status.error ?? JSON.stringify(results.get(rejected)),
+            /did not ask for a model/,
+          );
+          assert.equal(await getTask(), undefined);
+
+          await preferences.update({ rules: cedarModelRule });
+          const authorized = await submit();
+          const saved = await getTask();
+          assert.ok(saved);
+          assert.equal(saved.model.modelId, model.modelId);
+          const child = (
+            await pool.query<{ id: string }>(
+              'SELECT id FROM turns WHERE owner_id=$1 AND session_id=$2 AND parent_turn_id=$3',
+              [ownerId, saved.id, authorized],
+            )
+          ).rows[0]!;
+          await waitFor(child.id, 'succeeded|waiting');
+          assert.ok(
+            opened.some((entry) => entry.turnId === child.id && entry.model === model.modelId),
+          );
+        } finally {
+          await preferences.update({ rules: previousRules });
+          const saved = await getTask();
+          if (saved) {
+            await request('POST', `/api/tasks/${saved.id}/stop`);
+            await pool.query('UPDATE turns SET task_id=NULL WHERE owner_id=$1 AND task_id=$2', [
+              ownerId,
+              saved.id,
+            ]);
+            await pool.query('DELETE FROM tasks WHERE owner_id=$1 AND id=$2', [ownerId, saved.id]);
+          }
+          plans.delete(text);
+          asked.delete(text);
+        }
+      });
 
       await inPart(
         'model settings use the trust check and save only the approved selection',
@@ -2803,6 +2944,337 @@ export const approvalCases = inParts(
       );
 
       await inPart(
+        'a Cedar plaintext draft uses the original Gmail connection at execution',
+        async () => {
+          const { cedarRelayConversation } = await import('../src/server/channels.ts');
+          const { id: threadId } = await activeThread();
+          const snapshot = (
+            await pool.query<{ at: string | null }>(
+              `SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1 AND owner_id=$2`,
+              [threadId, ownerId],
+            )
+          ).rows[0]!;
+          for (const changeAccount of [false, true]) {
+            const text = `Save a synthetic Cedar draft ${randomUUID()}`;
+            const args = {
+              recipient_email: 'cedar-draft@example.test',
+              subject: text,
+              body: 'Synthetic content for the draft.',
+            };
+            plans.set(text, { tool: 'apps', action: 'GMAIL_CREATE_EMAIL_DRAFT', args, once: true });
+            const messageId = randomUUID();
+            const turn = await transaction(
+              (client) =>
+                submitNewChannelMessage(client, {
+                  threadId,
+                  chatClearedAt: snapshot.at,
+                  text,
+                  channel: cedarRelayConversation,
+                  sourceId: 'cedar-draft-fixture:' + messageId,
+                  messageId,
+                  signal: new AbortController().signal,
+                }),
+              pool,
+            );
+            assert.ok(turn);
+            await waitFor(turn, 'waiting');
+            const [approval] = await approvalsFor(turn);
+            assert.equal(approval.action, 'GMAIL_CREATE_EMAIL_DRAFT');
+            const connectionId = approval.args.connectionId;
+            const binding = (
+              await pool.query(
+                'SELECT account_id,provider_id,configuration_id,watch_revision FROM app_connections WHERE id=$1',
+                [connectionId],
+              )
+            ).rows[0];
+            assert.ok(binding);
+            assert.deepEqual(JSON.parse(approval.details.verifiedBinding), [
+              binding.account_id,
+              binding.provider_id,
+              binding.configuration_id,
+              binding.watch_revision,
+            ]);
+            const before = integrationFixture.writes.length;
+            if (changeAccount)
+              await pool.query(
+                'UPDATE app_connections SET watch_revision=watch_revision+1 WHERE id=$1',
+                [connectionId],
+              );
+            try {
+              const accepted = await request('POST', '/api/messages', {
+                text: 'Save Draft',
+                replyToMessageId: approval.confirmation_message_id,
+                clientMessageId: randomUUID(),
+                approvalAnswer: { approvalId: approval.id, approved: true },
+              });
+              assert.equal(accepted.statusCode, 200, accepted.body);
+              await waitFor(accepted.json().turnId, 'succeeded|failed');
+              assert.equal(integrationFixture.writes.length, before + (changeAccount ? 0 : 1));
+              if (!changeAccount) assert.equal((await approvalsFor(turn))[0].status, 'completed');
+            } finally {
+              if (changeAccount)
+                await pool.query('UPDATE app_connections SET watch_revision=$2 WHERE id=$1', [
+                  connectionId,
+                  binding.watch_revision,
+                ]);
+            }
+          }
+        },
+      );
+
+      await inPart(
+        'Cedar Gmail send buttons bind a real approval to its original account',
+        async () => {
+          const { id: threadId } = await activeThread();
+          const { at: chatClearedAt } = (
+            await pool.query<{ at: string | null }>(
+              `SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1 AND owner_id=$2`,
+              [threadId, ownerId],
+            )
+          ).rows[0]!;
+          const headers = { host: `localhost:${port}`, authorization: `Bearer ${cedarToken}` };
+          const relay = (method: 'GET' | 'POST', url: string, payload?: object) =>
+            application.app.inject({ method, url, headers, payload });
+          for (const outcome of ['approve', 'decline', 'account-change'] as const) {
+            const text = `Send a synthetic Cedar email ${randomUUID()}`;
+            plans.set(text, {
+              tool: 'apps',
+              action: 'GMAIL_SEND_EMAIL',
+              args: {
+                recipient_email: 'cedar-send@example.test',
+                subject: text,
+                body: 'Synthetic email body.',
+              },
+              once: true,
+            });
+            const messageId = randomUUID();
+            const message = await relay('POST', cedarChannel.messagesPath, {
+              threadId,
+              chatClearedAt,
+              messageId,
+              text,
+            });
+            assert.equal(message.statusCode, 202, message.body);
+            await application.channels!.drain();
+            const { turn_id: turnId } = (
+              await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [messageId])
+            ).rows[0]!;
+            await waitFor(turnId, 'waiting');
+            const [approval] = await approvalsFor(turnId);
+            assert.equal(approval.action, 'GMAIL_SEND_EMAIL');
+            await application.channels!.drain();
+            const list = await relay('GET', cedarChannel.approvalsPath + '?include=send');
+            assert.equal(list.statusCode, 200, list.body);
+            const card = list
+              .json()
+              .cards.find((item: { approvalId: string }) => item.approvalId === approval.id);
+            assert.ok(card, list.body);
+            assert.equal(card.kind, 'gmailSend');
+            assert.equal(card.body, 'Synthetic email body.');
+            const connectionId = approval.args.connectionId;
+            const before = integrationFixture.writes.length;
+            const { watch_revision: revision } = (
+              await pool.query('SELECT watch_revision FROM app_connections WHERE id=$1', [
+                connectionId,
+              ])
+            ).rows[0]!;
+            let changed = false;
+            if (outcome === 'account-change') {
+              calendarSession = async () => {
+                await pool.query('UPDATE app_connections SET watch_revision=$2 WHERE id=$1', [
+                  connectionId,
+                  revision + 1,
+                ]);
+                changed = true;
+              };
+            }
+            try {
+              const decision = await relay('POST', cedarChannel.decisionsPath, {
+                messageId: card.messageId,
+                approvalId: card.approvalId,
+                threadId,
+                chatClearedAt,
+                digest: card.digest,
+                approved: outcome !== 'decline',
+              });
+              assert.equal(decision.statusCode, 200, decision.body);
+              const [recorded] = await approvalsFor(turnId);
+              await waitFor(recorded.execution_turn_id, 'succeeded|failed');
+              const [finished] = await approvalsFor(turnId);
+              assert.equal(
+                integrationFixture.writes.length,
+                before + Number(outcome === 'approve'),
+              );
+              if (outcome === 'approve') assert.equal(finished.status, 'completed');
+              if (outcome === 'decline') assert.equal(finished.status, 'declined');
+              if (outcome === 'account-change') {
+                assert.ok(changed);
+                assert.notEqual(finished.status, 'completed');
+              }
+            } finally {
+              calendarSession = undefined;
+              if (changed)
+                await pool.query('UPDATE app_connections SET watch_revision=$2 WHERE id=$1', [
+                  connectionId,
+                  revision,
+                ]);
+            }
+          }
+        },
+      );
+
+      await inPart(
+        'Cedar Gmail deletion cards preserve the original target through a native decision',
+        async () => {
+          const { id: threadId } = await activeThread();
+          const { at: chatClearedAt } = (
+            await pool.query<{ at: string | null }>(
+              `SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1 AND owner_id=$2`,
+              [threadId, ownerId],
+            )
+          ).rows[0]!;
+          const headers = { host: `localhost:${port}`, authorization: `Bearer ${cedarToken}` };
+          const relay = (method: 'GET' | 'POST', url: string, payload?: object) =>
+            application.app.inject({ method, url, headers, payload });
+          for (const outcome of ['decline-email', 'delete-draft', 'changed-draft'] as const) {
+            let reference = 'fixture-mail-1';
+            const draft = outcome !== 'decline-email';
+            if (draft) {
+              const prompt = `Prepare a synthetic draft for Cedar ${randomUUID()}`;
+              asked.add(prompt);
+              try {
+                const created = await propose(
+                  'GMAIL_CREATE_EMAIL_DRAFT',
+                  {
+                    recipient_email: 'draft-recipient@example.test',
+                    subject: 'Synthetic Cedar deletion target',
+                    body: 'Synthetic body outside the deletion card.',
+                  },
+                  'apps',
+                  prompt,
+                );
+                await waitFor(created, 'succeeded');
+                assert.equal(integrationFixture.writes.at(-1)?.action, 'GMAIL_CREATE_EMAIL_DRAFT');
+                reference = integrationFixture.writes.at(-1)!.id;
+              } finally {
+                asked.delete(prompt);
+              }
+            }
+            const text = `Review synthetic Gmail deletion ${randomUUID()}`;
+            plans.set(text, {
+              tool: 'apps',
+              action: draft ? 'GMAIL_DELETE_DRAFT' : 'GMAIL_DELETE_MESSAGE',
+              args: draft ? { draft_id: reference } : { message_id: reference },
+              once: true,
+            });
+            const messageId = randomUUID();
+            const sent = await relay('POST', cedarChannel.messagesPath, {
+              threadId,
+              chatClearedAt,
+              messageId,
+              text,
+            });
+            assert.equal(sent.statusCode, 202, sent.body);
+            await application.channels!.drain();
+            const { turn_id: turnId } = (
+              await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [messageId])
+            ).rows[0]!;
+            await waitFor(turnId, 'waiting');
+            const [approval] = await approvalsFor(turnId);
+            await application.channels!.drain();
+            const list = async (query: string) => {
+              const response = await relay('GET', cedarChannel.approvalsPath + query);
+              assert.equal(response.statusCode, 200, response.body);
+              return response
+                .json()
+                .cards.find((item: { approvalId: string }) => item.approvalId === approval.id);
+            };
+            assert.equal(await list(''), undefined);
+            assert.equal(await list('?include=send'), undefined);
+            assert.equal(await list('?deletes=1'), undefined);
+            const full = '?include=send&deletes=1';
+            const card = await list(full);
+            assert.ok(card);
+            assert.equal(card.kind, draft ? 'gmailDeleteDraft' : 'gmailDeleteMessage');
+            assert.equal(card.account, approval.details.account.identity);
+            assert.equal(card.deletionTarget.reference, reference);
+            assert.equal(
+              card.subject,
+              draft ? 'Synthetic Cedar deletion target' : 'Northstar review',
+            );
+            assert.equal(
+              draft ? card.deletionTarget.to : card.deletionTarget.from,
+              draft ? 'draft-recipient@example.test' : 'alex@example.test',
+            );
+            assert.equal(card.body, '');
+            const originalDetails = approval.details;
+            try {
+              await pool.query('UPDATE approvals SET details=$2 WHERE id=$1', [
+                approval.id,
+                {
+                  ...originalDetails,
+                  target: { ...originalDetails.target, subject: 'Hidden \u202Esubject' },
+                },
+              ]);
+              assert.equal(await list(full), undefined);
+            } finally {
+              await pool.query('UPDATE approvals SET details=$2 WHERE id=$1', [
+                approval.id,
+                originalDetails,
+              ]);
+            }
+            const before = integrationFixture.writes.length;
+            const decision = {
+              messageId: card.messageId,
+              approvalId: card.approvalId,
+              threadId,
+              chatClearedAt,
+              digest: card.digest,
+              approved: draft,
+            };
+            assert.equal(
+              (
+                await relay('POST', cedarChannel.decisionsPath, {
+                  ...decision,
+                  digest: 'f'.repeat(64),
+                })
+              ).statusCode,
+              409,
+            );
+            if (outcome === 'changed-draft')
+              appResult = {
+                id: reference,
+                message: { id: 'new-synthetic-draft-message', subject: 'Changed draft' },
+              };
+            try {
+              const recorded = await relay('POST', cedarChannel.decisionsPath, decision);
+              assert.equal(recorded.statusCode, 200, recorded.body);
+              const [current] = await approvalsFor(turnId);
+              await waitFor(current.execution_turn_id, 'succeeded|failed');
+              assert.equal(
+                (await approvalsFor(turnId))[0].status,
+                outcome === 'delete-draft'
+                  ? 'completed'
+                  : outcome === 'changed-draft'
+                    ? 'expired'
+                    : 'declined',
+              );
+              assert.equal(
+                integrationFixture.writes.length,
+                before + Number(outcome === 'delete-draft'),
+              );
+              assert.equal(
+                (await relay('POST', cedarChannel.decisionsPath, decision)).statusCode,
+                409,
+              );
+            } finally {
+              appResult = undefined;
+            }
+          }
+        },
+      );
+
+      await inPart(
         'a rule-save confirmation keeps its schema through repair and saves only after approval',
         async () => {
           const previous = (
@@ -3391,6 +3863,394 @@ export const approvalCases = inParts(
                 await integrationFixture.provider.deleteSession(session.id);
               }
             }
+          }
+        },
+      );
+
+      await inPart(
+        'Cedar Gmail message cards bind the exact message and recheck its status',
+        async () => {
+          const { id: threadId } = await activeThread();
+          const { at: chatClearedAt } = (
+            await pool.query<{ at: string | null }>(
+              `SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1 AND owner_id=$2`,
+              [threadId, ownerId],
+            )
+          ).rows[0]!;
+          const headers = { host: `localhost:${port}`, authorization: `Bearer ${cedarToken}` };
+          const relay = (method: 'GET' | 'POST', url: string, payload?: object) =>
+            application.app.inject({ method, url, headers, payload });
+          const legacy = '?include=send&deletes=1&calendar=1&calendarRename=1';
+          gmailModelInput = new Map();
+          try {
+            for (const outcome of [
+              'trash',
+              'restore',
+              'web-trash',
+              'decline',
+              'changed',
+              'no-labels',
+              'private-subject',
+              'read',
+              'unread',
+              'archive',
+              'inbox',
+              'star',
+              'remove-star',
+              'important',
+              'remove-important',
+              'decline-priority',
+              'changed-priority',
+              'custom-label',
+              'decline-label',
+              'changed-label',
+              'mixed-labels',
+              'already-read',
+              'trashed-label',
+              'private-label-subject',
+              'label-read-unavailable',
+              'label-recheck-failed',
+              'label-write-failed',
+            ] as const) {
+              const restore = outcome === 'restore';
+              const labelChanges: Partial<
+                Record<
+                  string,
+                  {
+                    add_label_ids?: string[];
+                    remove_label_ids?: string[];
+                  }
+                >
+              > = {
+                read: { remove_label_ids: ['UNREAD'] },
+                unread: { add_label_ids: ['UNREAD'] },
+                archive: { remove_label_ids: ['INBOX'] },
+                inbox: { add_label_ids: ['INBOX'], remove_label_ids: [] },
+                star: { add_label_ids: ['STARRED'] },
+                'remove-star': { add_label_ids: [], remove_label_ids: ['STARRED'] },
+                important: { add_label_ids: ['IMPORTANT'] },
+                'remove-important': { remove_label_ids: ['IMPORTANT'] },
+                'decline-priority': { remove_label_ids: ['STARRED'] },
+                'changed-priority': { add_label_ids: ['IMPORTANT'] },
+                'custom-label': { add_label_ids: ['Label_123'] },
+                'decline-label': { add_label_ids: ['UNREAD'] },
+                'changed-label': { remove_label_ids: ['INBOX'] },
+                'mixed-labels': { remove_label_ids: ['UNREAD', 'INBOX'] },
+                'already-read': { remove_label_ids: ['UNREAD'] },
+                'trashed-label': { remove_label_ids: ['INBOX'] },
+                'private-label-subject': { remove_label_ids: ['INBOX'] },
+                'label-read-unavailable': { remove_label_ids: ['INBOX'] },
+                'label-recheck-failed': { remove_label_ids: ['INBOX'] },
+                'label-write-failed': { remove_label_ids: ['INBOX'] },
+              };
+              const labelKinds: Partial<Record<string, string>> = {
+                read: 'gmailMarkRead',
+                unread: 'gmailMarkUnread',
+                archive: 'gmailArchiveMessage',
+                inbox: 'gmailMoveToInbox',
+                star: 'gmailStarMessage',
+                'remove-star': 'gmailRemoveStar',
+                important: 'gmailMarkImportant',
+                'remove-important': 'gmailMarkNotImportant',
+                'decline-priority': 'gmailRemoveStar',
+                'changed-priority': 'gmailMarkImportant',
+                'decline-label': 'gmailMarkUnread',
+                'changed-label': 'gmailArchiveMessage',
+                'private-label-subject': 'gmailArchiveMessage',
+                'label-recheck-failed': 'gmailArchiveMessage',
+                'label-write-failed': 'gmailArchiveMessage',
+              };
+              const labelChange = labelChanges[outcome];
+              const labelKind = labelKinds[outcome];
+              const priority = [
+                'star',
+                'remove-star',
+                'important',
+                'remove-important',
+                'decline-priority',
+                'changed-priority',
+              ].includes(outcome);
+              const action = labelChange
+                ? 'GMAIL_ADD_LABEL_TO_EMAIL'
+                : restore
+                  ? 'GMAIL_UNTRASH_MESSAGE'
+                  : 'GMAIL_MOVE_TO_TRASH';
+              const reference = `fixture-trash-${outcome}`;
+              let labels =
+                outcome === 'no-labels'
+                  ? undefined
+                  : restore
+                    ? ['TRASH']
+                    : outcome === 'read'
+                      ? ['INBOX', 'UNREAD']
+                      : outcome === 'inbox'
+                        ? []
+                        : outcome === 'trashed-label'
+                          ? ['TRASH', 'INBOX']
+                          : ['INBOX'];
+              if (['remove-star', 'decline-priority'].includes(outcome)) labels?.push('STARRED');
+              if (outcome === 'remove-important') labels?.push('IMPORTANT');
+              const actionArgs = { message_id: reference, ...labelChange };
+              const calls: Array<{
+                action: string;
+                args: Record<string, unknown>;
+                account: string | undefined;
+              }> = [];
+              gmailMessageExecute = async (name, args, account, signal) => {
+                signal?.throwIfAborted();
+                calls.push({ action: name, args: { ...args }, account });
+                if (name === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID') {
+                  assert.deepEqual(args, { message_id: reference, format: 'metadata' });
+                  if (outcome === 'label-read-unavailable')
+                    throw Object.assign(new Error('Synthetic metadata access denied.'), {
+                      status: 403,
+                    });
+                  if (outcome === 'label-recheck-failed' && calls.length > 1)
+                    throw Object.assign(new Error('GmailReadFailureSentinel 481516'), {
+                      status: 403,
+                    });
+                  return {
+                    successful: true,
+                    data: {
+                      id: reference,
+                      labelIds: labels,
+                      subject:
+                        outcome === 'private-subject'
+                          ? 'Follow up at https://nod.example.org/api/browser-handoff/stream'
+                          : outcome === 'private-label-subject'
+                            ? 'Your verification code is 481516'
+                            : labelChange
+                              ? 'Synthetic label subject sentinel'
+                              : 'Synthetic Trash review',
+                      from: labelChange
+                        ? 'label-header-sentinel@example.test'
+                        : 'sender@example.test',
+                      body: 'Synthetic body withheld',
+                    },
+                  };
+                }
+                assert.equal(name, action);
+                if (outcome === 'label-write-failed')
+                  throw Object.assign(new Error('GmailWriteFailureSentinel 481516'), {
+                    status: 502,
+                  });
+                if (labelChange) {
+                  labels = (labels ?? []).filter(
+                    (label) => !labelChange.remove_label_ids?.includes(label),
+                  );
+                  labels.push(...(labelChange.add_label_ids ?? []));
+                } else {
+                  assert.equal(labels?.includes('TRASH'), restore);
+                  labels = restore ? ['INBOX'] : ['TRASH'];
+                }
+                return {
+                  successful: true,
+                  data: {
+                    id: reference,
+                    labelIds: labelChange ? [...labels, 'SyntheticLabelResultSentinel'] : labels,
+                  },
+                };
+              };
+              const text = `Review a synthetic Gmail change ${randomUUID()}`;
+              plans.set(text, {
+                tool: 'apps',
+                action,
+                args: actionArgs,
+                once: true,
+              });
+              const messageId = randomUUID();
+              const sent = await relay('POST', cedarChannel.messagesPath, {
+                threadId,
+                chatClearedAt,
+                messageId,
+                text,
+              });
+              assert.equal(sent.statusCode, 202, sent.body);
+              await application.channels!.drain();
+              const { turn_id: turnId } = (
+                await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [
+                  messageId,
+                ])
+              ).rows[0]!;
+              await waitFor(turnId, 'waiting');
+              const [approval] = await approvalsFor(turnId);
+              if (
+                (!labelChange || labelKind || outcome === 'private-label-subject') &&
+                outcome !== 'no-labels'
+              ) {
+                const { text: confirmation } = (
+                  await pool.query('SELECT text FROM messages WHERE id=$1', [
+                    approval.confirmation_message_id,
+                  ])
+                ).rows[0]!;
+                assert.ok(confirmation.includes(reference));
+                assert.ok(confirmation.includes(approval.details.account.identity));
+                assert.doesNotMatch(confirmation, /browser-handoff|Synthetic body withheld/);
+                if (labelChange)
+                  assert.doesNotMatch(
+                    confirmation,
+                    /481516|label subject sentinel|label-header-sentinel/,
+                  );
+                else if (outcome === 'private-subject')
+                  assert.match(confirmation, /details are hidden/);
+                else assert.match(confirmation, /Synthetic Trash review/);
+              }
+              await application.channels!.drain();
+              const list = async (query: string) => {
+                const response = await relay('GET', cedarChannel.approvalsPath + query);
+                assert.equal(response.statusCode, 200, response.body);
+                return response
+                  .json()
+                  .cards.find((card: { approvalId: string }) => card.approvalId === approval.id);
+              };
+              assert.equal(await list(legacy), undefined);
+              assert.equal(await list('?include=send&deletes=1&gmailTrash=1'), undefined);
+              const trashQuery = legacy + '&gmailTrash=1';
+              const labelsQuery = trashQuery + '&gmailLabels=1';
+              const card = labelChange
+                ? await list(labelsQuery + '&gmailPriority=1')
+                : await list(trashQuery);
+              if (labelChange) {
+                assert.equal(await list(trashQuery), undefined);
+                assert.equal(await list(legacy + '&gmailLabels=1'), undefined);
+              }
+              if (priority) {
+                assert.equal(await list(labelsQuery), undefined);
+                assert.equal(await list(trashQuery + '&gmailPriority=1'), undefined);
+              } else if (labelKind) {
+                assert.equal((await list(labelsQuery))?.digest, card?.digest);
+              }
+              if (
+                outcome === 'no-labels' ||
+                outcome === 'private-subject' ||
+                (labelChange && !labelKind)
+              ) {
+                assert.equal(card, undefined);
+                assert.equal(approval.status, 'pending');
+                assert.deepEqual(
+                  calls.map(({ action }) => action),
+                  outcome === 'mixed-labels' || outcome === 'custom-label'
+                    ? []
+                    : ['GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID'],
+                );
+                continue;
+              }
+              assert.ok(card);
+              assert.equal(
+                card.kind,
+                labelKind ?? (restore ? 'gmailRestoreMessage' : 'gmailTrashMessage'),
+              );
+              assert.equal(card.deletionTarget.reference, reference);
+              if (labelChange) {
+                assert.deepEqual(card.deletionTarget, { reference });
+                assert.equal(card.subject, '');
+              } else assert.equal(card.deletionTarget.from, 'sender@example.test');
+              assert.equal(card.body, '');
+              assert.equal(card.account, approval.details.account.identity);
+              assert.doesNotMatch(
+                JSON.stringify(card),
+                /labelIds|inTrash|hadLabel|verifiedBinding|Synthetic body withheld|481516|label subject sentinel|label-header-sentinel/,
+              );
+              const decision = {
+                messageId: card.messageId,
+                approvalId: card.approvalId,
+                threadId,
+                chatClearedAt,
+                digest: card.digest,
+                approved:
+                  outcome !== 'decline' &&
+                  outcome !== 'decline-label' &&
+                  outcome !== 'decline-priority' &&
+                  outcome !== 'private-label-subject',
+              };
+              if (outcome === 'changed') labels = ['TRASH'];
+              if (outcome === 'changed-label') labels = [];
+              if (outcome === 'changed-priority') labels = ['INBOX', 'IMPORTANT'];
+              assert.equal(
+                (
+                  await relay('POST', cedarChannel.decisionsPath, {
+                    ...decision,
+                    digest: '0'.repeat(64),
+                  })
+                ).statusCode,
+                409,
+              );
+              const recorded =
+                outcome === 'web-trash'
+                  ? await request('POST', '/api/messages', {
+                      text: 'Yes',
+                      replyToMessageId: card.messageId,
+                      approvalAnswer: { approvalId: card.approvalId, approved: true },
+                    })
+                  : await relay('POST', cedarChannel.decisionsPath, decision);
+              assert.equal(recorded.statusCode, 200, recorded.body);
+              const [saved] = await approvalsFor(turnId);
+              await waitFor(saved.execution_turn_id, 'succeeded|failed');
+              const [finished] = await approvalsFor(turnId);
+              const write = [
+                'trash',
+                'restore',
+                'web-trash',
+                'read',
+                'unread',
+                'archive',
+                'inbox',
+                'star',
+                'remove-star',
+                'important',
+                'remove-important',
+              ].includes(outcome);
+              assert.equal(
+                finished.status,
+                write
+                  ? 'completed'
+                  : outcome === 'label-write-failed'
+                    ? 'uncertain'
+                    : decision.approved
+                      ? 'expired'
+                      : 'declined',
+              );
+              assert.equal(
+                calls.filter((item) => item.action === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID').length,
+                decision.approved ? 2 : 1,
+              );
+              assert.deepEqual(
+                calls.filter((item) => item.action === action),
+                write || outcome === 'label-write-failed'
+                  ? [
+                      {
+                        action,
+                        args: actionArgs,
+                        account: JSON.parse(approval.details.verifiedBinding)[0],
+                      },
+                    ]
+                  : [],
+              );
+              assert.equal(
+                (await relay('POST', cedarChannel.decisionsPath, decision)).statusCode,
+                409,
+              );
+            }
+            const followUp = await request('POST', '/api/messages', {
+              text: 'Continue with a different synthetic request.',
+              clientMessageId: randomUUID(),
+            });
+            assert.equal(followUp.statusCode, 200, followUp.body);
+            const followUpId = followUp.json().turnId;
+            await waitFor(followUpId, 'succeeded');
+            assert.ok(gmailModelInput.has(followUpId));
+            assert.match([...gmailModelInput.values()].join('\n'), /Gmail message/);
+            for (const input of gmailModelInput.values())
+              assert.doesNotMatch(
+                input,
+                /481516|label subject sentinel|label-header-sentinel|SyntheticLabelResultSentinel|Gmail(Read|Write)FailureSentinel/,
+              );
+            const inputs = [...gmailModelInput.values()].join('\n');
+            assert.match(inputs, /Gmail could not recheck the message \(HTTP 403\)/);
+            assert.match(inputs, /Gmail could not confirm the label change \(HTTP 502\)/);
+          } finally {
+            gmailMessageExecute = undefined;
+            gmailModelInput = undefined;
           }
         },
       );
@@ -6757,6 +7617,7 @@ export const approvalCases = inParts(
           [];
         let observed: unknown = { data: structuredClone(event), successful: true };
         let readFailure: Error | undefined;
+        let writeFailure: Error | undefined;
         let onRead: ((signal?: AbortSignal) => Promise<void>) | undefined;
         calendarExecute = async (action, args, accountId, signal) => {
           calls.push({ action, args: structuredClone(args), accountId });
@@ -6764,7 +7625,7 @@ export const approvalCases = inParts(
           if (action === 'GOOGLECALENDAR_EVENTS_GET') {
             await onRead?.(signal);
             if (readFailure) throw readFailure;
-          }
+          } else if (writeFailure) throw writeFailure;
           return result;
         };
         let connectionId: string | undefined;
@@ -8166,6 +9027,838 @@ export const approvalCases = inParts(
               asked.delete(text);
             }
           });
+          await t.test(
+            'Cedar binds native Calendar decisions to the exact event and account',
+            async () => {
+              const { id: threadId } = await activeThread();
+              const { at: chatClearedAt } = (
+                await pool.query(
+                  `SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1 AND owner_id=$2`,
+                  [threadId, ownerId],
+                )
+              ).rows[0];
+              const headers = { host: `localhost:${port}`, authorization: `Bearer ${cedarToken}` };
+              const relay = (method: 'GET' | 'POST', url: string, payload?: object) =>
+                application.app.inject({ method, url, headers, payload });
+              const listed = async (suffix: string) => {
+                const response = await relay('GET', cedarChannel.approvalsPath + suffix);
+                assert.equal(response.statusCode, 200, response.body);
+                return response.json().cards;
+              };
+              const legacyCalendar = '?include=send&deletes=1&calendar=1';
+              const prior =
+                legacyCalendar + '&calendarRename=1&gmailTrash=1&gmailLabels=1&gmailPriority=1';
+              const all = prior + '&calendarReschedule=1';
+              const versioned = {
+                ...event,
+                attendees: [
+                  { email: 'owner@example.test', self: true, responseStatus: 'needsAction' },
+                ],
+              };
+              try {
+                for (const outcome of [
+                  'approve-rsvp',
+                  'secondary-rsvp',
+                  'decline-delete',
+                  'changed-event',
+                  'approve-rename',
+                  'decline-rename',
+                  'rename-changed-event',
+                  'rename-uncertain',
+                  'rename-private-title',
+                  'rename-private-current-title',
+                  'rename-relative-private-title',
+                  'rename-invisible-title',
+                  'rename-with-guest-edit',
+                  'rename-series',
+                  'reschedule-timed',
+                  'reschedule-all-day',
+                  'reschedule-declined',
+                  'reschedule-changed-event',
+                  'reschedule-mixed',
+                  'reschedule-missing-end',
+                  'reschedule-missing-offset',
+                  'reschedule-bad-zone',
+                  'reschedule-private-title',
+                  'reschedule-mixed-times',
+                  'reschedule-all-day-zone',
+                  'reschedule-reversed',
+                  'reschedule-same-instants',
+                  'reschedule-series',
+                ] as const) {
+                  observed = { data: structuredClone(versioned), successful: true };
+                  writeFailure =
+                    outcome === 'rename-uncertain'
+                      ? new Error('Synthetic Calendar result was lost after dispatch.')
+                      : undefined;
+                  const text = `Review synthetic Cedar Calendar change ${randomUUID()}`;
+                  const rsvp = outcome === 'approve-rsvp' || outcome === 'secondary-rsvp';
+                  const rename = outcome.includes('rename');
+                  const reschedule = outcome.startsWith('reschedule-');
+                  const allDay =
+                    outcome === 'reschedule-all-day' || outcome === 'reschedule-all-day-zone';
+                  const newTitle = 'Synthetic calendar rename 100%';
+                  const proposedTitles: Record<string, string> = {
+                    'rename-private-title': 'https://public.example.org/view?%74oken=fixture-value',
+                    'rename-relative-private-title': '%2Fapi%2Fbrowser-handoff%2Fstream',
+                    'rename-invisible-title': '\u034f',
+                  };
+                  const action =
+                    rsvp || rename || reschedule
+                      ? 'GOOGLECALENDAR_PATCH_EVENT'
+                      : 'GOOGLECALENDAR_DELETE_EVENT';
+                  const proposedTiming = {
+                    start_time: allDay ? '2030-11-26' : '2030-11-24T14:00:00-05:00',
+                    end_time: allDay ? '2030-11-28' : '2030-11-24T15:00:00-05:00',
+                    ...(allDay ? {} : { timezone: 'America/New_York' }),
+                  };
+                  const rescheduleOverrides: Record<string, object> = {
+                    'reschedule-mixed': { summary: 'This is another change' },
+                    'reschedule-missing-end': { end_time: undefined },
+                    'reschedule-missing-offset': { start_time: '2030-11-24T14:00:00' },
+                    'reschedule-bad-zone': { timezone: 'Invalid/CalendarZone' },
+                    'reschedule-mixed-times': { end_time: '2030-11-25' },
+                    'reschedule-all-day-zone': { timezone: 'Europe/Paris' },
+                    'reschedule-reversed': { end_time: '2030-11-24T19:30:00+01:00' },
+                    'reschedule-same-instants': {
+                      start_time: '2030-11-24T09:00:00Z',
+                      end_time: '2030-11-24T09:30:00Z',
+                    },
+                  };
+                  const input = reschedule
+                    ? {
+                        connectionId,
+                        event_id: event.id,
+                        ...proposedTiming,
+                        ...rescheduleOverrides[outcome],
+                        send_updates: 'externalOnly',
+                      }
+                    : rename
+                      ? {
+                          connectionId,
+                          event_id: event.id,
+                          summary: proposedTitles[outcome] ?? newTitle,
+                          send_updates: 'externalOnly',
+                          ...(outcome === 'rename-with-guest-edit'
+                            ? { attendees: ['other@example.test'] }
+                            : {}),
+                        }
+                      : outcome === 'secondary-rsvp'
+                        ? { ...args, calendar_id: 'fixture-secondary' }
+                        : rsvp
+                          ? args
+                          : { connectionId, event_id: event.id };
+                  if (
+                    outcome === 'rename-private-current-title' ||
+                    outcome === 'reschedule-private-title'
+                  ) {
+                    observed = {
+                      data: {
+                        ...versioned,
+                        summary: 'https://nod.example.org/api/browser-handoff/stream',
+                      },
+                      successful: true,
+                    };
+                  }
+                  if (outcome === 'rename-series' || outcome === 'reschedule-series' || allDay) {
+                    observed = {
+                      data: {
+                        ...versioned,
+                        recurringEventId: undefined,
+                        originalStartTime: undefined,
+                        ...(allDay
+                          ? { start: { date: '2030-11-24' }, end: { date: '2030-11-25' } }
+                          : { recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2'] }),
+                      },
+                      successful: true,
+                    };
+                  }
+                  plans.set(text, { tool: 'apps', action, args: input, once: true });
+                  const messageId = randomUUID();
+                  const message = await relay('POST', cedarChannel.messagesPath, {
+                    threadId,
+                    chatClearedAt,
+                    messageId,
+                    text,
+                  });
+                  assert.equal(message.statusCode, 202, message.body);
+                  await application.channels!.drain();
+                  const { turn_id: turnId } = (
+                    await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [
+                      messageId,
+                    ])
+                  ).rows[0];
+                  await waitFor(turnId, 'waiting');
+                  const [approval] = await approvalsFor(turnId);
+                  await application.channels!.drain();
+                  assert.equal(approval.action, action);
+                  assert.ok(
+                    !(await listed('?include=send&deletes=1')).some(
+                      (item: any) => item.approvalId === approval.id,
+                    ),
+                  );
+                  const card = (await listed(all)).find(
+                    (item: any) => item.approvalId === approval.id,
+                  );
+                  if (rename) {
+                    assert.ok(
+                      !(await listed(legacyCalendar)).some(
+                        (item: any) => item.approvalId === approval.id,
+                      ),
+                    );
+                  }
+                  if (reschedule) {
+                    assert.ok(
+                      !(await listed(prior)).some((item: any) => item.approvalId === approval.id),
+                    );
+                    assert.ok(
+                      !(await listed(legacyCalendar + '&calendarReschedule=1')).some(
+                        (item: any) => item.approvalId === approval.id,
+                      ),
+                    );
+                  }
+                  if (
+                    [
+                      'secondary-rsvp',
+                      ...Object.keys(proposedTitles),
+                      'rename-private-current-title',
+                      'rename-with-guest-edit',
+                      'rename-series',
+                      'reschedule-series',
+                      'reschedule-private-title',
+                      ...Object.keys(rescheduleOverrides),
+                    ].includes(outcome)
+                  ) {
+                    assert.equal(card, undefined);
+                    assert.equal(approval.status, 'pending');
+                    await decline(turnId);
+                    continue;
+                  }
+                  assert.ok(card, JSON.stringify(await listed(all)));
+                  assert.equal(
+                    card.kind,
+                    reschedule
+                      ? 'calendarRescheduleEvent'
+                      : rename
+                        ? 'calendarRenameEvent'
+                        : rsvp
+                          ? 'calendarRsvp'
+                          : 'calendarDeleteEvent',
+                  );
+                  assert.equal(card.calendarTarget.eventId, event.id);
+                  assert.equal(card.calendarTarget.scope, allDay ? 'event' : 'occurrence');
+                  assert.equal(
+                    card.calendarTarget.originalStartsAt,
+                    allDay ? undefined : event.originalStartTime.dateTime,
+                  );
+                  assert.equal(card.calendarTarget.rsvp, rsvp ? 'accepted' : undefined);
+                  assert.equal(card.calendarTarget.newTitle, rename ? newTitle : undefined);
+                  assert.deepEqual(
+                    card.calendarTarget.newTiming,
+                    reschedule
+                      ? {
+                          startsAt: proposedTiming.start_time,
+                          endsAt: proposedTiming.end_time,
+                          ...(proposedTiming.timezone ? { timeZone: proposedTiming.timezone } : {}),
+                        }
+                      : undefined,
+                  );
+                  assert.equal(
+                    card.calendarTarget.notifications,
+                    rename || reschedule ? 'externalOnly' : rsvp ? 'none' : 'default',
+                  );
+                  assert.equal(JSON.stringify(card).includes(event.description), false);
+                  assert.equal(JSON.stringify(card).includes('verifiedBinding'), false);
+                  const decision = {
+                    messageId: card.messageId,
+                    approvalId: card.approvalId,
+                    threadId,
+                    chatClearedAt,
+                    digest: card.digest,
+                    approved: !['decline-delete', 'decline-rename', 'reschedule-declined'].includes(
+                      outcome,
+                    ),
+                  };
+                  const before = writeCount();
+                  assert.equal(
+                    (
+                      await relay('POST', cedarChannel.decisionsPath, {
+                        ...decision,
+                        digest: '0'.repeat(64),
+                      })
+                    ).statusCode,
+                    409,
+                  );
+                  if (
+                    ['changed-event', 'rename-changed-event', 'reschedule-changed-event'].includes(
+                      outcome,
+                    )
+                  ) {
+                    observed = {
+                      data: { ...versioned, etag: 'changed-synthetic-version' },
+                      successful: true,
+                    };
+                  }
+                  const recorded = await relay('POST', cedarChannel.decisionsPath, decision);
+                  assert.equal(recorded.statusCode, 200, recorded.body);
+                  const [saved] = await approvalsFor(turnId);
+                  await waitFor(saved.execution_turn_id, 'waiting|succeeded|failed');
+                  const runs =
+                    rsvp ||
+                    ['approve-rename', 'reschedule-timed', 'reschedule-all-day'].includes(outcome);
+                  const uncertain = outcome === 'rename-uncertain';
+                  assert.equal(writeCount(), before + (runs || uncertain ? 1 : 0));
+                  if (outcome === 'approve-rename') {
+                    assert.deepEqual(calls.at(-1), {
+                      action,
+                      accountId,
+                      args: {
+                        event_id: event.id,
+                        summary: newTitle,
+                        send_updates: 'externalOnly',
+                      },
+                    });
+                  }
+                  if (runs && reschedule) {
+                    assert.deepEqual(calls.at(-1), {
+                      action,
+                      accountId,
+                      args: { event_id: event.id, ...proposedTiming, send_updates: 'externalOnly' },
+                    });
+                  }
+                  const state = runs
+                    ? 'done'
+                    : decision.approved
+                      ? uncertain
+                        ? 'uncertain'
+                        : 'expired'
+                      : 'declined';
+                  const expectedApproval = runs ? 'completed' : state;
+                  assert.equal((await approvalsFor(turnId))[0].status, expectedApproval);
+                  const stateResponse = await relay('GET', '/api/state');
+                  assert.equal(stateResponse.statusCode, 200, stateResponse.body);
+                  const stateBody = stateResponse.json<
+                    AppState & {
+                      cedarApprovalDecisions?: { messageId: string; decision: string }[];
+                    }
+                  >();
+                  assert.deepEqual(
+                    stateBody.cedarApprovalDecisions?.find(
+                      (item) => item.messageId === card.messageId,
+                    ),
+                    {
+                      messageId: card.messageId,
+                      decision: decision.approved ? 'approved' : 'declined',
+                    },
+                  );
+                  assert.equal(
+                    stateBody.messages.find((message) => message.id === card.messageId)?.approval
+                      ?.state,
+                    state,
+                  );
+                  assert.equal(
+                    (await relay('POST', cedarChannel.decisionsPath, decision)).statusCode,
+                    409,
+                  );
+                }
+              } finally {
+                observed = { data: structuredClone(event), successful: true };
+                writeFailure = undefined;
+              }
+            },
+          );
+          await t.test(
+            'Cedar reviews exact Calendar description and location replacements',
+            async () => {
+              const { id: threadId } = await activeThread();
+              const { marker: chatClearedAt } = (
+                await pool.query(
+                  `SELECT ${chatClearMarkerSql} AS marker FROM threads WHERE id=$1`,
+                  [threadId],
+                )
+              ).rows[0];
+              const headers = { host: `localhost:${port}`, authorization: `Bearer ${cedarToken}` };
+              const relay = (method: 'GET' | 'POST', url: string, payload?: object) =>
+                application.app.inject({ method, url, headers, payload });
+              const prior =
+                '?include=send&deletes=1&calendar=1&calendarRename=1&gmailTrash=1&gmailLabels=1&gmailPriority=1&calendarReschedule=1&calendarCreate=1';
+              const action = 'GOOGLECALENDAR_PATCH_EVENT';
+              const description = 'Review fixtures & results\n\nThen discuss next steps.';
+              const location = 'Fixture room 2';
+              const oldLocation = 'Fixture room 1';
+              const providerArgs = {
+                calendar_id: 'primary',
+                event_id: event.id,
+                send_updates: 'externalOnly',
+              };
+              const cases = [
+                {
+                  values: { description },
+                  field: 'description',
+                  current: event.description,
+                  result: 'completed',
+                },
+                {
+                  values: { location, calendar_id: 'secondary@example.test', send_updates: 'all' },
+                  field: 'location',
+                  current: null,
+                  result: 'completed',
+                },
+                { values: { location }, field: 'location', current: null, result: 'declined' },
+                {
+                  values: { location, send_updates: 'none' },
+                  field: 'location',
+                  current: oldLocation,
+                  result: 'expired',
+                  changed: true,
+                },
+                { values: { description, location } },
+                { values: { description: '' } },
+                { values: { description: '<b>New details</b>' } },
+                { values: { description: 'Review &amp; discuss' } },
+                { values: { description: 'Hidden\u034f character' } },
+                { values: { location, send_updates: undefined } },
+                { values: { location, calendar_id: undefined } },
+                {
+                  values: { location },
+                  meta: { location: 'https://nod.example.test/vault/private' },
+                },
+                { values: { description }, meta: { description: 'x'.repeat(4001) } },
+                { values: { location }, meta: { location } },
+                { values: { location: 'Caf\u00e9' }, meta: { location: 'Cafe\u0301' } },
+                {
+                  values: { location },
+                  meta: {
+                    recurringEventId: undefined,
+                    originalStartTime: undefined,
+                    recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2'],
+                  },
+                },
+              ] as const;
+              try {
+                for (const sample of cases) {
+                  const source = {
+                    ...event,
+                    ...('changed' in sample ? { location: oldLocation } : {}),
+                    ...('meta' in sample ? sample.meta : {}),
+                  };
+                  observed = { data: source, successful: true };
+                  const text = `Review synthetic Calendar details ${randomUUID()}`;
+                  const input = { ...providerArgs, ...sample.values };
+                  plans.set(text, {
+                    tool: 'apps',
+                    action,
+                    args: { connectionId, ...input },
+                    once: true,
+                  });
+                  const before = writeCount();
+                  const wordingBefore = calendarWording.length;
+                  const messageId = randomUUID();
+                  const message = await relay('POST', cedarChannel.messagesPath, {
+                    threadId,
+                    chatClearedAt,
+                    messageId,
+                    text,
+                  });
+                  assert.equal(message.statusCode, 202, message.body);
+                  await application.channels!.drain();
+                  const { turn_id: turnId } = (
+                    await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [
+                      messageId,
+                    ])
+                  ).rows[0];
+                  turn = turnId;
+                  await waitFor(turnId, 'waiting');
+                  const [pending] = await approvalsFor(turnId);
+                  await application.channels!.drain();
+                  const find = async (suffix: string) => {
+                    const result = await relay('GET', cedarChannel.approvalsPath + suffix);
+                    assert.equal(result.statusCode, 200, result.body);
+                    return result
+                      .json()
+                      .cards.find((card: { approvalId: string }) => card.approvalId === pending.id);
+                  };
+                  const card = await find(`${prior}&calendarDetails=1`);
+                  const wording = JSON.stringify(calendarWording.slice(wordingBefore));
+                  assert.equal(wording.includes('verifiedCalendarDetail'), false);
+                  assert.equal(wording.includes(event.description), false);
+                  assert.equal(wording.includes(oldLocation), false);
+                  if (!('result' in sample)) {
+                    assert.equal(card, undefined, JSON.stringify(sample.values));
+                    await decline(turnId);
+                    assert.equal(writeCount(), before);
+                    continue;
+                  }
+                  assert.ok(card);
+                  assert.equal(await find(prior), undefined);
+                  assert.equal(await find('?calendarDetails=1'), undefined);
+                  assert.equal(
+                    card.kind,
+                    sample.field === 'description'
+                      ? 'calendarUpdateDescription'
+                      : 'calendarUpdateLocation',
+                  );
+                  assert.equal(card.calendarTarget.eventId, event.id);
+                  assert.equal(card.calendarTarget.calendarId, input.calendar_id);
+                  assert.equal(card.calendarTarget.scope, 'occurrence');
+                  assert.equal(card.calendarTarget.notifications, input.send_updates);
+                  assert.deepEqual(card.calendarTarget.details, {
+                    current: sample.current,
+                    proposed: sample.field === 'description' ? description : location,
+                  });
+                  assert.equal(
+                    JSON.stringify(card).includes('hidden-attendee@example.test'),
+                    false,
+                  );
+                  const decision = {
+                    messageId: card.messageId,
+                    approvalId: card.approvalId,
+                    threadId,
+                    chatClearedAt,
+                    digest: card.digest,
+                    approved: sample.result !== 'declined',
+                  };
+                  const decide = (payload: object) =>
+                    relay('POST', cedarChannel.decisionsPath, payload);
+                  assert.equal(
+                    (await decide({ ...decision, digest: '0'.repeat(64) })).statusCode,
+                    409,
+                  );
+                  if ('changed' in sample)
+                    observed = {
+                      data: { ...source, location: 'Changed fixture room' },
+                      successful: true,
+                    };
+                  const recorded = await decide(decision);
+                  assert.equal(recorded.statusCode, 200, recorded.body);
+                  const [saved] = await approvalsFor(turnId);
+                  await waitFor(saved.execution_turn_id, 'waiting|succeeded|failed');
+                  assert.equal((await approvalsFor(turnId))[0].status, sample.result);
+                  assert.equal(writeCount(), before + Number(sample.result === 'completed'));
+                  if (sample.result === 'completed') {
+                    assert.deepEqual(calls.at(-1), {
+                      action,
+                      accountId,
+                      args: input,
+                    });
+                  }
+                  const state = await relay('GET', '/api/state');
+                  assert.equal(state.statusCode, 200, state.body);
+                  const completed = state.json<{
+                    cedarApprovalDecisions?: { messageId: string; decision: string }[];
+                  }>();
+                  assert.deepEqual(
+                    completed.cedarApprovalDecisions?.find(
+                      (item) => item.messageId === card.messageId,
+                    ),
+                    {
+                      messageId: card.messageId,
+                      decision: decision.approved ? 'approved' : 'declined',
+                    },
+                  );
+                  assert.equal((await decide(decision)).statusCode, 409);
+                }
+              } finally {
+                observed = { data: structuredClone(event), successful: true };
+              }
+            },
+          );
+          await t.test(
+            'Cedar creates the reviewed Calendar event once on its bound account',
+            async () => {
+              const { id: threadId } = await activeThread();
+              const { at: chatClearedAt } = (
+                await pool.query(`SELECT ${chatClearMarkerSql} AS at FROM threads WHERE id=$1`, [
+                  threadId,
+                ])
+              ).rows[0];
+              const headers = { host: `localhost:${port}`, authorization: `Bearer ${cedarToken}` };
+              const relay = (method: 'GET' | 'POST', url: string, payload?: object) =>
+                application.app.inject({ method, url, headers, payload });
+              const prior =
+                '?include=send&deletes=1&calendar=1&calendarRename=1&gmailTrash=1&gmailLabels=1&gmailPriority=1&calendarReschedule=1';
+              const list = async (suffix: string) => {
+                const result = await relay('GET', cedarChannel.approvalsPath + suffix);
+                assert.equal(result.statusCode, 200, result.body);
+                return result.json().cards;
+              };
+              const action = 'GOOGLECALENDAR_CREATE_EVENT';
+              const { account_email: accountEmail } = (
+                await pool.query('SELECT account_email FROM app_connections WHERE id=$1', [
+                  connectionId,
+                ])
+              ).rows[0];
+              assert.ok(accountEmail);
+              const details = {
+                calendar_id: 'team@example.test',
+                summary: 'Synthetic design review',
+                description: 'Review the synthetic design.',
+                location: 'Fixture conference room',
+                attendees: ['guest@example.test'],
+                visibility: 'private',
+                guestsCanInviteOthers: false,
+              };
+              const range = {
+                start_datetime: '2030-11-24T14:00:00',
+                end_datetime: '2030-11-24T15:00:00-05:00',
+                timezone: 'America/New_York',
+                send_updates: 'externalOnly',
+                create_meeting_room: false,
+              };
+              const allDay = { start_date: '2030-11-24', end_date: '2030-11-26' };
+              const cases = [
+                { name: 'range', input: range, status: 'completed', end: range.end_datetime },
+                { name: 'all day', input: allDay, status: 'declined', end: allDay.end_date },
+                {
+                  name: 'default duration',
+                  input: { start_datetime: '2030-11-24T14:00:00Z' },
+                  status: 'completed',
+                  end: '2030-11-24T14:30:00.000Z',
+                },
+                { name: 'web approval', input: allDay, status: 'completed', end: allDay.end_date },
+                {
+                  name: 'changed binding',
+                  input: range,
+                  status: 'expired',
+                  end: range.end_datetime,
+                },
+                {
+                  name: 'recurrence',
+                  input: { ...range, recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2'] },
+                },
+                {
+                  name: 'private description',
+                  input: { ...range, description: 'https://example.test/payments/private' },
+                },
+                {
+                  name: 'ambiguous local time',
+                  input: {
+                    ...range,
+                    start_datetime: '2030-11-03T01:30:00',
+                    end_datetime: '2030-11-03T03:00:00-05:00',
+                  },
+                },
+              ];
+              for (const sample of cases) {
+                const input = { ...details, ...sample.input };
+                const text = `Review synthetic Calendar create ${sample.name} ${randomUUID()}`;
+                plans.set(text, {
+                  tool: 'apps',
+                  action,
+                  args: { ...input, connectionId },
+                  once: true,
+                });
+                const messageId = randomUUID();
+                const message = await relay('POST', cedarChannel.messagesPath, {
+                  threadId,
+                  chatClearedAt,
+                  messageId,
+                  text,
+                });
+                assert.equal(message.statusCode, 202, message.body);
+                await application.channels!.drain();
+                const { turn_id: id } = (
+                  await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [
+                    messageId,
+                  ])
+                ).rows[0];
+                await waitFor(id, 'waiting|failed');
+                const [pending] = await approvalsFor(id);
+                assert.equal(pending?.action, action);
+                await application.channels!.drain();
+                const find = (cards: { approvalId: string }[]) =>
+                  cards.find((card) => card.approvalId === pending.id);
+                assert.equal(find(await list(prior)), undefined);
+                assert.equal(find(await list('?calendarCreate=1')), undefined);
+                const cards = await list(prior + '&calendarCreate=1');
+                const card = cards.find(
+                  (item: { approvalId: string }) => item.approvalId === pending.id,
+                );
+                if (!sample.status) {
+                  assert.equal(card, undefined);
+                  assert.equal(pending.status, 'pending');
+                  await decline(id);
+                  continue;
+                }
+                assert.ok(card, JSON.stringify(cards));
+                assert.equal(card.kind, 'calendarCreateEvent');
+                assert.equal(card.account, accountEmail);
+                assert.deepEqual(card.recipients, details.attendees);
+                assert.equal(card.subject, details.summary);
+                assert.equal(card.body, details.description);
+                assert.equal(card.calendarCreation.calendarId, details.calendar_id);
+                assert.equal(card.calendarCreation.endsAt, sample.end);
+                assert.equal(card.calendarCreation.visibility, details.visibility);
+                assert.equal(card.calendarCreation.transparency, 'opaque');
+                assert.equal(card.calendarCreation.guestsCanModify, false);
+                assert.equal(card.calendarCreation.guestsCanInviteOthers, false);
+                assert.equal(card.calendarCreation.guestsCanSeeOtherGuests, true);
+                if (sample.name === 'range') {
+                  assert.equal(card.calendarCreation.startsAt, '2030-11-24T19:00:00.000Z');
+                  assert.equal(card.calendarCreation.notifications, 'externalOnly');
+                  assert.equal(card.calendarCreation.createMeetingRoom, false);
+                }
+                if (sample.name === 'default duration') {
+                  assert.equal(card.calendarCreation.createMeetingRoom, true);
+                  assert.equal(card.calendarCreation.notifications, 'all');
+                }
+                const decision = {
+                  messageId: card.messageId,
+                  approvalId: card.approvalId,
+                  threadId,
+                  chatClearedAt,
+                  digest: card.digest,
+                  approved: sample.status !== 'declined',
+                };
+                const writes = writeCount();
+                const reads = readCount();
+                let changed = false;
+                if (sample.name === 'changed binding')
+                  calendarSession = async () => {
+                    if (changed) return;
+                    changed = true;
+                    await pool.query('UPDATE app_connections SET account_id=$2 WHERE id=$1', [
+                      connectionId,
+                      randomUUID(),
+                    ]);
+                  };
+                try {
+                  assert.equal(
+                    (
+                      await relay('POST', cedarChannel.decisionsPath, {
+                        ...decision,
+                        digest: '0'.repeat(64),
+                      })
+                    ).statusCode,
+                    409,
+                  );
+                  const repeatQuestion = 'Should I create another copy of the synthetic event?';
+                  if (sample.name === 'range') questionAfterConfirm = repeatQuestion;
+                  if (sample.name === 'web approval')
+                    repeatAfterConfirm = { tool: 'apps', action, args: { ...input, connectionId } };
+                  const recorded =
+                    sample.name === 'web approval'
+                      ? await request('POST', '/api/messages', {
+                          text: 'Yes',
+                          replyToMessageId: card.messageId,
+                          approvalAnswer: { approvalId: card.approvalId, approved: true },
+                        })
+                      : await relay('POST', cedarChannel.decisionsPath, decision);
+                  assert.equal(recorded.statusCode, 200, recorded.body);
+                  const settled = await settledApproval(id);
+                  assert.equal(settled.status, sample.status);
+                  if (sample.name === 'web approval') {
+                    await waitFor(settled.execution_turn_id, 'succeeded|waiting|failed');
+                    assert.equal(repeatAfterConfirm, undefined);
+                    assert.deepEqual(await approvalsFor(settled.execution_turn_id), []);
+                  }
+                  assert.equal(changed, sample.name === 'changed binding');
+                  assert.equal(readCount(), reads);
+                  assert.equal(writeCount(), writes + (sample.status === 'completed' ? 1 : 0));
+                  if (sample.status === 'completed') {
+                    const exactDates =
+                      sample.name === 'web approval'
+                        ? allDay
+                        : sample.name === 'range'
+                          ? { ...range, start_datetime: '2030-11-24T19:00:00.000Z' }
+                          : {
+                              start_datetime: '2030-11-24T14:00:00Z',
+                              end_datetime: '2030-11-24T14:30:00.000Z',
+                              timezone: 'UTC',
+                            };
+                    assert.deepEqual(calls.at(-1), {
+                      action,
+                      accountId,
+                      args: {
+                        ...details,
+                        transparency: 'opaque',
+                        guestsCanModify: false,
+                        guestsCanSeeOtherGuests: true,
+                        send_updates: 'all',
+                        create_meeting_room: true,
+                        exclude_organizer: false,
+                        ...exactDates,
+                      },
+                    });
+                  }
+                  assert.equal(
+                    (await relay('POST', cedarChannel.decisionsPath, decision)).statusCode,
+                    409,
+                  );
+                  if (sample.name === 'range') {
+                    await waitFor(settled.execution_turn_id, 'waiting');
+                    await application.channels!.drain();
+                    const questions = await relay('GET', cedarChannel.questionsPath);
+                    assert.equal(questions.statusCode, 200, questions.body);
+                    const question = questions
+                      .json()
+                      .cards.find(
+                        (candidate: { question: string }) => candidate.question === repeatQuestion,
+                      );
+                    assert.ok(question);
+                    const reply = 'Please create another copy of the synthetic event.';
+                    const { rules } = (
+                      await pool.query('SELECT rules FROM preferences WHERE owner_id=$1', [ownerId])
+                    ).rows[0];
+                    try {
+                      await pool.query('UPDATE preferences SET rules=$2 WHERE owner_id=$1', [
+                        ownerId,
+                        'Allow synthetic Calendar event creation.',
+                      ]);
+                      plans.set(reply, {
+                        tool: 'apps',
+                        action,
+                        args: { ...input, connectionId },
+                        once: true,
+                      });
+                      repeatDecision = 'new';
+                      const answered = await relay('POST', cedarChannel.answersPath, {
+                        messageId: question.messageId,
+                        digest: question.digest,
+                        threadId,
+                        chatClearedAt,
+                        answer: { text: reply },
+                      });
+                      assert.equal(answered.statusCode, 200, answered.body);
+                      const { id: continuation } = (
+                        await pool.query(
+                          `SELECT u.id FROM turns u JOIN messages m ON m.turn_id=u.id
+                            WHERE u.parent_turn_id=$1 AND m.role='user' AND m.text=$2`,
+                          [settled.execution_turn_id, reply],
+                        )
+                      ).rows[0];
+                      await waitFor(continuation, 'waiting|failed|succeeded');
+                      assert.equal(writeCount(), writes + 1);
+                      const [repeat] = await approvalsFor(continuation);
+                      assert.equal(repeat?.status, 'pending');
+                      await application.channels!.drain();
+                      const repeatedCard = (await list(prior + '&calendarCreate=1')).find(
+                        (candidate: { approvalId: string }) => candidate.approvalId === repeat.id,
+                      );
+                      assert.equal(repeatedCard?.kind, 'calendarCreateEvent');
+                      await decline(continuation);
+                    } finally {
+                      repeatDecision = 'same';
+                      plans.delete(reply);
+                      await pool.query('UPDATE preferences SET rules=$2 WHERE owner_id=$1', [
+                        ownerId,
+                        rules,
+                      ]);
+                    }
+                  }
+                } finally {
+                  calendarSession = undefined;
+                  questionAfterConfirm = undefined;
+                  repeatAfterConfirm = undefined;
+                  if (changed)
+                    await pool.query('UPDATE app_connections SET account_id=$2 WHERE id=$1', [
+                      connectionId,
+                      accountId,
+                    ]);
+                }
+              }
+            },
+          );
         } finally {
           if (turn) await decline(turn);
           if (connectionId)

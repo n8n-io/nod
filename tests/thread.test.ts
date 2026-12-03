@@ -3101,6 +3101,66 @@ test(
       });
 
       await t.test(
+        'registered messages execute separately while sharing visible conversation history',
+        async () => {
+          const prompt = 'Keep the earlier request running';
+          const ownerRequest = 'Summarize the visible conversation';
+          const originalRun = dependencies.runTurn;
+          block(prompt);
+          dependencies.runTurn = async (context) => {
+            if (context.prompt !== prompt) return originalRun(context);
+            runs.push(context);
+            await waiting.get(prompt);
+            assert.deepEqual(await context.takeMessages!(), []);
+            return { status: 'succeeded' };
+          };
+          try {
+            const first = await thread.submitUserMessage(prompt, [], { channel: 'cedar:fixture' });
+            await waitFor(() => Boolean(ran(first.turnId)));
+            const messageId = randomUUID();
+            const {
+              rows: [snapshot],
+            } = await db.pool.query<{ marker: string | null }>(
+              `SELECT ${thread.chatClearMarkerSql} AS marker FROM threads WHERE id=$1`,
+              [first.threadId],
+            );
+            const explicit = await transaction(
+              (client) =>
+                thread.submitNewChannelMessage(client, {
+                  threadId: first.threadId,
+                  chatClearedAt: snapshot.marker,
+                  messageId,
+                  sourceId: 'explicit-fixture:' + messageId,
+                  channel: 'cedar:fixture',
+                  text: ownerRequest,
+                  signal: new AbortController().signal,
+                }),
+              db.pool,
+            );
+            assert.ok(explicit);
+            await waitFor(settled(explicit));
+            assert.equal(await turnStatus(first.turnId), 'running');
+            assert.equal(await turnStatus(explicit), 'succeeded');
+            const context = ran(explicit);
+            assert.ok(context);
+            assert.equal(context.sessionId, explicit);
+            assert.notEqual(context.sessionId, ran(first.turnId)?.sessionId);
+            assert.equal(context.workspacePath, ran(first.turnId)?.workspacePath);
+            assert.equal(context.currentMessageId, messageId);
+            assert.equal(context.prompt, ownerRequest);
+            assert.equal(context.replyTo, undefined);
+            assert.ok(context.history.some((message) => message.text === prompt));
+            release(prompt);
+            await waitFor(settled(first.turnId));
+            assert.equal(await turnStatus(first.turnId), 'succeeded');
+          } finally {
+            release(prompt);
+            dependencies.runTurn = originalRun;
+          }
+        },
+      );
+
+      await t.test(
         'a failed usage check leaves queued input separate from a completed response',
         async () => {
           const prompt = `usage-intake-${randomUUID()}`;
@@ -3235,6 +3295,140 @@ test(
             ]);
           } finally {
             release(prompt);
+            dependencies.runTurn = original;
+          }
+        },
+      );
+
+      await t.test(
+        'a Cedar task reply stays outside approval evidence after worker steering',
+        async () => {
+          const { recentOwnerWords } = await import('../src/server/owner-instructions.ts');
+          const { laterSupersedingTurnSql } = await import('../src/server/turn-chain.ts');
+          const prompt = `steer-cedar-task-${randomUUID()}`;
+          const waitingPrompt = `protected-cedar-task-${randomUUID()}`;
+          const channel = 'cedar:433c8fca6202ff94746e1ffeda14a5d6';
+          const sessionId = randomUUID();
+          const original = dependencies.runTurn;
+          const taken: string[] = [];
+          block(prompt);
+          block(waitingPrompt);
+          dependencies.runTurn = async (context) => {
+            if (context.prompt === waitingPrompt) {
+              runs.push(context);
+              await waiting.get(waitingPrompt);
+              await context.reply('Which synthetic option should I use?');
+              return { status: 'waiting_user', waitingFor: 'question' };
+            }
+            if (context.prompt !== prompt) return original(context);
+            runs.push(context);
+            await waiting.get(prompt);
+            taken.push(...(await context.takeMessages!()).map(({ id }) => id));
+            return { status: 'succeeded' };
+          };
+          try {
+            const active = await thread.enqueueTurn(prompt, {
+              source: 'task',
+              sessionId,
+              channel,
+              background: false,
+            });
+            await waitFor(() => Boolean(ran(active)));
+            const {
+              rows: [running],
+            } = await db.pool.query('SELECT owner_id,thread_id FROM turns WHERE id=$1', [active]);
+            await db.pool.query(
+              "INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text) VALUES($1,$2,$3,$1,'Synthetic task','Use the chosen source','Checking sources')",
+              [sessionId, running.owner_id, active],
+            );
+            const update = await thread.submitUserMessage('Use the second synthetic source.', [], {
+              channel,
+              threadId: running.thread_id,
+              explicitNew: true,
+              explicitTaskTarget: {
+                id: active,
+                session_id: sessionId,
+                background: true,
+                async record() {},
+              },
+            });
+            assert.equal(await turnStatus(update.turnId), 'queued');
+            await db.pool.query('UPDATE turns SET task_id=$1,task_revision=0 WHERE id=$2', [
+              sessionId,
+              update.turnId,
+            ]);
+            release(prompt);
+            await waitFor(settled(active));
+            assert.deepEqual(taken, [update.messageId]);
+            assert.deepEqual(
+              (
+                await db.pool.query(
+                  'SELECT revision,applied_revision,turn_id FROM tasks WHERE id=$1',
+                  [sessionId],
+                )
+              ).rows[0],
+              { revision: 2, applied_revision: 2, turn_id: active },
+            );
+            assert.equal(
+              (await db.pool.query('SELECT turn_id FROM messages WHERE id=$1', [update.messageId]))
+                .rows[0].turn_id,
+              active,
+            );
+            const context = await recentOwnerWords(
+              db.pool,
+              running.owner_id,
+              running.thread_id,
+              [update.messageId],
+              null,
+              true,
+            );
+            assert.equal(
+              context.words.userMessages.find(({ id }) => id === update.messageId)?.canAuthorize,
+              false,
+            );
+            const waitingSessionId = randomUUID();
+            const asking = await thread.enqueueTurn(waitingPrompt, {
+              source: 'task',
+              sessionId: waitingSessionId,
+              channel,
+              background: false,
+            });
+            await waitFor(() => Boolean(ran(asking)));
+            const pending = await thread.submitUserMessage(
+              'A new direction for the same task.',
+              [],
+              {
+                channel,
+                threadId: running.thread_id,
+                explicitNew: true,
+                explicitTaskTarget: {
+                  id: asking,
+                  session_id: waitingSessionId,
+                  background: true,
+                  async record() {},
+                },
+              },
+            );
+            release(waitingPrompt);
+            await waitFor(async () => (await turnStatus(asking)) === 'waiting');
+            const unrelated = await thread.submitUserMessage('Synthetic independent worker probe.');
+            await waitFor(settled(unrelated.turnId));
+            assert.equal(await turnStatus(pending.turnId), 'queued');
+            assert.equal(await turnStatus(asking), 'waiting');
+            const superseded = (
+              await db.pool.query(
+                `SELECT ${laterSupersedingTurnSql} AS replaced FROM turns u WHERE u.id=$1`,
+                [asking],
+              )
+            ).rows[0].replaced;
+            assert.equal(superseded, false);
+            await db.pool.query(
+              "UPDATE turns SET status='cancelled',finished_at=now() WHERE id=ANY($1::uuid[])",
+              [[asking, pending.turnId]],
+            );
+          } finally {
+            release(prompt);
+            release(waitingPrompt);
             dependencies.runTurn = original;
           }
         },
@@ -4766,6 +4960,11 @@ test(
           await waitFor(settledThread);
           const waiting = await thread.submitUserMessage('ask-credentials');
           await waitFor(settled(waiting.turnId));
+          const invitation = await db.pool.query(
+            "SELECT stream_id FROM messages WHERE turn_id=$1 AND role='assistant' AND text=$2",
+            [waiting.turnId, 'Approve the synthetic payment.'],
+          );
+          assert.deepEqual(invitation.rows, [{ stream_id: `private-handoff:${waiting.turnId}` }]);
           let releaseKey!: () => void;
           let requestedKey = false;
           const keyGate = new Promise<void>((resolve) => {
@@ -13642,7 +13841,7 @@ async function feedbackFixture(t: TestContext) {
   ) => {
     const app = Fastify();
     apps.push(app);
-    await registerFeedback(app, {
+    const feedback = await registerFeedback(app, {
       pool,
       ownerId,
       context,
@@ -13650,7 +13849,7 @@ async function feedbackFixture(t: TestContext) {
       buildReport,
       analytics,
     });
-    return { app, ownerId };
+    return { app, ownerId, feedback };
   };
   const submission = (input: Partial<FeedbackSubmission> = {}): FeedbackSubmission => ({
     ...context,
@@ -13714,6 +13913,157 @@ test(
       'submitted',
     );
     assert.deepEqual(captured, ['feedback_sent']);
+  },
+);
+
+test(
+  'a reviewed Cedar bug draft sends the exact summary once and leaves diagnostics in Nod',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const f = await feedbackFixture(t);
+    await f.pool.query(`CREATE TABLE feedback_drafts (
+      id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL,
+      summary text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE threads (id uuid PRIMARY KEY, owner_id text, archived_at timestamptz, chat_cleared_at timestamptz);
+    CREATE TABLE turns (id uuid PRIMARY KEY, owner_id text, thread_id uuid, channel text,
+      handoff_browser_id text, waiting_reason text);
+    CREATE TABLE messages (id uuid PRIMARY KEY, thread_id uuid, owner_id text, turn_id uuid,
+      role text, text text, hidden_at timestamptz, attachments jsonb NOT NULL DEFAULT '[]',
+      presentation jsonb, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE channel_inbox (source_id text PRIMARY KEY, owner_id text, provider text, account_id text,
+      sender_id text, thread_id text, conversation_thread_id uuid, channel text, state text);
+    CREATE TABLE channel_outbox (message_id uuid PRIMARY KEY, source_id text, state text,
+      provider_message_ids text[], approval_delivery text);`);
+    const owner = await f.open();
+    const other = await f.open();
+    const restarted = await f.open(owner.ownerId);
+    const draftId = randomUUID();
+    const scope = { messageId: randomUUID(), threadId: randomUUID(), chatClearedAt: null };
+    const original = 'The synthetic task list does not open.';
+    const turnId = randomUUID();
+    await f.pool.query('INSERT INTO threads(id,owner_id) VALUES($1,$2)', [
+      scope.threadId,
+      owner.ownerId,
+    ]);
+    await f.pool.query(
+      "INSERT INTO turns(id,owner_id,thread_id,channel) VALUES($1,$2,$3,'cedar:fixture')",
+      [turnId, owner.ownerId, scope.threadId],
+    );
+    await f.pool.query(
+      `INSERT INTO messages (id,thread_id,owner_id,turn_id,role,text,presentation)
+       VALUES($1,$2,$3,$4,'assistant','',jsonb_build_object('type','bug-report','draftId',$5::text,'summary',$6::text))`,
+      [scope.messageId, scope.threadId, owner.ownerId, turnId, draftId, original],
+    );
+    await f.pool.query(
+      'INSERT INTO feedback_drafts(id,owner_id,thread_id,summary) VALUES($1,$2,$3,$4)',
+      [draftId, owner.ownerId, scope.threadId, original],
+    );
+    assert.equal(await owner.feedback.reviewCedarDraft(scope), undefined);
+    await f.pool.query(
+      `INSERT INTO channel_inbox VALUES('fixture',$1,'cedar','companion','paired-owner',$2::text,$2::text::uuid,'cedar:fixture','submitted')`,
+      [owner.ownerId, scope.threadId],
+    );
+    await f.pool.query(
+      "INSERT INTO channel_outbox VALUES($1,'fixture','sent',ARRAY[$1::uuid::text],NULL)",
+      [scope.messageId],
+    );
+    const card = await owner.feedback.reviewCedarDraft(scope);
+    assert.ok(card);
+    assert.equal(card.summary, original);
+    assert.equal(card.recipient, 'feedback.example.test');
+    assert.equal(card.status, 'ready');
+    assert.equal(await other.feedback.reviewCedarDraft(scope), undefined);
+    assert.equal(
+      await owner.feedback.reviewCedarDraft({ ...scope, threadId: randomUUID() }),
+      undefined,
+    );
+
+    const send = (digest: string, abandoned = () => false, attempt: number | null = null) =>
+      owner.feedback.sendReviewedCedarDraft(scope, digest, abandoned, attempt);
+    assert.equal(await send(card.digest, () => true), 'unavailable');
+    assert.equal(await send('a'.repeat(64)), 'unavailable');
+    assert.equal(
+      await restarted.feedback.sendReviewedCedarDraft(scope, card.digest, () => false),
+      'unavailable',
+    );
+    await f.pool.query(
+      "UPDATE channel_outbox SET provider_message_ids=ARRAY['different-delivery']",
+    );
+    assert.equal(await send(card.digest), 'unavailable');
+    await f.pool.query('UPDATE channel_outbox SET provider_message_ids=ARRAY[message_id::text]');
+    await f.pool.query("UPDATE channel_inbox SET sender_id='other-phone-identity'");
+    assert.equal(await send(card.digest), 'unavailable');
+    await f.pool.query("UPDATE channel_inbox SET sender_id='paired-owner'");
+    await f.pool.query("UPDATE turns SET waiting_reason='credentials'");
+    assert.equal(await send(card.digest), 'unavailable');
+    await f.pool.query('UPDATE turns SET waiting_reason=NULL');
+    await f.pool.query(
+      "UPDATE messages SET text='Private: https://nod.example.test/payments/fixture'",
+    );
+    assert.equal(await send(card.digest), 'unavailable');
+    await f.pool.query("UPDATE messages SET text='',hidden_at=now()");
+    assert.equal(await send(card.digest), 'unavailable');
+    await f.pool.query('UPDATE messages SET hidden_at=NULL');
+    await f.pool.query("UPDATE threads SET chat_cleared_at=now()-interval '1 hour'");
+    assert.equal(await send(card.digest), 'unavailable');
+    await f.pool.query('UPDATE threads SET chat_cleared_at=NULL');
+    const revised = 'The synthetic task list does not open after a restart.';
+    await f.pool.query('UPDATE feedback_drafts SET summary=$2 WHERE id=$1', [draftId, revised]);
+    assert.equal(await send(card.digest), 'unavailable');
+    assert.equal(f.state.envelopes.length, 0);
+
+    assert.equal(await owner.feedback.reviewCedarDraft(scope), undefined);
+    await f.pool.query(
+      "UPDATE messages SET presentation=jsonb_set(presentation,'{summary}',to_jsonb($1::text))",
+      [revised],
+    );
+    const refreshed = await owner.feedback.reviewCedarDraft(scope);
+    assert.ok(refreshed);
+    const blocker = await f.pool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE feedback_submissions IN SHARE MODE');
+      const inFlight = send(refreshed.digest);
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+        await blocker.query('SELECT pg_stat_clear_snapshot()');
+        waiting = Boolean(
+          (
+            await blocker.query(
+              `SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock'
+           AND query LIKE 'INSERT INTO feedback_submissions%'`,
+            )
+          ).rowCount,
+        );
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(waiting, 'the summary send should be waiting to claim its feedback row');
+      await blocker.query("UPDATE threads SET chat_cleared_at=now()-interval '1 hour'");
+      await blocker.query('COMMIT');
+      assert.equal(await inFlight, 'rejected');
+      assert.equal(f.state.envelopes.length, 0);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+    await f.pool.query('UPDATE threads SET chat_cleared_at=NULL');
+    const rejected = await owner.feedback.reviewCedarDraft(scope);
+    assert.equal(rejected?.status, 'rejected');
+    assert.equal(rejected?.attempt, 0);
+    assert.equal(await send(refreshed.digest), 'unavailable');
+    f.state.receiptStatus = 'unknown';
+    assert.equal(await send(refreshed.digest, () => false, 0), 'uncertain');
+    const uncertain = await owner.feedback.reviewCedarDraft(scope);
+    assert.equal(uncertain?.status, 'uncertain');
+    assert.equal(uncertain?.attempt, 1);
+    f.state.receiptStatus = 'submitted';
+    assert.equal(await send(refreshed.digest, () => false, 0), 'unavailable');
+    assert.equal(f.state.envelopes.length, 1);
+    assert.equal(f.state.envelopes[0]!.feedback, revised);
+    assert.equal(f.state.envelopes[0]!.report, undefined);
+    assert.deepEqual(f.state.envelopes[0]!.attachments, []);
+    assert.equal(f.state.envelopes[0]!.computerName, null);
   },
 );
 

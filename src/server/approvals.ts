@@ -17,7 +17,7 @@ import { appConfirmation } from '../ports/agent.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
 import { lockKey, locksTable } from './locks.ts';
-import { withdrawnSql } from './turn-chain.ts';
+import { explicitTaskReplySql, withdrawnSql } from './turn-chain.ts';
 import { afterCommit, transaction } from './transaction.ts';
 import { computerRequestArgs, isComputerAction } from './computer-use.ts';
 import { createErrorRedactor } from './redaction.ts';
@@ -110,7 +110,8 @@ function chatConfirmationSql(match: string, delivered = false) {
     AND EXISTS (SELECT 1 FROM messages c WHERE c.id=a.confirmation_message_id AND c.owner_id=a.owner_id AND c.hidden_at IS NULL)
     AND (to_jsonb(u)->>'task_id' IS NULL OR NOT EXISTS (
       SELECT 1 FROM turns n WHERE n.owner_id=u.owner_id AND n.session_id=u.session_id AND n.id<>u.id
-        AND n.source IN ('user','task') AND n.message_id IS NOT NULL AND n.status IN ('queued','running')))`;
+        AND n.source IN ('user','task') AND n.message_id IS NOT NULL AND n.status IN ('queued','running')
+        AND NOT (${explicitTaskReplySql('n')} AND n.started_at IS NULL)))`;
 }
 
 type TurnRow = {
@@ -120,6 +121,8 @@ type TurnRow = {
   source: string;
   source_id: string | null;
   parent_turn_id: string | null;
+  explicit_new: boolean;
+  session_id: string;
   message_id: string | null;
   prompt: string;
   background: boolean;
@@ -171,7 +174,7 @@ function confirmedOutcome(
 async function turnRow(client: PoolClient, turnId: string) {
   return (
     await client.query<TurnRow>(
-      "SELECT id,thread_id,to_jsonb(turns)->>'task_id' AS task_id,source,to_jsonb(turns)->>'source_id' AS source_id,parent_turn_id,message_id,prompt,background,channel FROM turns WHERE id=$1 AND owner_id=$2",
+      "SELECT id,thread_id,to_jsonb(turns)->>'task_id' AS task_id,source,to_jsonb(turns)->>'source_id' AS source_id,parent_turn_id,session_id,COALESCE(to_jsonb(turns)->>'explicit_new'='true',false) AS explicit_new,message_id,prompt,background,channel FROM turns WHERE id=$1 AND owner_id=$2",
       [turnId, ownerId],
     )
   ).rows[0];
@@ -278,8 +281,10 @@ export async function turnOrigin(turnId: string) {
       taskId: current.task_id,
       source: origin.source,
       scheduledResume,
+      explicitSession: origin.explicit_new ? current.session_id : undefined,
       messageIds: said,
       channel: current.channel,
+      rootChannel: origin.channel,
       scheduleInstruction: run?.authority ?? undefined,
       ...(run
         ? {
@@ -498,7 +503,12 @@ export async function createApprovals(
                 [current.task_id, ownerId, turn.threadId],
               )
             ).rows[0]
-          : await ownerChatRevision(client, ownerId, turn.threadId);
+          : await ownerChatRevision(
+              client,
+              ownerId,
+              turn.threadId,
+              origin.explicit_new ? current.session_id : undefined,
+            );
         if (
           current.task_id
             ? !revision ||

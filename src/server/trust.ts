@@ -103,11 +103,18 @@ export function createTrust(options: {
         : undefined;
       const chatRevision =
         origin.source === 'user' && !origin.taskId
-          ? await ownerChatRevision(pool, ownerId, turn.threadId)
+          ? await ownerChatRevision(pool, ownerId, turn.threadId, origin.explicitSession)
           : undefined;
       const said =
         origin.source === 'user'
-          ? await recentOwnerWords(pool, ownerId, turn.threadId, origin.messageIds, origin.taskId)
+          ? await recentOwnerWords(
+              pool,
+              ownerId,
+              turn.threadId,
+              origin.messageIds,
+              origin.taskId,
+              Boolean(origin.explicitSession),
+            )
           : undefined;
       const words: TrustWords = {
         timeZone: preferences?.time_zone ?? 'UTC',
@@ -142,7 +149,13 @@ export function createTrust(options: {
           : {}),
         ...(captured.task ? { task: captured.task } : {}),
         ...(captured.chatRevision
-          ? { chat: { threadId: turn.threadId, id: captured.chatRevision } }
+          ? {
+              chat: {
+                threadId: turn.threadId,
+                id: captured.chatRevision,
+                ...(origin.explicitSession ? { sessionId: origin.explicitSession } : {}),
+              },
+            }
           : {}),
       },
     };
@@ -262,7 +275,13 @@ export function createTrust(options: {
             previousEvidence,
             ...(captured.task ? { task: captured.task } : {}),
             ...(captured.chatRevision
-              ? { chat: { threadId: turn.threadId, id: captured.chatRevision } }
+              ? {
+                  chat: {
+                    threadId: turn.threadId,
+                    id: captured.chatRevision,
+                    ...(origin.explicitSession ? { sessionId: origin.explicitSession } : {}),
+                  },
+                }
               : {}),
             rules: captured.words.userRules ?? '',
           }),

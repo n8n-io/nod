@@ -1,13 +1,57 @@
 import type { TurnRef } from './thread.ts';
+import type { PoolClient } from 'pg';
+
+export const chatClearMarkerSql = `to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+export const cedarQuestionReactionPrefix = 'reaction-reply:cedar-question:';
 
 export const browserOf = (turn: TurnRef) => turn.browserId ?? turn.threadId;
 
 export const taskMessageSql =
   '(t.message_id=m.id OR mt.task_id=t.id OR m.reply_to_message_id=t.message_id OR pt.task_id=t.id)';
 
+export const foregroundChatSql = (turn: string) =>
+  `(${turn}.session_id=${turn}.thread_id OR EXISTS(
+    SELECT 1 FROM turns root WHERE root.id=${turn}.session_id AND root.owner_id=${turn}.owner_id
+      AND root.thread_id=${turn}.thread_id AND to_jsonb(root)->>'explicit_new'='true'))`;
+
+export const explicitTaskReplySql = (turn: string) =>
+  `(to_jsonb(${turn})->>'explicit_new' IS NOT DISTINCT FROM 'true' AND ${turn}.session_id<>${turn}.id)`;
+
+export async function applyTaskInput(
+  client: PoolClient,
+  ownerId: string,
+  taskId: string,
+  turnId: string,
+) {
+  const {
+    rows: [task],
+  } = await client.query<{ revision: number; session_id: string }>(
+    "UPDATE tasks SET revision=revision+1,state='open',closed_at=NULL,turn_id=$3,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING revision,session_id",
+    [taskId, ownerId, turnId],
+  );
+  if (!task) throw new Error('The task is no longer available for this reply.');
+  await client.query('UPDATE turns SET task_id=$1,task_revision=$2 WHERE id=$3 AND owner_id=$4', [
+    taskId,
+    task.revision,
+    turnId,
+    ownerId,
+  ]);
+  return task;
+}
+
 export function supersededSql(alias: string, newer: string) {
   return `EXISTS(SELECT 1 FROM turns newer WHERE newer.owner_id=${alias}.owner_id AND newer.session_id=${alias}.session_id
     AND newer.id<>${alias}.id AND ${newer})`;
+}
+
+export function activePaymentTurnSql(alias: string) {
+  return `${alias}.status IN ('running','waiting')
+    AND NOT ${supersededSql(
+      alias,
+      `newer.source='user' AND newer.created_at>=${alias}.created_at
+      AND NOT (${explicitTaskReplySql('newer')} AND newer.started_at IS NULL)`,
+    )}`;
 }
 
 export function waitingTurnSql(alias: string, reason?: 'credentials' | 'question') {
@@ -16,8 +60,33 @@ export function waitingTurnSql(alias: string, reason?: 'credentials' | 'question
     AND NOT ${supersededSql(alias, `newer.started_at>=${alias}.started_at`)}`;
 }
 
+export async function taskContinuationBlocked(
+  client: PoolClient,
+  ownerId: string,
+  threadId: string,
+  sessionId: string,
+) {
+  const waiting = waitingTurnSql('u');
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM turns u WHERE u.owner_id=$1 AND u.thread_id=$2 AND u.session_id=$3 AND (
+      (${waiting})
+      OR EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=u.owner_id AND a.turn_id=u.id AND (
+        (a.status='pending' AND (u.status='running' OR (${waiting})))
+        OR a.status='executing'
+        OR (a.status='confirmed' AND EXISTS (SELECT 1 FROM turns e WHERE e.id=a.execution_turn_id
+          AND e.owner_id=u.owner_id AND e.thread_id=u.thread_id AND e.status IN ('queued','running')))
+      ))
+      OR (u.status='running' AND EXISTS (SELECT 1 FROM vault_payments p WHERE p.owner_id=u.owner_id AND p.turn_id=u.id AND p.status='pending'))
+      OR (u.status='running' AND EXISTS (SELECT 1 FROM card_interactions c WHERE c.owner_id=u.owner_id AND c.turn_id=u.id AND c.status='open'))
+    ) LIMIT 1`,
+    [ownerId, threadId, sessionId],
+  );
+  return Boolean(rowCount);
+}
+
 export const laterSupersedingTurnSql = `EXISTS(SELECT 1 FROM turns n WHERE n.owner_id=u.owner_id AND n.session_id=u.session_id
   AND (n.created_at,n.id)>(u.created_at,u.id)
+  AND NOT (${explicitTaskReplySql('n')} AND n.started_at IS NULL)
   AND NOT (n.status='succeeded' AND n.started_at IS NULL AND n.message_id IS NOT NULL
     AND n.source IN ('user','task')))`;
 

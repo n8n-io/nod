@@ -1157,7 +1157,7 @@ export function nodTools(
     return bytes;
   };
   const link = async (url: unknown, text: unknown) => {
-    await pause('question', actionLink(url, text));
+    await pause('question', actionLink(url, text), undefined, { privateHandoff: true });
     return 'Waiting for the user to sign in.';
   };
   let typedPage = '';

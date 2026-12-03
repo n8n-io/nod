@@ -1,5 +1,9 @@
 import type { Presentation } from '../src/shared/presentation.ts';
-import { choiceAnswerText, type AnswerChoices } from '../src/shared/answer-choices.ts';
+import {
+  choiceAnswerText,
+  questionWithChoices,
+  type AnswerChoices,
+} from '../src/shared/answer-choices.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { rm, symlink, writeFile } from 'node:fs/promises';
@@ -12,9 +16,17 @@ import type { ChannelSetupConfiguration } from '../src/ports/channel-settings.ts
 import type {
   ChannelPairingRequest,
   InboundMessage,
+  InboundNewMessage,
+  MessagingAttachment,
   MessagingTransport,
+  NewMessageContext,
 } from '../src/ports/messaging.ts';
 import { MessagingConnectionError } from '../src/ports/messaging.ts';
+import { createCedarTransport } from '../src/providers/chat-sdk/cedar.ts';
+import {
+  combineMessagingTransports,
+  createRegisteredMessagingTransport,
+} from '../src/providers/chat-sdk/combined.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import {
@@ -23,7 +35,11 @@ import {
   managedChannelEnvironment,
   type ChannelConnectionObservation,
 } from '../src/server/channel-settings.ts';
-import { createChannels } from '../src/server/channels.ts';
+import {
+  cedarRelayConversation,
+  createChannels,
+  readCedarProactiveResults,
+} from '../src/server/channels.ts';
 import { withFailureLog } from '../src/server/failure-log.ts';
 import { transaction } from '../src/server/transaction.ts';
 import type { LiveWork } from '../src/server/activity.ts';
@@ -652,7 +668,7 @@ test(
 async function createFixtureTables(pool: pg.Pool, owner: string) {
   await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL,status text NOT NULL DEFAULT 'idle',created_at timestamptz NOT NULL DEFAULT now(),archived_at timestamptz);
     CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid NOT NULL REFERENCES threads(id),session_id uuid GENERATED ALWAYS AS (thread_id) STORED,message_id uuid,source text NOT NULL DEFAULT 'user',source_id text UNIQUE,channel text NOT NULL DEFAULT 'web',channel_source_id text,status text NOT NULL DEFAULT 'queued',waiting_reason text,handoff_browser_id text,created_at timestamptz NOT NULL DEFAULT now(),started_at timestamptz);
-    CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,role text NOT NULL,text text NOT NULL,thread_id uuid REFERENCES threads(id),turn_id uuid REFERENCES turns(id),attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,reply_to_message_id uuid,delivered_channel text,hidden_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())`);
+    CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,role text NOT NULL,text text NOT NULL,thread_id uuid REFERENCES threads(id),turn_id uuid REFERENCES turns(id),attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,reply_to_message_id uuid,delivered_channel text,stream_id text,hidden_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())`);
   const threadId = randomUUID();
   await pool.query('INSERT INTO threads(id,owner_id) VALUES($1,$2)', [threadId, owner]);
   return threadId;
@@ -1558,7 +1574,7 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
   });
   const threadId = await createFixtureTables(pool, 'local-development');
   const posts: { threadId: string; text: string; replyToMessageId?: string }[] = [];
-  let incoming: InboundMessage[] = [];
+  let incoming: Array<InboundMessage | InboundNewMessage> = [];
   let sequence = 0;
   const transport: MessagingTransport = {
     channels: [
@@ -1568,12 +1584,18 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
         missing: [],
         accountId: 'bot',
         allowedSenderIds: ['111', '222'],
+        supportsApprovalButtons: provider === 'telegram',
+        supportsChoiceButtons: provider === 'telegram',
+        supportsProgress: provider === 'telegram',
       },
     ],
-    poll: async (accept) => {
+    poll: async (accept, _pair, _react, _approve, _interact, acceptNew) => {
       const batch = incoming;
       incoming = [];
-      for (const message of batch) await accept(message);
+      for (const message of batch) {
+        if ('newMessage' in message) await acceptNew?.(message);
+        else await accept(message);
+      }
     },
     receive: async () => ({ status: 200, body: {} }),
     post: async (input) => {
@@ -1595,6 +1617,8 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
     chat: string,
     text = `Fixture request ${messageId}`,
     replyToMessageId?: string,
+    newMessage?: NewMessageContext,
+    attachments?: MessagingAttachment[],
   ) => {
     incoming.push({
       channelId: provider,
@@ -1604,6 +1628,8 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
       threadId: chat,
       text,
       replyToMessageId,
+      attachments,
+      ...(newMessage ? { newMessage } : {}),
       sentAt: new Date(Date.now() - 60_000 + 1000 * sequence++),
     });
   };
@@ -1638,6 +1664,232 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
     });
   return { pool, threadId, posts, receive, turnOf, reply, create, transport };
 }
+
+for (const provider of ['telegram', 'whatsapp'] as const)
+  test(
+    `a historical Cedar relay send cannot strand a web question for ${provider} after opt-out`,
+    { skip: !process.env.TEST_DATABASE_URL },
+    async (t) => {
+      const { pool, threadId, posts, receive, turnOf, reply, create } = await outboxFixture(
+        t,
+        undefined,
+        provider,
+      );
+      const owner = 'local-development';
+      const initial = await create({ cedarRelay: true });
+      const cedarThread = randomUUID();
+      const cedarMessage = randomUUID();
+      const cedarChannel =
+        'cedar:' +
+        createHash('sha256')
+          .update(JSON.stringify(['companion', 'paired-owner']))
+          .digest('hex')
+          .slice(0, 32);
+      let linked: Awaited<ReturnType<typeof turnOf>>;
+      try {
+        receive('111', 'linked-first', 'linked-chat');
+        await initial.drain();
+        linked = await turnOf('linked-first');
+        await pool.query(
+          `INSERT INTO turns(id,owner_id,thread_id,channel) VALUES($1,$2,$3,$4);
+          `,
+          [cedarThread, owner, threadId, cedarChannel],
+        );
+        await pool.query(
+          `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,created_at) VALUES
+            ($1,$2,'user','Earlier linked request',$3,$4,now()-interval '30 seconds'),
+            ($5,$2,'user','Later Cedar request',$3,$6,now()-interval '10 seconds')`,
+          [randomUUID(), owner, threadId, linked.turn_id, cedarMessage, cedarThread],
+        );
+        await pool.query(
+          `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,turn_id,state,owner_id,channel,message_id)
+           VALUES($1,'cedar','companion','paired-owner',$2,'Later Cedar request',now(),$3,'submitted',$4,$5,$6)`,
+          [
+            'channel:cedar:companion:' + cedarMessage,
+            threadId,
+            cedarThread,
+            owner,
+            cedarChannel,
+            cedarMessage,
+          ],
+        );
+      } finally {
+        await initial.close();
+      }
+
+      const channels = await create({ cedarRelay: false });
+      try {
+        const webTurn = randomUUID();
+        const questionId = randomUUID();
+        await pool.query(
+          `INSERT INTO turns(id,owner_id,thread_id,channel,status,waiting_reason)
+           VALUES($1,$2,$3,'web','waiting','question')`,
+          [webTurn, owner, threadId],
+        );
+        await reply(webTurn, 'Which option should I use?', questionId, 1);
+        await channels.drain();
+        assert.equal(await channels.ownerChannel(), linked.channel);
+        assert.deepEqual(posts, [{ threadId: 'linked-chat', text: 'Which option should I use?' }]);
+        assert.deepEqual(
+          (
+            await pool.query('SELECT source_id,state FROM channel_outbox WHERE message_id=$1', [
+              questionId,
+            ])
+          ).rows,
+          [{ source_id: `channel:${provider}:bot:linked-first`, state: 'sent' }],
+        );
+      } finally {
+        await channels.close();
+      }
+    },
+  );
+
+test(
+  'only an opted-in, current Cedar conversation anchors proactive delivery',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { pool, threadId, posts, receive, turnOf, create, transport } = await outboxFixture(t);
+    const owner = 'local-development';
+    await pool.query(`ALTER TABLE threads ADD COLUMN chat_cleared_at timestamptz;
+      ALTER TABLE turns ADD COLUMN background boolean NOT NULL DEFAULT false,
+        ADD COLUMN proactive boolean NOT NULL DEFAULT false, ADD COLUMN explicit_new boolean NOT NULL DEFAULT false;
+      CREATE TABLE approvals(owner_id text,confirmation_message_id uuid,status text);`);
+    const combined = () =>
+      combineMessagingTransports(
+        transport,
+        createRegisteredMessagingTransport('cedar', createCedarTransport()),
+      );
+    const start = (cedarProactive: boolean) =>
+      create({ cedarRelay: true, cedarProactive, transport: combined() });
+    const closedByDefault = await start(false);
+    const source = randomUUID();
+    const cedarTurn = randomUUID();
+    const route = 'channel:cedar:companion:' + source;
+    receive('111', 'previous-telegram', 'linked-chat');
+    await closedByDefault.drain();
+    const linked = await turnOf('previous-telegram');
+    await pool.query(
+      "UPDATE channel_inbox SET created_at=now()-interval '2 minutes' WHERE provider='telegram'",
+    );
+    await pool.query(
+      `INSERT INTO turns(id,owner_id,thread_id,channel,explicit_new)
+      VALUES($1,$2,$3,$4,true)`,
+      [cedarTurn, owner, threadId, cedarRelayConversation],
+    );
+    await pool.query(
+      `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,created_at)
+      VALUES($1,$2,'user','Recent Cedar request',$3,$4,now()-interval '1 minute')`,
+      [source, owner, threadId, cedarTurn],
+    );
+    await pool.query(
+      `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,
+      turn_id,state,owner_id,channel,message_id,conversation_thread_id,created_at)
+      VALUES($1,'cedar','companion','paired-owner',$2::text,'Recent Cedar request',now(),$3,'submitted',$4,$5,$6,$2::text::uuid,now()-interval '1 minute')`,
+      [route, threadId, cedarTurn, owner, cedarRelayConversation, source],
+    );
+    assert.equal(await closedByDefault.ownerChannel(), linked.channel);
+    await closedByDefault.close();
+
+    const enabled = await start(true);
+    async function result(kind: 'schedule' | 'event', text: string, status = 'succeeded') {
+      const turnId = randomUUID();
+      const messageId = randomUUID();
+      await pool.query(
+        `INSERT INTO turns(id,owner_id,thread_id,channel,source,source_id,background,proactive,status)
+        VALUES($1,$2,$3,$4,$5,$6,true,$7,$8)`,
+        [
+          turnId,
+          owner,
+          threadId,
+          cedarRelayConversation,
+          kind,
+          (kind === 'event' ? 'proactivity:' : 'schedule:') + turnId,
+          kind === 'event',
+          status,
+        ],
+      );
+      await pool.query(
+        `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+        VALUES($1,$2,'assistant',$3,$4,$5)`,
+        [messageId, owner, text, threadId, turnId],
+      );
+      return messageId;
+    }
+    try {
+      assert.equal(await enabled.ownerChannel(), cedarRelayConversation);
+      const schedule = await result('schedule', 'The synthetic scheduled report is ready.');
+      const issue = randomUUID();
+      const prepareLink = `\n\n[Fixture \\[follow-up\\]](/prepared/${issue})`;
+      const nudge = await result('event', 'The synthetic follow-up is ready.' + prepareLink);
+      const privateStep = await result(
+        'event',
+        'Continue at https://nod.example.test/payments/private-fixture.' + prepareLink,
+      );
+      const misbound = await result('event', 'A different synthetic offer.' + prepareLink);
+      const ordinaryEvent = await result('event', 'Background prose without a prepared offer.');
+      for (const [messageId, boundIssue] of [
+        [nudge, issue],
+        [privateStep, issue],
+        [misbound, randomUUID()],
+      ]) {
+        await pool.query('UPDATE messages SET stream_id=$2 WHERE id=$1', [
+          messageId,
+          `proactive:${boundIssue}:${'a'.repeat(64)}`,
+        ]);
+      }
+      const running = await result('schedule', 'Still gathering data.', 'running');
+      await enabled.drain();
+      const read = () =>
+        readCedarProactiveResults(pool, owner, threadId, null, [
+          schedule,
+          nudge,
+          privateStep,
+          misbound,
+          ordinaryEvent,
+          running,
+        ]);
+      assert.deepEqual(
+        (await read()).sort((a, b) => a.kind.localeCompare(b.kind)),
+        [
+          { messageId: nudge, kind: 'nudge' },
+          { messageId: schedule, kind: 'schedule' },
+        ],
+      );
+      assert.deepEqual(posts, []);
+      receive('111', 'new-telegram', 'linked-chat');
+      await enabled.drain();
+      assert.equal(await enabled.ownerChannel(), linked.channel);
+      await pool.query('UPDATE threads SET chat_cleared_at=clock_timestamp() WHERE id=$1', [
+        threadId,
+      ]);
+      assert.deepEqual(await read(), []);
+      const stale = await result('schedule', 'Only the shared history should retain this.');
+      await enabled.drain();
+      assert.equal(
+        (await pool.query('SELECT 1 FROM channel_outbox WHERE message_id=$1', [stale])).rowCount,
+        0,
+      );
+      await pool.query(`INSERT INTO channel_outbox(message_id,source_id) VALUES($1,$2)`, [
+        stale,
+        route,
+      ]);
+      await enabled.close();
+      const disabled = await start(false);
+      try {
+        await disabled.drain();
+        assert.equal(
+          (await pool.query('SELECT state FROM channel_outbox WHERE message_id=$1', [stale]))
+            .rows[0].state,
+          'blocked',
+        );
+      } finally {
+        await disabled.close();
+      }
+    } finally {
+      await enabled.close();
+    }
+  },
+);
 
 test(
   'channel polling keeps the service reason and clears it after recovery',
@@ -1745,11 +1997,17 @@ test(
   },
 );
 
-test(
-  'Telegram approval buttons are bound to the exact sent question and paired chat',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
-  async (t) => {
-    const { pool, threadId, receive, turnOf, reply, create, transport } = await outboxFixture(t);
+function verifyApprovalRoute(provider: string) {
+  return async (t: TestContext) => {
+    const { pool, threadId, receive, turnOf, reply, create, transport } = await outboxFixture(
+      t,
+      undefined,
+      provider,
+    );
+    if (provider === 'cedar') {
+      transport.channels[0]!.supportsApprovalButtons = true;
+      transport.channels[0]!.supportsProgress = true;
+    }
     const sent: Array<Parameters<MessagingTransport['post']>[0]> = [];
     transport.post = async (input) => {
       sent.push(input);
@@ -1778,7 +2036,7 @@ test(
       body: {},
       approvals: [
         {
-          channelId: 'telegram',
+          channelId: provider,
           accountId: 'bot',
           senderId,
           threadId: chat,
@@ -1823,13 +2081,13 @@ test(
       await reply(turnId, 'The synthetic form is still open.', ordinaryId, 1);
       await pool.query("UPDATE turns SET status='running' WHERE id=$1", [turnId]);
       await pool.query(`CREATE TABLE approvals(
-        id uuid PRIMARY KEY, owner_id text NOT NULL, turn_id uuid NOT NULL, thread_id uuid NOT NULL,
-        confirmation_message_id uuid NOT NULL, status text NOT NULL, action text NOT NULL,
-        title text, decline text
-      )`);
+      id uuid PRIMARY KEY, owner_id text NOT NULL, turn_id uuid NOT NULL, thread_id uuid NOT NULL,
+      confirmation_message_id uuid NOT NULL, status text NOT NULL, action text NOT NULL,
+      title text, decline text
+    )`);
       await pool.query(
         `INSERT INTO approvals(id,owner_id,turn_id,thread_id,confirmation_message_id,status,action,title,decline)
-         VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser','Formular senden','Abbrechen')`,
+       VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser','Formular senden','Abbrechen')`,
         [approvalId, turnId, threadId, messageId],
       );
       await channels.drain();
@@ -1851,7 +2109,7 @@ test(
       assert.deepEqual(edits, ['provider-2']);
       work = [];
       const tap = async () => {
-        const response = await app.inject({ method: 'POST', url: '/api/webhooks/telegram' });
+        const response = await app.inject({ method: 'POST', url: `/api/webhooks/${provider}` });
         assert.equal(response.statusCode, 200);
       };
       await pool.query("UPDATE channel_outbox SET state='sending' WHERE message_id=$1", [
@@ -1861,7 +2119,8 @@ test(
       await pool.query("UPDATE channel_outbox SET state='sent' WHERE message_id=$1", [messageId]);
       await pool.query(
         `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,owner_id)
-         VALUES('synthetic-stop','telegram','bot','111','approval-chat','/stop',now(),'local-development')`,
+       VALUES('synthetic-stop',$1,'bot','111','approval-chat','/stop',now(),'local-development')`,
+        [provider],
       );
       await tap();
       assert.deepEqual(accepted, []);
@@ -1877,12 +2136,19 @@ test(
       target = 'provider-2';
       await pool.query(
         `INSERT INTO approvals(id,owner_id,turn_id,thread_id,confirmation_message_id,status,action)
-         VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser')`,
+       VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser')`,
         [randomUUID(), turnId, threadId, ordinaryId],
       );
       await tap();
       assert.deepEqual(accepted, []);
       target = 'provider-1';
+      if (provider === 'cedar') {
+        transport.channels[0]!.supportsApprovalButtons = false;
+        await tap();
+        assert.deepEqual(accepted, []);
+        assert.equal(acknowledgements.pop(), 'unavailable');
+        transport.channels[0]!.supportsApprovalButtons = true;
+      }
       await tap();
       approved = false;
       await tap();
@@ -1896,7 +2162,7 @@ test(
         'unavailable',
         'unavailable',
         'recorded',
-        'answered',
+        provider === 'telegram' ? 'answered' : 'unavailable',
       ]);
       assert.equal(sent[0]?.text, question);
       assert.deepEqual(sent[0]?.approval, { approve: 'Formular senden', decline: 'Abbrechen' });
@@ -1917,7 +2183,8 @@ test(
       await tap();
       approved = false;
       await tap();
-      assert.deepEqual(acknowledgements.slice(-2), ['expired', 'expired']);
+      const stale = provider === 'telegram' ? 'expired' : 'unavailable';
+      assert.deepEqual(acknowledgements.slice(-2), [stale, stale]);
       assert.equal(accepted.length, 1);
       assert.equal(
         (await pool.query('SELECT status FROM approvals WHERE id=$1', [staleApproval])).rows[0]
@@ -1930,7 +2197,7 @@ test(
       await reply(turnId, question, nextMessage, 3);
       await pool.query(
         `INSERT INTO approvals(id,owner_id,turn_id,thread_id,confirmation_message_id,status,action)
-         VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser')`,
+       VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser')`,
         [nextApproval, turnId, threadId, nextMessage],
       );
       await channels.drain();
@@ -1961,9 +2228,362 @@ test(
         'pending',
       );
       assert.equal(acknowledgements.at(-1), 'unavailable');
-      assert.deepEqual(acceptedChannels, ['telegram']);
+      assert.deepEqual(acceptedChannels, [provider]);
     } finally {
       await app.close();
+    }
+  };
+}
+
+for (const provider of ['telegram', 'cedar'])
+  test(
+    `${provider} approval buttons are bound to the exact sent question and paired chat`,
+    { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+    verifyApprovalRoute(provider),
+  );
+
+function verifyChoiceRoute(provider: string, spoken = false) {
+  return async (t: TestContext) => {
+    const { pool, threadId, receive, turnOf, reply, create, transport } = await outboxFixture(
+      t,
+      undefined,
+      provider,
+    );
+    transport.channels[0]!.supportsChoiceButtons = true;
+    transport.channels[0]!.supportsAttachments = spoken;
+    const presentation = 'Choose a synthetic label in the attached audio.';
+    const interactionId = randomUUID();
+    const messageId = randomUUID();
+    const uncertainMessageId = randomUUID();
+    const posts: Array<Parameters<MessagingTransport['post']>[0]> = [];
+    transport.post = async (input) => {
+      posts.push(input);
+      return { id: `outbound-${posts.length}` };
+    };
+    const acknowledgements: string[] = [];
+    let senderId = '111';
+    let nextTap: string | undefined;
+    const pollMessages = transport.poll!;
+    transport.poll = async (accept, pair, react, approve, interact, acceptNew) => {
+      await pollMessages(accept, pair, react, approve, interact, acceptNew);
+      const target = nextTap;
+      nextTap = undefined;
+      if (target) {
+        await interact!({
+          channelId: provider,
+          accountId: 'bot',
+          senderId,
+          threadId: 'fixture-conversation',
+          messageId: target,
+          interactionId,
+          optionIndex: 0,
+          acknowledge: async (result) => {
+            acknowledgements.push(result);
+          },
+        });
+      }
+    };
+    const answers: string[] = [];
+    const channels = await create({
+      transport:
+        provider === 'cedar' ? createRegisteredMessagingTransport(provider, transport) : transport,
+      activeThread: async () => ({ id: threadId }),
+      ...(spoken
+        ? {
+            present: async () => presentation,
+            resolveAttachments: async () => [
+              {
+                name: 'question.ogg',
+                mimeType: 'audio/ogg',
+                size: 4,
+                read: async () => Buffer.from('test'),
+              },
+            ],
+          }
+        : {}),
+      submitNewMessage: async (client, input) => {
+        const turnId = randomUUID();
+        await client.query(
+          `INSERT INTO turns(id,owner_id,thread_id,source_id,channel)
+           VALUES($1,'local-development',$2,$3,$4)`,
+          [turnId, threadId, input.sourceId, input.channel],
+        );
+        return turnId;
+      },
+      acceptInteraction: async (client, input) => {
+        const turnId = randomUUID();
+        await client.query(
+          `INSERT INTO turns(id,owner_id,thread_id,channel)
+           VALUES($1,'local-development',$2,$3)`,
+          [turnId, threadId, input.channel],
+        );
+        answers.push(input.replyToMessageId);
+        return turnId;
+      },
+    });
+    try {
+      receive(
+        '111',
+        'choice-request',
+        'fixture-conversation',
+        undefined,
+        undefined,
+        provider === 'cedar' ? { threadId, chatClearedAt: null } : undefined,
+      );
+      await channels.drain();
+      const { turn_id: turnId } = await turnOf('choice-request');
+      const question = 'Choose a synthetic label.';
+      const choices: AnswerChoices = {
+        options: [{ id: randomUUID(), label: 'Sample', description: 'A synthetic choice' }],
+        multiple: false,
+      };
+      await reply(turnId, 'This is another message.', uncertainMessageId, 0);
+      await reply(turnId, question, messageId, 1);
+      if (spoken) {
+        await pool.query('UPDATE messages SET attachments=$2 WHERE id=$1', [
+          messageId,
+          JSON.stringify([{ id: randomUUID() }]),
+        ]);
+      }
+      await pool.query('UPDATE messages SET answer_choices=$2 WHERE id=$1', [
+        messageId,
+        JSON.stringify(choices),
+      ]);
+      await pool.query("UPDATE turns SET status='waiting',waiting_reason='question' WHERE id=$1", [
+        turnId,
+      ]);
+      await pool.query(`
+      CREATE TABLE tasks (id uuid, owner_id text, revision integer);
+      CREATE TABLE card_interactions (
+        id uuid PRIMARY KEY, owner_id text, thread_id uuid, message_id uuid, turn_id uuid,
+        session_id uuid, task_id uuid, task_revision int, options jsonb, multiple boolean,
+        status text, selected_option_ids jsonb, valid_until timestamptz, updated_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    `);
+      await pool.query(
+        `
+      INSERT INTO card_interactions
+        (id, owner_id, thread_id, message_id, turn_id, session_id, options, multiple, status)
+      VALUES ($1, 'local-development', $2, $3, $4, $2, $5, false, 'open')
+    `,
+        [interactionId, threadId, messageId, turnId, JSON.stringify(choices.options)],
+      );
+      await channels.drain();
+      assert.equal(posts[0]?.interaction, undefined);
+      assert.equal(posts[1]?.interaction?.id, interactionId);
+      assert.equal(posts[1]?.text, spoken ? presentation : questionWithChoices(question, choices));
+      if (spoken) assert.equal(posts[1]?.attachments?.[0]?.mimeType, 'audio/ogg');
+      const tap = async (target: string) => {
+        nextTap = target;
+        await channels.drain();
+      };
+      await tap('outbound-1');
+      senderId = '222';
+      await tap('outbound-2');
+      assert.deepEqual(answers, []);
+      senderId = '111';
+      await tap('outbound-2');
+      await tap('outbound-2');
+      assert.deepEqual(answers, [messageId]);
+      assert.deepEqual(acknowledgements, ['unavailable', 'unavailable', 'recorded', 'unavailable']);
+    } finally {
+      await channels.close();
+    }
+  };
+}
+
+for (const provider of ['telegram', 'cedar'])
+  test(
+    `${provider} choice buttons bind a waiting question to its delivered message and sender`,
+    { skip: !process.env.TEST_DATABASE_URL },
+    verifyChoiceRoute(provider),
+  );
+
+test(
+  'Telegram forwards choice metadata for a presented spoken question',
+  { skip: !process.env.TEST_DATABASE_URL },
+  verifyChoiceRoute('telegram', true),
+);
+
+test(
+  'a registered channel cannot route a new message to legacy consent, verification or commands',
+  {
+    skip: !process.env.TEST_DATABASE_URL,
+  },
+  async (t) => {
+    const { pool, threadId, receive, create, transport } = await outboxFixture(
+      t,
+      undefined,
+      'cedar',
+    );
+    const pollMessages = transport.poll!;
+    let afterPoll: (() => void) | undefined;
+    transport.poll = async (...callbacks) => {
+      await pollMessages(...callbacks);
+      afterPoll?.();
+      afterPoll = undefined;
+    };
+    const registered = createRegisteredMessagingTransport('cedar', transport);
+    const context = { threadId, chatClearedAt: '2026-11-29 10:00:00.123456+00' };
+    const explicit: Array<{ text: string; snapshot: NewMessageContext }> = [];
+    const legacy: string[] = [];
+    let currentThreadId = threadId;
+    let stop = new AbortController();
+    let stopBeforeCommit = false;
+    let verificationPending = false;
+    const channels = await create({
+      transport: registered,
+      activeThread: async () => ({ id: currentThreadId }),
+      stopSignal: () => stop.signal,
+      verificationPending: async () => verificationPending,
+      async submitNewMessage(client, input) {
+        explicit.push({
+          text: input.text,
+          snapshot: { threadId: input.threadId, chatClearedAt: input.chatClearedAt },
+        });
+        const turnId = randomUUID();
+        await client.query(
+          `INSERT INTO turns(id,owner_id,thread_id,source_id,channel)
+         VALUES($1,'local-development',$2,$3,$4)`,
+          [turnId, threadId, input.sourceId, input.channel],
+        );
+        if (stopBeforeCommit) {
+          stop.abort();
+          stop = new AbortController();
+        }
+        return turnId;
+      },
+      async submit() {
+        legacy.push('submit');
+        throw new Error('Legacy submit called');
+      },
+      async answer() {
+        legacy.push('answer');
+        return undefined;
+      },
+      async acceptVerification() {
+        legacy.push('verification');
+        return undefined;
+      },
+      async taskCommand() {
+        legacy.push('command');
+        return { threadId, replies: [] };
+      },
+    });
+    try {
+      receive('111', 'missing-mode', 'mobile', 'yes');
+      receive('111', 'old-thread', 'mobile', 'yes', undefined, {
+        ...context,
+        threadId: randomUUID(),
+      });
+      receive('111', 'reply-mode', 'mobile', 'yes', 'another-message', context);
+      receive('111', 'fresh', 'mobile', 'yes', undefined, context);
+      receive('111', 'code', 'mobile', '123456', undefined, context);
+      receive('111', 'labeled', 'mobile', 'My verification code is 7 9 2 6.', undefined, context);
+      receive('111', 'security-code', 'mobile', 'My security code is 7 9 2 6.', undefined, context);
+      let attachmentRead = false;
+      receive('111', 'attachment', 'mobile', 'synthetic attachment', undefined, context, [
+        {
+          name: 'test.txt',
+          mimeType: 'text/plain',
+          size: 4,
+          async read() {
+            attachmentRead = true;
+            return new Uint8Array(4);
+          },
+        },
+      ]);
+      receive('111', 'literal', 'mobile', '/clear', undefined, context);
+      receive('111', 'quantity', 'mobile', 'Order 100 widgets', undefined, context);
+      await channels.drain();
+      receive('111', 'fresh', 'mobile', 'yes', undefined, context);
+      await channels.drain();
+      assert.equal(attachmentRead, false);
+      assert.deepEqual(legacy, []);
+      assert.deepEqual(explicit, [
+        { text: 'yes', snapshot: context },
+        { text: '/clear', snapshot: context },
+        { text: 'Order 100 widgets', snapshot: context },
+      ]);
+      verificationPending = true;
+      receive('111', 'ambiguous', 'mobile', 'Here it is 123456', undefined, context);
+      await channels.drain();
+      const rows = (
+        await pool.query(
+          "SELECT state,new_message,text FROM channel_inbox WHERE state='submitted' ORDER BY created_at",
+        )
+      ).rows;
+      assert.deepEqual(
+        rows,
+        explicit.map(({ text }) => ({ state: 'submitted', new_message: context, text })),
+      );
+      assert.deepEqual(
+        (await pool.query("SELECT text,turn_id FROM channel_inbox WHERE state='discarded'")).rows,
+        [
+          { text: '', turn_id: null },
+          { text: '', turn_id: null },
+          { text: '', turn_id: null },
+          { text: '', turn_id: null },
+        ],
+      );
+      receive('111', 'queued-before-reset', 'mobile', 'another prompt', undefined, context);
+      afterPoll = () => {
+        currentThreadId = randomUUID();
+      };
+      await channels.drain();
+      assert.equal(explicit.length, 3);
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT state FROM channel_inbox WHERE source_id='channel:cedar:bot:queued-before-reset'",
+          )
+        ).rows[0]?.state,
+        'discarded',
+      );
+
+      currentThreadId = threadId;
+      receive('111', 'queued-before-revoke', 'mobile', 'another prompt', undefined, context);
+      afterPoll = () => {
+        transport.channels[0]!.allowedSenderIds = [];
+      };
+      await channels.drain();
+      assert.equal(explicit.length, 3);
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT state FROM channel_inbox WHERE source_id='channel:cedar:bot:queued-before-revoke'",
+          )
+        ).rows[0]?.state,
+        'discarded',
+      );
+      transport.channels[0]!.allowedSenderIds = ['111'];
+      stopBeforeCommit = true;
+      receive('111', 'stopped-in-flight', 'mobile', 'during Stop', undefined, context);
+      await channels.drain();
+      assert.equal(explicit.length, 4);
+      stopBeforeCommit = false;
+      await channels.drain();
+      assert.equal(explicit.length, 4);
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT state FROM channel_inbox WHERE source_id='channel:cedar:bot:stopped-in-flight'",
+          )
+        ).rows[0]?.state,
+        'discarded',
+      );
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT id FROM turns WHERE source_id='channel:cedar:bot:stopped-in-flight'",
+          )
+        ).rowCount,
+        0,
+      );
+      assert.deepEqual(legacy, []);
+    } finally {
+      await channels.close();
     }
   },
 );
@@ -4942,5 +5562,43 @@ test(
     } finally {
       await channels.close();
     }
+  },
+);
+
+test(
+  'conversation Stop discards only queued explicit input for the active conversation and owner',
+  {
+    skip: !process.env.TEST_DATABASE_URL,
+  },
+  async (t) => {
+    const { pool, threadId, create } = await outboxFixture(t, undefined, 'cedar');
+    const { cancelTurns } = await import('../src/server/thread.ts');
+    const channels = await create();
+    await channels.close();
+    await pool.query('ALTER TABLE turns ADD COLUMN finished_at timestamptz');
+    await pool.query(
+      `
+    INSERT INTO channel_inbox(
+      source_id, provider, account_id, sender_id, thread_id, text, received_at,
+      owner_id, conversation_thread_id, state
+    )
+    VALUES
+      ('explicit-active','cedar','bot','111','mobile','fixture',now(),'local-development',$1,'pending_explicit'),
+      ('explicit-other-thread','cedar','bot','111','mobile','fixture',now(),'local-development',$2,'pending_explicit'),
+      ('explicit-other-owner','cedar','bot','111','mobile','fixture',now(),'other-owner',$1,'pending_explicit'),
+      ('legacy-active','telegram','bot','111','mobile','fixture',now(),'local-development',$1,'pending')
+  `,
+      [threadId, randomUUID()],
+    );
+    const state = async (id: string) =>
+      (await pool.query('SELECT state FROM channel_inbox WHERE source_id=$1', [id])).rows[0]?.state;
+
+    await transaction((client) => cancelTurns(client, threadId, { sessionId: threadId }), pool);
+    assert.equal(await state('explicit-active'), 'pending_explicit');
+    await transaction((client) => cancelTurns(client, threadId), pool);
+    assert.equal(await state('explicit-active'), 'discarded');
+    assert.equal(await state('explicit-other-thread'), 'pending_explicit');
+    assert.equal(await state('explicit-other-owner'), 'pending_explicit');
+    assert.equal(await state('legacy-active'), 'pending');
   },
 );

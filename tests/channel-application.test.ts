@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, truncate } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import Fastify from 'fastify';
 import pg from 'pg';
 import { createChannelSettings } from '../src/server/channel-settings.ts';
@@ -12,17 +14,31 @@ import { createChannelSessionStore } from '../src/server/channel-session.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import { createWhatsAppLinkedTransport } from '../src/providers/chat-sdk/whatsapp.ts';
 import type { ApplicationAdapters } from '../src/server/composition.ts';
-import type { MessagingTransport } from '../src/ports/messaging.ts';
+import type { RuntimeContext } from '../src/ports/agent.ts';
+import type {
+  InboundApproval,
+  InboundInteraction,
+  InboundNewMessage,
+  MessagingTransport,
+} from '../src/ports/messaging.ts';
 import type { SpeechProvider } from '../src/ports/speech.ts';
+import type { ModelDefinition } from '../src/ports/models.ts';
+import type { FeedbackEnvelope } from '../src/ports/feedback.ts';
 import type { MessagingAttachment } from '../src/ports/messaging.ts';
 import { createLedger } from '../src/server/ledger.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { createPostHogAnalytics } from '../src/providers/posthog/analytics.ts';
 import { posthogConfig } from '../src/shared/analytics.ts';
 import { accessCookie } from '../src/server/access.ts';
+import {
+  cedarChannel,
+  cedarModelPayloadLimit,
+  cedarModelSnapshot,
+} from '../src/shared/cedar-channel.ts';
 import { analyticsRoutes, createAnalytics } from '../src/server/analytics.ts';
 import { gunzipSync } from 'node:zlib';
 import { createSpeech } from '../src/server/speech.ts';
+import { createChannelMedia } from '../src/server/channel-media.ts';
 import { createOpenAISpeechProvider } from '../src/providers/openai/speech.ts';
 import { createElevenLabsSpeechProvider } from '../src/providers/elevenlabs/speech.ts';
 import { registerSpeechSettings } from '../src/server/speech-settings.ts';
@@ -33,6 +49,34 @@ import {
 } from '../src/server/preferences.ts';
 import { speechVoices } from '../src/shared/speech.ts';
 import { runProcess, serviceEnvironment } from '../src/providers/process.ts';
+import { recentOwnerWords } from '../src/server/owner-instructions.ts';
+import { trustBasis } from '../src/server/trust-basis.ts';
+
+test('channel media honors the pre-transcription guard before opening the speech service', async () => {
+  const media = createChannelMedia({
+    artifacts: { storeArtifact: async () => assert.fail('No files are stored before intake.') },
+    speech: { transcribe: async () => assert.fail('An expired intake cannot use speech.') },
+  });
+  const guard = new Error('Fixture conversation changed');
+  await assert.rejects(
+    media.prepare(
+      [
+        {
+          voice: true,
+          mimeType: 'audio/wav',
+          name: 'voice.wav',
+          size: 1,
+          read: async () => new Uint8Array([1]),
+        },
+      ],
+      new AbortController().signal,
+      async () => {
+        throw guard;
+      },
+    ),
+    (error) => error === guard,
+  );
+});
 
 test('speech settings explicitly refresh account voices and keep other voices usable during a provider outage', async (t) => {
   let version = 1;
@@ -360,14 +404,17 @@ test('input preparation reuses cloud transcription and preserves an explicit loc
   assert.equal((await app.inject('/api/speech')).json().transcription, true);
 });
 
-test('OpenAI previews preserve configured voices and enforce the selected speech model', async (t) => {
+test('OpenAI previews keep Opus while opted-in synthesis returns MP3', async (t) => {
   const requests: unknown[] = [];
   let keyRequests = 0;
   const endpoint = Fastify();
   endpoint.post('/v1/audio/speech', async (request, reply) => {
     assert.equal(request.headers.authorization, 'Bearer synthetic-speech-key');
     requests.push(request.body);
-    return reply.type('audio/ogg').send(Buffer.from('synthetic-preview'));
+    const format = (request.body as { response_format: string }).response_format;
+    return reply
+      .type(format === 'mp3' ? 'audio/mpeg' : 'audio/ogg')
+      .send(Buffer.from('synthetic-' + format));
   });
   const origin = await endpoint.listen({ host: '127.0.0.1', port: 0 });
   t.after(() => endpoint.close());
@@ -406,7 +453,7 @@ test('OpenAI previews preserve configured voices and enforce the selected speech
           });
         const response = await preview(null);
         assert.equal(response.statusCode, 200, response.body);
-        assert.equal(response.body, 'synthetic-preview');
+        assert.equal(response.body, 'synthetic-opus');
         const text = (requests.at(-1) as { input: string }).input;
         assert.match(text, /\p{Script=Hiragana}/u);
         assert.deepEqual(requests.at(-1), {
@@ -434,6 +481,18 @@ test('OpenAI previews preserve configured voices and enforce the selected speech
           assert.equal(requests.length, before);
           assert.equal(keyRequests, keysBefore);
         }
+        const mp3 = await createSpeech(provider).synthesize(text, undefined, {
+          preferredFormat: 'mp3',
+        });
+        assert.deepEqual(requests.at(-1), {
+          model,
+          input: text,
+          voice: expectedVoice,
+          response_format: 'mp3',
+        });
+        assert.equal(mp3.mimeType, 'audio/mpeg');
+        assert.equal(mp3.fileName, 'reply.mp3');
+        assert.equal(mp3.bytes.toString(), 'synthetic-mp3');
       } finally {
         await app.close();
       }
@@ -704,10 +763,15 @@ test(
         process.env.PGBOSS_SCHEMA = bossSchema;
         const data = await mkdtemp(join(tmpdir(), 'nod-voice-selection-'));
         process.env.NOD_DATA_ROOT = data;
+        const authToken = 'synthetic_token_for_disabled_cedar_channel_only';
+        process.env.NOD_AUTH_TOKEN = authToken;
         const { createApplication } = await import(repo + '/src/server/composition.ts');
         const { pool } = await import(repo + '/src/server/db.ts');
+        const { transaction } = await import(repo + '/src/server/transaction.ts');
+        const { submitNewChannelMessage } = await import(repo + '/src/server/thread.ts');
+        const { cedarRelayConversation } = await import(repo + '/src/server/channels.ts');
         const { port } = await import(repo + '/src/server/config.ts');
-        const { accessCookie, accessKey } = await import(repo + '/src/server/access.ts');
+        const { accessCookie } = await import(repo + '/src/server/access.ts');
         const { fakeComputer, fakeWorkspace } = await import(repo + '/tests/runtime-fixtures.ts');
         const { createIntegrationFixture } = await import(repo + '/scripts/e2e-fixtures.ts');
         const { createElevenLabsSpeechProvider } = await import(repo + '/src/providers/elevenlabs/speech.ts');
@@ -727,6 +791,12 @@ test(
             return new Response(Buffer.from('synthetic-generated-audio'), { headers: { 'Content-Type': 'audio/mpeg' } });
           },
         });
+        const speechFormats = [];
+        const synthesize = provider.synthesize.bind(provider);
+        provider.synthesize = (text, signal, report, options) => {
+          speechFormats.push({ text, format: options?.preferredFormat });
+          return synthesize(text, signal, report, options);
+        };
         let application;
         try {
           application = await createApplication({
@@ -745,8 +815,12 @@ test(
             speech: provider,
             keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 7) },
             model: { provider: 'fixture', name: 'fixture', configured: true },
+            messagingSetup: { cedarRelay: true, create() { throw new Error('Channels are disabled.'); } },
           }, { channels: false, heartbeat: false });
-          const headers = { host: 'localhost:' + port, origin: 'http://localhost:' + port, cookie: accessCookie(port) + '=' + await accessKey(data) };
+          const headers = { host: 'localhost:' + port, origin: 'http://localhost:' + port, cookie: accessCookie(port) + '=' + authToken };
+          const state = await application.app.inject({ url: '/api/state', headers });
+          assert.equal(state.statusCode, 200, state.body);
+          assert.equal(state.json().cedarProgress, undefined);
           const save = async (speechVoice, speechReply = 'auto') => {
             const response = await application.app.inject({ method: 'PATCH', url: '/api/preferences', headers, payload: { speechVoice, speechReply } });
             assert.equal(response.statusCode, 200, response.body);
@@ -789,6 +863,23 @@ test(
           await save('elevenlabs-direct:fixture_alpha', 'always');
           await settle(await send('automatic'));
           assert.equal(calls.at(-1).voice, 'fixture_alpha');
+          assert.ok(speechFormats.every(({ format }) => format === undefined));
+          for (const text of ['cedar explicit', 'automatic']) {
+            const messageId = randomUUID();
+            const id = await transaction((client) => submitNewChannelMessage(client, {
+              threadId: state.json().threadId,
+              chatClearedAt: state.json().chatClearedAt ?? null,
+              text,
+              channel: cedarRelayConversation,
+              messageId,
+              sourceId: 'cedar:' + messageId,
+              signal: new AbortController().signal,
+            }), pool);
+            assert.ok(id);
+            await settle(id);
+            assert.deepEqual(speechFormats.at(-1), { text: 'Synthetic ' + text, format: 'mp3' });
+            assert.equal(calls.at(-1).voice, 'fixture_alpha');
+          }
         } finally {
           release?.();
           await application?.app.close();
@@ -1195,6 +1286,90 @@ test(
       assert.equal(cloud.channels.find((item) => item.id === 'whatsapp')?.accountId, '555000');
       await cloud.close();
     }
+    await t.test(
+      'default composition can opt in to the Cedar relay with a server bearer',
+      async () => {
+        const optedIn = createDefaultAdapters({
+          NOD_AUTH_TOKEN: authToken,
+          NOD_CEDAR_CHANNEL_ENABLED: 'true',
+        });
+        const transport = optedIn.messagingSetup!.create({});
+        try {
+          assert.equal(defaults.messagingSetup!.cedarRelay, false);
+          assert.equal(optedIn.messagingSetup!.cedarRelay, true);
+          assert.deepEqual(transport.channels.map((item) => item.id).sort(), [
+            'cedar',
+            'telegram',
+            'whatsapp',
+          ]);
+          assert.equal(
+            transport.channels.find((item) => item.id === cedarChannel.id)
+              ?.requiresExplicitMessages,
+            true,
+          );
+        } finally {
+          await transport.close();
+          await optedIn.localSpeech!.close();
+          await optedIn.models!.close();
+        }
+      },
+    );
+    await t.test('default composition re-creates an added channel with the built-ins', async () => {
+      const closed: number[] = [];
+      let generation = 0;
+      const withCedar = createDefaultAdapters({}, undefined, {
+        id: 'cedar',
+        create() {
+          const current = ++generation;
+          return {
+            channels: [
+              {
+                id: 'cedar',
+                status: 'configured',
+                missing: [],
+                accountId: 'synthetic-companion',
+                allowedSenderIds: ['synthetic-owner'],
+              },
+            ],
+            async post() {
+              return { id: String(current) };
+            },
+            async close() {
+              closed.push(current);
+            },
+          };
+        },
+      });
+      try {
+        for (const expected of [1, 2]) {
+          const live = withCedar.messagingSetup!.create({});
+          try {
+            assert.deepEqual(live.channels.map(({ id }) => id).sort(), [
+              'cedar',
+              'telegram',
+              'whatsapp',
+            ]);
+            assert.equal(
+              (
+                await live.post({
+                  channelId: 'cedar',
+                  accountId: 'synthetic-companion',
+                  threadId: 'synthetic-inbox',
+                  text: 'Synthetic delivery',
+                })
+              ).id,
+              String(expected),
+            );
+          } finally {
+            await live.close();
+          }
+        }
+        assert.deepEqual(closed, [1, 2]);
+      } finally {
+        await withCedar.localSpeech!.close();
+        await withCedar.models!.close();
+      }
+    });
     const channelVerifier = createChatSdkSetupVerifier();
     const verifier: ReturnType<typeof createChatSdkSetupVerifier> = {
       verify: async (provider, input) => {
@@ -1242,19 +1417,100 @@ test(
     const allowedNumber = '12025550101';
     let incomingFile: MessagingAttachment | undefined;
     let voiceCalls = 0;
+    let cedarSpeechConfigured = true;
+    let cedarSpeechTranscript = 'Synthetic Cedar voice request';
+    const cedarSpeechInputs: { usageId: string; bytes: Buffer; mimeType: string }[] = [];
     let modelConfigured = false;
+    let integrationsConfigured = false;
     const { createModelService } = await import('../src/server/models.ts');
     const { createDatabaseModelStore } = await import('../src/server/model-store.ts');
-    await createDatabaseModelStore({
+    const modelStore = createDatabaseModelStore({
       database: pool,
       ownerId: 'route-fixture',
       keyStore,
-    }).initialize();
+    });
+    await modelStore.initialize();
+    const exampleModel = (
+      id: string,
+      name: string,
+      provider: string,
+      api: string,
+      baseUrl: string,
+    ): ModelDefinition => ({
+      choice: { id, name, efforts: ['off', 'low'], images: false, contextWindow: 32_768 },
+      spec: { id, api, provider, baseUrl, input: ['text'] },
+    });
     const models = createModelService({
       database: pool,
       ownerId: 'route-fixture',
       keyStore,
-      backend: {} as never,
+      backend: {
+        async catalog(provider, _method, credential) {
+          if (credential?.type === 'endpoint')
+            return [
+              exampleModel(
+                'private-local-model-id',
+                'Fixture local model',
+                provider,
+                'openai-completions',
+                credential.url,
+              ),
+              exampleModel(
+                'path-entry',
+                '/Users/fixture/private/model',
+                provider,
+                'openai-completions',
+                credential.url,
+              ),
+              exampleModel(
+                'key-entry',
+                'Model WXYZ',
+                provider,
+                'openai-completions',
+                credential.url,
+              ),
+            ];
+          if (provider === 'openai')
+            return [
+              exampleModel(
+                'gpt-6.1-sol',
+                'Fixture cloud model',
+                provider,
+                'openai-responses',
+                'https://api.openai.com/v1',
+              ),
+              exampleModel(
+                'ambiguous-1',
+                'Duplicate model',
+                provider,
+                'openai-responses',
+                'https://api.openai.com/v1',
+              ),
+              exampleModel(
+                'ambiguous-2',
+                'Duplicate model',
+                provider,
+                'openai-responses',
+                'https://api.openai.com/v1',
+              ),
+            ];
+          if (provider === 'openrouter')
+            return [
+              exampleModel(
+                'gateway-model',
+                'Fixture gateway model',
+                provider,
+                'openai-completions',
+                'https://openrouter.ai/api/v1',
+              ),
+            ];
+          assert.fail('No other provider is connected in the synthetic model fixture.');
+        },
+        signIn: async () => assert.fail('No model sign-in.'),
+        authorize: () => assert.fail('No model authorization.'),
+        exchange: async () => assert.fail('No model token exchange.'),
+        refresh: async () => assert.fail('No model token refresh.'),
+      },
       origin: `http://localhost:${port}`,
     });
     let publishSecrets: (values: string[]) => void;
@@ -1264,7 +1520,19 @@ test(
       return onSecrets(observer);
     });
     const voiceUsageId = randomUUID();
+    const feedbackSends: FeedbackEnvelope[] = [];
     const adapters: ApplicationAdapters = {
+      feedback: {
+        configured: true,
+        recipient: 'feedback.example.test',
+        async submit(envelope) {
+          feedbackSends.push(envelope);
+          return { submissionId: envelope.submissionId, status: 'submitted' };
+        },
+        async status(submissionId) {
+          return { submissionId, status: 'submitted' };
+        },
+      },
       onboardingCurator: {
         id: 'fixture',
         configured: true,
@@ -1285,10 +1553,21 @@ test(
       speech: {
         id: 'fixture',
         configured: true,
-        transcribe: async (_audio, _signal, report) => {
-          voiceCalls++;
+        get transcriptionConfigured() {
+          return cedarSpeechConfigured;
+        },
+        transcribe: async (audio, _signal, report) => {
+          const cedarVoice = audio.mimeType === 'audio/wav';
+          const usageId = cedarVoice ? randomUUID() : voiceUsageId;
+          if (cedarVoice) {
+            cedarSpeechInputs.push({
+              usageId,
+              bytes: Buffer.from(audio.bytes),
+              mimeType: audio.mimeType,
+            });
+          } else voiceCalls++;
           report?.({
-            id: voiceUsageId,
+            id: usageId,
             provider: 'fixture',
             category: 'agent',
             operation: 'transcribe',
@@ -1297,7 +1576,7 @@ test(
             durationMs: 1,
             costUsd: 0.4,
           });
-          return 'Synthetic voice task answer';
+          return cedarVoice ? cedarSpeechTranscript : 'Synthetic voice task answer';
         },
         synthesize: async () => ({
           bytes: Buffer.alloc(0),
@@ -1316,7 +1595,9 @@ test(
       },
       integrations: {
         id: 'fixture',
-        configured: false,
+        get configured() {
+          return integrationsConfigured;
+        },
         webhooksConfigured: false,
         supportsSubscriptions: [],
         createSession: async () => {
@@ -1337,6 +1618,7 @@ test(
       },
       messagingSetup: {
         verifier,
+        cedarRelay: true,
         create: (environment) => {
           applied.push(environment);
           if (environment.WHATSAPP_MODE === 'linked') {
@@ -1375,6 +1657,7 @@ test(
                 missing: [],
                 accountId: '42',
                 allowedSenderIds: ['123'],
+                supportsApprovalButtons: true,
               },
             ],
             receive: async (request) => {
@@ -1428,11 +1711,41 @@ test(
         },
       },
     };
-    const application = await createApplication(adapters, { workers: false });
+    const application = await createApplication(adapters, { workers: false, rateLimit: false });
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
       cookie: `${accessCookie(port)}=${authToken}`,
+    };
+    const injectCedarUpload = (
+      draft: object,
+      bytes: Buffer[],
+      wireHeaders: Record<string, string>,
+    ) => {
+      const boundary = `cedar-${randomUUID()}`;
+      const payload = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="message"\r\n\r\n${JSON.stringify(draft)}\r\n`,
+        ),
+        ...bytes.flatMap((file) => [
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="attachment"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+          ),
+          file,
+          Buffer.from('\r\n'),
+        ]),
+        Buffer.from(`--${boundary}--\r\n`),
+      ]);
+      return application.app.inject({
+        method: 'POST',
+        url: cedarChannel.attachmentsPath,
+        payload,
+        headers: {
+          ...wireHeaders,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+          'content-length': String(payload.length),
+        },
+      });
     };
     try {
       const { logFailure } = await import('../src/server/failure-log.ts');
@@ -1552,7 +1865,7 @@ test(
         (await journal()).filter((entry) => entry.data?.event === 'synthetic_burst').length,
         20,
       );
-      adapters.integrations.configured = true;
+      integrationsConfigured = true;
       const connectionId = randomUUID();
       await pool.query(
         `INSERT INTO app_connections(id,owner_id,slug,account_id,provider_id,account_name)
@@ -1592,7 +1905,7 @@ test(
         /Maribel|Exampleton|synthetic-updated-key|synthetic-newest-key/,
       );
       await pool.query('DELETE FROM app_connections WHERE id=$1', [connectionId]);
-      adapters.integrations.configured = false;
+      integrationsConfigured = false;
       assert.equal(
         (
           await application.app.inject({
@@ -1961,6 +2274,2809 @@ test(
         );
         assert.ok(whatsappReplies.every((item) => item.jid === lid));
       });
+      await t.test(
+        'registered text starts independent work and leaves exact approval and choice controls usable',
+        async () => {
+          const { createRegisteredMessagingTransport } =
+            await import('../src/providers/chat-sdk/combined.ts');
+          const { ownerChatRevision, recentOwnerWords } =
+            await import('../src/server/owner-instructions.ts');
+          const { turnOrigin } = await import('../src/server/approvals.ts');
+          const { clearChatContext } = await import('../src/server/thread.ts');
+          const channel = {
+            id: 'cedar',
+            status: 'configured' as const,
+            missing: [],
+            accountId: 'fixture-companion',
+            allowedSenderIds: ['fixture-phone'],
+            supportsApprovalButtons: true,
+            supportsChoiceButtons: true,
+          };
+          const inbox: InboundNewMessage[] = [];
+          const taps: InboundApproval[] = [];
+          const choices: InboundInteraction[] = [];
+          const outbound: Array<Parameters<MessagingTransport['post']>[0] & { id: string }> = [];
+          const channels = application.channels!;
+          await channels.replaceTransport(
+            createRegisteredMessagingTransport(channel.id, {
+              channels: [channel],
+              async poll(_accept, _pair, _react, approve, interact, acceptNew) {
+                assert.ok(acceptNew && approve && interact);
+                for (const message of inbox.splice(0)) await acceptNew(message);
+                for (const tap of taps.splice(0)) await approve(tap);
+                for (const choice of choices.splice(0)) await interact(choice);
+              },
+              async post(input) {
+                const id = 'fixture-cedar-' + outbound.length;
+                outbound.push({ ...input, id });
+                return { id, ...(input.approval ? { approvalButtons: true as const } : {}) };
+              },
+              async close() {},
+            }),
+          );
+          const read = async () => {
+            const response = await application.app.inject({ url: '/api/state', headers });
+            assert.equal(response.statusCode, 200, response.body);
+            const { threadId, chatClearedAt } = response.json();
+            return {
+              threadId: threadId as string,
+              chatClearedAt: (chatClearedAt ?? null) as string | null,
+            };
+          };
+          const snapshot = await read();
+          const identity = {
+            channelId: channel.id,
+            accountId: channel.accountId,
+            senderId: channel.allowedSenderIds[0],
+            threadId: 'fixture-room',
+          };
+          const sendNew = (messageId: string, text: string, newMessage = snapshot) => {
+            inbox.push({ ...identity, messageId, text, newMessage, sentAt: new Date() });
+          };
+          const row = async (id: string) =>
+            (
+              await pool.query(
+                `SELECT i.state,i.turn_id,i.message_id,u.session_id,u.parent_turn_id,u.explicit_new,i.channel
+             FROM channel_inbox i LEFT JOIN turns u ON u.id=i.turn_id WHERE i.source_id=$1`,
+                ['channel:cedar:fixture-companion:' + id],
+              )
+            ).rows[0];
+          const oldRevision = await ownerChatRevision(pool, ownerId, snapshot.threadId);
+          sendNew('approval-root', 'Review an example change');
+          sendNew('choice-root', 'Prepare an example choice');
+          await channels.drain();
+          const approval = await row('approval-root');
+          const question = await row('choice-root');
+          for (const request of [approval, question]) {
+            assert.equal(request.state, 'submitted');
+            assert.equal(request.turn_id, request.session_id);
+            assert.equal(request.parent_turn_id, null);
+            assert.equal(request.explicit_new, true);
+          }
+          assert.notEqual(approval.session_id, question.session_id);
+          await pool.query(
+            "UPDATE turns SET status='waiting',waiting_reason='approval' WHERE id=$1",
+            [approval.turn_id],
+          );
+          await pool.query(
+            "UPDATE turns SET status='waiting',waiting_reason='question' WHERE id=$1",
+            [question.turn_id],
+          );
+          const approvalId = randomUUID();
+          const approvalMessageId = randomUUID();
+          const questionMessageId = randomUUID();
+          const interactionId = randomUUID();
+          const option = { id: randomUUID(), label: 'Sample', description: 'A synthetic choice' };
+          await pool.query(
+            `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,answer_choices) VALUES
+           ($1,$2,'assistant','Apply the synthetic change?',$3,$4,NULL),
+           ($5,$2,'assistant','Choose a synthetic label.',$3,$6,$7)`,
+            [
+              approvalMessageId,
+              ownerId,
+              snapshot.threadId,
+              approval.turn_id,
+              questionMessageId,
+              question.turn_id,
+              JSON.stringify({ options: [option], multiple: false }),
+            ],
+          );
+          await pool.query(
+            `INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,source_message_id,confirmation_message_id)
+           VALUES($1,$2,$3,$4,'NOD_notification_preferences_update',$5,$6,$7)`,
+            [
+              approvalId,
+              ownerId,
+              snapshot.threadId,
+              approval.turn_id,
+              { notificationRule: 'Example' },
+              approval.message_id,
+              approvalMessageId,
+            ],
+          );
+          await pool.query(
+            `INSERT INTO card_interactions(id,owner_id,thread_id,message_id,turn_id,session_id,options,multiple,status)
+           VALUES($1,$2,$3,$4,$5,$5,$6,false,'open')`,
+            [
+              interactionId,
+              ownerId,
+              snapshot.threadId,
+              questionMessageId,
+              question.turn_id,
+              JSON.stringify([option]),
+            ],
+          );
+          await channels.drain();
+          const deliveredApproval = outbound.find((item) => item.approval);
+          const deliveredQuestion = outbound.find((item) => item.interaction?.id === interactionId);
+          assert.ok(deliveredApproval && deliveredQuestion);
+
+          sendNew('yes', 'yes');
+          sendNew('yes', 'yes');
+          sendNew('clear-command', '/clear');
+          sendNew('private-input', 'The código 123 needs attention later.');
+          sendNew('ordinary-number', 'What happened in 2024? Check the code review for PR 482.');
+          sendNew('error-code', 'Why did that request return error code 404?');
+          sendNew('task-root', 'Track the synthetic release.');
+          await channels.drain();
+          const message = await row('yes');
+          assert.equal(message.state, 'submitted');
+          assert.equal(message.turn_id, message.session_id);
+          assert.equal(message.parent_turn_id, null);
+          assert.equal((await row('clear-command')).state, 'submitted');
+          const privateInput = await row('private-input');
+          assert.equal(privateInput.state, 'discarded');
+          assert.equal(privateInput.turn_id, null);
+          assert.equal(
+            (
+              await pool.query('SELECT text FROM channel_inbox WHERE message_id=$1', [
+                privateInput.message_id,
+              ])
+            ).rows[0].text,
+            '',
+          );
+          assert.ok(outbound.some((item) => item.text.includes('Enter verification codes in Nod')));
+          assert.equal((await row('ordinary-number')).state, 'submitted');
+          assert.equal((await row('error-code')).state, 'submitted');
+          assert.deepEqual(await read(), snapshot);
+          assert.equal(await ownerChatRevision(pool, ownerId, snapshot.threadId), oldRevision);
+          assert.equal(
+            await ownerChatRevision(pool, ownerId, snapshot.threadId, question.session_id),
+            question.message_id,
+          );
+          const origin = await turnOrigin(message.turn_id);
+          assert.equal(origin?.explicitSession, message.session_id);
+          const words = await recentOwnerWords(
+            pool,
+            ownerId,
+            snapshot.threadId,
+            [message.message_id],
+            null,
+            true,
+          );
+          const newEvidence = words.words.userMessages?.find(
+            (entry) => entry.id === message.message_id,
+          );
+          assert.equal(newEvidence?.canAuthorize, false);
+          assert.equal(newEvidence?.replyTo, undefined);
+          assert.deepEqual(words.evidence(message.message_id).messages, []);
+          const oldWords = await recentOwnerWords(pool, ownerId, snapshot.threadId, [
+            question.message_id,
+          ]);
+          assert.equal(
+            oldWords.words.userMessages?.find((entry) => entry.id === message.message_id)
+              ?.canAuthorize,
+            false,
+          );
+
+          const approvalState = async () =>
+            (
+              await pool.query('SELECT status,execution_turn_id FROM approvals WHERE id=$1', [
+                approvalId,
+              ])
+            ).rows[0];
+          const questionState = async () =>
+            (await pool.query('SELECT status FROM card_interactions WHERE id=$1', [interactionId]))
+              .rows[0].status;
+          assert.equal((await approvalState()).status, 'pending');
+          assert.equal(await questionState(), 'open');
+          const acknowledged: string[] = [];
+          const acknowledge = async (result: string) => {
+            acknowledged.push(result);
+          };
+          taps.push({ ...identity, messageId: deliveredApproval.id, approved: true, acknowledge });
+          choices.push({
+            ...identity,
+            messageId: deliveredQuestion.id,
+            interactionId,
+            optionIndex: 0,
+            acknowledge,
+          });
+          await channels.drain();
+          assert.deepEqual(acknowledged, ['recorded', 'recorded']);
+          const decision = await approvalState();
+          assert.equal(decision.status, 'confirmed');
+          assert.equal(await questionState(), 'selected');
+          const resumed = (
+            await pool.query('SELECT session_id,parent_turn_id FROM turns WHERE id=$1', [
+              decision.execution_turn_id,
+            ])
+          ).rows[0];
+          assert.deepEqual(resumed, {
+            session_id: approval.session_id,
+            parent_turn_id: approval.turn_id,
+          });
+
+          const { createTasks } = await import('../src/server/tasks.ts');
+          const tasks = createTasks({ pool, ownerId });
+          const taskRoot = await row('task-root');
+          await pool.query("UPDATE turns SET status='running' WHERE id=$1", [taskRoot.turn_id]);
+          const task = await tasks.execute(
+            {
+              threadId: snapshot.threadId,
+              turnId: taskRoot.turn_id,
+            },
+            {
+              action: 'start',
+              title: 'Track a synthetic release',
+              doneWhen: 'The synthetic release is tracked',
+            },
+            taskRoot.message_id,
+          );
+          assert.ok('id' in task);
+          const taskId = task.id;
+          const taskState = async () =>
+            (
+              await pool.query(
+                `SELECT t.state,t.session_id,u.status FROM tasks t JOIN turns u ON u.id=t.turn_id
+               WHERE t.owner_id=$1 AND t.id=$2`,
+                [ownerId, taskId],
+              )
+            ).rows[0];
+          assert.deepEqual(await taskState(), {
+            state: 'open',
+            session_id: taskId,
+            status: 'queued',
+          });
+          assert.notEqual(taskId, taskRoot.session_id);
+
+          const clearedBrowsers: string[] = [];
+          await clearChatContext(snapshot.threadId, randomUUID(), {
+            acknowledge: false,
+            async clearBrowser(id) {
+              clearedBrowsers.push(id);
+            },
+          });
+          assert.ok(clearedBrowsers.includes(taskRoot.session_id));
+          assert.ok(!clearedBrowsers.includes(taskId));
+          assert.equal((await taskState()).state, 'open');
+          assert.equal((await taskState()).status, 'queued');
+          const cleared = await read();
+          assert.notEqual(cleared.chatClearedAt, snapshot.chatClearedAt);
+          assert.equal(
+            (await pool.query('SELECT status FROM turns WHERE id=$1', [message.turn_id])).rows[0]
+              .status,
+            'cancelled',
+          );
+          sendNew('stale', 'Old conversation snapshot');
+          sendNew('bad-marker', 'Old marker format', {
+            ...cleared,
+            chatClearedAt: new Date(cleared.chatClearedAt!).toISOString(),
+          });
+          sendNew('current', 'Continue after clearing', cleared);
+          await channels.drain();
+          assert.equal((await row('stale')).state, 'discarded');
+          assert.equal((await row('bad-marker')).state, 'discarded');
+          assert.equal((await row('current')).state, 'submitted');
+          sendNew('update-task', 'Tell the synthetic task to continue.', cleared);
+          sendNew('stop-tasks', 'Stop the synthetic tasks.', cleared);
+          await channels.drain();
+          const update = await row('update-task');
+          const stop = await row('stop-tasks');
+          await pool.query("UPDATE turns SET status='running' WHERE id=ANY($1::uuid[])", [
+            [update.turn_id, stop.turn_id],
+          ]);
+          await tasks.execute(
+            { threadId: snapshot.threadId, turnId: update.turn_id },
+            {
+              action: 'reply',
+              ids: [taskId],
+            },
+            update.message_id,
+          );
+          assert.equal(
+            (
+              await pool.query(
+                "SELECT session_id FROM turns WHERE owner_id=$1 AND message_id=$2 AND source='task'",
+                [ownerId, update.message_id],
+              )
+            ).rows[0].session_id,
+            taskId,
+          );
+          await tasks.execute(
+            { threadId: snapshot.threadId, turnId: stop.turn_id },
+            {
+              action: 'stop',
+            },
+            stop.message_id,
+          );
+          assert.equal((await taskState()).state, 'cancelled');
+          assert.equal(
+            (await pool.query('SELECT status FROM turns WHERE id=$1', [stop.turn_id])).rows[0]
+              .status,
+            'running',
+          );
+        },
+      );
+      await t.test(
+        'the Cedar relay accepts bearer-authenticated chat and reconciles only exact requests',
+        async () => {
+          const { createCedarTransport } = await import('../src/providers/chat-sdk/cedar.ts');
+          const { createRegisteredMessagingTransport } =
+            await import('../src/providers/chat-sdk/combined.ts');
+          const { clearChatContext } = await import('../src/server/thread.ts');
+          const channels = application.channels!;
+          await channels.replaceTransport(
+            createRegisteredMessagingTransport(cedarChannel.id, createCedarTransport()),
+          );
+          const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+          const snapshot = async () => {
+            const response = await application.app.inject({ url: '/api/state', headers: bearer });
+            assert.equal(response.statusCode, 200, response.body);
+            const state = response.json();
+            return {
+              threadId: state.threadId as string,
+              chatClearedAt: (state.chatClearedAt ?? null) as string | null,
+            };
+          };
+          const getStatus = (wireHeaders: Record<string, string>, activity = false) =>
+            application.app.inject({
+              url: cedarChannel.statusPath + (activity ? '?activity=1' : ''),
+              headers: wireHeaders,
+            });
+          const send = (payload: Record<string, unknown>, wireHeaders = bearer) =>
+            application.app.inject({
+              method: 'POST',
+              url: cedarChannel.messagesPath,
+              headers: wireHeaders,
+              payload,
+            });
+          const state = await snapshot();
+          const message = {
+            ...state,
+            messageId: randomUUID(),
+            text: 'Summarize the synthetic release in 120 words.',
+            queuedOffline: true,
+          };
+          assert.equal((await getStatus(headers)).statusCode, 401);
+          assert.equal((await getStatus(headers, true)).statusCode, 401);
+          assert.equal(
+            (await getStatus({ ...bearer, authorization: 'Bearer synthetic-wrong-key' }))
+              .statusCode,
+            401,
+          );
+          assert.equal(
+            (await send(message, { host: headers.host, authorization: '' })).statusCode,
+            401,
+          );
+          assert.deepEqual((await getStatus(bearer)).json(), { version: 1, messages: true });
+          assert.deepEqual(
+            (
+              await application.app.inject({
+                url: cedarChannel.statusPath + '?queueing=1',
+                headers: bearer,
+              })
+            ).json(),
+            { version: 1, messages: true, stableMessageIds: true },
+          );
+          assert.equal((await send({ ...message, channel: 'telegram' })).statusCode, 400);
+          assert.equal((await send({ ...message, queuedOffline: false })).statusCode, 400);
+          assert.equal(
+            (await send({ ...message, replyToMessageId: randomUUID() })).statusCode,
+            400,
+          );
+          const accepted = await send(message);
+          assert.equal(accepted.statusCode, 202, accepted.body);
+          const receipt = accepted.json();
+          assert.equal(receipt.messageId, message.messageId);
+          await channels.drain();
+          const saved = (
+            await pool.query(
+              `SELECT i.turn_id,u.explicit_new,u.session_id,m.text,i.received_at,i.channel FROM channel_inbox i
+             JOIN turns u ON u.id=i.turn_id AND u.owner_id=i.owner_id
+             JOIN messages m ON m.id=i.message_id AND m.owner_id=i.owner_id WHERE i.message_id=$1`,
+              [receipt.messageId],
+            )
+          ).rows[0];
+          assert.equal(saved.explicit_new, true);
+          assert.equal(saved.session_id, saved.turn_id);
+          assert.equal(saved.text, message.text);
+          assert.equal(await channels.ownerChannel(), 'web');
+          for (const fixture of [
+            { owner: 'another-synthetic-owner', provider: cedarChannel.id, state: 'submitted' },
+            { owner: ownerId, provider: 'telegram', state: 'submitted' },
+            { owner: ownerId, provider: cedarChannel.id, state: 'discarded' },
+          ]) {
+            await pool.query(
+              `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,
+                 received_at,state,owner_id,channel)
+               VALUES($1,$2,$3,$4,$5,'Synthetic unrelated text',now() + interval '1 hour',$6,$7,$8)`,
+              [
+                randomUUID(),
+                fixture.provider,
+                cedarChannel.accountId,
+                cedarChannel.senderId,
+                state.threadId,
+                fixture.state,
+                fixture.owner,
+                saved.channel,
+              ],
+            );
+          }
+          const activity = { lastMessageAtMs: saved.received_at.getTime() };
+          const report = await getStatus(bearer, true);
+          assert.equal(report.headers['cache-control'], 'no-store');
+          assert.deepEqual(report.json(), { version: 1, messages: true, activity });
+          assert.deepEqual((await getStatus(bearer)).json(), { version: 1, messages: true });
+          const replay = await send(message);
+          assert.equal(replay.statusCode, 202, replay.body);
+          assert.deepEqual(replay.json(), { messageId: receipt.messageId, turnId: saved.turn_id });
+          assert.equal((await send({ ...message, text: 'Different contents' })).statusCode, 409);
+          const assistantId = randomUUID();
+          await pool.query(
+            `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+           VALUES($1,$2,'assistant','Synthetic relay reply',$3,$4)`,
+            [assistantId, ownerId, state.threadId, saved.turn_id],
+          );
+          await channels.drain();
+          const delivery = (
+            await pool.query(
+              'SELECT state,provider_message_id,approval_delivery FROM channel_outbox WHERE message_id=$1',
+              [assistantId],
+            )
+          ).rows[0];
+          assert.deepEqual(delivery, {
+            state: 'sent',
+            provider_message_id: assistantId,
+            approval_delivery: null,
+          });
+          const visible = (
+            await application.app.inject({ url: '/api/state', headers: bearer })
+          ).json();
+          assert.ok(visible.messages.some((item: { id: string }) => item.id === assistantId));
+          assert.ok(
+            visible.messages.some(
+              (item: { id: string; role: string }) =>
+                item.id === message.messageId && item.role === 'user',
+            ),
+          );
+          const readProgress = async () => {
+            const response = await application.app.inject({ url: '/api/state', headers: bearer });
+            assert.equal(response.statusCode, 200, response.body);
+            return response.json().cedarProgress;
+          };
+          assert.equal(await readProgress(), undefined);
+          const callId = randomUUID();
+          await pool.query("UPDATE turns SET status='running',started_at=now() WHERE id=$1", [
+            saved.turn_id,
+          ]);
+          await pool.query(
+            `INSERT INTO turn_events(id,turn_id,type,summary,call_id,site,detail)
+             VALUES($1,$2,'tool_start','web search',$3,'hidden.example','private synthetic query')`,
+            [randomUUID(), saved.turn_id, callId],
+          );
+          const progress = { turnId: saved.turn_id, messageId: assistantId, kind: 'searchWeb' };
+          assert.deepEqual(await readProgress(), [progress]);
+          const progressContexts = async (wire: Record<string, string> = bearer) => {
+            const response = await application.app.inject({ url: '/api/state', headers: wire });
+            assert.equal(response.statusCode, 200, response.body);
+            return response.json().cedarProgressContexts;
+          };
+          const checkContext = (type: string, name: string) => [
+            {
+              turnId: saved.turn_id,
+              messageId: assistantId,
+              context: { type, name, userMessageId: message.messageId },
+            },
+          ];
+          assert.equal(await progressContexts(), undefined);
+          await pool.query('UPDATE messages SET text=$2 WHERE id=$1', [
+            message.messageId,
+            'Search Lunar Calendar using Lunar Almanac and read example.com or host.ts.net.',
+          ]);
+          await pool.query("UPDATE turn_events SET detail='lunar calendar' WHERE call_id=$1", [
+            callId,
+          ]);
+          assert.deepEqual(await progressContexts(), checkContext('search', 'Lunar Calendar'));
+          assert.equal(await progressContexts(headers), undefined);
+          await pool.query(
+            "UPDATE turn_events SET summary='fetch content',site='example.com' WHERE call_id=$1",
+            [callId],
+          );
+          assert.deepEqual(await progressContexts(), checkContext('website', 'example.com'));
+          await pool.query("UPDATE turn_events SET site='host.ts.net' WHERE call_id=$1", [callId]);
+          assert.equal(await progressContexts(), undefined);
+          await pool.query(
+            "UPDATE turn_events SET summary='web search',site='hidden.example',detail='private synthetic query' WHERE call_id=$1",
+            [callId],
+          );
+          const sourceId = (
+            await pool.query('SELECT source_id FROM turns WHERE id=$1', [saved.turn_id])
+          ).rows[0].source_id;
+          await pool.query("UPDATE turns SET source='resume',source_id=$2 WHERE id=$1", [
+            saved.turn_id,
+            `task-check:${randomUUID()}:1`,
+          ]);
+          assert.equal(await readProgress(), undefined);
+          await pool.query("UPDATE turns SET source='user',source_id=$2 WHERE id=$1", [
+            saved.turn_id,
+            sourceId,
+          ]);
+          await pool.query("UPDATE channel_outbox SET state='pending' WHERE message_id=$1", [
+            assistantId,
+          ]);
+          assert.equal(await readProgress(), undefined);
+          await pool.query("UPDATE channel_outbox SET state='sent' WHERE message_id=$1", [
+            assistantId,
+          ]);
+          const savedChannel = (
+            await pool.query('SELECT channel FROM turns WHERE id=$1', [saved.turn_id])
+          ).rows[0].channel;
+          await pool.query("UPDATE turns SET channel='web' WHERE id=$1", [saved.turn_id]);
+          assert.equal(await readProgress(), undefined);
+          await pool.query('UPDATE turns SET channel=$2 WHERE id=$1', [
+            saved.turn_id,
+            savedChannel,
+          ]);
+          await pool.query('UPDATE messages SET text=$2 WHERE id=$1', [
+            assistantId,
+            'Continue at https://private-nod.example/payments/synthetic.',
+          ]);
+          assert.equal(await readProgress(), undefined);
+          await pool.query("UPDATE messages SET text='Synthetic relay reply' WHERE id=$1", [
+            assistantId,
+          ]);
+          await pool.query(
+            `INSERT INTO turn_events(id,turn_id,type,summary,call_id)
+             VALUES($1,$2,'tool_complete','web search',$3),($4,$2,'step','Private synthetic step',NULL)`,
+            [randomUUID(), saved.turn_id, callId, randomUUID()],
+          );
+          assert.deepEqual(await readProgress(), [{ ...progress, kind: 'taskStep' }]);
+          const progressDetails = async (wire: Record<string, string> = bearer) => {
+            const response = await application.app.inject({ url: '/api/state', headers: wire });
+            assert.equal(response.statusCode, 200, response.body);
+            return response.json().cedarProgressDetails;
+          };
+          assert.equal(await progressDetails(), undefined);
+          const appCall = randomUUID();
+          await pool.query(
+            `INSERT INTO turn_events(id,turn_id,type,summary,call_id,site,detail)
+              VALUES($1,$2,'tool_start','apps',$3,'Gmail','synthetic account detail')`,
+            [randomUUID(), saved.turn_id, appCall],
+          );
+          const appProgress = {
+            turnId: saved.turn_id,
+            messageId: assistantId,
+            detail: { type: 'tool', name: 'gmail' },
+          };
+          assert.deepEqual(await progressDetails(), [appProgress]);
+          await pool.query("UPDATE turn_events SET site='Lunar Almanac' WHERE call_id=$1", [
+            appCall,
+          ]);
+          assert.deepEqual(await progressContexts(), checkContext('connector', 'Lunar Almanac'));
+          await pool.query('UPDATE messages SET hidden_at=clock_timestamp() WHERE id=$1', [
+            message.messageId,
+          ]);
+          assert.equal(await progressContexts(), undefined);
+          await pool.query('UPDATE messages SET hidden_at=NULL,text=$2 WHERE id=$1', [
+            message.messageId,
+            message.text,
+          ]);
+          assert.equal(await progressDetails(headers), undefined);
+          await pool.query(
+            "UPDATE turn_events SET site='Private Fixture Connector' WHERE call_id=$1",
+            [appCall],
+          );
+          assert.deepEqual(await progressDetails(), [
+            { ...appProgress, detail: { type: 'tool', name: 'connectedApp' } },
+          ]);
+          await pool.query("UPDATE turn_events SET site='Gmail' WHERE call_id=$1", [appCall]);
+          const taskId = randomUUID();
+          await pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,source_message_id,message_id,title,
+              done_when,now_text,steps,step_index,applied_revision)
+              VALUES($1,$2,$3,$4,$5,$6,'Prepare notes','Notes prepared','Private scratch status',$7,1,1)`,
+            [
+              taskId,
+              ownerId,
+              saved.turn_id,
+              saved.session_id,
+              message.messageId,
+              assistantId,
+              JSON.stringify(['Collect the notes', 'Vergleiche die Notizen']),
+            ],
+          );
+          const stepProgress = {
+            ...appProgress,
+            detail: { type: 'step', name: 'Vergleiche die Notizen' },
+          };
+          assert.deepEqual(await progressDetails(), [stepProgress]);
+          for (const unsafeStep of [
+            'Open /vault/synthetic',
+            'Enter the security code 1 2 3 4',
+            'Confirm code １２３４',
+            'Read digits ١ ٢ ٣',
+            'Use password FixtureBlueSky',
+            'Enter API key FixtureBlueSky',
+            'Confirm private signing key FixtureBlueSky',
+            'Enter security code 12\u034f34',
+          ]) {
+            await pool.query('UPDATE tasks SET steps=$2 WHERE id=$1', [
+              taskId,
+              JSON.stringify(['Collect the notes', unsafeStep]),
+            ]);
+            assert.deepEqual(await progressDetails(), [appProgress]);
+          }
+          await pool.query('UPDATE tasks SET steps=$2,revision=2 WHERE id=$1', [
+            taskId,
+            JSON.stringify(['Collect the notes', 'Vergleiche die Notizen']),
+          ]);
+          assert.deepEqual(await progressDetails(), [appProgress]);
+          await pool.query('UPDATE tasks SET applied_revision=2 WHERE id=$1', [taskId]);
+          assert.deepEqual(await progressDetails(), [stepProgress]);
+          const pending = randomUUID();
+          await pool.query(
+            `INSERT INTO vault_payments(id,owner_id,thread_id,turn_id,origin,amount_minor,currency,
+             card_id,fields,document,destinations)
+             VALUES($1,$2,$3,$4,'https://payment.example.invalid',100,'USD','fixture','{}','fixture','{}')`,
+            [pending, ownerId, state.threadId, saved.turn_id],
+          );
+          assert.equal(await progressDetails(), undefined);
+          assert.equal(await readProgress(), undefined);
+          await pool.query("UPDATE vault_payments SET status='cancelled' WHERE id=$1", [pending]);
+          await pool.query(
+            `INSERT INTO turn_events(id,turn_id,type,summary)
+             VALUES($1,$2,'retry','Synthetic private provider switch')`,
+            [randomUUID(), saved.turn_id],
+          );
+          assert.deepEqual(await progressDetails(), [
+            { ...appProgress, detail: { type: 'tool', name: 'retrying' } },
+          ]);
+          await pool.query("UPDATE turns SET status='succeeded',finished_at=now() WHERE id=$1", [
+            saved.turn_id,
+          ]);
+          assert.equal(await readProgress(), undefined);
+          const collision = await send({ ...message, messageId: assistantId });
+          assert.equal(collision.statusCode, 409);
+          assert.equal(
+            (
+              await pool.query('SELECT 1 FROM channel_inbox WHERE source_id=$1', [
+                'channel:cedar:companion:' + assistantId,
+              ])
+            ).rowCount,
+            0,
+          );
+
+          await clearChatContext(state.threadId, randomUUID(), { acknowledge: false });
+          assert.equal((await send(message)).statusCode, 409);
+          assert.deepEqual((await getStatus(bearer, true)).json(), {
+            version: 1,
+            messages: true,
+            activity,
+          });
+          const staleId = randomUUID();
+          assert.equal((await send({ ...message, messageId: staleId })).statusCode, 409);
+          assert.equal(
+            (
+              await pool.query('SELECT 1 FROM channel_inbox WHERE source_id=$1', [
+                'channel:cedar:companion:' + staleId,
+              ])
+            ).rowCount,
+            0,
+          );
+          assert.equal(
+            (
+              await send({
+                ...(await snapshot()),
+                messageId: randomUUID(),
+                text: 'Continue after the clear.',
+              })
+            ).statusCode,
+            202,
+          );
+        },
+      );
+      await t.test(
+        'Cedar accepts explicit captionless files once, retains their exact bytes, and projects only a count',
+        async () => {
+          const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+          const snapshot = async () => {
+            const state = await application.app.inject({ url: '/api/state', headers: bearer });
+            assert.equal(state.statusCode, 200, state.body);
+            return state.json();
+          };
+          const { threadId, chatClearedAt = null } = await snapshot();
+          const route = cedarChannel.attachmentsPath;
+          assert.equal((await application.app.inject({ url: route, headers })).statusCode, 401);
+          assert.deepEqual((await application.app.inject({ url: route, headers: bearer })).json(), {
+            version: 1,
+            attachments: true,
+          });
+          const first = Buffer.from('Synthetic file.');
+          const second = Buffer.from([1, 2, 3, 4]);
+          const message = {
+            threadId,
+            chatClearedAt,
+            messageId: randomUUID(),
+            text: '',
+            files: [
+              { name: 'Fixture café.txt', mimeType: 'text/plain', size: first.length },
+              { name: 'Fixture.wav', mimeType: 'audio/wav', size: second.length },
+            ],
+          };
+          const send = (draft: object, bytes: Buffer[] = [first, second], wireHeaders = bearer) =>
+            injectCedarUpload(draft, bytes, wireHeaders);
+          assert.equal(
+            (await send(message, [first, second], { ...bearer, authorization: '' })).statusCode,
+            401,
+          );
+          assert.equal((await send(message, [first])).statusCode, 400);
+          assert.equal(
+            (await send({ ...message, text: 'My security code is 7 9 2 6.' })).statusCode,
+            422,
+          );
+          const accepted = await send(message);
+          assert.equal(accepted.statusCode, 202, accepted.body);
+          const receipt = accepted.json();
+          assert.equal(receipt.messageId, message.messageId);
+          const row = (
+            await pool.query(
+              `SELECT m.text,m.attachments,u.explicit_new,u.session_id,u.id FROM messages m
+             JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id WHERE m.id=$1`,
+              [receipt.messageId],
+            )
+          ).rows[0];
+          assert.equal(row.text, '');
+          assert.equal(row.explicit_new, true);
+          assert.equal(row.session_id, receipt.turnId);
+          assert.deepEqual(
+            row.attachments.map(({ name }: { name: string }) => name),
+            message.files.map(({ name }) => name),
+          );
+          const stored = (
+            await pool.query(
+              'SELECT name, storage_path FROM artifacts WHERE id=ANY($1::uuid[]) ORDER BY name',
+              [row.attachments.map(({ id }: { id: string }) => id)],
+            )
+          ).rows;
+          assert.equal(stored.length, 2);
+          assert.deepEqual(await readFile(stored[0].storage_path), first);
+          assert.deepEqual(await readFile(stored[1].storage_path), second);
+          assert.deepEqual((await send(message)).json(), receipt);
+          assert.equal((await send(message, [first, Buffer.from([1, 2, 3, 5])])).statusCode, 409);
+          assert.equal((await send({ ...message, text: 'Different caption' })).statusCode, 409);
+          assert.equal((await send({ ...message, chatClearedAt: 'stale' })).statusCode, 409);
+          const { files: _, ...textOnly } = message;
+          assert.equal(
+            (
+              await application.app.inject({
+                method: 'POST',
+                url: cedarChannel.messagesPath,
+                headers: bearer,
+                payload: { ...textOnly, text: 'Text using the same UUID.' },
+              })
+            ).statusCode,
+            409,
+          );
+          const state = await snapshot();
+          assert.ok(
+            state.cedarUploadCounts.some(
+              ({ messageId, count }: { messageId: string; count: number }) =>
+                messageId === message.messageId && count === 2,
+            ),
+          );
+          assert.equal(
+            (await send({ ...message, messageId: randomUUID(), text: '/clear' })).statusCode,
+            202,
+          );
+          assert.equal((await snapshot()).chatClearedAt, chatClearedAt ?? undefined);
+          const maxBytes = 50 * 1024 * 1024;
+          const large = Buffer.alloc(maxBytes, 0x3c);
+          const atLimit = {
+            ...message,
+            messageId: randomUUID(),
+            files: [
+              { name: 'Synthetic-limit.bin', mimeType: 'application/octet-stream', size: maxBytes },
+            ],
+          };
+          const acceptedLarge = await send(atLimit, [large]);
+          assert.equal(acceptedLarge.statusCode, 202, acceptedLarge.body);
+          assert.equal(
+            (
+              await pool.query(
+                `SELECT a.size FROM artifacts a JOIN messages m ON m.attachments->0->>'id'=a.id::text WHERE m.id=$1`,
+                [atLimit.messageId],
+              )
+            ).rows[0].size,
+            maxBytes,
+          );
+          const overLimit = {
+            ...atLimit,
+            messageId: randomUUID(),
+            files: [
+              ...atLimit.files,
+              { name: 'One-byte.bin', mimeType: 'application/octet-stream', size: 1 },
+            ],
+          };
+          assert.equal((await send(overLimit, [large, Buffer.from([0x3c])])).statusCode, 413);
+        },
+      );
+      await t.test(
+        'Cedar answers the exact delivered question once with choices or a written reply',
+        async () => {
+          const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+          const { threadId, chatClearedAt = null } = (
+            await application.app.inject({
+              url: '/api/state',
+              headers: bearer,
+            })
+          ).json();
+          const channels = application.channels!;
+          const post = (url: string, payload: Record<string, unknown>) =>
+            application.app.inject({ method: 'POST', url, headers: bearer, payload });
+          const list = async () => {
+            const response = await application.app.inject({
+              url: cedarChannel.questionsPath,
+              headers: bearer,
+            });
+            assert.equal(response.statusCode, 200, response.body);
+            return response.json().cards as Array<Record<string, any>>;
+          };
+          const choices = {
+            multiple: true,
+            options: [
+              { id: randomUUID(), label: 'First', description: 'First description' },
+              { id: randomUUID(), label: 'Second' },
+            ],
+          };
+          const { createArtifactService } = await import('../src/server/artifacts.ts');
+          const artifactService = createArtifactService({
+            database: pool,
+            ownerId,
+            localRoot: dataRoot,
+          });
+          const audio = await artifactService.storeArtifact(
+            Buffer.from('Synthetic speech'),
+            'reply.mp3',
+            'audio/mpeg',
+            threadId,
+          );
+          async function publish(
+            question: string,
+            answerChoices = null as typeof choices | null,
+            attachments: Array<typeof audio> = [],
+          ) {
+            const requestId = randomUUID();
+            const queued = await post(cedarChannel.messagesPath, {
+              threadId,
+              chatClearedAt,
+              messageId: requestId,
+              text: 'Ask a synthetic question.',
+            });
+            assert.equal(queued.statusCode, 202, queued.body);
+            await channels.drain();
+            const { turn_id: turnId } = (
+              await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [requestId])
+            ).rows[0];
+            await pool.query(
+              "UPDATE turns SET status='waiting',waiting_reason='question' WHERE id=$1",
+              [turnId],
+            );
+            const messageId = randomUUID();
+            await pool.query(
+              `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,answer_choices,attachments)
+               VALUES($1,$2,'assistant',$3,$4,$5,$6,$7)`,
+              [
+                messageId,
+                ownerId,
+                question,
+                threadId,
+                turnId,
+                answerChoices,
+                JSON.stringify(attachments),
+              ],
+            );
+            await channels.drain();
+            return { messageId, turnId };
+          }
+
+          assert.equal(
+            (await application.app.inject({ url: cedarChannel.questionsPath, headers })).statusCode,
+            401,
+          );
+          const privateQuestion = await publish(
+            'Continue at https://nod.example.test/payments/private-fixture?',
+          );
+          assert.ok(!(await list()).some((card) => card.messageId === privateQuestion.messageId));
+
+          const unmarked = await publish('Which attachment should Nod use?', null, [audio]);
+          assert.ok(!(await list()).some((card) => card.messageId === unmarked.messageId));
+          const original = await publish('Which items should Nod include?', choices, [
+            { ...audio, source: 'spoken-question' },
+          ]);
+          const offered = (await list()).find((card) => card.messageId === original.messageId)!;
+          assert.ok(offered);
+          assert.equal(offered.question, 'Which items should Nod include?');
+          assert.deepEqual(offered.choices, choices);
+          const { messageId, digest } = offered;
+          await pool.query(
+            "UPDATE channel_outbox SET attachment_delivery='{}' WHERE message_id=$1",
+            [messageId],
+          );
+          assert.ok(!(await list()).some((card) => card.messageId === messageId));
+          await pool.query(
+            'UPDATE channel_outbox SET attachment_delivery=ARRAY[$2::uuid] WHERE message_id=$1',
+            [messageId, audio.id],
+          );
+          const answer = {
+            messageId,
+            threadId,
+            chatClearedAt,
+            digest,
+            answer: {
+              choiceIds: choices.options.map(({ id }) => id.toUpperCase()),
+            },
+          };
+          assert.equal(
+            (await post(cedarChannel.answersPath, { ...answer, chatClearedAt: 'stale' }))
+              .statusCode,
+            409,
+          );
+          assert.equal(
+            (
+              await post(cedarChannel.answersPath, {
+                ...answer,
+                answer: { choiceIds: [randomUUID()] },
+              })
+            ).statusCode,
+            409,
+          );
+          await pool.query('UPDATE messages SET text=$2 WHERE id=$1', [
+            messageId,
+            'A different question',
+          ]);
+          assert.equal((await post(cedarChannel.answersPath, answer)).statusCode, 409);
+          await pool.query('UPDATE messages SET text=$2 WHERE id=$1', [
+            messageId,
+            offered.question,
+          ]);
+          const race = await Promise.all([
+            post(cedarChannel.answersPath, answer),
+            post(cedarChannel.answersPath, answer),
+          ]);
+          assert.deepEqual(
+            race.map((response) => response.statusCode).sort(),
+            [200, 409],
+            race.map((response) => response.body).join(' '),
+          );
+          assert.ok(!(await list()).some((card) => card.messageId === messageId));
+
+          const plain = await publish('What year should Nod use?');
+          const plainCard = (await list()).find((card) => card.messageId === plain.messageId)!;
+          assert.ok(plainCard);
+          const reply = {
+            messageId: plain.messageId,
+            threadId,
+            chatClearedAt,
+            digest: plainCard.digest,
+          };
+          assert.equal(
+            (
+              await post(cedarChannel.answersPath, {
+                ...reply,
+                answer: { text: 'security code: 1234' },
+              })
+            ).statusCode,
+            422,
+          );
+          const paymentId = randomUUID();
+          await pool.query(
+            "UPDATE turns SET channel='web',status='running',waiting_reason=NULL WHERE id=$1",
+            [privateQuestion.turnId],
+          );
+          await pool.query(
+            `INSERT INTO vault_payments(id,owner_id,thread_id,turn_id,origin,amount_minor,currency,
+             card_id,fields,document,destinations)
+             VALUES($1,$2,$3,$4,'https://payment.example.invalid',100,'USD','fixture','{}','fixture','{}')`,
+            [paymentId, ownerId, threadId, privateQuestion.turnId],
+          );
+          const numberAnswer = { ...reply, answer: { text: '2027' } };
+          const running = await post(cedarChannel.answersPath, numberAnswer);
+          assert.equal(running.statusCode, 422, running.body);
+          assert.doesNotMatch(running.body, /2027/u);
+          await pool.query(
+            "UPDATE turns SET status='waiting',waiting_reason='credentials' WHERE id=$1",
+            [privateQuestion.turnId],
+          );
+          const waiting = await post(cedarChannel.answersPath, numberAnswer);
+          assert.equal(waiting.statusCode, 422, waiting.body);
+          assert.doesNotMatch(waiting.body, /2027/u);
+          assert.ok((await list()).some((card) => card.messageId === plain.messageId));
+          assert.equal(
+            (
+              await pool.query('SELECT 1 FROM channel_inbox WHERE source_id=$1', [
+                `cedar-question:${plain.messageId}`,
+              ])
+            ).rowCount,
+            0,
+          );
+          await pool.query("UPDATE vault_payments SET status='cancelled' WHERE id=$1", [paymentId]);
+          const written = await post(cedarChannel.answersPath, numberAnswer);
+          assert.equal(written.statusCode, 200, written.body);
+          const recorded = (
+            await pool.query(
+              `SELECT m.reply_to_message_id,m.text,u.parent_turn_id,m.question_answer
+           FROM messages m JOIN turns u ON u.id=m.turn_id
+           WHERE m.owner_id=$1 AND m.role='user' AND m.reply_to_message_id=ANY($2::uuid[])
+           ORDER BY m.created_at`,
+              [ownerId, [original.messageId, plain.messageId]],
+            )
+          ).rows;
+          assert.deepEqual(recorded, [
+            {
+              reply_to_message_id: original.messageId,
+              text: 'First: First description\nSecond',
+              parent_turn_id: original.turnId,
+              question_answer: { choiceIds: choices.options.map(({ id }) => id) },
+            },
+            {
+              reply_to_message_id: plain.messageId,
+              text: '2027',
+              parent_turn_id: plain.turnId,
+              question_answer: null,
+            },
+          ]);
+
+          const emoji = await publish('Is the summary useful?');
+          await pool.query('UPDATE turns SET session_id=thread_id,explicit_new=false WHERE id=$1', [
+            emoji.turnId,
+          ]);
+          const emojiCard = (await list()).find((card) => card.messageId === emoji.messageId)!;
+          assert.ok(emojiCard);
+          const emojiAnswer = {
+            messageId: emoji.messageId,
+            threadId,
+            chatClearedAt,
+            digest: emojiCard.digest,
+            answer: { text: '👍' },
+          };
+          const emojiRace = await Promise.all([
+            post(cedarChannel.answersPath, emojiAnswer),
+            post(cedarChannel.answersPath, { ...emojiAnswer, answer: { text: '👎' } }),
+          ]);
+          assert.deepEqual(emojiRace.map(({ statusCode }) => statusCode).sort(), [200, 409]);
+          const [{ id: reactionReplyId, text: savedReaction }] = (
+            await pool.query(
+              "SELECT id,text FROM messages WHERE owner_id=$1 AND role='user' AND reply_to_message_id=$2",
+              [ownerId, emoji.messageId],
+            )
+          ).rows;
+          assert.equal(savedReaction, emojiRace[0]!.statusCode === 200 ? '👍' : '👎');
+          const snapshot = (
+            await application.app.inject({ url: '/api/state', headers: bearer })
+          ).json();
+          assert.equal(
+            snapshot.messages.find((item: { id: string }) => item.id === emoji.messageId)?.reaction,
+            savedReaction,
+          );
+          assert.ok(!snapshot.messages.some((item: { id: string }) => item.id === reactionReplyId));
+          assert.ok(!(await list()).some((card) => card.messageId === emoji.messageId));
+          assert.equal(
+            (
+              await post(cedarChannel.answersPath, {
+                ...emojiAnswer,
+                answer: { text: 'Looks useful.' },
+              })
+            ).statusCode,
+            409,
+          );
+          const words = await recentOwnerWords(pool, ownerId, threadId, [reactionReplyId]);
+          assert.equal(
+            words.words.userMessages.find((item) => item.id === reactionReplyId)?.canAuthorize,
+            false,
+          );
+        },
+      );
+      await t.test(
+        'Cedar decisions bind exact plaintext draft and send cards and record them once',
+        async () => {
+          const channels = application.channels!;
+          const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+          const { threadId, chatClearedAt = null } = (
+            await application.app.inject({ url: '/api/state', headers: bearer })
+          ).json();
+          const connectionId = randomUUID();
+          const identity = 'owner@example.test';
+          const binding = JSON.stringify(['synthetic-gmail-account', 'fixture', null, 0]);
+          integrationsConfigured = true;
+          await pool.query(
+            `INSERT INTO app_connections(id,owner_id,slug,account_id,provider_id,account_email)
+           VALUES($1,$2,'gmail','synthetic-gmail-account','fixture',$3)`,
+            [connectionId, ownerId, identity],
+          );
+          const list = (wire: Record<string, string> = bearer) =>
+            application.app.inject({ url: cedarChannel.approvalsPath, headers: wire });
+          const vote = (payload: Record<string, unknown>) =>
+            application.app.inject({
+              method: 'POST',
+              url: cedarChannel.decisionsPath,
+              headers: bearer,
+              payload,
+            });
+          const args = {
+            connectionId,
+            recipient_email: 'recipient@example.test',
+            extra_recipients: ['other@example.test'],
+            subject: 'Synthetic update',
+            body: 'First line.\nSecond line.',
+          };
+          const publish = async (action: string, input: object, details?: object) => {
+            const requestId = randomUUID();
+            const queued = await application.app.inject({
+              method: 'POST',
+              url: cedarChannel.messagesPath,
+              headers: bearer,
+              payload: {
+                threadId,
+                chatClearedAt,
+                messageId: requestId,
+                text: 'Prepare a synthetic action.',
+              },
+            });
+            assert.equal(queued.statusCode, 202, queued.body);
+            await channels.drain();
+            const turn = (
+              await pool.query('SELECT turn_id FROM channel_inbox WHERE message_id=$1', [requestId])
+            ).rows[0].turn_id;
+            await pool.query(
+              "UPDATE turns SET status='waiting',waiting_reason='approval' WHERE id=$1",
+              [turn],
+            );
+            const messageId = randomUUID();
+            const approvalId = randomUUID();
+            await pool.query(
+              `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+             VALUES($1,$2,'assistant',$5,$3,$4)`,
+              [
+                messageId,
+                ownerId,
+                threadId,
+                turn,
+                action === 'GMAIL_SEND_EMAIL'
+                  ? 'Send the synthetic email?'
+                  : 'Save the synthetic draft?',
+              ],
+            );
+            await pool.query(
+              `INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,source_message_id,confirmation_message_id,details)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+              [
+                approvalId,
+                ownerId,
+                threadId,
+                turn,
+                action,
+                input,
+                requestId,
+                messageId,
+                details ?? null,
+              ],
+            );
+            await channels.drain();
+            return { approvalId, messageId, turnId: turn };
+          };
+          try {
+            const details = {
+              account: { identity },
+              verifiedBinding: binding,
+              privateFixture: 'Never echo this',
+            };
+            await publish('GMAIL_CREATE_EMAIL_DRAFT', { ...args, is_html: true }, details);
+            await publish(
+              'GMAIL_CREATE_EMAIL_DRAFT',
+              { ...args, attachment: 'private.txt' },
+              details,
+            );
+            for (const input of [
+              { ...args, subject: 'Confirm at https://nod.example.test/payments/private-fixture' },
+              {
+                ...args,
+                body: 'Continue at https://nod.example.test/credential-requests/synthetic',
+              },
+              { ...args, body: 'password: clearly-synthetic-fixture' },
+              { ...args, subject: 'Quarterly report\u202E.pdf' },
+              { ...args, body: 'Check item \u2067footnote\u2069.' },
+            ]) {
+              await publish('GMAIL_CREATE_EMAIL_DRAFT', input, details);
+            }
+            await publish('GMAIL_CREATE_EMAIL_DRAFT', args);
+            await publish('NOD_vault_allow', { fixture: true }, details);
+            const { approvalId, messageId, turnId } = await publish(
+              'GMAIL_CREATE_EMAIL_DRAFT',
+              args,
+              details,
+            );
+            await publish('GMAIL_SEND_EMAIL', { ...args, bcc: ['hidden@example.test'] }, details);
+            const sendCard = await publish('GMAIL_SEND_EMAIL', args, details);
+            assert.equal((await list(headers)).statusCode, 401);
+            assert.equal(
+              (await list({ ...headers, authorization: 'Bearer invalid' })).statusCode,
+              401,
+            );
+            const response = await list();
+            assert.equal(response.statusCode, 200, response.body);
+            const { cards } = response.json();
+            assert.equal(cards.length, 1);
+            const [{ digest, ...shown }] = cards;
+            assert.deepEqual(shown, {
+              messageId,
+              approvalId,
+              threadId,
+              chatClearedAt,
+              kind: 'gmailDraft',
+              account: identity,
+              recipients: [args.recipient_email, ...args.extra_recipients],
+              subject: args.subject,
+              body: args.body,
+            });
+            const expanded = async () =>
+              (
+                await application.app.inject({
+                  url: cedarChannel.approvalsPath + '?include=send',
+                  headers: bearer,
+                })
+              ).json().cards;
+            const [sendApproval] = (await expanded()).filter(
+              (card: { kind: string }) => card.kind === 'gmailSend',
+            );
+            assert.ok(sendApproval);
+            assert.equal((await expanded()).length, 2);
+            assert.equal(sendApproval.approvalId, sendCard.approvalId);
+            assert.equal(sendApproval.body, args.body);
+            const decision = {
+              messageId,
+              approvalId,
+              threadId,
+              chatClearedAt,
+              digest,
+              approved: true,
+            };
+            const receiptHistory = async (wire: Record<string, string> = bearer) => {
+              const response = await application.app.inject({ url: '/api/state', headers: wire });
+              assert.equal(response.statusCode, 200, response.body);
+              return (response.json().cedarApprovalDecisions ?? []) as Array<{
+                messageId: string;
+                decision: string;
+              }>;
+            };
+            const reaction = async (id: string) =>
+              (
+                await pool.query('SELECT reaction FROM messages WHERE id=$1 AND owner_id=$2', [
+                  id,
+                  ownerId,
+                ])
+              ).rows[0].reaction;
+            assert.equal((await vote({ ...decision, digest: '0'.repeat(64) })).statusCode, 409);
+            assert.equal((await vote({ ...decision, approvalId: randomUUID() })).statusCode, 409);
+            assert.equal(await reaction(messageId), null);
+            const feedback = await application.app.inject({
+              method: 'POST',
+              url: cedarChannel.commandsPath,
+              headers: bearer,
+              payload: {
+                requestId: randomUUID(),
+                threadId,
+                chatClearedAt,
+                command: 'react',
+                target: messageId,
+                reaction: '👎',
+              },
+            });
+            assert.equal(feedback.statusCode, 200, feedback.body);
+            assert.equal(await reaction(messageId), '👎');
+            assert.deepEqual(await receiptHistory(), []);
+            assert.equal(
+              (await pool.query('SELECT status FROM approvals WHERE id=$1', [approvalId])).rows[0]
+                .status,
+              'pending',
+            );
+            assert.equal(
+              (await vote({ ...decision, chatClearedAt: 'another clear marker' })).statusCode,
+              409,
+            );
+            await pool.query('UPDATE app_connections SET watch_revision=1 WHERE id=$1', [
+              connectionId,
+            ]);
+            assert.deepEqual((await list()).json(), { cards: [] });
+            assert.equal((await vote(decision)).statusCode, 409);
+            await pool.query('UPDATE app_connections SET watch_revision=0 WHERE id=$1', [
+              connectionId,
+            ]);
+            const decisions = await Promise.all([vote(decision), vote(decision)]);
+            assert.deepEqual(decisions.map((result) => result.statusCode).sort(), [200, 409]);
+            assert.deepEqual(decisions.find((result) => result.statusCode === 200)?.json(), {
+              recorded: true,
+            });
+            assert.deepEqual((await list()).json(), { cards: [] });
+            assert.equal(await reaction(messageId), '👍');
+            assert.equal(await reaction(sendCard.messageId), null);
+            assert.deepEqual(await receiptHistory(), [{ messageId, decision: 'approved' }]);
+            assert.deepEqual(await receiptHistory(headers), []);
+            const recorded = (
+              await pool.query(
+                `SELECT a.status,u.parent_turn_id,u.source,m.approval_answer
+               FROM approvals a JOIN turns u ON u.id=a.execution_turn_id AND u.owner_id=a.owner_id
+               JOIN messages m ON m.id=u.message_id AND m.owner_id=u.owner_id WHERE a.id=$1`,
+                [approvalId],
+              )
+            ).rows[0];
+            assert.deepEqual(recorded, {
+              status: 'confirmed',
+              parent_turn_id: turnId,
+              source: 'resume',
+              approval_answer: true,
+            });
+            const sendDecision = {
+              ...decision,
+              approvalId: sendApproval.approvalId,
+              messageId: sendApproval.messageId,
+              digest: sendApproval.digest,
+            };
+            assert.equal((await vote({ ...sendDecision, digest })).statusCode, 409);
+            assert.equal((await vote(sendDecision)).statusCode, 200);
+            assert.equal((await vote(sendDecision)).statusCode, 409);
+            assert.equal(
+              (await pool.query('SELECT status FROM approvals WHERE id=$1', [sendCard.approvalId]))
+                .rows[0].status,
+              'confirmed',
+            );
+            const rejected = await publish('GMAIL_CREATE_EMAIL_DRAFT', args, details);
+            const [declineCard] = (await list()).json().cards;
+            assert.equal(declineCard.approvalId, rejected.approvalId);
+            const decline = await vote({
+              ...decision,
+              approvalId: declineCard.approvalId,
+              messageId: declineCard.messageId,
+              digest: declineCard.digest,
+              approved: false,
+            });
+            assert.equal(decline.statusCode, 200, decline.body);
+            assert.equal(await reaction(declineCard.messageId), '👎');
+            const removed = await application.app.inject({
+              method: 'POST',
+              url: cedarChannel.commandsPath,
+              headers: bearer,
+              payload: {
+                requestId: randomUUID(),
+                threadId,
+                chatClearedAt,
+                command: 'react',
+                target: declineCard.messageId,
+                reaction: null,
+              },
+            });
+            assert.equal(removed.statusCode, 200, removed.body);
+            assert.equal(await reaction(declineCard.messageId), null);
+            const history = await receiptHistory();
+            assert.equal(history.length, 3);
+            assert.ok(
+              history.some(
+                (receipt) =>
+                  receipt.messageId === declineCard.messageId && receipt.decision === 'declined',
+              ),
+            );
+            await pool.query(
+              "UPDATE turns SET channel='web' FROM approvals a WHERE turns.id=a.execution_turn_id AND a.id=$1",
+              [sendCard.approvalId],
+            );
+            const foreign = await receiptHistory();
+            assert.ok(!foreign.some((receipt) => receipt.messageId === sendCard.messageId));
+            assert.equal(
+              (await pool.query('SELECT status FROM approvals WHERE id=$1', [rejected.approvalId]))
+                .rows[0].status,
+              'declined',
+            );
+          } finally {
+            await pool.query('DELETE FROM app_connections WHERE id=$1 AND owner_id=$2', [
+              connectionId,
+              ownerId,
+            ]);
+            integrationsConfigured = false;
+          }
+        },
+      );
+      await t.test('Cedar task commands are typed, scoped, and recorded once', async () => {
+        const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+        const { threadId, chatClearedAt = null } = (
+          await application.app.inject({
+            url: '/api/state',
+            headers: bearer,
+          })
+        ).json();
+        const post = (payload: Record<string, unknown>) =>
+          application.app.inject({
+            method: 'POST',
+            url: cedarChannel.commandsPath,
+            headers: bearer,
+            payload,
+          });
+        const capability = await application.app.inject({
+          url: cedarChannel.commandsPath,
+          headers: bearer,
+        });
+        assert.deepEqual(capability.json(), { available: true });
+        const command = { requestId: randomUUID(), threadId, chatClearedAt, command: 'tasks' };
+        const list = await post(command);
+        assert.equal(list.statusCode, 200, list.body);
+        await application.channels!.drain();
+        assert.ok(
+          (
+            await pool.query(
+              `SELECT 1 FROM channel_outbox o JOIN messages m ON m.id=o.message_id
+           WHERE o.source_id=$1 AND o.state='sent' AND m.text<>''`,
+              [`cedar-command:${command.requestId}`],
+            )
+          ).rowCount,
+        );
+        assert.equal((await post(command)).statusCode, 200);
+        assert.equal((await post({ ...command, command: 'stop' })).statusCode, 409);
+        assert.equal(
+          (
+            await post({
+              ...command,
+              requestId: randomUUID(),
+              command: 'stop',
+              target: randomUUID(),
+            })
+          ).statusCode,
+          409,
+        );
+        assert.equal(
+          (await post({ ...command, requestId: randomUUID(), chatClearedAt: 'old' })).statusCode,
+          409,
+        );
+        const shown = (
+          await pool.query(
+            `SELECT m.id FROM messages m JOIN channel_outbox o ON o.message_id=m.id
+           JOIN channel_inbox i ON i.source_id=o.source_id
+           JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+           WHERE m.thread_id=$1 AND m.owner_id=$2 AND m.role='assistant' AND m.hidden_at IS NULL
+             AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+             AND i.provider='cedar' AND o.state='sent' AND o.provider_message_ids=ARRAY[m.id::text]
+             AND NOT EXISTS (SELECT 1 FROM approvals ap WHERE ap.owner_id=m.owner_id AND ap.confirmation_message_id=m.id)
+           ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,
+            [threadId, ownerId],
+          )
+        ).rows[0];
+        assert.ok(shown);
+        const quote = {
+          threadId,
+          chatClearedAt,
+          messageId: randomUUID(),
+          replyToMessageId: shown.id.toUpperCase(),
+          text: 'yes',
+        };
+        const send = (payload: Record<string, unknown>) =>
+          application.app.inject({
+            method: 'POST',
+            url: cedarChannel.messagesPath,
+            headers: bearer,
+            payload,
+          });
+        const quoted = await send(quote);
+        assert.equal(quoted.statusCode, 202, quoted.body);
+        await application.channels!.drain();
+        const submitted = (
+          await pool.query(
+            `SELECT m.reply_to_message_id,u.parent_turn_id,u.explicit_new FROM messages m
+           JOIN turns u ON u.id=m.turn_id WHERE m.id=$1`,
+            [quote.messageId],
+          )
+        ).rows[0];
+        assert.deepEqual(submitted, {
+          reply_to_message_id: shown.id,
+          parent_turn_id: null,
+          explicit_new: true,
+        });
+        const context = await recentOwnerWords(
+          pool,
+          ownerId,
+          threadId,
+          [quote.messageId],
+          null,
+          true,
+        );
+        const quoteIndex = context.words.userMessages.findIndex(({ id }) => id === quote.messageId);
+        assert.ok(context.words.userMessages[quoteIndex]?.replyTo);
+        assert.equal(context.words.userMessages[quoteIndex]?.canAuthorize, false);
+        assert.equal(
+          trustBasis({ run: true, source: `message:${quoteIndex}` }, context.words),
+          undefined,
+        );
+        assert.deepEqual(context.evidence(quote.messageId).messages, []);
+        const draftId = randomUUID();
+        const bugMessageId = randomUUID();
+        const bugSummary = 'Opening the synthetic task list returns an error.';
+        await pool.query(
+          'INSERT INTO feedback_drafts(id,owner_id,thread_id,summary) VALUES($1,$2,$3,$4)',
+          [draftId, ownerId, threadId, bugSummary],
+        );
+        await pool.query(
+          `INSERT INTO messages (id,owner_id,role,text,thread_id,turn_id,presentation)
+           SELECT $1,$2,'assistant','',$3,id,jsonb_build_object(
+             'version',1,'title','Bug report for the Nod team','sources','[]'::jsonb,
+             'type','bug-report','draftId',$5::text,'summary',$6::text)
+           FROM turns WHERE message_id=$4`,
+          [bugMessageId, ownerId, threadId, quote.messageId, draftId, bugSummary],
+        );
+        await application.channels!.drain();
+        const bugReports = async () => {
+          const response = await application.app.inject({
+            url: cedarChannel.bugReportsPath,
+            headers: bearer,
+          });
+          assert.equal(response.statusCode, 200, response.body);
+          return response.json().cards as Array<{
+            messageId: string;
+            digest: string;
+            summary: string;
+            recipient: string;
+            status: string;
+          }>;
+        };
+        assert.equal(
+          (await application.app.inject({ url: cedarChannel.bugReportsPath, headers })).statusCode,
+          401,
+        );
+        const bug = (await bugReports()).find((card) => card.messageId === bugMessageId);
+        assert.ok(bug);
+        assert.equal(bug.status, 'ready');
+        assert.equal(bug.summary, bugSummary);
+        assert.equal(bug.recipient, 'feedback.example.test');
+        const sendBug = (payload: object) =>
+          application.app.inject({
+            method: 'POST',
+            url: cedarChannel.bugReportsPath,
+            headers: bearer,
+            payload,
+          });
+        const bugDecision = {
+          messageId: bugMessageId,
+          threadId,
+          chatClearedAt,
+          digest: bug.digest,
+        };
+        assert.equal(
+          (await sendBug({ ...bugDecision, summary: 'Different summary' })).statusCode,
+          400,
+        );
+        assert.equal((await sendBug({ ...bugDecision, digest: '0'.repeat(64) })).statusCode, 409);
+        assert.equal(feedbackSends.length, 0);
+        const sentBug = await sendBug(bugDecision);
+        assert.equal(sentBug.statusCode, 200, sentBug.body);
+        assert.deepEqual(sentBug.json(), { status: 'sent' });
+        assert.equal((await sendBug(bugDecision)).statusCode, 409);
+        assert.equal(feedbackSends.length, 1);
+        assert.equal(feedbackSends[0]!.feedback, bugSummary);
+        assert.equal(feedbackSends[0]!.report, undefined);
+        assert.equal(feedbackSends[0]!.platform, null);
+        assert.equal(feedbackSends[0]!.appVersion, null);
+        assert.equal(feedbackSends[0]!.appRelease, null);
+        assert.deepEqual(feedbackSends[0]!.attachments, []);
+        assert.equal(
+          (await bugReports()).find((card) => card.messageId === bugMessageId)?.status,
+          'sent',
+        );
+        const taskId = randomUUID();
+        const taskMessageId = randomUUID();
+        await pool.query(
+          `INSERT INTO messages (id,owner_id,role,text,thread_id,turn_id)
+           SELECT $1,$2,'assistant','Fixture task started',$3,id FROM turns WHERE message_id=$4`,
+          [taskMessageId, ownerId, threadId, quote.messageId],
+        );
+        await pool.query(
+          `INSERT INTO tasks (id,owner_id,turn_id,session_id,message_id,title,done_when,now_text,steps,step_index)
+           SELECT $1,$2,id,$1,$3,'Fixture task','Compare the saved options','Checking results',$5,1
+           FROM turns WHERE message_id=$4`,
+          [
+            taskId,
+            ownerId,
+            taskMessageId,
+            quote.messageId,
+            JSON.stringify([
+              'Collect sources',
+              'Continue at https://nod.example.invalid/payments/fixture',
+            ]),
+          ],
+        );
+        await application.channels!.drain();
+        const taskRevision = async () =>
+          (
+            await pool.query(
+              'SELECT turn_id,revision,state FROM tasks WHERE id=$1 AND owner_id=$2',
+              [taskId, ownerId],
+            )
+          ).rows[0];
+        const taskBeforeQuote = await taskRevision();
+        const taskQuote = { ...quote, messageId: randomUUID(), replyToMessageId: taskMessageId };
+        const taskQuoted = await send(taskQuote);
+        assert.equal(taskQuoted.statusCode, 202, taskQuoted.body);
+        await application.channels!.drain();
+        assert.deepEqual(await taskRevision(), taskBeforeQuote);
+        assert.deepEqual(
+          (
+            await pool.query(
+              `SELECT u.explicit_new,u.task_id,m.reply_to_message_id
+               FROM turns u JOIN messages m ON m.id=u.message_id AND m.owner_id=u.owner_id
+               WHERE m.id=$1 AND m.owner_id=$2`,
+              [taskQuote.messageId, ownerId],
+            )
+          ).rows[0],
+          { explicit_new: true, task_id: null, reply_to_message_id: taskMessageId },
+        );
+        const { submitUserMessage } = await import('../src/server/thread.ts');
+        await submitUserMessage(
+          'Quote the task in a separate request.',
+          [],
+          { threadId, explicitNew: true, replyToMessageId: taskMessageId },
+          undefined,
+          async () => {
+            assert.fail('An explicit new turn must not resolve its quote as a task reply.');
+          },
+        );
+        const taskStatus = {
+          ...command,
+          requestId: randomUUID(),
+          command: 'status',
+          target: taskMessageId,
+        };
+        const statusReply = await post(taskStatus);
+        assert.equal(statusReply.statusCode, 200, statusReply.body);
+        const [reportReply] = (
+          await pool.query<{ id: string; text: string; reply_to_message_id: string }>(
+            `SELECT m.id,m.text,m.reply_to_message_id FROM messages m JOIN channel_outbox o ON o.message_id=m.id
+             WHERE o.source_id=$1`,
+            [`cedar-command:${taskStatus.requestId}`],
+          )
+        ).rows;
+        assert.equal(reportReply?.reply_to_message_id, taskMessageId);
+        assert.match(reportReply!.text, /Compare the saved options/u);
+        assert.match(reportReply!.text, /\[x\] Collect sources/u);
+        assert.match(reportReply!.text, /\[ \] Continue/u);
+        assert.doesNotMatch(reportReply!.text, /nod\.example\.invalid/u);
+        await application.channels!.drain();
+        const taskTargets = (
+          await application.app.inject({ url: '/api/state', headers: bearer })
+        ).json().cedarTaskReplies;
+        assert.ok(
+          taskTargets.some(
+            (target: { messageId: string; taskId: string }) =>
+              target.messageId === taskMessageId && target.taskId === taskId,
+          ),
+        );
+        assert.ok(
+          taskTargets.some(
+            (target: { messageId: string; taskId: string }) =>
+              target.messageId === reportReply!.id && target.taskId === taskId,
+          ),
+        );
+        const taskReply = {
+          ...taskQuote,
+          messageId: randomUUID(),
+          replyToMessageId: reportReply!.id,
+          taskReplyId: taskId,
+          text: 'Use the second source for this comparison.',
+        };
+        assert.equal((await send({ ...taskReply, replyToMessageId: undefined })).statusCode, 400);
+        assert.equal(
+          (await send({ ...taskReply, messageId: randomUUID(), taskReplyId: randomUUID() }))
+            .statusCode,
+          409,
+        );
+        assert.equal(
+          (await send({ ...taskReply, messageId: randomUUID(), replyToMessageId: shown.id }))
+            .statusCode,
+          409,
+        );
+        assert.equal(
+          (await send({ ...taskReply, messageId: randomUUID(), chatClearedAt: 'stale' }))
+            .statusCode,
+          409,
+        );
+        await pool.query(
+          "UPDATE channel_outbox SET provider_message_ids='{}' WHERE message_id=$1",
+          [reportReply!.id],
+        );
+        assert.equal((await send({ ...taskReply, messageId: randomUUID() })).statusCode, 409);
+        await pool.query(
+          'UPDATE channel_outbox SET provider_message_ids=ARRAY[message_id::text] WHERE message_id=$1',
+          [reportReply!.id],
+        );
+        await pool.query("UPDATE tasks SET state='done',closed_at=now() WHERE id=$1", [taskId]);
+        const continued = await send(taskReply);
+        assert.equal(continued.statusCode, 202, continued.body);
+        const taskTurnId = continued.json().turnId;
+        assert.ok(taskTurnId);
+        assert.deepEqual(await taskRevision(), {
+          turn_id: taskTurnId,
+          revision: taskBeforeQuote.revision + 1,
+          state: 'open',
+        });
+        assert.deepEqual((await send(taskReply)).json(), continued.json());
+        assert.equal((await send({ ...taskReply, taskReplyId: undefined })).statusCode, 409);
+        const continuedRow = (
+          await pool.query(
+            `SELECT u.session_id,u.parent_turn_id,u.task_id,u.explicit_new,m.reply_to_message_id FROM turns u
+           JOIN messages m ON m.id=u.message_id AND m.owner_id=u.owner_id WHERE u.id=$1`,
+            [taskTurnId],
+          )
+        ).rows[0];
+        assert.deepEqual(continuedRow, {
+          session_id: taskId,
+          parent_turn_id: taskBeforeQuote.turn_id,
+          task_id: taskId,
+          explicit_new: true,
+          reply_to_message_id: reportReply!.id,
+        });
+        const continuedContext = await recentOwnerWords(
+          pool,
+          ownerId,
+          threadId,
+          [taskReply.messageId],
+          taskId,
+          true,
+        );
+        assert.equal(
+          continuedContext.words.userMessages.find(({ id }) => id === taskReply.messageId)
+            ?.canAuthorize,
+          false,
+        );
+        const runningTask = randomUUID();
+        await pool.query(
+          `INSERT INTO turns(id,owner_id,thread_id,channel,session_id,task_id,source,status,prompt)
+           SELECT $1,owner_id,thread_id,channel,session_id,task_id,'task','running','Synthetic running work' FROM turns WHERE id=$2`,
+          [runningTask, taskTurnId],
+        );
+        await pool.query('UPDATE messages SET turn_id=$2 WHERE id=$1', [
+          taskReply.messageId,
+          runningTask,
+        ]);
+        const foldedContext = await recentOwnerWords(
+          pool,
+          ownerId,
+          threadId,
+          [taskReply.messageId],
+          taskId,
+          true,
+        );
+        const foldedIndex = foldedContext.words.userMessages.findIndex(
+          ({ id }) => id === taskReply.messageId,
+        );
+        assert.ok(foldedContext.words.userMessages[foldedIndex]?.replyTo);
+        assert.equal(foldedContext.words.userMessages[foldedIndex]?.canAuthorize, false);
+        assert.equal(
+          trustBasis({ run: true, source: `message:${foldedIndex}` }, foldedContext.words),
+          undefined,
+        );
+        await pool.query("UPDATE turns SET status='succeeded',finished_at=now() WHERE id=$1", [
+          runningTask,
+        ]);
+        await pool.query(
+          "UPDATE turns SET status='waiting',waiting_reason='credentials' WHERE id=$1",
+          [taskTurnId],
+        );
+        const blockedReply = { ...taskReply, messageId: randomUUID() };
+        assert.equal((await send(blockedReply)).statusCode, 409);
+        assert.equal(
+          (await pool.query('SELECT status FROM turns WHERE id=$1', [taskTurnId])).rows[0].status,
+          'waiting',
+        );
+        assert.deepEqual(await taskRevision(), {
+          turn_id: taskTurnId,
+          revision: taskBeforeQuote.revision + 1,
+          state: 'open',
+        });
+        assert.equal(
+          (await pool.query('SELECT 1 FROM messages WHERE id=$1', [blockedReply.messageId]))
+            .rowCount,
+          0,
+        );
+        await pool.query(
+          "UPDATE turns SET status='succeeded',waiting_reason=NULL,finished_at=now() WHERE id=$1",
+          [taskTurnId],
+        );
+        const approvalId = randomUUID();
+        await pool.query("UPDATE turns SET status='running',finished_at=NULL WHERE id=$1", [
+          taskTurnId,
+        ]);
+        const deferred = await send({
+          ...taskReply,
+          messageId: randomUUID(),
+          text: 'Compare the third source too.',
+        });
+        assert.equal(deferred.statusCode, 202, deferred.body);
+        assert.deepEqual(await taskRevision(), {
+          turn_id: taskTurnId,
+          revision: taskBeforeQuote.revision + 1,
+          state: 'open',
+        });
+        assert.deepEqual(
+          (
+            await pool.query('SELECT task_revision,status FROM turns WHERE id=$1', [
+              deferred.json().turnId,
+            ])
+          ).rows[0],
+          { task_revision: 0, status: 'queued' },
+        );
+        await pool.query(
+          "INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args) VALUES($1,$2,$3,$4,'fixture_action','{}')",
+          [approvalId, ownerId, threadId, taskTurnId],
+        );
+        assert.equal(
+          (await send({ ...taskReply, messageId: randomUUID(), text: 'yes' })).statusCode,
+          409,
+        );
+        assert.equal(
+          (await pool.query('SELECT status FROM approvals WHERE id=$1', [approvalId])).rows[0]
+            .status,
+          'pending',
+        );
+        const lateApproval = randomUUID();
+        const lateConfirmation = randomUUID();
+        await pool.query(
+          "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id) VALUES($1,$2,'assistant','Send the synthetic update?',$3,$4)",
+          [lateConfirmation, ownerId, threadId, taskTurnId],
+        );
+        await pool.query(
+          "INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,confirmation_message_id) VALUES($1,$2,$3,$4,'GMAIL_SEND_EMAIL','{}',$5)",
+          [lateApproval, ownerId, threadId, taskTurnId, lateConfirmation],
+        );
+        await pool.query(
+          "UPDATE turns SET status='waiting',waiting_reason='approval' WHERE id=$1",
+          [taskTurnId],
+        );
+        const decline = await application.app.inject({
+          method: 'POST',
+          url: '/api/messages',
+          headers,
+          payload: {
+            threadId,
+            text: 'Decline',
+            replyToMessageId: lateConfirmation,
+            approvalAnswer: { approvalId: lateApproval, approved: false },
+          },
+        });
+        assert.equal(decline.statusCode, 200, decline.body);
+        assert.equal(
+          (await pool.query('SELECT status FROM approvals WHERE id=$1', [lateApproval])).rows[0]
+            .status,
+          'declined',
+        );
+        const stopped = await post({
+          ...command,
+          requestId: randomUUID(),
+          command: 'stop',
+          target: taskMessageId,
+        });
+        assert.equal(stopped.statusCode, 200, stopped.body);
+        assert.equal((await taskRevision()).state, 'cancelled');
+        assert.equal(
+          (await pool.query('SELECT status FROM turns WHERE id=$1', [taskTurnId])).rows[0].status,
+          'cancelled',
+        );
+        assert.equal(
+          (await pool.query('SELECT status FROM approvals WHERE id=$1', [approvalId])).rows[0]
+            .status,
+          'pending',
+        );
+        const restarted = await send({
+          ...taskReply,
+          messageId: randomUUID(),
+          replyToMessageId: taskMessageId,
+        });
+        assert.equal(restarted.statusCode, 202, restarted.body);
+        assert.deepEqual(await taskRevision(), {
+          turn_id: restarted.json().turnId,
+          revision: taskBeforeQuote.revision + 2,
+          state: 'open',
+        });
+        assert.deepEqual(
+          (
+            await pool.query('SELECT status,execution_turn_id FROM approvals WHERE id=$1', [
+              approvalId,
+            ])
+          ).rows[0],
+          { status: 'pending', execution_turn_id: null },
+        );
+        assert.equal((await send({ ...quote, replyToMessageId: undefined })).statusCode, 409);
+        assert.equal(
+          (await send({ ...quote, messageId: randomUUID(), replyToMessageId: randomUUID() }))
+            .statusCode,
+          409,
+        );
+        const turnCount = async () =>
+          (
+            await pool.query('SELECT count(*)::int AS count FROM turns WHERE owner_id=$1', [
+              ownerId,
+            ])
+          ).rows[0].count;
+        const beforeReaction = await turnCount();
+        const reaction = {
+          ...command,
+          requestId: randomUUID(),
+          command: 'react',
+          target: shown.id,
+          reaction: '👍',
+        };
+        const reacted = await post(reaction);
+        assert.equal(reacted.statusCode, 200, reacted.body);
+        assert.equal((await post(reaction)).statusCode, 200);
+        assert.equal((await post({ ...reaction, reaction: '👎' })).statusCode, 409);
+        assert.equal(
+          (await pool.query('SELECT reaction FROM messages WHERE id=$1', [shown.id])).rows[0]
+            .reaction,
+          '👍',
+        );
+        const removed = await post({ ...reaction, requestId: randomUUID(), reaction: null });
+        assert.equal(removed.statusCode, 200, removed.body);
+        assert.equal(
+          (await pool.query('SELECT reaction FROM messages WHERE id=$1', [shown.id])).rows[0]
+            .reaction,
+          null,
+        );
+        assert.equal(await turnCount(), beforeReaction);
+        for (const kind of ['memory', 'usage']) {
+          const report = await post({ ...command, requestId: randomUUID(), command: kind });
+          assert.equal(report.statusCode, 200, report.body);
+        }
+        await application.channels!.drain();
+        const files = () =>
+          application.app.inject({ url: cedarChannel.filesPath, headers: bearer });
+        const noticeState = async () => {
+          const state = await application.app.inject({
+            url: '/api/state?cedarFileNoticeNames=1',
+            headers: bearer,
+          });
+          assert.equal(state.statusCode, 200, state.body);
+          return state.json();
+        };
+        const notices = async () =>
+          ((await noticeState()).cedarFileNotices ?? []) as { messageId: string; kind: string }[];
+        const noticeDetails = async (id: string) =>
+          ((await noticeState()).cedarFileNoticeDetails ?? []).find(
+            (item: { messageId: string }) => item.messageId === id,
+          );
+        const noticeItems = async (id: string) =>
+          ((await noticeState()).cedarFileNoticeItems ?? []).find(
+            (item: { messageId: string }) => item.messageId === id,
+          )?.items;
+        const listing = await files();
+        assert.equal(listing.statusCode, 200, listing.body);
+        const reports = listing.json().files as Array<{
+          id: string;
+          messageId: string;
+          name: string;
+          size: number;
+        }>;
+        assert.ok(
+          reports.some((file) => file.name.endsWith('.md')),
+          listing.body,
+        );
+        assert.ok(
+          reports.some((file) => file.name.endsWith('.pdf')),
+          listing.body,
+        );
+        const reportPath = cedarChannel.filesPath + '/' + reports[0]!.id;
+        const downloaded = await application.app.inject({ url: reportPath, headers: bearer });
+        assert.equal(downloaded.statusCode, 200, downloaded.body);
+        assert.equal(downloaded.headers['content-type'], 'application/octet-stream');
+        assert.equal(downloaded.rawPayload.length, reports[0]!.size);
+        assert.equal((await application.app.inject({ url: reportPath, headers })).statusCode, 401);
+        const report = reports[0]!;
+        const fallbackId = randomUUID();
+        const fallbackText = `Fixture fallback [report](/api/artifacts/${report.id}).`;
+        await pool.query('UPDATE artifacts SET deleting_at=now() WHERE id=$1', [report.id]);
+        await pool.query(
+          `INSERT INTO messages (id,owner_id,role,text,thread_id,turn_id,attachments)
+           SELECT $1,$2,'assistant',$6,$3,u.id,r.attachments
+           FROM turns u CROSS JOIN messages r WHERE u.message_id=$4 AND r.id=$5`,
+          [fallbackId, ownerId, threadId, quote.messageId, report.messageId, fallbackText],
+        );
+        await application.channels!.drain();
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT state,attachment_delivery FROM channel_outbox WHERE message_id=$1',
+              [fallbackId],
+            )
+          ).rows[0],
+          { state: 'sent', attachment_delivery: [] },
+        );
+        assert.deepEqual(
+          (await notices()).find((row) => row.messageId === fallbackId),
+          {
+            messageId: fallbackId,
+            kind: 'unavailable',
+          },
+        );
+        assert.deepEqual(await noticeDetails(fallbackId), {
+          messageId: fallbackId,
+          tooLarge: 0,
+          unavailable: 1,
+        });
+        const cookieState = await application.app.inject({ url: '/api/state', headers });
+        assert.equal(cookieState.statusCode, 200, cookieState.body);
+        assert.equal(cookieState.json().cedarFileNotices, undefined);
+        assert.equal(cookieState.json().cedarFileNoticeDetails, undefined);
+        await pool.query('UPDATE messages SET text=$2 WHERE id=$1', [
+          fallbackId,
+          `Unrelated [report](/api/artifacts/${randomUUID()}).`,
+        ]);
+        assert.ok(!(await notices()).some((row) => row.messageId === fallbackId));
+        await pool.query('UPDATE messages SET text=$2 WHERE id=$1', [fallbackId, fallbackText]);
+        await pool.query("UPDATE channel_outbox SET state='uncertain' WHERE message_id=$1", [
+          fallbackId,
+        ]);
+        assert.ok(!(await notices()).some((row) => row.messageId === fallbackId));
+        await pool.query("UPDATE channel_outbox SET state='sent' WHERE message_id=$1", [
+          fallbackId,
+        ]);
+        const mixedId = randomUUID();
+        const availableReport = reports[1]!;
+        const unavailablePath = (
+          await pool.query<{ storage_path: string }>(
+            'UPDATE artifacts SET deleting_at=NULL WHERE id=$1 RETURNING storage_path',
+            [report.id],
+          )
+        ).rows[0]!.storage_path;
+        await rename(unavailablePath, `${unavailablePath}.fixture`);
+        try {
+          await pool.query(
+            `INSERT INTO messages (id,owner_id,role,text,thread_id,turn_id,attachments)
+             SELECT $1,$2,'assistant',$6,$3,u.id,r.attachments||a.attachments
+             FROM turns u CROSS JOIN messages r CROSS JOIN messages a
+             WHERE u.message_id=$4 AND r.id=$5 AND a.id=$7`,
+            [
+              mixedId,
+              ownerId,
+              threadId,
+              quote.messageId,
+              report.messageId,
+              `Two reports: [first](/api/artifacts/${report.id}) and [second](/api/artifacts/${availableReport.id}).`,
+              availableReport.messageId,
+            ],
+          );
+          await application.channels!.drain();
+        } finally {
+          await rename(`${unavailablePath}.fixture`, unavailablePath);
+        }
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT attachment_delivery,attachment_omissions FROM channel_outbox WHERE message_id=$1',
+              [mixedId],
+            )
+          ).rows[0],
+          {
+            attachment_delivery: [availableReport.id],
+            attachment_omissions: [{ id: report.id, kind: 'unavailable', name: report.name }],
+          },
+        );
+        assert.deepEqual(await noticeDetails(mixedId), {
+          messageId: mixedId,
+          tooLarge: 0,
+          unavailable: 1,
+        });
+        assert.deepEqual(await noticeItems(mixedId), [{ name: report.name, kind: 'unavailable' }]);
+        const ordinaryState = await application.app.inject({ url: '/api/state', headers: bearer });
+        assert.equal(ordinaryState.statusCode, 200);
+        assert.equal(ordinaryState.json().cedarFileNoticeItems, undefined);
+        const cookieOnly = await application.app.inject({
+          url: '/api/state?cedarFileNoticeNames=1',
+          headers,
+        });
+        assert.equal(cookieOnly.statusCode, 200);
+        assert.equal(cookieOnly.json().cedarFileNoticeItems, undefined);
+        await pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [mixedId]);
+        assert.equal(await noticeDetails(mixedId), undefined);
+        assert.equal(await noticeItems(mixedId), undefined);
+        const privateReplyId = randomUUID();
+        await pool.query(
+          `INSERT INTO messages (id,owner_id,role,text,thread_id,turn_id,attachments)
+           SELECT $1,$2,'assistant',$6,$3,u.id,r.attachments
+           FROM turns u CROSS JOIN messages r WHERE u.message_id=$4 AND r.id=$5`,
+          [
+            privateReplyId,
+            ownerId,
+            threadId,
+            quote.messageId,
+            report.messageId,
+            'Open the [private review](https://nod.example.invalid/payments/fixture).',
+          ],
+        );
+        await application.channels!.drain();
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT state,attachment_delivery FROM channel_outbox WHERE message_id=$1',
+              [privateReplyId],
+            )
+          ).rows[0],
+          { state: 'sent', attachment_delivery: [] },
+        );
+        assert.ok(!(await notices()).some((row) => row.messageId === privateReplyId));
+        assert.equal(await noticeItems(privateReplyId), undefined);
+        await pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [report.messageId]);
+        assert.ok(
+          !(await files()).json().files.some((file: { id: string }) => file.id === report.id),
+        );
+        assert.equal(
+          (await application.app.inject({ url: reportPath, headers: bearer })).statusCode,
+          404,
+        );
+        const large = reports[1]!;
+        const storage = await pool.query<{ storage_path: string }>(
+          'SELECT storage_path FROM artifacts WHERE id=$1 AND owner_id=$2',
+          [large.id, ownerId],
+        );
+        const limit = 50 * 1024 * 1024;
+        const largePath = cedarChannel.filesPath + '/' + large.id;
+        const negotiated = '?maxBytes=52428800';
+        await pool.query('UPDATE messages SET hidden_at=NULL WHERE id=$1', [report.messageId]);
+        await pool.query(
+          'UPDATE channel_outbox SET attachment_omissions=NULL WHERE message_id=$1',
+          [large.messageId],
+        );
+        for (const size of [limit, limit + 1]) {
+          await truncate(storage.rows[0]!.storage_path, size);
+          await pool.query('UPDATE artifacts SET size=$2 WHERE id=$1 AND owner_id=$3', [
+            large.id,
+            size,
+            ownerId,
+          ]);
+          await pool.query(
+            `UPDATE messages SET attachments=jsonb_set(attachments,'{0,size}',to_jsonb($2::int)),text=$5
+             WHERE id=$1 AND owner_id=$3 AND attachments->0->>'id'=$4`,
+            [
+              large.messageId,
+              size,
+              ownerId,
+              large.id,
+              `Fixture output [report](/api/artifacts/${large.id}).`,
+            ],
+          );
+          const oldListing = (await files()).json().files;
+          assert.ok(oldListing.some((file: { id: string }) => file.id === report.id));
+          assert.ok(!oldListing.some((file: { id: string }) => file.id === large.id));
+          assert.equal(
+            (await application.app.inject({ url: largePath, headers: bearer })).statusCode,
+            404,
+          );
+          const listing = await application.app.inject({
+            url: cedarChannel.filesPath + negotiated,
+            headers: bearer,
+          });
+          assert.equal(
+            listing
+              .json()
+              .files.some(
+                (file: { id: string; size: number }) => file.id === large.id && file.size === size,
+              ),
+            size === limit,
+          );
+          const download = await application.app.inject({
+            url: largePath + negotiated,
+            headers: bearer,
+          });
+          assert.equal(download.statusCode, size === limit ? 200 : 404);
+          if (size === limit) assert.equal(download.rawPayload.length, size);
+          assert.deepEqual(
+            (await notices()).find((row) => row.messageId === large.messageId),
+            size === limit ? undefined : { messageId: large.messageId, kind: 'tooLarge' },
+          );
+          assert.equal(await noticeItems(large.messageId), undefined);
+          assert.ok(listing.json().files.some((file: { id: string }) => file.id === report.id));
+        }
+        const overflowId = randomUUID();
+        const extraOversize = Array.from({ length: 100 }, (_, index) => ({
+          id: randomUUID(),
+          name: `oversize-${index}.pdf`,
+          size: limit + 1,
+        }));
+        const overflowLinks = [large, ...extraOversize, report]
+          .map(({ id }) => `[report](/api/artifacts/${id})`)
+          .join(' ');
+        await pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [report.messageId]);
+        await pool.query(
+          `INSERT INTO messages (id,owner_id,role,text,thread_id,turn_id,attachments)
+           SELECT $1,$2,'assistant',$6,$3,u.id,a.attachments||$8::jsonb||r.attachments
+           FROM turns u CROSS JOIN messages r CROSS JOIN messages a
+           WHERE u.message_id=$4 AND r.id=$5 AND a.id=$7`,
+          [
+            overflowId,
+            ownerId,
+            threadId,
+            quote.messageId,
+            report.messageId,
+            overflowLinks,
+            large.messageId,
+            JSON.stringify(extraOversize),
+          ],
+        );
+        await application.channels!.drain();
+        assert.deepEqual(
+          (
+            await pool.query(
+              'SELECT attachment_delivery,attachment_omissions FROM channel_outbox WHERE message_id=$1',
+              [overflowId],
+            )
+          ).rows[0],
+          {
+            attachment_delivery: [report.id],
+            attachment_omissions: [large, ...extraOversize].map(({ id, name }) => ({
+              id,
+              kind: 'tooLarge',
+              name,
+            })),
+          },
+        );
+        assert.deepEqual(await noticeDetails(overflowId), {
+          messageId: overflowId,
+          tooLarge: 99,
+          unavailable: 0,
+        });
+        assert.deepEqual(
+          await noticeItems(overflowId),
+          [large, ...extraOversize].slice(0, 10).map(({ name }) => ({ name, kind: 'tooLarge' })),
+        );
+        assert.ok(
+          (await files())
+            .json()
+            .files.some(
+              (file: { id: string; messageId: string }) =>
+                file.id === report.id && file.messageId === overflowId,
+            ),
+        );
+        const availableAfterOverflow = await application.app.inject({
+          url: reportPath,
+          headers: bearer,
+        });
+        assert.equal(availableAfterOverflow.statusCode, 200, availableAfterOverflow.body);
+        assert.deepEqual(availableAfterOverflow.rawPayload, downloaded.rawPayload);
+        const clear = { ...command, requestId: randomUUID(), command: 'clear' };
+        assert.equal((await post(clear)).statusCode, 400);
+        const cleared = await post({ ...clear, confirmClear: true });
+        assert.equal(cleared.statusCode, 200, cleared.body);
+        assert.equal((await post({ ...clear, confirmClear: true })).statusCode, 200);
+        const result = await pool.query(
+          'SELECT count(*)::int AS count FROM channel_inbox WHERE source_id=$1',
+          [`cedar-command:${clear.requestId}`],
+        );
+        assert.equal(result.rows[0].count, 1);
+        assert.deepEqual(await notices(), []);
+        assert.equal(
+          (await application.app.inject({ url: reportPath, headers: bearer })).statusCode,
+          404,
+        );
+      });
+
+      await t.test(
+        'Cedar validates reviewed media and submits its spoken request to the runtime once',
+        async () => {
+          const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+          const route = cedarChannel.attachmentsPath + '?media=1';
+          const capability = await application.app.inject({ url: route, headers: bearer });
+          assert.deepEqual(capability.json(), {
+            version: 1,
+            attachments: true,
+            reviewedMedia: true,
+          });
+          assert.equal((await application.app.inject({ url: route, headers })).statusCode, 401);
+          const { threadId, chatClearedAt = null } = (
+            await application.app.inject({ url: '/api/state', headers: bearer })
+          ).json();
+
+          const audio = Buffer.alloc(44 + 320);
+          audio.write('RIFF', 0);
+          audio.writeUInt32LE(audio.length - 8, 4);
+          audio.write('WAVEfmt ', 8);
+          audio.writeUInt32LE(16, 16);
+          audio.writeUInt16LE(1, 20);
+          audio.writeUInt16LE(1, 22);
+          audio.writeUInt32LE(16_000, 24);
+          audio.writeUInt32LE(32_000, 28);
+          audio.writeUInt16LE(2, 32);
+          audio.writeUInt16LE(16, 34);
+          audio.write('data', 36);
+          audio.writeUInt32LE(320, 40);
+          audio.fill(0x1a, 44);
+          const wrongFormat = Buffer.from(audio);
+          wrongFormat.writeUInt16LE(3, 20);
+          const contact = (field: string) =>
+            Buffer.from(
+              ['BEGIN:VCARD', 'VERSION:3.0', 'FN:Contact', field, 'END:VCARD', ''].join('\r\n'),
+            );
+          const phone = contact('TEL:+12025550101');
+          const email = contact('EMAIL:fixture@example.test');
+          const pin = Buffer.from('{"longitude":12.25,"latitude":-7}');
+          const parts = [
+            { kind: 'voice', mimeType: 'audio/wav', name: 'Reviewed voice.wav', bytes: audio },
+            {
+              kind: 'contact',
+              mimeType: 'text/vcard',
+              name: 'Contact.vcf',
+              bytes: phone,
+            },
+            {
+              kind: 'contact',
+              mimeType: 'text/vcard',
+              name: 'Contact.vcf',
+              bytes: email,
+            },
+            {
+              kind: 'location',
+              mimeType: 'application/json',
+              name: 'Reviewed pin.json',
+              bytes: pin,
+            },
+          ] as const;
+          type Part = {
+            kind?: string;
+            mimeType: string;
+            name: string;
+            bytes: Buffer;
+            size?: number;
+          };
+          const context = { threadId, chatClearedAt, text: 'Use these selected details.' };
+          const send = (
+            files: readonly Part[],
+            message = { ...context, messageId: randomUUID() },
+          ) =>
+            injectCedarUpload(
+              {
+                ...message,
+                files: files.map(({ bytes, size, ...file }) => ({
+                  ...file,
+                  size: size ?? bytes.length,
+                })),
+              },
+              files.map(({ bytes }) => bytes),
+              bearer,
+            );
+          const [voice, phoneCard, emailCard, location] = parts;
+          for (const input of [
+            [{ ...voice, kind: 'unknown' }],
+            [{ ...voice, mimeType: 'audio/mp4' }],
+            [{ ...voice, bytes: wrongFormat }],
+            [voice, voice],
+            [
+              {
+                ...phoneCard,
+                bytes: Buffer.from(phone.toString().replace('FN:Contact', 'FN:Fixture Name')),
+              },
+            ],
+            [{ ...phoneCard, bytes: contact('TEL:+12025550101\r\nEMAIL:fixture@example.test') }],
+            [{ ...phoneCard, bytes: contact('NOTE:Hidden') }],
+            [{ ...phoneCard, bytes: contact('EMAIL:fixture@example.test\u2028') }],
+            [{ ...location, bytes: Buffer.from('{"latitude":91,"longitude":-7}') }],
+            [{ ...location, bytes: Buffer.from('{"latitude":1,"longitude":-7,"name":"Hidden"}') }],
+          ]) {
+            const rejected = await send(input);
+            assert.equal(rejected.statusCode, 400, rejected.body);
+          }
+          assert.equal((await send([{ ...voice, size: 25 * 1024 * 1024 + 1 }])).statusCode, 413);
+          assert.equal((await send([{ ...phoneCard, size: 8193 }])).statusCode, 413);
+          assert.equal(cedarSpeechInputs.length, 0);
+
+          cedarSpeechConfigured = false;
+          try {
+            const setup = await send([voice]);
+            assert.equal(setup.statusCode, 412, setup.body);
+            assert.deepEqual(setup.json(), { error: 'nod_speech_setup_required' });
+            assert.equal(cedarSpeechInputs.length, 0);
+          } finally {
+            cedarSpeechConfigured = true;
+          }
+          const privateTurn = randomUUID();
+          const payment = randomUUID();
+          await pool.query(
+            `INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,channel)
+             VALUES($1,$2,$3,$1,'user','Synthetic payment fixture','running','web')`,
+            [privateTurn, ownerId, threadId],
+          );
+          await pool.query(
+            `INSERT INTO vault_payments(id,owner_id,thread_id,turn_id,origin,amount_minor,currency,
+             card_id,fields,document,destinations)
+             VALUES($1,$2,$3,$4,'https://payment.example.invalid',100,'USD','fixture','{}','fixture','{}')`,
+            [payment, ownerId, threadId, privateTurn],
+          );
+          const pendingMessage = { ...context, text: '', messageId: randomUUID() };
+          try {
+            const pending = await send([voice], pendingMessage);
+            assert.equal(pending.statusCode, 422, pending.body);
+            assert.deepEqual(pending.json(), { error: 'private_attachment_transcript' });
+            assert.equal(cedarSpeechInputs.length, 0);
+            assert.equal(
+              (await pool.query('SELECT 1 FROM messages WHERE id=$1', [pendingMessage.messageId]))
+                .rowCount,
+              0,
+            );
+          } finally {
+            await pool.query("UPDATE vault_payments SET status='cancelled' WHERE id=$1", [payment]);
+            await pool.query("UPDATE turns SET status='succeeded',finished_at=now() WHERE id=$1", [
+              privateTurn,
+            ]);
+          }
+
+          const privateMessage = { ...context, messageId: randomUUID() };
+          cedarSpeechTranscript = '334455';
+          try {
+            const refusal = await send([voice], privateMessage);
+            assert.equal(refusal.statusCode, 422, refusal.body);
+            assert.deepEqual(refusal.json(), { error: 'private_attachment_transcript' });
+            assert.equal(
+              (await pool.query('SELECT 1 FROM messages WHERE id=$1', [privateMessage.messageId]))
+                .rowCount,
+              0,
+            );
+          } finally {
+            cedarSpeechTranscript = 'Synthetic Cedar voice request';
+          }
+
+          const splitMessage = { ...context, text: 'verification code', messageId: randomUUID() };
+          cedarSpeechTranscript = 'is 334455';
+          try {
+            const split = await send([voice], splitMessage);
+            assert.equal(split.statusCode, 422, split.body);
+            assert.deepEqual(split.json(), { error: 'private_attachment_transcript' });
+            assert.equal(
+              (await pool.query('SELECT 1 FROM messages WHERE id=$1', [splitMessage.messageId]))
+                .rowCount,
+              0,
+            );
+          } finally {
+            cedarSpeechTranscript = 'Synthetic Cedar voice request';
+          }
+
+          const message = { ...context, messageId: randomUUID() };
+          const accepted = await send(parts, message);
+          assert.equal(accepted.statusCode, 202, accepted.body);
+          const receipt = accepted.json();
+          assert.deepEqual((await send(parts, message)).json(), receipt);
+          assert.equal(
+            (await send([{ ...voice, kind: undefined }, phoneCard, emailCard, location], message))
+              .statusCode,
+            409,
+          );
+          assert.equal(cedarSpeechInputs.length, 3);
+          const speech = cedarSpeechInputs.at(-1)!;
+          assert.deepEqual(speech.bytes, audio);
+          assert.equal(speech.mimeType, 'audio/wav');
+          const saved = (
+            await pool.query(
+              `SELECT m.text,m.approval_answer,u.explicit_new,a.turn_id AS usage_turn
+             FROM messages m JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+             LEFT JOIN model_usage a ON a.id=$2 AND a.owner_id=m.owner_id WHERE m.id=$1`,
+              [message.messageId, speech.usageId],
+            )
+          ).rows[0];
+          assert.deepEqual(saved, {
+            text: message.text,
+            approval_answer: null,
+            explicit_new: true,
+            usage_turn: receipt.turnId,
+          });
+          const words = await recentOwnerWords(pool, ownerId, threadId, [message.messageId]);
+          assert.equal(
+            words.words.userMessages?.find((word) => word.id === message.messageId)?.canAuthorize,
+            false,
+          );
+
+          const { startThreadWorkers } = await import('../src/server/thread.ts');
+          let runReviewedTurn!: (turn: RuntimeContext) => void;
+          const runtime = new Promise<RuntimeContext>((resolve) => {
+            runReviewedTurn = resolve;
+          });
+          await startThreadWorkers({
+            runTurn: async (turn) => {
+              if (turn.turnId === receipt.turnId) runReviewedTurn(turn);
+              return { status: 'succeeded' };
+            },
+            speech: createSpeech(adapters.speech!),
+            requestCredential: async () => assert.fail('No fixture credential request.'),
+            integration: async () => assert.fail('No fixture integration.'),
+            browserStep: async () => assert.fail('No fixture browser step.'),
+            manage: async () => assert.fail('No fixture settings change.'),
+          });
+          const runtimeContext = await Promise.race([
+            runtime,
+            wait(5000, undefined, { ref: false }).then(() =>
+              assert.fail('Cedar turn did not run.'),
+            ),
+          ]);
+          assert.equal(
+            runtimeContext.prompt,
+            'Use these selected details.\n\nSynthetic Cedar voice request',
+          );
+          assert.deepEqual(
+            runtimeContext.attachments.map(({ mimeType, source }) => ({ mimeType, source })),
+            parts.map(({ mimeType, kind }) => ({
+              mimeType,
+              source: kind === 'voice' ? undefined : kind,
+            })),
+          );
+        },
+      );
+      await t.test(
+        'the Cedar model relay projects exact safe destinations and compares the selection atomically',
+        async (t) => {
+          const { createCedarTransport } = await import('../src/providers/chat-sdk/cedar.ts');
+          const { createRegisteredMessagingTransport } =
+            await import('../src/providers/chat-sdk/combined.ts');
+          await application.channels!.replaceTransport(
+            createRegisteredMessagingTransport(cedarChannel.id, createCedarTransport()),
+          );
+          const bearer = { host: headers.host, authorization: `Bearer ${authToken}` };
+          const list = (auth = bearer as Record<string, string>) =>
+            application.app.inject({ url: cedarChannel.modelsPath, headers: auth });
+          const update = (payload: object, auth = bearer as Record<string, string>) =>
+            application.app.inject({
+              method: 'PUT',
+              url: cedarChannel.modelsPath,
+              headers: auth,
+              payload,
+            });
+          assert.equal((await list()).statusCode, 503);
+          await models.initialize();
+          const localKey = 'fixture-model-key-WXYZ';
+          const cloudKey = 'sk-proj-fixture-cloud-model-key';
+          await models.addEndpoint('http://localhost:11434/v1', localKey);
+          await models.addEndpoint('https://hidden.example.test/private-prefix', localKey);
+          await models.addKey('openai', cloudKey);
+          await models.addKey('openrouter', 'sk-or-fixture-gateway-model-key');
+          let checks = 0;
+          await models.setSelectionCheck(async () => {
+            checks++;
+          });
+          assert.equal((await list(headers)).statusCode, 401);
+          const response = await list();
+          assert.equal(response.statusCode, 200, response.body);
+          assert.equal(response.headers['cache-control'], 'no-store');
+          assert.ok(response.rawPayload.length <= cedarModelPayloadLimit);
+          assert.doesNotMatch(
+            response.body,
+            /private-local-model-id|fixture-model-key|WXYZ|fixture-cloud-model-key|keyEnding|hidden\.example|private-prefix|\/Users|gateway|Duplicate/,
+          );
+          const first = cedarModelSnapshot.parse(response.json());
+          assert.equal(first.choices.length, 2);
+          const local = first.choices.find((choice) => choice.provider === 'compatible')!;
+          const cloud = first.choices.find((choice) => choice.provider === 'openai')!;
+          assert.equal(local.origin, 'http://localhost:11434');
+          assert.equal(cloud.origin, 'https://api.openai.com');
+          const selectionOf = ({ connectionId, modelId }: typeof local, effort: 'off' | 'low') => ({
+            connectionId,
+            modelId,
+            effort,
+          });
+          const chooseCloud = selectionOf(cloud, 'low');
+          const chooseLocal = selectionOf(local, first.selection?.effort === 'off' ? 'low' : 'off');
+          const seed = { expected: first.selection, selection: chooseCloud };
+          assert.equal((await update(seed, headers)).statusCode, 401);
+          assert.equal(
+            (await update({ ...seed, baseUrl: 'https://unapproved.example.test/' })).statusCode,
+            400,
+          );
+          const before = checks;
+          assert.equal(
+            (await update({ ...seed, selection: { ...chooseCloud, effort: 'high' } })).statusCode,
+            409,
+          );
+          assert.equal(checks, before);
+          const race = await Promise.all([
+            update(seed),
+            update({ ...seed, selection: chooseLocal }),
+          ]);
+          assert.deepEqual(race.map((result) => result.statusCode).sort(), [200, 409]);
+          assert.equal(checks, before + 1);
+          const saved = cedarModelSnapshot.parse(
+            race.find((result) => result.statusCode === 200)!.json(),
+          );
+          assert.deepEqual(
+            cedarModelSnapshot.parse((await list()).json()).selection,
+            saved.selection,
+          );
+
+          const web = await application.app.inject({
+            method: 'PUT',
+            url: '/api/models/selection',
+            headers,
+            payload: { connectionId: cloud.connectionId, modelId: 'gpt-6.1-sol', effort: 'off' },
+          });
+          assert.equal(web.statusCode, 200, web.body);
+          const changedByWeb = cedarModelSnapshot.parse((await list()).json());
+          assert.equal((await update({ ...seed, expected: saved.selection })).statusCode, 409);
+          assert.deepEqual(changedByWeb.selection, selectionOf(cloud, 'off'));
+
+          await modelStore.change((state) => {
+            const row = state.connections.find((item) => item.id === local.connectionId)!;
+            assert.equal(row.credential?.type, 'endpoint');
+            const url = 'http://localhost:1234/v1';
+            row.credential = { type: 'endpoint', url, key: localKey };
+            for (const model of row.models) model.spec.baseUrl = url;
+          });
+          const beforeRetarget = checks;
+          assert.equal(
+            (await update({ expected: changedByWeb.selection, selection: chooseLocal })).statusCode,
+            409,
+          );
+          assert.equal(checks, beforeRetarget);
+          const relisted = cedarModelSnapshot.parse((await list()).json());
+          const retargeted = relisted.choices.find(
+            (choice) => choice.connectionId === local.connectionId,
+          )!;
+          assert.equal(retargeted.origin, 'http://localhost:1234');
+          assert.notEqual(retargeted.modelId, local.modelId);
+          assert.equal(
+            (
+              await update({
+                expected: relisted.selection,
+                selection: selectionOf(retargeted, 'off'),
+              })
+            ).statusCode,
+            200,
+          );
+          assert.equal(models.view().selection?.modelId, 'private-local-model-id');
+          assert.equal(checks, beforeRetarget + 1);
+
+          await t.test(
+            'backups hide choices and reject a previously reviewed selection',
+            async () => {
+              const previouslyReviewed = cedarModelSnapshot.parse((await list()).json());
+              const before = checks;
+              await models.setBackups([
+                { connectionId: cloud.connectionId, modelId: 'gpt-6.1-sol', effort: 'off' },
+              ]);
+              try {
+                const unavailable = await list();
+                assert.equal(unavailable.statusCode, 503);
+                assert.deepEqual(unavailable.json(), { error: 'cedar_models_unavailable' });
+                const stale = await update({
+                  expected: previouslyReviewed.selection,
+                  selection: chooseCloud,
+                });
+                assert.equal(stale.statusCode, 409);
+                assert.equal(checks, before);
+                assert.equal(models.view().selection?.modelId, 'private-local-model-id');
+                const web = await application.app.inject({
+                  method: 'PUT',
+                  url: '/api/models/selection',
+                  headers,
+                  payload: {
+                    connectionId: local.connectionId,
+                    modelId: 'private-local-model-id',
+                    effort: 'low',
+                  },
+                });
+                assert.equal(web.statusCode, 200, web.body);
+                assert.equal(models.view().selection?.effort, 'low');
+                assert.equal(models.view().backups.length, 1);
+              } finally {
+                await models.setBackups([]);
+              }
+            },
+          );
+
+          await modelStore.change((state) => {
+            const row = state.connections.find((item) => item.id === local.connectionId)!;
+            for (let index = 0; index < 140; index++) {
+              row.models.push(
+                exampleModel(
+                  `fixture-catalog-${index}`,
+                  `Fixture catalog ${index}`,
+                  'compatible',
+                  'openai-completions',
+                  'http://localhost:1234/v1',
+                ),
+              );
+            }
+          });
+          const bounded = await list();
+          const boundedModels = cedarModelSnapshot.parse(bounded.json());
+          assert.equal(boundedModels.choices.length, 128);
+          assert.equal(boundedModels.choices[0]?.modelId, boundedModels.selection?.modelId);
+          assert.ok(bounded.rawPayload.length <= cedarModelPayloadLimit);
+          const disableCedar = () =>
+            application.channels!.replaceTransport({
+              ...createRegisteredMessagingTransport(cedarChannel.id, createCedarTransport()),
+              channels: [],
+            });
+          const origin = await application.app.listen({ host: '127.0.0.1', port: 0 });
+          const waitingForLock = async (pid: number, expected: boolean) => {
+            for (let attempt = 0; attempt < 200; attempt++) {
+              const state = await admin.query<{ blocked: boolean }>(
+                `SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))
+                AND query='SELECT 1 FROM nod_locks WHERE key=$1 FOR UPDATE'
+              ) AS blocked`,
+                [pid],
+              );
+              if (state.rows[0]?.blocked === expected) return;
+              await wait(5);
+            }
+            assert.fail(
+              expected
+                ? 'The fixture PUT never waited for the model lock.'
+                : 'The cancelled PUT kept waiting for the model lock.',
+            );
+          };
+          const beforeCancellation = checks;
+          for (const revoke of [false, true]) {
+            await t.test(
+              revoke
+                ? 'relay revocation cancels a PUT waiting on the model lock'
+                : 'a closed socket cancels a PUT waiting on the model lock',
+              async () => {
+                const before = (await modelStore.read()).selection;
+                const holder = await pool.connect();
+                const request = httpRequest(origin + cedarChannel.modelsPath, {
+                  method: 'PUT',
+                  headers: { ...bearer, 'content-type': 'application/json' },
+                });
+                const result = new Promise<number | undefined>((resolve) => {
+                  request.once('response', (response) => {
+                    response.resume();
+                    response.once('end', () => resolve(response.statusCode));
+                  });
+                  request.once('error', () => resolve(undefined));
+                });
+                try {
+                  await holder.query('BEGIN');
+                  await holder.query('SELECT 1 FROM nod_locks WHERE key=$1 FOR UPDATE', [
+                    'models:route-fixture',
+                  ]);
+                  const { pid } = (
+                    await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+                  ).rows[0]!;
+                  request.end(
+                    JSON.stringify({
+                      expected: boundedModels.selection,
+                      selection: selectionOf(retargeted, 'off'),
+                    }),
+                  );
+                  await waitingForLock(pid, true);
+                  if (revoke) await disableCedar();
+                  else request.destroy();
+                  await waitingForLock(pid, false);
+                  assert.equal(await result, revoke ? 503 : undefined);
+                } finally {
+                  request.destroy();
+                  await holder.query('ROLLBACK');
+                  holder.release();
+                }
+                assert.deepEqual((await modelStore.read()).selection, before);
+                assert.equal(checks, beforeCancellation);
+              },
+            );
+          }
+          assert.equal((await list()).statusCode, 503);
+          assert.equal(
+            (await update({ expected: boundedModels.selection, selection: chooseCloud }))
+              .statusCode,
+            503,
+          );
+          assert.equal(checks, beforeCancellation);
+        },
+      );
     } finally {
       try {
         await application.app.close();

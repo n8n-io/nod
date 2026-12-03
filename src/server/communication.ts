@@ -12,7 +12,7 @@ import {
   conversationStyle,
   sourceWording,
 } from '../shared/conversation-style.ts';
-import { approvalTitle } from './action-presentation.ts';
+import { approvalTitle, gmailItemId, gmailLabelChange } from './action-presentation.ts';
 import { scheduleLabel } from '../shared/schedule-timing.ts';
 import { channelText } from './channel-text.ts';
 
@@ -85,10 +85,29 @@ export function languageText(value: string) {
   ).trim();
 }
 
-function confirmationText(value: string) {
+export function confirmationText(value: string) {
   return publicText(value).replace(
     /(?![\u200c\u200d])\p{Cf}/gu,
     (character) => `\\u{${character.codePointAt(0)!.toString(16)}}`,
+  );
+}
+
+export function safePlainApprovalField(title: string) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(title.replace(/%(?![a-f0-9]{2})/gi, '%25'));
+  } catch {
+    return false;
+  }
+  return (
+    /[^\s\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u.test(title) &&
+    !/%[a-f0-9]{2}|\p{Cc}|\p{Cf}|\p{Zl}|\p{Zp}/iu.test(decoded) &&
+    !/(?:https?:[\\/]+|[\\/]{2}|www\.)/i.test(decoded) &&
+    !/[\\/](?:api|approvals|browser|browser-handoff|credentials|credential-requests|payments|trust|vault)(?:\b|$)/i.test(
+      decoded,
+    ) &&
+    confirmationText(decoded) === decoded &&
+    channelText(decoded).text === decoded.trim()
   );
 }
 
@@ -507,14 +526,30 @@ export function createCommunication(options: {
         args.command = command;
       }
     }
+    if (proposal.details?.verifiedGmailLabel === true) {
+      const change = gmailLabelChange(proposal.args);
+      const account = z.object({ identity: z.email().max(320) }).safeParse(details.account);
+      if (!change || !account.success || !safePlainApprovalField(account.data.identity))
+        throw new Error(
+          'Nod could not identify the Gmail account or message for the label change.',
+        );
+      const operation = change.title[0]!.toLowerCase() + change.title.slice(1);
+      return {
+        question: `Can I ${operation} (account ${markdownValue(account.data.identity)}; message ID ${markdownValue(change.input.message_id)})?`,
+        action: change.title,
+      };
+    }
+    const gmailTrash = proposal.details?.verifiedGmailTrash === true;
+    delete details.verifiedGmailTrash;
     delete details.verifiedBinding;
     delete details.verifiedDraftMessageId;
     delete details.verifiedCalendarRevision;
+    delete details.verifiedCalendarDetail;
     delete details.verifiedInstructionRevision;
     delete details.reason;
     const permanentDeletion =
       proposal.action === 'GMAIL_DELETE_DRAFT' || proposal.action === 'GMAIL_DELETE_MESSAGE';
-    if (!permanentDeletion) {
+    if (!permanentDeletion && !gmailTrash) {
       const drafted = await generate(
         proposal.turn.threadId,
         'confirmation',
@@ -555,6 +590,10 @@ export function createCommunication(options: {
     let incomplete = false;
     const shortField = (value: unknown) => {
       if (typeof value !== 'string') return '';
+      if (gmailTrash && !safePlainApprovalField(value)) {
+        incomplete = true;
+        return '';
+      }
       const safe = confirmationText(value);
       if (safe !== value || safe.includes('[truncated]')) incomplete = true;
       const text = safe.replace(/\s+/g, ' ').trim();
@@ -568,23 +607,41 @@ export function createCommunication(options: {
         return value ? `${field} ${markdownValue(value)}` : '';
       }),
     ].filter(Boolean);
-    if (!fields.length) throw new Error('Nod could not identify the Gmail deletion target.');
+    if (!fields.length && !gmailTrash)
+      throw new Error('Nod could not identify the Gmail deletion target.');
     const accountDetails =
       details.account && typeof details.account === 'object' && !Array.isArray(details.account)
         ? (details.account as Record<string, unknown>)
         : {};
-    const account =
-      shortField(accountDetails.identity) ||
-      shortField(accountDetails.name) ||
-      shortField(details.account);
-    if (account) fields.push(`account ${markdownValue(account)}`);
+    if (gmailTrash) {
+      const account = z.email().max(320).safeParse(accountDetails.identity);
+      const messageId = gmailItemId.safeParse(target.messageId);
+      if (!account.success || !safePlainApprovalField(account.data) || !messageId.success)
+        throw new Error(
+          'Nod could not identify the Gmail account and message for this Trash change.',
+        );
+      fields.push(
+        `account ${markdownValue(account.data)}`,
+        `message ID ${markdownValue(messageId.data)}`,
+      );
+    } else {
+      const account =
+        shortField(accountDetails.identity) ||
+        shortField(accountDetails.name) ||
+        shortField(details.account);
+      if (account) fields.push(`account ${markdownValue(account)}`);
+    }
     const workTitle = shortField(proposal.work?.title);
     if (workTitle && proposal.work)
       fields.push(`${proposal.work.kind} ${markdownValue(workTitle)}`);
     const kind = proposal.action === 'GMAIL_DELETE_DRAFT' ? 'unsent Gmail draft' : 'Gmail message';
+    const title = approvalTitle(proposal.action).title;
+    const operation = gmailTrash
+      ? title[0]!.toLowerCase() + title.slice(1)
+      : `permanently delete the ${kind}`;
     return {
-      question: `Can I permanently delete the ${kind} (${fields.join('; ')})?${incomplete ? ' Some details are hidden, so this description is incomplete.' : ''}`,
-      action: approvalTitle(proposal.action).title,
+      question: `Can I ${operation} (${fields.join('; ')})?${incomplete ? ' Some details are hidden, so this description is incomplete.' : ''}`,
+      action: title,
     };
   }
 

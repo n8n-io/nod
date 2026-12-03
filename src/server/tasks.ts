@@ -32,6 +32,10 @@ import { createPreferencesStore, deliveryTime, isQuietTime } from './preferences
 import { personalSecret } from './memory-tree.ts';
 import { texts as codeTexts } from './chat-verification.ts';
 import {
+  foregroundChatSql,
+  explicitTaskReplySql,
+  applyTaskInput,
+  taskContinuationBlocked,
   reactionReplySql,
   waitingTurnSql,
   withdrawnSql,
@@ -41,6 +45,7 @@ import {
 } from './turn-chain.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
 import { bareConfirmationAnswer } from './owner-instructions.ts';
+import { cedarChannel } from '../shared/cedar-channel.ts';
 
 const now = z.string().trim().min(1);
 const waits = z.array(
@@ -361,19 +366,86 @@ export function createTasks(options: {
       : undefined;
   }
 
-  async function recordInput(client: PoolClient, id: string, turnId: string) {
-    const task = (
-      await client.query(
-        "UPDATE tasks SET revision=revision+1,state='open',closed_at=NULL,turn_id=$3,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING revision,session_id",
-        [id, ownerId, turnId],
-      )
-    ).rows[0];
-    await client.query('UPDATE turns SET task_id=$1,task_revision=$2 WHERE id=$3 AND owner_id=$4', [
-      id,
-      task.revision,
-      turnId,
-      ownerId,
-    ]);
+  async function cedarReplyTargets(
+    client: Pick<PoolClient, 'query'>,
+    threadId: string,
+    messageIds: string[],
+  ) {
+    if (!messageIds.length) return [];
+    const { rows } = await client.query<{
+      messageId: string;
+      taskId: string;
+      id: string;
+      session_id: string;
+    }>(
+      `SELECT DISTINCT ON (m.id) m.id AS "messageId",t.id AS "taskId",t.turn_id AS id,t.session_id
+       FROM messages m JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+       JOIN channel_outbox d ON d.message_id=m.id
+       JOIN channel_inbox i ON i.source_id=d.source_id AND i.owner_id=m.owner_id
+       LEFT JOIN turns mt ON mt.id=m.turn_id AND mt.owner_id=m.owner_id AND mt.thread_id=m.thread_id
+       LEFT JOIN messages parent ON parent.id=m.reply_to_message_id AND parent.owner_id=m.owner_id AND parent.thread_id=m.thread_id
+       LEFT JOIN turns pt ON pt.id=parent.turn_id AND pt.owner_id=parent.owner_id
+       JOIN tasks t ON t.owner_id=m.owner_id AND ${taskMessageSql}
+       JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id AND u.thread_id=m.thread_id
+       WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.id=ANY($3::uuid[]) AND m.role='assistant'
+         AND th.archived_at IS NULL AND m.hidden_at IS NULL AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+         AND NOT starts_with(COALESCE(m.stream_id,''),'failure:')
+         AND mt.handoff_browser_id IS NULL AND mt.waiting_reason IS DISTINCT FROM 'credentials'
+         AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.confirmation_message_id=m.id)
+         AND i.provider=$4 AND i.account_id=$5 AND i.sender_id=$6
+         AND i.conversation_thread_id=m.thread_id AND i.thread_id=m.thread_id::text
+         AND d.state='sent' AND d.provider_message_ids=ARRAY[m.id::text]
+         AND t.session_id<>m.thread_id
+       ORDER BY m.id,CASE WHEN t.message_id=m.id THEN 0 WHEN mt.task_id=t.id THEN 1
+         WHEN m.reply_to_message_id=t.message_id THEN 2 ELSE 3 END,t.updated_at DESC,t.id`,
+      [
+        ownerId,
+        threadId,
+        messageIds,
+        cedarChannel.id,
+        cedarChannel.accountId,
+        cedarChannel.senderId,
+      ],
+    );
+    return rows;
+  }
+
+  async function resolveCedarReply(
+    client: PoolClient,
+    threadId: string,
+    messageId: string,
+    taskId: string,
+  ) {
+    const [initial] = await cedarReplyTargets(client, threadId, [messageId]);
+    if (!initial || initial.taskId !== taskId) return;
+    const active = await client.query<{ status: string }>(
+      `SELECT status FROM turns WHERE owner_id=$1 AND thread_id=$2 AND session_id=$3 AND status IN ('queued','running','waiting')
+       ORDER BY id FOR NO KEY UPDATE`,
+      [ownerId, threadId, initial.session_id],
+    );
+    const [target] = await cedarReplyTargets(client, threadId, [messageId]);
+    if (!target || target.taskId !== taskId || target.session_id !== initial.session_id) return;
+    if (await taskContinuationBlocked(client, ownerId, threadId, target.session_id)) return;
+    const deferRevision = active.rows.some(
+      ({ status }) => status === 'running' || status === 'queued',
+    );
+    return {
+      ...target,
+      background: true,
+      async record(turnId: string) {
+        if (deferRevision) {
+          await client.query(
+            'UPDATE turns SET task_id=$1,task_revision=0 WHERE id=$2 AND owner_id=$3',
+            [taskId, turnId, ownerId],
+          );
+        } else await recordInput(client, taskId, turnId, false);
+      },
+    };
+  }
+
+  async function recordInput(client: PoolClient, id: string, turnId: string, supersede = true) {
+    const task = await applyTaskInput(client, ownerId, id, turnId);
+    if (!supersede) return;
     await client.query(
       `UPDATE approvals a SET status='expired' FROM turns u
        WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND a.owner_id=$1 AND a.status='pending'
@@ -526,10 +598,14 @@ export function createTasks(options: {
     const request = input.parse(raw);
     if (request.action === 'list') return { tasks: await read(client) };
     const current = (
-      await client.query('SELECT * FROM turns WHERE id=$1 AND owner_id=$2', [turn.turnId, ownerId])
+      await client.query(
+        `SELECT u.*, ${foregroundChatSql('u')} AS foreground_chat FROM turns u
+         WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3`,
+        [turn.turnId, ownerId, turn.threadId],
+      )
     ).rows[0];
     if (request.action === 'reply') {
-      if (current.task_id || current.session_id !== turn.threadId || !sourceMessageId)
+      if (current.task_id || !current.foreground_chat || !sourceMessageId)
         throw failure('Only the main chat can send owner updates to tasks.');
       const ids = new Set(request.ids);
       if (request.retry && ids.size !== 1) throw failure('A retry must name one task.');
@@ -539,7 +615,7 @@ export function createTasks(options: {
     }
     if (request.action === 'stop') {
       if (current.task_id) throw failure('Use finish to close your own task.');
-      if (current.session_id !== turn.threadId || !sourceMessageId)
+      if (!current.foreground_chat || !sourceMessageId)
         throw failure('Only the main chat can stop tasks.');
       if (!request.id) {
         const cancelled = await cancelTurns(
@@ -584,7 +660,7 @@ export function createTasks(options: {
         if (existing) return (await read(client, { id: existing.id, closed: true }))[0];
       }
       id = randomUUID();
-      const independent = current.proactive || current.session_id === turn.threadId;
+      const independent = current.proactive || current.foreground_chat;
       if (request.model && (current.proactive || !independent || !sourceMessageId))
         throw failure('Only a task you start from chat can have its own model.');
       const model = request.model && validateModel(request.model);
@@ -868,6 +944,14 @@ export function createTasks(options: {
 
   async function inherit(turn: TurnRef) {
     await withTurnLock(turn.turnId, async (client) => {
+      const staged = (
+        await client.query<{ task_id: string }>(
+          `SELECT u.task_id FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND u.task_id IS NOT NULL
+          AND u.task_revision=0 AND ${explicitTaskReplySql('u')}`,
+          [turn.turnId, ownerId],
+        )
+      ).rows[0];
+      if (staged) await applyTaskInput(client, ownerId, staged.task_id, turn.turnId);
       const parent = (
         await client.query(
           `SELECT t.id FROM turns u JOIN tasks t ON t.session_id=u.session_id AND t.owner_id=u.owner_id
@@ -879,6 +963,7 @@ export function createTasks(options: {
       await client.query(
         `UPDATE turns p SET status='cancelled',finished_at=now() FROM turns u
          WHERE u.id=$1 AND u.owner_id=$2 AND u.task_id IS NOT NULL AND u.source IN ('user','task')
+           AND NOT ${explicitTaskReplySql('u')}
            AND p.owner_id=u.owner_id AND p.session_id=u.session_id AND p.id<>u.id AND p.status='waiting'`,
         [turn.turnId, ownerId],
       );
@@ -1117,7 +1202,12 @@ export function createTasks(options: {
     const capture = snapshotAnalytics(options.analytics);
     const thread = await lockThread(client);
     if (command === 'clear') {
-      await clearChatContext(thread.id, randomUUID(), { channel, client, acknowledge: false });
+      await clearChatContext(thread.id, randomUUID(), {
+        channel,
+        client,
+        acknowledge: false,
+        clearBrowser: options.clearBrowser,
+      });
       return { threadId: thread.id, replies: [{ text: chatClearedMessage }] };
     }
     const timeZone = (
@@ -1214,6 +1304,13 @@ export function createTasks(options: {
     settle,
     context,
     resolveReply,
+    resolveCedarReply,
+    async cedarTaskReplies(threadId: string, messageIds: string[]) {
+      return (await cedarReplyTargets(pool, threadId, messageIds)).map(({ messageId, taskId }) => ({
+        messageId,
+        taskId,
+      }));
+    },
     chatCommand,
     read: (thread?: string) => read(pool, { closed: true, thread }),
     resumeDue,

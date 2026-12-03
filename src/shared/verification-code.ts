@@ -30,3 +30,18 @@ export function securityCodeIn(text: string) {
   ].map((match) => match[1]);
   return bare ?? (labeled.length === 1 ? labeled[0] : undefined);
 }
+
+export function labeledVerificationCode(text: string) {
+  return /(?:^\s*(?:(?:my|the)\s+)?(?:code|c[oó]digo)|(?<![\p{L}\p{N}])(?:pin|otp|passcode|(?:security|verification)\s+code|cvv|cvc))(?:\s+is)?(?:\s*[:=]\s*|\s+)(?:\d[\p{Zs}\t]*){2,7}\d(?![\p{L}\p{N}])/iu.test(
+    text,
+  );
+}
+
+export function codeBearingPaymentReply(text: string) {
+  return (
+    /(?<![\p{L}\p{N}])\d{3,4}(?![\p{L}\p{N}])/u.test(text) &&
+    /(?<![\p{L}\p{N}])(?:code|c[oó]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.test(
+      text,
+    )
+  );
+}

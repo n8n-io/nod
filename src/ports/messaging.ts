@@ -16,6 +16,10 @@ export interface MessagingChannel {
   allowedSenderIds: string[];
   replyWindowMs?: number;
   supportsAttachments?: boolean;
+  supportsApprovalButtons?: boolean;
+  supportsChoiceButtons?: boolean;
+  supportsProgress?: boolean;
+  requiresExplicitMessages?: boolean;
   available?: boolean;
   error?: string;
   presenceMs?: number;
@@ -30,6 +34,13 @@ export interface MessagingAttachment {
   read(signal?: AbortSignal): Promise<Uint8Array>;
 }
 
+export interface NewMessageContext {
+  threadId: string;
+  replyToMessageId?: string;
+  taskReplyId?: string;
+  chatClearedAt: string | null;
+}
+
 export interface InboundMessage {
   channelId: string;
   accountId: string;
@@ -40,6 +51,10 @@ export interface InboundMessage {
   attachments?: MessagingAttachment[];
   replyToMessageId?: string;
   sentAt: Date;
+}
+
+export interface InboundNewMessage extends InboundMessage {
+  newMessage: NewMessageContext;
 }
 
 export interface InboundReaction {
@@ -118,9 +133,11 @@ export interface MessagingTransport {
     react?: (reaction: InboundReaction) => Promise<void>,
     approve?: (approval: InboundApproval) => Promise<void>,
     interact?: (interaction: InboundInteraction) => Promise<void>,
+    acceptNew?: (message: InboundNewMessage) => Promise<void>,
   ): Promise<void>;
   receive(request: MessagingWebhook): Promise<MessagingWebhookResult>;
   post(input: {
+    deliveryId?: string;
     channelId: string;
     accountId: string;
     threadId: string;

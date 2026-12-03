@@ -296,6 +296,7 @@ export function createArtifactService(options: {
   async function readThreadArtifacts(
     threadId: string,
     ids: string[],
+    settings?: { verifyFiles: boolean },
   ): Promise<MessagingAttachment[]> {
     z.uuid().parse(threadId);
     z.array(z.uuid()).min(1).parse(ids);
@@ -307,16 +308,19 @@ export function createArtifactService(options: {
       )
     ).rows;
     if (rows.length !== unique.length) throw new Error('An attachment is unavailable.');
-    return unique.map((id) => {
-      const row = rows.find((item) => item.id === id)!;
-      checkRow(row);
-      return {
-        name: row.name,
-        mimeType: row.mime_type,
-        size: row.size,
-        read: () => readRow(row),
-      };
-    });
+    return Promise.all(
+      unique.map(async (id) => {
+        const row = rows.find((item) => item.id === id)!;
+        if (settings?.verifyFiles) await checkFile(row);
+        else checkRow(row);
+        return {
+          name: row.name,
+          mimeType: row.mime_type,
+          size: row.size,
+          read: () => readRow(row),
+        };
+      }),
+    );
   }
   async function closeCursor() {
     const current = cursor;

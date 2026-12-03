@@ -353,6 +353,7 @@ export function createAgentRuntime(dependencies: {
     let waitingForUser = false;
     let waitingFor: RuntimeResult['waitingFor'];
     let waitingMessage: string | undefined;
+    let privateHandoff = false;
     let answerChoices: RuntimeResult['answerChoices'];
     const sites = new Map<string, string>();
     let stopped = false;
@@ -501,6 +502,7 @@ export function createAgentRuntime(dependencies: {
           message?: string;
           choices?: Parameters<Turn['pause']>[2];
           replyToMessageId?: string;
+          privateHandoff?: boolean;
         }
       | undefined;
     let pausePromise: Promise<void> | undefined;
@@ -509,6 +511,7 @@ export function createAgentRuntime(dependencies: {
       message?: string,
       choices?: Parameters<Turn['pause']>[2],
       replyToMessageId?: string,
+      privateStep = false,
     ) => {
       if (browsed) {
         const hold = computer.hold(browserId, true);
@@ -518,6 +521,7 @@ export function createAgentRuntime(dependencies: {
       status = reason === 'credentials' ? 'waiting_credentials' : 'waiting_user';
       waitingFor = reason === 'browser' ? 'question' : reason;
       waitingMessage = message;
+      privateHandoff = privateStep || reason === 'credentials' || reason === 'browser';
       waitingReplyTo = reason === 'question' ? replyToMessageId : undefined;
       answerChoices = reason === 'question' ? choices : undefined;
       if (reason === 'browser') handoffBrowserId = browserId;
@@ -536,11 +540,18 @@ export function createAgentRuntime(dependencies: {
           message,
           choices,
           replyToMessageId: options.replyToMessageId,
+          privateHandoff: options.privateHandoff,
         };
         return true;
       }
       deferredPause = undefined;
-      await commitPause(reason, message, choices, options?.replyToMessageId);
+      await commitPause(
+        reason,
+        message,
+        choices,
+        options?.replyToMessageId,
+        options?.privateHandoff,
+      );
       return true;
     };
     const confirm = async (result: unknown) => {
@@ -1519,6 +1530,7 @@ export function createAgentRuntime(dependencies: {
               pending.message,
               pending.choices,
               pending.replyToMessageId,
+              pending.privateHandoff,
             );
             return true;
           }
@@ -1733,6 +1745,7 @@ export function createAgentRuntime(dependencies: {
           pending.message,
           pending.choices,
           pending.replyToMessageId,
+          pending.privateHandoff,
         );
       }
       signal.throwIfAborted();
@@ -1784,6 +1797,7 @@ export function createAgentRuntime(dependencies: {
         ...(answer ? { completed: answer } : {}),
         ...(waitingFor ? { waitingFor } : {}),
         ...(waitingMessage ? { message: waitingMessage } : {}),
+        ...(privateHandoff ? { privateHandoff: true } : {}),
         ...(waitingMessage && waitingReplyTo ? { replyToMessageId: waitingReplyTo } : {}),
         ...(answerChoices ? { answerChoices } : {}),
         ...(handoffBrowserId ? { handoffBrowserId } : {}),

@@ -77,8 +77,13 @@ import { createOtlpTelemetry } from '../providers/otlp/telemetry.ts';
 import type { UsageTelemetry } from '../ports/provider-usage.ts';
 import { agentModels, defaultEffort, defaultModel } from '../shared/model-defaults.ts';
 import { createChatSdkTransport } from '../providers/chat-sdk/index.ts';
+import { createCedarTransport } from '../providers/chat-sdk/cedar.ts';
+import { cedarChannel } from '../shared/cedar-channel.ts';
 import { createWhatsAppLinkedTransport } from '../providers/chat-sdk/whatsapp.ts';
-import { combineMessagingTransports } from '../providers/chat-sdk/combined.ts';
+import {
+  combineMessagingTransports,
+  createRegisteredMessagingTransport,
+} from '../providers/chat-sdk/combined.ts';
 import { createChatSdkSetupVerifier } from '../providers/chat-sdk/settings.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
 import { createComposioProvider } from '../providers/composio/integrations.ts';
@@ -135,6 +140,7 @@ import { createApprovals, turnOrigin } from './approvals.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
+import { foregroundChatSql } from './turn-chain.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { createProactivity } from './proactivity.ts';
 import {
@@ -154,13 +160,32 @@ import {
 } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
-import { createChannels } from './channels.ts';
 import { channelConnected, createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
+import {
+  cedarRelayConversation,
+  createChannels,
+  readCedarFileNotices,
+  readCedarProactiveResults,
+} from './channels.ts';
+import {
+  cedarCalendarCreateAction,
+  cedarCalendarCreateProposal,
+  cedarCalendarCurrentDetail,
+  cedarCalendarDetailField,
+  cedarCalendarSavedDetail,
+  cedarGmailLabelAction,
+  cedarGmailRestoreAction,
+  isCedarEmailAction,
+  isCedarGmailTrashAction,
+  readCedarApprovalDecisions,
+} from './cedar-approvals.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
 import { createChannelMedia } from './channel-media.ts';
+import { readCedarUploadCounts } from './cedar-incoming-files.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
+  authToken,
   configuration,
   dataRoot,
   desktopMode,
@@ -183,7 +208,11 @@ import { createIntegrations } from './integrations.ts';
 import {
   calendarEventTarget,
   gmailDraftTarget,
+  gmailLabelChange,
+  gmailLabelTarget,
+  gmailMessageArgs,
   gmailMessageTarget,
+  gmailTrashTarget,
   isCalendarEventChange,
 } from './action-presentation.ts';
 import {
@@ -224,6 +253,8 @@ import {
   startThreadWorkers,
   stopSignal,
   stopThreadWorkers,
+  submitNewChannelMessage,
+  canReplyToCedarMessage,
   sweepExpiredTurns,
   withTurnLock,
   workOrigin,
@@ -282,6 +313,8 @@ export interface ApplicationAdapters {
   messagingSetup?: {
     verifier: ChannelSetupVerifier;
     managed?: ReturnType<typeof managedChannelEnvironment>;
+    cedarRelay?: boolean;
+    cedarProactive?: boolean;
     create(environment: Record<string, string>): MessagingTransport;
   };
   model: {
@@ -361,7 +394,13 @@ export function modelEnvironment(
 export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
   computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
+  messaging?: { id: string; create(): Omit<MessagingTransport, 'receive'> },
 ): ApplicationAdapters {
+  const cedarRelay =
+    !messaging &&
+    !desktopMode &&
+    env.NOD_CEDAR_CHANNEL_ENABLED === 'true' &&
+    Boolean(env.NOD_AUTH_TOKEN);
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
   const model = bootstrap.model || agentModels[provider];
@@ -684,6 +723,8 @@ export function createDefaultAdapters(
     messagingSetup: {
       verifier: createChatSdkSetupVerifier(),
       managed: managedChannelEnvironment(env),
+      cedarRelay,
+      cedarProactive: cedarRelay && env.NOD_CEDAR_PROACTIVE_ENABLED === 'true',
       create: (environment) => {
         const configured = { ...env, ...environment };
         const mode =
@@ -691,22 +732,28 @@ export function createDefaultAdapters(
           (environment.WHATSAPP_ENABLED === 'true' && environment.WHATSAPP_ACCESS_TOKEN
             ? 'cloud'
             : configured.WHATSAPP_MODE);
-        if (
-          configured.WHATSAPP_ENABLED !== 'true' ||
-          configured.WHATSAPP_POLICY_CONFIRMED !== 'true' ||
-          !['linked', 'bot', 'self-chat'].includes(mode ?? '')
-        )
-          return createChatSdkTransport(pool, configured);
-        return combineMessagingTransports(
-          createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
-          createWhatsAppLinkedTransport({
-            allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
-            allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
-            store: createChannelSessionStore({ pool, ownerId, keyStore }),
-            onDrop: (drop) =>
-              logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
-          }),
-        );
+        const linked =
+          configured.WHATSAPP_ENABLED === 'true' &&
+          configured.WHATSAPP_POLICY_CONFIRMED === 'true' &&
+          ['linked', 'bot', 'self-chat'].includes(mode ?? '');
+        const additional = messaging
+          ? createRegisteredMessagingTransport(messaging.id, messaging.create())
+          : cedarRelay
+            ? createRegisteredMessagingTransport(cedarChannel.id, createCedarTransport())
+            : undefined;
+        const builtIn = linked
+          ? combineMessagingTransports(
+              createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
+              createWhatsAppLinkedTransport({
+                allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
+                allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
+                store: createChannelSessionStore({ pool, ownerId, keyStore }),
+                onDrop: (drop) =>
+                  logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
+              }),
+            )
+          : createChatSdkTransport(pool, configured);
+        return additional ? combineMessagingTransports(builtIn, additional) : builtIn;
       },
     },
     linkPreviews: createPublicLinkPreviewProvider(),
@@ -1031,7 +1078,12 @@ async function initializeApplication(
         options?.voice ??
         (await speechPreferences.get()).speechVoice ??
         (await automaticSpeechVoice(speechProvider, text, review, signal));
-      return speechProvider.synthesize(text, signal, report, voice ? { voice } : undefined);
+      return speechProvider.synthesize(
+        text,
+        signal,
+        report,
+        voice ? { ...options, voice } : options,
+      );
     },
   });
   const memoryStore = createPostgresObjectStore({ database: pool, ownerId });
@@ -1358,6 +1410,7 @@ async function initializeApplication(
     ownerId,
     model: () => adapters.models?.current.label,
     keepAwake: adapters.keepAwake,
+    redactProgress: createTextRedactor(secrets),
   });
   const observedSource = (catalog: ObservationSource[], id: string) =>
     catalog.find((source) => source.id === id) ??
@@ -1856,17 +1909,96 @@ async function initializeApplication(
                           }
                         }
                         const turn = { threadId: provenance.threadId, turnId: provenance.turnId };
+                        if (
+                          isCedarGmailTrashAction(action) &&
+                          provenance.details?.verifiedGmailTrash === true
+                        ) {
+                          try {
+                            const parsed = gmailMessageArgs.safeParse(args);
+                            if (!parsed.success || !verifiedBinding)
+                              throw new Error('This Gmail confirmation has no verified message.');
+                            const observed = await readGmailMessageMetadata(
+                              turn,
+                              parsed.data,
+                              verifiedBinding,
+                              provenance.signal,
+                              'read',
+                            );
+                            const current = gmailTrashTarget(observed, parsed.data.message_id);
+                            if (
+                              !current ||
+                              current.inTrash !== (action === cedarGmailRestoreAction) ||
+                              !isDeepStrictEqual(current, provenance.details.target)
+                            )
+                              throw new Error(
+                                'The Gmail message or its Trash status changed after confirmation. Ask again before changing it.',
+                              );
+                          } catch (error) {
+                            throw Object.assign(
+                              error instanceof Error ? error : new Error(String(error)),
+                              { notRun: true },
+                            );
+                          }
+                        }
+                        const verifiedGmailLabel =
+                          action === cedarGmailLabelAction &&
+                          provenance.details?.verifiedGmailLabel === true;
+                        if (verifiedGmailLabel) {
+                          try {
+                            const change = gmailLabelChange(args);
+                            if (!change || !verifiedBinding)
+                              throw new Error(
+                                'This Gmail confirmation has no verified label change.',
+                              );
+                            const { input, label, hadLabel } = change;
+                            const observed = await readGmailMessageMetadata(
+                              turn,
+                              input,
+                              verifiedBinding,
+                              provenance.signal,
+                              'read',
+                            ).catch((error: unknown) => {
+                              throw gmailLabelFailure('recheck', error);
+                            });
+                            const current = gmailLabelTarget(observed, input.message_id, label);
+                            if (
+                              !current ||
+                              current.hadLabel !== hadLabel ||
+                              !isDeepStrictEqual(current, provenance.details?.target)
+                            )
+                              throw new Error(
+                                'The Gmail message or its label status changed after confirmation. Ask again before changing it.',
+                              );
+                          } catch (error) {
+                            throw Object.assign(
+                              error instanceof Error ? error : new Error(String(error)),
+                              { notRun: true },
+                            );
+                          }
+                        }
                         let validateCalendar: (() => Promise<void>) | undefined;
-                        if (isCalendarEventChange(action)) {
+                        const calendarCreation =
+                          action === cedarCalendarCreateAction &&
+                          provenance.details?.verifiedCalendarCreation === true;
+                        if (isCalendarEventChange(action) || calendarCreation) {
                           const origin = await turnOrigin(provenance.turnId);
                           const saved = provenance.details?.target;
                           const revision = provenance.details?.verifiedCalendarRevision;
+                          const offeredDetail = provenance.details?.verifiedCalendarDetail;
+                          const savedDetail =
+                            offeredDetail === undefined
+                              ? undefined
+                              : cedarCalendarSavedDetail(action, args, offeredDetail);
                           const instruction = z
                             .object({
                               rules: z.string(),
                               standingInstruction: z.string().optional(),
                               chat: z
-                                .object({ threadId: z.uuid(), id: z.uuid() })
+                                .object({
+                                  threadId: z.uuid(),
+                                  id: z.uuid(),
+                                  sessionId: z.uuid().optional(),
+                                })
                                 .strict()
                                 .optional(),
                               task: z
@@ -1879,20 +2011,25 @@ async function initializeApplication(
                           if (
                             !origin ||
                             !verifiedBinding ||
-                            typeof revision !== 'string' ||
-                            !/^[a-f0-9]{64}$/.test(revision) ||
                             !instruction.success ||
+                            (offeredDetail !== undefined && !savedDetail) ||
                             (origin.source === 'event' &&
                               instruction.data.standingInstruction === undefined) ||
                             (origin.source === 'schedule' && !origin.scheduleInstruction) ||
-                            !saved ||
-                            typeof saved !== 'object' ||
-                            Array.isArray(saved) ||
-                            (saved as Record<string, unknown>).eventId !== args.event_id
+                            (calendarCreation
+                              ? !isDeepStrictEqual(cedarCalendarCreateProposal(args)?.input, args)
+                              : typeof revision !== 'string' ||
+                                !/^[a-f0-9]{64}$/.test(revision) ||
+                                !saved ||
+                                typeof saved !== 'object' ||
+                                Array.isArray(saved) ||
+                                (saved as Record<string, unknown>).eventId !== args.event_id)
                           )
                             throw Object.assign(
                               new Error(
-                                'This Calendar confirmation has no verified event. Ask again before changing it.',
+                                calendarCreation
+                                  ? 'This Calendar confirmation has no verified event details. Ask again before creating it.'
+                                  : 'This Calendar confirmation has no verified event. Ask again before changing it.',
                               ),
                               { notRun: true },
                             );
@@ -1935,25 +2072,25 @@ async function initializeApplication(
                                 provenance.signal,
                               );
                             await validateCalendar();
-                            const readWork =
-                              (await turnOrigin(provenance.turnId))?.source === 'user'
-                                ? 'read'
-                                : 'background';
-                            const current = await readCalendarTarget(
-                              turn,
-                              args,
-                              verifiedBinding,
-                              provenance.signal,
-                              readWork,
-                            );
-                            if (
-                              current.revision !== revision ||
-                              !isDeepStrictEqual(current.target, saved)
-                            )
-                              throw new Error(
-                                'The Calendar event changed after confirmation. Ask again before changing it.',
+                            if (!calendarCreation) {
+                              const current = await readCalendarTarget(
+                                turn,
+                                args,
+                                verifiedBinding,
+                                provenance.signal,
+                                origin.source === 'user' ? 'read' : 'background',
+                                savedDetail?.field,
                               );
-                            await validateCalendar();
+                              if (
+                                current.revision !== revision ||
+                                !isDeepStrictEqual(current.target, saved) ||
+                                !isDeepStrictEqual(current.detail, savedDetail)
+                              )
+                                throw new Error(
+                                  'The Calendar event changed after confirmation. Ask again before changing it.',
+                                );
+                              await validateCalendar();
+                            }
                           } catch (error) {
                             const failed = provenance.signal?.aborted
                               ? provenance.signal.reason
@@ -1974,28 +2111,37 @@ async function initializeApplication(
                                 );
                               })
                           : args;
-                        const result = await integrations.executeApproved(
-                          ownerId,
-                          action,
-                          ready,
-                          turn,
-                          provenance.signal,
-                          action === 'GMAIL_DELETE_MESSAGE' ||
-                            action === 'GMAIL_DELETE_DRAFT' ||
-                            action === 'CONNECTED_MCP_CALL' ||
-                            action === 'CONNECTED_HTTP' ||
-                            isCalendarEventChange(action)
-                            ? verifiedBinding
-                            : undefined,
-                          validateCalendar,
-                        );
+                        const result = await integrations
+                          .executeApproved(
+                            ownerId,
+                            action,
+                            ready,
+                            turn,
+                            provenance.signal,
+                            action === 'GMAIL_DELETE_MESSAGE' ||
+                              action === 'GMAIL_DELETE_DRAFT' ||
+                              action === 'CONNECTED_MCP_CALL' ||
+                              action === 'CONNECTED_HTTP' ||
+                              isCedarEmailAction(action) ||
+                              isCedarGmailTrashAction(action) ||
+                              verifiedGmailLabel ||
+                              isCalendarEventChange(action) ||
+                              calendarCreation
+                              ? verifiedBinding
+                              : undefined,
+                            validateCalendar,
+                          )
+                          .catch((error: unknown) => {
+                            throw verifiedGmailLabel ? gmailLabelFailure('write', error) : error;
+                          });
                         await ledger.action(
                           provenance.turnId,
                           action,
                           provenance.basis ?? { kind: 'approved' },
                           actionTarget(action, args, provenance.details),
-                          objectIds(result),
+                          verifiedGmailLabel ? [] : objectIds(result),
                         );
+                        if (verifiedGmailLabel) return { status: 'completed' };
                         return privateEmailResult(
                           (
                             await saveIntegrationFiles(result, async (file) => {
@@ -2315,12 +2461,64 @@ async function initializeApplication(
       ? { decisions: ledger.decisions(adapters.trustDecisions) }
       : {}),
   });
+  async function readGmailMessageMetadata(
+    turn: TurnRef,
+    args: ReturnType<typeof gmailMessageArgs.parse>,
+    binding: string,
+    signal: AbortSignal | undefined,
+    work: 'read' | 'background',
+  ) {
+    const action = 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
+    const { connectionId, message_id, user_id } = args;
+    const readArgs = {
+      connectionId,
+      message_id,
+      ...(user_id ? { user_id } : {}),
+      format: 'metadata',
+    };
+    const verdict = await trust.check(turn, action, readArgs, signal);
+    if (verdict.confirm) return;
+    let observed: unknown;
+    try {
+      observed = await integrations.execute(ownerId, action, readArgs, turn, signal, binding, work);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw new Error(`Nod could not verify the Gmail message: ${safeIntegrationFailure(error)}`, {
+        cause: error,
+      });
+    }
+    await ledger.action(turn.turnId, action, verdict.basis);
+    signal?.throwIfAborted();
+    return observed;
+  }
+
+  function gmailLabelFailure(stage: 'recheck' | 'write', error: unknown) {
+    const source = stage === 'recheck' && error instanceof Error ? (error.cause ?? error) : error;
+    const httpStatus = z.number().int().min(400).max(599).optional().catch(undefined);
+    const response = z
+      .object({
+        upstreamStatus: httpStatus,
+        statusCode: httpStatus,
+        status: httpStatus,
+      })
+      .safeParse(source);
+    const code =
+      response.data?.upstreamStatus ?? response.data?.statusCode ?? response.data?.status;
+    const status = code === undefined ? '' : ` (HTTP ${code})`;
+    const operation = stage === 'recheck' ? 'recheck the message' : 'confirm the label change';
+    const failure = new Error(`Gmail could not ${operation}${status}.`);
+    const didNotRun =
+      stage === 'recheck' || (error instanceof Error && 'notRun' in error && error.notRun === true);
+    return didNotRun ? Object.assign(failure, { notRun: true }) : failure;
+  }
+
   async function readCalendarTarget(
     turn: TurnRef,
     args: Record<string, unknown>,
     binding: string,
     signal: AbortSignal | undefined,
     work: 'read' | 'background',
+    detailField?: ReturnType<typeof cedarCalendarDetailField>,
   ) {
     const eventId = args.event_id;
     const calendarId = args.calendar_id ?? 'primary';
@@ -2372,7 +2570,13 @@ async function initializeApplication(
       );
     await ledger.action(turn.turnId, readAction, verdict.basis);
     signal?.throwIfAborted();
-    return target;
+    return {
+      ...target,
+      detail:
+        detailField && target.target.scope !== 'series'
+          ? cedarCalendarCurrentDetail(observed, detailField)
+          : undefined,
+    };
   }
   const observations = createObservationSources(
     [
@@ -2669,8 +2873,9 @@ async function initializeApplication(
         if (request?.action === 'start' && request.model) {
           const current = (
             await pool.query<{ proactive: boolean; chat: boolean }>(
-              'SELECT proactive,session_id=thread_id AS chat FROM turns WHERE id=$1 AND owner_id=$2',
-              [turn.turnId, ownerId],
+              `SELECT u.proactive,${foregroundChatSql('u')} AS chat FROM turns u
+               WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3`,
+              [turn.turnId, ownerId, turn.threadId],
             )
           ).rows[0];
           if (!current?.chat || current.proactive)
@@ -3163,7 +3368,8 @@ async function initializeApplication(
             keptOut: await localFiles.keepOut(turn, String(args.path ?? ''), client),
           }));
         }
-        const readWork = (await turnOrigin(turn.turnId))?.source === 'user' ? 'read' : 'background';
+        const origin = await turnOrigin(turn.turnId);
+        const readWork = origin?.source === 'user' ? 'read' : 'background';
         if (action === 'SEARCH_TOOLS') {
           await options.admit?.(false, true);
           const result = await integrations.execute(
@@ -3202,14 +3408,26 @@ async function initializeApplication(
             : isLocalFilesAction(action)
               ? integrations.prepare(ownerId, action, args, turn, options.signal)
               : integrations.prepare(ownerId, action, args);
+        const cedarOrigin =
+          origin?.channel === cedarRelayConversation ||
+          origin?.rootChannel === cedarRelayConversation;
+        const cedarCalendarCreate = action === cedarCalendarCreateAction && cedarOrigin;
         const resolved =
-          isLocalFilesAction(action) || action === 'CONNECTED_HTTP' ? await prepare() : undefined;
+          isLocalFilesAction(action) || action === 'CONNECTED_HTTP' || cedarCalendarCreate
+            ? await prepare()
+            : undefined;
+        const calendarProposal = cedarCalendarCreate
+          ? cedarCalendarCreateProposal(resolved)
+          : undefined;
         const http =
           action === 'CONNECTED_HTTP'
             ? await discovered.approvalDetails(action, resolved!, options.signal)
             : undefined;
-        const verdict = await trust.check(turn, action, resolved ?? args, options.signal);
-        const prepared = resolved ?? (await prepare());
+        const checked =
+          calendarProposal?.input ?? (cedarCalendarCreate ? args : (resolved ?? args));
+        const verdict = await trust.check(turn, action, checked, options.signal);
+        const prepared: Record<string, unknown> =
+          calendarProposal?.input ?? resolved ?? (await prepare());
         let connected = http;
         let targetBinding: string | undefined;
         let verifiedCalendarRevision: string | undefined;
@@ -3228,6 +3446,8 @@ async function initializeApplication(
           const path = account?.accessPaths?.find((item) => item.id === prepared.pathId);
           let target:
             | ReturnType<typeof gmailMessageTarget>
+            | ReturnType<typeof gmailTrashTarget>
+            | ReturnType<typeof gmailLabelTarget>
             | NonNullable<ReturnType<typeof calendarEventTarget>>['target']
             | {
                 draftId: string;
@@ -3238,6 +3458,10 @@ async function initializeApplication(
                 bcc?: string;
               };
           let verifiedDraftMessageId: string | undefined;
+          let verifiedGmailTrash = false;
+          let verifiedGmailLabel = false;
+          let verifiedCalendarCreation = false;
+          let verifiedCalendarDetail: ReturnType<typeof cedarCalendarCurrentDetail>;
           const deletingDraft = action === 'GMAIL_DELETE_DRAFT';
           if (action === 'GMAIL_DELETE_MESSAGE' || deletingDraft) {
             const itemId = deletingDraft ? prepared.draft_id : prepared.message_id;
@@ -3303,6 +3527,72 @@ async function initializeApplication(
                 `Nod cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
               );
           }
+          if (
+            isCedarEmailAction(action) &&
+            origin?.channel === cedarRelayConversation &&
+            typeof prepared.connectionId === 'string' &&
+            account?.accountEmail &&
+            account.accountId
+          ) {
+            const binding = await integrations.binding(prepared.connectionId);
+            if (binding && JSON.parse(binding)[0] === account.accountId) targetBinding = binding;
+          }
+          if (
+            isCedarGmailTrashAction(action) &&
+            origin?.channel === cedarRelayConversation &&
+            account?.accountEmail &&
+            account.accountId
+          ) {
+            const parsed = gmailMessageArgs.safeParse(prepared);
+            if (parsed.success) {
+              const binding = await integrations.binding(parsed.data.connectionId);
+              if (binding && JSON.parse(binding)[0] === account.accountId) {
+                const observed = await readGmailMessageMetadata(
+                  turn,
+                  parsed.data,
+                  binding,
+                  options.signal,
+                  readWork,
+                );
+                const current = gmailTrashTarget(observed, parsed.data.message_id);
+                if (current && current.inTrash === (action === cedarGmailRestoreAction)) {
+                  target = current;
+                  targetBinding = binding;
+                  verifiedGmailTrash = true;
+                }
+              }
+            }
+          }
+          if (
+            action === cedarGmailLabelAction &&
+            origin?.channel === cedarRelayConversation &&
+            account?.accountEmail &&
+            account.accountId
+          ) {
+            const change = gmailLabelChange(prepared);
+            if (change) {
+              const { input, label, hadLabel } = change;
+              const binding = await integrations.binding(input.connectionId);
+              if (binding && JSON.parse(binding)[0] === account.accountId) {
+                const observed = await readGmailMessageMetadata(
+                  turn,
+                  input,
+                  binding,
+                  options.signal,
+                  readWork,
+                ).catch(() => {
+                  options.signal?.throwIfAborted();
+                  return undefined;
+                });
+                const current = gmailLabelTarget(observed, input.message_id, label);
+                if (current?.hadLabel === hadLabel) {
+                  target = current;
+                  targetBinding = binding;
+                  verifiedGmailLabel = true;
+                }
+              }
+            }
+          }
           if (isCalendarEventChange(action)) {
             const connectionId = prepared.connectionId;
             if (typeof connectionId !== 'string')
@@ -3322,10 +3612,21 @@ async function initializeApplication(
               targetBinding,
               options.signal,
               readWork,
+              cedarOrigin ? cedarCalendarDetailField(action, prepared) : undefined,
             );
             target = current.target;
             verifiedCalendarRevision = current.revision;
             verifiedInstructionRevision = verdict.instructionRevision;
+            if (current.detail && prepared[current.detail.field] !== current.detail.current)
+              verifiedCalendarDetail = current.detail;
+          }
+          if (calendarProposal && account?.accountEmail && account.accountId) {
+            const binding = await integrations.binding(calendarProposal.input.connectionId);
+            if (binding && JSON.parse(binding)[0] === account.accountId) {
+              targetBinding = binding;
+              verifiedInstructionRevision = verdict.instructionRevision;
+              verifiedCalendarCreation = true;
+            }
           }
           const earlierActions = await ledger.earlierActions(
             turn.threadId,
@@ -3354,8 +3655,12 @@ async function initializeApplication(
             ...(target ? { target } : {}),
             ...(targetBinding ? { verifiedBinding: targetBinding } : {}),
             ...(verifiedCalendarRevision ? { verifiedCalendarRevision } : {}),
+            ...(verifiedCalendarDetail ? { verifiedCalendarDetail } : {}),
+            ...(verifiedCalendarCreation ? { verifiedCalendarCreation } : {}),
             ...(verifiedInstructionRevision ? { verifiedInstructionRevision } : {}),
             ...(verifiedDraftMessageId ? { verifiedDraftMessageId } : {}),
+            ...(verifiedGmailTrash ? { verifiedGmailTrash } : {}),
+            ...(verifiedGmailLabel ? { verifiedGmailLabel } : {}),
           };
         };
         const result = await approvals.request(turn, action, prepared, {
@@ -3409,6 +3714,13 @@ async function initializeApplication(
       await onboardingSuggestions.complete((await ownerNames().catch(() => []))[0]);
     }
   };
+  const cedarRelayEnabled =
+    options.channels !== false &&
+    adapters.messagingSetup?.cedarRelay === true &&
+    !desktopMode &&
+    Boolean(authToken);
+  const cedarProactiveEnabled =
+    cedarRelayEnabled && adapters.messagingSetup?.cedarProactive === true;
   const app = await createApp({
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
@@ -3421,8 +3733,32 @@ async function initializeApplication(
     attributeAudioUsage: ledger.attributeMediaUsage,
     verification: chatVerification,
     taskLedger: tasks.read,
+    cedarTaskReplies: cedarRelayEnabled ? tasks.cedarTaskReplies : undefined,
+    cedarFileNotices: cedarRelayEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarFileNotices(pool, ownerId, threadId, clearMarker, messageIds)
+      : undefined,
+    cedarUploadCounts: cedarRelayEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarUploadCounts(pool, ownerId, threadId, clearMarker, messageIds)
+      : undefined,
+    cedarProactiveResults: cedarProactiveEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarProactiveResults(pool, ownerId, threadId, clearMarker, messageIds)
+      : undefined,
+    cedarApprovalDecisions: cedarRelayEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarApprovalDecisions(
+            pool,
+            ownerId,
+            threadId,
+            clearMarker,
+            messageIds,
+            cedarRelayConversation,
+          )
+      : undefined,
     forgetLearned: devTools ? async () => void (await memory.control({ clear: true })) : undefined,
-    activity: activity.current,
+    activity: () => activity.snapshot(cedarRelayEnabled ? cedarRelayConversation : undefined),
     planningTasks: onboardingSuggestions.planning,
     phoneOffer: phoneOffer.pending,
     sleepNotice: sleepNotice?.pending,
@@ -3590,7 +3926,14 @@ async function initializeApplication(
       resolveAttachments: artifacts.readThreadArtifacts,
       media: createChannelMedia({ artifacts, speech }),
       modelConfigured: () => adapters.model.configured,
-      verificationPending: async (channel) => (await chatVerification.pending(channel)).length > 0,
+      cedarRelay: cedarRelayEnabled,
+      cedarProactive: cedarProactiveEnabled,
+      cedarModels: adapters.models,
+      cedarApprovalBinding: integrations.binding,
+      cedarFeedback: feedbackDrafts,
+      verificationPending: async (channel, client) =>
+        (await chatVerification.pending(channel, client)).length > 0,
+      privateInputPendingInThread: chatVerification.pendingInThread,
       attributeMediaUsage: ledger.attributeMediaUsage,
       ...(channelSettings ? { pair: channelSettings.pair } : {}),
       transport: messaging,
@@ -3680,6 +4023,9 @@ async function initializeApplication(
             stopSignal,
           })
         ).turnId,
+      submitNewMessage: (client, input) =>
+        submitNewChannelMessage(client, input, tasks.resolveCedarReply),
+      canReply: canReplyToCedarMessage,
       stopSignal,
       messageAccepted: ownerMessageAccepted,
       answer: (text, channel, replyToMessageId) =>
@@ -3695,6 +4041,20 @@ async function initializeApplication(
           stopSignal,
         });
       },
+      acceptQuestion: async (client, input) =>
+        (
+          await userMessages.submit(input.text, [], {
+            client,
+            threadId: input.threadId,
+            channel: input.channel,
+            sourceId: input.sourceId,
+            clientMessageId: input.messageId,
+            replyToMessageId: input.replyToMessageId,
+            requiredQuestionTurn: input.turnId,
+            questionAnswer: input.questionAnswer,
+            stopSignal: input.stopSignal,
+          })
+        ).turnId,
       acceptInteraction: async (client, input) =>
         (
           await userMessages.submit(input.text, [], {

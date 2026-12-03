@@ -2,10 +2,14 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type { SubmitMessageResponse, VerificationRequest } from '../shared/contracts.ts';
-import { classifyVerificationReply, securityCodeIn } from '../shared/verification-code.ts';
+import {
+  classifyVerificationReply,
+  codeBearingPaymentReply,
+  securityCodeIn,
+} from '../shared/verification-code.ts';
 import { lockThread } from './thread.ts';
 import { transaction } from './transaction.ts';
-import { supersededSql, waitingTurnSql } from './turn-chain.ts';
+import { activePaymentTurnSql, supersededSql, waitingTurnSql } from './turn-chain.ts';
 
 interface VerificationInput {
   clientMessageId: string;
@@ -32,15 +36,6 @@ const securityCodeOnly = 'Send just the card’s security code.';
 
 function conflict(message: string) {
   return Object.assign(new Error(message), { statusCode: 409 });
-}
-
-function codeBearingPaymentReply(text: string) {
-  return (
-    /(?<![\p{L}\p{N}])\d{3,4}(?![\p{L}\p{N}])/u.test(text) &&
-    /(?<![\p{L}\p{N}])(?:code|c[oó]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.test(
-      text,
-    )
-  );
 }
 
 export async function createChatVerification(
@@ -108,8 +103,11 @@ export async function createChatVerification(
       .digest('hex');
   }
 
-  async function pending(channel = 'web'): Promise<VerificationRequest[]> {
-    const result = await pool.query<VerificationRequest>(
+  async function pending(
+    channel = 'web',
+    database: Pick<PoolClient, 'query'> = pool,
+  ): Promise<VerificationRequest[]> {
+    const result = await database.query<VerificationRequest>(
       `SELECT r.id,u.id AS "turnId",'payment' AS kind
        FROM ${codeRequests} r JOIN turns u ON u.id=r.turn_id
        WHERE r.owner_id=$1 AND u.owner_id=$1 AND u.channel=$2
@@ -118,6 +116,18 @@ export async function createChatVerification(
       [options.ownerId, channel],
     );
     return result.rows;
+  }
+
+  async function pendingInThread(threadId: string, database: Pick<PoolClient, 'query'>) {
+    const { rowCount } = await database.query(
+      `SELECT 1 FROM ${codeRequests} r
+       JOIN turns u ON u.id=r.turn_id AND u.owner_id=r.owner_id AND u.thread_id=r.thread_id
+       JOIN threads th ON th.id=r.thread_id AND th.owner_id=r.owner_id AND th.archived_at IS NULL
+       WHERE r.owner_id=$1 AND r.thread_id=$2
+         AND r.status='pending' AND ${activePaymentTurnSql('u')} LIMIT 1`,
+      [options.ownerId, threadId],
+    );
+    return Boolean(rowCount);
   }
 
   async function accept(
@@ -338,5 +348,5 @@ export async function createChatVerification(
     return response;
   }
 
-  return { pending, accept, bindQuestion };
+  return { pending, pendingInThread, accept, bindQuestion };
 }

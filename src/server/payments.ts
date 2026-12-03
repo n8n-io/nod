@@ -12,7 +12,7 @@ import type {
 import { captureSecureEntry, type createVaultUses, VaultUseError } from './vault-use.ts';
 import type { CaptureAnalytics } from './analytics.ts';
 import type { TurnRef } from './thread.ts';
-import { browserOf, supersededSql } from './turn-chain.ts';
+import { activePaymentTurnSql, browserOf } from './turn-chain.ts';
 import { credentialOrigin } from './vault.ts';
 import { lockKey, locksTable } from './locks.ts';
 
@@ -73,7 +73,7 @@ const input = z
   .strict();
 
 const currencies = new Set(Intl.supportedValuesOf('currency'));
-const currentTurnSql = `u.status IN ('running','waiting') AND NOT ${supersededSql('u', "newer.source='user' AND newer.created_at>=u.created_at")}`;
+const currentTurnSql = activePaymentTurnSql('u');
 
 function digits(currency: string) {
   if (!currencies.has(currency))

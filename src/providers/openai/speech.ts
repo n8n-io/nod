@@ -158,6 +158,7 @@ export function createOpenAISpeechProvider(options: {
       if (!selected) throw new Error('That voice is unavailable.');
       const voice = selected.id.split(':')[1];
       const model = speechModel;
+      const format = synthesis?.preferredFormat ?? 'opus';
       return measured(model, 'synthesize', signal, report, async (usage) => {
         const { key, url } = await connection();
         signal?.throwIfAborted();
@@ -170,7 +171,7 @@ export function createOpenAISpeechProvider(options: {
             model,
             input: text,
             voice,
-            response_format: 'opus',
+            response_format: format,
           }),
         });
         if (!response.ok)
@@ -181,7 +182,9 @@ export function createOpenAISpeechProvider(options: {
           usage.pricing = 'sdk_estimate';
         }
         signal?.throwIfAborted();
-        return { bytes, mimeType: 'audio/ogg', fileName: 'reply.ogg' };
+        return format === 'mp3'
+          ? { bytes, mimeType: 'audio/mpeg', fileName: 'reply.mp3' }
+          : { bytes, mimeType: 'audio/ogg', fileName: 'reply.ogg' };
       });
     },
   };

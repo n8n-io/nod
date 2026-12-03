@@ -53,6 +53,10 @@ export function approvalTitle(action: string) {
     return { title: 'Delete an email permanently', app: 'Gmail', slug: 'gmail' };
   if (action === 'GMAIL_DELETE_DRAFT')
     return { title: 'Delete an unsent draft permanently', app: 'Gmail', slug: 'gmail' };
+  if (action === 'GMAIL_MOVE_TO_TRASH')
+    return { title: 'Move a Gmail message to Trash', app: 'Gmail', slug: 'gmail' };
+  if (action === 'GMAIL_UNTRASH_MESSAGE')
+    return { title: 'Remove a Gmail message from Trash', app: 'Gmail', slug: 'gmail' };
   const nod = nodActions.find(([prefix]) => action.startsWith(prefix));
   if (nod) return { title: nod[1], app: '', slug: '' };
   const mcp = action.startsWith('mcp__');
@@ -72,18 +76,23 @@ export function approvalTitle(action: string) {
   return { title, app, slug: action.split('_')[0]!.toLowerCase() };
 }
 
-export function gmailMessageTarget(result: unknown, expectedId: string) {
-  const object = (value: unknown): Record<string, unknown> | undefined =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : undefined;
-  const outer = object(result);
+const gmailObject = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+function gmailMessageRecord(result: unknown, expectedId: string) {
+  const outer = gmailObject(result);
   if (!outer || outer.successful === false) return;
-  const data = object(outer.data) ?? outer;
-  const message = object(data.message) ?? data;
+  const data = gmailObject(outer.data) ?? outer;
+  const message = gmailObject(data.message) ?? data;
   const id = message.id ?? message.messageId ?? message.emailId ?? message.message_id;
   if (id !== expectedId) return;
-  const payload = object(message.payload);
+  return message;
+}
+
+function gmailMetadata(message: Record<string, unknown>, expectedId: string) {
+  const payload = gmailObject(message.payload);
   const headers = Array.isArray(payload?.headers)
     ? payload.headers
     : Array.isArray(message.headers)
@@ -91,7 +100,7 @@ export function gmailMessageTarget(result: unknown, expectedId: string) {
       : [];
   const header = (name: string) =>
     headers
-      .map(object)
+      .map(gmailObject)
       .find((item) => typeof item?.name === 'string' && item.name.toLowerCase() === name)?.value;
   const field = (limit: number, ...values: unknown[]) => {
     const text = (
@@ -117,6 +126,90 @@ export function gmailMessageTarget(result: unknown, expectedId: string) {
     ...(cc ? { cc } : {}),
     ...(bcc ? { bcc } : {}),
   };
+}
+
+export function gmailMessageTarget(result: unknown, expectedId: string) {
+  const message = gmailMessageRecord(result, expectedId);
+  return message && gmailMetadata(message, expectedId);
+}
+
+export const gmailItemId = z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/u);
+export const gmailMessageArgs = z
+  .object({
+    connectionId: z.uuid(),
+    message_id: gmailItemId,
+    user_id: z.literal('me').optional(),
+  })
+  .strict();
+export const gmailPriorityLabels = ['STARRED', 'IMPORTANT'] as const;
+const gmailReviewLabel = z.enum(['INBOX', 'UNREAD', ...gmailPriorityLabels]);
+const gmailLabelArgs = z.union([
+  gmailMessageArgs.extend({
+    add_label_ids: z.tuple([gmailReviewLabel]),
+    remove_label_ids: z.tuple([]).optional(),
+  }),
+  gmailMessageArgs.extend({
+    add_label_ids: z.tuple([]).optional(),
+    remove_label_ids: z.tuple([gmailReviewLabel]),
+  }),
+]);
+
+export function gmailLabelChange(args: unknown) {
+  const parsed = gmailLabelArgs.safeParse(args);
+  if (!parsed.success) return;
+  const input = parsed.data;
+  const add = input.add_label_ids?.[0];
+  const label = add ?? input.remove_label_ids?.[0];
+  if (!label) return;
+  const changes = {
+    INBOX: {
+      add: { kind: 'gmailMoveToInbox', title: 'Move a Gmail message to Inbox' },
+      remove: { kind: 'gmailArchiveMessage', title: 'Archive a Gmail message' },
+    },
+    UNREAD: {
+      add: { kind: 'gmailMarkUnread', title: 'Mark a Gmail message as unread' },
+      remove: { kind: 'gmailMarkRead', title: 'Mark a Gmail message as read' },
+    },
+    STARRED: {
+      add: { kind: 'gmailStarMessage', title: 'Star a Gmail message' },
+      remove: { kind: 'gmailRemoveStar', title: 'Remove the star from a Gmail message' },
+    },
+    IMPORTANT: {
+      add: { kind: 'gmailMarkImportant', title: 'Mark a Gmail message as important' },
+      remove: { kind: 'gmailMarkNotImportant', title: 'Mark a Gmail message as not important' },
+    },
+  } as const;
+  return { input, label, hadLabel: !add, ...changes[label][add ? 'add' : 'remove'] };
+}
+
+function gmailLabeledMessage(result: unknown, expectedId: string) {
+  const message = gmailMessageRecord(result, expectedId);
+  const labels = message?.labelIds;
+  if (
+    !message ||
+    !Array.isArray(labels) ||
+    !labels.every((label) => typeof label === 'string' && label)
+  )
+    return;
+  return { message, labels };
+}
+
+export function gmailTrashTarget(result: unknown, expectedId: string) {
+  const message = gmailLabeledMessage(result, expectedId);
+  if (!message) return;
+  const target = gmailMetadata(message.message, expectedId);
+  if (target) return { ...target, inTrash: message.labels.includes('TRASH') };
+}
+
+export function gmailLabelTarget(
+  result: unknown,
+  expectedId: string,
+  label: z.infer<typeof gmailReviewLabel>,
+) {
+  const message = gmailLabeledMessage(result, expectedId);
+  if (!message || ['TRASH', 'SPAM', 'DRAFT'].some((excluded) => message.labels.includes(excluded)))
+    return;
+  return { messageId: expectedId, hadLabel: message.labels.includes(label) };
 }
 
 export function gmailDraftTarget(result: unknown, expectedId: string) {

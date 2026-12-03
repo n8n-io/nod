@@ -1,3 +1,4 @@
+import { cedarHandoffLink } from './cedar-questions.ts';
 import {
   mapFrame,
   pictureAlt,
@@ -37,6 +38,12 @@ import type { Pool, PoolClient } from 'pg';
 import { cancellationTransaction, pool } from './db.ts';
 import { afterCommit, afterRollback, transaction } from './transaction.ts';
 import {
+  chatClearMarkerSql,
+  explicitTaskReplySql,
+  applyTaskInput,
+  taskContinuationBlocked,
+  waitingTurnSql,
+  foregroundChatSql,
   laterSupersedingTurnSql,
   turnChainSql,
   withdrawnSql,
@@ -53,7 +60,8 @@ import {
   type ArtifactService,
 } from './artifacts.ts';
 import type { SpeechService } from './speech.ts';
-import type { GeneratedAudio } from '../ports/speech.ts';
+import type { GeneratedAudio, SpeechSynthesisOptions } from '../ports/speech.ts';
+import { cedarRelayConversation } from './channels.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
 import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
@@ -227,6 +235,8 @@ interface EnqueueTurnOptions {
 }
 interface SubmitUserMessageOptions {
   chatClearedAt?: string | null;
+  explicitNew?: true;
+  explicitTaskTarget?: NonNullable<Awaited<ReturnType<TaskReply>>>;
   threadId?: string;
   sourceId?: string;
   channel?: string;
@@ -237,6 +247,7 @@ interface SubmitUserMessageOptions {
   seenMessageId?: string;
   clientMessageId?: string;
   questionAnswer?: QuestionAnswer;
+  requiredQuestionTurn?: string;
   cardChoice?: boolean;
   approvalAnswer?: { approvalId: string; approved: boolean };
   audioCaption?: string;
@@ -857,6 +868,111 @@ type TaskReply = (
   | undefined
 >;
 
+export { chatClearMarkerSql } from './turn-chain.ts';
+
+export async function canReplyToCedarMessage(
+  client: PoolClient,
+  threadId: string,
+  messageId: string,
+) {
+  const target = await client.query<{ text: string }>(
+    `SELECT m.text FROM messages m JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+     LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+     WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3
+       AND m.role='assistant' AND m.hidden_at IS NULL AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+        AND NOT starts_with(COALESCE(m.stream_id,''),'failure:')
+        AND NOT starts_with(COALESCE(m.stream_id,''),'private-handoff:')
+       AND u.handoff_browser_id IS NULL AND u.waiting_reason IS DISTINCT FROM 'credentials'
+       AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.confirmation_message_id=m.id)
+     FOR SHARE OF m`,
+    [messageId, ownerId, threadId],
+  );
+  const message = target.rows[0];
+  return Boolean(message && !cedarHandoffLink(message.text));
+}
+
+export async function submitNewChannelMessage(
+  client: PoolClient,
+  input: {
+    threadId: string;
+    chatClearedAt: string | null;
+    replyToMessageId?: string;
+    taskReplyId?: string;
+    text: string;
+    prompt?: string;
+    attachments?: Artifact[];
+    sourceId: string;
+    channel: string;
+    messageId: string;
+    signal: AbortSignal;
+  },
+  resolveCedarReply?: (
+    client: PoolClient,
+    threadId: string,
+    messageId: string,
+    taskId: string,
+  ) => ReturnType<TaskReply>,
+) {
+  const thread = await lockThread(client);
+  if (thread.id !== input.threadId) return null;
+  const snapshot = await client.query<{ current: boolean }>(
+    `SELECT ${chatClearMarkerSql} IS NOT DISTINCT FROM $3::text AS current
+     FROM threads WHERE id=$1 AND owner_id=$2`,
+    [thread.id, ownerId, input.chatClearedAt],
+  );
+  if (!snapshot.rows[0]?.current) return null;
+  input.signal.throwIfAborted();
+  const prior = await client.query<{ id: string | null; replay: boolean }>(
+    `SELECT u.id,COALESCE(u.explicit_new AND m.owner_id=$1 AND m.thread_id=$2
+       AND m.id=$3 AND u.source_id=$4 AND u.channel=$5 AND m.text=$6
+       AND m.reply_to_message_id IS NOT DISTINCT FROM $7::uuid
+       AND (($8::uuid IS NULL AND u.session_id=u.id) OR ($8::uuid IS NOT NULL AND u.task_id=$8::uuid AND u.session_id<>u.id))
+       AND m.attachments=$9::jsonb
+       AND m.role='user' AND m.hidden_at IS NULL AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity'),false) AS replay
+     FROM messages m LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+     LEFT JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+     WHERE m.id=$3 OR (u.owner_id=$1 AND u.source_id=$4)`,
+    [
+      ownerId,
+      thread.id,
+      input.messageId,
+      input.sourceId,
+      input.channel,
+      input.text,
+      input.replyToMessageId ?? null,
+      input.taskReplyId ?? null,
+      JSON.stringify(input.attachments ?? []),
+    ],
+  );
+  if (prior.rows.length) {
+    const [previous] = prior.rows;
+    return prior.rows.length === 1 && previous.replay ? previous.id : null;
+  }
+  const explicitTaskTarget =
+    input.taskReplyId && input.replyToMessageId
+      ? await resolveCedarReply?.(client, thread.id, input.replyToMessageId, input.taskReplyId)
+      : undefined;
+  if (input.taskReplyId && !explicitTaskTarget) return null;
+  if (
+    input.replyToMessageId &&
+    !(await canReplyToCedarMessage(client, thread.id, input.replyToMessageId))
+  )
+    return null;
+  const result = await submitUserMessage(input.text, input.attachments ?? [], {
+    client,
+    explicitNew: true,
+    prompt: input.prompt,
+    explicitTaskTarget,
+    threadId: thread.id,
+    sourceId: input.sourceId,
+    channel: input.channel,
+    clientMessageId: input.messageId,
+    replyToMessageId: input.replyToMessageId,
+    stopSignal: input.signal,
+  });
+  return result.turnId;
+}
+
 export async function submitUserMessage(
   text: string,
   attachments: Artifact[] = [],
@@ -886,13 +1002,14 @@ export async function submitUserMessage(
       confirmation.hasAttachments)
   )
     throw httpError('Answer the approval with the button you chose.', 400);
-  const answer = options.questionAnswer
-    ? undefined
-    : options.approvalAnswer
-      ? options.approvalAnswer
-      : options.client
-        ? options.answer
-        : await readAnswer(text, confirmation.hasAttachments, options, confirmAction, stop);
+  const answer =
+    options.explicitNew || options.questionAnswer
+      ? undefined
+      : options.approvalAnswer
+        ? options.approvalAnswer
+        : options.client
+          ? options.answer
+          : await readAnswer(text, confirmation.hasAttachments, options, confirmAction, stop);
   let inserted = false;
   const markInserted = () => {
     inserted = true;
@@ -983,8 +1100,9 @@ export async function submitUserMessage(
     )
       throw httpError('Select a passage of 4,000 characters or fewer.');
     const live = !stop.aborted;
+    if (options.explicitTaskTarget) stop.throwIfAborted();
     const confirmed =
-      options.questionAnswer || !live
+      options.explicitNew || options.questionAnswer || !live
         ? undefined
         : await confirmAction?.accept(
             client,
@@ -1009,26 +1127,34 @@ export async function submitUserMessage(
     const messageId = options.clientMessageId ?? randomUUID();
     const turnId = randomUUID();
     const taskTarget =
-      live &&
-      options.replyToMessageId &&
-      (await taskReply?.(client, thread.id, options.replyToMessageId));
-    const question = live
-      ? taskTarget ||
-        choiceQuestion ||
-        confirmed?.waiting ||
-        (
-          await client.query(
-            `SELECT u.id,u.session_id,u.background FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id
+      options.explicitTaskTarget ??
+      (live &&
+        !options.explicitNew &&
+        options.replyToMessageId &&
+        (await taskReply?.(client, thread.id, options.replyToMessageId)));
+    const question =
+      live && !options.explicitNew
+        ? taskTarget ||
+          choiceQuestion ||
+          confirmed?.waiting ||
+          (
+            await client.query(
+              `SELECT u.id,u.session_id,u.background FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id
        WHERE u.owner_id=$1 AND u.thread_id=$2 AND (u.channel=$3 OR $4::uuid IS NOT NULL) AND u.status='waiting' AND u.waiting_reason='question'
          AND m.role='assistant' AND (($4::uuid IS NOT NULL AND m.id=$4) OR ($4::uuid IS NULL AND u.session_id=$2))
          AND m.id=(SELECT q.id FROM messages q WHERE q.turn_id=u.id AND q.owner_id=u.owner_id AND q.role='assistant' ORDER BY q.created_at DESC,q.id DESC LIMIT 1)
          AND NOT ${laterSupersedingTurnSql}
        ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,
-            [ownerId, thread.id, channel, options.replyToMessageId ?? null],
-          )
-        ).rows[0]
-      : undefined;
-    const sessionId = question?.session_id ?? thread.id;
+              [ownerId, thread.id, channel, options.replyToMessageId ?? null],
+            )
+          ).rows[0]
+        : undefined;
+    if (options.requiredQuestionTurn && question?.id !== options.requiredQuestionTurn)
+      throw Object.assign(httpError('This question is no longer waiting for an answer.', 409), {
+        code: 'question_unavailable',
+      });
+    const continuation = options.explicitTaskTarget ?? question;
+    const sessionId = continuation?.session_id ?? (options.explicitNew ? turnId : thread.id);
     const coalesce =
       live &&
       burstCoalesceMs > 0 &&
@@ -1039,8 +1165,8 @@ export async function submitUserMessage(
       !String(options.sourceId ?? '').startsWith('reaction-reply:');
     const startAfter = coalesce ? new Date(Date.now() + burstCoalesceMs) : null;
     await client.query(
-      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn,start_after)
-       VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled',$12)`,
+      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn,start_after,explicit_new)
+       VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled',$12,$13)`,
       [
         turnId,
         ownerId,
@@ -1050,14 +1176,15 @@ export async function submitUserMessage(
         options.prompt ?? text,
         channel,
         sessionId,
-        question?.background ?? false,
-        question?.id ?? null,
+        continuation?.background ?? false,
+        continuation?.id ?? null,
         live ? 'queued' : 'cancelled',
         startAfter,
+        options.explicitNew === true,
       ],
     );
     if (taskTarget) await taskTarget.record(turnId);
-    if (live) {
+    if (live && !options.explicitNew) {
       await confirmAction?.close(client, sessionId, turnId);
       if (
         choiceQuestion &&
@@ -1154,26 +1281,44 @@ export async function cancelTurns(
     background?: boolean;
     withdrawRequest?: boolean;
     withdrawWholeRequest?: boolean;
+    foreground?: boolean;
   } = {},
   analytics?: CaptureAnalytics,
   actor: 'owner' | 'agent' = 'owner',
 ) {
   const capture = snapshotAnalytics(analytics);
-  if (!scope.sessionId && !scope.background) {
+  if (!scope.sessionId && !scope.background && !scope.foreground) {
     nextStop.abort();
     nextStop = new AbortController();
+    if ((await client.query("SELECT to_regclass('channel_inbox') AS inbox")).rows[0]?.inbox) {
+      await client.query(
+        `UPDATE channel_inbox SET state='discarded'
+         WHERE owner_id=$1 AND conversation_thread_id=$2 AND state='pending_explicit'`,
+        [ownerId, threadId],
+      );
+    }
   }
-  const values = [threadId, ownerId, scope.sessionId ?? null, scope.background ?? false];
+  const values = [
+    threadId,
+    ownerId,
+    scope.sessionId ?? null,
+    scope.background ?? false,
+    scope.foreground ?? false,
+  ];
+  const foreground = foregroundChatSql('u');
+  const scoped = `($3::uuid IS NULL OR u.session_id=$3)
+    AND (NOT $4 OR NOT ${foreground}) AND (NOT $5 OR ${foreground})`;
   const candidates = await client.query<{ id: string; live: boolean }>(
     `SELECT u.id,u.status<>'waiting' OR NOT ${laterSupersedingTurnSql} AS live FROM turns u
-     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND (NOT $4 OR u.session_id<>$1) AND u.status IN ('queued','running','waiting')`,
+     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ${scoped} AND u.status IN ('queued','running','waiting')`,
     values,
   );
   const cancelledIds = candidates.rows.map(({ id }) => id);
   abortTurns(cancelledIds);
   afterCommit(client, () => abortTurns(cancelledIds));
   const current = await client.query(
-    "UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND (NOT $4 OR session_id<>$1) AND status IN ('queued','running','waiting') RETURNING id,session_id",
+    `UPDATE turns u SET status='cancelled',finished_at=now() WHERE u.thread_id=$1 AND u.owner_id=$2
+      AND ${scoped} AND u.status IN ('queued','running','waiting') RETURNING u.id,u.session_id`,
     values,
   );
   if (actor === 'owner' && scope.withdrawRequest !== false) {
@@ -1188,7 +1333,7 @@ export async function cancelTurns(
   const taskIds = (
     await client.query(
       `SELECT DISTINCT to_jsonb(u)->>'task_id' AS id FROM turns u
-       WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND (NOT $4 OR u.session_id<>$1)
+       WHERE u.thread_id=$1 AND u.owner_id=$2 AND ${scoped}
          AND to_jsonb(u)->>'task_id' IS NOT NULL`,
       values,
     )
@@ -1296,7 +1441,12 @@ export const chatClearedMessage =
 export async function clearChatContext(
   expectedThreadId: string | undefined,
   messageId: string,
-  options: { channel?: string; client?: PoolClient; acknowledge?: boolean } = {},
+  options: {
+    channel?: string;
+    client?: PoolClient;
+    acknowledge?: boolean;
+    clearBrowser?: (id: string) => Promise<void> | undefined;
+  } = {},
 ): Promise<SubmitUserMessageResult> {
   const channel = options.channel ?? 'web';
   const clear = async (client: PoolClient) => {
@@ -1324,7 +1474,13 @@ export async function clearChatContext(
       chatStop = new AbortController();
       previous.abort(clearedIntakeError());
     });
-    await cancelTurns(client, thread.id, { sessionId: thread.id, withdrawRequest: false });
+    const { browsers } = await cancelTurns(client, thread.id, {
+      foreground: true,
+      withdrawRequest: false,
+    });
+    afterCommit(client, () => {
+      void Promise.allSettled(browsers.map((id) => options.clearBrowser?.(id)));
+    });
     const turnId = randomUUID();
     await client.query(
       `INSERT INTO turns(id,owner_id,thread_id,session_id,source,source_id,message_id,prompt,channel,status,finished_at)
@@ -1905,6 +2061,8 @@ async function claimTurns(threadId: string) {
     const { rows } = await client.query(
       `SELECT * FROM turns u WHERE thread_id=$1 AND owner_id=$2 AND status='queued'
        AND NOT EXISTS (SELECT 1 FROM turns d WHERE d.owner_id=$2 AND d.session_id=u.session_id AND d.status='queued' AND d.start_after>now())
+       AND NOT (${explicitTaskReplySql('u')} AND EXISTS (SELECT 1 FROM turns p
+         WHERE p.owner_id=u.owner_id AND p.thread_id=u.thread_id AND p.session_id=u.session_id AND ${waitingTurnSql('p')}))
        ORDER BY created_at,id FOR UPDATE`,
       [threadId, ownerId],
     );
@@ -1958,15 +2116,23 @@ async function takeQueuedMessages(turnId: string, sessionId: string, channel: st
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
-      `SELECT u.id,u.status,u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
+      `SELECT u.id,u.status,u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,
+       (to_jsonb(u)->>'task_revision')::integer AS task_revision,${explicitTaskReplySql('u')} AS explicit_task_reply FROM turns u
        WHERE u.thread_id=$1 AND u.owner_id=$2 AND u.session_id=$4 AND (u.status='queued' OR u.id=$3)
        ORDER BY u.created_at,u.id FOR UPDATE OF u`,
       [thread.id, ownerId, turnId, sessionId],
     );
     if (!rows.some((row) => row.id === turnId && row.status === 'running')) throw turnStopped();
     const queued = rows.filter((row) => row.status === 'queued');
+    const protectedTask =
+      queued.some((row) => row.explicit_task_reply && row.task_id) &&
+      (await taskContinuationBlocked(client, ownerId, thread.id, sessionId));
     const end = queued.findIndex(
-      (row) => !['user', 'task'].includes(row.source) || row.channel !== channel || !row.message_id,
+      (row) =>
+        !['user', 'task'].includes(row.source) ||
+        row.channel !== channel ||
+        !row.message_id ||
+        (protectedTask && row.explicit_task_reply),
     );
     const taken = end < 0 ? queued : queued.slice(0, end);
     if (!taken.length) return [];
@@ -1980,16 +2146,27 @@ async function takeQueuedMessages(turnId: string, sessionId: string, channel: st
       [ids],
     );
     for (const row of taken) {
-      if (row.task_id)
+      if (row.task_id) {
+        if (row.explicit_task_reply && row.task_revision === 0) {
+          row.task_revision = (await applyTaskInput(client, ownerId, row.task_id, turnId)).revision;
+          await client.query('UPDATE turns SET task_revision=$1 WHERE id=$2 AND owner_id=$3', [
+            row.task_revision,
+            row.id,
+            ownerId,
+          ]);
+        }
         await client.query(
           `UPDATE tasks SET applied_revision=GREATEST(applied_revision,$2),
            turn_id=CASE WHEN turn_id=ANY($4::uuid[]) THEN $5 ELSE turn_id END WHERE id=$1 AND owner_id=$3`,
           [row.task_id, row.task_revision, ownerId, ids, turnId],
         );
+      }
     }
     return taken.map((row) => ({
       id: row.message_id as string,
       text: row.prompt as string,
+      taskId: row.task_id as string | null,
+      taskRevision: row.task_revision as number | null,
     }));
   }, pool);
 }
@@ -2121,7 +2298,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
        WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND m.id IS DISTINCT FROM $3::uuid
        AND m.approval_answer IS NULL AND NOT (m.role='user' AND ${withdrawnSql('m')})
        AND NOT (m.role='user' AND u.status='queued')
-       AND ($6::uuid<>$2::uuid OR m.created_at>COALESCE(th.chat_restarted_at,'-infinity'))
+       AND (($5::boolean AND $6::uuid<>$2::uuid) OR m.created_at>COALESCE(th.chat_restarted_at,'-infinity'))
        AND (NOT $5::boolean OR ${backgroundVisibilitySql('$6')})
        ORDER BY m.created_at DESC,m.id DESC LIMIT 30) m ORDER BY created_at,id`,
       [ownerId, threadId, sourceMessageId, turn.id, Boolean(turn.background), turn.session_id],
@@ -2787,6 +2964,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       mode: (await dependencies.audioReplies?.()) ?? defaultPreferences.speechReply,
       available: Boolean(dependencies.speech.configured),
     };
+    const speechOptions: SpeechSynthesisOptions | undefined =
+      turn.channel === cedarRelayConversation ? { preferredFormat: 'mp3' } : undefined;
     let scheduleCache: RuntimeContext['scheduleCache'];
     if (turn.source === 'schedule')
       try {
@@ -2968,6 +3147,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               }
               const taken = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
               if (taken.length) {
+                if (taskContext) {
+                  for (const message of taken) {
+                    if (message.taskId === taskContext.id && message.taskRevision !== null)
+                      taskContext.revision = Math.max(taskContext.revision, message.taskRevision);
+                  }
+                }
                 sourceMessageId = taken.at(-1)!.id;
                 ownerMessageIds.push(...taken.map((message) => message.id));
                 refresh();
@@ -2989,13 +3174,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                 }
               }
               const messages = [];
-              for (const message of taken) {
-                const loadedMessage = await loadMessage(message.id);
+              for (const { id, text } of taken) {
+                const loadedMessage = await loadMessage(id);
                 const { uploads, replyTo } = loadedMessage;
                 voice ||= loadedMessage.voice;
                 ownerMessage = true;
                 messages.push({
-                  ...message,
+                  id,
+                  text,
                   ...(loadedMessage.audioCaption !== undefined
                     ? { audioCaption: loadedMessage.audioCaption }
                     : {}),
@@ -3013,7 +3199,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               hasQueuedMessages(turn.session_id, turn.channel),
       createAudio: async (text) => {
         explicitAudio = true;
-        const audio = await fenced(() => dependencies.speech.synthesize(text, signal))();
+        const audio = await fenced(() =>
+          dependencies.speech.synthesize(text, signal, speechOptions),
+        )();
         return attach(audio.bytes, audio.fileName, audio.mimeType);
       },
       publish: async (path, name) => {
@@ -3116,7 +3304,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       try {
         const mode = await dependencies.audioReplies?.();
         if (mode === 'always' || (mode === 'voice' && voice)) {
-          const audio = await fenced(() => dependencies.speech.synthesize(speechText, signal))();
+          const audio = await fenced(() =>
+            dependencies.speech.synthesize(speechText, signal, speechOptions),
+          )();
           if (questionText) questionAudio = audio;
           else if (finalReply) {
             await current(async (client) => {
@@ -3172,22 +3362,26 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         handoffBrowserId: result.handoffBrowserId,
       });
       if (waiting && result.message) {
-        if (questionAudio)
-          shared.push(
-            await artifacts.storeArtifact(
-              questionAudio.bytes,
-              questionAudio.fileName,
-              questionAudio.mimeType,
-              threadId,
-              client,
-            ),
+        if (questionAudio) {
+          const artifact = await artifacts.storeArtifact(
+            questionAudio.bytes,
+            questionAudio.fileName,
+            questionAudio.mimeType,
+            threadId,
+            client,
           );
+          shared.push(speechOptions ? { ...artifact, source: 'spoken-question' } : artifact);
+        }
         const messageId = await insertAssistantMessage(
           client,
           ref,
           result.message,
           shared.splice(0),
-          undefined,
+          result.privateHandoff ||
+            result.status === 'waiting_credentials' ||
+            result.handoffBrowserId
+            ? `private-handoff:${turnId}`
+            : undefined,
           result.replyToMessageId,
           undefined,
           answerChoices,
