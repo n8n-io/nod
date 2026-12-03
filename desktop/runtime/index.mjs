@@ -108,7 +108,7 @@ function commandText(chunks) {
   return bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').replaceAll('\uFEFF', '');
 }
 
-export function execute(command, args, { env, signal, timeout = 120_000, input } = {}) {
+export function execute(command, args, { env, signal, timeout = 120_000, input, expect } = {}) {
   signal?.throwIfAborted();
   return new Promise((resolveRun, reject) => {
     const child = spawn(command, args, {
@@ -136,6 +136,22 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
       timedOut = true;
       stop();
     }, timeout);
+    let stalled = false;
+    let expectTimer =
+      expect &&
+      setTimeout(() => {
+        stalled = true;
+        stop();
+      }, expect.within);
+    const watch = () => {
+      if (!expectTimer) return;
+      const seen = [tails.stdout, tails.stderr].some((tail) =>
+        expect.output.test(commandText(tail.chunks)),
+      );
+      if (!seen) return;
+      clearTimeout(expectTimer);
+      expectTimer = undefined;
+    };
     const keep = (tail, chunk) => {
       tail.chunks.push(chunk);
       tail.bytes += chunk.length;
@@ -152,8 +168,12 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
       stdoutBytes += chunk.length;
       if (stdoutBytes <= 8 * 1024 * 1024) stdout.push(chunk);
       keep(tails.stdout, chunk);
+      watch();
     });
-    child.stderr.on('data', (chunk) => keep(tails.stderr, chunk));
+    child.stderr.on('data', (chunk) => {
+      keep(tails.stderr, chunk);
+      watch();
+    });
     child.on('error', (error) => {
       spawnError = error;
     });
@@ -167,6 +187,7 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
     else child.stdin.end(input);
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(expectTimer);
       clearTimeout(killTimer);
       signal?.removeEventListener('abort', stop);
       if (signal?.aborted) return reject(new Error('Nod setup was cancelled.'));
@@ -178,6 +199,7 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
         Object.assign(new Error(message), facts, {
           details: [spawnError?.stack, output].filter(Boolean).join('\n'),
         });
+      if (stalled) return reject(failure(expect.message, { code: expect.code }));
       if (timedOut)
         return reject(
           failure('Nod runtime setup took too long. Please retry.', { name: 'TimeoutError' }),
@@ -508,7 +530,16 @@ async function prepare(options, onComputerStart, progress = {}) {
   progress.step = 'start';
   status('starting', 'Starting your private computer…');
   onComputerStart();
-  await runLima(['start', '--tty=false', vm], { timeout: 600_000 });
+  await runLima(['start', '--tty=false', vm], {
+    timeout: 600_000,
+    expect: {
+      output: /The essential requirement 1 of \d+ is satisfied/,
+      within: 180_000,
+      message:
+        "Nod's private computer did not finish booting. Its system did not answer within 3 minutes.",
+      code: 'NOD_COMPUTER_BOOT_STALLED',
+    },
+  });
   try {
     await runLima(['shell', vm, 'sudo', 'bash', '-s'], { input: protectGuest });
   } catch (error) {
@@ -1125,6 +1156,16 @@ export function prepareRuntime(options) {
 
 export async function stopRuntime(options) {
   await stopComputer(options);
+}
+
+export async function replaceComputer({ dataRoot }) {
+  const configPath = join(dataRoot, 'desktop-runtime', 'state.json');
+  const saved = JSON.parse(await readFile(configPath, 'utf8'));
+  if (saved?.version !== 1) throw new Error('The Nod local computer configuration needs recovery.');
+  saved.initializing = true;
+  const temporary = `${configPath}.${randomBytes(6).toString('hex')}.tmp`;
+  await writeFile(temporary, JSON.stringify(saved), { mode: 0o600, flag: 'wx', flush: true });
+  await rename(temporary, configPath);
 }
 
 export async function removeProfile(options) {

@@ -5,6 +5,7 @@ import {
   desktopStatus,
   importDesktopRuntime,
   installDesktopWsl,
+  resetDesktopComputer,
   retryDesktopComputer,
   subscribeDesktopStatus,
   type DesktopStatus,
@@ -40,7 +41,9 @@ export function ComputerNotice() {
       ? ['Choose folder', chooseDesktopComputerFolder]
       : runtime.needsRuntimeArchive
         ? ['Choose Runtime pack', importDesktopRuntime]
-        : ['Try again', retryDesktopComputer];
+        : runtime.needsComputerReset
+          ? ['Reset private computer…', resetDesktopComputer]
+          : ['Try again', retryDesktopComputer];
 
   const act = (action: () => Promise<unknown>) => {
     setBusy(true);
