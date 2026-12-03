@@ -263,10 +263,12 @@ export interface AppState {
   turns: Turn[];
   activity?: Activity[];
   phoneOffer?: PhoneOffer;
+  sleepNotice?: true;
   configuration: Configuration;
 }
 export interface PhoneOffer {
   turnId?: string;
+  messageId?: string;
   channels: ChannelProvider[];
 }
 export interface MessageHistoryPage {
@@ -409,6 +411,8 @@ export interface ChannelLinkStatus {
     | 'failed';
   qr?: string;
   expiresAt?: string;
+  rescan?: boolean;
+  linkedAt?: string;
   accountHandle?: string;
   accountName?: string;
   error?: string;

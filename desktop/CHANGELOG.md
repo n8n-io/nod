@@ -2,6 +2,94 @@
 
 Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](https://github.com/n8n-io/nod/releases).
 
+## 0.10.7 - 2026-12-02
+
+### Features
+
+- **schedules:** Remind desktop owners once that schedules need this computer awake. [#1799](https://github.com/n8n-io/nod/pull/1799) (baaf0af)
+- **schedules:** Send one morning brief the day after the first app connects. [#1776](https://github.com/n8n-io/nod/pull/1776) (25eecc3)
+- **models:** Connect a Bifrost gateway with model prices. [#1769](https://github.com/n8n-io/nod/pull/1769) (fcd09ab)
+- **onboarding:** Offer untried ideas after a quiet session and after Gmail is connected later. [#1738](https://github.com/n8n-io/nod/pull/1738) (80dd69f)
+
+### Fixes
+
+- **whatsapp:** Make linking reliable and the connect flow clear. [#1802](https://github.com/n8n-io/nod/pull/1802) (7539e18)
+- **channels:** Send Nod's messages to a chat app as soon as it is paired. [#1801](https://github.com/n8n-io/nod/pull/1801) (043146f)
+- **chat:** Keep a dropped card's content and name every card problem at once. [#1788](https://github.com/n8n-io/nod/pull/1788) (d1e8cfe)
+- **chat:** Show models the card schema and record why send\_message fails (LAB-3348). [#1732](https://github.com/n8n-io/nod/pull/1732) (6bfefb0)
+- **schedules:** Say why a scheduled run stopped partway. [#1800](https://github.com/n8n-io/nod/pull/1800) (f538ae5)
+- Tighten schedule offers and repair the happy-path evals. [#1789](https://github.com/n8n-io/nod/pull/1789) (d767f47)
+- **channels:** Remove Telegram approval buttons once they are answered. [#1798](https://github.com/n8n-io/nod/pull/1798) (0072000)
+- **whatsapp:** Keep a linked device when WhatsApp can't be reached for five minutes. [#1797](https://github.com/n8n-io/nod/pull/1797) (3858916)
+- **tasks:** Close a task a scheduled run opens when the run ends. [#1792](https://github.com/n8n-io/nod/pull/1792) (fe3e0e6)
+- **landing:** Load the Baumer uniwidth fonts instead of the variable files. [#1791](https://github.com/n8n-io/nod/pull/1791) (0c4312d)
+- **evals:** Let the discovery draft cases answer the offer question. [#1782](https://github.com/n8n-io/nod/pull/1782) (81b9a1e)
+- **schedules:** Wait until the computer has stayed awake before starting a due run. [#1749](https://github.com/n8n-io/nod/pull/1749) (d651cfb)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.6...7539e1834292a3eed78fd952db2e0104aadc30f2)
+
+<details>
+<summary>Build details</summary>
+
+Source: `7539e1834292a3eed78fd952db2e0104aadc30f2`
+Previous release: `nod-v0.10.6`
+
+</details>
+
+## 0.10.6 - 2026-12-01
+
+### Fixes
+
+- **whatsapp:** Connect with WhatsApp's current web version. [#1744](https://github.com/n8n-io/nod/pull/1744) (4f06c87)
+- **browser:** Judge closed tabs by the browser and re-mask a page that navigated mid-pass. [#1736](https://github.com/n8n-io/nod/pull/1736) (651f0bb)
+- **tests:** Remove four causes of flaky CI failures. [#1734](https://github.com/n8n-io/nod/pull/1734) (546c500)
+- Override raw-body to 4.0.0. [#1673](https://github.com/n8n-io/nod/pull/1673) (e81c3ce)
+
+<details>
+<summary>Maintenance (5 changes)</summary>
+
+- **deps-dev:** Bump @electron/osx-sign from 2.7.1 to 2.7.2 in /desktop. [#1687](https://github.com/n8n-io/nod/pull/1687) (4ee28af)
+- **deps-dev:** Bump electron from 44.9.3 to 45.5.0 in /desktop. [#1688](https://github.com/n8n-io/nod/pull/1688) (217bb68)
+- **deps:** Bump the docs group across 1 directory with 2 updates. [#1686](https://github.com/n8n-io/nod/pull/1686) (e5bc012)
+- **deps:** Bump actions/download-artifact from 4.1.8 to 8.0.2. [#1685](https://github.com/n8n-io/nod/pull/1685) (56c02b3)
+- **deps:** Bump the actions group with 2 updates. [#1684](https://github.com/n8n-io/nod/pull/1684) (7a04c2c)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.5...4f06c87443c26becb6c451b1d4825c1a8426a062)
+
+<details>
+<summary>Build details</summary>
+
+Source: `4f06c87443c26becb6c451b1d4825c1a8426a062`
+Previous release: `nod-v0.10.5`
+
+</details>
+
+## 0.10.5 - 2026-11-30
+
+### Features
+
+- **desktop:** Ask earlier Windows installs without WSL once more. [#1722](https://github.com/n8n-io/nod/pull/1722) (f3188d4)
+- **installer:** Install WSL with Nod on Windows and offer a restart. [#1720](https://github.com/n8n-io/nod/pull/1720) (770add6)
+- **desktop:** Measure how WSL installs end on Windows. [#1718](https://github.com/n8n-io/nod/pull/1718) (970e015)
+- **onboarding:** Offer one next step when a new owner goes quiet. [#1628](https://github.com/n8n-io/nod/pull/1628) (20b569d)
+
+### Fixes
+
+- **apps:** Keep the sign-in window open when a new connection starts. [#1721](https://github.com/n8n-io/nod/pull/1721) (5198064)
+- **release:** Install the pinned NSIS in release builds instead of Chocolatey. [#1714](https://github.com/n8n-io/nod/pull/1714) (7ef4cf4)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.4...f3188d4badd4c735789b26a669485935f675e40f)
+
+<details>
+<summary>Build details</summary>
+
+Source: `f3188d4badd4c735789b26a669485935f675e40f`
+Previous release: `nod-v0.10.4`
+
+</details>
+
 ## 0.10.4 - 2026-11-30
 
 ### Features

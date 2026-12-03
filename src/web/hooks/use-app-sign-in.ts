@@ -212,7 +212,6 @@ export function useAppSignIn({
     const controller = new AbortController();
     request.current = controller;
     controller.signal.addEventListener('abort', () => popup?.close(), { once: true });
-    if (!restarting) signInWindow.current = popup;
     setService(slug);
     setPending('opening');
     setPairingConfirmed(false);

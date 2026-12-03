@@ -20,6 +20,7 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
+  MessageFailure,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
@@ -31,6 +32,7 @@ import {
   ContextLimitError,
   ModelRequestError,
   InvalidToolCallsError,
+  MessageRejectedError,
   OutputLimitError,
   ToolFailureError,
 } from '../ports/agent.ts';
@@ -105,8 +107,24 @@ function withoutCard(error: { path: string; schema: unknown }, params: unknown) 
   const { presentation, ...rest } = params as Record<string, unknown>;
   if (typeof rest.text !== 'string' || !rest.text.trim()) return;
   if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return;
-  if ('pick' in presentation) return;
-  return rest;
+  const content = cardText(
+    (presentation as { type?: unknown }).type === 'draft'
+      ? { ...presentation, status: undefined }
+      : presentation,
+  );
+  return content ? { ...rest, text: `${rest.text.trim()}\n\n${content}` } : rest;
+}
+const cardChrome = new Set(['version', 'type', 'sources', 'tone', 'id']);
+function cardText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return value.map(cardText).filter(Boolean).join('\n');
+  if (!value || typeof value !== 'object') return '';
+  return Object.entries(value)
+    .filter(([key]) => !cardChrome.has(key) && !key.endsWith('Id'))
+    .map(([, entry]) => cardText(entry))
+    .filter(Boolean)
+    .join('\n');
 }
 function withNote(output: unknown, note: string) {
   if (isToolResult(output))
@@ -384,6 +402,7 @@ export function createAgentRuntime(dependencies: {
     let owedRefused = false;
     let spoke = false;
     let waitingReplyTo: string | undefined;
+    let waitingPresentation: Presentation | undefined;
     let answered = false;
     let lastNote = '';
     let reported = false;
@@ -476,21 +495,11 @@ export function createAgentRuntime(dependencies: {
       );
     };
     let handoffBrowserId: string | undefined;
-    let deferredPause:
-      | {
-          reason: Parameters<Turn['pause']>[0];
-          message?: string;
-          choices?: Parameters<Turn['pause']>[2];
-          replyToMessageId?: string;
-        }
-      | undefined;
-    let pausePromise: Promise<void> | undefined;
-    const commitPause = async (
-      reason: Parameters<Turn['pause']>[0],
-      message?: string,
-      choices?: Parameters<Turn['pause']>[2],
-      replyToMessageId?: string,
-    ) => {
+    const pause: Turn['pause'] = async (reason, message, choices, options) => {
+      if (reason === 'question') {
+        if (!splitQuestion(message ?? '').lead) answerFirst(true);
+        await readFirst();
+      }
       if (browsed) {
         const hold = computer.hold(browserId, true);
         if (reason === 'browser') await hold;
@@ -499,29 +508,12 @@ export function createAgentRuntime(dependencies: {
       status = reason === 'credentials' ? 'waiting_credentials' : 'waiting_user';
       waitingFor = reason === 'browser' ? 'question' : reason;
       waitingMessage = message;
-      waitingReplyTo = reason === 'question' ? replyToMessageId : undefined;
+      waitingReplyTo = reason === 'question' ? options?.replyToMessageId : undefined;
+      waitingPresentation = reason === 'question' ? options?.presentation : undefined;
       answerChoices = reason === 'question' ? choices : undefined;
       if (reason === 'browser') handoffBrowserId = browserId;
       stopped = true;
       abortSession();
-    };
-    const pause: Turn['pause'] = async (reason, message, choices, options) => {
-      if (reason === 'question') {
-        if (!options?.answered && !splitQuestion(message ?? '').lead) answerFirst(true);
-        if (options?.answered && options.deferred && (await unread())) return false;
-        await readFirst();
-      }
-      if (options?.deferred) {
-        deferredPause = {
-          reason,
-          message,
-          choices,
-          replyToMessageId: options.replyToMessageId,
-        };
-        return true;
-      }
-      deferredPause = undefined;
-      await commitPause(reason, message, choices, options?.replyToMessageId);
       return true;
     };
     const confirm = async (result: unknown) => {
@@ -707,6 +699,7 @@ export function createAgentRuntime(dependencies: {
           status: 'succeeded' | 'failed' | 'cancelled';
           output?: unknown;
           error?: string;
+          failure?: MessageFailure;
         }) =>
           observe({
             execution: source,
@@ -837,7 +830,13 @@ export function createAgentRuntime(dependencies: {
                   browserFailure ?? (error instanceof Error ? error.message : String(error)),
                 ),
               );
-          end({ status: signal.aborted ? 'cancelled' : 'failed', error: failure });
+          end({
+            status: signal.aborted ? 'cancelled' : 'failed',
+            error: failure,
+            ...(name === 'send_message' && !signal.aborted
+              ? { failure: error instanceof MessageRejectedError ? error.reason : 'delivery' }
+              : {}),
+          });
           if (
             !signal.aborted &&
             !stopped &&
@@ -1021,6 +1020,13 @@ export function createAgentRuntime(dependencies: {
                 if (browserTools.has(name)) await take();
                 assertActive();
                 const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
+                const rejected = (card: boolean, message: string) =>
+                  name === 'send_message'
+                    ? new MessageRejectedError(
+                        card ? 'invalid_presentation' : 'invalid_arguments',
+                        message,
+                      )
+                    : new Error(message);
                 const run = () =>
                   guard(
                     name,
@@ -1032,32 +1038,47 @@ export function createAgentRuntime(dependencies: {
                           error &&
                           {
                             NodPresentation: presentationInputSchema,
+                            NodPickPresentation: presentationInputSchema,
                             NodSourceRead: sourceReadSchema,
                             NodProactiveIssue: proactiveUpdateSchema,
                           }[error.schema[Kind]];
                         if (schema) {
+                          const isCard =
+                            error.schema[Kind] === 'NodPresentation' ||
+                            error.schema[Kind] === 'NodPickPresentation';
                           const parsed = schema.safeParse(
-                            error.schema[Kind] === 'NodPresentation'
-                              ? normalizePresentationInput(error.value)
-                              : error.value,
+                            isCard ? normalizePresentationInput(error.value) : error.value,
                           );
-                          const issue = !parsed.success ? parsed.error.issues[0] : undefined;
-                          if (issue) {
-                            const problem = `${[error.path, ...issue.path].join('/')}: ${issue.message}`;
+                          if (error.schema[Kind] === 'NodPickPresentation' && parsed.success)
+                            throw rejected(
+                              true,
+                              'ask_user presentation must be items, compare, or flights. Send other cards with send_message.',
+                            );
+                          const issues = new Map<string, string>();
+                          for (const issue of parsed.success ? [] : parsed.error.issues) {
+                            const at = [error.path, ...issue.path].join('/');
+                            if (!issues.has(at) && issues.size < 5) issues.set(at, issue.message);
+                          }
+                          if (issues.size) {
+                            const problem = [...issues]
+                              .map(([at, message]) => `${at}: ${message}`)
+                              .join('; ');
                             const textOnly = progress.rejected(name)
                               ? withoutCard(error, params)
                               : undefined;
                             if (textOnly && Value.Check(parameters, textOnly))
                               return withNote(
                                 await execute(textOnly),
-                                `The message was delivered without its card, because the card was still invalid at ${problem}. Do not send it again. Read visual-replies before the next card.`,
+                                `The message was delivered with the card's content as plain text, because the card was still invalid at ${problem}. Do not send it again. Read visual-replies before the next card.`,
                               );
-                            throw new Error(
-                              `Invalid ${name} arguments at ${problem}${error.schema[Kind] === 'NodPresentation' ? `. Correct the presentation and call ${name} again; read visual-replies for its current schema.` : ''}`,
+                            throw rejected(
+                              isCard,
+                              `Invalid ${name} arguments at ${problem}${isCard ? `. Correct the presentation and call ${name} again; read visual-replies for its current schema.` : ''}`,
                             );
                           }
                         }
-                        throw new Error(
+                        throw rejected(
+                          false,
                           `Invalid ${name} arguments${error ? ` at ${error.path || '/'}: ${error.message}` : ''}.`,
                         );
                       }
@@ -1470,17 +1491,6 @@ export function createAgentRuntime(dependencies: {
         timeZone: context.timeZone,
         runTool: sandboxTool(execution, workspace.path),
         shouldStop: (results) => {
-          if (deferredPause && !results?.some((result) => result.error !== undefined)) {
-            const pending = deferredPause;
-            deferredPause = undefined;
-            pausePromise = commitPause(
-              pending.reason,
-              pending.message,
-              pending.choices,
-              pending.replyToMessageId,
-            );
-            return true;
-          }
           if (stopped || finalDelivered) return true;
           if (progress.stopped(results)) return true;
           if (checkInBlocked) checkInStrikes++;
@@ -1683,17 +1693,6 @@ export function createAgentRuntime(dependencies: {
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
       await pendingReplies;
-      await pausePromise;
-      if (deferredPause && !stopped) {
-        const pending = deferredPause;
-        deferredPause = undefined;
-        await commitPause(
-          pending.reason,
-          pending.message,
-          pending.choices,
-          pending.replyToMessageId,
-        );
-      }
       signal.throwIfAborted();
       const toolFailure = progress.failure(dependencies.redactError ?? String);
       if (toolFailure) throw toolFailure;
@@ -1744,6 +1743,7 @@ export function createAgentRuntime(dependencies: {
         ...(waitingFor ? { waitingFor } : {}),
         ...(waitingMessage ? { message: waitingMessage } : {}),
         ...(waitingMessage && waitingReplyTo ? { replyToMessageId: waitingReplyTo } : {}),
+        ...(waitingPresentation ? { presentation: waitingPresentation } : {}),
         ...(answerChoices ? { answerChoices } : {}),
         ...(handoffBrowserId ? { handoffBrowserId } : {}),
       };
