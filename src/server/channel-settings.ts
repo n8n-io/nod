@@ -11,74 +11,88 @@ import {
   type ChannelSetupConfiguration,
   type ChannelSetupVerifier,
 } from '../ports/channel-settings.ts';
-import type {
-  ChannelProvider,
-  ChannelSetupSummary,
-  ChannelLinkStatus,
+import {
+  channelProviders,
+  type ChannelProvider,
+  type ChannelSetupSummary,
+  type ChannelLinkStatus,
 } from '../shared/contracts.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type { ChannelPairingRequest } from '../ports/messaging.ts';
 
-const providerSchema = z.enum(['telegram', 'whatsapp']);
+const providerSchema = z.enum(channelProviders);
 const linkedModes = new Set(['linked', 'bot', 'self-chat']);
 export type ChannelConnectionObservation = {
   channel: ChannelProvider;
   state: 'disabled' | 'setup_pending' | 'connected' | 'configured_unverified';
 };
 
-function managedConfigurationReady(provider: ChannelProvider, values: Record<string, string>) {
-  if (provider === 'telegram')
-    return (
+const channelRules: Record<
+  ChannelProvider,
+  {
+    defaultMode: string;
+    modes: readonly string[];
+    managedReady: (values: Record<string, string>) => boolean;
+    state: (channel: ChannelSetupSummary) => ChannelConnectionObservation['state'];
+  }
+> = {
+  telegram: {
+    defaultMode: 'polling',
+    modes: ['polling', 'webhook'],
+    managedReady: (values) =>
       /^\d+:[A-Za-z0-9_-]+$/.test(values.TELEGRAM_BOT_TOKEN ?? '') &&
-      telegramSecret.test(values.TELEGRAM_WEBHOOK_SECRET_TOKEN ?? '')
-    );
-  if (values.WHATSAPP_POLICY_CONFIRMED !== 'true') return false;
-  if (linkedModes.has(values.WHATSAPP_MODE ?? '')) return true;
-  return (
-    values.WHATSAPP_MODE === 'cloud' &&
-    [
-      'WHATSAPP_ACCESS_TOKEN',
-      'WHATSAPP_APP_SECRET',
-      'WHATSAPP_PHONE_NUMBER_ID',
-      'WHATSAPP_ALLOWED_NUMBER',
-      'WHATSAPP_VERIFY_TOKEN',
-    ].every((name) => Boolean(values[name])) &&
-    /^\d+$/.test(values.WHATSAPP_PHONE_NUMBER_ID ?? '') &&
-    /^\d{7,15}$/.test(values.WHATSAPP_ALLOWED_NUMBER ?? '')
-  );
-}
-
-export function channelConnectionObservations(
-  channels: ChannelSetupSummary[],
-  managed: Partial<Record<ChannelProvider, Record<string, string>>> = {},
-): ChannelConnectionObservation[] {
-  const telegram = channels.find((channel) => channel.provider === 'telegram');
-  const whatsapp = channels.find((channel) => channel.provider === 'whatsapp');
-  const telegramState: ChannelConnectionObservation['state'] = !telegram?.enabled
-    ? 'disabled'
-    : (managed.telegram && !managedConfigurationReady('telegram', managed.telegram)) ||
-        !telegram.allowedUserId ||
-        telegram.webhookStatus === 'registration_pending'
-      ? 'setup_pending'
-      : telegram.mode === 'polling' ||
-          (telegram.mode === 'webhook' && telegram.webhookStatus === 'registered')
-        ? 'connected'
-        : 'configured_unverified';
-  const whatsappState: ChannelConnectionObservation['state'] = !whatsapp?.enabled
-    ? 'disabled'
-    : managed.whatsapp && !managedConfigurationReady('whatsapp', managed.whatsapp)
-      ? 'setup_pending'
-      : whatsapp.mode === 'linked'
+      telegramSecret.test(values.TELEGRAM_WEBHOOK_SECRET_TOKEN ?? ''),
+    state: (telegram) =>
+      !telegram.allowedUserId || telegram.webhookStatus === 'registration_pending'
+        ? 'setup_pending'
+        : telegram.mode === 'polling' ||
+            (telegram.mode === 'webhook' && telegram.webhookStatus === 'registered')
+          ? 'connected'
+          : 'configured_unverified',
+  },
+  whatsapp: {
+    defaultMode: 'cloud',
+    modes: [...linkedModes, 'cloud'],
+    managedReady: (values) =>
+      values.WHATSAPP_POLICY_CONFIRMED === 'true' &&
+      (linkedModes.has(values.WHATSAPP_MODE ?? '') ||
+        (values.WHATSAPP_MODE === 'cloud' &&
+          [
+            'WHATSAPP_ACCESS_TOKEN',
+            'WHATSAPP_APP_SECRET',
+            'WHATSAPP_PHONE_NUMBER_ID',
+            'WHATSAPP_ALLOWED_NUMBER',
+            'WHATSAPP_VERIFY_TOKEN',
+          ].every((name) => Boolean(values[name])) &&
+          /^\d+$/.test(values.WHATSAPP_PHONE_NUMBER_ID ?? '') &&
+          /^\d{7,15}$/.test(values.WHATSAPP_ALLOWED_NUMBER ?? ''))),
+    state: (whatsapp) =>
+      whatsapp.mode === 'linked'
         ? whatsapp.connectionState === 'connected'
           ? 'connected'
           : 'setup_pending'
         : whatsapp.mode === 'webhook'
           ? 'configured_unverified'
-          : 'setup_pending';
-  return [
-    { channel: 'telegram', state: telegramState },
-    { channel: 'whatsapp', state: whatsappState },
-  ];
+          : 'setup_pending',
+  },
+};
+
+export function channelConnectionObservations(
+  channels: ChannelSetupSummary[],
+  managed: Partial<Record<ChannelProvider, Record<string, string>>> = {},
+): ChannelConnectionObservation[] {
+  return channelProviders.map((provider) => {
+    const channel = channels.find((candidate) => candidate.provider === provider);
+    const values = managed[provider];
+    return {
+      channel: provider,
+      state: !channel?.enabled
+        ? 'disabled'
+        : values && !channelRules[provider].managedReady(values)
+          ? 'setup_pending'
+          : channelRules[provider].state(channel),
+    };
+  });
 }
 
 const summarySchema = z.object({
@@ -154,7 +168,7 @@ const fields: Record<ChannelProvider, Set<string>> = {
 };
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
   const managed: Partial<Record<ChannelProvider, Record<string, string>>> = {};
-  for (const provider of ['telegram', 'whatsapp'] as const) {
+  for (const provider of channelProviders) {
     const values = Object.fromEntries(
       [...fields[provider]]
         .filter((name) => !name.includes('_PAIRING_') && name !== 'WHATSAPP_ALLOWED_LID')
@@ -168,13 +182,8 @@ export function managedChannelEnvironment(environment: Record<string, string | u
         throw new Error(`${name} must be true, false or empty.`);
     values[enabled] ??= 'true';
     const mode = `${provider.toUpperCase()}_MODE`;
-    values[mode] ??= provider === 'telegram' ? 'polling' : 'cloud';
-    if (
-      !(provider === 'telegram' ? ['polling', 'webhook'] : [...linkedModes, 'cloud']).includes(
-        values[mode],
-      )
-    )
-      throw new Error(`Invalid ${mode}.`);
+    values[mode] ??= channelRules[provider].defaultMode;
+    if (!channelRules[provider].modes.includes(values[mode])) throw new Error(`Invalid ${mode}.`);
     if (provider === 'whatsapp' && values[enabled] === 'true' && values[mode] !== 'cloud') {
       if (values.WHATSAPP_POLICY_CONFIRMED !== 'true')
         throw new Error('Set WHATSAPP_POLICY_CONFIRMED=true before enabling linked WhatsApp.');
@@ -376,7 +385,7 @@ export async function createChannelSettings(
       observed = options.observed?.();
     } catch {}
     const rows = (await store.read()).filter((row) => !managed[row.provider]);
-    for (const provider of ['telegram', 'whatsapp'] as const) {
+    for (const provider of channelProviders) {
       const values = managed[provider];
       if (!values) continue;
       const mode = values[`${provider.toUpperCase()}_MODE`];

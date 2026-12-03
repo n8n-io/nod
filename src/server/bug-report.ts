@@ -4,6 +4,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import { botIdentity, threadIdentity } from '../ports/thread-identity.ts';
+import { channelProviders } from '../shared/contracts.ts';
 import { feedbackLimits, type FeedbackContext } from '../shared/feedback.ts';
 import { parseFeedbackActivity, type FeedbackActivity } from '../shared/feedback-activity.ts';
 import { integrationServiceIds } from '../shared/integrations.ts';
@@ -139,7 +140,7 @@ const protectedLists = [
   'channelSettings',
   'bots',
 ];
-const channels = ['web', 'telegram', 'whatsapp'];
+const channels = ['web', ...channelProviders];
 const efforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const outcomes = ['succeeded', 'failed', 'cancelled'];
 const choice = (value: unknown, allowed: readonly string[], fallback = 'unknown') =>

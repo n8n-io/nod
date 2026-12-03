@@ -8,6 +8,7 @@ import {
   type ChannelSetupVerifier,
 } from '../../ports/channel-settings.ts';
 import { telegramUpdateTypes } from './telegram.ts';
+import type { ChannelProvider } from '../../shared/contracts.ts';
 
 const webhookUrl = z.url().max(2048).optional();
 const telegramInput = z
@@ -84,11 +85,11 @@ function unreachable(error: unknown) {
 export function createChatSdkSetupVerifier(
   options: {
     fetch?: typeof fetch;
-    webhookUrl?: (provider: 'telegram' | 'whatsapp') => string;
+    webhookUrl?: (provider: ChannelProvider) => string;
   } = {},
 ): ChannelSetupVerifier {
   const request = options.fetch ?? fetch;
-  function endpoint(value: string | undefined, provider: 'telegram' | 'whatsapp') {
+  function endpoint(value: string | undefined, provider: ChannelProvider) {
     const expected = options.webhookUrl?.(provider);
     if (expected && value && new URL(value).href !== new URL(expected).href)
       throw new ChannelSetupFailure('invalid_input');
@@ -183,6 +184,7 @@ export function createChatSdkSetupVerifier(
             },
           };
         }
+        if (provider !== 'whatsapp') throw new ChannelSetupFailure('invalid_input');
         const linked = z
           .object({ mode: z.literal('linked'), policyConfirmed: z.literal(true) })
           .strict()
