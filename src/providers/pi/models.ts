@@ -1436,6 +1436,7 @@ export async function createPiModelRuntime(
           'anthropic-messages',
           'mistral-conversations',
           'pi-messages',
+          'openrouter-chat-images',
           'openrouter-images',
         ] as const
       ).some((api) => hasApi(target, api))
