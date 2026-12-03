@@ -10351,7 +10351,7 @@ test('native update installation failures show the reason and retry or open the 
     }
 });
 
-test('a failed in-app restart keeps the verified update and retries it once with the current failure ID', async (t) => {
+test('a failed in-app restart keeps the verified update and keeps a dismissed failure hidden across retries', async (t) => {
   let checks = 0;
   let restarts = 0;
   const candidate = { version: '0.5.2' };
