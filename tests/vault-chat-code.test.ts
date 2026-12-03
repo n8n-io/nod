@@ -11,6 +11,11 @@ import { afterCommit } from '../src/server/transaction.ts';
 test('a verification code is held back in any wording or language and is the code only by itself', async () => {
   const { classifyVerificationReply, securityCodeIn } =
     await import('../src/shared/verification-code.ts');
+  const { codeBearingPaymentReply } = await import('../src/server/chat-verification.ts');
+  for (const text of ['O código é 7392', 'Su código: 739', 'code 7392'])
+    assert.equal(codeBearingPaymentReply(text), true, text);
+  for (const text of ['My code is fine, thanks', 'Thanks, no numbers in this sentence at all'])
+    assert.equal(codeBearingPaymentReply(text), false, text);
   for (const text of ['1234', '12 34', ' 1234. '])
     assert.deepEqual(classifyVerificationReply(text), { kind: 'code', code: '1234' });
   for (const text of [

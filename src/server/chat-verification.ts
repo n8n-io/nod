@@ -34,10 +34,13 @@ function conflict(message: string) {
   return Object.assign(new Error(message), { statusCode: 409 });
 }
 
-function codeBearingPaymentReply(text: string) {
+export function codeBearingPaymentReply(text: string) {
   const value = text.trim();
   if (value.length > 120) return false;
-  const word = /(?<![\p{L}\p{N}])(?:code|c[oÃ³]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.exec(value);
+  const word =
+    /(?<![\p{L}\p{N}])(?:code|c[oó]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.exec(
+      value,
+    );
   if (!word || word.index > 15) return false;
   return /(?<![\p{L}\p{N}])\d{3,4}(?![\p{L}\p{N}])/u.test(value);
 }
