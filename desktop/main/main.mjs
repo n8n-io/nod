@@ -74,6 +74,7 @@ import { connectFlatpakPortal, createFlatpakUpdater } from './flatpak-update.mjs
 import { clearInstalledWindowsUpdates, startWindowsInstall } from './windows-update.mjs';
 import { appOpenPath } from './app-links.mjs';
 import { trustSystemCertificates } from './system-certificates.mjs';
+import { systemProxyEnvironment } from './system-proxy.mjs';
 import {
   launchedInBackground,
   openedAtLogin,
@@ -1712,6 +1713,12 @@ function baseEnvironment() {
       'NOD_ONBOARDING_EMAIL_URL',
       'OTEL_EXPORTER_OTLP_ENDPOINT',
       'AWS_BEDROCK_FORCE_HTTP1',
+      'HTTP_PROXY',
+      'HTTPS_PROXY',
+      'NO_PROXY',
+      'http_proxy',
+      'https_proxy',
+      'no_proxy',
     ]
       .filter((key) => typeof process.env[key] === 'string')
       .map((key) => [key, process.env[key]]),
@@ -3349,8 +3356,18 @@ async function startEngine({ database, signal }) {
   const analytics = await analyticsConfiguration().catch(() => ({ enabled: false }));
   const build = buildIdentity(nodBuild);
   const started = Date.now();
+  const inherited = baseEnvironment();
+  const detected = systemProxyEnvironment(
+    await session.defaultSession.resolveProxy('https://nod.n8n.io').catch((error) => {
+      void writeDiagnostic(`System proxy lookup failed: ${String(error)}`);
+      return '';
+    }),
+  );
+  for (const key of Object.keys(detected))
+    if (inherited[key] || inherited[key.toLowerCase()]) delete detected[key];
   const environment = {
-    ...baseEnvironment(),
+    ...inherited,
+    ...detected,
     DATABASE_URL: database.url,
     BROWSER_CONTAINER: containers.browser,
     WORKSPACE_CONTAINER: containers.workspace,

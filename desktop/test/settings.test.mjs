@@ -13363,3 +13363,130 @@ test('startup status masks overlapping credentials and private roots in one pass
   assert.ok(!review.content.includes('synthetic-private-cross-tail'));
   assert.ok(!review.content.includes('synthetic-private-path-tail'));
 });
+
+test('system proxy detection maps Electron resolve results to engine environment', async () => {
+  const { systemProxyEnvironment } = await import('../main/system-proxy.mjs');
+  const loopback = 'localhost,127.0.0.1,::1';
+  assert.deepEqual(systemProxyEnvironment('PROXY 127.0.0.1:10809'), {
+    HTTP_PROXY: 'http://127.0.0.1:10809',
+    HTTPS_PROXY: 'http://127.0.0.1:10809',
+    NO_PROXY: loopback,
+  });
+  assert.deepEqual(systemProxyEnvironment('HTTPS proxy.example.net:8443'), {
+    HTTP_PROXY: 'https://proxy.example.net:8443',
+    HTTPS_PROXY: 'https://proxy.example.net:8443',
+    NO_PROXY: loopback,
+  });
+  assert.deepEqual(systemProxyEnvironment('SOCKS5 10.0.0.1:1080;PROXY 10.0.0.2:3128;DIRECT'), {
+    HTTP_PROXY: 'http://10.0.0.2:3128',
+    HTTPS_PROXY: 'http://10.0.0.2:3128',
+    NO_PROXY: loopback,
+  });
+  for (const resolved of ['DIRECT', 'SOCKS5 127.0.0.1:1080', '', undefined])
+    assert.deepEqual(systemProxyEnvironment(resolved), {}, String(resolved));
+});
+
+test('engine proxy activation tunnels remote hosts and keeps loopback direct', async (t) => {
+  const { useEnvironmentProxy } = await import('../main/system-proxy.mjs');
+  let activations = 0;
+  const load = async () => ({
+    EnvHttpProxyAgent: class {
+      marker = true;
+    },
+    setGlobalDispatcher: (value) => {
+      assert.equal(value.marker, true);
+      activations++;
+    },
+  });
+  for (const env of [
+    { HTTPS_PROXY: 'http://127.0.0.1:10809' },
+    { https_proxy: 'http://127.0.0.1:10809' },
+    { HTTP_PROXY: 'http://127.0.0.1:10809' },
+    { http_proxy: 'http://127.0.0.1:10809' },
+  ])
+    await useEnvironmentProxy(env, load);
+  assert.equal(activations, 4);
+  await useEnvironmentProxy({ NO_PROXY: 'localhost' }, load);
+  assert.equal(activations, 4);
+  const { createServer: createHttpServer } = await import('node:http');
+  const { connect, createServer: createTunnel } = await import('node:net');
+  const undici = await import('undici');
+  const target = createHttpServer((request, response) => {
+    response.end(`served ${new URL(request.url, `http://${request.headers.host}`).pathname}`);
+  });
+  const tunnels = [];
+  const sockets = new Set();
+  const proxy = createTunnel((client) => {
+    sockets.add(client);
+    client.once('close', () => sockets.delete(client));
+    client.once('data', (head) => {
+      const line = head.toString('latin1').split('\r\n')[0];
+      const [method, destination] = line.split(' ');
+      const authority = method === 'CONNECT' ? destination : URL.parse(destination)?.host;
+      if (!authority) return client.destroy();
+      const port = Number(authority.split(':').pop());
+      const upstream = connect(port, '127.0.0.1', () => {
+        tunnels.push(`${method} ${authority}`);
+        sockets.add(upstream);
+        if (method === 'CONNECT') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        else upstream.write(head);
+        upstream.pipe(client).pipe(upstream);
+      });
+      upstream.once('close', () => sockets.delete(upstream));
+      client.on('error', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+    });
+  });
+  t.after(() => {
+    target.closeAllConnections();
+    target.close();
+    proxy.close();
+    for (const socket of sockets) socket.destroy();
+  });
+  await new Promise((accept) => target.listen(0, '127.0.0.1', accept));
+  await new Promise((accept) => proxy.listen(0, '127.0.0.1', accept));
+  const saved = Object.fromEntries(
+    ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'].map((name) => [name, process.env[name]]),
+  );
+  process.env.HTTP_PROXY = `http://127.0.0.1:${proxy.address().port}`;
+  process.env.HTTPS_PROXY = `http://127.0.0.1:${proxy.address().port}`;
+  process.env.NO_PROXY = 'localhost,127.0.0.1,::1';
+  const { EnvHttpProxyAgent, getGlobalDispatcher, setGlobalDispatcher } = undici;
+  const before = getGlobalDispatcher();
+  const agent = new EnvHttpProxyAgent();
+  setGlobalDispatcher(agent);
+  t.after(async () => {
+    for (const [name, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    setGlobalDispatcher(before);
+    await agent.close();
+  });
+  const targetPort = target.address().port;
+  assert.equal(
+    await (
+      await fetch(`http://nod-e2e.example.net:${targetPort}/via-proxy`, {
+        headers: { connection: 'close' },
+      })
+    ).text(),
+    'served /via-proxy',
+  );
+  assert.deepEqual(tunnels, [`GET nod-e2e.example.net:${targetPort}`]);
+  assert.equal(
+    await (
+      await fetch(`http://127.0.0.1:${targetPort}/direct-ip`, {
+        headers: { connection: 'close' },
+      })
+    ).text(),
+    'served /direct-ip',
+  );
+  assert.equal(
+    await (
+      await fetch(`http://localhost:${targetPort}/direct-name`, {
+        headers: { connection: 'close' },
+      })
+    ).text(),
+    'served /direct-name',
+  );
+  assert.equal(tunnels.length, 1);
+});
