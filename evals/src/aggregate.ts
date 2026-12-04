@@ -143,6 +143,12 @@ function scenarioSummary(
       0.5,
     ),
     costUsd: sum(items.map((item) => item.costUsd)),
+    medianCostUsd: percentile(
+      completed
+        .map((item) => item.costUsd)
+        .filter((value): value is number => value !== null && Number.isFinite(value) && value > 0),
+      0.5,
+    ),
   };
 }
 

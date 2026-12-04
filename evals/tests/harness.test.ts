@@ -1315,6 +1315,14 @@ test('the headline excludes incomplete attempts and known gaps, and flags contam
   assert.equal(summary.efficiency.costPerAttempt, 0.1);
   assert.equal(summary.efficiency.costPerPass, 0.2);
   assert.ok(Math.abs(costPerRequiredPass(attempts)! - 0.3) < 1e-9);
+  const median = summarize(manifest, [
+    attempt('a', 'pass', { costUsd: 0.3 }),
+    attempt('a', 'pass', { costUsd: 0.1 }),
+    attempt('a', 'pass', { costUsd: 0.2 }),
+    attempt('a', 'pass', { costUsd: null }),
+    attempt('a', 'incomplete', { blame: 'infra', costUsd: 0.01 }),
+  ]).scenarios.find((row) => row.scenario === 'a')!;
+  assert.equal(median.medianCostUsd, 0.2);
   for (const costUsd of [null, Number.NaN]) {
     const unpriced = attempts.map((item) =>
       item.status === 'incomplete' ? { ...item, costUsd } : item,
