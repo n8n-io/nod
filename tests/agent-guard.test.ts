@@ -419,6 +419,14 @@ test('native visual replies need no filler and deduplicate only identical conten
           call(tools, 'send_message', { text: '', presentation: choice, intent: 'final' }),
           /Unrecognized key: "pick"/,
         );
+        await assert.rejects(
+          call(tools, 'send_message', {
+            text: '',
+            presentation: { ...visual, title: ` ${'x'.repeat(200)} `, nodes: [] },
+          }),
+          (error: Error) =>
+            /presentation\/nodes/.test(error.message) && !/presentation\/title/.test(error.message),
+        );
         const first = await call(tools, 'send_message', { text: '', presentation: visual });
         const repeated = await call(tools, 'send_message', { text: '  ', presentation: visual });
         for (const [result, delivered] of [
@@ -452,12 +460,13 @@ test('native visual replies need no filler and deduplicate only identical conten
         },
       },
     );
-    assert.deepEqual(failures.slice(0, 3), [
+    assert.deepEqual(failures.slice(0, 4), [
       'empty_message',
       'invalid_presentation',
       'invalid_presentation',
+      'invalid_presentation',
     ]);
-    assert.ok(failures.slice(3).every((failure) => failure === undefined));
+    assert.ok(failures.slice(4).every((failure) => failure === undefined));
     assert.equal(result.result.status, 'succeeded');
     assert.deepEqual(delivered, [
       { text: '', presentation: visual },
