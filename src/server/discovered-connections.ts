@@ -151,6 +151,7 @@ function redact(
     expression: credentialExpression(value),
   })),
 ): unknown {
+  if (!token) return value;
   if (typeof value === 'string') return redactText(value, variants);
   if (isIntegrationFile(value))
     return variants.some((variant) => {
@@ -453,6 +454,10 @@ export async function createDiscoveredConnections(
     return { id, name };
   }
   async function propose(input: unknown, turn?: TurnRef, returnTo?: ReturnTarget) {
+    if (proposalSchema.safeParse(input).data?.paths.some((path) => path.auth === 'none'))
+      throw error(
+        "Nod can't set up a server without sign-in from chat. Add it with Connect MCP in Apps.",
+      );
     const { id, name } = await create(input, turn, returnTo);
     return { name, url: `/apps?connect=${id}` };
   }
@@ -766,7 +771,7 @@ export async function createDiscoveredConnections(
           ],
         );
       }
-      await options.grantVault.put(idToSave, secret, client);
+      if (pending.paths[0]?.auth !== 'none') await options.grantVault.put(idToSave, secret, client);
       if (pending.oauth_state_hash) await options.grantVault.remove(pending.id, client);
     }, pool);
     track(pending, 'connected');
@@ -793,18 +798,24 @@ export async function createDiscoveredConnections(
       );
   }
   async function complete(id: string, input: unknown) {
-    const { token: entered, accountName } = z
+    const { token: supplied, accountName } = z
       .object({
-        token: z.union([
-          z.string().trim().min(1).max(8192),
-          z.record(envName, z.string().trim().min(1).max(8192)),
-        ]),
+        token: z
+          .union([
+            z.string().trim().min(1).max(8192),
+            z.record(envName, z.string().trim().min(1).max(8192)),
+          ])
+          .optional(),
         accountName: z.string().trim().min(1).max(200),
       })
       .strict()
       .parse(input);
     const pending = await proposal(id);
     if (pending.paths[0]?.auth === 'oauth') throw error('Use the service sign-in link.');
+    const open = pending.paths[0]?.auth === 'none';
+    if (open === (supplied !== undefined))
+      throw error(open ? 'This server needs no token.' : 'Enter a value for each setting.');
+    const entered = supplied ?? '';
     const names = pending.paths.find((path) => path.kind === 'cli')?.env ?? [];
     if (
       typeof entered === 'object'
@@ -1263,6 +1274,7 @@ export async function createDiscoveredConnections(
     signal?: AbortSignal,
   ): Promise<string> {
     signal?.throwIfAborted();
+    if (path.auth === 'none') return '';
     const readGrant = () =>
       transaction(
         async (client) => {
@@ -1738,7 +1750,11 @@ export async function createDiscoveredConnections(
       );
     } catch (cause) {
       signal?.throwIfAborted();
-      if (!token || cause instanceof DiscoveredConnectionError || cause instanceof z.ZodError)
+      if (
+        token === undefined ||
+        cause instanceof DiscoveredConnectionError ||
+        cause instanceof z.ZodError
+      )
         throw cause;
       const message =
         path.kind === 'http'
@@ -1790,7 +1806,7 @@ export async function createDiscoveredConnections(
               /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`,
             )
             .pipe(z.url({ protocol: /^https?$/ }).max(2048)),
-          auth: z.enum(['oauth', 'bearer', 'x-api-key']),
+          auth: z.enum(['oauth', 'bearer', 'x-api-key', 'none']),
           clientIdRequired: z.boolean().optional(),
         })
         .strict()

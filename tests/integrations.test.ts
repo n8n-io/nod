@@ -10477,6 +10477,121 @@ test(
 );
 
 test(
+  'manual MCP setup with no sign-in saves no credential and sends none',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_open_mcp_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const ownerId = 'fixture-mcp-owner';
+    const key = randomBytes(32);
+    const keyStore = { id: 'fixture', configured: true, getKey: async () => key };
+    const unused = async () => {
+      throw new Error('A server without sign-in must not start a sign-in.');
+    };
+    const sent: Array<Record<string, string>> = [];
+    const transport = {
+      ...createDiscoveredTransport(unused),
+      listTools: async (_endpoint: string, headers: Record<string, string>) => {
+        sent.push(headers);
+        return { tools: [{ name: 'list_records', inputSchema: { type: 'object' } }] };
+      },
+      callTool: async (
+        _endpoint: string,
+        headers: Record<string, string>,
+        _name: string,
+        input: Record<string, unknown>,
+      ) => {
+        sent.push(headers);
+        if (input.fail) throw new Error('synthetic failure');
+        return { content: [{ type: 'text', text: 'two records found' }] };
+      },
+    };
+    const connections = await createDiscoveredConnections(pool, {
+      ownerId,
+      baseUrl: 'http://localhost:4310',
+      grantVault: await createAppGrantVault(pool, { ownerId, keyStore }),
+      transport,
+      oauth: { begin: unused, finish: unused, refresh: unused },
+    });
+    connections.registerRoutes(app);
+    const create = (auth: string, endpoint: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/apps/mcp',
+        payload: { name: 'Public Records', endpoint, auth },
+      });
+    const complete = (id: string, payload: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: `/api/apps/discovery/${id}/complete`, payload });
+
+    const open = await create('none', 'https://93.184.216.34/mcp');
+    assert.equal(open.statusCode, 200, open.body);
+    assert.equal((await create('none', 'https://127.0.0.1/mcp')).statusCode, 400);
+    const entered = await complete(open.json().id, {
+      token: 'synthetic-mcp-token',
+      accountName: 'Public account',
+    });
+    assert.equal(entered.statusCode, 400, entered.body);
+    assert.deepEqual(sent, []);
+    const done = await complete(open.json().id, { accountName: 'Public account' });
+    assert.equal(done.statusCode, 200, done.body);
+    assert.deepEqual(sent, [{}]);
+    assert.equal((await pool.query('SELECT id FROM vault_app_grants')).rowCount, 0);
+
+    const [saved] = await connections.list();
+    const run = (input: Record<string, unknown>) =>
+      connections.execute(
+        'CONNECTED_MCP_CALL',
+        {
+          connectionId: saved.connectionId,
+          pathId: saved.accessPaths![0].id,
+          tool: 'list_records',
+          input,
+        },
+        { threadId: randomUUID(), turnId: randomUUID() },
+      );
+    assert.deepEqual(await run({}), { content: [{ type: 'text', text: 'two records found' }] });
+    await assert.rejects(
+      run({ fail: true }),
+      /The connected MCP request failed: synthetic failure/,
+    );
+    assert(sent.every((headers) => Object.keys(headers).length === 0));
+
+    const closed = await create('bearer', 'https://93.184.216.34/closed');
+    const missing = await complete(closed.json().id, { accountName: 'Closed account' });
+    assert.equal(missing.statusCode, 400, missing.body);
+    await assert.rejects(
+      connections.propose({
+        service: 'agent-open',
+        name: 'Agent open',
+        paths: [{ kind: 'mcp', endpoint: 'https://93.184.216.34/agent', auth: 'none' }],
+      }),
+    );
+    await assert.rejects(
+      connections.propose({
+        service: 'agent-mixed',
+        name: 'Agent mixed',
+        paths: [
+          { kind: 'mcp', endpoint: 'https://93.184.216.34/agent', auth: 'bearer' },
+          { kind: 'mcp', endpoint: 'https://93.184.216.34/agent-open', auth: 'none' },
+        ],
+      }),
+    );
+  },
+);
+
+test(
   'manual MCP setup accepts an owner-typed private address and binds it to that origin',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {

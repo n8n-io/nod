@@ -42,6 +42,7 @@ export function appRequestUrl(endpoint: string, relative: string) {
 }
 
 export function appRequestHeaders(path: { auth: string; apiKeyHeader?: string }, token: string) {
+  if (path.auth === 'none') return {};
   return path.auth === 'x-api-key'
     ? { [path.apiKeyHeader ?? 'X-API-Key']: token }
     : { Authorization: `Bearer ${token}` };

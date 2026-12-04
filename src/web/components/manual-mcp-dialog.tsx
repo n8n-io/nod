@@ -108,6 +108,7 @@ export function ManualMcpDialog({
               <option value="oauth">Sign in through your browser</option>
               <option value="bearer">Access token</option>
               <option value="x-api-key">API key</option>
+              <option value="none">No authentication</option>
             </select>
           </Field>
           {auth === 'oauth' && (
