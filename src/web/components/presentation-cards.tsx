@@ -50,7 +50,8 @@ export function CardPickSend({
       </a>
     ));
   const open = pick && !pick.sent;
-  if (!open && !extra) return null;
+  const answer = pick?.sent ? pick.answer : undefined;
+  if (!open && !extra && !answer) return null;
   const written = pick?.written.trim() ?? '';
   const idle = !open || pick.disabled || (!written && !action && !pick.chosen.length);
   const send = () => {
@@ -87,6 +88,7 @@ export function CardPickSend({
           />
         </div>
       )}
+      {answer && <p className="card-pick-answer">{answer}</p>}
       <div className="card-pick-footer">
         {extra}
         {open && pick.multiple && (
