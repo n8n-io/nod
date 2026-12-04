@@ -34,13 +34,17 @@ function conflict(message: string) {
   return Object.assign(new Error(message), { statusCode: 409 });
 }
 
-function codeBearingPaymentReply(text: string) {
-  return (
-    /(?<![\p{L}\p{N}])\d{3,4}(?![\p{L}\p{N}])/u.test(text) &&
-    /(?<![\p{L}\p{N}])(?:code|c[oó]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.test(
-      text,
-    )
-  );
+export function codeBearingPaymentReply(text: string) {
+  const value = text.trim();
+  if (value.length > 120) return false;
+  const word =
+    /(?<![\p{L}\p{N}])(?:code|c[oó]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.exec(
+      value,
+    );
+  if (!word) return false;
+  const wordsBefore = value.slice(0, word.index).trim();
+  if (wordsBefore && wordsBefore.split(/\s+/u).length > 15) return false;
+  return /(?<![\p{L}\p{N}])\d{3,4}(?![\p{L}\p{N}])/u.test(value);
 }
 
 export async function createChatVerification(
@@ -129,6 +133,13 @@ export async function createChatVerification(
     const code = securityCodeIn(text);
     const codeLike = Boolean(code) || codeBearingPaymentReply(text);
     if (!bareCode && !codeLike && !input.verificationRequestId) return;
+    if (!input.verificationRequestId) {
+      const pending = await pool.query(
+        `SELECT 1 FROM ${codeRequests} WHERE owner_id=$1 AND status='pending' LIMIT 1`,
+        [options.ownerId],
+      );
+      if (!pending.rowCount) return;
+    }
     if (!code && input.verificationRequestId) throw conflict(securityCodeOnly);
     const incompatible = Boolean(input.attachmentIds?.length);
     if (incompatible && input.verificationRequestId) throw conflict(securityCodeOnly);
