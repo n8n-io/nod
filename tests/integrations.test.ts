@@ -1805,6 +1805,57 @@ test(
   },
 );
 
+test('a paged MCP tool list is read whole or fails', { timeout: 10_000 }, async () => {
+  let pages = 25;
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => (start = resolve));
+  const transport = createDiscoveredTransport(
+    async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method === 'GET') return new Response(null, { status: 405 });
+      const message = JSON.parse(await request.text());
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      if (message.method === 'tools/call') {
+        start();
+        await finished;
+      }
+      const page = Number(message.params?.cursor ?? 0);
+      return Response.json({
+        jsonrpc: '2.0',
+        id: message.id,
+        result:
+          message.method === 'initialize'
+            ? {
+                protocolVersion: message.params.protocolVersion,
+                capabilities: { tools: {} },
+                serverInfo: { name: 'synthetic-pages', version: '1' },
+              }
+            : message.method === 'tools/call'
+              ? { content: [] }
+              : {
+                  tools: [{ name: `tool-${page}`, inputSchema: { type: 'object' } }],
+                  ...(page + 1 < pages ? { nextCursor: String(page + 1) } : {}),
+                },
+      });
+    },
+    async (value) => value,
+  );
+  const endpoint = 'https://pages.example.test/mcp';
+  const listed = await transport.listTools(endpoint, {});
+  assert.deepEqual(
+    listed.tools.map((tool) => tool.name),
+    Array.from({ length: pages }, (_value, page) => `tool-${page}`),
+  );
+  pages = Infinity;
+  const running = transport.callTool(endpoint, {}, 'tool-0', {});
+  running.catch(() => {});
+  await started;
+  await assert.rejects(transport.listTools(endpoint, {}), /did not end/).finally(finish);
+  assert.deepEqual(await running, { content: [] });
+});
+
 test(
   'installation identity checkpoints prevent replacement after file loss and recover interrupted first initialization',
   { skip: !process.env.TEST_DATABASE_URL },
