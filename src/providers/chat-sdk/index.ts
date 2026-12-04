@@ -1305,23 +1305,27 @@ export function createChatSdkTransport(
         ) {
           const text = new TextDecoder().decode(bytes);
           const contacts = /^(?:text\/(?:x-)?vcard)$/.test(file.mimeType) ? contactCards(text) : [];
+          const contact = contacts.length === 1 ? contacts[0] : undefined;
+          const phone = contact?.phones.find((value) =>
+            /^\+?(?:[\s().-]*\d)+[\s().-]*$/.test(value),
+          );
           let location;
           try {
             if (file.name === 'location.json')
               location = sharedLocation.safeParse(JSON.parse(text));
           } catch {}
           const native =
-            contacts.length === 1 &&
-            Buffer.byteLength(contacts[0].vcard) <= 2048 &&
-            /^\+?(?:[\s().-]*\d)+[\s().-]*$/.test(contacts[0].phones[0] ?? '')
-              ? contacts.map((contact) => ({
-                  method: 'sendContact',
-                  data: {
-                    phone_number: contact.phones[0],
-                    first_name: contact.name,
-                    vcard: contact.vcard,
+            contact && phone && Buffer.byteLength(contact.vcard) <= 2048
+              ? [
+                  {
+                    method: 'sendContact',
+                    data: {
+                      phone_number: phone,
+                      first_name: contact.name,
+                      vcard: contact.vcard,
+                    },
                   },
-                }))
+                ]
               : location?.success
                 ? [
                     {
