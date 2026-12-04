@@ -1,5 +1,6 @@
 import {
   auth,
+  discoverOAuthProtectedResourceMetadata,
   refreshAuthorization,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
@@ -24,6 +25,7 @@ import {
 import { publicHttps, safeRemoteFetch } from './remote.ts';
 
 const publicSignIn = async (link: string) => (await publicHttps(link)).url.href;
+const writeScope = /(^|[:._/-])(write|admin|delete|manage)$/i;
 
 export function createDiscoveredOAuth(
   fetchFn: FetchLike = safeRemoteFetch,
@@ -40,6 +42,24 @@ export function createDiscoveredOAuth(
           : {}),
       });
     };
+  async function readScope(endpoint: string, signal: AbortSignal) {
+    const resource = await discoverOAuthProtectedResourceMetadata(
+      endpoint,
+      undefined,
+      bound(signal),
+    ).catch(() => undefined);
+    const scopes = resource?.scopes_supported ?? [];
+    const read = scopes.filter((scope) => !writeScope.test(scope));
+    if (!scopes.length)
+      throw new Error(
+        'The service does not list its permissions, so Nod cannot ask for read access only.',
+      );
+    if (read.length === scopes.length || !read.length)
+      throw new Error(
+        'The service does not separate read and write permissions, so Nod cannot ask for read access only.',
+      );
+    return read.join(' ');
+  }
   async function run(
     endpoint: string,
     saved: DiscoveredOAuthState,
@@ -94,7 +114,9 @@ export function createDiscoveredOAuth(
   }
 
   return {
-    async begin(endpoint, redirectUri, state, scope, clientId, metadata) {
+    async begin(endpoint, redirectUri, state, scope, clientId, metadata, access) {
+      const signal = AbortSignal.timeout(30_000);
+      if (access === 'read' && !scope) scope = await readScope(endpoint, signal);
       const saved: DiscoveredOAuthState = {
         redirectUri,
         ...(scope ? { scope } : {}),
@@ -115,7 +137,7 @@ export function createDiscoveredOAuth(
             }
           : {}),
       };
-      const result = await run(endpoint, saved, { state }, AbortSignal.timeout(30_000));
+      const result = await run(endpoint, saved, { state }, signal);
       if (result.result !== 'REDIRECT' || !result.url)
         throw new Error('The service did not provide a sign-in link.');
       return { url: await signInLink(result.url), saved };

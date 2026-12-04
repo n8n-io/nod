@@ -891,9 +891,10 @@ export async function createDiscoveredConnections(
     return callback.href;
   }
   async function beginOAuth(id: string, input: unknown, expectedStateHash?: string) {
-    const { clientId, returnTo, restart, restartAttempt } = z
+    const { clientId, access, returnTo, restart, restartAttempt } = z
       .object({
         clientId: z.string().trim().min(1).max(500).optional(),
+        access: z.literal('read').optional(),
         returnTo: z.enum(['apps', 'onboarding', 'window', 'desktop']).optional(),
         restart: z.boolean().default(false),
         restartAttempt: z
@@ -974,6 +975,7 @@ export async function createDiscoveredConnections(
           prepared.path.scope,
           prepared.selectedClientId,
           prepared.path.kind === 'http' ? prepared.path.oauth : undefined,
+          prepared.path.kind === 'mcp' ? access : undefined,
         );
       } catch (cause) {
         authorizationFailed = true;
