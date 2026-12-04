@@ -6544,6 +6544,7 @@ async function contextRecoveryServer(
   const bodies: Array<{
     model: string;
     messages: unknown[];
+    prompt_cache_key?: string;
     tools?: unknown[];
     max_tokens: number;
   }> = [];
@@ -7434,6 +7435,67 @@ test('large tool results stay in workspace after a completed turn', async (t) =>
   assert.ok(sent.includes(earlier));
   assert.ok(sent.includes('workspaceFile'));
   assert.ok(!sent.includes('新'.repeat(30_000)));
+});
+
+test('provider prompt cache keys survive a restart and stay scoped to the installation, owner and thread', async (t) => {
+  const { bodies, url, close } = await contextRecoveryServer();
+  t.after(close);
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-cache-key-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const access = smallContextAccess('compatible', 'fixture-cache', 131_072);
+  access.read = async () => ({ type: 'endpoint', url, key: 'fixture-key' });
+  const request = async (
+    installation: string,
+    ownerId: string,
+    threadId: string,
+    mode: 'enabled' | 'disabled' | 'damaged' = 'enabled',
+  ) => {
+    const moduleUrl = new URL(
+      `../src/providers/pi/index.ts?restart=${randomUUID()}`,
+      import.meta.url,
+    );
+    const pi: typeof import('../src/providers/pi/index.ts') = await import(moduleUrl.href);
+    access.definition.spec = {
+      ...access.definition.spec,
+      baseUrl: url,
+      compat: { promptCacheKeyMode: mode === 'disabled' ? 'disabled' : 'enabled' },
+    };
+    const agent = pi.createPiAgent({
+      provider: 'compatible',
+      sessionRoot: join(directory, installation),
+      ownerId,
+      resolve: async () => access,
+    });
+    try {
+      const session = await agent.open({
+        ...fakeExecution(threadId),
+        sessionId: randomUUID(),
+        ...sandbox,
+        systemPrompt: 'Synthetic fixture instructions.',
+        tools: [],
+        onEvent: () => {},
+        shouldStop: () => false,
+      });
+      const before = bodies.length;
+      await session.prompt('Synthetic request', []);
+      assert.equal(bodies.length, before + 1);
+      const key = bodies[before]!.prompt_cache_key;
+      if (mode === 'enabled') assert.match(key ?? '', /^[A-Za-z0-9_-]{43}$/);
+      return key;
+    } finally {
+      await agent.dispose();
+    }
+  };
+  const key = await request('first', 'owner-a', 'thread-a');
+  assert.equal(await request('first', 'owner-a', 'thread-a'), key);
+  assert.notEqual(await request('second', 'owner-a', 'thread-a'), key);
+  assert.notEqual(await request('first', 'owner-b', 'thread-a'), key);
+  assert.notEqual(await request('first', 'owner-a', 'thread-b'), key);
+  assert.equal(await request('first', 'owner-a', 'thread-a', 'disabled'), undefined);
+  const keyFile = join(directory, 'first', '.prompt-cache-key');
+  await writeFile(keyFile, 'damaged');
+  assert.equal(await request('first', 'owner-a', 'thread-a', 'damaged'), undefined);
+  assert.equal(await readFile(keyFile, 'utf8'), 'damaged');
 });
 
 test('a long turn extends the previous request unchanged until Pi compacts, so provider prompt caches keep hitting', async (t) => {
