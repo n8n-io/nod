@@ -2958,16 +2958,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
           );
         }
         if (request.url?.startsWith('/oauth-step2')) {
-          const user = new URL(request.url, 'http://localhost').searchParams.get('u') ?? '';
-          oauthStep2User = user;
+          oauthStep2User = new URL(request.url, 'http://localhost').searchParams.get('u') ?? '';
           response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
           return response.end(
             '<style>body{margin:0;background:#fff}#finish{position:fixed;right:20px;bottom:20px;width:90px;height:44px;background:rgb(0,0,255)}</style>' +
-              `<h1>Step 2 ${user}</h1><button id="finish" onclick="fetch('http://127.0.0.1:${(server.address() as { port: number }).port}/oauth-complete?u=${encodeURIComponent(user)}',{mode:'no-cors'}).then(()=>window.close())">Next</button>`,
+              `<h1>Step 2</h1><button id="finish" onclick="fetch('http://127.0.0.1:${(server.address() as { port: number }).port}/oauth-complete',{mode:'no-cors'}).then(()=>window.close())">Next</button>`,
           );
         }
-        if (request.url?.startsWith('/oauth-complete')) {
-          oauthCompleted = new URL(request.url, 'http://localhost').searchParams.get('u') ?? '';
+        if (request.url === '/oauth-complete') {
+          oauthCompleted = oauthStep2User;
           return response.end('ok');
         }
         const name = [...ids, 'b-again'].find((id) => request.url === `/${id}`) ?? 'home';
