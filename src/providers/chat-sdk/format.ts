@@ -1,5 +1,4 @@
 import { convertEmojiPlaceholders, parseMarkdown, walkAst, type Root } from 'chat';
-import { splitMessage } from '@chat-adapter/whatsapp';
 
 type Node = Root | Root['children'][number];
 type Parent = Extract<Node, { children: unknown }>;
@@ -219,6 +218,53 @@ export function canDeliverWhatsAppLiteral(markdown: string, literal: string) {
     hasLiteralBlock(markdown, literal) &&
     formatted.split('```').length === 3 &&
     convertEmojiPlaceholders(formatted, 'whatsapp') === formatted &&
-    splitMessage(formatted).length === 1
+    splitText(formatted, whatsappTextLimit).length === 1
   );
+}
+
+function keepFences(parts: string[]) {
+  let open: { prefix: string; fence: string; info: string } | undefined;
+  return parts.map((part) => {
+    let text = part;
+    if (open) {
+      const [first, ...rest] = text.split('\n');
+      text =
+        first.trim() === `${open.prefix}${open.fence}`.trim()
+          ? rest.join('\n')
+          : `${open.prefix}${open.fence}${open.info}\n${text}`;
+    }
+    open = undefined;
+    for (const line of text.split('\n')) {
+      const fence = /^([ \t]*(?:>[ \t]?)*)(```|~~~)(.*)$/.exec(line);
+      if (!fence) continue;
+      if (!open) open = { prefix: fence[1], fence: fence[2], info: fence[3].trim() };
+      else if (fence[2] === open.fence && !fence[3].trim()) open = undefined;
+    }
+    return open ? `${text}\n${open.prefix}${open.fence}` : text;
+  });
+}
+
+export const whatsappTextLimit = 4000;
+
+export function splitText(text: string, limit: number) {
+  const parts: string[] = [];
+  let rest = text;
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  while (rest.length > limit) {
+    const slice = rest.slice(0, limit);
+    let cut = slice.lastIndexOf('\n\n');
+    if (cut < limit / 2) cut = slice.lastIndexOf('\n');
+    if (cut < limit / 2) cut = limit;
+    let boundary = 0;
+    let first = 0;
+    for (const { index, segment } of graphemes.segment(rest)) {
+      first ||= segment.length;
+      if (index + segment.length > cut) break;
+      boundary = index + segment.length;
+    }
+    cut = boundary || first;
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).replace(/^(?:[ \t]*\r?\n)+/, '');
+  }
+  return keepFences(rest ? [...parts, rest] : parts);
 }
