@@ -3097,6 +3097,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             return res;
           });
         }),
+      latestOwnerLanguage: taskContext
+        ? async () => (await loadConversationLanguage(pool, ownerId, threadId)).owner
+        : undefined,
       takeMessages:
         turn.background && !taskContext
           ? undefined

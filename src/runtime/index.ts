@@ -416,6 +416,7 @@ export function createAgentRuntime(dependencies: {
     let lastNote = '';
     let reported = false;
     let taskRecorded = false;
+    let languageChecked = false;
     let finalDelivered = false;
     let requestRevision = 0;
     let taskStartRevision: number | undefined;
@@ -671,6 +672,20 @@ export function createAgentRuntime(dependencies: {
           if (!safe)
             throw new Error(
               'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
+            );
+        }
+        if (
+          context.taskContext &&
+          context.latestOwnerLanguage &&
+          !languageChecked &&
+          name === 'send_message' &&
+          (params as { intent?: unknown } | null)?.intent === 'final'
+        ) {
+          languageChecked = true;
+          const latest = await context.latestOwnerLanguage().catch(() => undefined);
+          if (latest && latest.at > (context.conversationLanguage?.owner?.at ?? ''))
+            throw new Error(
+              `Not sent: the owner wrote again after this task started (${latest.at}): ${JSON.stringify(latest.text)}. Write this message in the language of that latest message unless it is too short to tell, then call send_message again.`,
             );
         }
         if (

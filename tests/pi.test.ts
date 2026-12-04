@@ -3208,6 +3208,74 @@ test('a task that ends without sending anything is asked once for its result', a
   }
 });
 
+test("a task checks the owner's latest language once before its final message", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-task-language-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let refusals: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          const send = input.tools.find((tool) => tool.name === 'send_message')!;
+          for (const text of ['Synthetic Ergebnis.', 'Synthetic result.'])
+            try {
+              await send.execute({ text, intent: 'final' });
+              break;
+            } catch (error) {
+              refusals.push((error as Error).message);
+            }
+          input.onEvent({ type: 'message_start' });
+          input.onEvent({ type: 'final', text: '' });
+          input.onEvent({ type: 'message_end', status: 'succeeded' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  const started = { at: '2026-12-04T10:00:00.000Z', text: 'Synthetic Anfrage auf Deutsch' };
+  try {
+    for (const [latest, expected] of [
+      [
+        { at: '2026-12-04T10:00:01.000Z', text: 'Synthetic question in English' },
+        'Synthetic result.',
+      ],
+      [started, 'Synthetic Ergebnis.'],
+    ] as const) {
+      refusals = [];
+      const posted: string[] = [];
+      const result = await runtime.runTurn({
+        ...context(directory),
+        turnId: randomUUID(),
+        prompt: 'Synthetic language task',
+        background: true,
+        conversationLanguage: { owner: started },
+        latestOwnerLanguage: async () => latest,
+        reply: async (text) => {
+          posted.push(text);
+        },
+        taskContext: {
+          id: randomUUID(),
+          title: 'Synthetic language task',
+          brief: 'Compare the synthetic prices.',
+          doneWhen: 'The comparison is delivered.',
+          revision: 1,
+        },
+      });
+      assert.equal(result.status, 'succeeded');
+      assert.deepEqual(posted, [expected]);
+      assert.equal(refusals.length, latest === started ? 0 : 1);
+      if (refusals.length) assert.match(refusals[0]!, /Synthetic question in English/);
+    }
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test('a question waits until a message sent mid-turn has its answer', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-answer-first-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
