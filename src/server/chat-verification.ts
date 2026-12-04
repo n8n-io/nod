@@ -41,7 +41,9 @@ export function codeBearingPaymentReply(text: string) {
     /(?<![\p{L}\p{N}])(?:code|c[oó]digo|pin|otp|passcode|verification|cvv|cvc)(?![\p{L}\p{N}])/iu.exec(
       value,
     );
-  if (!word || word.index > 15) return false;
+  if (!word) return false;
+  const wordsBefore = value.slice(0, word.index).trim();
+  if (wordsBefore && wordsBefore.split(/\s+/u).length > 15) return false;
   return /(?<![\p{L}\p{N}])\d{3,4}(?![\p{L}\p{N}])/u.test(value);
 }
 

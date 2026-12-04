@@ -12,7 +12,12 @@ test('a verification code is held back in any wording or language and is the cod
   const { classifyVerificationReply, securityCodeIn } =
     await import('../src/shared/verification-code.ts');
   const { codeBearingPaymentReply } = await import('../src/server/chat-verification.ts');
-  for (const text of ['O código é 7392', 'Su código: 739', 'code 7392'])
+  for (const text of [
+    'O código é 7392',
+    'Su código: 739',
+    'code 7392',
+    'Please enter the code: 123',
+  ])
     assert.equal(codeBearingPaymentReply(text), true, text);
   for (const text of ['My code is fine, thanks', 'Thanks, no numbers in this sentence at all'])
     assert.equal(codeBearingPaymentReply(text), false, text);
