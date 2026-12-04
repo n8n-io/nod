@@ -99,7 +99,8 @@ const routers = {
 const issuer = 'https://auth.openai.com';
 const bifrostPrices = 'https://getbifrost.ai/datasheet';
 const bifrostPriceBytes = 20_000_000;
-const bifrostTiers = [200_000, 272_000] as const;
+const bifrostTiers = [100_000, 128_000, 200_000, 272_000] as const;
+const bifrostChatModes = new Set(['chat', 'responses']);
 const bifrostRateFields = {
   input: 'input_cost_per_token',
   output: 'output_cost_per_token',
@@ -109,6 +110,7 @@ const bifrostRateFields = {
 const bifrostPriceSchema = z
   .object({
     provider: z.string().nullish(),
+    mode: z.string().nullish(),
     input_cost_per_token: z.number().nonnegative(),
     output_cost_per_token: z.number().nonnegative(),
     supports_vision: z.boolean().nullish(),
@@ -153,19 +155,32 @@ function bifrostProvider(name: string) {
   );
 }
 
+function bifrostRank(price: BifrostPrice, source: number) {
+  const mode = price.mode?.toLowerCase();
+  const chat = !mode || bifrostChatModes.has(mode) ? 0 : 1;
+  const kind = mode === 'chat' ? 0 : mode === 'responses' ? 1 : !mode ? 2 : 3;
+  return chat * 16 + source * 4 + kind;
+}
+
 function bifrostPriceIndex(sheet: Record<string, unknown>) {
-  const prices = Object.entries(sheet).flatMap(([key, value]) => {
-    const price = bifrostPriceSchema.safeParse(value).data;
-    return price ? [[key.toLowerCase(), price] as const] : [];
-  });
   const index = new Map<string, BifrostPrice>();
-  for (const [key, price] of prices) if (!index.has(key)) index.set(key, price);
-  for (const [key, price] of prices) {
+  const ranks = new Map<string, number>();
+  const set = (key: string, price: BifrostPrice, source: number) => {
+    const rank = bifrostRank(price, source);
+    if (rank >= (ranks.get(key) ?? Infinity)) return;
+    index.set(key, price);
+    ranks.set(key, rank);
+  };
+  for (const [rawKey, value] of Object.entries(sheet)) {
+    const price = bifrostPriceSchema.safeParse(value).data;
+    if (!price) continue;
+    const key = rawKey.toLowerCase();
+    set(key, price, 0);
     const provider = price.provider?.toLowerCase();
     if (!provider) continue;
+    const normalized = bifrostProvider(provider);
     const name = key.startsWith(`${provider}/`) ? key.slice(provider.length + 1) : key;
-    const named = `${bifrostProvider(provider)}/${name}`;
-    if (!index.has(named)) index.set(named, price);
+    set(`${normalized}/${name}`, price, normalized === provider ? 1 : 2);
   }
   return index;
 }

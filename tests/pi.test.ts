@@ -14046,9 +14046,25 @@ test('Bifrost models take prices and long-input prices from the Bifrost price sh
   });
   let sheet: unknown = {
     'claude-fable-5': price('anthropic', 1e-5),
+    'claude-haiku-5-5': {
+      ...price('anthropic', 5e-6),
+      cache_read_input_token_cost: 5e-7,
+      input_cost_per_token_above_100k_tokens: 1e-5,
+      output_cost_per_token_above_100k_tokens: 5e-5,
+    },
     'openrouter/anthropic/claude-fable-5': price('openrouter', 2e-5),
     'gpt-4o': price('openai', 3e-6),
+    'openai/gpt-6-luna': {
+      provider: 'openai',
+      mode: 'decisions',
+      input_cost_per_token: 5e-7,
+      output_cost_per_token: 0,
+    },
+    'gpt-6-luna': { ...price('openai', 5e-7), cache_read_input_token_cost: 2.5e-7, mode: 'chat' },
     'vertex_ai/gemini-4-neon': price('vertex_ai', 4e-6),
+    'together_ai/meta/llama-4': price('together_ai', 1.5e-6),
+    'bedrock_mantle/anthropic.claude-sonnet-5-5': price('bedrock_mantle', 2.2e-6),
+    'anthropic.claude-sonnet-5-5': price('bedrock', 2e-6),
     'us.anthropic.claude-fable-5': price('bedrock_mantle', 5e-6),
     'Azure/GPT-6-Astra': {
       ...price('Azure', 1e-5),
@@ -14057,20 +14073,26 @@ test('Bifrost models take prices and long-input prices from the Bifrost price sh
       output_cost_per_token_above_272k_tokens: 7.5e-5,
     },
   };
+  const listed = [
+    'anthropic/claude-fable-5',
+    'anthropic/claude-haiku-5-5',
+    'openrouter/anthropic/claude-fable-5',
+    'azure/gpt-4o',
+    'openai/gpt-6-luna',
+    'ollama/llama3',
+    'vertex/gemini-4-neon',
+    'together/meta/llama-4',
+    'bedrock/anthropic.claude-sonnet-5-5',
+    'bedrock_mantle/anthropic.claude-sonnet-5-5',
+    'bedrock/us.anthropic.claude-fable-5',
+    'azure/gpt-6-astra',
+  ];
   const fetch = async (input: string | URL | Request) => {
     const url = new URL(new Request(input).url);
     if (url.href === 'https://getbifrost.ai/datasheet') return Response.json(sheet);
     assert.equal(url.pathname, '/v1/models');
     return Response.json({
-      data: [
-        'anthropic/claude-fable-5',
-        'openrouter/anthropic/claude-fable-5',
-        'azure/gpt-4o',
-        'ollama/llama3',
-        'vertex/gemini-4-neon',
-        'bedrock/us.anthropic.claude-fable-5',
-        'azure/gpt-6-astra',
-      ].map((id) => ({ id, context_window: 200000 })),
+      data: listed.map((id) => ({ id, context_window: 200000 })),
     });
   };
   const catalog = () =>
@@ -14087,6 +14109,22 @@ test('Bifrost models take prices and long-input prices from the Bifrost price sh
     cacheWrite: 0,
     tiers: [{ input: 20, output: 75, cacheRead: 1, cacheWrite: 0, inputTokensAbove: 272_000 }],
   });
+  assert.deepEqual(
+    models.find((entry) => entry.choice.id === 'anthropic/claude-haiku-5-5')?.spec.cost,
+    {
+      input: 5,
+      output: 25,
+      cacheRead: 0.5,
+      cacheWrite: 0,
+      tiers: [{ input: 10, output: 50, cacheRead: 0.5, cacheWrite: 0, inputTokensAbove: 100_000 }],
+    },
+  );
+  assert.deepEqual(models.find((entry) => entry.choice.id === 'openai/gpt-6-luna')?.spec.cost, {
+    input: 0.5,
+    output: 2.5,
+    cacheRead: 0.25,
+    cacheWrite: 0,
+  });
   const costs = async () =>
     Object.fromEntries(
       (await catalog()).map((entry) => [
@@ -14096,15 +14134,20 @@ test('Bifrost models take prices and long-input prices from the Bifrost price sh
     );
   assert.deepEqual(await costs(), {
     'anthropic/claude-fable-5': [10, true],
+    'anthropic/claude-haiku-5-5': [5, true],
     'openrouter/anthropic/claude-fable-5': [20, true],
     'azure/gpt-4o': [0, false],
+    'openai/gpt-6-luna': [0.5, true],
     'ollama/llama3': [0, false],
     'vertex/gemini-4-neon': [4, true],
+    'together/meta/llama-4': [1.5, true],
+    'bedrock/anthropic.claude-sonnet-5-5': [2, true],
+    'bedrock_mantle/anthropic.claude-sonnet-5-5': [2.2, true],
     'bedrock/us.anthropic.claude-fable-5': [5, true],
     'azure/gpt-6-astra': [10, true],
   });
   sheet = '<html>';
-  assert.deepEqual(Object.values(await costs()), Array(7).fill([0, false]));
+  assert.deepEqual(Object.values(await costs()), Array(listed.length).fill([0, false]));
 });
 
 test('new and saved Ollama models keep the effort value the server reads', async (t) => {
