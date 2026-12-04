@@ -140,6 +140,39 @@ export const antLingModel: Model<'openai-completions'> = {
   },
 };
 
+export function miniMaxM4(provider: 'minimax' | 'minimax-cn'): Model<'anthropic-messages'> {
+  const china = provider === 'minimax-cn';
+  return {
+    id: 'MiniMax-M4',
+    name: 'MiniMax-M4',
+    provider,
+    api: 'anthropic-messages',
+    baseUrl: china ? 'https://api.minimax.cn/anthropic' : 'https://api.minimax.io/anthropic',
+    reasoning: true,
+    input: ['text', 'image'],
+    contextWindow: 1_000_000,
+    maxTokens: 131_072,
+    cost: china
+      ? { input: 0.7491, output: 2.9963, cacheRead: 0.0449, cacheWrite: 0 }
+      : { input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0 },
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: 'low',
+      medium: 'medium',
+      high: 'high',
+      xhigh: 'xhigh',
+      max: 'max',
+    },
+    compat: { forceAdaptiveThinking: true },
+    inputLimits: {
+      images: {
+        resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 },
+      },
+    },
+  };
+}
+
 export function assistantModelId(id: string) {
   return !specialist.test(id);
 }
