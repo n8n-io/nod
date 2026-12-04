@@ -4728,10 +4728,14 @@ test(
           const reused = await thread.submitUserMessage('read reused attachment', [artifact]);
           await waitFor(settled(reused.turnId));
           assert.equal(stagedReads.get('read reused attachment'), 'synthetic attachment bytes');
-          const staged = `${artifact.id}-notes.txt`;
+          const staged = `${artifact.id}/notes.txt`;
           const workspace = join(root, 'workspaces', first.threadId);
           assert.equal(ran(first.turnId)?.workspacePath, workspace);
           assert.equal(ran(first.turnId)?.attachments[0]?.path, join(workspace, staged));
+          assert.equal(
+            ran(first.turnId)?.attachments[0]?.workspaceFile,
+            `/workspace/${first.threadId}/${staged}`,
+          );
           assert.equal(stagedReads.get('read attachment'), 'synthetic attachment bytes');
           const sticker = await storeArtifact(
             Buffer.from(
@@ -4766,7 +4770,7 @@ test(
           await waitFor(settled(second.turnId));
           assert.equal(ran(second.turnId)?.workspacePath, workspace);
           assert.equal(ran(second.turnId)?.attachments.length, 0);
-          assert.ok(workspaceListings.get('use attachment again')?.includes(staged));
+          assert.ok(workspaceListings.get('use attachment again')?.includes(artifact.id));
           assert.equal(
             await readFile(join(workspace, staged), 'utf8'),
             'synthetic attachment bytes',
@@ -4811,14 +4815,24 @@ test(
             const down = await thread.submitUserMessage('computer down fixture', [photo, notes]);
             await waitFor(settled(down.turnId));
             assert.equal(await turnStatus(down.turnId), 'succeeded');
+            const downWorkspace = join(root, 'workspaces', down.threadId);
             assert.deepEqual(
-              ran(down.turnId)?.attachments.map(({ mimeType, workspaceFile }) => ({
+              ran(down.turnId)?.attachments.map(({ path, mimeType, workspaceFile }) => ({
+                path,
                 mimeType,
                 workspaceFile,
               })),
               [
-                { mimeType: 'image/png', workspaceFile: undefined },
-                { mimeType: 'text/plain', workspaceFile: undefined },
+                {
+                  path: join(downWorkspace, `${photo.id}/down.png`),
+                  mimeType: 'image/png',
+                  workspaceFile: undefined,
+                },
+                {
+                  path: join(downWorkspace, `${notes.id}/down.txt`),
+                  mimeType: 'text/plain',
+                  workspaceFile: undefined,
+                },
               ],
             );
             assert.equal(reads.get(down.turnId), pixel.toString('base64'));
