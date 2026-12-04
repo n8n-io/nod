@@ -5219,6 +5219,64 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.doesNotMatch(JSON.stringify(routeEvents), /gpt-|[0-9a-f]{8}-/);
   });
 
+  test('subagent routes persist independently and fall back when the catalog changes', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    let listed = ['gpt-6.1-sol', 'gpt-6-luna', 'gpt-audio-1.5'];
+    const backend = createPiModelBackend({
+      fetch: async () => Response.json({ data: listed.map((id) => ({ id })) }),
+    });
+    const ownerId = 'fixture-subagent-model-owner';
+    const owner = await f.create(ownerId, backend);
+    const app = Fastify();
+    owner.register(app);
+    t.after(() => app.close());
+    const connectionId = await owner.addKey('openai', 'fixture-subagent-key');
+    const main = { connectionId, modelId: 'gpt-6.1-sol', effort: 'high' as const };
+    await owner.select(main);
+    const light = owner.light()!;
+    const explicit = { ...light, effort: 'high' as const };
+    const set = (route: unknown) =>
+      app.inject({
+        method: 'PUT',
+        url: '/api/models/routes',
+        payload: { lane: 'delegate', route },
+      });
+
+    assert.equal((await set(explicit)).statusCode, 200);
+    const restarted = await f.create(ownerId, backend);
+    for (const parentChosen of [true, false])
+      assert.deepEqual(restarted.delegateModel(parentChosen), {
+        model: explicit,
+        lighterEffort: false,
+      });
+    for (const kind of ['chat', 'background', 'schedule'] as const)
+      assert.deepEqual(restarted.workModel({ kind }).selection, main);
+
+    for (const invalid of [
+      { ...main, connectionId: randomUUID() },
+      { ...main, effort: 'off' },
+      { ...main, modelId: 'gpt-audio-1.5', effort: 'off' },
+      'light',
+    ])
+      assert.equal((await set(invalid)).statusCode, 400);
+    assert.deepEqual(owner.view().routes.delegate, explicit);
+
+    listed = ['gpt-6.1-sol'];
+    await owner.refreshCatalog(connectionId);
+    assert.equal(owner.view().delegateUnavailable, true);
+    assert.deepEqual(owner.delegateModel(false), { model: undefined, lighterEffort: true });
+    assert.deepEqual(owner.delegateModel(true), { model: undefined, lighterEffort: false });
+    listed.push('gpt-6-luna');
+    await owner.refreshCatalog(connectionId);
+    assert.deepEqual(owner.delegateModel(true), { model: explicit, lighterEffort: false });
+    assert.ok(!owner.view().delegateUnavailable);
+
+    assert.equal((await set(null)).statusCode, 200);
+    assert.deepEqual(owner.delegateModel(false), { model: light, lighterEffort: true });
+    assert.deepEqual(owner.delegateModel(true), { model: undefined, lighterEffort: false });
+  });
+
   test('classification resolves an approved small model only on the selected owned connection', async (t) => {
     const f = await fixture(t);
     const { createPiModelBackend } = await import('../src/providers/pi/models.ts');

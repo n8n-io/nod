@@ -113,7 +113,9 @@ export interface ModelSelection {
 
 export type ModelLane = 'schedule' | 'background';
 export type ModelRoute = ModelSelection | 'light';
-export type ModelRoutes = Partial<Record<ModelLane, ModelRoute | null>>;
+export type ModelRoutes = Partial<Record<ModelLane, ModelRoute | null>> & {
+  delegate?: ModelSelection | null;
+};
 export type WorkKind = 'chat' | ModelLane;
 
 export interface WorkModel {
@@ -287,6 +289,7 @@ export interface ModelsResponse {
   routes: ModelRoutes;
   backups: ModelSelection[];
   light: ModelSelection | null;
+  delegateUnavailable?: boolean;
   unpricedPreparationModel?: string;
 }
 

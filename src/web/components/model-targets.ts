@@ -3,7 +3,6 @@ import {
   canReuseWorkCost,
   repriceUsd,
   routeModel,
-  type ModelLane,
   type ModelSelection,
   type ModelsResponse,
   type WorkKind,
@@ -21,9 +20,15 @@ export const kindNames: Record<WorkKind, string> = {
   background: 'Nod’s own work',
 };
 
-export function modelOf(data: ModelsResponse, choice: ModelSelection | null | undefined) {
+export function modelOf(
+  data: ModelsResponse,
+  choice: ModelSelection | null | undefined,
+  connectedOnly = false,
+) {
   return data.connections
-    .find((item) => item.id === choice?.connectionId)
+    .find(
+      (item) => item.id === choice?.connectionId && (!connectedOnly || item.status === 'connected'),
+    )
     ?.models.find((item) => item.id === choice?.modelId);
 }
 
@@ -54,19 +59,27 @@ async function saved<T>(path: string, body: unknown, update: (value: T) => void)
 
 export function laneTarget(
   data: ModelsResponse,
-  lane: ModelLane,
-  usage: WorkUsage | undefined,
+  lane: keyof ModelsResponse['routes'],
+  usage?: WorkUsage,
 ): ModelTarget {
   const value = data.routes?.[lane] ?? null;
   return {
-    title: lane === 'schedule' ? 'Model for schedules' : 'Model for work Nod starts on its own',
+    title: {
+      schedule: 'Model for schedules',
+      background: 'Model for work Nod starts on its own',
+      delegate: 'Model for subagents',
+    }[lane],
+    allowDefaultsWithoutModels: lane === 'delegate',
     value: value === 'light' ? value : kept(data, value),
-    defaults: [
-      { value: null, label: 'The same model', model: data.selection },
-      ...(data.light
-        ? [{ value: 'light' as const, label: 'The light model', model: data.light }]
-        : []),
-    ],
+    defaults:
+      lane === 'delegate'
+        ? [{ value: null, label: 'Automatic', model: data.light ?? data.selection }]
+        : [
+            { value: null, label: 'The same model', model: data.selection },
+            ...(data.light
+              ? [{ value: 'light' as const, label: 'The light model', model: data.light }]
+              : []),
+          ],
     usage,
     save: (route) =>
       saved<ModelsResponse>('/api/models/routes', { lane, route }, (result) =>

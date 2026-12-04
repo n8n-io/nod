@@ -1275,10 +1275,8 @@ export function createAgentRuntime(dependencies: {
         try {
           child = await agent.open({
             ...source,
-            ...((context.delegateModel ?? context.model)
-              ? { model: context.delegateModel ?? context.model }
-              : {}),
-            ...(context.modelChosen ? {} : { lighterEffort: true }),
+            model: context.delegateModel?.model ?? context.model,
+            lighterEffort: context.delegateModel?.lighterEffort ?? !context.modelChosen,
             automatic: Boolean(context.automatic),
             ephemeral: true,
             systemPrompt: system,

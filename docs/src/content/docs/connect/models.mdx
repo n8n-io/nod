@@ -285,7 +285,9 @@ Nod uses your model when you talk to it, in the app, Telegram and WhatsApp, and 
 
 A lighter model costs much less, but in Nod's evals it read less and flagged fewer time-sensitive things for you than your main model.
 
-Subagents, the helpers Nod hands part of a turn to, use the light model in every kind of work, including chat, so they finish faster. Without a light model they use the turn's model. Subagents and task turns use lighter reasoning: low, else medium, else minimal, and never more than the model's own setting. Work you gave a model of its own, a task or schedule with its own model or work set to a connected model after **Schedules use** or **Work Nod starts on its own uses**, keeps that model and its effort for its turns and subagents.
+Subagents are the helpers Nod hands part of a turn to. In **Settings > Models**, select the choice after **Subagents use** to give them their own connected text model. This applies to helpers in chat, tasks and schedules. If the connection needs attention or its catalog stops offering the saved model or effort, Nod shows the choice as unavailable and uses **Automatic** until it becomes available again.
+
+With **Automatic**, a helper inherits the model and effort of work you gave its own model. Otherwise it uses the light model when available, then the turn's model. Automatic helpers and task turns without a model of their own prefer low reasoning, then medium, then minimal, capped at the model's own setting.
 
 A schedule or task can have its own model too: in **Scheduled**, select the model on a schedule's row, or open a task and select **Change** beside **Model**. **Settings > Models** lists the ones that differ from their default. When that work has priced usage in the last 30 days, each list shows what it cost, repriced on each model; otherwise it shows each model's token prices. Different models use different numbers of tokens for the same work, so the price is an estimate.
 
