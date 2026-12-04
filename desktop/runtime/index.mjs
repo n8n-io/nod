@@ -881,9 +881,19 @@ exec "$docker" "$@"
         '--pids-limit',
         '1024',
         '--memory',
-        '2g',
+        process.platform === 'win32' ? '12g' : '2g',
         '--cpus',
-        '2',
+        process.platform === 'win32' ? '6' : '2',
+        ...(process.platform === 'win32'
+          ? [
+              '--device',
+              '/dev/dxg',
+              '--mount',
+              'type=bind,source=/usr/lib/wsl,target=/usr/lib/wsl,readonly',
+              '--env',
+              'LD_LIBRARY_PATH=/usr/lib/wsl/lib',
+            ]
+          : []),
         '--volume',
         `${volumes.workspace}:/workspace`,
         '--volume',
