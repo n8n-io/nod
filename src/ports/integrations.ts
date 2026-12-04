@@ -41,6 +41,7 @@ export class IntegrationDownload {
 }
 export interface IntegrationSearch {
   tools: unknown;
+  incomplete?: string;
   suggestions: Array<{ useCase: string; primaryToolSlugs: string[] }>;
 }
 export interface IntegrationAuthorization {

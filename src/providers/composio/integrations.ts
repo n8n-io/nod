@@ -526,12 +526,15 @@ export function createComposioProvider(options: {
           const result = await value.search({ query, toolkits: [...enabled] }, { signal });
           signal?.throwIfAborted();
           if (!result.success || result.error != null) throw new Error();
-          const entries = Object.entries(result.toolSchemas).map(
+          const candidates = Object.entries(result.toolSchemas).map(
             ([slug, tool]) =>
               [slug, { ...tool, toolkit: schemaToolkit.parse(tool.toolkit) }] as const,
           );
-          const advertised = new Set(entries.map(([slug]) => slug));
-          for (const [slug, tool] of entries) {
+          const advertised = new Set(candidates.map(([slug]) => slug));
+          const entries: typeof candidates = [];
+          const missing: typeof candidates = [];
+          for (const entry of candidates) {
+            const [slug, tool] = entry;
             toolSlug.parse(slug);
             if (
               !enabled.has(tool.toolkit) ||
@@ -539,23 +542,27 @@ export function createComposioProvider(options: {
               actionToolkit(slug) !== tool.toolkit
             )
               throw new Error();
+            if (tool.hasFullSchema === false || !schemaFields.safeParse(tool.inputSchema).success) {
+              const reference = tool.schemaRef;
+              if (reference === undefined) continue;
+              const slugs = reference?.args.toolSlugs;
+              if (
+                reference?.tool !== 'COMPOSIO_GET_TOOL_SCHEMAS' ||
+                !slugs?.includes(slug) ||
+                slugs.length > 20 ||
+                new Set(slugs).size !== slugs.length ||
+                slugs.some((item) => !advertised.has(item))
+              )
+                throw new Error();
+              missing.push(entry);
+            }
+            entries.push(entry);
           }
-          const missing = entries.filter(
-            ([, tool]) =>
-              tool.hasFullSchema === false || !schemaFields.safeParse(tool.inputSchema).success,
-          );
-          for (const [slug, tool] of missing) {
-            const reference = tool.schemaRef;
-            const slugs = reference?.args.toolSlugs;
-            if (
-              reference?.tool !== 'COMPOSIO_GET_TOOL_SCHEMAS' ||
-              !slugs?.includes(slug) ||
-              slugs.length > 20 ||
-              new Set(slugs).size !== slugs.length ||
-              slugs.some((item) => !advertised.has(item))
-            )
-              throw new Error();
-          }
+          const incomplete =
+            entries.length < candidates.length
+              ? 'The connection service listed tools without a complete input schema or a reference to load it.'
+              : undefined;
+          if (incomplete && !entries.length) throw new Error(incomplete);
           const tools = Object.fromEntries(
             entries.map(([slug, { schemaRef: _, ...tool }]) => [slug, tool]),
           );
@@ -607,6 +614,7 @@ export function createComposioProvider(options: {
           }
           return {
             tools,
+            ...(incomplete ? { incomplete } : {}),
             suggestions: result.results.map((item) => ({
               useCase: item.useCase,
               primaryToolSlugs: item.primaryToolSlugs,
