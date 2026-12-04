@@ -128,4 +128,5 @@ export async function exportFile(
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) throw new Error('This spreadsheet has no sheets to convert.');
   save(new Blob(['﻿', utils.sheet_to_csv(sheet)], { type: 'text/csv' }), `${stem}.csv`);
+  if (workbook.SheetNames.length > 1) return 'Only the first sheet was converted';
 }

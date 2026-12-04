@@ -137,7 +137,7 @@ export function FileActions({
     if (activeId.current === id) setBusy(true);
     try {
       if (action === 'export' && converted && kind !== 'file') {
-        await exportFile(
+        const note = await exportFile(
           artifact.url,
           item.name,
           artifact.mimeType,
@@ -145,6 +145,7 @@ export function FileActions({
           kind,
           converted.format,
         );
+        if (note && activeId.current === id) setNotice(note);
         capture('artifact_action', {
           kind,
           location,

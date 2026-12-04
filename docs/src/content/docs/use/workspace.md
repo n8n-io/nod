@@ -161,7 +161,7 @@ Other files download as they are. Files over 4 MB download only in their origina
 
 **PDF** opens your system's print window. Choose **Save as PDF** there. The file prints in the light theme. Nod prints a page in a separate locked frame where the page's own scripts do not run, so a printed page shows what is on it before any script changes it. A Markdown file prints without its images.
 
-**Excel file** keeps every cell as written. Plain numbers become numbers; dates, percentages and codes with leading zeros stay as text. **CSV file** holds the first sheet only.
+**Excel file** keeps every cell as written. Plain numbers become numbers; dates, percentages and codes with leading zeros stay as text. **CSV file** holds the first sheet only, and Nod tells you when the spreadsheet has more.
 
 The second format is made in your browser and isn't saved in Nod.
 
