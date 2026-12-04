@@ -4168,6 +4168,22 @@ test('an update restart keeps Nod on screen and reopens it as it was', async (t)
     });
 });
 
+test('the engine environment forwards SSL_CERT_FILE for a private CA bundle', async (t) => {
+  const caBundle = join(tmpdir(), 'synthetic-ca-bundle.pem');
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'upgrade',
+    allowStart: true,
+    environment: { SSL_CERT_FILE: caBundle },
+  });
+  try {
+    await f.launch();
+    await f.settle();
+    assert.equal(f.children[0].environment.SSL_CERT_FILE, caBundle);
+  } finally {
+    await f.close();
+  }
+});
+
 test(
   'desktop proxy overrides reach only isolated source engines and retain origin validation',
   { concurrency: 2 },
