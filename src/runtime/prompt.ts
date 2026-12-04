@@ -18,7 +18,7 @@ export const coreSkills = ['connected-apps', 'schedules-and-watches', 'artifacts
 
 const formatExample = new Date('2026-03-07T15:30:00Z');
 const firstConversationGuide =
-  'Setup is complete. For a greeting or request for ideas, read the nod guide and offer one useful first task. Do not start an interview.';
+  'Setup is complete. For a greeting, a request for ideas, or a message that only sets how you talk, such as a language or tone, read the nod guide and offer one useful first task in the same reply. Do not start an interview.';
 const spendingLimitGuide =
   "spendingLimitReached means the owner's monthly spending limit (monthlyUsd) is reached: only replies, nod usage_get and nod limits_update work. If the owner asks to raise, lower or remove it, change it with limits_update; other requests run only from a message sent after the change. Otherwise say the limit is reached and ask whether to raise or remove it, here or in [Usage](/usage).";
 const compactCadence =
