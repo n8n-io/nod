@@ -22,11 +22,24 @@ export interface TrustAction {
 
 export const trustStepPage = 200;
 
+export interface InputCache {
+  uncached?: number;
+  read?: number;
+  write?: number;
+}
+
+export function cacheHitPercent({ uncached, read, write }: InputCache) {
+  if (uncached === undefined || read === undefined || write === undefined) return;
+  const total = uncached + read + write;
+  if (total > 0) return Math.round((read / total) * 1000) / 10;
+}
+
 export interface TrustStep {
   at: string;
   kind: 'model' | 'action' | 'tool' | 'note' | 'reply';
   title: string;
   detail?: string;
+  modelUsage?: { provider?: string; model?: string; cache?: InputCache };
   because?: TrustBecause;
   costUsd?: number;
   helper?: true;
@@ -69,7 +82,14 @@ export interface TrustEntry {
   actions: TrustAction[];
 }
 
+export interface ModelCacheTotal extends Required<InputCache> {
+  provider: string | null;
+  model: string | null;
+  calls: number;
+}
+
 export interface TrustPage {
+  cacheByModel?: ModelCacheTotal[];
   entries: TrustEntry[];
   next: { at: string; id: string } | null;
 }

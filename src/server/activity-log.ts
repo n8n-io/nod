@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { TrustEntry, TrustSource, TrustStep } from '../shared/trust.ts';
-import { actionText, becauseText } from '../shared/trust.ts';
+import { actionText, becauseText, cacheHitPercent } from '../shared/trust.ts';
 import type { VaultActivityEntry } from '../shared/contracts.ts';
 import { vaultActivityTitle, vaultReasons } from '../shared/vault-activity.ts';
 import { activityRange, type ActivityRange } from './ledger.ts';
@@ -122,8 +122,6 @@ const cell = (value: string | number | undefined) => {
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
-const line = (row: Array<string | number | undefined>) => `${row.map(cell).join(',')}\r\n`;
-
 export function createActivityLog(log: Sources) {
   async function read(input: unknown, limit: number) {
     const range = activityRange.parse(input ?? {});
@@ -147,6 +145,28 @@ export function createActivityLog(log: Sources) {
   async function* csv(span: Span) {
     const local = clock(span.timeZone);
     const time = (at: string) => local(at, true);
+    const columns = [
+      `Time (${span.timeZone})`,
+      'Request',
+      'Source',
+      'Kind',
+      'Step',
+      'Detail',
+      'Allowed by',
+      'Cost (USD)',
+      'Command',
+      'Exit code',
+      'State',
+      'Output',
+      'Provider',
+      'Model',
+      'Uncached input tokens',
+      'Cache read tokens',
+      'Cache write tokens',
+      'Cache hit (%)',
+    ];
+    const line = (row: Array<string | number | undefined>) =>
+      `${columns.map((_, index) => cell(row[index])).join(',')}\r\n`;
     const vaultLine = (use: VaultActivityEntry) =>
       line([
         time(use.at),
@@ -156,13 +176,8 @@ export function createActivityLog(log: Sources) {
         vaultActivityTitle(use, span.locale),
         '',
         vaultReason(use),
-        '',
-        '',
-        '',
-        '',
-        '',
       ]);
-    yield `\ufeff${line([`Time (${span.timeZone})`, 'Request', 'Source', 'Kind', 'Step', 'Detail', 'Allowed by', 'Cost (USD)', 'Command', 'Exit code', 'State', 'Output'])}`;
+    yield `\ufeff${line(columns)}`;
     let after: Cursor | null = null;
     let from: Date | string | null = span.start;
     for (;;) {
@@ -196,9 +211,7 @@ export function createActivityLog(log: Sources) {
       }
       const base = (entry: TrustEntry) => [entry.title, sources[entry.source]];
       const close = (entry: TrustEntry) =>
-        entry.error
-          ? line([time(entry.at), ...base(entry), 'Error', entry.error, '', '', '', '', '', '', ''])
-          : '';
+        entry.error ? line([time(entry.at), ...base(entry), 'Error', entry.error]) : '';
       const index = new Map(entries.map((entry, position) => [entry.id, position]));
       const ids = entries.map((entry) => entry.id);
       let position = 0;
@@ -228,10 +241,6 @@ export function createActivityLog(log: Sources) {
                 '',
                 '',
                 entry.costUsd?.toFixed(6),
-                '',
-                '',
-                '',
-                '',
               ]);
               out += close(entry);
             } else open = entry;
@@ -250,6 +259,12 @@ export function createActivityLog(log: Sources) {
               step.command?.exitCode ?? undefined,
               step.command?.state,
               step.command?.output,
+              step.modelUsage?.provider,
+              step.modelUsage?.model,
+              step.modelUsage?.cache?.uncached,
+              step.modelUsage?.cache?.read,
+              step.modelUsage?.cache?.write,
+              step.modelUsage?.cache && cacheHitPercent(step.modelUsage.cache),
             ]);
         }
         if (out) yield out;
@@ -261,19 +276,7 @@ export function createActivityLog(log: Sources) {
         if (out) yield out;
         out = '';
         yield* vaultBefore(entry.at);
-        out += line([
-          time(entry.at),
-          ...base(entry),
-          '',
-          '',
-          '',
-          '',
-          entry.costUsd?.toFixed(6),
-          '',
-          '',
-          '',
-          '',
-        ]);
+        out += line([time(entry.at), ...base(entry), '', '', '', '', entry.costUsd?.toFixed(6)]);
         out += close(entry);
       }
       if (out) yield out;
