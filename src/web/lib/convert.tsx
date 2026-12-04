@@ -77,7 +77,7 @@ export async function exportFile(
   if (!response.ok) throw new Error(`The file could not be read (${response.status}).`);
   const data = await response.arrayBuffer();
   tooLarge(data.byteLength);
-  const stem = name.replace(/\.[a-z0-9]+$/i, '');
+  const stem = name.replace(/(?:\.n8n\.json|\.tar\.gz|\.[a-z0-9]{1,10})$/i, '') || 'file';
   if (format === 'pdf') {
     const text = new TextDecoder().decode(data);
     if (kind === 'html') return printDocument(text);

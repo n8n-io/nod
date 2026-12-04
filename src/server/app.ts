@@ -1090,7 +1090,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return artifacts.listPages(
         z
           .string()
-          .max(300)
+          .max(1000)
           .refine((value) => {
             const split = value.lastIndexOf('_');
             return (

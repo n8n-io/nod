@@ -5909,6 +5909,15 @@ test(
             );
         }
         assert.equal((await request('GET', '/api/pages?sort=size')).statusCode, 400);
+        assert.equal(
+          (
+            await request(
+              'GET',
+              `/api/pages?sort=title&before=${encodeURIComponent(`${'i\u0307'.repeat(200)}_${page}`)}`,
+            )
+          ).statusCode,
+          200,
+        );
         const first = await artifacts.listPages(undefined, undefined, 1);
         const rest = await artifacts.listPages(first.next, undefined, 50);
         assert.equal(first.pages.length, 1);
