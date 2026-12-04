@@ -3556,6 +3556,7 @@ test('task handoff shows only the start message unless a steered request needs a
         const result = await runtime.runTurn({
           ...context(directory),
           turnId: randomUUID(),
+          currentMessageId: randomUUID(),
           prompt: 'Review my synthetic inbox and report urgent messages.',
           task: async () => ({ id: randomUUID() }),
           reply: async (text) => {
@@ -3584,6 +3585,236 @@ test('task handoff shows only the start message unless a steered request needs a
         await runtime.dispose();
       }
     });
+});
+
+test('foreground chat turns block duplicate app, browser, and web detours after task start', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-task-detour-guard-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let startedTasks = 0;
+  let integrationCalls = 0;
+  let browserCalls = 0;
+  let browserHoldCalls = 0;
+  let webCalls = 0;
+  const posted: string[] = [];
+  const steeredId = randomUUID();
+  let steered = false;
+  const computer = fakeComputer();
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          const apps = input.tools.find((tool) => tool.name === 'apps')!;
+          const browser = input.tools.find((tool) => tool.name === 'browser')!;
+          const taskTool = input.tools.find((tool) => tool.name === 'task')!;
+          const sendMessage = input.tools.find((tool) => tool.name === 'send_message')!;
+          if (input.sessionId !== input.threadId) {
+            await apps.execute({ action: 'SEARCH_TOOLS', args: { query: 'onedrive' } });
+            await browser.execute({ action: 'open', url: 'https://example.test/files' });
+            input.onEvent({ type: 'final', text: 'Task finished.' });
+            input.onEvent({ type: 'message_end', status: 'succeeded' });
+            return;
+          }
+          await taskTool.execute({
+            action: 'start',
+            title: 'Open synthetic spreadsheet',
+            doneWhen: 'Spreadsheet contents read',
+            now: 'Opening spreadsheet',
+            message: 'On it, opening the spreadsheet.',
+          });
+          await assert.rejects(
+            apps.execute({ action: 'SEARCH_TOOLS', args: { query: 'onedrive' } }),
+            /background task is already running/,
+          );
+          await assert.rejects(
+            apps.execute({ action: 'ONE_DRIVE_DOWNLOAD_FILE', args: { id: 'synthetic-1' } }),
+            /background task is already running/,
+          );
+          await assert.rejects(
+            browser.execute({ action: 'open', url: 'https://example.test/share' }),
+            /background task is already running/,
+          );
+          await assert.rejects(
+            input.runTool('fetch_content', { url: 'https://example.test/share' }, async () => {
+              webCalls++;
+              return { content: [{ type: 'text', text: 'fetched' }] };
+            }),
+            /background task is already running/,
+          );
+          await taskTool.execute({
+            action: 'start',
+            title: 'Second independent goal',
+            doneWhen: 'Second goal done',
+            now: 'Starting second goal',
+            message: 'Also checking the second request.',
+          });
+          await sendMessage.execute({ text: 'Direct answer for another part.', intent: 'update' });
+          const next = await input.nextMessages?.();
+          assert.equal(next?.length, 1);
+          await apps.execute({ action: 'SEARCH_TOOLS', args: { query: 'calendar' } });
+          input.onEvent({ type: 'final', text: 'Answered steered request.' });
+          input.onEvent({ type: 'message_end', status: 'succeeded' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: {
+      ...computer,
+      hold: async (id, held) => {
+        browserHoldCalls++;
+        return computer.hold(id, held);
+      },
+      act: async (id, action, signal) => {
+        browserCalls++;
+        return computer.act(id, action, signal);
+      },
+    },
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => runtime.dispose());
+  const base = context(directory);
+  const chatResult = await runtime.runTurn({
+    ...base,
+    turnId: randomUUID(),
+    currentMessageId: randomUUID(),
+    prompt: 'Open synthetic spreadsheet in OneDrive.',
+    task: async () => ({ id: `task-${++startedTasks}` }),
+    integration: async () => {
+      integrationCalls++;
+      return { ok: true };
+    },
+    reply: async (text) => {
+      posted.push(text);
+    },
+    takeMessages: async () =>
+      steered
+        ? []
+        : ((steered = true),
+          [{ id: steeredId, text: 'What is on my calendar today?', attachments: [] }]),
+  });
+  assert.equal(chatResult.status, 'succeeded');
+  assert.equal(startedTasks, 2);
+  assert.equal(integrationCalls, 1);
+  assert.equal(browserCalls, 0);
+  assert.equal(browserHoldCalls, 0);
+  assert.equal(webCalls, 0);
+  assert.deepEqual(posted, ['Direct answer for another part.', 'Answered steered request.']);
+
+  const taskSessionId = randomUUID();
+  const taskResult = await runtime.runTurn({
+    ...base,
+    turnId: randomUUID(),
+    sessionId: taskSessionId,
+    taskContext: {
+      id: taskSessionId,
+      title: 'Open synthetic spreadsheet',
+      doneWhen: 'Spreadsheet contents read',
+      brief: 'Read the file via OneDrive.',
+      revision: 1,
+    },
+    prompt: 'Open synthetic spreadsheet in OneDrive.',
+    integration: async () => {
+      integrationCalls++;
+      return { ok: true };
+    },
+    reply: async () => {},
+  });
+  assert.equal(taskResult.status, 'succeeded');
+  assert.equal(integrationCalls, 2);
+  assert.equal(browserCalls, 1);
+
+  const resumedSteeredQueue = [
+    {
+      id: randomUUID(),
+      text: 'Open synthetic spreadsheet in OneDrive.',
+      attachments: [],
+    },
+    {
+      id: randomUUID(),
+      text: 'Confirm the synthetic status.',
+      attachments: [],
+    },
+    {
+      id: randomUUID(),
+      text: 'Open second synthetic spreadsheet in OneDrive.',
+      attachments: [],
+    },
+  ];
+  const resumedPosted: string[] = [];
+  const resumedRuntime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          const apps = input.tools.find((tool) => tool.name === 'apps')!;
+          const taskTool = input.tools.find((tool) => tool.name === 'task')!;
+          const sendMessage = input.tools.find((tool) => tool.name === 'send_message')!;
+          const first = await input.nextMessages?.();
+          assert.equal(first?.length, 1);
+          await taskTool.execute({
+            action: 'start',
+            title: 'Open steered synthetic spreadsheet',
+            doneWhen: 'Spreadsheet contents read',
+            now: 'Opening spreadsheet',
+            message: 'On it, opening the spreadsheet.',
+          });
+          await assert.rejects(
+            apps.execute({ action: 'SEARCH_TOOLS', args: { query: 'onedrive' } }),
+            /background task is already running/,
+          );
+          const second = await input.nextMessages?.();
+          assert.equal(second?.length, 1);
+          await sendMessage.execute({ text: 'Answered earlier steered message.' });
+          const third = await input.nextMessages?.();
+          assert.equal(third?.length, 1);
+          await taskTool.execute({
+            action: 'start',
+            title: 'Open second steered synthetic spreadsheet',
+            doneWhen: 'Second spreadsheet contents read',
+            now: 'Opening second spreadsheet',
+            message: 'On it, opening the second spreadsheet.',
+          });
+          await assert.rejects(
+            apps.execute({ action: 'SEARCH_TOOLS', args: { query: 'onedrive' } }),
+            /background task is already running/,
+          );
+          input.onEvent({ type: 'message_start' });
+          input.onEvent({ type: 'text_delta', text: 'Duplicate closing reply.' });
+          input.onEvent({ type: 'final', text: 'Duplicate closing reply.' });
+          input.onEvent({ type: 'message_end', status: 'succeeded' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => resumedRuntime.dispose());
+  const resumedResult = await resumedRuntime.runTurn({
+    ...base,
+    turnId: randomUUID(),
+    prompt: 'Resumed work with no initial owner message.',
+    task: async () => ({ id: `task-${++startedTasks}` }),
+    integration: async () => {
+      integrationCalls++;
+      return { ok: true };
+    },
+    reply: async (text) => {
+      resumedPosted.push(text);
+    },
+    takeMessages: async () => {
+      const next = resumedSteeredQueue.shift();
+      return next ? [next] : [];
+    },
+  });
+  assert.equal(resumedResult.status, 'succeeded');
+  assert.equal(startedTasks, 4);
+  assert.equal(integrationCalls, 2);
+  assert.deepEqual(resumedPosted, ['Answered earlier steered message.']);
 });
 
 test('a paused turn cannot start a subagent still preparing and failed children return errors', async (t) => {
@@ -6528,6 +6759,242 @@ test('Pi compacts at its threshold with the lowest supported summary effort', as
   );
   assert.equal(compactions.length, 1);
   assert.ok(answered > compactions[0]);
+});
+
+test('Pi bounds compaction summary output for reasoning-only OpenAI models', async (t) => {
+  const { createServer } = await import('node:http');
+  const { openAIModels } = await import('../src/providers/pi/model-catalog.ts');
+  const event = (type: string, payload: object) =>
+    `event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`;
+  type ResponsesBody = {
+    model: string;
+    input: unknown[];
+    max_output_tokens?: number;
+    reasoning?: { effort?: string; summary?: string };
+  };
+  const summary = (body: ResponsesBody) =>
+    JSON.stringify(body.input).includes('<conversation>') ||
+    JSON.stringify(body.input).includes('## Original Request');
+  const sol = openAIModels().find((model) => model.id === 'gpt-6.2-sol');
+  const astra = openAIModels().find((model) => model.id === 'gpt-6.2-astra');
+  assert.ok(sol && astra);
+  for (const mode of ['primary', 'backup'] as const) {
+    await t.test(mode, async (subtest) => {
+      const bodies: ResponsesBody[] = [];
+      let agentRequests = 0;
+      const server = createServer((request, response) => {
+        const parts: Buffer[] = [];
+        request.on('data', (part) => parts.push(part));
+        request.on('end', () => {
+          const body = JSON.parse(Buffer.concat(parts).toString()) as ResponsesBody;
+          if (mode === 'backup' && body.model === astra.id) {
+            response.writeHead(429, { 'content-type': 'application/json' });
+            response.end(
+              JSON.stringify({
+                error: {
+                  type: 'insufficient_quota',
+                  code: 'insufficient_quota',
+                  message: 'You exceeded your current quota',
+                },
+              }),
+            );
+            return;
+          }
+          bodies.push(body);
+          const step = summary(body) ? 0 : ++agentRequests;
+          const responseId = `resp_${bodies.length}`;
+          const inputTokens = [50, 1000, 2000, 257_000, 257_200][step] ?? 1000;
+          const doneItem =
+            step === 3
+              ? {
+                  id: `fc_${bodies.length}`,
+                  call_id: 'inspect-once',
+                  type: 'function_call',
+                  name: 'inspect_fixture',
+                  arguments: '{}',
+                  status: 'completed',
+                }
+              : {
+                  id: `msg_${bodies.length}`,
+                  type: 'message',
+                  role: 'assistant',
+                  status: 'completed',
+                  content: [
+                    {
+                      type: 'output_text',
+                      text: step ? `Synthetic answer ${step}` : 'Synthetic summary',
+                    },
+                  ],
+                };
+          const stream =
+            step === 3
+              ? event('response.created', { response: { id: responseId } }) +
+                event('response.output_item.added', {
+                  output_index: 0,
+                  item: { ...doneItem, arguments: '', status: 'in_progress' },
+                }) +
+                event('response.function_call_arguments.done', {
+                  output_index: 0,
+                  arguments: '{}',
+                }) +
+                event('response.output_item.done', { output_index: 0, item: doneItem }) +
+                event('response.completed', {
+                  response: {
+                    id: responseId,
+                    status: 'completed',
+                    output: [doneItem],
+                    usage: {
+                      input_tokens: inputTokens,
+                      output_tokens: 2,
+                      total_tokens: inputTokens + 2,
+                    },
+                  },
+                })
+              : event('response.created', { response: { id: responseId } }) +
+                event('response.output_item.added', {
+                  output_index: 0,
+                  item: {
+                    id: doneItem.id,
+                    type: 'message',
+                    role: 'assistant',
+                    status: 'in_progress',
+                    content: [],
+                  },
+                }) +
+                event('response.output_text.delta', {
+                  output_index: 0,
+                  delta: step ? `Synthetic answer ${step}` : 'Synthetic summary',
+                }) +
+                event('response.output_item.done', { output_index: 0, item: doneItem }) +
+                event('response.completed', {
+                  response: {
+                    id: responseId,
+                    status: 'completed',
+                    output: [doneItem],
+                    usage: {
+                      input_tokens: inputTokens,
+                      output_tokens: 2,
+                      total_tokens: inputTokens + 2,
+                    },
+                  },
+                });
+          response.writeHead(200, { 'content-type': 'text/event-stream' });
+          response.end(stream);
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      subtest.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+      const url = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/v1`;
+      const makeAccess = (spec: typeof sol, effort: ModelAccess['effort']): ModelAccess => ({
+        provider: 'openai',
+        method: 'api_key',
+        effort,
+        read: async () => ({ type: 'api_key', key: 'fixture-openai-key' }),
+        definition: {
+          choice: {
+            id: spec.id,
+            name: spec.name,
+            efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+            images: true,
+            contextWindow: spec.contextWindow,
+          },
+          spec: {
+            ...JSON.parse(JSON.stringify(spec)),
+            baseUrl: url,
+          },
+        },
+      });
+      const resolvedAccess =
+        mode === 'primary'
+          ? makeAccess(sol, 'medium')
+          : [makeAccess(astra, 'medium'), makeAccess(sol, 'high')];
+      const directory = await mkdtemp(join(tmpdir(), `nod-pi-sol-compaction-${mode}-`));
+      subtest.after(() => rm(directory, { recursive: true, force: true }));
+      const agent = createPiAgent({
+        provider: 'openai',
+        sessionRoot: directory,
+        resolve: async () => resolvedAccess,
+      });
+      subtest.after(() => agent.dispose());
+      const execution = fakeExecution(randomUUID());
+      const events: import('../src/ports/agent.ts').AgentEvent[] = [];
+      const open = () =>
+        agent.open({
+          ...execution,
+          restricted: true,
+          systemPrompt: 'Synthetic instructions',
+          workspace: recordingWorkspace().workspace,
+          runTool: async (_name, _params, run) => run(),
+          tools: [
+            {
+              name: 'inspect_fixture',
+              description: 'Inspect the synthetic fixture.',
+              parameters: Type.Object({}),
+              execute: async () => ({ content: [{ type: 'text', text: 'Inspected.' }] }),
+            },
+          ],
+          shouldStop: () => false,
+          onEvent: (event) => events.push(event),
+        });
+      for (const text of [
+        `Older synthetic history: ${'filler words '.repeat(30_000)}`,
+        `Recent synthetic history: ${'filler words '.repeat(30_000)}`,
+        'Inspect the fixture.',
+      ]) {
+        const session = await open();
+        await session.prompt(text, []);
+        await session.dispose();
+      }
+
+      assert.deepEqual(bodies.map(summary), [false, false, false, true, false]);
+      const summaryBody = bodies.find(summary)!;
+      const answered = events.findIndex(
+        (event) => event.type === 'final' && event.text === 'Synthetic answer 4',
+      );
+      const compactions = events.flatMap((event, index) =>
+        event.type === 'provider_usage' && event.usage.operation === 'compaction' ? [index] : [],
+      );
+      assert.equal(compactions.length, 1);
+      assert.ok(answered > compactions[0]);
+      const reasoningEnabled =
+        summaryBody.reasoning !== undefined && summaryBody.reasoning.effort !== 'none';
+      const boundedOutput =
+        typeof summaryBody.max_output_tokens === 'number' && summaryBody.max_output_tokens <= 8_192;
+      assert.ok(
+        !reasoningEnabled || boundedOutput,
+        `Expected compaction on ${sol.id} to disable reasoning or bound max_output_tokens (got model=${summaryBody.model}, reasoning=${JSON.stringify(summaryBody.reasoning)}, max_output_tokens=${summaryBody.max_output_tokens})`,
+      );
+      assert.equal(summaryBody.model, sol.id);
+      assert.equal(summaryBody.reasoning?.effort, 'low');
+      assert.equal(summaryBody.max_output_tokens, 8_192);
+      assert.ok(
+        !summaryBody.input.some(
+          (item) =>
+            typeof item === 'object' &&
+            item !== null &&
+            (item as { type?: unknown }).type === 'configuration_update',
+        ),
+      );
+      assert.ok(
+        bodies.filter((body) => !summary(body)).every((body) => body.max_output_tokens === 128_000),
+      );
+      if (mode === 'backup') {
+        const lastTurn = bodies.findLast((body) => !summary(body))!;
+        assert.ok(
+          lastTurn.reasoning?.effort === 'high' ||
+            lastTurn.input.some(
+              (item) =>
+                typeof item === 'object' &&
+                item !== null &&
+                (item as { type?: unknown; reasoning?: { effort?: unknown } }).type ===
+                  'configuration_update' &&
+                (item as { reasoning?: { effort?: unknown } }).reasoning?.effort === 'high',
+            ),
+          `Expected post-compaction backup turn to preserve high effort (got reasoning=${JSON.stringify(lastTurn.reasoning)})`,
+        );
+      }
+    });
+  }
 });
 
 async function contextRecoveryServer(

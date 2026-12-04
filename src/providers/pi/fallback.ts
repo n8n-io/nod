@@ -22,6 +22,20 @@ export function modelKey(access: ModelAccess) {
   return `${access.connectionId ?? access.provider}/${access.method}/${access.definition.choice.id}`;
 }
 
+export function compactionSummaryModel<M extends Model<Api>>(model: M, maxTokens: number): M {
+  const disableMidConvoEffort = Boolean(
+    model.compat && 'supportsMidConvoEffort' in model.compat && model.compat.supportsMidConvoEffort,
+  );
+  if (model.maxTokens <= maxTokens && !disableMidConvoEffort) return model;
+  return {
+    ...model,
+    maxTokens: Math.min(model.maxTokens, maxTokens),
+    ...(disableMidConvoEffort
+      ? { compat: { ...model.compat, supportsMidConvoEffort: false } }
+      : {}),
+  };
+}
+
 function fits(choice: ModelAccess['definition']['choice'], context: Context) {
   const images = context.messages.some(
     (message) =>
@@ -72,6 +86,7 @@ export function createTurnFallback(options: {
   automatic: boolean;
   connect(access: ModelAccess): Promise<Connection>;
   retrying(): boolean;
+  compacting?(): number | undefined;
   shared(): number;
   switched(at: number): void;
   moved(from: number, to: number): void;
@@ -113,12 +128,25 @@ export function createTurnFallback(options: {
     ready.set(index, connection);
     if (options.automatic) await candidate.access.prepareRequest?.(connection.model.id, true);
     const { apiKey: _, headers: __, env: ___, ...rest } = streamOptions ?? {};
-    const level = clampThinkingLevel(connection.model, candidate.access.effort);
+    const summaryCap = options.compacting?.();
+    const baseModel =
+      summaryCap !== undefined && readsNativeAudio(connection.model)
+        ? (connection.textModel ?? connection.model)
+        : connection.model;
+    const targetModel =
+      summaryCap !== undefined ? compactionSummaryModel(baseModel, summaryCap) : baseModel;
+    const level = clampThinkingLevel(
+      targetModel,
+      summaryCap !== undefined ? 'off' : candidate.access.effort,
+    );
+    const maxTokens =
+      summaryCap !== undefined ? Math.min(summaryCap, targetModel.maxTokens) : rest.maxTokens;
     return {
       connection,
-      model: connection.model,
-      upstream: connection.runtime.streamSimple(connection.model, context, {
+      model: baseModel,
+      upstream: connection.runtime.streamSimple(targetModel, context, {
         ...rest,
+        ...(maxTokens === undefined ? {} : { maxTokens }),
         reasoning: level === 'off' ? undefined : level,
       } as SimpleStreamOptions),
     };

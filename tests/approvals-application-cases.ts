@@ -2576,6 +2576,114 @@ export const approvalCases = inParts(
         },
       );
 
+      await inPart(
+        'an active 503 connection service wait fails an approval-gated app action before asking',
+        async (t) => {
+          const { createComposioProxy } = await import('../src/providers/composio/proxy.ts');
+          const { createComposioProvider } =
+            await import('../src/providers/composio/integrations.ts');
+          const proxyRoot = await mkdtemp(join(tmpdir(), 'nod-excel-503-wait-'));
+          t.after(() => rm(proxyRoot, { recursive: true, force: true }));
+          const proxyKey = Buffer.alloc(32, 9);
+          let proxyUserId = '';
+          let proxyExecutions = 0;
+          const proxy = createComposioProxy({
+            dataRoot: proxyRoot,
+            ownerId,
+            keyStore: {
+              id: 'fixture',
+              configured: true,
+              getKey: async () => Buffer.from(proxyKey),
+            },
+            checkpoint: { read: async () => undefined, commit: async () => {} },
+            url: 'https://proxy.example.test',
+            request: async (input, init) => {
+              const target = new URL(new Request(input, init).url);
+              if (target.pathname === '/v2/access/enroll')
+                return Response.json({ state: 'enabled', userId: proxyUserId });
+              if (target.pathname === '/v2/api/v3.1/tool_router/session')
+                return Response.json({
+                  session_id: 'trs_excel_503',
+                  mcp: { type: 'http', url: 'https://proxy.example.test/unsupported-mcp' },
+                  config: {
+                    user_id: proxyUserId,
+                    toolkits: { enabled: ['excel'] },
+                    connected_accounts: {},
+                  },
+                  config_version: 1,
+                });
+              if (target.pathname.endsWith('/execute')) {
+                proxyExecutions++;
+                return Response.json({ error: 'security_service_unavailable' }, { status: 503 });
+              }
+              return Response.json({ ok: true });
+            },
+          });
+          await proxy.initialize();
+          proxyUserId = proxy.userId;
+          const realProvider = createComposioProvider({ proxy });
+          const excelAccountId = `ca_excel_${randomUUID().slice(0, 8)}`;
+          const excelConnectionId = (
+            await pool.query<{ id: string }>(
+              `INSERT INTO app_connections (owner_id,slug,account_id,provider_id,account_name,account_active)
+               VALUES ($1,'excel',$2,$3,'Synthetic Excel',true) RETURNING id`,
+              [ownerId, excelAccountId, integrationFixture.provider.id],
+            )
+          ).rows[0]!.id;
+          let pendingApprovalCard: { confirmation_message_id: string } | undefined;
+          try {
+            const session = await realProvider.createSession(ownerId, { excel: excelAccountId });
+            await assert.rejects(
+              session.execute('EXCEL_GET_WORKBOOK', { id: 'synthetic-book-1' }, excelAccountId),
+            );
+            const activeWait = realProvider.connectionBackoff!();
+            assert.equal(activeWait?.status, 503);
+            assert.equal(activeWait?.code, 'security_service_unavailable');
+            assert.equal(proxyExecutions, 1);
+
+            connectionWait = activeWait;
+            const beforeSessions = appSessions;
+            const blockedPrompt = `Synthetic Excel backoff ${randomUUID()}`;
+            plans.set(blockedPrompt, {
+              tool: 'apps',
+              action: 'EXCEL_LIST_WORKSHEETS',
+              args: { id: 'synthetic-book-1' },
+            });
+            const blockedTurn = (await submitUserMessage(blockedPrompt)).turnId;
+            await waitFor(blockedTurn, 'failed');
+            assert.equal(appSessions, beforeSessions);
+            assert.equal(proxyExecutions, 1);
+            assert.deepEqual(await approvalsFor(blockedTurn), []);
+            assert.match(
+              (await pool.query('SELECT error FROM turns WHERE id=$1', [blockedTurn])).rows[0]
+                .error,
+              /security_service_unavailable, HTTP 503.*Nod did not send this action/,
+            );
+
+            connectionWait = undefined;
+            const allowedToAskTurn = await propose(
+              'EXCEL_LIST_WORKSHEETS',
+              { id: 'synthetic-book-1' },
+              'apps',
+            );
+            const [card] = await approvalsFor(allowedToAskTurn);
+            assert.equal(card?.status, 'pending');
+            pendingApprovalCard = card;
+          } finally {
+            connectionWait = undefined;
+            if (pendingApprovalCard) {
+              const declined = await request('POST', '/api/messages', {
+                text: 'No',
+                replyToMessageId: pendingApprovalCard.confirmation_message_id,
+                clientMessageId: randomUUID(),
+              });
+              if (declined.statusCode === 200) await waitFor(declined.json().turnId, 'succeeded');
+            }
+            await pool.query('DELETE FROM app_connections WHERE id=$1', [excelConnectionId]);
+          }
+        },
+      );
+
       {
         const automaticDue = application.proactivity.due;
         application.proactivity.due = async () => undefined;
