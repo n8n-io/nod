@@ -7,7 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
 import type { AgentSessionOptions } from '../src/ports/agent.ts';
-import type { MemoryView } from '../src/shared/memory.ts';
+import { noteChars, type MemoryView } from '../src/shared/memory.ts';
+import { parseMemoryImport } from '../src/web/lib/memory-import.ts';
 import { createPostgresObjectStore } from '../src/server/object-storage.ts';
 import { memoryObjectStore } from './fixtures/object-store.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
@@ -1063,6 +1064,28 @@ test('memory notes keep their line breaks from every writer while other control 
     ).rejected;
   assert.deepEqual(replacing(['preferences/missing-signoff']), []);
   assert.deepEqual(replacing(['about/old-signoff'], ['about/old-signoff']), []);
+});
+
+test('pasted memory lists keep surrounding prose out when their bullets are skipped', async () => {
+  const intro = 'Here are the saved notes.';
+  const heading = '## Preferences';
+  const long = '- ' + 'a'.repeat(noteChars + 1);
+  const outro = 'That is all.';
+  const parse = (...lines: string[]) => parseMemoryImport(lines.join('\r\n'));
+  assert.deepEqual(parse(intro, heading, long, outro), []);
+  assert.deepEqual(parse(intro, heading, '- ', '2)', outro), []);
+  assert.deepEqual(parse(heading, 'Prefers tea.'), [{ area: 'preferences', text: 'Prefers tea.' }]);
+  const memory = createMemoryService({
+    pool: {} as pg.Pool,
+    ownerId: 'import-owner',
+    store: memoryObjectStore(),
+  });
+  const notes = parse(intro, heading, long, '- Prefers tea.', outro);
+  await memory.importNotes({ notes });
+  assert.deepEqual(
+    (await memory.load()).entries.map(({ area, text, origin }) => ({ area, text, origin })),
+    [{ area: 'preferences', text: 'Prefers tea.', origin: 'stated' }],
+  );
 });
 
 test('a memory import matches notes across the batch and the saved notes', async () => {
