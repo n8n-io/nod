@@ -242,6 +242,8 @@ Charts calculate cost per success from all regression attempts, divided by attem
 
 `compare` warns when the runs used different agent or background models, reasoning effort levels, judges or scenario mixes. Time-window skips can change the mix between two runs of the same command. Read cost and latency totals as like-for-like only when none of these warnings appears; the comparison table shows the effort level each run used.
 
+When two runs use the same model and effort, `compare` and the gate report also show **efficiency drift**: cost and task time paired by scenario (same fingerprint, regression stance, at least three completed attempts each side), summarized as a geometric-mean ratio with a 95% interval. A rise or fall whose interval excludes 1× is flagged as beyond noise, and the largest per-scenario movers are listed. Drift is reported, not blocking: cost and latency are noisier than pass/fail, so treat a flagged rise as a signal to investigate, not a verdict. It is skipped when the models or effort differ.
+
 Human review stays separate from the automatic result. Rebuilding a report doesn't change saved attempts, checks, or the gate's decision rules.
 
 Some scenarios append judge-only evidence and criterion explanations. Their fingerprints change with those additions. `rejudge` refuses older fingerprints for these scenarios because saved ground truth cannot supply the new evidence. Run the scenario again, or record an explicit evaluator migration separately while preserving the original results.

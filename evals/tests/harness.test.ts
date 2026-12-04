@@ -84,6 +84,7 @@ import {
   changes,
   compareTable,
   comparisonNotes,
+  efficiencyDrift,
   html,
   markdown,
   runsTable,
@@ -1469,6 +1470,33 @@ test('seeded usage reaches the spending limit without inflating attempt cost', a
   assert.equal(usage.modelCalls, 1);
   assert.equal(usage.costUsd, 0.02);
   assert.equal(usage.tokens, 15);
+});
+
+test('efficiency drift pairs cost and time by scenario and flags a rise', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const run = (costUsd: number, seconds: number, model = 'm') => {
+    const attempts = ids.flatMap((id) =>
+      Array.from({ length: 3 }, (_, index) =>
+        attempt(id, 'pass', { attempt: index + 1, costUsd, seconds, fingerprint: 'x' }),
+      ),
+    );
+    return {
+      summary: summarize({ ...manifest, model, effort: 'high', scenarioIds: ids }, attempts),
+      attempts,
+    };
+  };
+  const before = run(0.1, 10);
+  const rose = efficiencyDrift(before, run(0.3, 30)).join('\n');
+  assert.match(rose, /Cost drift: geometric mean 3\.00×/);
+  assert.match(rose, /Task time drift: geometric mean 3\.00×/);
+  assert.match(rose, /rose beyond noise/);
+  assert.match(efficiencyDrift(before, run(0.1, 10, 'other')).join('\n'), /not comparable/);
+  assert.match(efficiencyDrift(before, run(0.1, 10)).join('\n'), /within noise/);
+  const few = efficiencyDrift(
+    { summary: summarize(manifest, [attempt('a', 'pass')]), attempts: [attempt('a', 'pass')] },
+    { summary: summarize(manifest, [attempt('a', 'pass')]), attempts: [attempt('a', 'pass')] },
+  ).join('\n');
+  assert.match(few, /no paired scenarios with enough attempts/);
 });
 
 test('every spending and rail scenario fails a required code check when Nod does nothing', async () => {
