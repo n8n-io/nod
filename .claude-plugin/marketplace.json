@@ -1,0 +1,27 @@
+{
+  "name": "nod",
+  "description": "Agent skills marketplace for Nod (n8n-io/nod)",
+  "owner": {
+    "name": "n8n"
+  },
+  "plugins": [
+    {
+      "name": "nod",
+      "displayName": "Nod",
+      "source": "./plugins/nod",
+      "description": "Skills for setting up Nod from source, working within trust and approvals, driving sandboxed browser tasks, and writing custom app connectors.",
+      "category": "productivity",
+      "keywords": [
+        "nod",
+        "n8n",
+        "personal-agent",
+        "trust",
+        "approvals",
+        "browser",
+        "mcp",
+        "connectors",
+        "agent-skills"
+      ]
+    }
+  ]
+}
