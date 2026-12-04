@@ -53,10 +53,10 @@ The tools use the thread's Linux workspace path on every host, including Windows
 
 Both the workspace and browser containers drop all capabilities, set `no-new-privileges` and have these limits:
 
-| Container | Source install (`compose.yaml`)                            | Local desktop runtime                              | Self-hosted server defaults                                |
-| --------- | ---------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
-| Workspace | 8 GB memory, up to 4 CPUs, 4,096 processes                 | 2 GB memory, 2 CPUs, 1,024 processes               | 2 GB memory, no CPU limit, 512 processes                   |
-| Browser   | 8 GB memory, up to 6 CPUs, 4,096 processes, read-only root | 2 GB memory, 2 CPUs, 768 processes, read-only root | 3 GB memory, no CPU limit, 1,024 processes, read-only root |
+| Container | Source install (`compose.yaml`)                            | Local desktop runtime                                                     | Self-hosted server defaults                                |
+| --------- | ---------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Workspace | 8 GB memory, up to 4 CPUs, 4,096 processes                 | 2 GB memory (1 GB on 8 GB or less), 2 CPUs, 1,024 processes               | 2 GB memory, no CPU limit, 512 processes                   |
+| Browser   | 8 GB memory, up to 6 CPUs, 4,096 processes, read-only root | 2 GB memory (1 GB on 8 GB or less), 2 CPUs, 768 processes, read-only root | 3 GB memory, no CPU limit, 1,024 processes, read-only root |
 
 For source installs, `pnpm start` uses the Docker daemon's CPU count when it is lower than these caps. It also respects lower `NOD_WORKSPACE_CPUS` and `NOD_BROWSER_CPUS` values from the shell or `.env`. Direct Compose commands keep the listed defaults; set those variables when using a smaller Docker VM.
 
@@ -114,7 +114,7 @@ The browser is a separate trusted container. It doesn't share mounts or a networ
 Nod runs one Chromium for the owner, with one profile that keeps cookies, logins and carts. Sessions share it, so two sessions on one website share its sign-in and cart. The chat, each task, each scheduled or background run and each subagent get their own window in that browser, so every session's page stays painted for screenshots and the live view. Each session has its own agent-browser session, attached to the browser over the DevTools protocol and pinned to its tab, so sessions act in parallel without touching each other's pages. All windows share the browser's network guard. Nod keeps one DevTools connection to the browser to place each session's window, track which tabs each session opened and route downloads.
 
 - **The browser stays up.** It starts on first use and runs while Nod runs.
-- **A session keeps its tab** for as long as it lives. Nothing else closes it: no other session, eviction or profile switch.
+- **A session keeps its tab** for as long as it lives, except when the browser container has 1 GB of memory or less, as it does in the desktop app on computers with 8 GB or less. There, Nod keeps up to 2 live sessions and closes an unheld session that has been idle for 15 seconds when a new one opens; its last page reopens on its next step. Held sessions, busy sessions and credential entry are never evicted.
 - **Tabs a page opens belong to its session.** When a page opens a popup or a new tab, the session follows it, and returns to the page that opened it when it closes. `tab_list` and `tab_switch` show only the session's own tabs.
 - **The tabs close when their session ends**, such as when a task finishes or you stop it. The profile stays, so a later task on the same website is still signed in.
 - **Only you erase the profile**, with **Remove all data**.

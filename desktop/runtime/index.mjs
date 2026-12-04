@@ -296,6 +296,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     else await rm(join(limaHome, vm), { recursive: true, force: true });
     exists = false;
   }
+  const lowMemory = totalmem() <= 8 * 1024 ** 3;
   if (!exists) {
     if (!saved.initializing) {
       const entries = await readdir(join(limaHome, vm)).catch((error) => {
@@ -316,7 +317,9 @@ async function prepare(options, onComputerStart, progress = {}) {
       assets,
       imageDigest: manifest.guest.sha256,
       port: saved.port,
-      memory: Math.max(3, Math.min(6, Math.floor(totalmem() / 1024 ** 3 / 2))),
+      memory: lowMemory
+        ? '2560MiB'
+        : Math.max(3, Math.min(6, Math.floor(totalmem() / 1024 ** 3 / 2))),
       cpus: Math.max(2, Math.min(4, hostCpus().length)),
     });
     const configFile = join(controlRoot, 'computer.yaml');
@@ -336,7 +339,8 @@ async function prepare(options, onComputerStart, progress = {}) {
       config.mounts[0].writable !== false
     )
       throw new Error('The Nod computer has unexpected folder access.');
-    if (config.mounts[0].location !== assets) {
+    const shrinkMemory = lowMemory && ['3GiB', '4GiB'].includes(config.memory);
+    if (config.mounts[0].location !== assets || shrinkMemory) {
       const currentStatus = await runLima(['list', '--format', '{{.Status}}', vm]);
       if (currentStatus.trim() !== 'Stopped') {
         progress.step = 'update';
@@ -355,14 +359,17 @@ async function prepare(options, onComputerStart, progress = {}) {
         );
       }
       signal?.throwIfAborted();
-      config.mounts[0].location = assets;
-      config.images = [
-        {
-          location: join(assets, 'guest.img'),
-          arch: process.arch === 'x64' ? 'x86_64' : 'aarch64',
-          digest: `sha256:${manifest.guest.sha256}`,
-        },
-      ];
+      if (shrinkMemory) config.memory = '2560MiB';
+      if (config.mounts[0].location !== assets) {
+        config.mounts[0].location = assets;
+        config.images = [
+          {
+            location: join(assets, 'guest.img'),
+            arch: process.arch === 'x64' ? 'x86_64' : 'aarch64',
+            digest: `sha256:${manifest.guest.sha256}`,
+          },
+        ];
+      }
       const temporary = `${vmConfigPath}.${randomBytes(6).toString('hex')}.tmp`;
       await writeFile(temporary, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
       await rename(temporary, vmConfigPath);
@@ -646,6 +653,7 @@ async function moveComputerDatabase({
   images,
   signal,
   status,
+  lowMemory,
 }) {
   status('starting', 'Opening your saved data…', 'storage');
   await images.postgres;
@@ -660,7 +668,7 @@ async function moveComputerDatabase({
       '--publish',
       `127.0.0.1:${process.platform === 'win32' ? port : 54329}:5432`,
       '--memory',
-      '512m',
+      lowMemory ? '256m' : '512m',
       '--cpus',
       '1',
       '--env',
@@ -765,7 +773,9 @@ export async function finishRuntime({
   database,
   onMoved,
   runtimeReady,
+  memoryBytes = totalmem(),
 }) {
+  const lowMemory = memoryBytes <= 8 * 1024 ** 3;
   status('starting', 'Preparing secure storage and tools…', 'storage');
   const images = {};
   const loadImage = (name) => {
@@ -803,6 +813,7 @@ export async function finishRuntime({
       images,
       signal,
       status,
+      lowMemory,
     });
     await onMoved?.();
   }
@@ -881,7 +892,7 @@ exec "$docker" "$@"
         '--pids-limit',
         '1024',
         '--memory',
-        '2g',
+        lowMemory ? '1g' : '2g',
         '--cpus',
         '2',
         '--volume',
@@ -909,13 +920,13 @@ exec "$docker" "$@"
       '--pids-limit',
       '768',
       '--memory',
-      '2g',
+      lowMemory ? '1g' : '2g',
       '--cpus',
       '2',
       '--shm-size',
       '256m',
       '--tmpfs',
-      '/tmp:size=1g',
+      `/tmp:size=${lowMemory ? '256m' : '1g'}`,
       '--tmpfs',
       '/home/node:uid=1000,gid=1000,mode=700,size=256m',
       '--volume',

@@ -3862,10 +3862,13 @@ test('first-start recovery survives failed starts, cancellation, interrupted cre
       let first = true;
       let refuseRemoval = scenario.removalFails;
       const prepare = await macRuntimePrepare(root, assets, {
+        totalmem: () => (first ? 8 : 16) * 1024 ** 3,
         execute: async (command, args) => {
           calls.push(Array.from(args).slice(0, 3).join(' '));
           if (args[0] === 'create') {
             await mkdir(join(limaHome, 'nod'), { recursive: true });
+            const created = JSON.parse(await readFile(args.at(-1), 'utf8'));
+            assert.equal(created.memory, first ? '2560MiB' : '6GiB');
             if (!(first && scenario.noConfig)) await copyFile(args.at(-1), configPath);
             if (first && scenario.createFails) {
               first = false;
@@ -3926,8 +3929,17 @@ test('first-start recovery survives failed starts, cancellation, interrupted cre
   }
 });
 
-test('Mac runtime updates stop the old guest before changing its assets mount', async (t) => {
-  for (const initial of ['Running', 'Broken', 'Stopped', 'refused', 'stop-error', 'aborted']) {
+test('Mac runtime updates stop the old guest before changing its assets mount or low-memory allocation', async (t) => {
+  for (const initial of [
+    'Running',
+    'Broken',
+    'Stopped',
+    'low-memory-only',
+    'high-memory-unchanged',
+    'refused',
+    'stop-error',
+    'aborted',
+  ]) {
     await t.test(initial, async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'nod-guest-update-'));
       t.after(() => rm(root, { recursive: true, force: true }));
@@ -3936,8 +3948,16 @@ test('Mac runtime updates stop the old guest before changing its assets mount', 
       const identity = createHash('sha256').update(dataRoot).digest('hex').slice(0, 12);
       const limaHome = join(root, '.nod-desktop', identity);
       const configuration = join(limaHome, 'nod/lima.yaml');
+      const sameAssets = initial === 'low-memory-only' || initial === 'high-memory-unchanged';
       const old = {
-        mounts: [{ location: join(root, 'old'), mountPoint: '/opt/nod-assets', writable: false }],
+        memory: '4GiB',
+        mounts: [
+          {
+            location: sameAssets ? assets : join(root, 'old'),
+            mountPoint: '/opt/nod-assets',
+            writable: false,
+          },
+        ],
       };
       await mkdir(join(limaHome, 'nod'), { recursive: true });
       await mkdir(join(assets, 'lima/bin'), { recursive: true });
@@ -3964,9 +3984,11 @@ test('Mac runtime updates stop the old guest before changing its assets mount', 
       );
       await writeFile(configuration, JSON.stringify(old));
       const controller = new AbortController();
-      let state = initial;
+      let state = sameAssets ? 'Running' : initial;
       const commands = [];
+      const highMemory = initial === 'high-memory-unchanged';
       const prepare = await macRuntimePrepare(root, assets, {
+        totalmem: () => (highMemory ? 16 : 8) * 1024 ** 3,
         waitFor: async (operation) => operation(),
         execute: async (_command, args) => {
           commands.push(args[0]);
@@ -3978,11 +4000,10 @@ test('Mac runtime updates stop the old guest before changing its assets mount', 
             if (initial === 'stop-error') throw new Error('Synthetic stop failure');
           }
           if (args[0] === 'start') {
-            assert.equal(state, 'Stopped');
-            assert.equal(
-              JSON.parse(await readFile(configuration, 'utf8')).mounts[0].location,
-              assets,
-            );
+            if (!highMemory) assert.equal(state, 'Stopped');
+            const updated = JSON.parse(await readFile(configuration, 'utf8'));
+            assert.equal(updated.mounts[0].location, assets);
+            assert.equal(updated.memory, highMemory ? '4GiB' : '2560MiB');
           }
           return '';
         },
@@ -4005,7 +4026,7 @@ test('Mac runtime updates stop the old guest before changing its assets mount', 
         await prepare(options, () => {});
         assert.equal(
           commands.filter((command) => command === 'stop').length,
-          initial === 'Stopped' ? 0 : 1,
+          initial === 'Stopped' || highMemory ? 0 : 1,
         );
         assert.ok(commands.includes('start'));
       }
@@ -5212,6 +5233,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
   const { default: pg } = await import('pg');
   for (const outcome of [
     'ready',
+    'low-memory',
     'aborted',
     'move-failed',
     'windows-ready',
@@ -5338,6 +5360,8 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         runGuest: async () => {},
         signal: signal.signal,
         status() {},
+        memoryBytes:
+          outcome === 'low-memory' || outcome === 'move-failed' ? 8 * 1024 ** 3 : 16 * 1024 ** 3,
         prepareImage: async (name) => {
           calls.push(['prepare-image', name]);
           windows?.run('image', name);
@@ -5366,6 +5390,18 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
             command[1] === 'rm',
         ),
       );
+      const memoryOf = (name) => {
+        const run = calls.find(
+          (command) => Array.isArray(command) && command[0] === 'run' && command.includes(name),
+        );
+        return run?.[run.indexOf('--memory') + 1];
+      };
+      const tmpfsOf = (name) => {
+        const run = calls.find(
+          (command) => Array.isArray(command) && command[0] === 'run' && command.includes(name),
+        );
+        return run?.flatMap((arg, index) => (arg === '--tmpfs' ? [run[index + 1]] : []));
+      };
       if (outcome === 'move-failed') {
         assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
         assert.match(error.details, /Synthetic dump failure/);
@@ -5375,6 +5411,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         );
         assert.equal(database.pendingMove, true);
         assert.equal(runs(names.postgres), 1);
+        assert.equal(memoryOf(names.postgres), '256m');
         assert.equal(runs(names.workspace), 0);
         assert.deepEqual(
           calls.filter((command) => command[0] === 'prepare-image'),
@@ -5450,6 +5487,14 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         assert.equal(runs(names.browser), 2);
       } else assert.equal(runs(names.workspace), 1);
       assert.equal(error, undefined);
+      assert.deepEqual(
+        [memoryOf(names.workspace), memoryOf(names.browser)],
+        outcome === 'low-memory' ? ['1g', '1g'] : ['2g', '2g'],
+      );
+      assert.deepEqual(tmpfsOf(names.browser), [
+        outcome === 'low-memory' ? '/tmp:size=256m' : '/tmp:size=1g',
+        '/home/node:uid=1000,gid=1000,mode=700,size=256m',
+      ]);
       assert.deepEqual(Object.keys(runtime).sort(), ['close', 'environment']);
       assert.deepEqual(Object.keys(runtime.environment).sort(), [
         'DOCKER_CONFIG',
