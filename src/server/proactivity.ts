@@ -1245,24 +1245,33 @@ export function createProactivity(options: {
         [ownerId, JSON.stringify(records)],
       );
       if (!affected.rowCount) {
+        const sources = valid.map(({ read, result }) => ({
+          read,
+          result: {
+            ...result,
+            records: result.records.filter((record) => {
+              const previous = before.get(JSON.stringify([read.sourceId, record.id]));
+              return (
+                previous?.version !== record.version ||
+                previous.available !== record.available ||
+                previous.source_revision !==
+                  catalog.find((source) => source.id === read.sourceId)?.revision
+              );
+            }),
+          },
+        }));
+        if (
+          sources.some(
+            ({ result }) =>
+              result.records.some((record) => record.available && record.data.truncated === true) ||
+              (result.events.length > 0 && !result.records.length),
+          )
+        )
+          return canContinue() ? valid : false;
         const review = await needsReview(
           {
             owner,
-            sources: valid.map(({ read, result }) => ({
-              read,
-              result: {
-                ...result,
-                records: result.records.filter((record) => {
-                  const previous = before.get(JSON.stringify([read.sourceId, record.id]));
-                  return (
-                    previous?.version !== record.version ||
-                    previous.available !== record.available ||
-                    previous.source_revision !==
-                      catalog.find((source) => source.id === read.sourceId)?.revision
-                  );
-                }),
-              },
-            })),
+            sources,
             reports,
             ...(toolSources.length ? { matters: await index(signal) } : {}),
           },

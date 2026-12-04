@@ -102,6 +102,91 @@ import {
 import { appSchemaFiles } from '../scripts/app-schemas.ts';
 import { Compile } from 'typebox/compile';
 
+test('a watched Gmail account exposes both its native threads and its bound live read tools', async () => {
+  const { createConnectionSources } = await import('../src/server/app-reads.ts');
+  const { createObservationSources } = await import('../src/server/observation-sources.ts');
+  const recorded = {
+    connectionId: 'fixture-mail',
+    account: 'Fixture inbox',
+    service: 'gmail',
+    revision: 'native-revision',
+    active: true,
+    eventDriven: true,
+    changeToken: 'mail-change',
+  };
+  const account = {
+    connectionId: recorded.connectionId,
+    binding: 'first-binding',
+    slug: 'gmail',
+    name: 'Fixture Gmail',
+  };
+  let accounts = [account];
+  const signal = new AbortController().signal;
+  const sources = createObservationSources([
+    createConnectionSources({
+      recorded: async () => [recorded],
+      accounts: async () => accounts,
+      readRecorded: async (id, input) => {
+        assert.equal(id, recorded.connectionId);
+        assert.equal(input.revision, recorded.revision);
+        return {
+          records: [
+            { id: 'thread', version: '1', available: true, data: { text: 'Synthetic thread' } },
+          ],
+        };
+      },
+      search: async (selected) => {
+        assert.equal(selected.binding, account.binding);
+        return { tools: { READ_REPLY: { inputSchema: { type: 'object' } } } };
+      },
+      read: async (selected, tool, args) => {
+        assert.equal(selected.binding, account.binding);
+        assert.equal(args.connectionId, recorded.connectionId);
+        assert.equal(tool.action, 'READ_REPLY');
+        return 'Synthetic full reply';
+      },
+    }),
+  ]);
+  const [native, live] = await sources.sources();
+  assert.ok(native);
+  assert.equal(native.changeToken, 'mail-change');
+  assert.ok(live?.tools);
+  assert.notEqual(native.revision, live.revision);
+  const thread = await sources.read(
+    { sourceId: native.id, ids: ['thread'], revision: native.revision },
+    signal,
+  );
+  assert.equal(thread.records[0]?.data.text, 'Synthetic thread');
+  const bound = { sourceId: live.id, revision: live.revision };
+  await assert.rejects(sources.read(bound, signal), /Search this source/);
+  const discovery = await sources.read({ ...bound, query: 'read reply' }, signal);
+  const tools = discovery.records[0]?.data.tools;
+  assert.ok(Array.isArray(tools));
+  assert.deepEqual(
+    tools.map((tool) => tool.name),
+    ['READ_REPLY'],
+  );
+  const reply = await sources.read({ ...bound, tool: 'READ_REPLY' }, signal);
+  assert.equal(reply.records[0]?.data.result, 'Synthetic full reply');
+  accounts = [{ ...account, binding: 'second-binding' }];
+  await assert.rejects(sources.read({ ...bound, tool: 'READ_REPLY' }, signal), /source changed/);
+  recorded.active = false;
+  await assert.rejects(sources.read({ ...bound, query: 'read reply' }, signal), /unavailable/);
+  assert.equal(
+    (await sources.sources()).some((source) => source.tools),
+    false,
+  );
+  recorded.active = true;
+  accounts = [];
+  assert.deepEqual(await sources.sources(), [native]);
+  recorded.service = 'googlecalendar';
+  accounts = [{ ...account, slug: 'googlecalendar' }];
+  assert.equal(
+    (await sources.sources()).some((source) => source.tools),
+    false,
+  );
+});
+
 test('app folders reject escaped paths, incomplete contracts, and unsupported server definitions', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'nod-app-profile-'));
   t.after(() => rm(root, { recursive: true, force: true }));

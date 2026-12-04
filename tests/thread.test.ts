@@ -11269,6 +11269,48 @@ test(
               },
             );
             await t.test(
+              'a changed thread preview reaches the observer for a full read',
+              async () => {
+                await reset();
+                const gated = createProactivity({
+                  ...options,
+                  read: async (_turn, input) => ({
+                    checkedAt: new Date().toISOString(),
+                    records: [
+                      {
+                        id: 'thread1',
+                        version,
+                        available: true,
+                        data: input.ids
+                          ? { text: 'Please review the synthetic contract today.' }
+                          : { text: 'Thanks for the update.', truncated: true },
+                      },
+                    ],
+                  }),
+                  curator: {
+                    id: 'fixture',
+                    configured: true,
+                    curate: async () => ({ review: false }),
+                  },
+                });
+                await transaction(
+                  (client) => gated.signal(sourceId, client, 'New synthetic reply'),
+                  db.pool,
+                );
+                await db.pool.query(
+                  'UPDATE proactive_sources SET claimed_turn=$3,claimed_signal=signal_version WHERE owner_id=$1 AND source_id=$2',
+                  [ownerId, sourceId, turnId],
+                );
+                const context = (await gated.context(ref))!;
+                const signal = new AbortController().signal;
+                const preview = await context.screen!({}, signal);
+                assert.ok(Array.isArray(preview));
+                assert.match(JSON.stringify(preview), /Thanks for the update/);
+                const full = await context.read({ sourceId, ids: ['thread1'] }, signal);
+                assert.match(JSON.stringify(full), /review the synthetic contract today/);
+              },
+            );
+            await t.test(
               'one event decision skips routine work without app reads and keeps a later report pending',
               async () => {
                 await reset();
