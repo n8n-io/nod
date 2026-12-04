@@ -137,16 +137,13 @@ function rootObject<P extends TSchema>(schema: P): P {
       const value =
         distinct.length === 1
           ? distinct[0]
-          : Type.Union(
-              distinct,
-              distinct.every(
+          : distinct.every(
                 (variant) =>
                   typeof variant.const === 'string' &&
                   Object.keys(variant).every((key) => key === 'type' || key === 'const'),
               )
-                ? { enum: [...new Set(distinct.map((v) => v.const))] }
-                : {},
-            );
+            ? Type.String({ enum: [...new Set(distinct.map((variant) => variant.const))] })
+            : Type.Union(distinct);
       return [key, required.has(key) ? value : Type.Optional(value)];
     }),
   );
