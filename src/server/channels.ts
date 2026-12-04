@@ -33,6 +33,7 @@ import type {
 import { createCardInteractions } from './card-interactions.ts';
 import type { ChatConfirmationInput } from './approvals.ts';
 import { channelText } from './channel-text.ts';
+import { withoutHandoffLinks } from './handoff-link.ts';
 import { appPages } from '../shared/app-links.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 
@@ -45,6 +46,7 @@ export type ChannelPresentation =
       text: string;
       attachments: 'none' | 'pending' | 'in_nod';
       secureAction: boolean;
+      handoffLink?: boolean;
       files?: string[];
     }
   | { kind: 'verification_refused' }
@@ -64,6 +66,7 @@ export type ChannelPresentation =
 
 interface ChannelOptions {
   present?: (threadId: string | null, input: ChannelPresentation) => Promise<string>;
+  handoffLink?: (turnId: string) => string | undefined;
   admission?: WorkAdmission;
   ownerId: string;
   transport: MessagingTransport;
@@ -195,6 +198,7 @@ interface OutboxRow extends ChannelIdentity {
   answer_choices: unknown;
   answer_choices_pending: boolean;
   browser_handoff: boolean;
+  handoff_turn_id: string | null;
 }
 const messageSchema = z
   .object({
@@ -271,6 +275,7 @@ export async function channelReply(
     hasAttachments?: boolean;
     deliversAttachments?: boolean;
     browserHandoff?: boolean;
+    handoffLink?: boolean;
     present?: ChannelOptions['present'];
     fallbackText?: string;
   },
@@ -291,7 +296,13 @@ export async function channelReply(
   return needsPresentation
     ? await presentChannelText(
         options.threadId,
-        { kind: 'delivery', text: safe.text, attachments, secureAction: safe.secureAction },
+        {
+          kind: 'delivery',
+          text: safe.text,
+          attachments,
+          secureAction: safe.secureAction,
+          ...(options.handoffLink ? { handoffLink: true } : {}),
+        },
         options.present,
       )
     : safe.text || fallback;
@@ -871,7 +882,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       });
     if (!parsed.success || parsed.data.channelId !== channelId) return dropped('invalid_message');
     const { accountId, senderId, messageId, threadId, sentAt, replyToMessageId } = parsed.data;
-    let { text } = parsed.data;
+    let text = withoutHandoffLinks(parsed.data.text);
     const identity = { provider: channelId, account_id: accountId, sender_id: senderId };
     if (closed || replacing) return;
     if (!permitted(identity)) return dropped('not_linked');
@@ -1425,7 +1436,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       ) RETURNING message_id,source_id,presentation
     ) SELECT c.message_id,m.owner_id,m.thread_id AS message_thread_id,i.provider,i.account_id,i.sender_id,i.thread_id,m.text,m.attachments,m.reply_to_message_id,c.presentation,m.presentation AS message_presentation,m.answer_choices,(${pendingAnswerChoicesSql}) AS answer_choices_pending,
       EXISTS (SELECT 1 FROM turns u WHERE u.id=m.turn_id AND u.owner_id=m.owner_id AND u.handoff_browser_id IS NOT NULL
-        AND m.id=(SELECT id FROM messages WHERE turn_id=u.id AND owner_id=u.owner_id AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1)) AS browser_handoff
+        AND m.id=(SELECT id FROM messages WHERE turn_id=u.id AND owner_id=u.owner_id AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1)) AS browser_handoff,
+      (SELECT u.id FROM turns u WHERE u.id=m.turn_id AND u.owner_id=m.owner_id AND u.status='waiting' AND u.waiting_reason='question' AND u.handoff_browser_id IS NOT NULL) AS handoff_turn_id
       FROM claimed c JOIN channel_inbox i ON i.source_id=c.source_id JOIN messages m ON m.id=c.message_id`,
       [ownerId, claimId, unavailable],
     );
@@ -1516,6 +1528,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       const fallback = visual.success ? channelText(presentationText(visual.data)).text : '';
       const choices = answerChoicesSchema.safeParse(row.answer_choices);
       const question = generated ?? row.text;
+      const handoffLink =
+        row.browser_handoff && row.handoff_turn_id
+          ? options.handoffLink?.(row.handoff_turn_id)
+          : undefined;
       text = await channelReply(
         choices.success ? questionWithChoices(question, choices.data) : question,
         {
@@ -1523,11 +1539,13 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           hasAttachments: !row.presentation && Boolean(row.attachments?.length),
           deliversAttachments: !row.presentation && Boolean(attachments),
           browserHandoff: row.browser_handoff,
+          handoffLink: Boolean(handoffLink),
           present: options.present,
           fallbackText: fallback,
         },
       );
       if (fallback && text !== fallback) text = [text, fallback].filter(Boolean).join('\n\n');
+      if (handoffLink) text = `${text}\n\n${handoffLink}`;
     } catch (cause) {
       logFailure('channel_presentation_failed', cause);
       await block('presentation_unavailable');

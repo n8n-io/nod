@@ -245,9 +245,10 @@ export async function startContainerBrowserWorker(
       return writing;
     };
     const view = async (computer: Computer, threadId: string, id: string, signal: AbortSignal) => {
-      for await (const { image, origin } of computer.view(threadId, signal)) {
+      for await (const { image, origin, page } of computer.view(threadId, signal)) {
         await send(
-          JSON.stringify(viewFrame.parse({ id, frame: image.toString('base64'), origin })) + '\n',
+          JSON.stringify(viewFrame.parse({ id, frame: image.toString('base64'), origin, page })) +
+            '\n',
         );
         if (socket.destroyed) break;
       }

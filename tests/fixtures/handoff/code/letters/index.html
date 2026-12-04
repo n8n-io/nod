@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Letters and digits</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Letters and digits</h1>
+      <p>Each box takes a letter or a digit and shows it in capitals.</p>
+      <form>
+        <div id="row"></div>
+        <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      const row = boxes(document.getElementById('row'), { inputMode: '', label: 'Character' });
+      row.forEach((box, index) => {
+        box.addEventListener('input', () => {
+          box.value = box.value.toUpperCase();
+          if (box.value) row[index + 1]?.focus();
+        });
+      });
+      submits(() => row.map((box) => box.value).join(''), /^[0-9A-Z]{6}$/);
+    </script>
+  </body>
+</html>

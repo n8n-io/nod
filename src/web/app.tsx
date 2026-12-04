@@ -47,6 +47,9 @@ const BrowserWindow = lazy(() =>
   import('./pages/browser').then((m) => ({ default: m.BrowserWindow })),
 );
 const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.Privacy })));
+const HandoffLink = lazy(() =>
+  import('./pages/handoff-link').then((m) => ({ default: m.HandoffLink })),
+);
 const Onboarding = lazy(() =>
   import('./pages/onboarding').then((m) => ({ default: m.Onboarding })),
 );
@@ -820,6 +823,7 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
   useLayoutEffect(() => {
     return subscribeNavigation(() => setPath(window.location.pathname));
   }, []);
+  const handoffSecret = /^\/handoff\/([A-Za-z0-9_-]{43})$/.exec(path)?.[1];
   const sessionReady = !sessionState.loading && Boolean(sessionState.session?.user);
   useEffect(() => {
     if (!sessionReady) return;
@@ -836,6 +840,10 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
       ) : /^\/privacy\/?$/.test(path) ? (
         <Suspense fallback={null}>
           <Privacy />
+        </Suspense>
+      ) : handoffSecret ? (
+        <Suspense fallback={null}>
+          <HandoffLink secret={handoffSecret} />
         </Suspense>
       ) : (
         <AccountApp

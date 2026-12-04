@@ -23,7 +23,7 @@ import type {
 import { BrowserActionError } from '../../ports/computer.ts';
 import { fileBytes } from '../../shared/files.ts';
 import { isEnterKey } from '../../shared/browser-keys.ts';
-import type { BrowserHandoffInput } from '../../shared/browser-handoff.ts';
+import type { BrowserHandoffInput, BrowserHandoffPage } from '../../shared/browser-handoff.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
 import { runProcess, serviceEnvironment } from '../process.ts';
 import { createBrowserProxy, browserUrl } from './network.ts';
@@ -61,6 +61,12 @@ interface BrowserState {
   typed?: { value: string; origin: string; field: number; fresh: boolean; at: number };
   accounts?: { value: string; origin: string; at: number }[];
   pageSize?: [number, number];
+  moved?: number;
+  views?: Set<() => void>;
+  layout?: { width: number; height: number };
+  picker?: string;
+  aim?: { field: string; at?: string };
+  taps?: number;
   privateDocument?: string;
   sealedDocument?: string;
   checkoutAmounts?: { document: string; amounts: Map<string, number> };
@@ -108,6 +114,7 @@ function pageOrigin(url?: string) {
 const holdMs = 30 * 60_000;
 const snapshotChars = 40_000;
 const actionChars = 10_000;
+const narrowestWindow = 500;
 
 const withoutPasskeys = `(() => {
   const container = window.CredentialsContainer && CredentialsContainer.prototype;
@@ -862,6 +869,7 @@ export function createAgentBrowserComputer(options: {
         }
         state.browser = cdpUrl;
         state.pageSize = undefined;
+        delete state.layout;
         if (viewport)
           await command(
             state,
@@ -1173,6 +1181,7 @@ export function createAgentBrowserComputer(options: {
     return serialize(state, async () => {
       if (state.injecting) throw new BrowserLockedError();
       signal?.throwIfAborted();
+      if (!input.handoff) await layOut(state, undefined, signal);
       if (input.action === 'open') {
         const url = browserUrl(input.url ?? '');
         if (state.closing || disposed) throw new BrowserLockedError();
@@ -2268,6 +2277,28 @@ export function createAgentBrowserComputer(options: {
     return buffer;
   }
 
+  async function layOut(state: BrowserState, screen: BrowserState['layout'], signal?: AbortSignal) {
+    const scale = screen ? Math.max(1, narrowestWindow / screen.width) : 1;
+    const layout = screen && {
+      width: Math.round(screen.width * scale),
+      height: Math.round(screen.height * scale),
+    };
+    if (
+      !viewport ||
+      !state.socket ||
+      (layout?.width === state.layout?.width && layout?.height === state.layout?.height)
+    )
+      return;
+    await requestDaemon(
+      state.socket,
+      { action: 'viewport', ...(layout ?? viewport), deviceScaleFactor: 1, mobile: !!layout },
+      signal,
+    );
+    state.layout = layout;
+    state.pageSize = undefined;
+    for (const moved of state.views ?? []) moved();
+  }
+
   async function control(
     id: string,
     input: BrowserHandoffInput,
@@ -2279,75 +2310,154 @@ export function createAgentBrowserComputer(options: {
     return serialize(state, async () => {
       if (state.injecting) throw new BrowserLockedError();
       if (await privateDocumentOpen(state, signal)) throw new BrowserLockedError();
-      if (input.type === 'copy') {
-        const devtools = await inspector(state, signal);
-        try {
-          return await devtools.copySelection();
-        } finally {
-          devtools.close();
+      if (input.type === 'layout') return layOut(state, input.screen, signal);
+      const poke = () => {
+        for (const moved of state.views ?? []) moved();
+      };
+      const aimed =
+        input.type === 'text' ||
+        input.type === 'key' ||
+        input.type === 'choose' ||
+        input.type === 'code'
+          ? input.field
+          : undefined;
+      const devtools =
+        aimed || input.type === 'copy' || input.type === 'choose' || input.type === 'code'
+          ? await inspector(state, signal)
+          : undefined;
+      const steer = async () => {
+        if (input.type === 'copy') return devtools!.copySelection();
+        if (aimed) {
+          const at = await devtools!.held();
+          if (at !== aimed && !(at && state.aim?.field === aimed && state.aim.at === at))
+            return poke();
         }
-      }
-      const socket = await daemonSocket(state, signal);
-      if (input.type === 'mouse') {
-        const [width, height] = (state.pageSize ??= z
-          .tuple([z.number().positive(), z.number().positive()])
-          .parse(await evaluate(state, '[innerWidth, innerHeight]', signal, { readOnly: true })));
-        await requestDaemon(
-          socket,
-          { action: 'mousemove', x: Math.round(input.x * width), y: Math.round(input.y * height) },
-          signal,
-        );
-        if (input.event !== 'move')
+        if (input.type === 'choose') {
+          if (!(await devtools!.pick(input.value)))
+            throw new Error('The field is no longer selected.');
+          return poke();
+        }
+        const socket = await daemonSocket(state, signal);
+        if (input.type === 'code') {
+          try {
+            const have = await devtools!.row();
+            if (!have) return;
+            const code = [...input.text].slice(0, have.length);
+            if (code.length === have.length) {
+              state.secrets.add(code.join(''));
+              await saveState(state);
+            }
+            const same = (value: string | undefined, index: number) =>
+              value?.toLowerCase() === code[index]?.toLowerCase();
+            let keep = 0;
+            while (keep < code.length && same(have[keep], keep)) keep++;
+            for (let index = have.length - 1; index >= keep; index--) {
+              if (!have[index]) continue;
+              for (const key of ['Backspace', 'Delete']) {
+                if (!(await devtools!.row(index))?.[0]) break;
+                await requestDaemon(socket, { action: 'press', key }, signal);
+              }
+            }
+            const enter = async (index: number) => {
+              if (!(await devtools!.row(index))) return false;
+              await requestDaemon(
+                socket,
+                { action: 'keyboard', subaction: 'type', text: code[index] },
+                signal,
+              );
+              await delay(30, undefined, { signal });
+              return true;
+            };
+            for (let index = keep; index < code.length; index++) if (!(await enter(index))) return;
+            const now = await devtools!.row();
+            const missed = [...code.keys()].filter((index) => !same(now?.[index], index));
+            if (!now || missed.length === code.length || !missed.some((index) => now[index] === ''))
+              return;
+            await delay(200, undefined, { signal });
+            for (const index of missed) if (!(await enter(index))) return;
+          } finally {
+            poke();
+          }
+          return;
+        }
+        if (input.type === 'mouse') {
+          const [width, height] = (state.pageSize ??= z
+            .tuple([z.number().positive(), z.number().positive()])
+            .parse(await evaluate(state, '[innerWidth, innerHeight]', signal, { readOnly: true })));
           await requestDaemon(
             socket,
-            { action: `mouse${input.event}`, button: input.button ?? 'left' },
+            {
+              action: 'mousemove',
+              x: Math.round(input.x * width),
+              y: Math.round(input.y * height),
+            },
             signal,
           );
-      }
-      if (input.type === 'wheel')
-        await requestDaemon(
-          socket,
-          { action: 'wheel', deltaX: input.deltaX, deltaY: input.deltaY },
-          signal,
-        );
-      if (input.type === 'text')
-        await requestDaemon(
-          socket,
-          { action: 'keyboard', subaction: 'type', text: input.text },
-          signal,
-        );
-      if (input.type === 'key')
-        await requestDaemon(socket, { action: 'press', key: input.key }, signal);
-      if (input.type !== 'text' && input.type !== 'key') return;
-      const read = z
-        .tuple([z.string(), z.string(), z.number().nullable()])
-        .nullable()
-        .catch(null)
-        .parse(
-          await evaluate(
-            state,
-            "(() => { const field = document.activeElement; if (!(field instanceof HTMLInputElement)) return null; if (field.type === 'password') return [location.origin, field.value, [...document.querySelectorAll('input[type=\"password\"]')].indexOf(field)]; return ['email', 'text', 'tel'].includes(field.type) ? [location.origin, field.value, null] : null; })()",
+          if (input.event !== 'move')
+            await requestDaemon(
+              socket,
+              { action: `mouse${input.event}`, button: input.button ?? 'left' },
+              signal,
+            );
+        }
+        if (input.type === 'wheel')
+          await requestDaemon(
+            socket,
+            { action: 'wheel', deltaX: input.deltaX, deltaY: input.deltaY },
             signal,
-            { readOnly: true },
-          ).catch(() => null),
-        );
-      if (!read?.[1]) return;
-      const [origin, value, field] = read;
-      if (field === null) {
-        state.accounts = [...(state.accounts ?? []), { value, origin, at: Date.now() }].slice(-5);
-        return;
+          );
+        if (input.type === 'text')
+          await requestDaemon(
+            socket,
+            { action: 'keyboard', subaction: 'type', text: input.text },
+            signal,
+          );
+        if (input.type === 'key')
+          await requestDaemon(socket, { action: 'press', key: input.key }, signal);
+        if (input.type !== 'mouse' || input.event === 'up') {
+          if (input.type === 'mouse') {
+            delete state.picker;
+            state.taps = (state.taps ?? 0) + 1;
+          }
+          poke();
+        }
+        if (input.type !== 'text' && input.type !== 'key') return;
+        if (aimed) state.aim = { field: aimed, at: await devtools!.held() };
+        const read = z
+          .tuple([z.string(), z.string(), z.number().nullable()])
+          .nullable()
+          .catch(null)
+          .parse(
+            await evaluate(
+              state,
+              "(() => { const field = document.activeElement; if (!(field instanceof HTMLInputElement)) return null; if (field.type === 'password') return [location.origin, field.value, [...document.querySelectorAll('input[type=\"password\"]')].indexOf(field)]; return ['email', 'text', 'tel'].includes(field.type) ? [location.origin, field.value, null] : null; })()",
+              signal,
+              { readOnly: true },
+            ).catch(() => null),
+          );
+        if (!read?.[1]) return;
+        const [origin, value, field] = read;
+        if (field === null) {
+          state.accounts = [...(state.accounts ?? []), { value, origin, at: Date.now() }].slice(-5);
+          return;
+        }
+        const earlier = state.typed;
+        if (
+          earlier?.fresh &&
+          earlier.origin === origin &&
+          earlier.field === field &&
+          value.startsWith(earlier.value)
+        )
+          state.secrets.delete(earlier.value);
+        state.typed = { value, origin, field, fresh: !state.secrets.has(value), at: Date.now() };
+        state.secrets.add(value);
+        await saveState(state);
+      };
+      try {
+        return await steer();
+      } finally {
+        devtools?.close();
       }
-      const earlier = state.typed;
-      if (
-        earlier?.fresh &&
-        earlier.origin === origin &&
-        earlier.field === field &&
-        value.startsWith(earlier.value)
-      )
-        state.secrets.delete(earlier.value);
-      state.typed = { value, origin, field, fresh: !state.secrets.has(value), at: Date.now() };
-      state.secrets.add(value);
-      await saveState(state);
     });
   }
 
@@ -2361,6 +2471,23 @@ export function createAgentBrowserComputer(options: {
     return { origin: typed.origin, username: account?.value ?? '', password: typed.value };
   }
 
+  async function typing(state: BrowserState, signal: AbortSignal) {
+    return serialize(state, async () => {
+      if (state.injecting || (await privateDocumentOpen(state, signal))) return undefined;
+      const devtools = await inspector(state, signal);
+      try {
+        const page = await devtools.typing([...state.secrets]);
+        const field = page?.focus;
+        const picker = field?.kind === 'select' || field?.kind === 'date' ? field.id : undefined;
+        if (picker && picker !== state.picker) await devtools.closePicker();
+        state.picker = picker;
+        return page && state.taps ? { ...page, taps: state.taps } : page;
+      } finally {
+        devtools.close();
+      }
+    }).catch(() => undefined);
+  }
+
   async function* view(id: string, signal: AbortSignal): AsyncGenerator<BrowserViewFrame> {
     const state = await liveBrowser(id, signal);
     if (!state?.started) throw new Error('Open a page in this task browser first.');
@@ -2371,12 +2498,20 @@ export function createAgentBrowserComputer(options: {
       );
     const socket = new WebSocket(`ws://127.0.0.1:${port}/?pacing=ack&maxFps=30`);
     let latest: z.infer<typeof streamFrame> | undefined;
+    let image: Buffer | undefined;
     let origin: string | undefined;
+    let page: BrowserHandoffPage | undefined;
+    let sent = '';
     let checked = 0;
+    let unread = false;
     let open = true;
     let wake = () => {};
     const stop = () => {
       open = false;
+      wake();
+    };
+    const moved = () => {
+      state.moved = Date.now();
       wake();
     };
     socket.addEventListener('message', (event) => {
@@ -2393,29 +2528,57 @@ export function createAgentBrowserComputer(options: {
     socket.addEventListener('close', stop);
     socket.addEventListener('error', stop);
     signal.addEventListener('abort', stop, { once: true });
+    (state.views ??= new Set()).add(moved);
     try {
       while (open) {
         const frame = latest;
         latest = undefined;
-        if (!frame) {
-          await new Promise<void>((resolve) => (wake = resolve));
+        const settling = Date.now() - (state.moved ?? 0) < 1000;
+        const due = Date.now() - checked >= (settling ? 100 : 500);
+        if (!frame && !(image && (settling || unread) && due)) {
+          await new Promise<void>((resolve) => {
+            const timer =
+              settling || unread
+                ? setTimeout(resolve, settling ? 150 : Math.max(0, checked + 500 - Date.now()))
+                : undefined;
+            wake = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
           continue;
         }
-        state.pageSize = [
-          frame.metadata.deviceWidth / frame.metadata.pageScaleFactor,
-          frame.metadata.deviceHeight / frame.metadata.pageScaleFactor,
-        ];
-        if (Date.now() - checked > 500) {
+        if (frame) {
+          image = Buffer.from(frame.data, 'base64');
+          state.pageSize = [
+            frame.metadata.deviceWidth / frame.metadata.pageScaleFactor,
+            frame.metadata.deviceHeight / frame.metadata.pageScaleFactor,
+          ];
+        }
+        unread = !due;
+        if (due) {
           checked = Date.now();
           origin = pageOrigin(await currentUrl(state, signal).catch(() => undefined));
+          if (sent) page = (await typing(state, signal)) ?? page;
         }
         if (!open) break;
-        if (!state.injecting && !(await privateDocumentOpen(state, signal)))
-          yield { image: Buffer.from(frame.data, 'base64'), ...(origin ? { origin } : {}) };
-        if (socket.readyState === WebSocket.OPEN)
+        const showing = JSON.stringify(page);
+        if (
+          image &&
+          (frame || showing !== sent) &&
+          !state.injecting &&
+          !(await privateDocumentOpen(state, signal))
+        ) {
+          const first = !sent;
+          sent = showing ?? 'none';
+          yield { image, ...(origin ? { origin } : {}), ...(page ? { page } : {}) };
+          if (first) moved();
+        }
+        if (frame && socket.readyState === WebSocket.OPEN)
           socket.send(JSON.stringify({ type: 'ack', seq: frame.seq }));
       }
     } finally {
+      state.views?.delete(moved);
       signal.removeEventListener('abort', stop);
       socket.close();
     }

@@ -31,7 +31,8 @@ const bearerToken = /\bBearer\s+[A-Za-z0-9+/_.=:~-]+/gi;
 const basicToken = /\bBasic\s+([A-Za-z0-9+/_.=:-]+)/gi;
 const privateHeader =
   /\b(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)\s*:\s*[^\r\n]+/gi;
-const privateRoute = /((?:https?:\/\/[^\s/"'<>]+)?\/(?:vault|credentials|approvals)\/)[^\s"'<>]+/gi;
+const privateRoute =
+  /((?:https?:\/\/[^\s/"'<>]+)?\/(?:vault|credentials|approvals|handoff)\/)[^\s"'<>]+/gi;
 const privateQuery =
   /([?&#](?:access_token|refresh_token|id_token|token|code|state|key|api_key|secret|password|signature|sig|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|x-goog-credential)=)[^\s&"'<>]*/gi;
 const privateUserInfo = /(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi;

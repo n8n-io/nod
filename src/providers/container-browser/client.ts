@@ -25,7 +25,7 @@ import {
   type BrowserResponse,
 } from './protocol.ts';
 
-const viewFrameLine = 4 * 1024 * 1024 + 1024;
+const viewFrameLine = 4 * 1024 * 1024 + 256 * 1024;
 const observationSchema = z
   .object({ text: z.string(), url: z.string(), unmet: z.literal(true).optional() })
   .strict();
@@ -733,6 +733,7 @@ export function createBridgeComputer(options: {
             latest = {
               image: Buffer.from(result.frame, 'base64'),
               ...(result.origin ? { origin: result.origin } : {}),
+              ...(result.page ? { page: result.page } : {}),
             };
             wake();
           } else {

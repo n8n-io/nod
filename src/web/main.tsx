@@ -39,6 +39,7 @@ import './components/n8n-canvas.css';
 import './components/vault-details.css';
 import './pages/browser.css';
 import './pages/privacy.css';
+import './pages/handoff-link.css';
 import './pages/onboarding/onboarding.css';
 import './pages/onboarding/steps/welcome.css';
 import './pages/onboarding/steps/brain.css';

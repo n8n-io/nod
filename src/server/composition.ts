@@ -161,13 +161,16 @@ import { createChannelSettings, managedChannelEnvironment } from './channel-sett
 import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
+  accessOrigin,
   configuration,
   dataRoot,
   desktopMode,
   developmentMode,
   ownerId,
+  port,
   publicOrigin,
 } from './config.ts';
+import { createHandoffLinks } from './handoff-link.ts';
 import { createAccountStore } from './account-store.ts';
 import { createModelTraces, type ModelTraceGate } from './traces.ts';
 import { createTurnTraces } from './turn-traces.ts';
@@ -2726,7 +2729,9 @@ async function initializeApplication(
       await onboardingSuggestions.complete((await ownerNames().catch(() => []))[0]);
     }
   };
+  const handoffLinks = createHandoffLinks({ origin: accessOrigin, desktop: desktopMode, port });
   const app = await createApp({
+    handoffLinks,
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
     analytics: captureAnalytics,
@@ -2917,6 +2922,7 @@ async function initializeApplication(
       admission,
       ownerId,
       present: communication.present,
+      handoffLink: handoffLinks?.mint,
       resolveAttachments: artifacts.readThreadArtifacts,
       media: createChannelMedia({ artifacts, speech }),
       modelConfigured: () => adapters.model.configured,

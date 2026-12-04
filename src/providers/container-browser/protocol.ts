@@ -1,6 +1,6 @@
 import { browserErrorCodes } from '../../shared/browser-errors.ts';
 import { z } from 'zod';
-import { browserHandoffInput } from '../../shared/browser-handoff.ts';
+import { browserHandoffInput, browserHandoffPage } from '../../shared/browser-handoff.ts';
 import { fileBytes } from '../../shared/files.ts';
 
 export const browserSocketPath = '/data/control.sock';
@@ -89,6 +89,7 @@ const browserAction = z
       .optional(),
     readOnly: z.boolean().optional(),
     observe: z.boolean().optional(),
+    handoff: z.boolean().optional(),
   })
   .strict();
 export const browserCredentialInput = z.object({
@@ -269,6 +270,7 @@ export const viewFrame = z
       .max(300)
       .regex(/^https?:\/\/[^\s/?#]+$/)
       .optional(),
+    page: browserHandoffPage.optional(),
   })
   .strict();
 export const browserInputResult = z.discriminatedUnion('ok', [

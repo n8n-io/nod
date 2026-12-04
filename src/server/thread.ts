@@ -1524,7 +1524,7 @@ export async function resumeAfterPayment(turnId: string, prompt: string, client?
 export const activeHandoffSql = `u.status='waiting' AND u.waiting_reason='question' AND u.handoff_browser_id IS NOT NULL
     AND NOT ${laterSupersedingTurnSql}`;
 
-export async function resumeAfterHandoff(turnId: string) {
+export async function resumeAfterHandoff(turnId: string, declined = false) {
   const resumed = await transaction(async (client) => {
     await lockThread(client);
     const open = await client.query(
@@ -1537,7 +1537,9 @@ export async function resumeAfterHandoff(turnId: string) {
       resumeTurn(
         turnId,
         `handoff:${turnId}`,
-        'The owner returned control of the browser you handed them. Look at the current page to see what they did there, if anything, then continue the request.',
+        declined
+          ? 'The owner opened the link to the browser you handed them and said they cannot take over on that device. Do not hand the browser over again unless they ask. Tell them what still needs them and that they can ask you to continue when they can take over.'
+          : 'The owner returned control of the browser you handed them. Look at the current page to see what they did there, if anything, then continue the request.',
         false,
         client,
       )

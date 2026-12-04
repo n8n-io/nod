@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>One field</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>One field</h1>
+      <p>One field that asks for a one-time code.</p>
+      <form>
+        <label>Code <input id="code" autocomplete="one-time-code" inputmode="numeric" /></label>
+        <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      submits(() => document.getElementById('code').value);
+    </script>
+  </body>
+</html>

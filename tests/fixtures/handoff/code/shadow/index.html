@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Boxes inside a component</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Boxes inside a component</h1>
+      <p>The six boxes live in the shadow root of a custom element.</p>
+      <form><code-boxes></code-boxes> <button>Next</button></form>
+      <p id="message"></p>
+    </main>
+    <script>
+      customElements.define(
+        'code-boxes',
+        class extends HTMLElement {
+          constructor() {
+            super();
+            const row = boxes(this.attachShadow({ mode: 'open' }), { inputMode: '', size: 1 });
+            row.forEach((box, index) =>
+              box.addEventListener('input', () => {
+                if (box.value) row[index + 1]?.focus();
+              }),
+            );
+            this.read = () => row.map((box) => box.value).join('');
+          }
+        },
+      );
+      submits(() => document.querySelector('code-boxes').read());
+    </script>
+  </body>
+</html>

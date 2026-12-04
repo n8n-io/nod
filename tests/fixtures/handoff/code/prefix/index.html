@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>A code with a prefix</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>A code with a prefix</h1>
+      <p>The field shows the code after a fixed G- prefix.</p>
+      <form>
+        <label
+          >Code <input id="code" autocomplete="one-time-code" inputmode="numeric" value="G-"
+        /></label>
+        <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      const field = document.getElementById('code');
+      field.addEventListener('input', () => {
+        field.value = 'G-' + field.value.replace(/^G-?/, '').replace(/\D/g, '').slice(0, 6);
+      });
+      submits(() => field.value.replace(/^G-/, ''));
+    </script>
+  </body>
+</html>

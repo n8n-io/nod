@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Boxes that are not a code</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Boxes that are not a code</h1>
+      <p>
+        A card number in groups, a date, a postcode, guest counts, hours, three check boxes and four
+        one-letter answers: none of them is a one-time code.
+      </p>
+      <form>
+        <p>
+          Card <input class="group" maxlength="4" inputmode="numeric" aria-label="Card 1" /><input
+            class="group"
+            maxlength="4"
+            inputmode="numeric"
+            aria-label="Card 2"
+          /><input class="group" maxlength="4" inputmode="numeric" aria-label="Card 3" /><input
+            class="group"
+            maxlength="4"
+            inputmode="numeric"
+            aria-label="Card 4"
+          />
+        </p>
+        <p>
+          Date <input class="box" maxlength="2" aria-label="Day" /><input
+            class="box"
+            maxlength="2"
+            aria-label="Month"
+          /><input class="group" maxlength="4" aria-label="Year" />
+        </p>
+        <p>
+          Postcode <input class="group" maxlength="4" aria-label="Postcode digits" /><input
+            class="box"
+            maxlength="2"
+            aria-label="Postcode letters"
+          />
+        </p>
+        <p>
+          Guests <input type="number" class="box" value="2" aria-label="Adults" /><input
+            type="number"
+            class="box"
+            value="0"
+            aria-label="Children"
+          /><input type="number" class="box" value="0" aria-label="Infants" /><input
+            type="number"
+            class="box"
+            value="1"
+            aria-label="Rooms"
+          />
+        </p>
+        <p>
+          Hours <input class="box" inputmode="decimal" aria-label="Monday" /><input
+            class="box"
+            inputmode="decimal"
+            aria-label="Tuesday"
+          /><input class="box" inputmode="decimal" aria-label="Wednesday" /><input
+            class="box"
+            inputmode="decimal"
+            aria-label="Thursday"
+          /><input class="box" inputmode="decimal" aria-label="Friday" />
+        </p>
+        <p>
+          Check <input class="box" maxlength="1" aria-label="Check 1" /><input
+            class="box"
+            maxlength="1"
+            aria-label="Check 2"
+          /><input class="box" maxlength="1" aria-label="Check 3" />
+        </p>
+        <p>
+          <label>Initial <input class="box" maxlength="1" /></label>
+          <label>Grade <input class="box" maxlength="1" /></label>
+          <label>Wing <input class="box" maxlength="1" /></label>
+          <label>Floor <input class="box" maxlength="1" /></label>
+        </p>
+      </form>
+    </main>
+  </body>
+</html>

@@ -191,6 +191,18 @@ sequenceDiagram
 
 When Nod needs you to sign in to a website or enter a code, because no saved login or authenticator key covers it, Nod shows you the page in [Nod's browser](/use/browser/) in the Nod app, because chat apps can't show the page. Sign in there and select **Return to Nod**. Card security codes also work only in the Nod app. See [Vault](/trust/vault/) and [Payments](/trust/payments/).
 
+### Open the page from the chat
+
+On a server with a public HTTPS address ([`NOD_PUBLIC_URL`](/deploy/configuration/)), the message that asks you to take over a page ends with a link. Open it on your phone to use the page right away, without signing in to Nod. Select **Return to Nod** when you're done, and Nod replies in the chat app.
+
+- The link opens only that one page. It doesn't open your chat, Vault or settings, and it can't save a login to Vault.
+- It works in one browser at a time. If you open it on a second device, the page moves there, and the first device shows **Use it here** to take it back.
+- If you can't take over on that device, select **I can't do this here**. Nod stops waiting and tells you what it still needs.
+- The link stops working when the handoff ends, one hour after Nod sent it, or when Nod restarts. Ask Nod again to get a new one.
+- A browser that is already signed in to Nod opens the same page with its usual full access.
+
+Anyone who can read your chat with Nod can open the link while the page waits, so keep that chat private. The desktop app and servers without a public address send no link. There, open Nod to take over.
+
 ## While Nod works
 
 While Nod works on something you asked for in this chat, including a task it started for you, you see **typing…**.

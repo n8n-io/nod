@@ -4867,6 +4867,14 @@ test(
         ).rows[0].text,
         '2026',
       );
+      const pasted = `https://nod.example.test/handoff/${'k'.repeat(43)}`;
+      assert.equal((await send('pasted-link', `Is ${pasted} safe?`)).statusCode, 200);
+      await fixture.channels.drain();
+      assert.equal(submitted.at(-1), 'Is https://nod.example.test/handoff/[link] safe?');
+      assert.doesNotMatch(
+        JSON.stringify((await pool.query('SELECT text FROM channel_inbox')).rows),
+        /k{43}/,
+      );
     } finally {
       await fixture.app.close();
       await pool.end();
@@ -4965,6 +4973,24 @@ test('channel presentation isolates private links from the model and rejects uns
     }),
   );
   await assert.rejects(channelReply('/credentials/request-id', { threadId: 'owned-thread' }));
+  const handoff = { threadId: 'owned-thread', browserHandoff: true, handoffLink: true };
+  assert.equal(
+    await channelReply('Sign in on [this page](/browser), then return control.', {
+      ...handoff,
+      present: async (_threadId, input) => {
+        assert.equal(input.kind === 'delivery' && input.handoffLink, true);
+        assert.doesNotMatch(JSON.stringify(input), /\/browser/);
+        return 'Tap the link to take over.';
+      },
+    }),
+    'Tap the link to take over.',
+  );
+  await assert.rejects(
+    channelReply('Sign in, then return control.', {
+      ...handoff,
+      present: async () => 'Take over at http://localhost:4310/browser',
+    }),
+  );
 });
 
 test(
@@ -4982,6 +5008,8 @@ test(
     await pool.query('ALTER TABLE messages ADD COLUMN suggestions jsonb');
     const sent: { provider: string; body: Record<string, unknown> }[] = [];
     const handoffPresentations: unknown[] = [];
+    const handoffLinks: string[] = [];
+    let linkHandoffs = false;
     const unavailableFiles: string[][] = [];
     const whatsappFileId = randomUUID();
     const pngId = randomUUID();
@@ -5123,6 +5151,11 @@ test(
         if (input.kind === 'delivery' && input.secureAction) handoffPresentations.push(input);
         if (input.kind === 'delivery' && input.files) unavailableFiles.push(input.files);
         return 'Continua na aplicação Nod.';
+      },
+      handoffLink: (turnId) => {
+        if (!linkHandoffs) return undefined;
+        handoffLinks.push(turnId);
+        return `https://nod.example.test/handoff/${'k'.repeat(43)}`;
       },
       transport,
       resolveAttachments: async (resolvedThreadId, ids) => {
@@ -6017,8 +6050,32 @@ test(
         assert.equal(handoffPresentations.length, presented + 1);
         assert.doesNotMatch(
           JSON.stringify(sent.slice(before)),
-          /\/browser|handoff_browser_id|Complete sign-in/,
+          /\/browser|handoff_browser_id|Complete sign-in|\/handoff\//,
         );
+        linkHandoffs = true;
+        const linked = await addReply(sourceId, 'Complete sign-in on this page, then return.');
+        await channels.drain();
+        assert.match(
+          JSON.stringify(sent.at(-1)?.body),
+          /Continua na aplicação Nod[^"]*\/handoff\/k{43}"/,
+        );
+        assert.deepEqual(handoffPresentations.at(-1), {
+          kind: 'delivery',
+          text: 'Complete sign-in on this page, then return.',
+          attachments: 'none',
+          secureAction: true,
+          handoffLink: true,
+        });
+        const { rows } = await pool.query('SELECT turn_id FROM messages WHERE id=$1', [linked]);
+        assert.equal(handoffLinks.at(-1), rows[0].turn_id);
+        const minted = handoffLinks.length;
+        await pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [rows[0].turn_id]);
+        await addReply(sourceId, 'The sign-in page closed.');
+        await channels.drain();
+        assert.equal(handoffLinks.length, minted);
+        assert.doesNotMatch(JSON.stringify(sent.at(-1)?.body), /\/handoff\//);
+        await pool.query("UPDATE turns SET status='waiting' WHERE id=$1", [rows[0].turn_id]);
+        linkHandoffs = false;
       }
 
       failSend = true;

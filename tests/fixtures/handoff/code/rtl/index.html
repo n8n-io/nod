@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Six boxes, right to left</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Six boxes, right to left</h1>
+      <p>The page reads right to left, so the first box is drawn rightmost.</p>
+      <form>
+        <div id="row"></div>
+        <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      const row = boxes(document.getElementById('row'));
+      row.forEach((box, index) => {
+        box.addEventListener('input', () => {
+          box.value = box.value.replace(/\D/g, '').slice(-1);
+          if (box.value) row[index + 1]?.focus();
+        });
+      });
+      submits(() => row.map((box) => box.value).join(''));
+    </script>
+  </body>
+</html>

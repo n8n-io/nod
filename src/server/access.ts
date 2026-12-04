@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, link, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { requestCookie, type HandoffLinks } from './handoff-link.ts';
 
 const token = /^[A-Za-z0-9_-]{43}$/;
 
@@ -32,7 +33,13 @@ export const accessCookie = (port: number) => `nod-access-${port}`;
 export function registerLocalAccess(
   app: FastifyInstance,
   port: number,
-  access: { key: string; desktop?: boolean; origin?: string; bearer?: boolean },
+  access: {
+    key: string;
+    desktop?: boolean;
+    origin?: string;
+    bearer?: boolean;
+    handoff?: Pick<HandoffLinks, 'admit'>;
+  },
 ) {
   const desktop = access.desktop === true;
   const origin = access.origin ? new URL(access.origin) : undefined;
@@ -54,11 +61,15 @@ export function registerLocalAccess(
       ? request.headers['x-nod-desktop-token']
       : access.bearer && request.headers.authorization !== undefined
         ? /^Bearer ([^\s]+)$/i.exec(request.headers.authorization)?.[1]
-        : request.headers.cookie
-            ?.split(';')
-            .map((part) => part.trim())
-            .find((part) => part.startsWith(`${cookie}=`))
-            ?.slice(cookie.length + 1);
+        : requestCookie(request, cookie);
+  const handoffRoutes = new Set([
+    'GET /api/browser-handoff/stream',
+    'POST /api/browser-handoff',
+    'POST /api/browser-handoff/frame-ack',
+    'POST /api/browser-handoff/navigate',
+    'POST /api/browser-handoff/done',
+    'POST /api/browser-handoff/decline',
+  ]);
   const pages = new Set([
     '/',
     '/tasks',
@@ -113,7 +124,9 @@ export function registerLocalAccess(
     }
     const pageNavigation =
       request.method === 'GET' &&
-      (pages.has(path) || /^\/payments\/[A-Za-z0-9_-]+\/?$/.test(path)) &&
+      (pages.has(path) ||
+        /^\/payments\/[A-Za-z0-9_-]+\/?$/.test(path) ||
+        /^\/handoff\/[A-Za-z0-9_-]{43}$/.test(path)) &&
       request.headers['sec-fetch-mode'] === 'navigate' &&
       request.headers['sec-fetch-dest'] === 'document';
     const state = new URLSearchParams(request.url.split('?')[1]).getAll('state');
@@ -130,14 +143,15 @@ export function registerLocalAccess(
       appCallback ||
       connectionBridge ||
       (!desktop &&
-        ((request.method === 'POST' && path === '/api/access') ||
+        ((request.method === 'POST' && ['/api/access', '/api/handoff-link/claim'].includes(path)) ||
           (request.method === 'GET' && path === '/api/privacy')));
     if (
       !open &&
       (path === '/api' ||
         path.startsWith('/api/') ||
         request.routeOptions.url?.startsWith('/api/')) &&
-      !matches(presented(request))
+      !matches(presented(request)) &&
+      !(handoffRoutes.has(`${request.method} ${path}`) && access.handoff?.admit(request))
     )
       return reply.code(401).send({
         error: desktop

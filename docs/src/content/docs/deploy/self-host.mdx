@@ -142,6 +142,8 @@ Caddy obtains and renews the certificate. This profile accepts a DNS or IPv4 hos
 
 The public URL must be an origin: scheme, hostname, and optional port. Paths, query strings, fragments, and embedded credentials are refused.
 
+With a public HTTPS address, Nod can also send a link to a browser page that waits for you when you chat on Telegram or WhatsApp. The link uses this address. See [Open the page from the chat](/use/channels/#open-the-page-from-the-chat).
+
 ### Use an existing proxy
 
 You can use your own HTTPS reverse proxy instead of the HTTPS profile, including an origin with a custom port such as `https://nod.example.com:8443`. Forward requests to the stack's loopback port `4310`, or the port you set in `PORT`.
