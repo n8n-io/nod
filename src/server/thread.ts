@@ -3400,13 +3400,21 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           dependencies.analytics,
         );
         if (answerChoices) {
+          const readRevision = taskContext
+            ? (
+                await client.query<{ revision: number }>(
+                  'SELECT GREATEST(applied_revision,$3::integer) AS revision FROM tasks WHERE id=$1 AND owner_id=$2',
+                  [taskContext.id, ownerId, taskContext.revision],
+                )
+              ).rows[0]?.revision
+            : undefined;
           await cardInteractions.openInteraction(client, {
             threadId,
             messageId,
             turnId,
             sessionId: turn.session_id,
             taskId: taskContext?.id ?? null,
-            taskRevision: taskContext?.revision ?? null,
+            taskRevision: readRevision ?? null,
             options: answerChoices.options.map((opt) => ({
               id: opt.id,
               label: opt.label,
