@@ -5826,12 +5826,34 @@ test(
         const copy = await share('copy.html');
         assert.notEqual(copy.page?.id, page);
         await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>4</p>');
-        assert.deepEqual((await share('copy.html', page)).page, {
+        const third = await share('copy.html', page);
+        assert.deepEqual(third.page, {
           id: page,
           version: 3,
           title: 'Fixture report',
           type: 'docs',
         });
+        const owner = (await db.pool.query('SELECT owner_id FROM artifacts WHERE id=$1', [copy.id]))
+          .rows[0].owner_id;
+        const archivedThread = randomUUID();
+        await db.pool.query('INSERT INTO threads(id,owner_id,archived_at) VALUES($1,$2,now())', [
+          archivedThread,
+          owner,
+        ]);
+        assert.equal(
+          (
+            await artifacts.publishArtifact(
+              archivedThread,
+              'copy.html',
+              undefined,
+              async (_threadId, path, maxBytes) => read(id, path, maxBytes),
+              undefined,
+              undefined,
+              page,
+            )
+          ).id,
+          third.id,
+        );
         await writeFile(join(workspace, 'deck.pptx'), 'synthetic deck 1');
         const deck = await share('deck.pptx');
         assert.deepEqual(
@@ -5915,12 +5937,21 @@ test(
           /page is unavailable/,
         );
         assert.equal((await request('GET', `/api/pages/${randomUUID()}`)).statusCode, 404);
-        const owner = (await db.pool.query('SELECT owner_id FROM artifacts WHERE id=$1', [copy.id]))
-          .rows[0].owner_id;
         const note = randomUUID();
+        const emptyNote = randomUUID();
         await db.pool.query(
-          'INSERT INTO messages(id,owner_id,role,text,thread_id,attachments) VALUES($1,$2,$3,$4,$5,$6)',
-          [note, owner, 'assistant', 'Synthetic', id, JSON.stringify([copy, workflow])],
+          'INSERT INTO messages(id,owner_id,role,text,thread_id,attachments) VALUES($1,$2,$3,$4,$5,$6),($7,$2,$3,$8,$5,$9)',
+          [
+            note,
+            owner,
+            'assistant',
+            `Open [copy.html](${copy.url})`,
+            id,
+            JSON.stringify([copy, workflow]),
+            emptyNote,
+            '',
+            JSON.stringify([copy]),
+          ],
         );
         assert.equal(
           (await foreign.deletePage(copy.page!.id).then(() => request('GET', copy.url))).statusCode,
@@ -5930,11 +5961,19 @@ test(
         assert.equal((await request('GET', copy.url)).statusCode, 404);
         assert.equal((await request('GET', `/api/pages/${copy.page!.id}`)).statusCode, 404);
         assert.equal((await request('DELETE', `/api/pages/${copy.page!.id}`)).statusCode, 404);
+        const updatedNote = (
+          await db.pool.query('SELECT text,attachments,hidden_at FROM messages WHERE id=$1', [note])
+        ).rows[0];
+        assert.equal(updatedNote.text, 'Open copy.html');
+        assert.equal(updatedNote.hidden_at, null);
         assert.deepEqual(
-          (
-            await db.pool.query('SELECT attachments FROM messages WHERE id=$1', [note])
-          ).rows[0].attachments.map((item: { id: string }) => item.id),
+          updatedNote.attachments.map((item: { id: string }) => item.id),
           [workflow.id],
+        );
+        assert.notEqual(
+          (await db.pool.query('SELECT hidden_at FROM messages WHERE id=$1', [emptyNote])).rows[0]
+            .hidden_at,
+          null,
         );
         assert.equal(
           (await db.pool.query('SELECT 1 FROM artifacts WHERE page_id=$1', [copy.page!.id]))
@@ -5942,7 +5981,7 @@ test(
           0,
         );
         assert.equal((await request('GET', `/api/pages/${page}`)).statusCode, 200);
-        await db.pool.query('DELETE FROM messages WHERE id=$1', [note]);
+        await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [[note, emptyNote]]);
         await assert.rejects(share('copy.html', copy.page!.id), /page is unavailable/);
         const again = await share('copy.html');
         assert.notEqual(again.page?.id, copy.page!.id);

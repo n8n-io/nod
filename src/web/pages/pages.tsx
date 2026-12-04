@@ -211,7 +211,7 @@ export function Pages() {
   const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }) => ({
     id: artifact.id,
     url: artifact.url,
-    name: `${opened!.page.title} (version ${version})${/\.(?:data\.json|[a-z0-9]+)$/i.exec(artifact.name)?.[0] ?? ''}`,
+    name: `${opened!.page.title} (version ${version})${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
     size: artifact.size,
     mimeType: artifact.mimeType,
   }));
