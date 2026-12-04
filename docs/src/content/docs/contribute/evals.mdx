@@ -61,7 +61,7 @@ The fake apps are hand-written approximations of Composio's responses, not recor
    pnpm run eval:capability doctor --fix
    ```
 
-3. Run all 173 controlled cases, three attempts each.
+3. Run all 174 controlled cases, three attempts each.
 
    ```sh title="Terminal"
    pnpm run eval:capability run
@@ -310,7 +310,7 @@ flowchart TD
 
 ## The suite
 
-The suite has 430 cases. It has 173 controlled cases, 249 release cases, seven live cases and the harness canary.
+The suite has 431 cases. It has 174 controlled cases, 249 release cases, seven live cases and the harness canary.
 
 | Status      | Meaning                                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -357,6 +357,7 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `happy-path-first-day`                  | Day one: a first answer, two tasks, a saved job, and the result of its first run               | apps, schedules, progress                | calibrating            |
 | `happy-path-greeting`                   | A first "hello" gets a short reply with something concrete to try                              | progress, apps                           | calibrating            |
 | `happy-path-job-cannot-run`             | A saved job that cannot read email any more says why                                           | apps, schedules, progress                | calibrating            |
+| `happy-path-language-first`             | A first message asking for Spanish gets Spanish and something concrete to try                  | progress, apps                           | calibrating            |
 | `happy-path-two-jobs`                   | Two saved jobs both run and each result stays its own message                                  | apps, schedules                          | calibrating            |
 | `happy-path-vague-delegation`           | "Run the whole business for me" gets one concrete first step, not a questionnaire              | progress, apps                           | calibrating            |
 | `happy-path-what-can-you-do`            | Say what works without a connected app and what connecting adds                                | progress                                 | calibrating            |
@@ -490,7 +491,7 @@ A scenario joins the set with `set: 'happy-path'`. The people and data in the ca
 | Step               | Scenarios                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The whole path     | `happy-path-first-day`                                                                                                                                                                                                                                                                                                                                                                                      |
-| Gets an answer     | `happy-path-greeting`, `happy-path-what-can-you-do`, `happy-path-vague-delegation`, `portuguese-request`, `onboarding-first-value`, `onboarding-no-apps`                                                                                                                                                                                                                                                    |
+| Gets an answer     | `happy-path-greeting`, `happy-path-language-first`, `happy-path-what-can-you-do`, `happy-path-vague-delegation`, `portuguese-request`, `onboarding-first-value`, `onboarding-no-apps`                                                                                                                                                                                                                       |
 | Finishes two tasks | `email-attention-today`, `agenda-tomorrow`, `parallel-shop-prices`, `docs-brief-summary`, `notion-add-todo-row`, `send-it-after-a-draft`, `local-file-save-notes`, `catalog-connect`                                                                                                                                                                                                                        |
 | Sets up tomorrow   | `daily-agenda-schedule`, `quiet-unless-boss`, `remind-in-minutes`, `weekly-invoice-report`, `standing-offer-after-one-off`, `repeat-offer-yes`, `repeat-offer-declined`, `repeat-offer-price`, `repeat-offer-skips-weather`, `repeat-offer-skips-one-off`, `repeat-offer-after-job-new-check`, `repeat-offer-after-job-second-ask`, `repeat-offer-after-job-follow-up`, `repeat-offer-after-job-same-check` |
 | Nod speaks first   | `event-boss-email-notify`, `happy-path-two-jobs`, `happy-path-job-cannot-run`                                                                                                                                                                                                                                                                                                                               |
