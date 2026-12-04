@@ -198,10 +198,10 @@ function DocumentCard({
   const [pages, setPages] = useState<number | null>(null);
   const [thumbnail, setThumbnail] = useState(kind === 'pdf');
   const dataThumbnail = thumbnailKinds.has(kind ?? '');
-  const wide = Boolean(item.page);
+  const wide = Boolean(item.version);
   const meta = [
-    item.page ? 'Page' : fileType(item.name),
-    item.page ? `Version ${item.page.version}` : '',
+    item.version ? 'Page' : fileType(item.name),
+    item.version ? `Version ${item.version.version}` : '',
     pages ? `${pages} ${pages === 1 ? 'page' : 'pages'}` : '',
     fileSize(item.size),
   ]
@@ -229,7 +229,7 @@ function DocumentCard({
         aria-current={selected || undefined}
         onClick={(event) => onOpen({ element: event.currentTarget, keyboard: event.detail === 0 })}
       >
-        <CardDetails name={item.page?.title ?? item.name} mimeType={mimeType} meta={meta} />
+        <CardDetails name={item.version?.title ?? item.name} mimeType={mimeType} meta={meta} />
       </button>
       <FileActions item={item} />
     </div>

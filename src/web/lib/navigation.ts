@@ -10,7 +10,7 @@ import {
 
 export const sidebarItems = [
   { path: '/', label: 'Chat', key: '1', icon: MessageCircle },
-  { path: '/pages', label: 'Pages', key: '7', icon: FileText },
+  { path: '/artifacts', label: 'Artifacts', key: '7', icon: FileText },
   { path: '/tasks', label: 'Scheduled', key: '2', icon: CalendarClock },
   { path: '/apps', label: 'Apps', key: '3', icon: Blocks },
   { path: '/channels', label: 'Channels', key: '4', icon: Send },

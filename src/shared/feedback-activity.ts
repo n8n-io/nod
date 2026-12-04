@@ -50,7 +50,7 @@ const fields: Record<string, Record<string, readonly unknown[] | number>> = {
       '/tasks',
       '/usage',
       '/vault',
-      '/pages',
+      '/artifacts',
       '/settings',
       '/browser',
       '/payments',

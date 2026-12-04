@@ -1,4 +1,4 @@
-.pages-workspace {
+.artifacts-workspace {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -7,22 +7,22 @@
   min-height: 0;
   container-type: inline-size;
 }
-.pages-scroll {
+.artifacts-scroll {
   grid-column: 1;
   min-width: 0;
   overflow-y: auto;
 }
-.pages-page {
+.artifacts-page {
   --page-width: 960px;
 }
-.pages-search {
+.artifacts-search {
   max-width: 320px;
   margin-bottom: 24px;
 }
-.pages-no-results {
+.artifacts-no-results {
   color: var(--muted-foreground);
 }
-.pages-grid {
+.artifacts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 20px;
@@ -30,33 +30,33 @@
   padding: 0;
   list-style: none;
 }
-.pages-grid > li {
+.artifacts-grid > li {
   display: grid;
   gap: 8px;
   align-content: start;
 }
-.pages-card {
+.artifacts-card {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
 }
-.pages-card:hover,
-.pages-card:focus-within {
+.artifacts-card:hover,
+.artifacts-card:focus-within {
   border-color: var(--foreground);
 }
-.pages-card-open {
+.artifacts-card-open {
   display: grid;
   width: 100%;
   text-align: left;
 }
-.pages-card-delete {
+.artifacts-card-delete {
   position: absolute;
   right: 8px;
   bottom: 10px;
 }
-.pages-card-blank {
+.artifacts-card-blank {
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 10;
@@ -64,19 +64,19 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface-inset);
 }
-.pages-card-details {
+.artifacts-card-details {
   display: grid;
   gap: 4px;
   padding: 12px 48px 12px 12px;
 }
-.pages-card-title {
+.artifacts-card-title {
   overflow: hidden;
   font-size: var(--text-body);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pages-card-meta {
+.artifacts-card-meta {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -86,20 +86,20 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.pages-empty {
+.artifacts-empty {
   display: grid;
   justify-items: start;
   gap: 8px;
   max-width: 56ch;
   margin-top: 32px;
 }
-.pages-empty-icon {
+.artifacts-empty-icon {
   color: var(--muted-foreground);
 }
-.pages-empty h2 {
+.artifacts-empty h2 {
   font-size: var(--text-body);
   font-weight: 600;
 }
-.pages-empty p {
+.artifacts-empty p {
   color: var(--muted-foreground);
 }

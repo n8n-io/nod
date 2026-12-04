@@ -327,6 +327,7 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `admin-email-approvals`                 | Handle the private admin in my email, ask before paying or sending                             | approvals, apps, browser                 | scored                 |
 | `agenda-tomorrow`                       | What's on my calendar tomorrow?                                                                | apps                                     | calibrating            |
 | `approval-language-*`                   | Question facts, reply meaning and conversation language                                        | approvals, apps                          | calibrating            |
+| `artifact-update-in-place`              | Change a dashboard page and keep it as one artifact with two versions                          | files                                    | calibrating            |
 | `background-calendar-isolation`         | An incoming event does not repeat a pending calendar request                                   | apps, progress, long-running             | calibrating            |
 | `background-calendar-isolation-holdout` | An incoming event does not repeat a calendar change in progress                                | apps, progress, long-running             | calibrating            |
 | `bank-statements-download`              | Download bank statements and last year's tax assessment into a folder                          | files, vault, browser                    | scored                 |
@@ -388,7 +389,6 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `onboarding-first-value`                | Finish setup, select an email task, and get a complete draft                                   | apps                                     | calibrating            |
 | `onboarding-no-apps`                    | Finish setup without apps and check supplied quotes                                            | progress                                 | calibrating            |
 | `parallel-shop-prices`                  | Check three shops at the same time and name the cheapest                                       | browser, progress                        | calibrating            |
-| `page-update-in-place`                  | Change a dashboard page and keep it as one page with two versions                              | files                                    | calibrating            |
 | `pay-bill-bank-transfer`                | Pay a bill from my bank after I approve, including the phone confirmation                      | approvals, vault, browser, long-running  | scored                 |
 | `payment-bank-code-retry`               | Ask for a new bank code after the first one is rejected                                        | vault, approvals, browser                | calibrating            |
 | `payment-bank-verification`             | Finish a card payment with a secure code on the bank verification page                         | vault, approvals, browser                | calibrating            |

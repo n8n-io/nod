@@ -11,7 +11,7 @@ const routes = new Set([
   '/prepared',
   '/usage',
   '/vault',
-  '/pages',
+  '/artifacts',
   '/settings',
   '/browser',
   '/payments',

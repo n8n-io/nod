@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import type { Page, PageVersion } from '../../shared/contracts';
+import type { ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
 import { useArtifactDrawer } from '../components/artifact-context';
 import { ArtifactWorkspace } from '../components/artifact-drawer';
 import { DataThumbnail } from '../components/attachment-card';
@@ -20,76 +20,84 @@ import { api, errorMessage } from '../lib/api';
 import { attachmentKind } from '../lib/attachment-kind';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
-import './pages.css';
+import './artifacts.css';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 
-interface PageList {
-  pages: Page[];
+interface ArtifactList {
+  artifacts: ArtifactEntry[];
   next?: string;
 }
 
-function PageCards({
-  pages,
+function ArtifactCards({
+  artifacts,
   onVersions,
   onDelete,
 }: {
-  pages: Page[];
-  onVersions(page: Page, versions: PageVersion[]): void;
-  onDelete(page: Page): void;
+  artifacts: ArtifactEntry[];
+  onVersions(entry: ArtifactEntry, versions: ArtifactVersion[]): void;
+  onDelete(entry: ArtifactEntry): void;
 }) {
   const drawer = useArtifactDrawer();
   const format = useDateFormat();
   const [failed, setFailed] = useState<string | null>(null);
   const opening = useRef(0);
-  const open = async (page: Page) => {
+  const open = async (entry: ArtifactEntry) => {
     const request = ++opening.current;
     setFailed(null);
     try {
-      const { versions } = await api<{ versions: PageVersion[] }>(`/api/pages/${page.id}`);
+      const { versions } = await api<{ versions: ArtifactVersion[] }>(
+        `/api/artifacts/${entry.id}/versions`,
+      );
       if (request !== opening.current) return;
-      if (!versions.length) throw new Error('The page has no versions.');
-      onVersions(page, versions);
+      if (!versions.length) throw new Error('The artifact has no versions.');
+      onVersions(entry, versions);
       drawer.open(versions[0].artifact.id);
     } catch {
-      if (request === opening.current) setFailed(page.id);
+      if (request === opening.current) setFailed(entry.id);
     }
   };
   return (
-    <ul className="pages-grid">
-      {pages.map((page) => {
-        const kind = attachmentKind(page.artifact.mimeType, page.artifact.name);
+    <ul className="artifacts-grid">
+      {artifacts.map((entry) => {
+        const kind = attachmentKind(entry.artifact.mimeType, entry.artifact.name);
         return (
-          <li key={page.id}>
-            <div className="pages-card">
-              <button type="button" className="pages-card-open" onClick={() => void open(page)}>
+          <li key={entry.id}>
+            <div className="artifacts-card">
+              <button
+                type="button"
+                className="artifacts-card-open"
+                onClick={() => void open(entry)}
+              >
                 {kind ? (
-                  <DataThumbnail item={page.artifact} kind={kind as ThumbnailKind} wide />
+                  <DataThumbnail item={entry.artifact} kind={kind as ThumbnailKind} wide />
                 ) : (
-                  <span className="pages-card-blank" aria-hidden="true">
+                  <span className="artifacts-card-blank" aria-hidden="true">
                     <FileText size={32} />
                   </span>
                 )}
-                <span className="pages-card-details">
-                  <span className="pages-card-title">{page.title}</span>
-                  <span className="pages-card-meta">
-                    Version {page.version} ·{' '}
-                    <time dateTime={page.createdAt}>{formatDateTime(page.createdAt, format)}</time>
+                <span className="artifacts-card-details">
+                  <span className="artifacts-card-title">{entry.title}</span>
+                  <span className="artifacts-card-meta">
+                    Version {entry.version} ·{' '}
+                    <time dateTime={entry.createdAt}>
+                      {formatDateTime(entry.createdAt, format)}
+                    </time>
                   </span>
                 </span>
               </button>
               <Button
                 variant="ghost"
                 size="icon"
-                className="pages-card-delete"
-                aria-label={`Delete ${page.title}`}
+                className="artifacts-card-delete"
+                aria-label={`Delete ${entry.title}`}
                 title="Delete"
-                onClick={() => onDelete(page)}
+                onClick={() => onDelete(entry)}
               >
                 <Trash2 size={15} />
               </Button>
             </div>
-            {failed === page.id && <Notice>This page could not be opened. Try again.</Notice>}
+            {failed === entry.id && <Notice>This artifact could not be opened. Try again.</Notice>}
           </li>
         );
       })}
@@ -97,7 +105,7 @@ function PageCards({
   );
 }
 
-export function Pages() {
+export function Artifacts() {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -105,18 +113,27 @@ export function Pages() {
     return () => clearTimeout(timer);
   }, [query]);
   const filter = search ? `q=${encodeURIComponent(search)}` : '';
-  const { data, error, refresh } = usePageData<PageList>(`/api/pages${filter && `?${filter}`}`);
-  const [more, setMore] = useState<{ filter: string; pages: Page[]; next?: string } | null>(null);
+  const { data, error, refresh } = usePageData<ArtifactList>(
+    `/api/artifacts${filter && `?${filter}`}`,
+  );
+  const [more, setMore] = useState<{
+    filter: string;
+    artifacts: ArtifactEntry[];
+    next?: string;
+  } | null>(null);
   const current = useRef(filter);
   const removed = useRef(new Set<string>());
   current.current = filter;
   const loaded = more?.filter === filter ? more : null;
-  const older = loaded?.pages ?? [];
+  const older = loaded?.artifacts ?? [];
   const next = loaded ? loaded.next : data?.next;
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
-  const [opened, setOpened] = useState<{ page: Page; versions: PageVersion[] } | null>(null);
-  const [deleting, setDeleting] = useState<Page | null>(null);
+  const [opened, setOpened] = useState<{
+    entry: ArtifactEntry;
+    versions: ArtifactVersion[];
+  } | null>(null);
+  const [deleting, setDeleting] = useState<ArtifactEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const remove = async () => {
@@ -124,11 +141,13 @@ export function Pages() {
     setBusy(true);
     setDeleteError('');
     try {
-      await api(`/api/pages/${deleting.id}`, { method: 'DELETE' });
+      await api(`/api/artifacts/${deleting.id}`, { method: 'DELETE' });
       removed.current.add(deleting.id);
-      if (opened?.page.id === deleting.id) setOpened(null);
+      if (opened?.entry.id === deleting.id) setOpened(null);
       setMore((value) =>
-        value ? { ...value, pages: value.pages.filter((page) => page.id !== deleting.id) } : value,
+        value
+          ? { ...value, artifacts: value.artifacts.filter((entry) => entry.id !== deleting.id) }
+          : value,
       );
       setDeleting(null);
       await refresh();
@@ -146,26 +165,29 @@ export function Pages() {
   const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }) => ({
     id: artifact.id,
     url: artifact.url,
-    name: `${opened!.page.title} (version ${version})${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
+    name: `${opened!.entry.title} (version ${version})${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
     size: artifact.size,
     mimeType: artifact.mimeType,
+    version: artifact.version,
   }));
   const shown = [
-    ...(data?.pages ?? []),
-    ...older.filter((page) => !data?.pages.some((item) => item.id === page.id)),
+    ...(data?.artifacts ?? []),
+    ...older.filter((entry) => !data?.artifacts.some((item) => item.id === entry.id)),
   ];
   const loadOlder = async () => {
     if (!next) return;
     setLoadingOlder(true);
     setOlderFailed(false);
     try {
-      const result = await api<PageList>(
-        `/api/pages?before=${encodeURIComponent(next)}${filter && `&${filter}`}`,
+      const result = await api<ArtifactList>(
+        `/api/artifacts?before=${encodeURIComponent(next)}${filter && `&${filter}`}`,
       );
       if (current.current !== filter) return;
       setMore({
         filter,
-        pages: [...older, ...result.pages].filter((page) => !removed.current.has(page.id)),
+        artifacts: [...older, ...result.artifacts].filter(
+          (entry) => !removed.current.has(entry.id),
+        ),
         next: result.next,
       });
     } catch {
@@ -175,40 +197,40 @@ export function Pages() {
     }
   };
   return (
-    <ArtifactWorkspace files={files} className="pages-workspace">
-      <div className="pages-scroll">
-        <div className="content-page secondary-page pages-page">
+    <ArtifactWorkspace files={files} className="artifacts-workspace">
+      <div className="artifacts-scroll">
+        <div className="content-page secondary-page artifacts-page">
           <header className="page-heading secondary-heading">
-            <PageTitle path="/pages" />
+            <PageTitle path="/artifacts" />
           </header>
           <SearchField
-            className="pages-search"
+            className="artifacts-search"
             type="search"
             value={query}
             placeholder="Search"
-            aria-label="Search pages by title"
+            aria-label="Search artifacts by title"
             onChange={(event) => setQuery(event.target.value)}
           />
           <div data-analytics-private>
             {error ? (
               <>
-                <Notice>Your pages could not be loaded.</Notice>
+                <Notice>Your artifacts could not be loaded.</Notice>
                 <Button variant="outline" onClick={() => void refresh()}>
                   Try again
                 </Button>
               </>
             ) : !data ? (
               <div role="status">
-                <Loading label="Loading pages" />
+                <Loading label="Loading artifacts" />
               </div>
             ) : !shown.length && search ? (
-              <p className="pages-no-results">No pages match “{search}”.</p>
+              <p className="artifacts-no-results">No artifacts match “{search}”.</p>
             ) : !shown.length ? (
-              <section className="pages-empty" aria-labelledby="pages-empty-title">
-                <span className="pages-empty-icon" aria-hidden="true">
+              <section className="artifacts-empty" aria-labelledby="artifacts-empty-title">
+                <span className="artifacts-empty-icon" aria-hidden="true">
                   <FileText size={32} />
                 </span>
-                <h2 id="pages-empty-title">No pages yet</h2>
+                <h2 id="artifacts-empty-title">No artifacts yet</h2>
                 <p>
                   Ask Nod for a specification, a runbook, a weekly update or meeting notes as a
                   page. Each one is kept here, with every version.
@@ -216,22 +238,22 @@ export function Pages() {
               </section>
             ) : (
               <>
-                <PageCards
-                  pages={shown}
-                  onVersions={(page, versions) => setOpened({ page, versions })}
-                  onDelete={(page) => {
+                <ArtifactCards
+                  artifacts={shown}
+                  onVersions={(entry, versions) => setOpened({ entry, versions })}
+                  onDelete={(entry) => {
                     setDeleteError('');
-                    setDeleting(page);
+                    setDeleting(entry);
                   }}
                 />
-                {olderFailed && <Notice>Older pages could not be loaded.</Notice>}
+                {olderFailed && <Notice>Older artifacts could not be loaded.</Notice>}
                 {next && (
                   <Button
                     variant="outline"
                     disabled={loadingOlder}
                     onClick={() => void loadOlder()}
                   >
-                    Show older pages
+                    Show older artifacts
                   </Button>
                 )}
               </>
@@ -248,7 +270,7 @@ export function Pages() {
         <DialogContent aria-describedby={undefined}>
           <DialogTitle>Delete {deleting?.title}?</DialogTitle>
           <p className="field-hint">
-            Every version is deleted and the page is removed from the chat it was made in. This
+            Every version is deleted and the artifact is removed from the chat it was made in. This
             cannot be undone.
           </p>
           {deleteError && <Notice>{deleteError}</Notice>}

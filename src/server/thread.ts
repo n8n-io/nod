@@ -2593,7 +2593,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             if (!staged) continue;
             await client.query('SAVEPOINT reply_file');
             try {
-              const plan = await artifacts.planPage(
+              const plan = await artifacts.planArtifact(
                 threadId,
                 staged.resolved,
                 staged.bytes,
@@ -2609,7 +2609,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                   client,
                   (remove) => cleanup.push(remove),
                   false,
-                  plan.page,
+                  plan.version,
                 ));
               await client.query('RELEASE SAVEPOINT reply_file');
             } catch (error) {
@@ -2760,7 +2760,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       const uploads = ids.length
         ? (
             await pool.query(
-              'SELECT id,name,mime_type,page_id,page_version FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND deleting_at IS NULL',
+              'SELECT id,name,mime_type,artifact_group_id,artifact_version FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND deleting_at IS NULL',
               [ownerId, ids],
             )
           ).rows
@@ -2785,7 +2785,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           mimeType: upload.mime_type,
           ...(name ? { workspaceFile: `/workspace/${threadId}/${name}` } : {}),
           ...(source ? { source } : {}),
-          ...(upload.page_id ? { page: { id: upload.page_id, version: upload.page_version } } : {}),
+          ...(upload.artifact_group_id
+            ? { version: { id: upload.artifact_group_id, version: upload.artifact_version } }
+            : {}),
         });
       }
       return staged;
@@ -3166,19 +3168,19 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         const audio = await fenced(() => dependencies.speech.synthesize(text, signal))();
         return attach(audio.bytes, audio.fileName, audio.mimeType);
       },
-      publish: async (path, name, page) => {
+      publish: async (path, name, target) => {
         const read = dependencies.readArtifact;
         if (!read) throw new Error('Workspace file delivery is unavailable.');
         const targetPath = taskContext
           ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
           : path;
-        const resolved = artifacts.resolvePublication(threadId, targetPath, name, page);
+        const resolved = artifacts.resolvePublication(threadId, targetPath, name, target);
         await ensureCurrent();
         const bytes = Buffer.from(
           await read(threadId, resolved.relativePath, fileBytes, 'publication'),
         );
         const artifact = await current(async (client) => {
-          const plan = await artifacts.planPage(threadId, resolved, bytes, client, page);
+          const plan = await artifacts.planArtifact(threadId, resolved, bytes, client, target);
           return (
             plan.existing ??
             artifacts.storeArtifact(
@@ -3189,7 +3191,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               client,
               undefined,
               false,
-              plan.page,
+              plan.version,
             )
           );
         });

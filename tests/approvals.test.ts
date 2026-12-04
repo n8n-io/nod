@@ -5810,25 +5810,25 @@ test(
         await writeFile(join(workspace, 'alert.n8n.json'), '{"nodes":[],"connections":{}}');
         const workflow = await artifacts.publishArtifact(id, 'alert.n8n.json', 'Rain alert', read);
         assert.equal(workflow.name, 'Rain alert.n8n.json');
-        assert.equal(workflow.page, undefined);
-        assert.deepEqual([published.page?.version, published.page?.title], [1, 'report']);
-        const page = published.page!.id;
+        assert.equal(workflow.version, undefined);
+        assert.deepEqual([published.version?.version, published.version?.title], [1, 'report']);
+        const entry = published.version!.id;
         const share = (path: string, target?: string) =>
           artifacts.publishArtifact(id, path, undefined, read, undefined, undefined, target);
         assert.equal((await share('report.html')).id, published.id);
         await writeFile(join(workspace, 'report.html'), '<title>Fixture  report</title><p>2</p>');
         const second = await share('report.html');
         assert.deepEqual(
-          [second.page?.id, second.page?.version, second.page?.title],
-          [page, 2, 'Fixture report'],
+          [second.version?.id, second.version?.version, second.version?.title],
+          [entry, 2, 'Fixture report'],
         );
         await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>3</p>');
         const copy = await share('copy.html');
-        assert.notEqual(copy.page?.id, page);
+        assert.notEqual(copy.version?.id, entry);
         await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>4</p>');
-        const third = await share('copy.html', page);
-        assert.deepEqual(third.page, {
-          id: page,
+        const third = await share('copy.html', entry);
+        assert.deepEqual(third.version, {
+          id: entry,
           version: 3,
           title: 'Fixture report',
         });
@@ -5848,33 +5848,38 @@ test(
               async (_threadId, path, maxBytes) => read(id, path, maxBytes),
               undefined,
               undefined,
-              page,
+              entry,
             )
           ).id,
           third.id,
         );
         await writeFile(join(workspace, 'deck.pptx'), 'synthetic deck');
-        assert.equal((await share('deck.pptx')).page, undefined);
-        await assert.rejects(share('copy.html', randomUUID()), /page is unavailable/);
-        await assert.rejects(share('alert.n8n.json', page), /Only an HTML file can update a page/);
-        const listed = JSON.parse((await request('GET', '/api/pages')).body).pages;
+        assert.equal((await share('deck.pptx')).version, undefined);
+        await assert.rejects(share('copy.html', randomUUID()), /artifact is unavailable/);
+        await assert.rejects(
+          share('alert.n8n.json', entry),
+          /Only an HTML file can update an artifact/,
+        );
+        const listed = JSON.parse((await request('GET', '/api/artifacts')).body).artifacts;
         const found = async (q: string) =>
-          JSON.parse((await request('GET', `/api/pages?q=${q}`)).body).pages.map(
+          JSON.parse((await request('GET', `/api/artifacts?q=${q}`)).body).artifacts.map(
             (item: { id: string }) => item.id,
           );
-        assert.deepEqual((await found('FIXTURE%20rep')).sort(), [page, copy.page!.id].sort());
+        assert.deepEqual((await found('FIXTURE%20rep')).sort(), [entry, copy.version!.id].sort());
         assert.deepEqual(await found('100%25'), []);
-        const first = await artifacts.listPages(undefined, undefined, 1);
-        const rest = await artifacts.listPages(first.next, undefined, 50);
-        assert.equal(first.pages.length, 1);
+        const first = await artifacts.listArtifacts(undefined, undefined, 1);
+        const rest = await artifacts.listArtifacts(first.next, undefined, 50);
+        assert.equal(first.artifacts.length, 1);
         assert.equal(
-          rest.pages.some((item) => item.id === first.pages[0].id),
+          rest.artifacts.some((item) => item.id === first.artifacts[0].id),
           false,
         );
-        assert.equal(first.pages.length + rest.pages.length, listed.length);
-        assert.equal((await request('GET', '/api/pages?before=synthetic')).statusCode, 400);
-        assert.equal(listed.find((item: { id: string }) => item.id === page).version, 3);
-        const versions = JSON.parse((await request('GET', `/api/pages/${page}`)).body).versions;
+        assert.equal(first.artifacts.length + rest.artifacts.length, listed.length);
+        assert.equal((await request('GET', '/api/artifacts?before=synthetic')).statusCode, 400);
+        assert.equal(listed.find((item: { id: string }) => item.id === entry).version, 3);
+        const versions = JSON.parse(
+          (await request('GET', `/api/artifacts/${entry}/versions`)).body,
+        ).versions;
         assert.deepEqual(
           versions.map((item: { version: number }) => item.version),
           [3, 2, 1],
@@ -5885,13 +5890,16 @@ test(
           ownerId: 'another-owner',
           localRoot: dataRoot,
         });
-        assert.deepEqual((await foreign.listPages()).pages, []);
-        assert.deepEqual(await foreign.readPage(page), []);
+        assert.deepEqual((await foreign.listArtifacts()).artifacts, []);
+        assert.deepEqual(await foreign.readArtifactVersions(entry), []);
         await assert.rejects(
-          foreign.publishArtifact(id, 'copy.html', undefined, read, undefined, undefined, page),
-          /page is unavailable/,
+          foreign.publishArtifact(id, 'copy.html', undefined, read, undefined, undefined, entry),
+          /artifact is unavailable/,
         );
-        assert.equal((await request('GET', `/api/pages/${randomUUID()}`)).statusCode, 404);
+        assert.equal(
+          (await request('GET', `/api/artifacts/${randomUUID()}/versions`)).statusCode,
+          404,
+        );
         const note = randomUUID();
         const emptyNote = randomUUID();
         await db.pool.query(
@@ -5909,13 +5917,23 @@ test(
           ],
         );
         assert.equal(
-          (await foreign.deletePage(copy.page!.id).then(() => request('GET', copy.url))).statusCode,
+          (await foreign.deleteArtifact(copy.version!.id).then(() => request('GET', copy.url)))
+            .statusCode,
           200,
         );
-        assert.equal((await request('DELETE', `/api/pages/${copy.page!.id}`)).statusCode, 200);
+        assert.equal(
+          (await request('DELETE', `/api/artifacts/${copy.version!.id}`)).statusCode,
+          200,
+        );
         assert.equal((await request('GET', copy.url)).statusCode, 404);
-        assert.equal((await request('GET', `/api/pages/${copy.page!.id}`)).statusCode, 404);
-        assert.equal((await request('DELETE', `/api/pages/${copy.page!.id}`)).statusCode, 404);
+        assert.equal(
+          (await request('GET', `/api/artifacts/${copy.version!.id}/versions`)).statusCode,
+          404,
+        );
+        assert.equal(
+          (await request('DELETE', `/api/artifacts/${copy.version!.id}`)).statusCode,
+          404,
+        );
         const updatedNote = (
           await db.pool.query('SELECT text,attachments,hidden_at FROM messages WHERE id=$1', [note])
         ).rows[0];
@@ -5931,15 +5949,18 @@ test(
           null,
         );
         assert.equal(
-          (await db.pool.query('SELECT 1 FROM artifacts WHERE page_id=$1', [copy.page!.id]))
-            .rowCount,
+          (
+            await db.pool.query('SELECT 1 FROM artifacts WHERE artifact_group_id=$1', [
+              copy.version!.id,
+            ])
+          ).rowCount,
           0,
         );
-        assert.equal((await request('GET', `/api/pages/${page}`)).statusCode, 200);
+        assert.equal((await request('GET', `/api/artifacts/${entry}/versions`)).statusCode, 200);
         await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [[note, emptyNote]]);
-        await assert.rejects(share('copy.html', copy.page!.id), /page is unavailable/);
+        await assert.rejects(share('copy.html', copy.version!.id), /artifact is unavailable/);
         const again = await share('copy.html');
-        assert.notEqual(again.page?.id, copy.page!.id);
+        assert.notEqual(again.version?.id, copy.version!.id);
         const response = await request('GET', published.url);
         assert.equal(response.statusCode, 200);
         await db.pool.query('UPDATE artifacts SET owner_id=$2 WHERE id=$1', [

@@ -1082,8 +1082,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .parse(request.body);
     return artifacts.renewUploads(ids);
   });
-  app.get<{ Querystring: { before?: string; q?: string } }>('/api/pages', async (request) =>
-    artifacts.listPages(
+  app.get<{ Querystring: { before?: string; q?: string } }>('/api/artifacts', async (request) =>
+    artifacts.listArtifacts(
       z
         .string()
         .refine((value) => {
@@ -1099,14 +1099,14 @@ export async function createApp(dependencies: AppDependencies = {}) {
       z.string().trim().min(1).max(200).optional().parse(request.query.q),
     ),
   );
-  app.get<{ Params: { id: string } }>('/api/pages/:id', async (request, reply) => {
-    const versions = await artifacts.readPage(request.params.id);
-    if (!versions.length) return reply.code(404).send({ error: 'Page not found.' });
+  app.get<{ Params: { id: string } }>('/api/artifacts/:id/versions', async (request, reply) => {
+    const versions = await artifacts.readArtifactVersions(request.params.id);
+    if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
     return { versions };
   });
-  app.delete<{ Params: { id: string } }>('/api/pages/:id', async (request, reply) => {
-    if (!(await artifacts.deletePage(request.params.id)))
-      return reply.code(404).send({ error: 'Page not found.' });
+  app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
+    if (!(await artifacts.deleteArtifact(request.params.id)))
+      return reply.code(404).send({ error: 'Artifact not found.' });
     refresh();
     return { ok: true };
   });

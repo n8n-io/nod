@@ -924,11 +924,11 @@ export const toolDefinitions = {
   ),
   share_file: defineTool(
     'share_file',
-    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Sharing an HTML file again from the same path after its content changed saves a new version of that page; the result gives page {id,version}. To update a page from a file at another path, such as a copy in workspaceAttachments, pass its page id.',
+    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Sharing an HTML file again from the same path after its content changed saves a new version of that artifact; the result gives version {id,version}. To update an artifact from a file at another path, such as a copy in workspaceAttachments, pass its version id as artifact.',
     Type.Object({
       path: Type.String(),
       name: Type.Optional(Type.String()),
-      page: Type.Optional(uuid),
+      artifact: Type.Optional(uuid),
     }),
     true,
   ),
@@ -1866,7 +1866,7 @@ export function nodTools(
         };
       return result;
     }),
-    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name, p.page)),
+    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name, p.artifact)),
     bind(toolDefinitions.create_audio, async (p) => {
       if (!context.createAudio)
         throw new Error('Audio generation is not available in this runtime.');

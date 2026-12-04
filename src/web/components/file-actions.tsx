@@ -361,5 +361,6 @@ export function artifactFromPreview(item: ImagePreview): Artifact {
     mimeType: item.mimeType ?? 'application/octet-stream',
     size: item.size,
     url,
+    ...(item.version ? { version: item.version } : {}),
   };
 }

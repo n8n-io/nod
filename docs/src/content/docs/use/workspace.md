@@ -115,16 +115,16 @@ When Nod puts a full workspace file path in a link or inline code in a reply, th
 
 Files Nod saves along the way stay private in the workspace until it shares them. Ask for one by name if you want it. Telegram and the WhatsApp QR connection receive shared files up to 50 MB each. With the WhatsApp Cloud API, open Nod to get files. See [Telegram and WhatsApp](/use/channels/).
 
-## Find a page again
+## Find an artifact again
 
-Every HTML page Nod makes is kept on **Pages**, outside the conversation it came from. Each one shows a small preview, its title, its version and when it was last saved. Select one to open it in the panel. Pages are listed with the most recently changed first. Type in **Search** to show only the pages whose title contains those words.
+Every HTML page Nod makes is kept on **Artifacts**, outside the conversation it came from. Each one shows a small preview, its title, its version and when it was last saved. Select one to open it in the panel. Artifacts are listed with the most recently changed first. Type in **Search** to show only the ones whose title contains those words.
 
-When you ask Nod to change a page, it saves a new version of the same page instead of a new file. Use the picker in the panel's title to open an earlier version. To ask for a change from **Pages**, select **Use in message** in the panel: Nod opens the chat with that page attached.
+When you ask Nod to change a page, it saves a new version of the same artifact instead of a new file. Use the picker in the panel's title to open an earlier version. To ask for a change from **Artifacts**, select **Use in message** in the panel: Nod opens the chat with that artifact attached.
 
-| What you see  | What it means                                     |
-| ------------- | ------------------------------------------------- |
-| **Version 3** | The page has been changed twice since Nod made it |
-| The date      | When the latest version was saved                 |
+| What you see  | What it means                                         |
+| ------------- | ----------------------------------------------------- |
+| **Version 3** | The artifact has been changed twice since Nod made it |
+| The date      | When the latest version was saved                     |
 
 ### Export a page
 
@@ -132,11 +132,11 @@ Select **Download** in the panel's toolbar and choose **HTML file** or **PDF**.
 
 **PDF** opens your system's print window. Choose **Save as PDF** there. The page prints in the light theme. Nod prints a page in a separate locked frame where the page's own scripts do not run, so a printed page shows what is on it before any script changes it.
 
-Pages are private to you. Nod has no link that another person can open. To give someone a page, download it and send the file. A page is one file that needs no internet connection, so it opens the same way on their computer.
+Artifacts are private to you. Nod has no link that another person can open. To give someone a page, download it and send the file. A page is one file that needs no internet connection, so it opens the same way on their computer.
 
-### Delete a page
+### Delete an artifact
 
-A page keeps every version until you delete it. Select the bin on a page in **Pages**, then **Delete**. This removes every version and also takes the page out of the chat it was made in. It cannot be undone. The file Nod wrote in its workspace stays there, so Nod can share it again if you ask. [Remove all data](/trust/privacy/#delete-your-data) deletes every page.
+An artifact keeps every version until you delete it. Select the bin on an artifact in **Artifacts**, then **Delete**. This removes every version and also takes the artifact out of the chat it was made in. It cannot be undone. The file Nod wrote in its workspace stays there, so Nod can share it again if you ask. [Remove all data](/trust/privacy/#delete-your-data) deletes every artifact.
 
 ## One workspace for all tasks
 
