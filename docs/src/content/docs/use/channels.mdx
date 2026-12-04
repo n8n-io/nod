@@ -1,25 +1,60 @@
 ---
-title: Telegram and WhatsApp
-description: Chat with Nod from Telegram or WhatsApp, set up each channel, and finish private steps such as sign-in and payments in the Nod app.
+title: Telegram, WhatsApp, and Discord
+description: Connect a private chat channel to Nod and finish sign-in and payment steps in the Nod app.
 sidebar:
   order: 7
 ---
 
 import { Steps, TabItem, Tabs } from '@astrojs/starlight/components';
 
-You can chat with Nod from Telegram or WhatsApp. It's the same conversation, memory and tasks as in the Nod app.
+You can chat with Nod from Telegram, WhatsApp, or Discord. It's the same conversation, memory, and tasks as in the Nod app.
+
+For a personal Discord bot, see [Set up Discord](#set-up-discord). Discord connects without a public callback address.
 
 With the desktop app's local assistant, channels reply only while Nod is on, on an awake computer with an internet connection and the channel connected. Closing the window keeps Nod on. While a channel is connected and the computer is plugged in, [Keep this computer awake when plugged in](/get-started/install-desktop/#keep-your-computer-awake) stops it from sleeping when it's left idle. Turning off Nod or sleeping the computer stops live replies. Messages sent while Nod is stopped may arrive after it restarts and reconnects, but Nod does not read old WhatsApp history. If no reply appears, send the message again.
 
 With a [self-hosted server](/deploy/self-host/), channels stay connected while the server runs. You can close the web or desktop app.
 
-If the desktop app runs Nod, quitting it stops Telegram and WhatsApp replies. The computer must stay awake. Reconnect cannot receive messages while Nod is stopped.
+If the desktop app runs Nod, quitting it stops Telegram, WhatsApp, and Discord replies. The computer must stay awake. Reconnect cannot receive messages while Nod is stopped.
 
-Nod replies in the app you wrote from. Schedule results, nudges and other messages Nod starts on its own also go to the chat app you used last, Telegram or WhatsApp, if you've written from one. Pressing **Start** in Telegram, or sending the message that links another phone to WhatsApp, counts as writing from it. Everything also shows in the chat in the Nod app.
+Nod replies in the app you wrote from. Schedule results, nudges and other messages Nod starts on its own also go to the chat app you used last, Telegram, WhatsApp, or Discord, if you've written from one. Pressing **Start** in Telegram, or sending the message that links another phone to WhatsApp, counts as writing from it. Everything also shows in the chat in the Nod app.
 
-Until you connect a channel, Nod offers one when you save a new schedule: **Telegram** or **WhatsApp** opens its setup here, and **Not now** stops the offer for good. See [Get results on your phone](/use/schedules/#get-results-on-your-phone).
+Until you connect a channel, Nod offers one when you save a new schedule: **Telegram**, **WhatsApp**, or **Discord** opens its setup here, and **Not now** stops the offer for good. See [Get results on your phone](/use/schedules/#get-results-on-your-phone).
 
 Nod uses your conversation language for pairing notices and private-step guidance. Its model writes the message; the server adds permitted file links and keeps private sign-in and payment links out of chat apps. If an attachment cannot be read, its caption still helps set the recovery message’s language; the failed attachment does not start a task.
+
+## Set up Discord
+
+Discord works only in the private chat between your account and your bot. Nod ignores servers, group DMs, other users, and bots.
+
+<Steps>
+
+1. Open **Channels → Discord → Connect**.
+2. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications). Open **Bot**, generate a token, and paste it into **Bot token** in Nod. Select **Connect bot**.
+3. Leave **Interactions Endpoint URL** empty. Nod receives messages and buttons through an outgoing Gateway connection. No privileged intents are needed.
+4. Install the bot in a server you control using the `bot` OAuth scope. Don't grant **Administrator**. Open the bot's profile from that server and start a direct message.
+5. Copy the pairing command from Nod and send it as an ordinary message in that DM. It is not a registered slash command. The code works once, for 15 minutes. Keep it private: the account sending it becomes the allowed account.
+6. Wait for Nod to show your linked account, then send your request.
+
+</Steps>
+
+![Discord setup in Channels, with instructions for creating a bot and an empty token field.](../../../assets/screens/discord-setup.png)
+
+Nod stores the bot token encrypted. It never sends it to the model. Select **Link another account** to replace the allowed account. The old account stays allowed until the new account sends the new code. A code is shown only when issued. If you close setup, select **Link your account** to issue another.
+
+Discord shares Nod's existing conversation and task routing. Reply to a task message to continue that task. Schedule results and messages Nod starts use your most recently used chat channel, including Discord. Everything also appears in Nod.
+
+Text task controls such as `/tasks`, `/status`, and `/stop` work as ordinary messages. They aren't registered Discord slash commands. Nod shows typing while your work runs. It sends Unicode reactions; custom server emoji aren't supported.
+
+Images, documents, video, and audio use Nod's existing file and speech handling. Discord files are limited to 10 MB each in Nod. Larger files stay in Nod. Long replies are split into messages. A file preparation failure doesn't prevent the text reply. A send with an unclear result isn't repeated automatically.
+
+For a short approval question without files, tap its action or refusal button. Reply directly with yes or no when buttons aren't available. Buttons also support simple single-choice questions. Recorded and expired buttons are removed when tapped. A tap never authorizes a different action. Passwords, website sign-in, and payment steps stay in Nod.
+
+The channel card shows connection failures and the last message received from you. Select **Reconnect** after correcting a revoked token or connection problem. To change the token, disconnect and connect the bot again. A bot with the wrong identity can't receive owner requests.
+
+Nod must run on an awake, online computer, or on a running self-hosted server. Gateway reconnects can resume a session, but Nod doesn't import old history. If a message sent during an interruption gets no reply, resend it after reconnecting.
+
+For environment-managed setup, see [Discord configuration](/deploy/configuration/#discord).
 
 ## Before you start
 
@@ -37,7 +72,7 @@ Replies keep their bold text, lists, links, quotes, and code. A table arrives as
 
 ## Set up a channel
 
-Open **Channels** in the sidebar, then select **Connect** on Telegram or WhatsApp. Nod checks your details before it saves them, and keeps them encrypted, outside the chat.
+Open **Channels** in the sidebar, then select **Connect** on Telegram, WhatsApp, or Discord. Nod checks your details before it saves them, and keeps them encrypted, outside the chat.
 
 If Telegram or the WhatsApp Cloud API rejects setup, Nod shows the service's HTTP status and reason. If Nod can't reach the service, it says so, and names the network error when it recognizes one, such as `ECONNREFUSED` or a timeout after 15 seconds. Submitted tokens and secrets are replaced with `[redacted]`. If webhook registration fails after setup was saved, the error also states that message delivery is unconfirmed.
 
@@ -173,7 +208,7 @@ Approval buttons work automatically in Telegram polling mode. If you set up a Te
 
 ## Private steps happen in the Nod app
 
-Passwords, saved logins, app sign-ins and payment approvals never go through a chat app. When a task started on Telegram or WhatsApp needs one, Nod asks you to open Nod. Finish the step there, and the task carries on and replies in the chat app.
+Passwords, saved logins, app sign-ins and payment approvals never go through a chat app. When a task started on Telegram, WhatsApp, or Discord needs one, Nod asks you to open Nod. Finish the step there, and the task carries on and replies in the chat app.
 
 ```mermaid
 sequenceDiagram

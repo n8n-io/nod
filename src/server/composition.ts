@@ -79,6 +79,7 @@ import type { UsageTelemetry } from '../ports/provider-usage.ts';
 import { agentModels, defaultEffort, defaultModel } from '../shared/model-defaults.ts';
 import { createChatSdkTransport } from '../providers/chat-sdk/index.ts';
 import { createWhatsAppLinkedTransport } from '../providers/chat-sdk/whatsapp.ts';
+import { createDiscordTransport } from '../providers/chat-sdk/discord.ts';
 import { combineMessagingTransports } from '../providers/chat-sdk/combined.ts';
 import { createChatSdkSetupVerifier } from '../providers/chat-sdk/settings.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
@@ -618,6 +619,12 @@ export function createDefaultAdapters(
       managed: managedChannelEnvironment(env),
       create: (environment) => {
         const configured = { ...env, ...environment };
+        const discord = createDiscordTransport({
+          enabled: configured.DISCORD_ENABLED === 'true',
+          token: configured.DISCORD_BOT_TOKEN,
+          accountId: configured.DISCORD_APPLICATION_ID,
+          allowedUserId: configured.DISCORD_ALLOWED_USER_ID,
+        });
         const mode =
           environment.WHATSAPP_MODE ??
           (environment.WHATSAPP_ENABLED === 'true' && environment.WHATSAPP_ACCESS_TOKEN
@@ -628,8 +635,9 @@ export function createDefaultAdapters(
           configured.WHATSAPP_POLICY_CONFIRMED !== 'true' ||
           !['linked', 'bot', 'self-chat'].includes(mode ?? '')
         )
-          return createChatSdkTransport(pool, configured);
+          return combineMessagingTransports(createChatSdkTransport(pool, configured), discord);
         return combineMessagingTransports(
+          discord,
           createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
           createWhatsAppLinkedTransport({
             allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
@@ -2125,7 +2133,12 @@ async function initializeApplication(
         event: 'owner_message_accepted',
         properties: {
           channel:
-            source === 'web' || source === 'telegram' || source === 'whatsapp' ? source : 'other',
+            source === 'web' ||
+            source === 'telegram' ||
+            source === 'whatsapp' ||
+            source === 'discord'
+              ? source
+              : 'other',
         },
       });
     };
