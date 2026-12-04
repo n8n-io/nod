@@ -287,6 +287,7 @@ export interface RuntimeContext {
     }>
   >;
   hasQueuedMessages?(): Promise<boolean>;
+  latestOwnerLanguage?(): Promise<{ at: string; text: string } | undefined>;
 }
 export interface RuntimeResult {
   status: 'succeeded' | 'waiting_credentials' | 'waiting_user';

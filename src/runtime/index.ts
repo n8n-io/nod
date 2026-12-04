@@ -177,6 +177,15 @@ const confirmationNotice = 'The confirmation question is in chat. Wait for the r
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
 const limitActions = new Set(['usage_get', 'limits_update']);
+const handedOffTools = new Set([
+  ...reportingTools,
+  'create_audio',
+  'memory',
+  'nod',
+  'react_to_message',
+  'skills',
+  'task',
+]);
 const dollars = (value: number) => `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
 const delimitedTools = new Set([
   'read_source',
@@ -406,6 +415,8 @@ export function createAgentRuntime(dependencies: {
     let answered = false;
     let lastNote = '';
     let reported = false;
+    let taskRecorded = false;
+    let languageChecked = false;
     let finalDelivered = false;
     let requestRevision = 0;
     let taskStartRevision: number | undefined;
@@ -664,6 +675,30 @@ export function createAgentRuntime(dependencies: {
             );
         }
         if (
+          context.taskContext &&
+          context.latestOwnerLanguage &&
+          !languageChecked &&
+          name === 'send_message' &&
+          (params as { intent?: unknown } | null)?.intent === 'final'
+        ) {
+          languageChecked = true;
+          const latest = await context.latestOwnerLanguage().catch(() => undefined);
+          if (latest && latest.at > (context.conversationLanguage?.owner?.at ?? ''))
+            throw new Error(
+              `Not sent: the owner wrote again after this task started (${latest.at}): ${JSON.stringify(latest.text)}. Write this message in the language of that latest message unless it is too short to tell, then call send_message again.`,
+            );
+        }
+        if (
+          coordinator &&
+          !nested &&
+          taskStartRevision === revision &&
+          !owed.length &&
+          !handedOffTools.has(name)
+        )
+          throw new Error(
+            'Not run: this request is already handed to a task, which does this work. Do not repeat it in chat. Start a task for any other request, or end the turn.',
+          );
+        if (
           context.spendingLimitReached &&
           !reportingTools.has(name) &&
           !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
@@ -753,6 +788,7 @@ export function createAgentRuntime(dependencies: {
             const delivery = output as ReplyDelivery;
             if (delivery.delivered && revision === requestRevision) finalDelivered = true;
           }
+          if (name === 'task' || name === 'share_file') taskRecorded = true;
           if (
             name === 'send_message' ||
             name === 'create_audio' ||
@@ -1779,6 +1815,31 @@ export function createAgentRuntime(dependencies: {
               if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
             }
           }
+        }
+      }
+      if (
+        context.taskContext &&
+        !context.automatic &&
+        status === 'succeeded' &&
+        !stopped &&
+        !reported &&
+        !taskRecorded &&
+        !finalText.trim()
+      ) {
+        try {
+          await session!.prompt(
+            instruct(
+              'You ended this task without sending anything, so the owner has no result. Call send_message {intent:"final"} now with the result of the task, or with what blocked it and the closest next step. Use ask_user only when blocked on a necessary question.',
+            ),
+            [],
+            undefined,
+          );
+          await settlePrompt();
+        } catch (error) {
+          if (stopped || signal.aborted) throw error;
+          modelError = undefined;
+          modelIncomplete = undefined;
+          contextExhausted = false;
         }
       }
       if (

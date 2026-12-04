@@ -225,7 +225,10 @@ export function backgroundVisibilitySql(sessionParam: string, boundary = 'bounda
   return `(m.created_at <= ${boundary}.at AND (u.id IS NULL OR u.session_id=${sessionParam}
     OR m.id=${boundary}.message_id
     OR u.id=${boundary}.parent_turn_id
-    OR (u.status IN ('succeeded','failed','cancelled') AND u.finished_at <= ${boundary}.at)))`;
+    OR (u.status IN ('succeeded','failed','cancelled') AND u.finished_at <= ${boundary}.at
+      AND NOT EXISTS (SELECT 1 FROM turns c WHERE c.owner_id=u.owner_id AND c.parent_turn_id=u.id
+        AND c.source='task' AND c.session_id<>${sessionParam}
+        AND (c.finished_at IS NULL OR c.finished_at > ${boundary}.at)))))`;
 }
 
 export async function loadConversationLanguage(
@@ -305,7 +308,7 @@ export function createCommunication(options: {
     const session = turnId
       ? (
           await options.pool.query<{ session_id: string }>(
-            'SELECT session_id FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND background',
+            "SELECT session_id FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND background AND source<>'task'",
             [turnId, options.ownerId, threadId],
           )
         ).rows[0]?.session_id
