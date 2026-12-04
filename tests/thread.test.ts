@@ -3970,6 +3970,83 @@ test(
         );
       });
 
+      await t.test('a task turn follows the language of a later owner message', async (t) => {
+        const later = 'Synthetic later language fixture';
+        const messageId = randomUUID();
+        t.after(() => db.pool.query('DELETE FROM messages WHERE id=$1', [messageId]));
+        const [task, event] = await transaction(async (client) => {
+          const ids = [
+            await thread.enqueueTurn('Synthetic language task', { source: 'task', client }),
+            await thread.enqueueTurn('Synthetic language event', { source: 'event', client }),
+          ];
+          await client.query(
+            "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,$2,$3,'user',$4,now()+interval '1 second')",
+            [messageId, ownerId, threadId, later],
+          );
+          return ids;
+        }, db.pool);
+        await waitFor(settled(task));
+        await waitFor(settled(event));
+        assert.equal(ran(task)!.conversationLanguage?.owner?.text, later);
+        assert.notEqual(ran(event)!.conversationLanguage?.owner?.text, later);
+      });
+
+      await t.test('a background turn does not see a request a task is still doing', async (t) => {
+        const { backgroundVisibilitySql } = await import('../src/server/communication.ts');
+        const [handed, answered, task, event] = [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+        ];
+        const pending = 'Synthetic request handed to a task';
+        const done = 'Synthetic request answered in chat';
+        t.after(async () => {
+          await db.pool.query('DELETE FROM messages WHERE turn_id=ANY($1::uuid[])', [
+            [handed, answered],
+          ]);
+          await db.pool.query('DELETE FROM turns WHERE id=ANY($1::uuid[])', [
+            [event, task, handed, answered],
+          ]);
+        });
+        for (const [turn, text] of [
+          [handed, pending],
+          [answered, done],
+        ]) {
+          await db.pool.query(
+            "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,finished_at) VALUES($1,$2,$3,$3,'user',$4,'succeeded',false,now()-interval '1 second',now())",
+            [turn, ownerId, threadId, text],
+          );
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,created_at) VALUES($1,$2,$3,$4,'user',$5,now()-interval '1 second')",
+            [randomUUID(), ownerId, threadId, turn, text],
+          );
+        }
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,waiting_reason,background,started_at,parent_turn_id) VALUES($1,$2,$3,$4,'task',$5,'waiting','approval',true,now(),$6)",
+          [task, ownerId, threadId, randomUUID(), pending, handed],
+        );
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,created_at) VALUES($1,$2,$3,$1,'event','Synthetic inbox event','succeeded',true,now()+interval '1 second')",
+          [event, ownerId, threadId],
+        );
+        const visible = async () =>
+          (
+            await db.pool.query<{ text: string }>(
+              `WITH boundary AS (SELECT created_at AS at,parent_turn_id,message_id FROM turns WHERE id=$1)
+               SELECT m.text FROM messages m CROSS JOIN boundary
+               LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+               WHERE m.turn_id=ANY($2::uuid[]) AND ${backgroundVisibilitySql('$1')}`,
+              [event, [handed, answered]],
+            )
+          ).rows.map(({ text }) => text);
+        assert.deepEqual(await visible(), [done]);
+        await db.pool.query("UPDATE turns SET status='succeeded',finished_at=now() WHERE id=$1", [
+          task,
+        ]);
+        assert.deepEqual((await visible()).sort(), [done, pending].sort());
+      });
+
       await t.test('a reached spending limit pauses all but owner messages', async (t) => {
         const raced = await thread.submitUserMessage('limit race fixture');
         await waitFor(settled(raced.turnId));

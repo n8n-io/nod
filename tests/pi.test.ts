@@ -3137,6 +3137,61 @@ test('a turn posts its opening line and final reply, shows the lines between as 
   }
 });
 
+test('a task that ends without sending anything is asked once for its result', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-silent-task-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const instructions: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async (text) => {
+          instructions.push(text);
+          const answer = text.includes('without sending anything')
+            ? 'The synthetic result is ready.'
+            : '';
+          input.onEvent({ type: 'message_start' });
+          input.onEvent({ type: 'final', text: answer });
+          input.onEvent({ type: 'message_end', status: 'succeeded' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  try {
+    const posted: string[] = [];
+    const result = await runtime.runTurn({
+      ...context(directory),
+      turnId: randomUUID(),
+      prompt: 'Synthetic silent task',
+      reply: async (text) => {
+        posted.push(text);
+      },
+      background: true,
+      taskContext: {
+        id: randomUUID(),
+        title: 'Synthetic silent task',
+        brief: 'Compare the synthetic figures.',
+        doneWhen: 'The comparison is delivered.',
+        revision: 1,
+      },
+    });
+    assert.equal(result.status, 'succeeded');
+    assert.equal(
+      instructions.filter((text) => text.includes('without sending anything')).length,
+      1,
+    );
+    assert.deepEqual(posted, ['The synthetic result is ready.']);
+    assert.equal(result.completed, 'The synthetic result is ready.');
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test('a question waits until a message sent mid-turn has its answer', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-answer-first-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -3424,6 +3479,14 @@ test('task handoff shows only the start message unless a steered request needs a
       expected: [],
     },
     {
+      name: 'chat work after the handoff',
+      earlyUpdate: false,
+      steer: false,
+      works: true,
+      final: 'I restarted the synthetic inbox review and will report back when it is done.',
+      expected: [],
+    },
+    {
       name: 'correction forwarded to a running task',
       earlyUpdate: false,
       steer: false,
@@ -3437,6 +3500,7 @@ test('task handoff shows only the start message unless a steered request needs a
       const posted: string[] = [];
       const incoming: string[] = [];
       const steeredId = randomUUID();
+      let refused = '';
       const runtime = createAgentRuntime({
         agent: {
           open: async (input) => ({
@@ -3471,6 +3535,14 @@ test('task handoff shows only the start message unless a steered request needs a
                     message: startMessage,
                     ...('startsSteered' in scenario ? { request: steeredId } : {}),
                   });
+              if ('works' in scenario)
+                refused = await input.tools
+                  .find((tool) => tool.name === 'manage_apps')!
+                  .execute({ action: 'list' })
+                  .then(
+                    () => '',
+                    (error: Error) => error.message,
+                  );
               if (!('steerBefore' in scenario && scenario.steerBefore))
                 incoming.push(...((await input.nextMessages?.()) ?? []).map((item) => item.text));
               input.onEvent({ type: 'message_start' });
@@ -3513,6 +3585,7 @@ test('task handoff shows only the start message unless a steered request needs a
         assert.equal(result.status, 'succeeded');
         assert.deepEqual(posted, scenario.expected);
         assert.equal(incoming.length, scenario.steer ? 1 : 0);
+        assert.equal(/already handed to a task/.test(refused), 'works' in scenario);
       } finally {
         await runtime.dispose();
       }

@@ -177,6 +177,14 @@ const confirmationNotice = 'The confirmation question is in chat. Wait for the r
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
 const limitActions = new Set(['usage_get', 'limits_update']);
+const handedOffTools = new Set([
+  ...reportingTools,
+  'create_audio',
+  'memory',
+  'react_to_message',
+  'skills',
+  'task',
+]);
 const dollars = (value: number) => `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
 const delimitedTools = new Set([
   'read_source',
@@ -663,6 +671,16 @@ export function createAgentRuntime(dependencies: {
               'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
             );
         }
+        if (
+          coordinator &&
+          !nested &&
+          taskStartRevision === revision &&
+          !owed.length &&
+          !handedOffTools.has(name)
+        )
+          throw new Error(
+            'Not run: this request is already handed to a task, which does this work. Do not repeat it in chat. Start a task for any other request, or end the turn.',
+          );
         if (
           context.spendingLimitReached &&
           !reportingTools.has(name) &&
@@ -1779,6 +1797,29 @@ export function createAgentRuntime(dependencies: {
               if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
             }
           }
+        }
+      }
+      if (
+        context.taskContext &&
+        status === 'succeeded' &&
+        !stopped &&
+        !reported &&
+        !finalText.trim()
+      ) {
+        try {
+          await session!.prompt(
+            instruct(
+              'You ended this task without sending anything, so the owner has no result. Call send_message {intent:"final"} now with the result of the task, or with what blocked it and the closest next step. Use ask_user only when blocked on a necessary question.',
+            ),
+            [],
+            undefined,
+          );
+          await settlePrompt();
+        } catch (error) {
+          if (stopped || signal.aborted) throw error;
+          modelError = undefined;
+          modelIncomplete = undefined;
+          contextExhausted = false;
         }
       }
       if (
