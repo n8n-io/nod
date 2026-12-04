@@ -924,7 +924,7 @@ export const toolDefinitions = {
   ),
   share_file: defineTool(
     'share_file',
-    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Pages. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives page {id,version,type}. To update an entry from a file at another path, such as a copy in workspaceAttachments, pass its page id.',
+    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Pages, except contact cards (.vcf) and location.json. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives page {id,version,type}. To update an entry from a file at another path, such as a copy in workspaceAttachments, pass its page id.',
     Type.Object({
       path: Type.String(),
       name: Type.Optional(Type.String()),

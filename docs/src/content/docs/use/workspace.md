@@ -117,7 +117,7 @@ Files Nod saves along the way stay private in the workspace until it shares them
 
 ## Find a file again
 
-Every file Nod shares is kept on **Pages**, outside the conversation it came from: pages, documents, presentations, spreadsheets, images and other files. Each one shows a small preview, its title, its type, its version and when it was last saved. Select one to open it in the panel. Type in **Search** to show only the ones whose title contains those words.
+Every file Nod shares from its workspace is kept on **Pages**, outside the conversation it came from: pages, documents, presentations, spreadsheets, images and other files. Each one shows a small preview, its title, its type, its version and when it was last saved. Select one to open it in the panel. Type in **Search** to show only the ones whose title contains those words.
 
 The buttons next to the search box change how the files are shown. Nod remembers both choices in this browser.
 
@@ -132,13 +132,13 @@ Select a type under the search box to show only that type, and select it again t
 | ---------- | ----------------------------------------------------------------- |
 | **Docs**   | HTML pages, PDF, Word, Markdown, text and code files              |
 | **Slides** | PowerPoint presentations                                          |
-| **Data**   | Excel and CSV files                                               |
+| **Data**   | Excel, OpenDocument, CSV and TSV files                            |
 | **Images** | Pictures and charts                                               |
 | **Files**  | Everything else, such as archives, audio, video and n8n workflows |
 
-Contact cards and locations Nod sends to a chat app are not kept.
+Files Nod makes outside its workspace, such as screenshots and voice replies, are not kept. Neither are contact cards and locations Nod sends to a chat app.
 
-When you ask Nod to change a file it made, it saves a new version of the same entry instead of a new one. Nod matches a file to its earlier version by its name within the conversation, so two different results need different names. Use the picker in the panel's title to open an earlier version. To ask for a change from **Pages**, select **Use in message** in the panel: Nod opens the chat with that page attached.
+When you ask Nod to change a file it made, it saves a new version of the same entry instead of a new one. Nod matches a file to its earlier version by where it is saved in the conversation's workspace: its folder and file name. Two different results need different file names, and a file saved again without any change keeps its version. Use the picker in the panel's title to open an earlier version. To ask for a change from **Pages**, select **Use in message** in the panel: Nod opens the chat with that page attached.
 
 | What you see  | What it means                                     |
 | ------------- | ------------------------------------------------- |
@@ -149,14 +149,15 @@ When you ask Nod to change a file it made, it saves a new version of the same en
 
 Select **Download** in the panel's toolbar. Some files offer a second format next to the original:
 
-| File                              | Formats                        |
-| --------------------------------- | ------------------------------ |
-| HTML page                         | **HTML file** or **PDF**       |
-| Markdown                          | **Markdown file** or **PDF**   |
-| CSV or TSV                        | The original or **Excel file** |
-| Excel or OpenDocument spreadsheet | **Excel file** or **CSV file** |
+| File                     | Formats                               |
+| ------------------------ | ------------------------------------- |
+| HTML page                | **HTML file** or **PDF**              |
+| Markdown                 | **Markdown file** or **PDF**          |
+| CSV or TSV               | The original or **Excel file**        |
+| Excel spreadsheet        | **Excel file** or **CSV file**        |
+| OpenDocument spreadsheet | **OpenDocument file** or **CSV file** |
 
-Other files download as they are. Files over 4 MB download only in their original format.
+Other files download as they are. Files over 4 MB download only in their original format, apart from HTML pages, which can still be saved as PDF.
 
 **PDF** opens your system's print window. Choose **Save as PDF** there. The file prints in the light theme. Nod prints a page in a separate locked frame where the page's own scripts do not run, so a printed page shows what is on it before any script changes it. A Markdown file prints without its images.
 

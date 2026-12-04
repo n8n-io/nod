@@ -5878,7 +5878,9 @@ test(
             all.map((item) => item.id),
           );
           const times = all.map((item) => item.createdAt);
-          if (sort !== 'title')
+          const titles = all.map((item) => item.title.toLowerCase());
+          if (sort === 'title') assert.deepEqual(titles, titles.toSorted());
+          else
             assert.deepEqual(
               times,
               sort === 'newest' ? times.toSorted().reverse() : times.toSorted(),

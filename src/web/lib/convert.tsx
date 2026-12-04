@@ -13,12 +13,41 @@ export const exportFormats: Partial<
   spreadsheet: { format: 'csv', label: 'CSV file' },
 };
 
+export const expandedBytes = 200_000_000;
+
+export async function expandedSize(data: ArrayBuffer) {
+  const bytes = new Uint8Array(data);
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return 0;
+  const { unzipSync } = await import('fflate');
+  let total = 0;
+  unzipSync(bytes, {
+    filter: (file) => {
+      total += file.originalSize;
+      return false;
+    },
+  });
+  return total;
+}
+
+export function tabSeparated(name: string, mimeType: string) {
+  return /\.tsv$/i.test(name) || mimeType.includes('tab-separated');
+}
+
 export function csvDelimiter(text: string, name: string, mimeType: string) {
-  if (/\.tsv$/i.test(name) || mimeType.includes('tab-separated')) return '\t';
-  const line = text.slice(0, text.search(/\r?\n|$/));
-  return [',', ';', '\t']
-    .map((value) => ({ value, count: line.split(value).length }))
-    .sort((a, b) => b.count - a.count)[0].value;
+  if (tabSeparated(name, mimeType)) return '\t';
+  const counts = new Map([
+    [',', 0],
+    [';', 0],
+    ['\t', 0],
+  ]);
+  let quoted = false;
+  for (const char of text) {
+    if (char === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (char === '\n' || char === '\r') break;
+    else if (counts.has(char)) counts.set(char, counts.get(char)! + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0];
 }
 
 const plainNumber = /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/;
@@ -35,14 +64,19 @@ export async function exportFile(
   url: string,
   name: string,
   mimeType: string,
+  size: number,
   kind: AttachmentKind,
   format: ExportFormat,
 ) {
+  const tooLarge = (bytes: number) => {
+    if (kind !== 'html' && bytes > textPreviewBytes)
+      throw new Error('This file is too large to convert. Files up to 4 MB can be converted.');
+  };
+  tooLarge(size);
   const response = await fetch(url, { credentials: 'same-origin' });
   if (!response.ok) throw new Error(`The file could not be read (${response.status}).`);
   const data = await response.arrayBuffer();
-  if (data.byteLength > textPreviewBytes)
-    throw new Error('This file is too large to convert. Files up to 4 MB can be converted.');
+  tooLarge(data.byteLength);
   const stem = name.replace(/\.[a-z0-9]+$/i, '');
   if (format === 'pdf') {
     const text = new TextDecoder().decode(data);
@@ -88,6 +122,8 @@ export async function exportFile(
       `${stem}.xlsx`,
     );
   }
+  if ((await expandedSize(data)) > expandedBytes)
+    throw new Error('This spreadsheet is too large to convert.');
   const workbook = read(data, { type: 'array' });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) throw new Error('This spreadsheet has no sheets to convert.');

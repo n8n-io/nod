@@ -17,7 +17,7 @@ import { ExternalLink, FileText, Folder } from './icons';
 import { safeMessageLink } from '../lib/message-links';
 import { formatNumber } from '../lib/date-format';
 import { fileSize, textPreviewBytes } from '../lib/attachment-kind';
-import { csvDelimiter } from '../lib/convert';
+import { csvDelimiter, expandedBytes, expandedSize } from '../lib/convert';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
@@ -304,20 +304,6 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
 
 type Entry = { path: string; parts: string[]; folder: boolean; size: number };
 
-async function expandedSize(data: ArrayBuffer) {
-  const bytes = new Uint8Array(data);
-  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return 0;
-  const { unzipSync } = await import('fflate');
-  let total = 0;
-  unzipSync(bytes, {
-    filter: (file) => {
-      total += file.originalSize;
-      return false;
-    },
-  });
-  return total;
-}
-
 async function readArchive(buffer: ArrayBuffer) {
   const { unzipSync } = await import('fflate');
   const files: Entry[] = [];
@@ -511,7 +497,7 @@ export default function AttachmentData({
         if (data.byteLength > limits[kind]) throw new Error('File too large');
         if (
           ['spreadsheet', 'document', 'presentation'].includes(kind) &&
-          (await expandedSize(data)) > 200_000_000
+          (await expandedSize(data)) > expandedBytes
         )
           throw new Error('File too large');
         const next =

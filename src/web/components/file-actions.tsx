@@ -11,7 +11,7 @@ import { Button } from './ui';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from './action-menu';
-import { exportFile, exportFormats } from '../lib/convert';
+import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
 
 export function reuseFile(
   item: ImagePreview,
@@ -123,8 +123,8 @@ export function FileActions({
       : kind === 'markdown'
         ? 'Markdown file'
         : kind === 'spreadsheet'
-          ? 'Excel file'
-          : `${/\.tsv$/i.test(item.name) ? 'TSV' : 'CSV'} file`;
+          ? `${/\.ods$/i.test(item.name) || artifact.mimeType.includes('opendocument') ? 'OpenDocument' : 'Excel'} file`
+          : `${tabSeparated(item.name, artifact.mimeType) ? 'TSV' : 'CSV'} file`;
   if (!ownedArtifactUrl(artifact.url)) return null;
   async function run(action: string, origin?: HTMLElement, capture = analyticsForCurrentSession()) {
     if (action === 'reuse') {
@@ -137,7 +137,14 @@ export function FileActions({
     if (activeId.current === id) setBusy(true);
     try {
       if (action === 'export' && converted && kind !== 'file') {
-        await exportFile(artifact.url, item.name, artifact.mimeType, kind, converted.format);
+        await exportFile(
+          artifact.url,
+          item.name,
+          artifact.mimeType,
+          item.size,
+          kind,
+          converted.format,
+        );
         capture('artifact_action', {
           kind,
           location,

@@ -178,7 +178,8 @@ export function Pages() {
   const older = loaded?.pages ?? [];
   const next = loaded ? loaded.next : data?.next;
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderFailed, setOlderFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const olderFailed = failed === filter;
   const [opened, setOpened] = useState<{ page: Page; versions: PageVersion[] } | null>(null);
   const [deleting, setDeleting] = useState<Page | null>(null);
   const [busy, setBusy] = useState(false);
@@ -221,7 +222,7 @@ export function Pages() {
   const loadOlder = async () => {
     if (!next) return;
     setLoadingOlder(true);
-    setOlderFailed(false);
+    setFailed(null);
     try {
       const result = await api<PageList>(
         `/api/pages?before=${encodeURIComponent(next)}${filter && `&${filter}`}`,
@@ -233,7 +234,7 @@ export function Pages() {
         next: result.next,
       });
     } catch {
-      if (current.current === filter) setOlderFailed(true);
+      setFailed(filter);
     } finally {
       setLoadingOlder(false);
     }
