@@ -15,6 +15,7 @@ import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
+import { whatsappText } from '../src/providers/chat-sdk/format.ts';
 import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
@@ -701,6 +702,25 @@ function describeChannelSchedule(
     details: { scheduleDefinition: definition },
   });
 }
+
+test('WhatsApp shows a whole literal marker run as code', () => {
+  for (const [markdown, expected] of [
+    ['**Total:**5 items', '`**Total:**`5 items'],
+    ['**서울(강남)**에서', '`**서울(강남)**`에서'],
+    ['- **Note:**see below', '- `**Note:**`see below'],
+    ['**x:**5 **y:**6', '`**x:**`5 `**y:**`6'],
+    ['~~old:~~new', '`~~old:~~`new'],
+    ['Type \\*text\\* to bold, 5*3*2 stays.', 'Type `*text*` to bold, 5*3*2 stays.'],
+    ['**Total:** 5 items', '*Total:* 5 items'],
+    ['Use ** here.', 'Use `**` here.'],
+    ['literal **** and text', 'literal `**``**` and text'],
+    ['__Key:__value', '`__Key:__`value'],
+    ['**Key:****value**', '`**Key:**`*value*'],
+    ['***Important:***Read', '`***`Important:`***`Read'],
+    ['**Example: \\*bold\\*\\*text\\***', '*Example: `*bold*``*text*`*'],
+  ])
+    assert.equal(whatsappText(markdown), expected);
+});
 
 test('channel transports check literal instructions against their actual formatting and split rules', async (t) => {
   const sdk = createChatSdkTransport({} as pg.Pool, fixtureEnv);
