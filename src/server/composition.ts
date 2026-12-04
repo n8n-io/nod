@@ -1092,6 +1092,7 @@ async function initializeApplication(
     firstBrief: {
       connected: async () =>
         (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
+      modelReady: () => adapters.model.configured,
       timeZone: async () => (await getPreferences()).timeZone,
     },
     phoneOffer,
@@ -2822,6 +2823,19 @@ async function initializeApplication(
     traces: adapters.traces?.available ?? false,
     onTraces: (enabled) => adapters.traces?.configure({ enabled }),
     updatesEmail: onboardingProfile.available,
+    usageContext: async () => {
+      const count = async (sql: string) =>
+        (await pool.query<{ n: number }>(sql, [ownerId])).rows[0]?.n ?? 0;
+      const [connectedApps, schedules, completedTasks, connectedChannels] = await Promise.all([
+        count(
+          'SELECT count(DISTINCT slug)::int AS n FROM app_connections WHERE owner_id=$1 AND account_id IS NOT NULL AND NOT revoked AND account_active',
+        ),
+        count('SELECT count(*)::int AS n FROM schedules WHERE owner_id=$1 AND enabled'),
+        count("SELECT count(*)::int AS n FROM tasks WHERE owner_id=$1 AND state='done'"),
+        count('SELECT count(*)::int AS n FROM channel_settings WHERE owner_id=$1 AND enabled'),
+      ]);
+      return { connectedApps, schedules, completedTasks, connectedChannels };
+    },
   }).register(app);
   ledger.registerRoutes(app);
   activityLog.registerRoutes(app);

@@ -38,6 +38,7 @@ const Usage = lazy(() => import('./pages/usage').then((m) => ({ default: m.Usage
 const Vault = lazy(() => import('./pages/vault').then((m) => ({ default: m.Vault })));
 const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
 const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
+const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
 const Payment = lazy(() => import('./pages/payment').then((m) => ({ default: m.Payment })));
 const Scheduled = lazy(() => import('./pages/tasks').then((m) => ({ default: m.Scheduled })));
 const PreparedWork = lazy(() =>
@@ -228,6 +229,7 @@ function Workspace({
       {!settingsPage(path) && (
         <Sidebar
           path={path}
+          collapsed={collapsed}
           unreadCount={unread.count}
           unreadPending={unread.pending}
           presence={
@@ -310,6 +312,7 @@ function Workspace({
                 />
               )}
               {path === '/channels' && <Channels />}
+              {path === '/artifacts' && <Artifacts />}
               {path === '/tasks' && (
                 <Scheduled onAsk={askInChat} activity={connected ? state?.activity : undefined} />
               )}
@@ -566,11 +569,15 @@ function AuthenticatedApp({
     theme: session.settings!.theme,
     usageData: session.settings!.usageData,
     traces: session.capabilities.traces ? session.settings!.traces : undefined,
+    teamBotsNotified: session.settings!.teamBotsNotified,
+    teamBotsDismissed: session.settings!.teamBotsDismissed,
     saving,
     onSettings: openSettings,
     onTheme: (theme) => onAccountUpdate({ theme }),
     onUsageData: (usageData) => onAccountUpdate({ usageData }),
     onTraces: (traces) => onAccountUpdate({ traces }),
+    onTeamBotsNotify: () => onAccountUpdate({ teamBotsNotified: true }),
+    onTeamBotsDismiss: () => onAccountUpdate({ teamBotsDismissed: true }),
   };
   const allowed = path !== '/browser' || session.capabilities.developer;
   const payment = /^\/payments\/([^/]+)\/?$/.exec(path);

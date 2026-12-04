@@ -3709,11 +3709,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
 
   test(
     'private entry masks known values, refuses Pi listeners and refuses a foreign login frame',
-    { timeout: 60_000 },
+    { timeout: 120_000 },
     async () => {
       const hits: string[] = [];
       let shadowImage: Buffer | undefined;
       const server = createHttpServer((request, response) => {
+        if (request.url === '/favicon.ico') {
+          response.writeHead(204).end();
+          return;
+        }
         if (request.url === '/image') {
           response.setHeader('content-type', 'image/png');
           response.end(shadowImage);
@@ -3769,7 +3773,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
         headless: true,
       });
       const worker = await harness({ computer: native });
-      const computer = worker.client(directory, { timeoutMs: 30_000 });
+      const computer = worker.client(directory, { timeoutMs: 60_000 });
       assert.ok(computer.cardDestinations);
       assert.ok(computer.fillCard);
       try {

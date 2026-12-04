@@ -51,6 +51,31 @@ const runTurn = `JOIN LATERAL (
   ORDER BY CASE WHEN u.status='running' THEN 0 WHEN u.status='queued' THEN 1
     WHEN ${waitingTurnSql('u')} THEN 2 ELSE 3 END,u.created_at DESC,u.id DESC LIMIT 1
 ) u ON true`;
+const runColumns = `r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "turnId",
+  r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
+  u.status,u.error,r.observation,r.observed_at AS "observedAt",
+  m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
+  (u.status='succeeded' AND u.error IS NULL AND r.observation IS NULL AND NOT EXISTS (
+    SELECT 1 FROM turns st JOIN messages sm ON sm.turn_id=st.id AND sm.owner_id=st.owner_id
+    WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id) AND sm.role='assistant'
+  )) AS quiet,
+  to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"`;
+const runJoins = `${runTurn}
+  LEFT JOIN LATERAL (
+    SELECT m.id,left(m.text,4000) AS text
+    FROM turns st JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id
+    WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+      AND m.role='assistant' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+    ORDER BY (m.text<>'') DESC,st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
+  ) m ON true
+  LEFT JOIN LATERAL (
+    SELECT m.id
+    FROM turns st JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id
+    WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+      AND m.role='assistant' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+      AND jsonb_array_length(m.attachments)>0
+    ORDER BY st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
+  ) files ON true`;
 const timingSchema = z.object({
   kind: z.enum(['once', 'recurring']).default('recurring'),
   cron: z.string().trim().min(1).nullable().optional(),
@@ -120,6 +145,7 @@ export interface ScheduleDependencies {
   now?: () => Date;
   firstBrief?: {
     connected(): Promise<boolean>;
+    modelReady(): boolean;
     timeZone(): Promise<string | null>;
   };
   awakeMs?: () => number;
@@ -200,6 +226,7 @@ interface RunRow {
   messageId: string | null;
   messageText: string | null;
   attachmentMessageId: string | null;
+  quiet: boolean;
   cursorAt: string;
   observation: ScheduleObservation | null;
   observedAt: Date | null;
@@ -255,6 +282,7 @@ function runValue(row: RunRow): ScheduleRun {
     messagePreview: row.messageText && preview(row.messageText),
     messageText: row.messageText,
     attachmentMessageId: row.attachmentMessageId,
+    quiet: row.quiet,
   };
 }
 
@@ -441,7 +469,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     missed: Date[] = [],
   ) {
     const turnId = await enqueueTurn(
-      `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message, even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question.${note}`,
+      `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message (or ask_user when blocked on a necessary question), even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question, and otherwise reply with NO_REPLY.${note}`,
       {
         sourceId: `schedule:${row.id}:${jobId}`,
         source: 'schedule',
@@ -807,25 +835,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     const connection = shared ?? pool;
     const rows = (
       await connection.query<RunRow>(
-        `SELECT r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "turnId",
-           r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
-           u.status,u.error,r.observation,r.observed_at AS "observedAt",
-           m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
-           to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
-         FROM schedule_runs r ${runTurn}
-         LEFT JOIN LATERAL (
-           SELECT m.id,left(m.text,4000) AS text FROM messages m
-           WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant'
-             AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-           ORDER BY (m.text<>'') DESC,m.created_at DESC,m.id DESC LIMIT 1
-         ) m ON true
-         LEFT JOIN LATERAL (
-           SELECT m.id FROM messages m
-           WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant'
-             AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-             AND jsonb_array_length(m.attachments)>0
-           ORDER BY m.created_at DESC,m.id DESC LIMIT 1
-         ) files ON true
+        `SELECT ${runColumns}
+         FROM schedule_runs r ${runJoins}
          WHERE r.owner_id=$1 AND ($2::uuid IS NULL OR r.schedule_id=$2)
            AND ($3::timestamptz IS NULL OR (r.created_at,r.id)<($3::timestamptz,$4::uuid))
          ORDER BY r.created_at DESC,r.id DESC LIMIT $5`,
@@ -1059,30 +1070,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     const rows = (
       await pool.query<RunRow>(
         `SELECT DISTINCT ON (r.schedule_id)
-           r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "turnId",
-           r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
-           u.status,u.error,r.observation,r.observed_at AS "observedAt",
-           m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
-           to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
+           ${runColumns}
          FROM (
            SELECT DISTINCT ON (schedule_id) *
            FROM schedule_runs
            WHERE owner_id=$1 AND schedule_id=ANY($2::uuid[])
            ORDER BY schedule_id,created_at DESC,id DESC
-         ) r ${runTurn}
-         LEFT JOIN LATERAL (
-           SELECT m.id,left(m.text,4000) AS text FROM messages m
-           WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant'
-             AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-           ORDER BY (m.text<>'') DESC,m.created_at DESC,m.id DESC LIMIT 1
-         ) m ON true
-         LEFT JOIN LATERAL (
-           SELECT m.id FROM messages m
-           WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant'
-             AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-             AND jsonb_array_length(m.attachments)>0
-           ORDER BY m.created_at DESC,m.id DESC LIMIT 1
-         ) files ON true
+         ) r ${runJoins}
          ORDER BY r.schedule_id`,
         [ownerId, scheduleIds],
       )
@@ -1442,7 +1436,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     if (!planning) return;
     const settled = await pool.query('SELECT 1 FROM first_briefs WHERE owner_id=$1', [ownerId]);
     if (settled.rowCount) return;
-    if (!(await planning.connected())) return;
+    if (!planning.modelReady() || !(await planning.connected())) return;
     await inTransaction(async (client) => {
       await lockKey(client, `schedules:${ownerId}`);
       const claim = await client.query(

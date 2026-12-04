@@ -31,6 +31,7 @@ import {
 } from './config.ts';
 import { events, refresh, type ServerEvent } from './events.ts';
 import { afterCommit, transaction } from './transaction.ts';
+import { artifactSorts, artifactTypes } from '../shared/attachment-kind.ts';
 import { artifactView, localArtifacts, type ArtifactService } from './artifacts.ts';
 import {
   abortTurns,
@@ -287,7 +288,7 @@ export interface AppDependencies {
   configuration?: () => Configuration;
   onboard?: (timeZone?: string, threadId?: string) => Promise<unknown>;
   forgetLearned?: () => Promise<void>;
-  taskLedger?: () => Promise<import('../shared/contracts.ts').Task[]>;
+  taskLedger?: (threadId?: string) => Promise<import('../shared/contracts.ts').Task[]>;
   activity?: () => Promise<Activity[]>;
   planningTasks?: () => string | undefined;
   phoneOffer?: () => Promise<PhoneOffer | undefined>;
@@ -591,7 +592,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       chatRecovery(thread.id),
       dependencies.phoneOffer?.(),
       dependencies.sleepNotice?.(),
-      dependencies.taskLedger?.(),
+      dependencies.taskLedger?.(thread.id),
     ]);
     const hasEarlierMessages = messages.rows.length > 150;
     const visibleIds = new Set(hiddenMessages.rows[0]!.visibleIds);
@@ -1081,6 +1082,42 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .strict()
       .parse(request.body);
     return artifacts.renewUploads(ids);
+  });
+  app.get<{ Querystring: { before?: string; q?: string; type?: string; sort?: string } }>(
+    '/api/artifacts',
+    (request) => {
+      const sort = z.enum(artifactSorts).optional().parse(request.query.sort) ?? 'newest';
+      return artifacts.listArtifacts(
+        z
+          .string()
+          .max(1000)
+          .refine((value) => {
+            const split = value.lastIndexOf('_');
+            return (
+              split >= 0 &&
+              z.uuid().safeParse(value.slice(split + 1)).success &&
+              (sort === 'title' || z.iso.datetime().safeParse(value.slice(0, split)).success)
+            );
+          })
+          .optional()
+          .parse(request.query.before),
+        z.string().trim().min(1).max(200).optional().parse(request.query.q),
+        50,
+        z.enum(artifactTypes).optional().parse(request.query.type),
+        sort,
+      );
+    },
+  );
+  app.get<{ Params: { id: string } }>('/api/artifacts/:id/versions', async (request, reply) => {
+    const versions = await artifacts.readArtifactVersions(request.params.id);
+    if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
+    return { versions };
+  });
+  app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
+    if (!(await artifacts.deleteArtifact(request.params.id)))
+      return reply.code(404).send({ error: 'Artifact not found.' });
+    refresh();
+    return { ok: true };
   });
   app.get<{ Params: { id: string } }>('/api/artifacts/:id/metadata', async (request, reply) => {
     const { rows } = await pool.query(

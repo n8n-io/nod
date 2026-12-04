@@ -87,7 +87,11 @@ import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
 import { lockKey } from './locks.ts';
 import { redactSecretText } from './redaction.ts';
-import { backgroundVisibilitySql, loadConversationLanguage } from './communication.ts';
+import {
+  backgroundVisibilitySql,
+  loadConversationLanguage,
+  ownerTaskSources,
+} from './communication.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
@@ -166,6 +170,7 @@ async function cardMap(
 }
 
 const running = new Map<string, AbortController>();
+const runningFences = new Map<string, { fenceToken: number; markLeaseLost: () => void }>();
 const inflight = new Set<Promise<void>>();
 let stopping = false;
 let nextStop = new AbortController();
@@ -351,7 +356,7 @@ export interface ThreadDependencies {
     sourcePrompt?: string,
   ) => Promise<unknown>;
   taskContext?: (turn: TurnRef) => Promise<RuntimeContext['taskContext']>;
-  settleTask?: (turn: TurnRef, result: string) => Promise<void>;
+  settleTask?: (turn: TurnRef, result: string, finishMessageId?: string) => Promise<void>;
   taskLedger?: (threadId: string) => Promise<NonNullable<RuntimeContext['tasks']>>;
   startTurn?: (turn: TurnRef) => Promise<void>;
   runTurn: (context: RuntimeContext) => Promise<RuntimeResult>;
@@ -446,8 +451,19 @@ export async function withTurnLock<T>(
       [turnId, ownerId],
     );
     signal?.throwIfAborted();
-    if (rows[0]?.status !== 'running' || rows[0]?.expired) throw turnStopped();
+    if (rows[0]?.status !== 'running') throw turnStopped();
     if (expectedFence !== undefined && rows[0].fence_token !== expectedFence) throw turnStopped();
+    if (rows[0].expired) {
+      if (expectedFence !== undefined && !stopping && running.get(turnId)?.signal === signal) {
+        await client.query(
+          `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
+           WHERE id=$1 AND owner_id=$2 AND status='running' AND fence_token=$4`,
+          [turnId, ownerId, turnLeaseMs, expectedFence],
+        );
+      } else {
+        throw turnStopped();
+      }
+    }
     return operation(client);
   };
   return database ? execute(database) : transaction(execute, pool, signal);
@@ -1730,6 +1746,7 @@ async function failTurn(
     failure,
     contextExhausted,
     cause,
+    onlyExpired = false,
     expected = false,
     type,
   }: {
@@ -1737,6 +1754,7 @@ async function failTurn(
     failure?: 'model' | 'offline' | 'unknown';
     contextExhausted?: boolean;
     cause?: Pick<ScheduleRunPresentation, 'reason' | 'code' | 'link'>;
+    onlyExpired?: boolean;
     expected?: boolean;
     type?: string;
   } = {},
@@ -1781,8 +1799,10 @@ async function failTurn(
            AND NOT EXISTS (SELECT 1 FROM messages m JOIN chain c ON c.id=m.turn_id
              WHERE m.owner_id=$2 AND m.role='user'
                AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id=$2 AND t.source_message_id=m.id AND t.state='open'))) AS handed_off
-         FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND u.status='running' FOR UPDATE`,
-        [turnId, ownerId, thread.id],
+         FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND u.status='running'
+           AND (NOT $4::boolean OR (u.lease_expires_at IS NOT NULL AND u.lease_expires_at<=now()))
+         FOR UPDATE`,
+        [turnId, ownerId, thread.id, onlyExpired],
       )
     ).rows[0];
     if (!turn) return;
@@ -1956,16 +1976,22 @@ export async function sweepExpiredTurns({
   );
   let swept = 0;
   for (const row of rows) {
-    const expired = await pool
-      .query<{ id: string }>(
-        `SELECT id FROM turns
-         WHERE id=$1 AND owner_id=$2 AND status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=now()`,
-        [row.id, ownerId],
-      )
-      .then((res) => res.rowCount ?? 0);
+    const active = running.get(row.id);
+    const fenced = runningFences.get(row.id);
+    if (active && fenced && !stopping && !active.signal.aborted) {
+      const renewed = await pool.query(
+        `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
+         WHERE id=$1 AND owner_id=$2 AND status='running' AND fence_token=$4`,
+        [row.id, ownerId, turnLeaseMs, fenced.fenceToken],
+      );
+      if (renewed.rowCount) continue;
+    }
     const cause = interruption(running.has(row.id), desktop);
-    if (expired && (await failTurn(row.id, present, interrupted, { cause }))) swept++;
-    abortTurns([row.id]);
+    if (await failTurn(row.id, present, interrupted, { cause, onlyExpired: true })) {
+      swept++;
+      fenced?.markLeaseLost();
+      abortTurns([row.id]);
+    }
   }
   return swept;
 }
@@ -2342,6 +2368,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   let failure: 'model' | 'offline' | 'unknown' = 'unknown';
   let modelFailure: ModelFailure = { kind: 'unknown' };
   let modelOutput = false;
+  let settledTurn = false;
   if (work)
     dependencies.analytics?.({
       event: 'turn_started',
@@ -2357,18 +2384,31 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   running.set(turnId, controller);
   if (stopping) controller.abort();
   let leaseLost = false;
+  if (fenceToken !== undefined)
+    runningFences.set(turnId, {
+      fenceToken,
+      markLeaseLost: () => {
+        leaseLost = true;
+      },
+    });
   const renewLease = () => {
-    if (signal.aborted || stopping) return;
+    if (settledTurn || signal.aborted || stopping) return;
     void pool
       .query(
         `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
          WHERE id=$1 AND owner_id=$2 AND status='running'
-           AND (lease_expires_at IS NULL OR lease_expires_at>now())
-           AND ($4::integer IS NULL OR fence_token=$4)`,
+           AND (($4::integer IS NOT NULL AND fence_token=$4)
+             OR ($4::integer IS NULL AND (lease_expires_at IS NULL OR lease_expires_at>now())))`,
         [turnId, ownerId, turnLeaseMs, fenceToken ?? null],
       )
       .then(({ rowCount }) => {
-        if (!rowCount) {
+        if (
+          !rowCount &&
+          !settledTurn &&
+          !signal.aborted &&
+          !stopping &&
+          running.get(turnId) === controller
+        ) {
           leaseLost = true;
           abortTurns([turnId]);
         }
@@ -2517,7 +2557,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     let rolledBack = false;
     const assets = await fetchPresentationAssets(presentation);
     const references = replyFileReferences(text);
-    const stagedFiles = new Map<string, { bytes: Buffer; fileName: string; mimeType: string }>();
+    const stagedFiles = new Map<
+      string,
+      { bytes: Buffer; resolved: ReturnType<typeof artifacts.resolvePublication> }
+    >();
     const skippedPaths = new Set<string>();
     for (const reference of references) {
       const path = posix.resolve(`/workspace/${threadId}`, reference.path);
@@ -2530,11 +2573,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         const bytes = Buffer.from(
           await read(threadId, resolved.relativePath, fileBytes, 'publication'),
         );
-        stagedFiles.set(path, {
-          bytes,
-          fileName: resolved.fileName,
-          mimeType: resolved.mimeType,
-        });
+        stagedFiles.set(path, { bytes, resolved });
       } catch (error) {
         if (signal.aborted) throw error;
         skippedPaths.add(path);
@@ -2558,14 +2597,24 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             if (!staged) continue;
             await client.query('SAVEPOINT reply_file');
             try {
-              artifact = await artifacts.storeArtifact(
-                staged.bytes,
-                staged.fileName,
-                staged.mimeType,
+              const plan = await artifacts.planArtifact(
                 threadId,
+                staged.resolved,
+                staged.bytes,
                 client,
-                (remove) => cleanup.push(remove),
               );
+              artifact =
+                plan.existing ??
+                (await artifacts.storeArtifact(
+                  staged.bytes,
+                  staged.resolved.fileName,
+                  staged.resolved.mimeType,
+                  threadId,
+                  client,
+                  (remove) => cleanup.push(remove),
+                  false,
+                  plan.version,
+                ));
               await client.query('RELEASE SAVEPOINT reply_file');
             } catch (error) {
               if (signal.aborted) throw error;
@@ -2619,6 +2668,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await dependencies.startTurn?.(ref);
     const taskContext = await dependencies.taskContext?.(ref);
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
+    const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
     const workspacePath = join(dataRoot, 'workspaces', threadId);
     await mkdir(workspacePath, { recursive: true });
@@ -2715,7 +2765,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       const uploads = ids.length
         ? (
             await pool.query(
-              'SELECT id,name,mime_type FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND deleting_at IS NULL',
+              'SELECT id,name,mime_type,artifact_group_id,artifact_version FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND deleting_at IS NULL',
               [ownerId, ids],
             )
           ).rows
@@ -2740,6 +2790,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           mimeType: upload.mime_type,
           ...(name ? { workspaceFile: `/workspace/${threadId}/${name}` } : {}),
           ...(source ? { source } : {}),
+          ...(upload.artifact_group_id
+            ? { version: { id: upload.artifact_group_id, version: upload.artifact_version } }
+            : {}),
         });
       }
       return staged;
@@ -2876,6 +2929,20 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       } catch (error) {
         logFailure('schedule_cache_policy_failed', error, { threadId, turnId });
       }
+    const scheduledRun =
+      turn.source === 'schedule' ||
+      (Boolean(turn.background) &&
+        (work
+          ? work.work_type === 'scheduled'
+          : turn.session_id !== threadId &&
+            Boolean(
+              (
+                await pool.query(
+                  "SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND source='schedule'",
+                  [turn.session_id, ownerId],
+                )
+              ).rowCount,
+            )));
     if (routeError) throw routeError;
     const result = await dependencies.runTurn({
       threadId,
@@ -2884,6 +2951,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       resumed: turn.source === 'resume' || Boolean(turn.parent_turn_id),
       prompt: initialPrompt,
       background: turn.background,
+      ...(scheduledRun ? { scheduledRun: true } : {}),
       ...(scheduleCache ? { scheduleCache } : {}),
       ...(routed ? { model: routed.selection } : {}),
       channel: String(turn.channel).split(':')[0],
@@ -3100,25 +3168,46 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           : async () =>
               !(await Promise.resolve(dependencies.spendingLimit?.()).catch(() => true)) &&
               hasQueuedMessages(turn.session_id, turn.channel),
+      currentLanguage:
+        turn.background && ownerTask
+          ? () =>
+              loadConversationLanguage(pool, ownerId, threadId, undefined, {
+                turnId,
+                sessionId: turn.session_id,
+              })
+          : undefined,
       createAudio: async (text) => {
         explicitAudio = true;
         const audio = await fenced(() => dependencies.speech.synthesize(text, signal))();
         return attach(audio.bytes, audio.fileName, audio.mimeType);
       },
-      publish: async (path, name) => {
+      publish: async (path, name, target) => {
         const read = dependencies.readArtifact;
         if (!read) throw new Error('Workspace file delivery is unavailable.');
         const targetPath = taskContext
           ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
           : path;
-        const resolved = artifacts.resolvePublication(threadId, targetPath, name);
+        const resolved = artifacts.resolvePublication(threadId, targetPath, name, target);
         await ensureCurrent();
         const bytes = Buffer.from(
           await read(threadId, resolved.relativePath, fileBytes, 'publication'),
         );
-        const artifact = await current((client) =>
-          artifacts.storeArtifact(bytes, resolved.fileName, resolved.mimeType, threadId, client),
-        );
+        const artifact = await current(async (client) => {
+          const plan = await artifacts.planArtifact(threadId, resolved, bytes, client, target);
+          return (
+            plan.existing ??
+            artifacts.storeArtifact(
+              bytes,
+              resolved.fileName,
+              resolved.mimeType,
+              threadId,
+              client,
+              undefined,
+              false,
+              plan.version,
+            )
+          );
+        });
         published.set(
           posix.resolve(
             `/workspace/${threadId}${taskContext ? `/tasks/${taskContext.id}` : ''}`,
@@ -3160,12 +3249,21 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
-    if (taskContext && result.completed) await dependencies.settleTask?.(ref, result.completed);
+    const finishMessageId = replies.at(-1)?.id;
+    if (taskContext && result.completed)
+      await dependencies.settleTask?.(ref, result.completed, finishMessageId);
+    else if (taskContext && result.status === 'succeeded' && finishMessageId)
+      await dependencies.settleTask?.(ref, '', finishMessageId);
     const opened =
       !taskContext && result.status === 'succeeded'
         ? await dependencies.taskContext?.(ref)
         : undefined;
-    if (opened) await dependencies.settleTask?.(ref, replies.at(-1)?.text.trim() || opened.title);
+    if (opened)
+      await dependencies.settleTask?.(
+        ref,
+        replies.at(-1)?.text.trim() || opened.title,
+        finishMessageId,
+      );
     if (shared.length && (result.status === 'succeeded' || !result.message))
       await post('', shared.splice(0));
     const finalReply = result.spokenReply
@@ -3333,6 +3431,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       );
       return;
     }
+    settledTurn = true;
     outcome = signal.aborted ? 'cancelled' : result.status;
     if (outcome === 'waiting_credentials') waitingReason = 'credentials';
     else if (outcome === 'waiting_user') waitingReason = result.waitingFor ?? 'question';
@@ -3404,12 +3503,15 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         },
       });
       const retryableReadOnly =
-        (failure === 'offline' || failure === 'model') &&
+        (failure === 'offline' ||
+          (failure === 'model' &&
+            ['rate_limited', 'timeout', 'unavailable', 'unknown'].includes(modelFailure.kind))) &&
         !replyCommitted &&
         !taskStarted &&
         ownerMessageIds.length <= 1 &&
         !(error instanceof ContextLimitError) &&
         !(error instanceof OutputLimitError) &&
+        !modelOutput &&
         Number(turn.retry_count ?? 0) < maxReadOnlyRetries;
       if (retryableReadOnly) {
         const requeued = await transaction(async (client) => {
@@ -3440,11 +3542,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           return true;
         }, pool).catch(() => false);
         if (requeued) {
-          outcome = 'interrupted';
+          settledTurn = true;
+          outcome = 'retried';
           refresh();
           return;
         }
       }
+      settledTurn = true;
       await failTurn(turnId, dependencies.present, text, {
         failure,
         expected:
@@ -3460,6 +3564,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       });
     }
   } finally {
+    settledTurn = true;
     clearInterval(leaseTimer);
     clearTimeout(wallClockTimer);
     if (signal.aborted && !stopping && !timedOut && !leaseLost)
@@ -3512,6 +3617,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         },
       });
     running.delete(turnId);
+    runningFences.delete(turnId);
   }
 }
 

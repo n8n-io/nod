@@ -44,6 +44,7 @@ import {
   compactMemory,
   compactOwnerContext,
   firstInstruction,
+  languageInstruction,
   observerInstruction,
   scheduledInstruction,
   ownerContext,
@@ -433,8 +434,24 @@ export function createAgentRuntime(dependencies: {
 
     const coordinator = !context.taskContext && !context.background && !context.proactivity;
     let taskResult = '';
+    let finalText = '';
+    let scheduleObserved = false;
     let screened = false;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
+    const isQuietScheduleSignal = (value: string) =>
+      /^\s*`?NO_REPLY`?(?:\b|$)/i.test(value) ||
+      (value.trim().length <= 200 && /\bNO_REPLY\b/i.test(value));
+    const isQuietNudgeReply = (value: string) => {
+      if (isQuietScheduleSignal(value)) return true;
+      const trimmed = value.trim();
+      return (
+        trimmed.length <= 160 &&
+        !/[\r\n]/.test(trimmed) &&
+        /^(?:there\s+(?:is|are)\s+)?(?:nothing(?:\s+(?:new|urgent|notable|important))?\s+to\s+(?:send|report|share|deliver|flag|alert|message|notify)|no\s+(?:new\s+)?(?:updates?|alerts?|changes?|messages?|items?|results?)(?:\s+to\s+(?:send|report|share|deliver))?|stay(?:ing)?\s+(?:quiet|silent)|no\s+(?:message|reply|alert|action)\s+(?:is\s+)?(?:needed|required|necessary)|nothing\s+(?:has\s+)?changed)(?:\s+(?:right\s+now|at\s+this\s+time|this\s+time|today|for\s+now|yet))?[.!]?$/i.test(
+          trimmed,
+        )
+      );
+    };
     const stripToolMarkup = (text: string) =>
       text
         .replace(/<invoke\b[\s\S]*?(?:<\/invoke>|$)/gi, '')
@@ -1147,6 +1164,7 @@ export function createAgentRuntime(dependencies: {
           manage: async (action: string, args: Record<string, unknown>) => {
             const result = await context.manage(action, args, admissions.getStore()?.admit);
             signal.throwIfAborted();
+            if (action === 'schedule_record_observation') scheduleObserved = true;
             if (action === 'memory_forget' || action === 'memory_control')
               context.memoryBrief = undefined;
             return result;
@@ -1330,7 +1348,7 @@ export function createAgentRuntime(dependencies: {
           children.add(child);
           assertActive();
           await child.prompt(
-            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
+            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps. When fetch_content cannot read a site the task names, open it in the browser before you report; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
             [],
           );
           const childFailure = childProgress.failure(dependencies.redactError ?? String);
@@ -1499,7 +1517,7 @@ export function createAgentRuntime(dependencies: {
         },
         nextMessages:
           takeMessages &&
-          (async () => {
+          (async (step?: { ending: boolean }) => {
             const budget = { left: imageBudget };
             const messages = [];
             const incoming = await takeMessages();
@@ -1540,6 +1558,13 @@ export function createAgentRuntime(dependencies: {
                 context.emit('steered', '', { execution }).catch(() => {}),
               );
               void pendingReplies.catch(() => {});
+            }
+            const language =
+              step?.ending && !incoming.length ? undefined : await context.currentLanguage?.();
+            if (language?.owner && language.owner.at !== context.conversationLanguage?.owner?.at) {
+              context.conversationLanguage = language;
+              if (!incoming.length)
+                messages.push({ text: instruct(languageInstruction(language)), images: [] });
             }
             return messages;
           }),
@@ -1624,6 +1649,7 @@ export function createAgentRuntime(dependencies: {
             modelError = undefined;
             modelIncomplete = undefined;
             if (context.taskContext) taskResult = event.text;
+            finalText = event.text;
             answered ||= Boolean(event.text.trim());
           }
           if (stopped || !speaks) return;
@@ -1684,6 +1710,36 @@ export function createAgentRuntime(dependencies: {
             prompt: context.audioCaption ?? context.prompt,
           }
         : requestContext;
+      const paused = () =>
+        `Paused at the ${dollars(context.checkIn!.budgetUsd)} check-in. Reply to keep going.`;
+      const settlePrompt = async () => {
+        await pendingReplies;
+        signal.throwIfAborted();
+        const toolFailure = progress.failure(dependencies.redactError ?? String);
+        if (toolFailure) throw toolFailure;
+        if (modelError)
+          throw Object.assign(
+            new (contextExhausted ? ContextLimitError : ModelRequestError)(
+              `The model request failed: ${(dependencies.redactError ?? String)(modelError)}`,
+            ),
+            { failure: modelFailure },
+          );
+        if (modelIncomplete === 'context' && status === 'succeeded')
+          throw new ContextLimitError(
+            `The model response was cut off because its context is full. Choose a model with a larger context in ${appPages['/settings/models']}.`,
+          );
+        if (modelIncomplete && status === 'succeeded')
+          throw new OutputLimitError(
+            `The model response was cut off at its output limit. Say continue to pick up where it stopped, or choose a model with a larger output limit in ${appPages['/settings/models']}.`,
+          );
+        if (stopped && status === 'succeeded') throw new Error('The turn was stopped.');
+        if (status === 'succeeded' && (context.proactivity ? overBudget() : checkInStopped)) {
+          status = 'waiting_user';
+          waitingFor = 'question';
+          waitingMessage = paused();
+          waitingReplyTo = undefined;
+        }
+      };
       await session!.prompt(
         audio
           ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
@@ -1692,35 +1748,55 @@ export function createAgentRuntime(dependencies: {
         audio,
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
-      await pendingReplies;
-      signal.throwIfAborted();
-      const toolFailure = progress.failure(dependencies.redactError ?? String);
-      if (toolFailure) throw toolFailure;
-      const paused = () =>
-        `Paused at the ${dollars(context.checkIn!.budgetUsd)} check-in. Reply to keep going.`;
-      if (modelError)
-        throw Object.assign(
-          new (contextExhausted ? ContextLimitError : ModelRequestError)(
-            `The model request failed: ${(dependencies.redactError ?? String)(modelError)}`,
-          ),
-          { failure: modelFailure },
-        );
-      if (modelIncomplete === 'context' && status === 'succeeded')
-        throw new ContextLimitError(
-          `The model response was cut off because its context is full. Choose a model with a larger context in ${appPages['/settings/models']}.`,
-        );
-      if (modelIncomplete && status === 'succeeded')
-        throw new OutputLimitError(
-          `The model response was cut off at its output limit. Say continue to pick up where it stopped, or choose a model with a larger output limit in ${appPages['/settings/models']}.`,
-        );
-      if (stopped && status === 'succeeded') throw new Error('The turn was stopped.');
-      if (status === 'succeeded' && (context.proactivity ? overBudget() : checkInStopped)) {
-        status = 'waiting_user';
-        waitingFor = 'question';
-        waitingMessage = paused();
-        waitingReplyTo = undefined;
+      await settlePrompt();
+      if (
+        context.scheduledRun &&
+        !context.proactivity &&
+        !speaks &&
+        status === 'succeeded' &&
+        !stopped &&
+        !reported &&
+        !scheduleObserved
+      ) {
+        const undelivered = finalText.trim();
+        if (undelivered && !isQuietScheduleSignal(undelivered)) {
+          finalText = '';
+          answered = false;
+          let nudgeSucceeded = false;
+          try {
+            await session!.prompt(
+              instruct(
+                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+              ),
+              [],
+              undefined,
+              observer?.stable ?? scheduled?.stable,
+            );
+            await settlePrompt();
+            nudgeSucceeded = true;
+          } catch (error) {
+            if (stopped || signal.aborted) throw error;
+            modelError = undefined;
+            modelIncomplete = undefined;
+            contextExhausted = false;
+          }
+          if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
+            if (!nudgeSucceeded) await deliverReply(undelivered);
+            else {
+              const retryText = finalText.trim();
+              if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
+            }
+          }
+        }
       }
-      if (!context.proactivity && status === 'succeeded' && !answered && !reported && lastNote)
+      if (
+        speaks &&
+        !context.proactivity &&
+        status === 'succeeded' &&
+        !answered &&
+        !reported &&
+        lastNote
+      )
         await deliverReply(lastNote);
       const result =
         context.taskContext && taskResult && taskResult.trim() !== lastReply

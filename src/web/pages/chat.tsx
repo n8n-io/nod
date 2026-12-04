@@ -2842,6 +2842,7 @@ export function Chat({
                 <TaskLine
                   tasks={state.tasks ?? []}
                   live={live}
+                  clearedAt={state.chatClearedAt}
                   card={(task, close, back) => {
                     const target =
                       allMessages.find((item) => item.id === task.questionMessageId) ??

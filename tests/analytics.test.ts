@@ -247,6 +247,11 @@ const sleepNotice=client.capture('sleep_notice_answered',{choice:'turn_on',setti
 check('SL-bounded',sleepNotice?.properties.choice==='turn_on'&&sleepNotice.properties.settings==='off'&&!JSON.stringify(sleepNotice).includes('PRIVATE_'));
 check('SL-viewed',client.capture('sleep_notice_viewed',{settings:'unknown',schedule:'PRIVATE_SCHEDULE_CANARY'})?.properties.settings==='unknown'&&client.capture('sleep_notice_viewed',{settings:'PRIVATE_SETTINGS_CANARY'})===null);
 check('SL-unknown',client.capture('sleep_notice_answered',{choice:'PRIVATE_CHOICE_CANARY',settings:'on'})===null&&client.capture('sleep_notice_answered',{choice:'ok',settings:'PRIVATE_SETTINGS_CANARY'})===null);
+const teamBotsClick=client.capture('team_bots_notify_clicked',{location:'sidebar',email:'PRIVATE_EMAIL_CANARY',owner:'PRIVATE_OWNER_CANARY'});
+check('TB-clicked',teamBotsClick?.properties.location==='sidebar'&&!JSON.stringify(teamBotsClick).includes('PRIVATE_'));
+check('TB-viewed',client.capture('team_bots_card_viewed',{location:'sidebar_popover',email:'PRIVATE_EMAIL_CANARY'})?.properties.location==='sidebar_popover'&&client.capture('team_bots_card_viewed',{location:'PRIVATE_LOCATION_CANARY'})===null);
+check('TB-dismissed',client.capture('team_bots_card_dismissed',{location:'mobile_menu',email:'PRIVATE_EMAIL_CANARY'})?.properties.location==='mobile_menu'&&client.capture('team_bots_card_dismissed',{location:'PRIVATE_LOCATION_CANARY'})===null);
+check('TB-unknown',client.capture('team_bots_notify_clicked',{location:'PRIVATE_LOCATION_CANARY'})===null);
 for(const [path,route] of [
  ['https://private-host.example.test/payments/private-id?code=PRIVATE_URL_CANARY#PRIVATE_FRAGMENT_CANARY','/payments'],
  ['/prepared/00000000-0000-4000-8000-000000000705?token=PRIVATE_URL_CANARY','/prepared'],

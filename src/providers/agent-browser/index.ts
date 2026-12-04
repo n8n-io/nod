@@ -1397,7 +1397,15 @@ export function createAgentBrowserComputer(options: {
               () => undefined,
               (error: unknown) => error,
             );
-            const after = await devtools?.document().catch(() => undefined);
+            let after = await devtools?.document().catch(() => undefined);
+            if (!after && failure instanceof DaemonCommandError) {
+              const fresh = await inspector(state, signal).catch(() => undefined);
+              try {
+                after = await fresh?.document().catch(() => undefined);
+              } finally {
+                fresh?.close();
+              }
+            }
             const moved = Boolean(before && after && before !== after);
             if (failure && !(failure instanceof DaemonCommandError && moved)) throw failure;
             if (moved && (state.saved.scripted || state.sealedDocument)) {
