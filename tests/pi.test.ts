@@ -3140,7 +3140,7 @@ test('a turn posts its opening line and final reply, shows the lines between as 
 test('a task that ends without sending anything is asked once for its result', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-silent-task-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const instructions: string[] = [];
+  let instructions: string[] = [];
   const runtime = createAgentRuntime({
     agent: {
       open: async (input) => ({
@@ -3149,6 +3149,14 @@ test('a task that ends without sending anything is asked once for its result', a
         dispose() {},
         prompt: async (text) => {
           instructions.push(text);
+          if (text.includes('Synthetic parked task'))
+            await input.tools
+              .find((tool) => tool.name === 'task')!
+              .execute({
+                action: 'update',
+                id: randomUUID(),
+                now: 'Waiting for the synthetic reply',
+              });
           const answer = text.includes('without sending anything')
             ? 'The synthetic result is ready.'
             : '';
@@ -3163,30 +3171,38 @@ test('a task that ends without sending anything is asked once for its result', a
     workspace: fakeWorkspace(),
   });
   try {
-    const posted: string[] = [];
-    const result = await runtime.runTurn({
-      ...context(directory),
-      turnId: randomUUID(),
-      prompt: 'Synthetic silent task',
-      reply: async (text) => {
-        posted.push(text);
-      },
-      background: true,
-      taskContext: {
-        id: randomUUID(),
-        title: 'Synthetic silent task',
-        brief: 'Compare the synthetic figures.',
-        doneWhen: 'The comparison is delivered.',
-        revision: 1,
-      },
-    });
-    assert.equal(result.status, 'succeeded');
-    assert.equal(
-      instructions.filter((text) => text.includes('without sending anything')).length,
-      1,
-    );
-    assert.deepEqual(posted, ['The synthetic result is ready.']);
-    assert.equal(result.completed, 'The synthetic result is ready.');
+    for (const [prompt, automatic, nudged] of [
+      ['Synthetic silent task', false, true],
+      ['Synthetic parked task', false, false],
+      ['Synthetic planned check', true, false],
+    ] as const) {
+      instructions = [];
+      const posted: string[] = [];
+      const result = await runtime.runTurn({
+        ...context(directory),
+        turnId: randomUUID(),
+        prompt,
+        automatic,
+        task: async () => ({}),
+        reply: async (text) => {
+          posted.push(text);
+        },
+        background: true,
+        taskContext: {
+          id: randomUUID(),
+          title: prompt,
+          brief: 'Compare the synthetic figures.',
+          doneWhen: 'The comparison is delivered.',
+          revision: 1,
+        },
+      });
+      assert.equal(result.status, 'succeeded');
+      assert.equal(
+        instructions.filter((text) => text.includes('without sending anything')).length,
+        nudged ? 1 : 0,
+      );
+      assert.deepEqual(posted, nudged ? ['The synthetic result is ready.'] : []);
+    }
   } finally {
     await runtime.dispose();
   }

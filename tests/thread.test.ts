@@ -4023,7 +4023,7 @@ test(
           );
         }
         await db.pool.query(
-          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,waiting_reason,background,started_at,parent_turn_id) VALUES($1,$2,$3,$4,'task',$5,'waiting','approval',true,now(),$6)",
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,parent_turn_id) VALUES($1,$2,$3,$4,'task',$5,'running',true,now(),$6)",
           [task, ownerId, threadId, randomUUID(), pending, handed],
         );
         await db.pool.query(

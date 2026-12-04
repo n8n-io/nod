@@ -181,6 +181,7 @@ const handedOffTools = new Set([
   ...reportingTools,
   'create_audio',
   'memory',
+  'nod',
   'react_to_message',
   'skills',
   'task',
@@ -414,6 +415,7 @@ export function createAgentRuntime(dependencies: {
     let answered = false;
     let lastNote = '';
     let reported = false;
+    let taskRecorded = false;
     let finalDelivered = false;
     let requestRevision = 0;
     let taskStartRevision: number | undefined;
@@ -771,6 +773,7 @@ export function createAgentRuntime(dependencies: {
             const delivery = output as ReplyDelivery;
             if (delivery.delivered && revision === requestRevision) finalDelivered = true;
           }
+          if (name === 'task' || name === 'share_file') taskRecorded = true;
           if (
             name === 'send_message' ||
             name === 'create_audio' ||
@@ -1801,9 +1804,11 @@ export function createAgentRuntime(dependencies: {
       }
       if (
         context.taskContext &&
+        !context.automatic &&
         status === 'succeeded' &&
         !stopped &&
         !reported &&
+        !taskRecorded &&
         !finalText.trim()
       ) {
         try {
