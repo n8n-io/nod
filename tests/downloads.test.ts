@@ -506,7 +506,8 @@ test(
     });
     await database.query(`
       CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL);
-      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,attachments jsonb NOT NULL DEFAULT '[]');
+      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,text text NOT NULL DEFAULT '',
+        attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,hidden_at timestamptz);
       CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid REFERENCES threads(id),
         name text NOT NULL,mime_type text NOT NULL,size integer NOT NULL,storage_path text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now(),expires_at timestamptz,deleting_at timestamptz,
@@ -548,7 +549,7 @@ test(
           legacyPath,
         ]);
         assert.equal((await service.readArtifact(legacy.id)).toString(), 'legacy');
-        await database.query('INSERT INTO messages VALUES($1,$2,$3)', [
+        await database.query('INSERT INTO messages(id,owner_id,attachments) VALUES($1,$2,$3)', [
           randomUUID(),
           owner,
           JSON.stringify([sent]),

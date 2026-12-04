@@ -1107,6 +1107,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.delete<{ Params: { id: string } }>('/api/pages/:id', async (request, reply) => {
     if (!(await artifacts.deletePage(request.params.id)))
       return reply.code(404).send({ error: 'Page not found.' });
+    refresh();
     return { ok: true };
   });
   app.get<{ Params: { id: string } }>('/api/artifacts/:id/metadata', async (request, reply) => {

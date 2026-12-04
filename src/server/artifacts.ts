@@ -389,7 +389,7 @@ export function createArtifactService(options: {
       pageId = randomUUID();
     if (
       latest &&
-      latest.thread_id === threadId &&
+      (page !== undefined || latest.thread_id === threadId) &&
       latest.size === bytes.length &&
       (await readRow(latest)).equals(bytes)
     )
@@ -480,13 +480,24 @@ export function createArtifactService(options: {
           [options.ownerId, pageId],
         )
       ).rows.map((row) => row.id);
-      if (ids.length)
+      if (ids.length) {
+        const links = `\\[((?:\\\\.|[^\\\\\\]])*)\\]\\(/api/artifacts/(?:${ids.join('|')})\\)`;
         await client.query(
-          `UPDATE messages SET attachments=COALESCE((SELECT jsonb_agg(item) FROM jsonb_array_elements(attachments) item
-             WHERE NOT (item->>'id'=ANY($2::text[]))),'[]'::jsonb)
-           WHERE owner_id=$1 AND attachments @> ANY($3::jsonb[])`,
-          [options.ownerId, ids, ids.map((item) => JSON.stringify([{ id: item }]))],
+          `UPDATE messages SET
+             attachments=next.attachments,
+             text=next.text,
+             hidden_at=CASE WHEN btrim(next.text)='' AND next.attachments='[]'::jsonb AND presentation IS NULL AND answer_choices IS NULL
+               THEN COALESCE(hidden_at,clock_timestamp()) ELSE hidden_at END
+           FROM (
+             SELECT id,
+               COALESCE((SELECT jsonb_agg(item) FROM jsonb_array_elements(attachments) item
+                 WHERE NOT (item->>'id'=ANY($2::text[]))),'[]'::jsonb) AS attachments,
+               regexp_replace(text,$4,'\\1','g') AS text
+             FROM messages WHERE owner_id=$1 AND (attachments @> ANY($3::jsonb[]) OR text ~ $4)
+           ) next WHERE messages.id=next.id AND messages.owner_id=$1`,
+          [options.ownerId, ids, ids.map((item) => JSON.stringify([{ id: item }])), links],
         );
+      }
       return ids.length;
     });
     if (removed) await sweep();
