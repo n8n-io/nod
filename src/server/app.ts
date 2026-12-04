@@ -1033,10 +1033,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
     streams.add(reply.raw);
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+    reply.raw.flushHeaders();
     const send = (event: ServerEvent) => {
       const payload =
         event.type === 'refresh'
@@ -1313,10 +1314,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
       reply.raw.on('close', () => streams.delete(reply.raw));
       reply.raw.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'no-store, no-transform',
         'X-Content-Type-Options': 'nosniff',
         'X-Accel-Buffering': 'no',
       });
+      reply.raw.flushHeaders();
       while (!next.done && !controller.signal.aborted) {
         const length = Buffer.alloc(4);
         length.writeUInt32BE(next.value.image.length);
@@ -1353,7 +1355,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
             controller.signal.addEventListener('abort', done, { once: true });
             if (controller.signal.aborted) done();
           });
-        await acknowledge;
+        if (acknowledge) {
+          const nudge = setInterval(() => {
+            if (!controller.signal.aborted && reply.raw.writableLength === 0)
+              reply.raw.write(Buffer.alloc(4));
+          }, 200);
+          await acknowledge.finally(() => clearInterval(nudge));
+        }
         if (controller.signal.aborted) break;
         next = await frames.next();
         if (next.done && !controller.signal.aborted) {
