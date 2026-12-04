@@ -17,7 +17,7 @@ import { integrationDatabaseUrl } from '../../scripts/local-database.ts';
 import { accessCookie, accessKey } from '../../src/server/access.ts';
 import { createCapture, type Observation } from './capture.ts';
 import { collectUsage, type Run } from './trace.ts';
-import { estimateAnthropicRequestUsd } from './spend.ts';
+import { estimateAnthropicRequestUsd, estimateCancelledRequestUsd } from './spend.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repository = resolve(here, '../..');
@@ -517,6 +517,7 @@ export async function startStack(options: {
           provider: model.provider,
           resolve: () => models.resolve(true),
           configured: () => models.configured,
+          estimateRequestUsd: estimateCancelledRequestUsd,
           estimateAnthropicRequestUsd,
         }),
         onboardingCurator: createPiMemoryCurator({
