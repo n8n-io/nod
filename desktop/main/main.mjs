@@ -462,7 +462,11 @@ const lifecycle = createDesktopLifecycle({
     const { stopRuntime } = await import(
       pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
     );
-    await stopRuntime({ dataRoot: profileRoot, resourcesPath: engineRoot });
+    await stopRuntime({
+      dataRoot: profileRoot,
+      resourcesPath: engineRoot,
+      computerDirectory: await settings.computerDirectory(),
+    });
   },
   onRuntimeStatus: (value) => {
     const runtime = {
@@ -3075,9 +3079,12 @@ async function preloadUpdateImages(assets, signal) {
   const { preloadRuntimeImages } = await import(
     pathToFileURL(join(engineRoot, 'desktop/runtime/index.mjs')).href
   );
-  await preloadRuntimeImages({ dataRoot: profileRoot, assets, signal }).catch(
-    (error) => void writeDiagnostic(error.message).catch(() => {}),
-  );
+  await preloadRuntimeImages({
+    dataRoot: profileRoot,
+    assets,
+    signal,
+    computerDirectory: await settings.computerDirectory(),
+  }).catch((error) => void writeDiagnostic(error.message).catch(() => {}));
 }
 
 async function restartForUpdate() {
@@ -3286,7 +3293,11 @@ async function removeAllData() {
     const browser = session.fromPartition('persist:nod-app');
     await browser.clearStorageData();
     await browser.clearCache();
-    await removeProfile({ dataRoot: profileRoot, resourcesPath: engineRoot });
+    await removeProfile({
+      dataRoot: profileRoot,
+      resourcesPath: engineRoot,
+      computerDirectory: await settings.computerDirectory(),
+    });
     app.relaunch();
     app.exit();
   }, 'Nod could not remove all its data.');
@@ -3671,14 +3682,13 @@ async function chooseComputerDirectory(parent = setupWindow) {
     properties: ['openDirectory', 'createDirectory'],
   });
   if (chosen.canceled || !chosen.filePaths[0] || quitting) return status;
-  const directory = resolve(chosen.filePaths[0]);
-  const profile = resolve(profileRoot).toLowerCase();
-  if (
-    [profile, `${profile}\\`, `${profile}/`].some((path, index) =>
-      index ? directory.toLowerCase().startsWith(path) : directory.toLowerCase() === path,
-    )
-  )
-    throw new Error('Choose a folder outside Nod’s own data.');
+  const { validateComputerDirectory } = await import(
+    pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'computer-storage.mjs')).href
+  );
+  const directory = await validateComputerDirectory(chosen.filePaths[0], {
+    dataRoot: profileRoot,
+    platform: 'win32',
+  });
   await settings.save({ computerDirectory: directory });
   return prepare({ retry: true });
 }
@@ -4208,9 +4218,10 @@ else {
         }
         return opening;
       });
-      ipcMain.handle('nod:preferences:get', (event) => {
+      ipcMain.handle('nod:preferences:get', async (event) => {
         if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
-        return publicPreferences();
+        const computerDirectory = await settings.computerDirectory();
+        return { ...publicPreferences(), ...(computerDirectory ? { computerDirectory } : {}) };
       });
       ipcMain.handle('nod:startup-log:show', async (event) => {
         if (!isSetup(event)) throw new Error('This action is unavailable.');
@@ -4323,6 +4334,63 @@ else {
       ipcMain.handle('nod:runtime:choose-folder', (event) => {
         allowLocalRuntime(event);
         return chooseComputerDirectory(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
+      });
+      ipcMain.handle('nod:runtime:change-folder', async (event, options) => {
+        allowLocalRuntime(event);
+        if (lifecycle.busy || quitting)
+          throw new Error('Wait for the private computer to finish its current task.');
+        const parent = BrowserWindow.fromWebContents(event.sender);
+        const current = await settings.computerDirectory();
+        const reset = options?.reset === true;
+        let directory;
+        if (reset) {
+          if (!current) return null;
+        } else {
+          const chosen = await dialog.showOpenDialog(parent, {
+            title: 'Choose private-computer storage folder',
+            buttonLabel: 'Use this folder',
+            defaultPath: current,
+            properties: ['openDirectory', 'createDirectory'],
+          });
+          if (chosen.canceled || !chosen.filePaths[0] || quitting) return current ?? null;
+          const { validateComputerDirectory } = await import(
+            pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'computer-storage.mjs')).href
+          );
+          directory = await validateComputerDirectory(chosen.filePaths[0], {
+            dataRoot: profileRoot,
+            currentDirectory: current,
+          });
+          if (directory === current) return current;
+        }
+        const { response } = await dialog.showMessageBox(parent, {
+          type: 'warning',
+          message: reset
+            ? 'Recreate your private computer in the default location?'
+            : 'Recreate your private computer in this folder?',
+          detail:
+            'This is not a move. Nod will permanently delete the existing private computer and create a new one in the ' +
+            (reset ? 'default location' : 'selected folder') +
+            ". The files in Nod's workspace, the sign-ins and other data in Nod's browser, and tools installed in the workspace will be lost. Your conversations, memories, settings, and model and app connections stay. Nothing changes if you cancel.",
+          buttons: ['Recreate private computer', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        });
+        if (response !== 0 || quitting) return current ?? null;
+        await quit(async () => {
+          const { removeComputer } = await import(
+            pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
+          );
+          await removeComputer({
+            dataRoot: profileRoot,
+            resourcesPath: engineRoot,
+            computerDirectory: current,
+          });
+          await settings.save({ computerDirectory: reset ? null : directory });
+          app.relaunch();
+          app.exit();
+        }, 'Nod could not change the private-computer storage folder.');
+        return directory ?? null;
       });
       ipcMain.handle('nod:chat-read:get', (event, ownerId, threadId) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');

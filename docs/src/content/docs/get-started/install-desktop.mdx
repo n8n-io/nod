@@ -230,6 +230,8 @@ Nod starts with a fresh profile and doesn't import data from a source install.
 
 On Linux, app data and settings are in `~/.var/app/io.n8n.Nod/config/nod/profiles/local`. The private computer is in `~/.nod-desktop/<profile id>`. Your desktop's Secret Service protects saved keys. For a local assistant, Nod downloads a runtime pack to `~/.var/app/io.n8n.Nod/data/nod/runtime`, the same way as on a Mac.
 
+To keep the private computer on another drive, open **Settings → General → Private-computer storage**. Changing it recreates the private computer and permanently deletes the workspace files, browser sign-ins and installed tools inside the old one; conversations, memories and settings stay. See [Choose a private-computer storage folder](/deploy/desktop-app/#choose-a-private-computer-storage-folder) for the drive requirements. **Remove all data** deletes the private computer from that folder too; uninstalling Nod leaves it in place.
+
 ## Remove Nod
 
 Moving Nod to the Trash or uninstalling it keeps your data, so a later install opens where you left off. Uninstalling a connected client does not delete server data. To return to a local assistant first, choose **Replay onboarding… → Change server → Use this computer**, then:

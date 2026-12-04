@@ -2286,6 +2286,7 @@ test('engine source includes startup reporting and documentation without site de
     'desktop/runtime/assets.mjs',
     'desktop/runtime/database.mjs',
     'desktop/runtime/guest-config.mjs',
+    'desktop/runtime/computer-storage.mjs',
   ]) {
     await mkdir(dirname(join(source, path)), { recursive: true });
     await writeFile(join(source, path), 'Synthetic engine fixture');
@@ -3448,6 +3449,17 @@ finally:
   },
 );
 
+async function macStorageHelpers(home) {
+  const storage = await import('../runtime/computer-storage.mjs');
+  return {
+    computerStoragePath: (dataRoot, directory) =>
+      storage.computerStoragePath(dataRoot, directory, { home }),
+    assertComputerStoragePathSafe: (dataRoot, directory) =>
+      storage.assertComputerStoragePathSafe(dataRoot, directory, { home }),
+    assertComputerDirectoryAvailable: storage.assertComputerDirectoryAvailable,
+  };
+}
+
 async function macRuntimePrepare(home, assets, overrides = {}) {
   const {
     availablePort,
@@ -3480,6 +3492,7 @@ async function macRuntimePrepare(home, assets, overrides = {}) {
       writeFile,
       rename,
       homedir: () => home,
+      ...(await macStorageHelpers(home)),
       totalmem: () => 6 * 1024 ** 3,
       hostCpus: () => [{}, {}],
       guestConfiguration,
@@ -4638,6 +4651,7 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
       join,
       delimiter,
       homedir: () => root,
+      ...(await macStorageHelpers(root)),
       createHash,
       access,
       readFile,
@@ -5098,6 +5112,16 @@ process.exit(code);
       if (failedPath) await assert.rejects(stat(failedPath), { code: 'ENOENT' });
       failedPath = (await saved()).computerPath;
     }
+    await wsl({ ready: [], registered: [], broken: 'ERROR_DISK_FULL' });
+    await assert.rejects(prepare(elsewhere), (error) => {
+      assert.equal(error.code, 'NOD_COMPUTER_STORAGE_FULL');
+      assert.equal(error.wslCode, 'ERROR_DISK_FULL');
+      assert.equal(error.step, 'import');
+      assert.match(error.details, /ERROR_DISK_FULL/);
+      return true;
+    });
+    await assert.rejects(stat(failedPath), { code: 'ENOENT' });
+    await assert.rejects(stat((await saved()).computerPath), { code: 'ENOENT' });
   },
 );
 
@@ -5918,6 +5942,7 @@ test(
         dialog: { showMessageBox: async () => ({ response }) },
         quit: async (complete) => complete(),
         runtime: { removeProfile },
+        settings: { computerDirectory: async () => undefined },
         profileRoot: profiles[0],
         engineRoot: root,
         session: {

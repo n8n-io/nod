@@ -15,6 +15,7 @@ import {
   open,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   stat,
@@ -51,6 +52,7 @@ import { createArtifactFiles } from '../main/artifact-files.mjs';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
 import { createMacEncryption } from '../main/mac-encryption.mjs';
 import { computerNames, waitFor } from '../runtime/index.mjs';
+import { validateComputerDirectory } from '../runtime/computer-storage.mjs';
 import { appOpenPath } from '../main/app-links.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
@@ -693,6 +695,11 @@ async function runningDesktop(
     startupEventFacts,
     startupErrorFacts,
     computerNames,
+    validateComputerDirectory: (value, options) =>
+      validateComputerDirectory(value, {
+        ...options,
+        statfsImpl: async () => ({ bavail: 64 * 1024 ** 3, bsize: 1 }),
+      }),
     app: {
       on: (name, listener) => appEvents.on(name, listener),
       once: (name, listener) => appEvents.once(name, listener),
@@ -1084,6 +1091,7 @@ async function runningDesktop(
       '',
     )
     .replace(/^  const \{ computerNames \} = await import\([\s\S]*?\);\n/m, '')
+    .replace(/^\s*const \{ validateComputerDirectory \} = await import\([\s\S]*?\);\n/gm, '')
     .replaceAll(
       'import.meta.url',
       JSON.stringify(new URL('../main/main.mjs', import.meta.url).href),
@@ -1869,12 +1877,14 @@ test('a first Windows setup without disk space offers another folder and retries
     const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
     const choose = f.handlers.get('nod:runtime:choose-folder');
     chosen = join(f.profileRoot, 'synthetic-inside');
+    await mkdir(chosen, { recursive: true });
     await assert.rejects(choose(event), /outside Nod/);
     assert.equal(await f.storage.store.computerDirectory(), undefined);
     assert.equal(attempts, 1);
     chosen = join(dirname(f.profileRoot), 'synthetic-other-drive');
+    await mkdir(chosen, { recursive: true });
     await choose(event);
-    assert.equal(await f.storage.store.computerDirectory(), chosen);
+    assert.equal(await f.storage.store.computerDirectory(), await realpath(chosen));
     await failed(2, true);
     await f.prepare({ retry: true });
     await failed(3, false);
