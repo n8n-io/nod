@@ -1,10 +1,10 @@
 {
-  "version": "0.9.8",
-  "previousTag": "nod-v0.9.7",
-  "source": "b444e276b36c8d213d4fdd3db47f90ec4f73b285",
-  "highlights": "## Nod reaches you on Telegram and WhatsApp 📱\n\nSchedule results, nudges and other messages Nod starts on its own now also go to Telegram or WhatsApp. They go to the one you wrote from last. Everything still shows in the Nod app.\n\nLinking now checks that it's really you. On Telegram, you press **Start** in your bot's chat. On WhatsApp, you write in **Message yourself** on the linked phone. To write from another phone, select **Write from another phone** and send the message that opens.\n\n**Channels** shows when your last message arrived. When you ask Nod why a channel is quiet, it can now check that channel instead of guessing.\n\nIf Telegram or WhatsApp stopped answering you, link again in **Channels**. On Telegram, open **Manage Telegram**, select **Link another account** and press **Start**. On WhatsApp, write in **Message yourself**, or select **Write from another phone**.\n\n## Fixed in this release\n\n- **Remembering:** When you ask Nod to remember something, it now saves it in any language. Before, it often saved nothing.\n- **Computer clock:** Telegram and WhatsApp messages no longer go missing when your computer's clock is wrong.",
+  "version": "0.10.8",
+  "previousTag": "nod-v0.10.7",
+  "source": "36dc0c2577ff651aeb0b866cc94ff6cc4d5ffea2",
+  "highlights": "## ✅ See where every task stands\n\nTasks now show whether Nod is working, waiting on you, failed or done. Select a finished task to jump to its result in chat.\n\n## Also in this release\n\n- **Schedules:** Fixed scheduled briefs and reminders that ran but never arrived, and runs that stopped after a short sleep.\n- **Approvals:** When you ask Nod to check with you first, you get the approval card again.\n- **Faster app:** Nod loads less when it opens and stays smoother while long replies come in.\n- **Update notice:** **Try again** no longer gets stuck, and you can dismiss the notice while it works.\n- **OpenRouter:** Requests billed at a different price than listed now show their cost in **Usage** and count toward your limit.",
   "video": {
-    "url": "https://github.com/user-attachments/assets/b6a919d1-fd25-46b6-82ee-c6e8752e7c6b",
-    "releaseSha256": "bd87995b9df394a5cf27abc3e1c3164666b4084c2f6708d03594467e291f89c7"
+    "url": "https://github.com/user-attachments/assets/f818fec5-7c48-44d9-b064-d35b5843c58f",
+    "releaseSha256": "074a6580601056850a51ac1c0740641fcae01816e7ecaa3b015b2bec0f970ec1"
   }
 }

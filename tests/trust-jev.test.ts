@@ -897,7 +897,6 @@ test('every checker must cite owner words for Nod settings, sign-in, uploads and
     'NOD_notification_preferences_update',
     'NOD_memory_control',
     'NOD_sign_in',
-    'NOD_browser_session',
     'NOD_vault_allow',
     'NOD_browser',
     'COMPUTER_OPEN',
@@ -913,24 +912,21 @@ test('every checker must cite owner words for Nod settings, sign-in, uploads and
       undefined,
     );
     assert.equal(
-      trustBasis(
-        { run: true, source: 'message:0', terms: [] },
-        withOwnerIds(input, ['owner-message']),
-      )?.kind,
+      trustBasis({ run: true, source: 'message:0' }, withOwnerIds(input, ['owner-message']))?.kind,
       'message',
     );
   }
   const action = { name: 'NOD_limits_update' };
   assert.equal(
     trustBasis(
-      { run: true, source: 'standing', terms: [] },
+      { run: true, source: 'standing' },
       { action, standingInstruction: 'Set the task check-in to USD 7.' },
     ),
     undefined,
   );
   assert.equal(
     trustBasis(
-      { run: true, source: 'rules', terms: [] },
+      { run: true, source: 'rules' },
       { action, userRules: 'Set the task check-in to USD 7.' },
     )?.kind,
     'rule',

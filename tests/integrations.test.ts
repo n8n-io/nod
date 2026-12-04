@@ -828,7 +828,7 @@ test(
 );
 
 test(
-  'API apps use standard OAuth with PKCE, registration or an owner client ID, refresh and issuer checks',
+  'API apps use standard OAuth with PKCE, registration or an owner client ID, refresh, refresh failures and issuer checks',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     for (const registered of [false, true])
@@ -878,6 +878,7 @@ test(
         let reads = 0;
         let token = 'synthetic-oauth-access-token';
         let codeChallenge = '';
+        let failure: ((signal: AbortSignal) => Response | Promise<Response>) | undefined;
         const oauth = createDiscoveredOAuth(
           async (input, init) => {
             const request = new Request(input, init);
@@ -901,6 +902,8 @@ test(
               body.get('client_id'),
               registered ? 'synthetic-owner-client' : 'synthetic-dynamic-client',
             );
+            if (failure && body.get('grant_type') === 'refresh_token')
+              return failure(request.signal);
             if (body.get('grant_type') === 'authorization_code') {
               assert.equal(body.get('code'), 'synthetic-authorization-code');
               assert.equal(
@@ -1009,6 +1012,108 @@ test(
         assert(!JSON.stringify(result).includes(token));
         assert.equal(exchanges, 2);
         assert.equal(reads, 2);
+        const connectionId = saved.connectionId;
+        const expire = async () => {
+          const current = await grantVault.read(connectionId);
+          const value = JSON.parse(current.value);
+          value.expiresAt = Date.now() - 120_000;
+          await grantVault.replace(connectionId, current.version, JSON.stringify(value));
+        };
+        const read = (signal?: AbortSignal) =>
+          discovered.execute(
+            'CONNECTED_HTTP',
+            { connectionId: connectionId, pathId: access.id, method: 'GET', path: 'account' },
+            undefined,
+            signal,
+          );
+        const status = async () =>
+          (await discovered.list()).find((app) => app.connectionId === connectionId)?.status;
+        for (const [fail, reason] of [
+          [
+            () => {
+              throw new TypeError('fetch failed', {
+                cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+              });
+            },
+            /fetch failed/,
+          ],
+          [() => new Response('down', { status: 503 }), /server_error: HTTP 503/],
+          [
+            () => Response.json({ error: 'temporarily_unavailable' }, { status: 503 }),
+            /temporarily_unavailable/,
+          ],
+          [
+            () => Response.json({ error: 'too_many_requests' }, { status: 429 }),
+            /too_many_requests/,
+          ],
+        ] as const) {
+          failure = fail;
+          await expire();
+          await assert.rejects(read(), (cause: Error) => {
+            assert.match(cause.message, /^Refreshing the sign-in failed, so nothing ran: /);
+            assert.match(cause.message, reason);
+            assert(!cause.message.includes('synthetic-oauth-refresh-token'));
+            return true;
+          });
+          assert.equal(await status(), 'connected');
+        }
+        let entered!: () => void;
+        let release!: () => void;
+        const reached = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        failure = async (signal) => {
+          entered();
+          await Promise.race([
+            released,
+            new Promise((_resolve, reject) =>
+              signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+            ),
+          ]);
+          failure = undefined;
+          token = 'synthetic-rotated-oauth-access-token';
+          return Response.json({
+            access_token: token,
+            refresh_token: 'synthetic-rotated-oauth-refresh-token',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          });
+        };
+        await expire();
+        const stop = new AbortController();
+        const abandoned = read(stop.signal);
+        await reached;
+        stop.abort(new Error('synthetic_stop'));
+        await assert.rejects(abandoned, /synthetic_stop/);
+        release();
+        const rotated = async () =>
+          JSON.parse((await grantVault.read(connectionId)).value).tokens.refresh_token;
+        for (
+          let attempt = 0;
+          attempt < 100 && (await rotated()) !== 'synthetic-rotated-oauth-refresh-token';
+          attempt++
+        )
+          await delay(20);
+        assert.equal(await rotated(), 'synthetic-rotated-oauth-refresh-token');
+        const afterStop = reads;
+        await read();
+        assert.equal(reads, afterStop + 1);
+        assert.equal(await status(), 'connected');
+        failure = () =>
+          Response.json(
+            { error: 'invalid_grant', error_description: 'Refresh token revoked' },
+            { status: 400 },
+          );
+        await expire();
+        await assert.rejects(
+          read(),
+          /invalid_grant: Refresh token revoked\)\. Connect this account again\./,
+        );
+        assert.equal(await status(), 'disconnected');
+        failure = undefined;
         const reconnect = await discovered.reconnect(fixture.slug, saved.connectionId);
         const id = new URL(reconnect.url, 'http://localhost').searchParams.get('connect');
         const retry = await server.inject({
@@ -1432,6 +1537,87 @@ test('remote MCP calls ask the server for progress so long calls can keep report
   assert.deepEqual(await transport.callTool(`${origin}/mcp`, {}, 'long-job', {}), {
     content: [{ type: 'text', text: 'synthetic job result' }],
   });
+});
+
+test('remote MCP results keep structuredContent the text only summarizes', async (t) => {
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { StreamableHTTPServerTransport } =
+    await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+  const job = { status: 'succeeded', files: [{ id: 'asset-1', url: 'https://example.test/a' }] };
+  const image = Buffer.from('synthetic-png').toString('base64');
+  const prose = [
+    'Successfully retrieved 2 events from calendar "synthetic@example.test":',
+    '- "Synthetic standup" (Starts: 2026-01-05T09:00:00Z, Ends: 2026-01-05T09:15:00Z)',
+    '  Description: "Daily sync for the fixture team."',
+    '  ID: evt-1 | Link: https://example.test/event/evt-1',
+    '- "Fixture review" (Starts: 2026-01-05T14:00:00Z, Ends: 2026-01-05T15:00:00Z)',
+    '  Description: "Review the synthetic plan."',
+    '  ID: evt-2 | Link: https://example.test/event/evt-2',
+  ].join('\n');
+  const server = createServer(async (request, response) => {
+    const mcp = new McpServer({ name: 'synthetic-files', version: '1' });
+    mcp.registerTool('summary', { description: 'Summary' }, async () => ({
+      content: [{ type: 'text', text: 'Job succeeded with 1 file.' }],
+      structuredContent: job,
+    }));
+    mcp.registerTool('same', { description: 'Same' }, async () => ({
+      content: [{ type: 'text', text: JSON.stringify(job, null, 2) }],
+      structuredContent: job,
+    }));
+    mcp.registerTool('image', { description: 'Image' }, async () => ({
+      content: [
+        { type: 'image', data: image, mimeType: 'image/png' },
+        { type: 'text', text: 'ok' },
+      ],
+      structuredContent: { url: 'https://example.test/a.png' },
+    }));
+    mcp.registerTool('plain', { description: 'Plain' }, async () => ({
+      content: [
+        { type: 'text', text: 'first' },
+        { type: 'text', text: 'second' },
+      ],
+    }));
+    mcp.registerTool('wrapped', { description: 'Wrapped' }, async () => ({
+      content: [{ type: 'text', text: prose }],
+      structuredContent: { result: prose },
+    }));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    response.on('close', () => void transport.close());
+    await mcp.connect(transport);
+    await transport.handleRequest(request, response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const transport = createDiscoveredTransport(ownerFetch(origin), async (value) => value);
+  assert.deepEqual(await transport.callTool(`${origin}/mcp`, {}, 'summary', {}), {
+    content: [
+      { type: 'text', text: 'Job succeeded with 1 file.' },
+      { type: 'text', text: JSON.stringify(job) },
+    ],
+  });
+  assert.deepEqual(await transport.callTool(`${origin}/mcp`, {}, 'same', {}), {
+    content: [{ type: 'text', text: JSON.stringify(job) }],
+  });
+  assert.deepEqual(await transport.callTool(`${origin}/mcp`, {}, 'image', {}), {
+    content: [
+      { name: 'image-1.png', mimeType: 'image/png', bytes: Buffer.from('synthetic-png') },
+      { type: 'text', text: 'ok' },
+      { type: 'text', text: JSON.stringify({ url: 'https://example.test/a.png' }) },
+    ],
+  });
+  assert.deepEqual(await transport.callTool(`${origin}/mcp`, {}, 'plain', {}), {
+    content: [
+      { type: 'text', text: 'first' },
+      { type: 'text', text: 'second' },
+    ],
+  });
+  const wrapped = await transport.callTool(`${origin}/mcp`, {}, 'wrapped', {});
+  assert.deepEqual(wrapped, { content: [{ type: 'text', text: prose }] });
+  assert.ok(JSON.stringify(wrapped).length <= JSON.stringify(prose).length + 64);
 });
 
 test('remote MCP falls back to HTTP+SSE only when the server refuses Streamable HTTP', async (t) => {
@@ -3886,10 +4072,15 @@ test('native connection waits for the owner and refuses a cancelled or expired s
       t.after(() => browser.close());
       const id = randomBytes(32).toString('base64url');
       let starts = 0;
-      const url = await browser.open(id, 'https://proxy.example.test', async () => {
-        starts++;
-        return 'https://proxy.example.test/v2/connect/pair?ticket=synthetic-consent';
-      });
+      const url = await browser.open(
+        id,
+        'https://proxy.example.test',
+        async () => {
+          starts++;
+          return 'https://proxy.example.test/v2/connect/pair?ticket=synthetic-consent';
+        },
+        '<img src=x>Synthetic',
+      );
       const html = await (await fetch(url)).text();
       const dom = new JSDOM(html, {
         url,
@@ -3912,6 +4103,11 @@ test('native connection waits for the owner and refuses a cancelled or expired s
       await delay(100);
       assert.equal(Number(starts), 0);
       assert.equal(browser.remote(url), undefined);
+      assert.equal(dom.window.document.querySelector('img'), null);
+      assert.equal(
+        dom.window.document.getElementById('heading')?.textContent,
+        'Connect <img src=x>Synthetic',
+      );
       const button = dom.window.document.getElementById('connect') as HTMLButtonElement;
       assert.ok(button && !button.disabled);
       if (outcome === 'cancel') browser.finish(id);
@@ -5042,10 +5238,8 @@ test(
       }),
     };
     const provider = fakeProvider(session);
-    const discoveredBrowserId = randomUUID();
-    const pendingBrowserId = randomUUID();
     const savedLoginIds = [randomUUID(), randomUUID()];
-    let browserEndpoint = 'https://example.test';
+    let loginOrigin = 'https://login.example.test';
     const iconOrigins: string[] = [];
     const integrations = await createIntegrations(pool, {
       ownerId: 'local-development',
@@ -5060,7 +5254,7 @@ test(
           ...savedLoginIds.map((id, index) => ({
             id,
             label: index ? 'Personal' : 'Work',
-            origin: 'https://login.example.test',
+            origin: index ? 'https://login.example.test' : loginOrigin,
           })),
           ...Array.from({ length: 25 }, (_, index) => ({
             id: randomUUID(),
@@ -5076,19 +5270,6 @@ test(
           updatedAt: '2026-01-01T00:00:00Z',
         }));
       },
-      browserConnections: async () =>
-        [
-          { id: discoveredBrowserId, state: undefined },
-          { id: pendingBrowserId, state: 'pending' as const },
-        ].map(({ id, state }) => ({
-          slug: 'browser-example-test',
-          name: 'example.test',
-          status: 'disconnected' as const,
-          connectionId: id,
-          triggersEnabled: false,
-          accessPaths: [{ id, kind: 'browser' as const, endpoint: browserEndpoint }],
-          ...(state ? { browserState: state } : {}),
-        })),
       wake: async (prompt, id) => {
         delivered.push(id);
         assert.equal(prompt.includes('provider-secret'), false);
@@ -5131,7 +5312,7 @@ test(
         browserPaths
           .filter((connection) => connection.accessPaths?.some((path) => path.kind === 'browser'))
           .map((connection) => connection.connectionId),
-        [discoveredBrowserId, pendingBrowserId, ...savedLoginIds],
+        savedLoginIds,
       );
       assert.deepEqual(
         browserPaths
@@ -5141,11 +5322,6 @@ test(
           connectionId: id,
           accessPaths: [{ id, kind: 'browser', endpoint: 'https://login.example.test' }],
         })),
-      );
-      assert.equal(
-        browserPaths.find((connection) => connection.connectionId === pendingBrowserId)
-          ?.browserAccess,
-        'browser_session',
       );
       assert.doesNotMatch(JSON.stringify(browserPaths), /synthetic-private|usernameHint|password/);
       const byName = await integrations.manageConnections(
@@ -5189,31 +5365,25 @@ test(
           for (const id of [foreign, randomUUID(), 'https%3A%2F%2Funowned.example'])
             assert.equal((await app.inject({ url: `/api/apps/${id}/icon` })).statusCode, 404);
           assert.deepEqual(iconOrigins, []);
-          browserEndpoint = 'https://example.test/private/account?token=private-query#private';
-          const result = await app.inject({ url: `/api/apps/${discoveredBrowserId}/icon` });
+          const result = await app.inject({ url: `/api/apps/${savedLoginIds[0]}/icon` });
           assert.equal(result.statusCode, 200);
           assert.equal(result.headers['content-type'], 'image/png');
           assert.equal(result.headers['cross-origin-resource-policy'], 'same-origin');
           assert.equal(result.headers['x-content-type-options'], 'nosniff');
-          assert.deepEqual(iconOrigins, ['https://example.test']);
-          assert.equal(
-            (await app.inject({ url: `/api/apps/${pendingBrowserId}/icon` })).statusCode,
-            200,
-          );
-          assert.deepEqual(iconOrigins, ['https://example.test']);
-          for (const endpoint of [
-            'https://private-user:private-password@example.test/account',
-            'http://127.0.0.1/account',
+          assert.deepEqual(iconOrigins, ['https://login.example.test']);
+          for (const origin of [
+            'https://private-user:private-password@login.example.test',
+            'http://127.0.0.1',
             'file:///private/account',
           ]) {
-            browserEndpoint = endpoint;
+            loginOrigin = origin;
             assert.equal(
-              (await app.inject({ url: `/api/apps/${discoveredBrowserId}/icon` })).statusCode,
+              (await app.inject({ url: `/api/apps/${savedLoginIds[0]}/icon` })).statusCode,
               404,
             );
           }
-          assert.deepEqual(iconOrigins, ['https://example.test']);
-          browserEndpoint = 'https://example.test';
+          loginOrigin = 'https://login.example.test';
+          assert.deepEqual(iconOrigins, ['https://login.example.test']);
         },
       );
       await pool.query(
@@ -5334,7 +5504,6 @@ async function appsFixture(
   listing: Partial<
     Pick<
       Parameters<typeof createIntegrations>[1],
-      | 'browserConnections'
       | 'browserAccounts'
       | 'wake'
       | 'readWorkspaceFile'
@@ -6719,8 +6888,18 @@ test(
     );
     for (const [key, value] of Object.entries(globals))
       Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    dom.window.open = () =>
-      ({ closed: false, close() {}, location: { href: '' } }) as unknown as Window;
+    const windows: Array<{ closed: boolean; location: { href: string } }> = [];
+    dom.window.open = () => {
+      const popup = {
+        closed: false,
+        close() {
+          popup.closed = true;
+        },
+        location: { href: '' },
+      };
+      windows.push(popup);
+      return popup as unknown as Window;
+    };
     const { act, createElement } = await import('react');
     const { createRoot } = await import('react-dom/client');
     const { useAppSignIn } = await import('../src/web/hooks/use-app-sign-in.ts');
@@ -6815,6 +6994,9 @@ test(
               assert.equal(signIn.completed, undefined);
               return;
             }
+            assert.equal(windows.at(-1)!.closed, false);
+            assert.equal(windows.at(-1)!.location.href, signIn.signInUrl);
+            assert.equal(signIn.signInOpened, true);
             const callback = new URL(f.callbacks.at(-1)!);
             callback.searchParams.set('account', [...f.accounts.keys()].at(-1)!);
             const completion = f.app.inject({ url: callback.pathname + callback.search });
@@ -7105,7 +7287,8 @@ test(
   'native app sign-ins survive browser key metadata and preserve owned callback completion',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
-    const f = await appsFixture(t);
+    const captured: import('../src/server/analytics.ts').AnalyticsEvent[] = [];
+    const f = await appsFixture(t, {}, { analytics: (event) => captured.push(event) });
     const root = await mkdtemp(join(tmpdir(), 'nod-native-sign-in-'));
     const browser = createIntegrationBrowser();
     t.after(async () => {
@@ -7113,6 +7296,7 @@ test(
       await rm(root, { recursive: true, force: true });
     });
     const starts = new Map<string, { challenge: string; toolkit: string }>();
+    const failed = new Set<string>();
     let completions = 0;
     const proxy = createComposioProxy({
       dataRoot: root,
@@ -7138,7 +7322,10 @@ test(
           });
         }
         if (path === '/v2/connect/status')
-          return Response.json({ pairingConfirmed: starts.has(body.ticket) });
+          return Response.json({
+            pairingConfirmed: starts.has(body.ticket),
+            ...(failed.has(body.ticket) ? { failed: true } : {}),
+          });
         assert.equal(path, '/v2/connect/complete');
         const started = starts.get(body.transactionId)!;
         assert.ok(started);
@@ -7280,6 +7467,25 @@ test(
           await finishing;
         }
         assert.deepEqual(await status(attempt), { completed: [attempt.hash], apps: [] });
+      },
+    );
+    await t.test(
+      'a sign-in that failed at the provider ends at the next status check',
+      async () => {
+        const attempt = await begin('github');
+        assert.equal((await start(attempt, key)).startStatus, 200);
+        captured.length = 0;
+        failed.add(new URL(attempt.callback, 'http://localhost').searchParams.get('state')!);
+        assert.equal((await status(attempt)).apps[0]?.available, false);
+        assert.deepEqual(
+          captured.flatMap((entry) =>
+            entry.event === 'connection_changed'
+              ? [[entry.properties.status, entry.properties.failure_reason]]
+              : [],
+          ),
+          [['failed', 'cancelled']],
+        );
+        assert.equal(await outcome(attempt), 'expired');
       },
     );
     await t.test('invalid keys expire their attempt and a fresh retry succeeds', async () => {
@@ -8297,7 +8503,18 @@ test(
     const admission = createWorkAdmission();
     admission.pause();
     let paused = false;
-    const f = await appsFixture(t, {}, { admission, paused: async () => paused });
+    let pauseChecks = 0;
+    const f = await appsFixture(
+      t,
+      {},
+      {
+        admission,
+        paused: async () => {
+          pauseChecks++;
+          return paused;
+        },
+      },
+    );
     const selected = await f.connect('gmail');
     const metadata = {
       subject: 'Question about the upcoming planning review '.repeat(10),
@@ -8315,7 +8532,11 @@ test(
       hasMore: false,
       messages: cursor ? [message('112233445566'), message('223344556677')] : [],
     });
+    const beforePoll = pauseChecks;
     await f.service.pollInboxes();
+    assert.equal(pauseChecks, beforePoll + 1);
+    await f.service.pollInboxes();
+    assert.equal(pauseChecks, beforePoll + 1);
     const send = (id: string) =>
       f.app.inject({
         method: 'POST',
@@ -9264,7 +9485,11 @@ async function managedReconnectFixture(t: TestContext, watchRequested = true, se
     await control.pause('create', id);
     return snapshot(id);
   });
-  const authorize = async (slug: string, callbackUrl: string, reconnectAccountId?: string) => {
+  const authorize = async (
+    slug: string,
+    callbackUrl: string,
+    { reconnectAccountId }: { reconnectAccountId?: string } = {},
+  ) => {
     assert.equal(slug, service);
     assert.equal(reconnectAccountId, 'old-account');
     const accountId = `replacement-${links.length + 1}`;
@@ -9810,7 +10035,7 @@ test(
     let failed = false;
     const provider = createComposioProvider({
       proxy: composioProxyFixture(client, 'local-development', {
-        authorize: async (service, callbackUrl, reconnectAccountId) => {
+        authorize: async (service, callbackUrl, { reconnectAccountId } = {}) => {
           assert.equal(service, 'gmail');
           assert.equal(reconnectAccountId, undefined);
           if (failed) throw new Error('synthetic-private-provider-detail');
@@ -10035,6 +10260,82 @@ test(
       assert.equal(Object.hasOwn(view.json(), 'callbackUrl'), false);
     }
     assert.equal((await pool.query('SELECT id FROM discovered_connections')).rowCount, 0);
+  },
+);
+
+test(
+  'MCP OAuth sign-in start does not hold a database connection across remote authorization discovery',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const schema = `test_mcp_oauth_pool_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const { createPool } = await import('../src/server/db.ts');
+    const singlePool = createPool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+      max: 1,
+      connectionTimeoutMillis: 250,
+    });
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await singlePool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const ownerId = 'fixture-mcp-single-pool';
+    const key = randomBytes(32);
+    const keyStore = { id: 'fixture', configured: true, getKey: async () => key };
+    const grantVault = await createAppGrantVault(singlePool, { ownerId, keyStore });
+    const transport = createDiscoveredTransport(async () => {
+      throw new Error('Proposal creation must not call the remote server.');
+    });
+    let concurrentQuerySucceeded = false;
+    const discovered = await createDiscoveredConnections(singlePool, {
+      ownerId,
+      baseUrl: 'http://localhost:4310',
+      grantVault,
+      transport,
+      oauth: {
+        async begin(_endpoint, redirectUri, _state, _scope, clientId) {
+          const check = await singlePool.query<{ ok: number }>('SELECT 1 AS ok');
+          concurrentQuerySucceeded = check.rows[0]?.ok === 1;
+          return {
+            url: 'https://authorization.example.test/consent',
+            saved: {
+              redirectUri,
+              ...(clientId ? { clientInformation: { client_id: clientId } } : {}),
+            },
+          };
+        },
+        async finish() {
+          throw new Error('Unused');
+        },
+        async refresh() {
+          throw new Error('Unused');
+        },
+      },
+    });
+    discovered.registerRoutes(app);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/apps/mcp',
+      payload: {
+        name: 'Single Pool OAuth MCP',
+        endpoint: 'https://93.184.216.34/mcp',
+        auth: 'oauth',
+        clientIdRequired: true,
+      },
+    });
+    assert.equal(created.statusCode, 200, created.body);
+    const authorized = await app.inject({
+      method: 'POST',
+      url: `/api/apps/discovery/${created.json().id}/authorize`,
+      payload: { clientId: 'synthetic-client' },
+    });
+    assert.equal(authorized.statusCode, 200, authorized.body);
+    assert.equal(concurrentQuerySucceeded, true);
   },
 );
 
@@ -12594,7 +12895,7 @@ test('Composio catalog failures preserve owned accounts', async (t) => {
   await assert.rejects(session.authorize('outlook', callback));
   const authorization = await provider.createSession('fixture-owner', {});
   await authorization.authorize('outlook', callback);
-  assert.deepEqual(authorize.mock.calls[0]!.arguments, ['outlook', callback]);
+  assert.deepEqual(authorize.mock.calls[0]!.arguments, ['outlook', callback, { app: 'Outlook' }]);
   assert.equal(listing.mock.callCount(), 1);
   await session.execute('RETIRED_MCP_LIST', {}, 'owned-account');
   assert.equal(execute.mock.callCount(), 1);

@@ -26,7 +26,7 @@ import type { TrustBasis } from './trust-basis.ts';
 import {
   ownerChatRevision,
   validateInstructionChange,
-  validateOwnerInstructions,
+  validateSavedInstructions,
   type InstructionChange,
   type OwnerInstructions,
 } from './owner-instructions.ts';
@@ -81,6 +81,7 @@ export interface ChatConfirmationInput {
   clientMessageId?: string;
   sourceId?: string;
   hasAttachments?: boolean;
+  signal?: AbortSignal;
   answer?: { approvalId: string; approved?: boolean };
   clicked?: true;
 }
@@ -94,8 +95,10 @@ const deliveredSql = (message: string, owner: string, channel: string) =>
   `EXISTS (SELECT 1 FROM channel_outbox o JOIN channel_inbox ci ON ci.source_id=o.source_id
     WHERE o.message_id=${message} AND o.state='sent' AND ci.owner_id=${owner} AND ci.channel=${channel})`;
 
-async function channelsReady() {
-  return Boolean((await pool.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name);
+async function channelsReady(connection: Pick<PoolClient, 'query'> = pool) {
+  return Boolean(
+    (await connection.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name,
+  );
 }
 
 function chatConfirmationSql(match: string, delivered = false) {
@@ -118,6 +121,7 @@ type TurnRow = {
   thread_id: string;
   task_id: string | null;
   source: string;
+  source_id: string | null;
   parent_turn_id: string | null;
   message_id: string | null;
   prompt: string;
@@ -170,7 +174,7 @@ function confirmedOutcome(
 async function turnRow(client: PoolClient, turnId: string) {
   return (
     await client.query<TurnRow>(
-      "SELECT id,thread_id,to_jsonb(turns)->>'task_id' AS task_id,source,parent_turn_id,message_id,prompt,background,channel FROM turns WHERE id=$1 AND owner_id=$2",
+      "SELECT id,thread_id,to_jsonb(turns)->>'task_id' AS task_id,source,to_jsonb(turns)->>'source_id' AS source_id,parent_turn_id,message_id,prompt,background,channel FROM turns WHERE id=$1 AND owner_id=$2",
       [turnId, ownerId],
     )
   ).rows[0];
@@ -271,9 +275,12 @@ export async function turnOrigin(turnId: string) {
             ]),
           ]
         : [];
+    const scheduledResume =
+      current.source === 'resume' && String(current.source_id ?? '').startsWith('task-check:');
     return {
       taskId: current.task_id,
       source: origin.source,
+      scheduledResume,
       messageIds: said,
       channel: current.channel,
       scheduleInstruction: run?.authority ?? undefined,
@@ -292,6 +299,31 @@ export async function turnOrigin(turnId: string) {
   }
 }
 
+export function confirmationChangedEvent(
+  status: 'asked' | 'approved' | 'declined' | 'executed' | 'expired' | 'uncertain',
+  action: string,
+  source: string,
+) {
+  if (!['user', 'schedule', 'event', 'resume', 'task'].includes(source)) return null;
+  return {
+    event: 'confirmation_changed' as const,
+    properties: {
+      status,
+      action_kind:
+        action === 'NOD_browser'
+          ? ('browser' as const)
+          : action === 'NOD_vault_allow'
+            ? ('sign_in' as const)
+            : action.startsWith('NOD_memory_')
+              ? ('memory' as const)
+              : action.startsWith('NOD_')
+                ? ('settings' as const)
+                : ('app' as const),
+      source: source as TurnSource,
+    },
+  };
+}
+
 export async function createApprovals(
   execute: (
     action: string,
@@ -304,7 +336,7 @@ export async function createApprovals(
     expectedRevision?: number,
     client?: PoolClient,
   ) => Promise<void>,
-  interpret?: (reply: string) => Promise<boolean | undefined>,
+  interpret?: (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>,
   describe?: (
     proposal: ApprovalDescription,
     signal?: AbortSignal,
@@ -331,24 +363,8 @@ export async function createApprovals(
     action: string,
     source: string,
   ) => {
-    if (!['user', 'schedule', 'event', 'resume', 'task'].includes(source)) return;
-    analytics?.({
-      event: 'confirmation_changed',
-      properties: {
-        status,
-        action_kind:
-          action === 'NOD_browser'
-            ? 'browser'
-            : action === 'NOD_vault_allow'
-              ? 'sign_in'
-              : action.startsWith('NOD_memory_')
-                ? 'memory'
-                : action.startsWith('NOD_')
-                  ? 'settings'
-                  : 'app',
-        source: source as TurnSource,
-      },
-    });
+    const event = confirmationChangedEvent(status, action, source);
+    if (event) analytics?.(event);
   };
   await pool.query(`${locksTable};
     UPDATE approvals SET status='uncertain' WHERE status='executing';
@@ -406,20 +422,23 @@ export async function createApprovals(
       if (!chain || !origin) throw new Error('This action needs a direct request from the user.');
       let steering: { id: string; text: string } | undefined;
       if (options.sourceMessageId && options.sourceMessageId !== current.message_id) {
-        if (!current.background)
-          steering = (
-            await client.query<{ id: string; text: string }>(
-              "SELECT id,text FROM messages WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND turn_id=$4 AND role='user'",
-              [options.sourceMessageId, ownerId, turn.threadId, turn.turnId],
-            )
-          ).rows[0];
+        steering = (
+          await client.query<{ id: string; text: string }>(
+            `SELECT m.id,m.text FROM messages m WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.turn_id=$4
+             AND m.role='user' AND m.hidden_at IS NULL AND NOT ${withdrawnSql('m')}`,
+            [options.sourceMessageId, ownerId, turn.threadId, turn.turnId],
+          )
+        ).rows[0];
         if (!steering) throw new Error('This action needs a direct request from the user.');
       }
-      const background = !steering && ['event', 'schedule'].includes(origin.source);
+      const scheduledResume =
+        current.source === 'resume' && String(current.source_id ?? '').startsWith('task-check:');
+      const background =
+        !steering && (['event', 'schedule'].includes(origin.source) || scheduledResume);
       let authorMessageId: string | null;
       const schedule =
         origin.source === 'schedule' ? await scheduleAuthority(client, origin.id) : undefined;
-      if (schedule?.authority) await validateOwnerInstructions(client, ownerId, schedule.authority);
+      if (schedule?.authority) validateSavedInstructions(schedule.authority);
       if (steering) {
         authorMessageId = steering.id;
       } else if (origin.source === 'event') {
@@ -889,9 +908,10 @@ export async function createApprovals(
     const approvalId = approval.id as string;
     if (input.hasAttachments) return { approvalId };
     try {
-      const approved = await interpret(input.text);
+      const approved = await interpret(input.text, input.signal);
       return approved === undefined ? { approvalId } : { approvalId, approved };
-    } catch {
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
       return undefined;
     }
   }
@@ -906,7 +926,7 @@ export async function createApprovals(
       await client.query(
         `${chatConfirmationSql(
           input.clicked ? 'a.id=$1 AND a.confirmation_message_id=$5' : 'a.id=$1',
-          await channelsReady(),
+          await channelsReady(client),
         )} FOR UPDATE OF a`,
         [
           input.answer.approvalId,

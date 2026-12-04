@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, createReadStream, createWriteStream } from 'node:fs';
 import {
@@ -14,13 +15,13 @@ import {
   statfs,
   writeFile,
 } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { createGunzip } from 'node:zlib';
-import { Parser } from 'tar';
 
 const pending = new Map();
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -32,6 +33,109 @@ const criticalFiles = [
   'docker-host/docker/docker',
   'docker-guest.tar.gz',
 ];
+
+function commandText(chunks) {
+  const bytes = Buffer.concat(chunks);
+  return bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').replaceAll('\uFEFF', '');
+}
+
+export function execute(command, args, { env, signal, timeout = 120_000, input } = {}) {
+  signal?.throwIfAborted();
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(command, args, {
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: false,
+      windowsHide: true,
+    });
+    const stdout = [];
+    const tails = { stdout: { chunks: [], bytes: 0 }, stderr: { chunks: [], bytes: 0 } };
+    let stdoutBytes = 0;
+    let timedOut = false;
+    let spawnError;
+    let killTimer;
+    const stop = () => {
+      child.kill('SIGTERM');
+      killTimer ??= setTimeout(() => {
+        child.kill('SIGKILL');
+        child.stdin.destroy();
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 5000);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, timeout);
+    const keep = (tail, chunk) => {
+      tail.chunks.push(chunk);
+      tail.bytes += chunk.length;
+      while (tail.bytes - tail.chunks[0].length > 128 * 1024) {
+        const dropped = tail.chunks.shift().length;
+        tail.bytes -= dropped;
+        if (dropped % 2) {
+          tail.chunks[0] = tail.chunks[0].subarray(1);
+          tail.bytes -= 1;
+        }
+      }
+    };
+    child.stdout.on('data', (chunk) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes <= 8 * 1024 * 1024) stdout.push(chunk);
+      keep(tails.stdout, chunk);
+    });
+    child.stderr.on('data', (chunk) => keep(tails.stderr, chunk));
+    child.on('error', (error) => {
+      spawnError = error;
+    });
+    signal?.addEventListener('abort', stop, { once: true });
+    child.stdin.on('error', () => {});
+    if (input?.pipe)
+      pipeline(input, child.stdin).catch((error) => {
+        spawnError = error;
+        stop();
+      });
+    else child.stdin.end(input);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) return reject(new Error('Nod setup was cancelled.'));
+      const output = [commandText(tails.stdout.chunks), commandText(tails.stderr.chunks)]
+        .map((text) => text.trim())
+        .filter(Boolean)
+        .join('\n');
+      const failure = (message, facts) =>
+        Object.assign(new Error(message), facts, {
+          details: [spawnError?.stack, output].filter(Boolean).join('\n'),
+        });
+      if (timedOut)
+        return reject(
+          failure('Nod runtime setup took too long. Please retry.', { name: 'TimeoutError' }),
+        );
+      if (spawnError)
+        return reject(
+          failure(`Nod could not launch its bundled runtime (${spawnError.code || 'unknown'}).`, {
+            errno: spawnError.code,
+          }),
+        );
+      if (code !== 0) {
+        const detail = output.replace(/\s+/g, ' ');
+        return reject(
+          failure(
+            `Nod runtime command failed (${code})${
+              detail ? `: ${detail.length > 300 ? '…' : ''}${detail.slice(-300)}` : '.'
+            }`,
+            { exitCode: code },
+          ),
+        );
+      }
+      if (stdoutBytes > 8 * 1024 * 1024)
+        return reject(failure('Nod runtime command produced too much output.'));
+      resolveRun(commandText(stdout).trim());
+    });
+  });
+}
 
 export async function assetHash(path, signal) {
   const hash = createHash('sha256');
@@ -64,7 +168,7 @@ export function validateRuntimeRelease(release) {
   if (
     !release ||
     release.version !== 1 ||
-    !['darwin-arm64', 'darwin-x64'].includes(release.platform) ||
+    !['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'].includes(release.platform) ||
     !hashPattern.test(release.id) ||
     !hashPattern.test(release.archive?.sha256) ||
     !Number.isSafeInteger(release.archive.bytes) ||
@@ -94,7 +198,7 @@ export function validateRuntimeRelease(release) {
     total > maximumBytes ||
     [
       ...criticalFiles,
-      `lima/share/lima/lima-guestagent.Linux-${release.platform === 'darwin-x64' ? 'x86_64' : 'aarch64'}.gz`,
+      `lima/share/lima/lima-guestagent.Linux-${release.platform.endsWith('-x64') ? 'x86_64' : 'aarch64'}.gz`,
     ].some((path) => !paths.has(path))
   )
     throw new Error('The Nod runtime file manifest is incomplete.');
@@ -116,7 +220,13 @@ export function validateRuntimeRelease(release) {
   return release;
 }
 
-export const defaultRuntimeCache = join(homedir(), 'Library/Application Support/nod/runtime');
+export function runtimeCacheDirectory(platform = process.platform, environment = process.env) {
+  if (platform !== 'linux') return join(homedir(), 'Library/Application Support/nod/runtime');
+  const data = environment.XDG_DATA_HOME;
+  return join(data && isAbsolute(data) ? data : join(homedir(), '.local/share'), 'nod/runtime');
+}
+
+export const defaultRuntimeCache = runtimeCacheDirectory();
 
 export function runtimeCacheRoot(release, cacheRoot) {
   return join(cacheRoot || defaultRuntimeCache, release.id);
@@ -179,7 +289,9 @@ async function verifiedCache(release, signal, cacheRoot) {
   } catch (error) {
     signal?.throwIfAborted();
     if (error.code === 'EACCES')
-      throw new Error('Nod cannot read its saved runtime. Check this Mac’s storage permissions.');
+      throw new Error(
+        'Nod cannot read its saved runtime. Check this computer’s storage permissions.',
+      );
     return undefined;
   }
 }
@@ -267,7 +379,7 @@ async function requireDiskSpace(release, directory, inspectDisk, reused) {
   if (available < required)
     throw Object.assign(
       new Error(
-        `Nod needs ${(Math.ceil((Number(required) / 1024 ** 3) * 10) / 10).toFixed(1)} GiB of free space to install its runtime. Free at least ${(Math.ceil((Number(required - available) / 1024 ** 3) * 100) / 100).toFixed(2)} GiB on this Mac, then retry. Your saved conversations and settings are kept.`,
+        `Nod needs ${(Math.ceil((Number(required) / 1024 ** 3) * 10) / 10).toFixed(1)} GiB of free space to install its runtime. Free at least ${(Math.ceil((Number(required - available) / 1024 ** 3) * 100) / 100).toFixed(2)} GiB on this computer, then retry. Your saved conversations and settings are kept.`,
       ),
       { code: 'RUNTIME_DISK_SPACE' },
     );
@@ -277,7 +389,7 @@ function installationError(error) {
   if (!['ENOSPC', 'EDQUOT'].includes(error.code)) return error;
   return Object.assign(
     new Error(
-      'Nod ran out of disk space while installing its runtime. Free space on this Mac, then retry. Your saved conversations and settings are kept.',
+      'Nod ran out of disk space while installing its runtime. Free space on this computer, then retry. Your saved conversations and settings are kept.',
     ),
     { code: 'RUNTIME_DISK_SPACE' },
   );
@@ -437,6 +549,7 @@ function unpackRuntime(
           );
         },
       });
+      const { Parser } = await import('tar');
       const parser = new Parser({
         strict: true,
         onReadEntry(entry) {
@@ -605,7 +718,9 @@ export async function resumableDownload(
       }
       if (!response?.ok || !response.body || (response.status === 206 && !resumed)) {
         await response?.body?.cancel();
-        throw new Error('The Nod download is unavailable. Try again.');
+        throw Object.assign(new Error('The Nod download is unavailable. Try again.'), {
+          status: response?.status,
+        });
       }
       let skip = resumed ? 0 : start;
       for await (const chunk of response.body) {
@@ -767,9 +882,12 @@ export async function openRuntimeAssets(options) {
     options.signal?.throwIfAborted();
   }
   if (release && downloadUrl) return downloadRuntime(release, { ...options, downloadUrl });
-  throw Object.assign(new Error('Choose the Nod Runtime pack to finish setting up this Mac.'), {
-    code: 'RUNTIME_ARCHIVE_REQUIRED',
-  });
+  throw Object.assign(
+    new Error('Choose the Nod Runtime pack to finish setting up this computer.'),
+    {
+      code: 'RUNTIME_ARCHIVE_REQUIRED',
+    },
+  );
 }
 
 export async function ensureRuntimeAssets(options) {
@@ -789,4 +907,15 @@ export async function prepareRuntimeUpdate(release, options) {
     return found;
   }
   return ensureRuntimeAssets({ ...options, release });
+}
+
+export async function availablePort() {
+  const server = createServer();
+  await new Promise((resolvePort, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolvePort);
+  });
+  const port = server.address().port;
+  await new Promise((resolveClose) => server.close(resolveClose));
+  return port;
 }

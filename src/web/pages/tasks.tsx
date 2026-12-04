@@ -56,7 +56,7 @@ const showMessage = (messageId: string) =>
 
 function TaskActivity({ id }: { id: string }) {
   const data = usePageData<TaskDetail>(`/api/tasks/${id}`);
-  if (data.error) return <Notice>Could not load activity.</Notice>;
+  if (data.error) return <Notice>Could not load activity. {data.error}</Notice>;
   const rows: Array<TaskDetail['events'][number] & { count: number }> = [];
   for (const event of data.data?.events ?? []) {
     const last = rows.at(-1);
@@ -160,7 +160,10 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
         : 'todo';
   const chevron = <ChevronDown size={16} aria-hidden="true" className="task-preview-chevron" />;
   const handoffMessage = task.browserHandoff ? task.questionMessageId : null;
-  const startMessage = task.questionMessageId ?? task.messageId;
+  const startMessage =
+    task.status === 'done'
+      ? (task.finishMessageId ?? task.messageId)
+      : (task.questionMessageId ?? task.messageId);
   const line =
     expanded && task.status === 'needs_you'
       ? task.now || 'Waiting for your answer'
@@ -381,16 +384,18 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
 
 function LoadError({
   what,
+  error,
   refreshing,
   retry,
 }: {
   what: string;
+  error: string;
   refreshing: boolean;
   retry(): Promise<unknown>;
 }) {
   return (
     <Notice>
-      Could not load {what}.{' '}
+      Could not load {what}. {error}{' '}
       <Button variant="ghost" size="sm" disabled={refreshing} onClick={() => void retry()}>
         {refreshing ? 'Retrying…' : 'Try again'}
       </Button>
@@ -442,11 +447,24 @@ export function Scheduled({
           {!empty && <NewPlan onAsk={onAsk} />}
         </div>
       </header>
+      <p className="schedule-computer-note">
+        Scheduled tasks don't run while your computer is off or asleep.
+      </p>
       {schedules.error && (
-        <LoadError what="schedules" refreshing={schedules.refreshing} retry={schedules.refresh} />
+        <LoadError
+          what="schedules"
+          error={schedules.error}
+          refreshing={schedules.refreshing}
+          retry={schedules.refresh}
+        />
       )}
       {tasks.error && (
-        <LoadError what="tasks" refreshing={tasks.refreshing} retry={tasks.refresh} />
+        <LoadError
+          what="tasks"
+          error={tasks.error}
+          refreshing={tasks.refreshing}
+          retry={tasks.refresh}
+        />
       )}
       {open.length > 0 && (
         <div className="saved-plan-list open-task-list">
@@ -460,7 +478,7 @@ export function Scheduled({
         </div>
       )}
       {finished.length > 0 && (
-        <details className="schedule-inactive">
+        <details className="schedule-inactive" open={open.length === 0}>
           <summary>
             Finished <span>{finished.length}</span>
             <ChevronDown size={16} aria-hidden="true" />
@@ -491,15 +509,16 @@ export function Scheduled({
           ) : empty ? (
             <section className="schedule-empty" aria-labelledby="schedule-empty-title">
               <span className="schedule-empty-icon" aria-hidden="true">
-                <CalendarClock size={32} />
+                <CalendarClock size={18} />
               </span>
-              <h2 id="schedule-empty-title">Your first schedule</h2>
-              <p>
-                Set up a reminder, a regular summary or a check-in. Nod will help you work out what
-                to do and when.
-              </p>
+              <div className="schedule-empty-text">
+                <h2 id="schedule-empty-title">Create your first schedule</h2>
+                <p>
+                  Set up a reminder, a regular summary or a check-in. Nod will help you work out
+                  what to do and when.
+                </p>
+              </div>
               <NewPlan onAsk={onAsk} />
-              <span className="schedule-empty-note">Start with a conversation.</span>
             </section>
           ) : (
             <p className="muted">No upcoming schedules.</p>

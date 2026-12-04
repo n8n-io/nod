@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { scheduleDefaultKeys } from '../shared/morning-brief.ts';
 import { modelProviders } from '../shared/models.ts';
+import { messageFailures } from '../ports/agent.ts';
 
 export const analyticsVersion = z
   .string()
@@ -41,7 +43,7 @@ export const analyticsTool = z.enum([
   'apps',
   'ask_user',
   'browser',
-  'browser_session',
+  'browser_run',
   'computer',
   'create_audio',
   'delegate',
@@ -142,6 +144,11 @@ export const analyticsEvent = z.discriminatedUnion('event', [
               'chart',
               'apps',
               'diagram',
+              'items',
+              'schedule',
+              'facts',
+              'compare',
+              'draft',
             ]),
             count: z.literal(1),
           })
@@ -221,23 +228,38 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             'failed',
             'cancelled',
             'interrupted',
+            'retried',
             'skipped',
           ]),
           duration_ms: duration,
           queue_duration_ms: duration.optional(),
+          schedule_default: z.enum(scheduleDefaultKeys).optional(),
           result: z
             .enum([
               'reply',
+              'task_started',
               'needs_owner',
               'no_reply',
               'failed',
               'cancelled',
               'interrupted',
+              'retried',
               'skipped',
             ])
             .optional(),
           waiting_reason: z.enum(['question', 'approval', 'credentials']).optional(),
-          failure_reason: z.enum(['spending_limit', 'model', 'unknown']).optional(),
+          failure_reason: z.enum(['spending_limit', 'model', 'offline', 'unknown']).optional(),
+          failure_class: z
+            .enum([
+              ...serviceFailureReason.exclude(['cancelled']).options,
+              'tools_unsupported',
+              'quota_exhausted',
+              'context_too_large',
+              'output_limit',
+              'invalid_tool_calls',
+            ])
+            .optional(),
+          provider_status: z.number().int().min(100).max(599).optional(),
         })
         .strict(),
     })
@@ -324,7 +346,8 @@ export const analyticsEvent = z.discriminatedUnion('event', [
           operation: z.enum(['create', 'update', 'delete']),
           schedule_kind: z.enum(['once', 'recurring']).optional(),
           cadence: z.enum(['once', 'hourly', 'daily', 'weekly', 'monthly', 'custom']).optional(),
-          actor: z.enum(['user', 'agent']).optional(),
+          actor: z.enum(['user', 'agent', 'system']).optional(),
+          default_key: z.enum(scheduleDefaultKeys).optional(),
         })
         .strict(),
     })
@@ -397,6 +420,24 @@ export const analyticsEvent = z.discriminatedUnion('event', [
     .strict(),
   z
     .object({
+      event: z.literal('onboarding_offer_sent'),
+      properties: z
+        .object({
+          kind: z.enum(['immediate', 'ongoing']),
+          trigger: z.enum(['quiet', 'connected']),
+          source: z.enum(['conversation', 'ideas']),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('onboarding_offer_answered'),
+      properties: z.object({ started: z.boolean() }).strict(),
+    })
+    .strict(),
+  z
+    .object({
       event: z.literal('runtime_active'),
       properties: z.object({ started_today: z.boolean() }).strict(),
     })
@@ -448,10 +489,19 @@ export const analyticsEvent = z.discriminatedUnion('event', [
         .object({
           tool: analyticsTool,
           outcome: z.enum(['succeeded', 'failed', 'cancelled']),
+          failure_reason: z.enum(messageFailures).optional(),
           duration_ms: duration,
           subagent: z.boolean(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          ({ tool, outcome, failure_reason }) =>
+            failure_reason === undefined || (tool === 'send_message' && outcome === 'failed'),
+          {
+            message: 'Only a failed send_message has a failure reason.',
+            path: ['failure_reason'],
+          },
+        ),
     })
     .strict(),
   z
@@ -555,6 +605,20 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             'failed',
             'uncertain',
           ]),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('team_bots_notify_requested'),
+      properties: z
+        .object({
+          connected_app_count: z.number().int().nonnegative().max(10_000).optional(),
+          schedule_count: z.number().int().nonnegative().max(10_000).optional(),
+          completed_task_count: z.number().int().nonnegative().max(100_000).optional(),
+          connected_channel_count: z.number().int().nonnegative().max(100).optional(),
+          active_days_bucket: z.enum(['0', '1-2', '3-6', '7-13', '14+']).optional(),
         })
         .strict(),
     })

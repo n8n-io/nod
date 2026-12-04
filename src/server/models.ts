@@ -37,6 +37,7 @@ import {
   bedrockRegionPattern,
   cloudflareAccountPattern,
   cloudflareGatewayPattern,
+  lighterEffort,
   lightestEffort,
   modelSource,
   openAIRegions,
@@ -97,7 +98,7 @@ function modelPricing(model: ModelDefinition): ModelChoice['pricing'] {
   if (model.spec.provider === 'compatible') return undefined;
   if (model.choice.id === 'openrouter/auto') return 'variable';
   const cost = modelRates.safeParse(model.spec.cost).data;
-  if (!cost) return undefined;
+  if (!cost || (model.spec.provider === 'bifrost' && !cost.output)) return undefined;
   const { tiers, ...rates } = cost;
   if ([rates, ...(tiers ?? [])].some((rate) => Object.values(rate).some((value) => value < 0)))
     return 'variable';
@@ -749,7 +750,7 @@ export function createModelService(options: {
     return {
       connectionId: row.id,
       modelId: definition.choice.id,
-      effort: defaultEffort(row.provider, definition.choice),
+      effort: lighterEffort(definition.choice.efforts, defaultEffort(definition.choice)),
     };
   }
   function textChoice(
@@ -995,7 +996,7 @@ export function createModelService(options: {
       state.selection = {
         connectionId: id,
         modelId: preferred.id,
-        effort: defaultEffort(provider, preferred),
+        effort: defaultEffort(preferred),
       };
       state.selectionSet = true;
     }
@@ -1346,7 +1347,7 @@ export function createModelService(options: {
       if (definition.choice.efforts.includes(work.selection.effort)) return work;
       return {
         ...work,
-        selection: { ...work.selection, effort: defaultEffort(row.provider, definition.choice) },
+        selection: { ...work.selection, effort: defaultEffort(definition.choice) },
       };
     },
     async candidates(
@@ -1366,7 +1367,7 @@ export function createModelService(options: {
               ? auxiliaryEffort(definition.choice.efforts)
               : definition.choice.efforts.includes(item.effort)
                 ? item.effort
-                : defaultEffort(row.provider, definition.choice),
+                : defaultEffort(definition.choice),
             ...requestAccess(row),
             needsReconnect: (credential) =>
               needsReconnect(row.id, { models: row.models, credential }),
@@ -1538,20 +1539,24 @@ export function createModelService(options: {
         return save(provider, 'api_key', value, await catalog(provider, 'api_key', value));
       });
     },
-    async addEndpoint(address: string, key?: string) {
+    async addEndpoint(
+      address: string,
+      key?: string,
+      provider: 'compatible' | 'bifrost' = 'compatible',
+    ) {
       const url = endpointAddress(address);
       if (!url)
         throw new ConnectionError('Enter a server address such as http://localhost:11434/v1.');
       const value: ModelCredential = { type: 'endpoint', url, ...(key ? { key } : {}) };
       remember(value);
-      return tracked('compatible', 'api_key', async () => {
+      return tracked(provider, 'api_key', async () => {
         await checkStorage();
-        const definitions = await catalog('compatible', 'api_key', value);
+        const definitions = await catalog(provider, 'api_key', value);
         if (!definitions.length)
           throw new ConnectionError(
             'This server has no models Nod can use. Nod needs models with tool support.',
           );
-        return save('compatible', 'api_key', value, definitions);
+        return save(provider, 'api_key', value, definitions);
       });
     },
     async select(input: ModelSelection, actor: SettingActor = 'owner', client?: PoolClient) {
@@ -1717,7 +1722,7 @@ export function createModelService(options: {
                 definition: companion,
                 effort: auxiliary
                   ? lightestEffort(companion.choice.efforts)
-                  : defaultEffort(row.provider, companion.choice),
+                  : defaultEffort(companion.choice),
               },
             }
           : {}),
@@ -1732,17 +1737,17 @@ export function createModelService(options: {
     register(app: FastifyInstance, capture?: CaptureAnalytics) {
       analytics = capture;
       void app.register(async (routes) => {
-        routes.setErrorHandler((error, _request, reply) =>
-          reply.code(400).send({
-            error:
-              error instanceof ConnectionError || error instanceof ModelAuthError
-                ? error.message
-                : 'The model connection request failed. Check the service and try again.',
+        routes.setErrorHandler((error, _request, reply) => {
+          if (error instanceof z.ZodError)
+            return reply.code(400).send({ error: 'Check the supplied values.' });
+          if (!(error instanceof ConnectionError || error instanceof ModelAuthError)) throw error;
+          return reply.code(400).send({
+            error: error.message,
             ...(error instanceof ModelWorkspaceSelectionError
               ? { workspaces: error.workspaces }
               : {}),
-          }),
-        );
+          });
+        });
         routes.get('/api/models', async () => service.view());
         routes.post('/api/models/keys', async (request) => {
           const { provider, key, ...settings } = keySchema.parse(request.body);
@@ -1760,10 +1765,11 @@ export function createModelService(options: {
             .object({
               url: z.string().trim().min(1).max(2000),
               key: z.string().trim().max(32000).optional(),
+              provider: z.enum(['compatible', 'bifrost']).optional(),
             })
             .strict()
             .parse(request.body);
-          await service.addEndpoint(input.url, input.key || undefined);
+          await service.addEndpoint(input.url, input.key || undefined, input.provider);
           return service.view();
         });
         routes.put('/api/models/selection', async (request) => {

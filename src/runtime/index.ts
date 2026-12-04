@@ -2,6 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
+import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -17,7 +18,10 @@ import type {
   AgentTool,
   AgentToolOutcome,
   AgentToolResult,
+  BrowserStep,
   Documentation,
+  MessageFailure,
+  ModelFailure,
   RuntimeContext,
   RuntimeObservation,
   RuntimeResult,
@@ -27,10 +31,12 @@ import {
   appConfirmation,
   ContextLimitError,
   ModelRequestError,
+  InvalidToolCallsError,
+  MessageRejectedError,
   OutputLimitError,
   ToolFailureError,
 } from '../ports/agent.ts';
-import type { Computer, Workspace } from '../ports/computer.ts';
+import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
@@ -45,41 +51,87 @@ import {
   systemPrompt,
 } from './prompt.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
-import { repeatsTaskStart } from '../shared/task-ack.ts';
+import { shorten } from '../shared/text.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
-import { connectedTools, mcpNamespaces, nodTools } from './tools.ts';
+import { connectedTools, mcpNamespaces, nodTools, normalizePresentationInput } from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
 import { delimit } from './untrusted.ts';
 
 const imageBytes = (5 * 1024 * 1024 * 3) / 4;
+const invalidToolCall =
+  /^(?:Validation failed for tool |Invalid (?:arguments for tool |[\w ]+ (?:input[.:]|arguments(?: at|[.:])))|Tool \S+ not found)/;
+const repeatedToolFailure =
+  /^(?:This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run)/;
 function toolProgress() {
   const failures = new Map<string, { count: number; error: string }>();
+  const failed = () => [...failures].find(([, failure]) => failure.count >= 5);
   return {
-    get error() {
-      const failed = [...failures].find(([, failure]) => failure.count >= 5);
-      return failed
-        ? `The ${failed[0]} tool failed five times without a successful call. Last failure: ${failed[1].error}`
-        : undefined;
+    rejected(name: string) {
+      const failure = failures.get(name);
+      return Boolean(failure && invalidToolCall.test(failure.error));
+    },
+    failure(redact: (text: string) => string) {
+      const stop = failed();
+      if (!stop) return;
+      const [name, { error }] = stop;
+      const message = redact(
+        `The ${name} tool failed five times without a successful call. Last failure: ${error}`,
+      );
+      return invalidToolCall.test(error)
+        ? new InvalidToolCallsError(message)
+        : new ToolFailureError(message);
     },
     stopped(results: AgentToolOutcome[] = []) {
       for (const result of results) {
         if (result.error === undefined) failures.delete(result.name);
-        else if (
-          /^(?:Validation failed for tool |Invalid (?:arguments for tool |[\w ]+ (?:input[.:]|arguments(?: at|[.:])))|Tool \S+ not found|This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run)/.test(
-            result.error,
-          )
-        ) {
+        else if (invalidToolCall.test(result.error) || repeatedToolFailure.test(result.error)) {
           failures.set(result.name, {
             count: (failures.get(result.name)?.count ?? 0) + 1,
             error: result.error,
           });
         }
       }
-      return [...failures.values()].some((failure) => failure.count >= 5);
+      return failed() !== undefined;
     },
   };
+}
+function withoutCard(error: { path: string; schema: unknown }, params: unknown) {
+  if (
+    error.path !== '/presentation' ||
+    (error.schema as Record<symbol, unknown>)[Kind] !== 'NodPresentation'
+  )
+    return;
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return;
+  const { presentation, ...rest } = params as Record<string, unknown>;
+  if (typeof rest.text !== 'string' || !rest.text.trim()) return;
+  if (!presentation || typeof presentation !== 'object' || Array.isArray(presentation)) return;
+  const content = cardText(
+    (presentation as { type?: unknown }).type === 'draft'
+      ? { ...presentation, status: undefined }
+      : presentation,
+  );
+  return content ? { ...rest, text: `${rest.text.trim()}\n\n${content}` } : rest;
+}
+const cardChrome = new Set(['version', 'type', 'sources', 'tone', 'id']);
+function cardText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return value.map(cardText).filter(Boolean).join('\n');
+  if (!value || typeof value !== 'object') return '';
+  return Object.entries(value)
+    .filter(([key]) => !cardChrome.has(key) && !key.endsWith('Id'))
+    .map(([, entry]) => cardText(entry))
+    .filter(Boolean)
+    .join('\n');
+}
+function withNote(output: unknown, note: string) {
+  if (isToolResult(output))
+    return { ...output, content: [...output.content, { type: 'text' as const, text: note }] };
+  return output && typeof output === 'object' && !Array.isArray(output)
+    ? { ...output, note }
+    : { result: output, note };
 }
 const inlineChars = 40_000;
 const imageBudget = 16 * 1024 * 1024;
@@ -88,7 +140,6 @@ const parentTools = new Set([
   'computer',
   'sign_in',
   'pay',
-  'browser_session',
   'ask_user',
   'send_message',
   'create_audio',
@@ -120,7 +171,8 @@ const admissions = new AsyncLocalStorage<{
   asked: boolean;
   admit(asks: boolean, read?: boolean): Promise<void>;
 }>();
-const browserTools = new Set(['browser', 'browser_session', 'sign_in', 'pay']);
+const nestedCalls = new AsyncLocalStorage<boolean>();
+const browserTools = new Set(['browser', 'browser_run', 'sign_in', 'pay']);
 const confirmationNotice = 'The confirmation question is in chat. Wait for the reply.';
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
@@ -134,7 +186,7 @@ const delimitedTools = new Set([
   'computer',
   'delegate',
   'browser',
-  'browser_session',
+  'browser_run',
   'sign_in',
   'web_search',
   'fetch_content',
@@ -157,8 +209,7 @@ export function webTarget(name: string, params: unknown, redact: (text: string) 
       .replace(/["“”]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!text) return {};
-    return { detail: text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text };
+    return text ? { detail: shorten(text, 40) } : {};
   }
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
@@ -197,6 +248,39 @@ function isToolResult(value: unknown): value is AgentToolResult {
       );
     })
   );
+}
+
+function withFolders(session: WorkspaceSession, path: string, folders: string[]): WorkspaceSession {
+  let created: Promise<void> | undefined;
+  const ensure = (signal?: AbortSignal) =>
+    (created ??= session
+      .exec(`mkdir -p -- ${folders.map((folder) => `'${folder}'`).join(' ')}`, { signal })
+      .then((result) => {
+        if (result.exitCode)
+          throw new Error(
+            `Nod could not create the working folders for this work (exit code ${result.exitCode}).`,
+          );
+      })
+      .catch((error) => {
+        created = undefined;
+        throw error;
+      }));
+  return {
+    ...session,
+    path,
+    exec: async (command, options) => {
+      await ensure(options?.signal);
+      return session.exec(command, options);
+    },
+    ...(session.runConnectedCli
+      ? {
+          runConnectedCli: async (cli, args, environment, timeoutSeconds) => {
+            await ensure();
+            return session.runConnectedCli!(cli, args, environment, timeoutSeconds);
+          },
+        }
+      : {}),
+  };
 }
 
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -273,10 +357,12 @@ export function createAgentRuntime(dependencies: {
     let stopped = false;
     let modelError: string | undefined;
     let contextExhausted = false;
+    let modelFailure: ModelFailure | undefined;
     let modelIncomplete: 'output' | 'context' | undefined;
     const progress = toolProgress();
     let completed = false;
     let lastReply = '';
+    let lastReplyTo: string | null | undefined;
     let lastPresentation = '';
     let fallbackNoted: string | undefined;
     let checkInSpent = context.checkIn?.spentUsd ?? 0;
@@ -312,13 +398,17 @@ export function createAgentRuntime(dependencies: {
     let streamedText = '';
     let streamSubmitted = false;
     let speakNext = !context.taskContext;
-    let replyOwed = false;
+    let owed: string[] = [];
+    let owedRefused = false;
+    let spoke = false;
+    let waitingReplyTo: string | undefined;
+    let waitingPresentation: Presentation | undefined;
     let answered = false;
     let lastNote = '';
     let reported = false;
     let finalDelivered = false;
     let requestRevision = 0;
-    let taskStart: { revision: number; message: string; previousReply: string } | undefined;
+    let taskStartRevision: number | undefined;
     const activeToolCalls = new Set<Promise<unknown>>();
     const observe = (event: RuntimeObservation) => {
       if (signal.aborted && !(event.type === 'tool_end' && event.status === 'cancelled')) return;
@@ -341,36 +431,91 @@ export function createAgentRuntime(dependencies: {
     activeTurns.set(context.turnId, { abort, done });
     signal.addEventListener('abort', abort, { once: true });
 
+    const coordinator = !context.taskContext && !context.background && !context.proactivity;
     let taskResult = '';
+    let finalText = '';
+    let scheduleObserved = false;
     let screened = false;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
+    const isQuietScheduleSignal = (value: string) =>
+      /^\s*`?NO_REPLY`?(?:\b|$)/i.test(value) ||
+      (value.trim().length <= 200 && /\bNO_REPLY\b/i.test(value));
+    const isQuietNudgeReply = (value: string) => {
+      if (isQuietScheduleSignal(value)) return true;
+      const trimmed = value.trim();
+      return (
+        trimmed.length <= 160 &&
+        !/[\r\n]/.test(trimmed) &&
+        /^(?:there\s+(?:is|are)\s+)?(?:nothing(?:\s+(?:new|urgent|notable|important))?\s+to\s+(?:send|report|share|deliver|flag|alert|message|notify)|no\s+(?:new\s+)?(?:updates?|alerts?|changes?|messages?|items?|results?)(?:\s+to\s+(?:send|report|share|deliver))?|stay(?:ing)?\s+(?:quiet|silent)|no\s+(?:message|reply|alert|action)\s+(?:is\s+)?(?:needed|required|necessary)|nothing\s+(?:has\s+)?changed)(?:\s+(?:right\s+now|at\s+this\s+time|this\s+time|today|for\s+now|yet))?[.!]?$/i.test(
+          trimmed,
+        )
+      );
+    };
+    const stripToolMarkup = (text: string) =>
+      text
+        .replace(/<invoke\b[\s\S]*?(?:<\/invoke>|$)/gi, '')
+        .replace(/<\/?(?:invoke|parameter|function_calls|antml:[a-z_]+)\b[^>]*>/gi, '')
+        .replace(/[\u200b\ufeff]+$/g, '')
+        .trim();
+    const words = (text: string) => new Set(text.match(/[\p{L}\p{N}]+/gu) ?? []);
+    const restates = (text: string, earlier: string) => {
+      if (text === earlier) return true;
+      if (!earlier) return false;
+      const lower = (set: Set<string>) => new Set([...set].map((word) => word.toLowerCase()));
+      const [a, b] = [lower(words(text)), lower(words(earlier))];
+      if (a.size < 6 || !b.size) return false;
+      for (const word of a) if (!b.has(word)) return false;
+      return true;
+    };
     const deliverReply = async (
       text: string,
       id?: string,
-      replyToMessageId?: string,
+      replyToMessageId?: string | null,
       presentation?: Presentation,
       handoff?: boolean,
     ): Promise<ReplyDelivery> => {
       signal.throwIfAborted();
-      const trimmed = text.trim();
+      const trimmed = stripToolMarkup(text);
       const visual = presentation ? JSON.stringify(presentation) : '';
       const outcome: ReplyDelivery['presentation'] = presentation ? 'original' : 'none';
+      const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
       if (
         (!trimmed && !visual) ||
-        (trimmed === lastReply && (!visual || visual === lastPresentation))
+        (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
       )
         return { delivered: false, presentation: outcome };
       if (handoff) await context.reply(trimmed, id, replyToMessageId, presentation, true);
       else await context.reply(trimmed, id, replyToMessageId, presentation);
       lastPresentation = visual;
+      lastReplyTo = replyToMessageId;
       if (id) persistedStreams.add(id);
       lastReply = trimmed;
-      replyOwed = false;
       return { delivered: true, presentation: outcome };
     };
     const reply = deliverReply;
+    const answerFirst = (question = false) => {
+      if (!owed.length || owedRefused || !speaks) return;
+      owedRefused = true;
+      throw new Error(
+        `Not run, and no question was asked: the owner's latest messages have no answer yet. ${question ? 'Answer anything else they asked first with send_message (or one short lead line before the question), keep the question short, and call this again. If the question is all they need, call it again unchanged' : 'Answer them in text now, then call this again'}.`,
+      );
+    };
+    let unreadRefused = -1;
+    const unread = async () =>
+      speaks && Boolean(context.hasQueuedMessages) && (await context.hasQueuedMessages!());
+    const readFirst = async () => {
+      if (unreadRefused === requestRevision || !(await unread())) return;
+      unreadRefused = requestRevision;
+      throw new Error(
+        'Not run, and no question was asked: the owner sent new messages you have not read yet. They follow this result; read them, then ask only if you still need to.',
+      );
+    };
     let handoffBrowserId: string | undefined;
-    const pause: Turn['pause'] = async (reason, message, choices) => {
+    const pause: Turn['pause'] = async (reason, message, choices, options) => {
+      if (reason === 'question') {
+        if (!splitQuestion(message ?? '').lead) answerFirst(true);
+        await readFirst();
+      }
       if (browsed) {
         const hold = computer.hold(browserId, true);
         if (reason === 'browser') await hold;
@@ -379,10 +524,13 @@ export function createAgentRuntime(dependencies: {
       status = reason === 'credentials' ? 'waiting_credentials' : 'waiting_user';
       waitingFor = reason === 'browser' ? 'question' : reason;
       waitingMessage = message;
+      waitingReplyTo = reason === 'question' ? options?.replyToMessageId : undefined;
+      waitingPresentation = reason === 'question' ? options?.presentation : undefined;
       answerChoices = reason === 'question' ? choices : undefined;
       if (reason === 'browser') handoffBrowserId = browserId;
       stopped = true;
       abortSession();
+      return true;
     };
     const confirm = async (result: unknown) => {
       if (!(result && typeof result === 'object' && appConfirmation in result)) return result;
@@ -394,7 +542,7 @@ export function createAgentRuntime(dependencies: {
 
     const flushText = () => {
       if (bufferedText && !stopped && speaks) {
-        if ((speakNext || replyOwed) && (taskStart?.revision !== requestRevision || replyOwed))
+        if ((speakNext || owed.length) && (taskStartRevision !== requestRevision || owed.length))
           context.delta(bufferedText, (streamId ??= randomUUID()));
         streamedText += bufferedText;
       }
@@ -402,6 +550,9 @@ export function createAgentRuntime(dependencies: {
     };
     const queueStreamReply = (text: string, id: string) => {
       streamSubmitted = true;
+      if (!context.taskContext) {
+        spoke = true;
+      }
       pendingReplies = pendingReplies
         .then(async () => {
           await reply(text, id);
@@ -421,6 +572,7 @@ export function createAgentRuntime(dependencies: {
 
     const spill = async (text: string) => {
       if (text.length <= inlineChars) return text;
+      if (dependencies.workspace.available?.() === false) return text.slice(0, inlineChars);
       const name = `${randomUUID()}-error.txt`;
       try {
         await dependencies.workspace.writeArtifact(threadId, name, Buffer.from(text), signal);
@@ -563,6 +715,7 @@ export function createAgentRuntime(dependencies: {
           status: 'succeeded' | 'failed' | 'cancelled';
           output?: unknown;
           error?: string;
+          failure?: MessageFailure;
         }) =>
           observe({
             execution: source,
@@ -590,7 +743,7 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await context.emit('tool_start', label, event({ command }));
           assertActive();
-          const output = await untilAborted(execute(), signal);
+          const output = await untilAborted(nestedCalls.run(nested, execute), signal);
           signal.throwIfAborted();
           if (name === 'computer') learnComputerApps(params, output);
           if (
@@ -603,15 +756,18 @@ export function createAgentRuntime(dependencies: {
           if (
             name === 'send_message' ||
             name === 'create_audio' ||
-            (name === 'task' && (params as { action?: unknown } | null)?.action === 'start')
+            (name === 'task' &&
+              ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action)))
           )
             reported = true;
-          if (name === 'task' && (params as { action?: unknown } | null)?.action === 'start')
-            taskStart = {
-              revision,
-              message: String((params as { message?: unknown }).message ?? ''),
-              previousReply: lastReply,
-            };
+          if (
+            name === 'task' &&
+            ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action))
+          ) {
+            taskStartRevision = revision;
+            const request = (params as { request?: unknown }).request;
+            owed = owed.filter((owedId) => owedId !== request);
+          }
           const { commandOutput: fullOutput, ...toolResult } = isToolResult(output)
             ? output
             : textResult(output);
@@ -633,9 +789,16 @@ export function createAgentRuntime(dependencies: {
                 },
               ),
             );
+          const notice =
+            output === confirmationNotice ||
+            (name === 'browser_run' &&
+              typeof output === 'object' &&
+              output !== null &&
+              Object.keys(output).join() === 'steps,stopped,result' &&
+              (output as { result?: unknown }).result === confirmationNotice);
           if (
             !nested &&
-            output !== confirmationNotice &&
+            !notice &&
             (delimitedTools.has(name) || name.startsWith('mcp__') || catalogResult)
           )
             result = delimit(
@@ -650,7 +813,7 @@ export function createAgentRuntime(dependencies: {
                 ? context.timeZone
                 : undefined,
             );
-          else if (!nested && output !== confirmationNotice) {
+          else if (!nested && !notice) {
             const times = localResultTimes(
               result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])),
               context.timeZone,
@@ -683,7 +846,13 @@ export function createAgentRuntime(dependencies: {
                   browserFailure ?? (error instanceof Error ? error.message : String(error)),
                 ),
               );
-          end({ status: signal.aborted ? 'cancelled' : 'failed', error: failure });
+          end({
+            status: signal.aborted ? 'cancelled' : 'failed',
+            error: failure,
+            ...(name === 'send_message' && !signal.aborted
+              ? { failure: error instanceof MessageRejectedError ? error.reason : 'delivery' }
+              : {}),
+          });
           if (
             !signal.aborted &&
             !stopped &&
@@ -754,12 +923,11 @@ export function createAgentRuntime(dependencies: {
       let workspace = rootWorkspace;
       if (context.taskContext) {
         const path = `${rootWorkspace.path}/tasks/${context.taskContext.id}`;
-        const created = await rootWorkspace.exec(
-          `mkdir -p '${path}/drafts' '${path}/outputs' '${rootWorkspace.path}/shared'`,
-          { signal },
-        );
-        if (created.exitCode) throw new Error('The task folder could not be created.');
-        workspace = { ...rootWorkspace, path };
+        workspace = withFolders(rootWorkspace, path, [
+          `${path}/drafts`,
+          `${path}/outputs`,
+          `${rootWorkspace.path}/shared`,
+        ]);
       }
       const browser: Computer = {
         ...computer,
@@ -781,6 +949,10 @@ export function createAgentRuntime(dependencies: {
         const gate = {
           asked: false,
           admit: async (asks: boolean, read = false) => {
+            if (asks) {
+              answerFirst();
+              await readFirst();
+            }
             if (!asks) decide(false);
             if (!read && (await earlier))
               throw new Error(
@@ -847,20 +1019,30 @@ export function createAgentRuntime(dependencies: {
                     { additionalProperties: false },
                   )
                 : tool.parameters;
+            const deferredByRole = coordinator && (name === 'computer' || name === 'files');
+            const eager = Boolean(tool.eager && !deferredByRole);
             const deferred = (tool as Partial<Pick<AgentTool, 'deferred'>>).deferred;
             return {
               name,
               description,
               parameters,
-              ...(tool.eager ? { eager: true } : {}),
+              ...(eager ? { eager: true } : {}),
               ...(tool.companions ? { companions: tool.companions } : {}),
               ...(deferred ? { deferred } : {}),
               parallel: Boolean(deferred) || parallelTools.has(name),
+              ...(name === 'send_message' || name === 'react_to_message' ? { early: true } : {}),
               execute: async (params, options) => {
                 assertActive();
                 if (browserTools.has(name)) await take();
                 assertActive();
                 const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
+                const rejected = (card: boolean, message: string) =>
+                  name === 'send_message'
+                    ? new MessageRejectedError(
+                        card ? 'invalid_presentation' : 'invalid_arguments',
+                        message,
+                      )
+                    : new Error(message);
                 const run = () =>
                   guard(
                     name,
@@ -872,18 +1054,47 @@ export function createAgentRuntime(dependencies: {
                           error &&
                           {
                             NodPresentation: presentationInputSchema,
+                            NodPickPresentation: presentationInputSchema,
                             NodSourceRead: sourceReadSchema,
                             NodProactiveIssue: proactiveUpdateSchema,
                           }[error.schema[Kind]];
                         if (schema) {
-                          const parsed = schema.safeParse(error.value);
-                          const issue = !parsed.success ? parsed.error.issues[0] : undefined;
-                          if (issue)
-                            throw new Error(
-                              `Invalid ${name} arguments at ${[error.path, ...issue.path].join('/')}: ${issue.message}${error.schema[Kind] === 'NodPresentation' ? `. Correct the presentation and call ${name} again; read visual-replies for its current schema.` : ''}`,
+                          const isCard =
+                            error.schema[Kind] === 'NodPresentation' ||
+                            error.schema[Kind] === 'NodPickPresentation';
+                          const parsed = schema.safeParse(
+                            isCard ? normalizePresentationInput(error.value) : error.value,
+                          );
+                          if (error.schema[Kind] === 'NodPickPresentation' && parsed.success)
+                            throw rejected(
+                              true,
+                              'ask_user presentation must be items, compare, or flights. Send other cards with send_message.',
                             );
+                          const issues = new Map<string, string>();
+                          for (const issue of parsed.success ? [] : parsed.error.issues) {
+                            const at = [error.path, ...issue.path].join('/');
+                            if (!issues.has(at) && issues.size < 5) issues.set(at, issue.message);
+                          }
+                          if (issues.size) {
+                            const problem = [...issues]
+                              .map(([at, message]) => `${at}: ${message}`)
+                              .join('; ');
+                            const textOnly = progress.rejected(name)
+                              ? withoutCard(error, params)
+                              : undefined;
+                            if (textOnly && Value.Check(parameters, textOnly))
+                              return withNote(
+                                await execute(textOnly),
+                                `The message was delivered with the card's content as plain text, because the card was still invalid at ${problem}. Do not send it again. Read visual-replies before the next card.`,
+                              );
+                            throw rejected(
+                              isCard,
+                              `Invalid ${name} arguments at ${problem}${isCard ? `. Correct the presentation and call ${name} again; read visual-replies for its current schema.` : ''}`,
+                            );
+                          }
                         }
-                        throw new Error(
+                        throw rejected(
+                          false,
                           `Invalid ${name} arguments${error ? ` at ${error.path || '/'}: ${error.message}` : ''}.`,
                         );
                       }
@@ -912,9 +1123,23 @@ export function createAgentRuntime(dependencies: {
           ),
         ownerContext: compactOwnerContext(context),
       };
+      const ownerGate = () =>
+        admissions.getStore()?.admit ??
+        (async (asks: boolean) => {
+          if (!asks) return;
+          answerFirst();
+          await readFirst();
+        });
       const shared = {
         context: {
           ...context,
+          requestCredential: (input: Parameters<RuntimeContext['requestCredential']>[0]) =>
+            context.requestCredential(input, ownerGate()),
+          ...(context.requestPayment
+            ? {
+                requestPayment: (input: unknown) => context.requestPayment!(input, ownerGate()),
+              }
+            : {}),
           integration: (
             action: string,
             args: Record<string, unknown>,
@@ -932,15 +1157,22 @@ export function createAgentRuntime(dependencies: {
                     await gate?.(asks, read);
                   }
                 : gate,
+              nestedCalls.getStore(),
             );
           },
           manage: async (action: string, args: Record<string, unknown>) => {
             const result = await context.manage(action, args, admissions.getStore()?.admit);
             signal.throwIfAborted();
+            if (action === 'schedule_record_observation') scheduleObserved = true;
             if (action === 'memory_forget' || action === 'memory_control')
               context.memoryBrief = undefined;
             return result;
           },
+          ...(context.browserStep
+            ? {
+                browserStep: (request: BrowserStep) => context.browserStep!(request, ownerGate()),
+              }
+            : {}),
         },
         computer: browser,
         reply: async (
@@ -949,8 +1181,20 @@ export function createAgentRuntime(dependencies: {
           replyToMessageId?: string,
           presentation?: Presentation,
           handoff?: boolean,
+          partial?: boolean,
         ) => {
-          return reply(text, id, replyToMessageId, presentation, handoff);
+          const chat = !context.taskContext && !handoff;
+          const delivery = await reply(text, id, replyToMessageId, presentation, handoff);
+          if (delivery.delivered && chat && !partial) {
+            spoke = true;
+          }
+          if (delivery.delivered && !handoff)
+            owed = replyToMessageId
+              ? owed.filter((owedId) => owedId !== replyToMessageId)
+              : partial
+                ? owed
+                : [];
+          return delivery;
         },
         pause,
         checkInCost: () =>
@@ -977,21 +1221,64 @@ export function createAgentRuntime(dependencies: {
           browserId: childBrowser,
         };
         const childPath = `${workspace.path}/.nod/runs/${runId}`;
-        if ((await workspace.exec(`mkdir -p -- '${childPath}'`, { signal })).exitCode)
-          throw new Error('The subagent workspace could not be opened.');
-        assertActive();
+        const childWorkspace = withFolders(workspace, workspace.path, [childPath]);
         let browsed = false;
         let answer = '';
+        let partialAnswer = '';
+        let draftText = '';
+        let partialFresh = false;
+        let draftFresh = false;
+        const childFindings: string[] = [];
         let failure: string | undefined;
         let incomplete = false;
         let completed = false;
         const childProgress = toolProgress();
+        let childSteps = 0;
+        let capped = false;
+        const maxChildSteps = 6;
+        const spent = () =>
+          Promise.reject(new Error('No tool steps are left. Answer now with what you found.'));
+        const recordFinding = (name: string, output: unknown) => {
+          partialFresh = false;
+          draftFresh = false;
+          const text = isToolResult(output)
+            ? output.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+            : typeof output === 'string'
+              ? output
+              : JSON.stringify(output);
+          const compact = text.trim();
+          if (!compact) return;
+          childFindings.push(`${name}: ${shorten(compact, 1_500)}`);
+          if (childFindings.length > maxChildSteps) childFindings.shift();
+        };
+        const collectedAnswer = () =>
+          answer.trim() ||
+          (draftFresh && draftText.trim()) ||
+          (partialFresh && partialAnswer.trim()) ||
+          (childFindings.length
+            ? `Partial findings before stopping:\n${childFindings.join('\n\n')}`
+            : '') ||
+          partialAnswer.trim() ||
+          draftText.trim();
+        const childTool = sandboxTool(source, childPath);
+        const childTimeoutMs = 45_000;
+        let childTimedOut = false;
+        const childTimer = setTimeout(() => {
+          childTimedOut = true;
+          void Promise.resolve()
+            .then(() => child?.abort())
+            .catch(() => {});
+        }, childTimeoutMs);
+        childTimer.unref?.();
         await context.emit('agent_start', title, { execution: source });
         let child: AgentSession | undefined;
         try {
           child = await agent.open({
             ...source,
-            ...(context.model ? { model: context.model } : {}),
+            ...((context.delegateModel ?? context.model)
+              ? { model: context.delegateModel ?? context.model }
+              : {}),
+            ...(context.modelChosen ? {} : { lighterEffort: true }),
             automatic: Boolean(context.automatic),
             ephemeral: true,
             systemPrompt: system,
@@ -999,16 +1286,55 @@ export function createAgentRuntime(dependencies: {
             compactInstructions,
             tools: bind({ ...shared, execution: source }, async () => {
               browsed = true;
-            }).filter((tool) => !parentTools.has(tool.name)),
-            workspace: { ...workspace, path: childPath },
+            })
+              .filter((tool) => !parentTools.has(tool.name))
+              .map((tool) => ({
+                ...tool,
+                execute: async (params, options) => {
+                  if (capped) return spent();
+                  partialFresh = false;
+                  draftFresh = false;
+                  const result = await tool.execute(params, options);
+                  recordFinding(tool.name, result);
+                  return result;
+                },
+              })),
+            workspace: { ...childWorkspace, path: childPath },
             timeZone: context.timeZone,
-            runTool: sandboxTool(source, childPath),
-            shouldStop: (results) => stopped || overBudget() || childProgress.stopped(results),
+            runTool: async (name, params, run, options) => {
+              if (capped) return spent();
+              partialFresh = false;
+              draftFresh = false;
+              const result = await childTool(name, params, run, options);
+              recordFinding(name, result);
+              return result;
+            },
+            shouldStop: (results) => {
+              if (stopped || overBudget() || childProgress.stopped(results) || capped) return true;
+              capped = ++childSteps >= maxChildSteps;
+              return false;
+            },
             onEvent: (event) => {
               countUsage(event);
-              if (event.type === 'final') answer = event.text;
+              if (event.type === 'message_start') {
+                draftText = '';
+                draftFresh = true;
+              }
+              if (event.type === 'text_delta') draftText += event.text;
+              if (event.type === 'message_end') {
+                if (draftText.trim()) {
+                  partialAnswer = draftText.trim();
+                  partialFresh = draftFresh && !event.beforeTool;
+                }
+                draftText = '';
+                draftFresh = false;
+                if (event.status === 'incomplete') incomplete = true;
+              }
+              if (event.type === 'final') {
+                answer = event.text;
+                draftText = '';
+              }
               if (event.type === 'error') failure = event.message;
-              if (event.type === 'message_end' && event.status === 'incomplete') incomplete = true;
               if (
                 event.type === 'final' ||
                 (event.type === 'message_end' && event.status === 'succeeded')
@@ -1021,16 +1347,24 @@ export function createAgentRuntime(dependencies: {
           children.add(child);
           assertActive();
           await child.prompt(
-            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nYour working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
+            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
             [],
           );
-          if (childProgress.error)
-            throw new ToolFailureError((dependencies.redactError ?? String)(childProgress.error));
+          const childFailure = childProgress.failure(dependencies.redactError ?? String);
+          if (childFailure) throw childFailure;
+          if (childTimedOut && !stopped) {
+            completed = true;
+            return (
+              collectedAnswer() ||
+              `Timed out after ${Math.round(childTimeoutMs / 1000)}s while working on "${title}". Use what other subagents found or try one quick lookup.`
+            );
+          }
           if (failure) throw new Error(`The subagent model request failed: ${failure}`);
           if (incomplete) throw new Error('The subagent response was incomplete.');
           assertActive();
           completed = true;
         } finally {
+          clearTimeout(childTimer);
           if (child) children.delete(child);
           await Promise.resolve()
             .then(() => child?.dispose())
@@ -1045,7 +1379,7 @@ export function createAgentRuntime(dependencies: {
             .catch(() => {});
         }
         signal.throwIfAborted();
-        return answer || 'The subagent finished without an answer.';
+        return collectedAnswer() || 'The subagent finished without an answer.';
       };
       const tools = bind(
         {
@@ -1079,12 +1413,18 @@ export function createAgentRuntime(dependencies: {
             const bytes =
               (session?.readsImages !== false || dependencies.analyzeImages) && limit > 0
                 ? Buffer.from(
-                    await dependencies.workspace.readArtifact(
-                      threadId,
-                      relative(root, path),
-                      limit,
-                      'attachment',
-                    ),
+                    attachment.id && context.readAttachment
+                      ? await context.readAttachment(
+                          { id: attachment.id, mimeType: attachment.mimeType },
+                          limit,
+                          signal,
+                        )
+                      : await dependencies.workspace.readArtifact(
+                          threadId,
+                          relative(root, path),
+                          limit,
+                          'attachment',
+                        ),
                   )
                 : undefined;
             signal.throwIfAborted();
@@ -1148,6 +1488,9 @@ export function createAgentRuntime(dependencies: {
       const opening = agent.open({
         ...execution,
         ...(context.model ? { model: context.model } : {}),
+        ...(!context.modelChosen && (context.taskContext || coordinator)
+          ? { lighterEffort: true }
+          : {}),
         automatic: Boolean(context.automatic),
         contextRestart: context.contextRestart,
         ...(context.proactivity ? { restricted: true } : {}),
@@ -1182,15 +1525,17 @@ export function createAgentRuntime(dependencies: {
               finalDelivered = false;
               context.memoryBrief = undefined;
               checkInSpent = checkInPlan = checkInStrikes = 0;
-              replyOwed = true;
+              owed = [...owed, ...incoming.map((message) => message.id)];
+              owedRefused = false;
             }
-            for (const message of incoming) {
+            for (const [index, message] of incoming.entries()) {
+              const batch = { index, total: incoming.length };
               const { images, omitted, analysis } = await inline(
                 message.attachments,
                 message.text,
                 budget,
               );
-              const fallback = instruct(steeredInstruction(message, omitted, analysis));
+              const fallback = instruct(steeredInstruction(message, omitted, analysis, batch));
               const audio = nativeAudio(message.attachments, fallback);
               messages.push({
                 text: audio
@@ -1199,6 +1544,7 @@ export function createAgentRuntime(dependencies: {
                         { ...message, text: message.audioCaption ?? message.text },
                         omitted,
                         analysis,
+                        batch,
                       ),
                     )
                   : fallback,
@@ -1257,16 +1603,20 @@ export function createAgentRuntime(dependencies: {
             if (event.status === 'incomplete')
               modelIncomplete = event.contextExhausted ? 'context' : 'output';
             flushText();
-            const text = streamSubmitted || stopped ? '' : streamedText.trim();
+            const handsOff =
+              !context.taskContext &&
+              !owed.length &&
+              (event.beforeTool === 'task' || (event.beforeTool === 'skills' && !spoke));
+            const text = streamSubmitted || stopped || handsOff ? '' : streamedText.trim();
             if (
               text &&
               !modelError &&
               (event.status === undefined || event.status === 'succeeded')
             ) {
-              if (speakNext || replyOwed) {
+              if (speakNext || owed.length) {
                 queueStreamReply(text, streamId ?? randomUUID());
                 lastNote = '';
-                replyOwed = false;
+                owed = [];
               } else {
                 lastNote = text;
                 const step = (dependencies.redactError ?? String)(text.split('\n')[0]!).replace(
@@ -1285,11 +1635,13 @@ export function createAgentRuntime(dependencies: {
           if (event.type === 'error') {
             modelError = event.message;
             contextExhausted = event.contextExhausted === true;
+            modelFailure = event.failure;
           }
           if (event.type === 'final') {
             modelError = undefined;
             modelIncomplete = undefined;
             if (context.taskContext) taskResult = event.text;
+            finalText = event.text;
             answered ||= Boolean(event.text.trim());
           }
           if (stopped || !speaks) return;
@@ -1302,14 +1654,7 @@ export function createAgentRuntime(dependencies: {
             pendingReplies = pendingReplies.then(() =>
               context.emit('final', '', { execution }).catch(() => {}),
             );
-            if (
-              taskStart?.revision === requestRevision &&
-              !replyOwed &&
-              [taskStart.message, taskStart.previousReply].some((message) =>
-                repeatsTaskStart(event.text, message),
-              )
-            )
-              streamSubmitted = true;
+            if (taskStartRevision === requestRevision && !owed.length) streamSubmitted = true;
             else queueStreamReply(event.text, streamId ?? randomUUID());
           }
         },
@@ -1357,6 +1702,36 @@ export function createAgentRuntime(dependencies: {
             prompt: context.audioCaption ?? context.prompt,
           }
         : requestContext;
+      const paused = () =>
+        `Paused at the ${dollars(context.checkIn!.budgetUsd)} check-in. Reply to keep going.`;
+      const settlePrompt = async () => {
+        await pendingReplies;
+        signal.throwIfAborted();
+        const toolFailure = progress.failure(dependencies.redactError ?? String);
+        if (toolFailure) throw toolFailure;
+        if (modelError)
+          throw Object.assign(
+            new (contextExhausted ? ContextLimitError : ModelRequestError)(
+              `The model request failed: ${(dependencies.redactError ?? String)(modelError)}`,
+            ),
+            { failure: modelFailure },
+          );
+        if (modelIncomplete === 'context' && status === 'succeeded')
+          throw new ContextLimitError(
+            `The model response was cut off because its context is full. Choose a model with a larger context in ${appPages['/settings/models']}.`,
+          );
+        if (modelIncomplete && status === 'succeeded')
+          throw new OutputLimitError(
+            `The model response was cut off at its output limit. Say continue to pick up where it stopped, or choose a model with a larger output limit in ${appPages['/settings/models']}.`,
+          );
+        if (stopped && status === 'succeeded') throw new Error('The turn was stopped.');
+        if (status === 'succeeded' && (context.proactivity ? overBudget() : checkInStopped)) {
+          status = 'waiting_user';
+          waitingFor = 'question';
+          waitingMessage = paused();
+          waitingReplyTo = undefined;
+        }
+      };
       await session!.prompt(
         audio
           ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
@@ -1365,31 +1740,55 @@ export function createAgentRuntime(dependencies: {
         audio,
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
-      await pendingReplies;
-      signal.throwIfAborted();
-      if (progress.error)
-        throw new ToolFailureError((dependencies.redactError ?? String)(progress.error));
-      const paused = () =>
-        `Paused at the ${dollars(context.checkIn!.budgetUsd)} check-in. Reply to keep going.`;
-      if (modelError)
-        throw new (contextExhausted ? ContextLimitError : ModelRequestError)(
-          `The model request failed: ${(dependencies.redactError ?? String)(modelError)}`,
-        );
-      if (modelIncomplete === 'context' && status === 'succeeded')
-        throw new ContextLimitError(
-          `The model response was cut off because its context is full. Choose a model with a larger context in ${appPages['/settings/models']}.`,
-        );
-      if (modelIncomplete && status === 'succeeded')
-        throw new OutputLimitError(
-          `The model response was cut off at its output limit. Say continue to pick up where it stopped, or choose a model with a larger output limit in ${appPages['/settings/models']}.`,
-        );
-      if (stopped && status === 'succeeded') throw new Error('The turn was stopped.');
-      if (status === 'succeeded' && (context.proactivity ? overBudget() : checkInStopped)) {
-        status = 'waiting_user';
-        waitingFor = 'question';
-        waitingMessage = paused();
+      await settlePrompt();
+      if (
+        context.scheduledRun &&
+        !context.proactivity &&
+        !speaks &&
+        status === 'succeeded' &&
+        !stopped &&
+        !reported &&
+        !scheduleObserved
+      ) {
+        const undelivered = finalText.trim();
+        if (undelivered && !isQuietScheduleSignal(undelivered)) {
+          finalText = '';
+          answered = false;
+          let nudgeSucceeded = false;
+          try {
+            await session!.prompt(
+              instruct(
+                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+              ),
+              [],
+              undefined,
+              observer?.stable ?? scheduled?.stable,
+            );
+            await settlePrompt();
+            nudgeSucceeded = true;
+          } catch (error) {
+            if (stopped || signal.aborted) throw error;
+            modelError = undefined;
+            modelIncomplete = undefined;
+            contextExhausted = false;
+          }
+          if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
+            if (!nudgeSucceeded) await deliverReply(undelivered);
+            else {
+              const retryText = finalText.trim();
+              if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
+            }
+          }
+        }
       }
-      if (!context.proactivity && status === 'succeeded' && !answered && !reported && lastNote)
+      if (
+        speaks &&
+        !context.proactivity &&
+        status === 'succeeded' &&
+        !answered &&
+        !reported &&
+        lastNote
+      )
         await deliverReply(lastNote);
       const result =
         context.taskContext && taskResult && taskResult.trim() !== lastReply
@@ -1411,6 +1810,8 @@ export function createAgentRuntime(dependencies: {
         ...(answer ? { completed: answer } : {}),
         ...(waitingFor ? { waitingFor } : {}),
         ...(waitingMessage ? { message: waitingMessage } : {}),
+        ...(waitingMessage && waitingReplyTo ? { replyToMessageId: waitingReplyTo } : {}),
+        ...(waitingPresentation ? { presentation: waitingPresentation } : {}),
         ...(answerChoices ? { answerChoices } : {}),
         ...(handoffBrowserId ? { handoffBrowserId } : {}),
       };

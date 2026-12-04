@@ -4,10 +4,10 @@ import type { Composio, ToolRouterSession } from '@composio/core';
 import { z } from 'zod';
 import { composioActivity } from './activity.ts';
 import { integrationServices, type IntegrationServiceInfo } from '../../shared/integrations.ts';
+import { shorten } from '../../shared/text.ts';
 import { createComposioFiles } from './downloads.ts';
 import type { createComposioProxy } from './proxy.ts';
 import { readInboxSnippets, readInboxThreads, readSentEmails } from './sent-email.ts';
-import { readVerificationEmails } from './verification-email.ts';
 import {
   connectionCode,
   connectionReason,
@@ -96,9 +96,7 @@ function providerFailure(action: string, result: Record<string, unknown>) {
   ].join('; ');
   const permissions = ['needed', 'provided'].flatMap((field) => {
     const value = data[field] ?? result[field];
-    return typeof value === 'string' && value
-      ? [`${field}: ${value.length > 1000 ? `${value.slice(0, 1000)}…` : value}`]
-      : [];
+    return typeof value === 'string' && value ? [`${field}: ${shorten(value, 1000)}`] : [];
   });
   const text = [...permissions, detail || JSON.stringify(result)].join('; ');
   const log = typeof result.logId === 'string' ? ` (Composio log ${result.logId})` : '';
@@ -278,6 +276,9 @@ export function createComposioProvider(options: {
       name: integrationServices[slug].name,
       description: integrationServices[slug].description,
     }));
+  }
+  function serviceName(slug: string) {
+    return (catalog?.services ?? builtInServices()).find((service) => service.slug === slug)?.name;
   }
   async function listServices(): Promise<IntegrationServiceInfo[]> {
     if (catalog && catalog.expiresAt > Date.now()) return catalog.services;
@@ -517,7 +518,7 @@ export function createComposioProvider(options: {
           (!toolkits.includes(slug) && !(await listServices()).some((entry) => entry.slug === slug))
         )
           throw new Error('This app is not available for connection.');
-        return options.proxy.authorize(slug, callbackUrl);
+        return options.proxy.authorize(slug, callbackUrl, { app: serviceName(slug) });
       },
       async search(query, signal) {
         try {
@@ -736,14 +737,13 @@ export function createComposioProvider(options: {
     supportsSubscriptions: [],
     async authorize(ownerId, service, callbackUrl) {
       userId(ownerId);
-      return options.proxy.authorize(schemaToolkit.parse(service), callbackUrl);
+      const slug = schemaToolkit.parse(service);
+      return options.proxy.authorize(slug, callbackUrl, { app: serviceName(slug) });
     },
     async connectionStatus(ownerId, url, signal) {
       userId(ownerId);
       return options.proxy.connectionStatus(url, signal);
     },
-    verificationEmails: (accountId, query, signal) =>
-      readVerificationEmails(client.tools, accountId, query, signal),
     sentEmails: (accountId, signal) => readSentEmails(client.tools, accountId, signal),
     inboxSnippets: (accountId, signal) => readInboxSnippets(client.tools, accountId, signal),
     inboxThreads: (accountId, signal) => readInboxThreads(client.tools, accountId, signal),
@@ -1149,7 +1149,10 @@ export function createComposioProvider(options: {
       if (original.toolkit.slug !== slug || original.auth_config.is_disabled)
         throw new Error('This connection sign-in configuration is unavailable.');
       return {
-        ...(await options.proxy.authorize(slug, callbackUrl, accountId)),
+        ...(await options.proxy.authorize(slug, callbackUrl, {
+          reconnectAccountId: accountId,
+          app: serviceName(slug),
+        })),
         authConfigId: original.auth_config.id,
       };
     },

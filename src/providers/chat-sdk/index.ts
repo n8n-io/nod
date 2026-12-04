@@ -6,7 +6,7 @@ import { createPostgresState } from '@chat-adapter/state-pg';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type {
-  InboundApproval,
+  TapResult,
   InboundMessage,
   InboundReaction,
   MessagingChannel,
@@ -40,11 +40,12 @@ const whatsappImageBytes = 5 * 1024 * 1024;
 const telegramTextLimit = 3500;
 const approveData = 'nod:approval:yes';
 const declineData = 'nod:approval:no';
+const interactionPrefix = 'nod:pick:';
 const approvalReplyHint = 'Reply directly to this message with yes or no.';
 const telegramId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const telegramApproval = z.object({
+const telegramCallback = z.object({
   id: z.string().min(1).max(128),
-  data: z.enum([approveData, declineData]),
+  data: z.string().min(1).max(128),
   from: z.object({ id: telegramId, is_bot: z.literal(false) }),
   message: z.object({
     message_id: telegramId,
@@ -92,25 +93,43 @@ class TelegramMarkdown extends TelegramFormatConverter {
   }
 }
 
+const defaultRequestTimeoutMs = 30_000;
+const defaultUploadTimeoutMs = 60_000;
+
 class Telegram extends TelegramAdapter {
   protected override readonly formatConverter = new TelegramMarkdown();
+  private readonly requestTimeoutMs: number;
+  private readonly uploadTimeoutMs: number;
 
-  constructor(...options: ConstructorParameters<typeof TelegramAdapter>) {
-    super(...options);
+  constructor(
+    options: ConstructorParameters<typeof TelegramAdapter>[0],
+    timeouts: { requestTimeoutMs: number; uploadTimeoutMs: number },
+  ) {
+    super(options);
     Reflect.set(this, 'richMessagesAvailable', false);
+    this.requestTimeoutMs = timeouts.requestTimeoutMs;
+    this.uploadTimeoutMs = timeouts.uploadTimeoutMs;
   }
 
   protected override telegramFetch<TResult>(
     method: string,
     payload?: Record<string, unknown> | FormData,
-    request?: { signal?: AbortSignal },
+    request?: { timeoutMs?: number; signal?: AbortSignal },
   ) {
+    const defaultTimeoutMs =
+      method === 'getUpdates'
+        ? undefined
+        : payload instanceof FormData
+          ? this.uploadTimeoutMs
+          : this.requestTimeoutMs;
     return super.telegramFetch<TResult>(
       method,
       payload && !(payload instanceof FormData) && 'text' in payload
         ? { ...payload, link_preview_options: { is_disabled: true } }
         : payload,
-      request,
+      defaultTimeoutMs === undefined || request?.timeoutMs !== undefined
+        ? request
+        : { ...request, timeoutMs: defaultTimeoutMs },
     );
   }
 
@@ -170,6 +189,34 @@ class Telegram extends TelegramAdapter {
             { text: labels.decline, callback_data: declineData },
           ],
         ],
+      },
+      threadId,
+      this.buildReplyParameters(replyToMessageId, thread.chatId),
+    );
+    return this.encodeMessageId(thread.chatId, sent.message_id);
+  }
+
+  async postInteraction(
+    threadId: string,
+    markdown: string,
+    interaction: { id: string; options: Array<{ label: string }> },
+    replyToMessageId?: string,
+  ) {
+    const thread = this.decodeThreadId(threadId);
+    const { text, plainText } = this.renderMessageBodies({ markdown }, null, 'MarkdownV2');
+    const compactId = interaction.id.replaceAll('-', '');
+    const sent = await this.sendRegularMessage(
+      thread,
+      text,
+      plainText,
+      'MarkdownV2',
+      {
+        inline_keyboard: interaction.options.slice(0, 6).map((opt, index) => [
+          {
+            text: opt.label.slice(0, 60),
+            callback_data: `${interactionPrefix}${compactId}:${index}`,
+          },
+        ]),
       },
       threadId,
       this.buildReplyParameters(replyToMessageId, thread.chatId),
@@ -237,6 +284,35 @@ class Telegram extends TelegramAdapter {
 class WhatsAppUploadError extends Error {}
 
 class WhatsApp extends WhatsAppAdapter {
+  constructor(
+    options: ConstructorParameters<typeof WhatsAppAdapter>[0],
+    timeouts: { requestTimeoutMs: number; uploadTimeoutMs: number },
+  ) {
+    super(options);
+    const originalFetchJson = Reflect.get(WhatsAppAdapter.prototype, 'graphFetchJson') as (
+      url: string,
+      init: RequestInit | undefined,
+      label: string,
+      context: Record<string, unknown>,
+    ) => Promise<unknown>;
+    Reflect.set(
+      this,
+      'graphFetchJson',
+      (
+        url: string,
+        init: RequestInit | undefined,
+        label: string,
+        context: Record<string, unknown>,
+      ) => {
+        const ms =
+          init?.body instanceof FormData ? timeouts.uploadTimeoutMs : timeouts.requestTimeoutMs;
+        const timeout = AbortSignal.timeout(ms);
+        const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+        return originalFetchJson.call(this, url, { ...init, signal }, label, context);
+      },
+    );
+  }
+
   protected override async uploadMedia(file: { data: Buffer; filename: string; mimeType: string }) {
     try {
       return await super.uploadMedia(file);
@@ -376,11 +452,15 @@ function channelConfiguration(env: Environment) {
 export function createChatSdkTransport(
   pool: Pool,
   environment: Environment,
-  options: { fetch?: typeof fetch } = {},
+  options: { fetch?: typeof fetch; requestTimeoutMs?: number; uploadTimeoutMs?: number } = {},
 ): MessagingTransport {
   const env = { ...environment };
   const request = options.fetch ?? fetch;
   const mediaRequest = request;
+  const timeouts = {
+    requestTimeoutMs: options.requestTimeoutMs ?? defaultRequestTimeoutMs,
+    uploadTimeoutMs: options.uploadTimeoutMs ?? defaultUploadTimeoutMs,
+  };
   const telegramAccountId = env.TELEGRAM_BOT_TOKEN?.split(':')[0];
   const configuration = channelConfiguration(env);
   const configured = (provider: string) =>
@@ -388,26 +468,32 @@ export function createChatSdkTransport(
       (channel) => channel.provider === provider && channel.status === 'configured',
     );
   const telegram = configured('telegram')
-    ? new Telegram({
-        botToken: env.TELEGRAM_BOT_TOKEN!,
-        secretToken: env.TELEGRAM_WEBHOOK_SECRET_TOKEN!,
-        allowedUserIds: [env.TELEGRAM_ALLOWED_USER_ID ?? ''],
-        mode: 'webhook',
-        allowUnverifiedWebhooks: false,
-        apiUrl: 'https://api.telegram.org',
-        logger,
-      })
+    ? new Telegram(
+        {
+          botToken: env.TELEGRAM_BOT_TOKEN!,
+          secretToken: env.TELEGRAM_WEBHOOK_SECRET_TOKEN!,
+          allowedUserIds: [env.TELEGRAM_ALLOWED_USER_ID ?? ''],
+          mode: 'webhook',
+          allowUnverifiedWebhooks: false,
+          apiUrl: 'https://api.telegram.org',
+          logger,
+        },
+        timeouts,
+      )
     : undefined;
   const whatsapp = configured('whatsapp')
-    ? new WhatsApp({
-        userName: 'nod',
-        accessToken: env.WHATSAPP_ACCESS_TOKEN!,
-        appSecret: env.WHATSAPP_APP_SECRET!,
-        phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID!,
-        verifyToken: env.WHATSAPP_VERIFY_TOKEN!,
-        apiUrl: 'https://graph.facebook.com',
-        logger,
-      })
+    ? new WhatsApp(
+        {
+          userName: 'nod',
+          accessToken: env.WHATSAPP_ACCESS_TOKEN!,
+          appSecret: env.WHATSAPP_APP_SECRET!,
+          phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID!,
+          verifyToken: env.WHATSAPP_VERIFY_TOKEN!,
+          apiUrl: 'https://graph.facebook.com',
+          logger,
+        },
+        timeouts,
+      )
     : undefined;
   const state = createPostgresState({ client: pool, keyPrefix: 'nod-channels', logger });
   const bot = new Chat({
@@ -474,34 +560,60 @@ export function createChatSdkTransport(
 
   async function acknowledgeApproval(
     callbackId: string,
-    result: Parameters<InboundApproval['acknowledge']>[0],
+    message: { chatId: number; messageId: number },
+    result: TapResult,
   ) {
     const response = await telegramRequest('answerCallbackQuery', {
       callback_query_id: callbackId,
       text: {
         recorded: 'Answer recorded.',
+        answered: 'This was already answered.',
+        expired: 'This request expired. Ask Nod again if you still want it.',
         unavailable: 'No answer was recorded for this tap.',
         retry: 'Nod is still processing this chat. Try tapping again.',
       }[result],
     }).catch(() => {
       throw new MessagingConnectionError('Telegram could not acknowledge the approval tap.');
     });
-    if (response.ok) {
-      const acknowledged = z.object({ ok: z.literal(true), result: z.literal(true) });
-      if (
-        acknowledged.safeParse(
-          await response
-            .clone()
-            .json()
-            .catch(() => undefined),
-        ).success
+    const acknowledged = z.object({ ok: z.literal(true), result: z.literal(true) });
+    if (
+      !response.ok ||
+      !acknowledged.safeParse(
+        await response
+          .clone()
+          .json()
+          .catch(() => undefined),
+      ).success
+    )
+      throw await modelServiceError(
+        response,
+        'Telegram approval acknowledgement',
+        [env.TELEGRAM_BOT_TOKEN!, env.TELEGRAM_WEBHOOK_SECRET_TOKEN!, callbackId],
+        ['description', 'error_code'],
+      );
+    if (result === 'unavailable' || result === 'retry') return;
+    const edited = await telegramRequest('editMessageReplyMarkup', {
+      chat_id: message.chatId,
+      message_id: message.messageId,
+      reply_markup: { inline_keyboard: [] },
+    }).catch(() => {
+      throw new MessagingConnectionError('Telegram could not update the approval buttons.');
+    });
+    if (edited.ok) return;
+    const failure = await edited
+      .clone()
+      .json()
+      .catch(() => undefined);
+    if (
+      /message is not modified|message to edit not found/i.test(
+        String((failure as { description?: unknown } | undefined)?.description ?? ''),
       )
-        return;
-    }
+    )
+      return;
     throw await modelServiceError(
-      response,
-      'Telegram approval acknowledgement',
-      [env.TELEGRAM_BOT_TOKEN!, env.TELEGRAM_WEBHOOK_SECRET_TOKEN!, callbackId],
+      edited,
+      'Telegram approval buttons update',
+      [env.TELEGRAM_BOT_TOKEN!, env.TELEGRAM_WEBHOOK_SECRET_TOKEN!],
       ['description', 'error_code'],
     );
   }
@@ -653,7 +765,7 @@ export function createChatSdkTransport(
       channel.missing = channel.missing.filter((name) => name !== 'TELEGRAM_ALLOWED_USER_ID');
       if (!channel.missing.length) channel.status = 'configured';
     },
-    async poll(accept, pair, react, approve) {
+    async poll(accept, pair, react, approve, interact) {
       if (closed || polling || !telegram || env.TELEGRAM_MODE !== 'polling') return;
       fetching ??= fetchUpdates();
       polling = true;
@@ -678,6 +790,7 @@ export function createChatSdkTransport(
           for (const message of parsed.messages ?? []) await accept(message);
           for (const reaction of parsed.reactions ?? []) await react?.(reaction);
           for (const approval of parsed.approvals ?? []) await approve?.(approval);
+          for (const interaction of parsed.interactions ?? []) await interact?.(interaction);
           if (parsed.pairing) await pair?.(parsed.pairing);
           await pool.query(
             `INSERT INTO channel_poll_offsets(provider,account_id,next_offset,updated_at) VALUES('telegram',$1,$2,now())
@@ -749,7 +862,7 @@ export function createChatSdkTransport(
           })
           .safeParse(payload);
         if (update.success && update.data.callback_query !== undefined) {
-          const callback = telegramApproval.safeParse(update.data.callback_query);
+          const callback = telegramCallback.safeParse(update.data.callback_query);
           if (!callback.success) return accepted();
           const { id, data, from, message } = callback.data;
           if (
@@ -759,20 +872,46 @@ export function createChatSdkTransport(
             message.chat.id !== from.id
           )
             return accepted();
-          return {
-            ...accepted(),
-            approvals: [
-              {
-                channelId: 'telegram',
-                accountId: telegramAccountId,
-                senderId: String(from.id),
-                threadId: telegram.encodeThreadId({ chatId: String(message.chat.id) }),
-                messageId: `${message.chat.id}:${message.message_id}`,
-                approved: data === approveData,
-                acknowledge: (result) => acknowledgeApproval(id, result),
-              },
-            ],
-          };
+          const tapped = { chatId: message.chat.id, messageId: message.message_id };
+          if (data === approveData || data === declineData) {
+            return {
+              ...accepted(),
+              approvals: [
+                {
+                  channelId: 'telegram',
+                  accountId: telegramAccountId,
+                  senderId: String(from.id),
+                  threadId: telegram.encodeThreadId({ chatId: String(message.chat.id) }),
+                  messageId: `${message.chat.id}:${message.message_id}`,
+                  approved: data === approveData,
+                  acknowledge: (result) => acknowledgeApproval(id, tapped, result),
+                },
+              ],
+            };
+          }
+          if (data.startsWith(interactionPrefix)) {
+            const match = /^([0-9a-f]{32}):(\d+)$/.exec(data.slice(interactionPrefix.length));
+            if (match) {
+              const hex = match[1]!;
+              const interactionId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+              return {
+                ...accepted(),
+                interactions: [
+                  {
+                    channelId: 'telegram',
+                    accountId: telegramAccountId,
+                    senderId: String(from.id),
+                    threadId: telegram.encodeThreadId({ chatId: String(message.chat.id) }),
+                    messageId: `${message.chat.id}:${message.message_id}`,
+                    interactionId,
+                    optionIndex: Number(match[2]),
+                    acknowledge: (result) => acknowledgeApproval(id, tapped, result),
+                  },
+                ],
+              };
+            }
+          }
+          return accepted();
         }
         const reacted = telegramReaction.safeParse(
           update.success ? update.data.message_reaction : undefined,
@@ -999,6 +1138,24 @@ export function createChatSdkTransport(
         const [part, ...rest] = telegram.chunks(`${telegramParts[last]}\n\n${approvalReplyHint}`);
         if (part && !rest.length) telegramParts[last] = part;
         else sendApprovalHint = true;
+      }
+      if (
+        telegram &&
+        telegramParts?.length === 1 &&
+        input.interaction &&
+        !input.approval &&
+        !attachments.length &&
+        env.TELEGRAM_ALLOWED_USER_ID &&
+        input.threadId === telegram.encodeThreadId({ chatId: env.TELEGRAM_ALLOWED_USER_ID }) &&
+        (await supportsApprovalButtons())
+      ) {
+        const id = await telegram.postInteraction(
+          input.threadId,
+          telegramParts[0]!,
+          input.interaction,
+          input.replyToMessageId,
+        );
+        return { id, ids: [id], approvalButtons: true };
       }
       const thread = bot.thread(input.threadId);
       const unsent = attachments.filter((file) =>

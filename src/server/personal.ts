@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { InstructionChange } from './owner-instructions.ts';
 import type { PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
-import { afterCommit } from './transaction.ts';
+import { afterCommit, savepoint } from './transaction.ts';
 import { createPreferencesStore } from './preferences.ts';
 import { controlInput, forgetInput, forgetReview, type MemoryService } from './memory.ts';
 import type { LearnedSkills } from './learned-skills.ts';
@@ -25,13 +25,14 @@ type PersonalDependencies = ScheduleDependencies & {
   localFilesAvailable?: boolean;
   taskModels?: {
     list(): Promise<Array<{ id: string; title: string; model: ModelSelection }>>;
-    title(id: string): Promise<string>;
+    title(id: string, client?: PoolClient): Promise<string>;
     set(client: PoolClient | undefined, id: string, model: ModelSelection | null): Promise<boolean>;
   };
   modelProjection?(
     scope: ModelScope,
     id: string | undefined,
     model: ModelRoute | null,
+    client?: PoolClient,
   ): Promise<{ last30Usd: number; withChoiceUsd: number | null } | null>;
 };
 
@@ -67,7 +68,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     await schedules.initialize(options);
   }
 
-  async function validateModelChoice(args: Record<string, unknown>) {
+  async function validateModelChoice(args: Record<string, unknown>, client?: PoolClient) {
     const models = dependencies.models;
     if (!models) throw new Error('Model settings are unavailable.');
     const input = modelScopeInput.parse(args);
@@ -83,16 +84,15 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       throw new Error('The light model is a choice for schedules or background work.');
     if (input.use === 'same' && input.scope === 'chat')
       throw new Error('Choose a model for chat with connectionId and modelId.');
-    if (input.scope === 'schedule') await schedules.get(input.id!);
-    if (input.scope === 'task') await dependencies.taskModels?.title(input.id!);
+    if (input.scope === 'schedule') await schedules.get(input.id!, client);
+    if (input.scope === 'task') await dependencies.taskModels?.title(input.id!, client);
     if (input.use)
       return { scope: input.scope, ...(input.id ? { id: input.id } : {}), use: input.use };
     const connection = models
       .view()
       .connections.find((row) => row.id === input.connectionId && row.status === 'connected');
     const choice = connection?.models.find((model) => model.id === input.modelId);
-    const effort =
-      input.effort ?? (connection && choice && defaultEffort(connection.provider, choice));
+    const effort = input.effort ?? (connection && choice && defaultEffort(choice));
     if (!connection || !choice || !effort || !choice.efforts.includes(effort))
       throw new Error('Choose an available model and effort from models_get.');
     const selection = { connectionId: connection.id, modelId: choice.id, effort };
@@ -117,7 +117,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
         throw new Error('Local file access works only in the Nod desktop app.');
       return input;
     }
-    if (action === 'model_select') return validateModelChoice(args);
+    if (action === 'model_select') return validateModelChoice(args, client);
     if (action === 'schedule_create') return schedules.validateCreate(args);
     if (action === 'schedule_update') {
       const { id: rawId, ...raw } = args;
@@ -131,7 +131,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     }
     if (action === 'memory_forget') {
       const input = forgetReview.parse(args);
-      if ((await memory?.note(input.path)) !== input.note)
+      if ((await memory?.note(input.path, client)) !== input.note)
         throw Object.assign(new Error('The note changed. Review it before asking again.'), {
           statusCode: 409,
         });
@@ -206,7 +206,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       };
     }
     if (action === 'model_select') {
-      const input = (await validateModelChoice(args)) as {
+      const input = (await validateModelChoice(args, options?.client)) as {
         scope: ModelScope;
         id?: string;
         use?: 'light' | 'same';
@@ -238,9 +238,9 @@ export function createPersonalService(dependencies: PersonalDependencies) {
         properties: { section: 'models', operation: 'update' },
       });
       afterCommit(client ?? pool, refresh);
-      const projection = await dependencies
-        .modelProjection?.(input.scope, input.id, model)
-        .catch(() => null);
+      const project = async () =>
+        dependencies.modelProjection?.(input.scope, input.id, model, client);
+      const projection = await (client ? savepoint(client, project) : project()).catch(() => null);
       return {
         scope: input.scope,
         ...(input.id ? { id: input.id } : {}),
@@ -280,7 +280,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     }
     if (action === 'memory_control') {
       if (!memory) throw new Error('Memory is unavailable.');
-      const result = await memory.control(args);
+      const result = await memory.control(args, options?.client);
       if (result.cleared) remembered('clear', 'agent');
       afterCommit(options?.client ?? pool, refresh);
       return result;
@@ -288,7 +288,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     if (action === 'memory_forget') {
       if (!memory) throw new Error('Memory is unavailable.');
       const input = forgetReview.parse(args);
-      const result = await memory.forget(input.path, input.note);
+      const result = await memory.forget(input.path, input.note, options?.client);
       remembered('forget', 'agent');
       return result;
     }
@@ -381,6 +381,28 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       changed(memory?.forgetArchived(request.body), 'forget'),
     );
     const skillName = (params: unknown) => (params as { name: string }).name;
+    app.get('/api/memory/skills/:name/history', async (request) => {
+      if (!learnedSkills) return { history: [] };
+      const name = skillName(request.params);
+      const loaded = await memory?.load();
+      const skill = loaded?.skills.find((item) => item.name === name);
+      if (!skill)
+        throw Object.assign(new Error('This skill is no longer in memory.'), { statusCode: 404 });
+      return {
+        name: skill.name,
+        version: skill.version ?? 1,
+        stale: Boolean(skill.stale),
+        overlayFor: skill.overlayFor ?? null,
+        history: skill.history ?? [],
+      };
+    });
+    app.post('/api/memory/skills/:name/restore', (request) => {
+      const { version } = z
+        .object({ version: z.number().int().positive() })
+        .strict()
+        .parse(request.body);
+      return changed(learnedSkills?.restore(skillName(request.params), version));
+    });
     app.patch('/api/memory/skills/:name', (request) =>
       changed(learnedSkills?.change(skillName(request.params), request.body)),
     );
@@ -393,7 +415,9 @@ export function createPersonalService(dependencies: PersonalDependencies) {
   return {
     initialize,
     scheduleCache: schedules.scheduleCache,
+    scheduleDefault: schedules.scheduleDefault,
     listSchedules: schedules.list,
+    planFirstBrief: schedules.planFirstBrief,
     getSchedule: schedules.get,
     manage,
     recall,

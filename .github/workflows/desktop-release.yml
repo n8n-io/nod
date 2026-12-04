@@ -541,7 +541,8 @@ jobs:
       - run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
-          choco install nsis --yes --no-progress
+      - name: Install NSIS
+        run: ./.github/scripts/setup-windows-nsis.ps1
       - name: Download verified Windows Electron
         env:
           GH_TOKEN: ${{ github.token }}
@@ -593,7 +594,8 @@ jobs:
       - run: |
           pnpm install --frozen-lockfile
           pnpm --dir desktop install --frozen-lockfile
-          choco install nsis --yes --no-progress
+      - name: Install NSIS
+        run: ./.github/scripts/setup-windows-nsis.ps1
       - name: Download verified Windows Electron
         env:
           GH_TOKEN: ${{ github.token }}
@@ -701,6 +703,7 @@ jobs:
               mv ".local/desktop-release-artifacts/desktop-runtime-pack-$arch" ".local/desktop-runtime-release/$arch"
             fi
           done
+          mv ".local/desktop-release-artifacts/desktop-runtime-pack-linux-x64" ".local/desktop-runtime-release/linux-x64"
       - name: Download source-bound release metadata
         if: needs.plan.outputs.metadata_sha256 != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
