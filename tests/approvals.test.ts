@@ -2007,6 +2007,48 @@ test(
         subject: 'Synthetic update',
         body: 'Synthetic body.',
       });
+      await t.test(
+        'email approvals show the recipients of the saved connector action',
+        async () => {
+          const to = 'primary@example.test';
+          const cc = ['copy@example.test', 'reviewer@example.test'];
+          const bcc = ['blind@example.test'];
+          const subject = 'Synthetic update';
+          const body = 'First line.\nSecond line.';
+          for (const [action, recipients] of [
+            ['GMAIL_SEND_EMAIL', { recipient_email: to, cc, bcc }],
+            ['OUTLOOK_SEND_EMAIL', { to, cc_emails: cc, bcc_emails: bcc }],
+            [
+              'OUTLOOK_CREATE_DRAFT',
+              { to_recipients: [to], cc_recipients: cc, bcc_recipients: bcc },
+            ],
+          ] as const) {
+            const args = { ...recipients, subject, body };
+            const turn = await begin('Prepare a synthetic email for review.');
+            const before = calls.length;
+            const id = await propose(turn, action, args);
+            const shown = await shownApproval(id);
+            assert.deepEqual(shown.fields, [
+              { label: 'To', value: to },
+              { label: 'Cc', value: cc.join(', ') },
+              { label: 'Bcc', value: bcc[0] },
+              { label: 'Subject', value: subject },
+            ]);
+            assert.equal(shown.body, body);
+            assert.equal(calls.length, before);
+            await finish(turn.turnId);
+            const confirmed = await confirm(id, true);
+            assert.ok(confirmed && 'turnId' in confirmed);
+            await execute(id);
+            assert.equal(await execute(id), undefined);
+            assert.deepEqual(
+              calls.slice(before).map(({ action, args }) => ({ action, args })),
+              [{ action, args }],
+            );
+            await finish(confirmed.turnId, 'succeeded');
+          }
+        },
+      );
       const deferred = () => {
         let resolve!: () => void;
         const promise = new Promise<void>((done) => {
