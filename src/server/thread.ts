@@ -2996,7 +2996,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       reactToMessage:
         reactToMessage &&
         fenced((messageId, reaction) =>
-          reactToMessage({ threadId, turnId, messageId, reaction, signal }),
+          reactToMessage({ threadId, turnId, messageId, reaction, signal, fenceToken }),
         ),
       connections:
         connections &&
