@@ -15,6 +15,7 @@ import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
+import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
 import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
@@ -701,6 +702,26 @@ function describeChannelSchedule(
     details: { scheduleDefinition: definition },
   });
 }
+
+test('Telegram keeps bold before Chinese, Japanese and Korean text and leaves other markers alone', () => {
+  for (const [markdown, expected] of [
+    ['회의는 **3시**에 시작합니다', '회의는 *3시*에 시작합니다'],
+    ['**重要**です', '*重要*です'],
+    ['**設定**ボタン', '*設定*ボタン'],
+    ['**重点**内容', '*重点*内容'],
+    ['[**링크**입니다](https://example.test)', '[*링크*입니다](https://example.test)'],
+    ['김**님, 이**님', '김\\*\\*님, 이\\*\\*님'],
+    ['*重要*です', '\\*重要\\*です'],
+    ['~~취소~~는', '\\~\\~취소\\~\\~는'],
+    ['가로*세로*높이', '가로\\*세로\\*높이'],
+    ['오전~오후, 월~금', '오전\\~오후, 월\\~금'],
+    ['5*3*2', '5\\*3\\*2'],
+    ['값은 2**3**원', '값은 2\\*\\*3\\*\\*원'],
+    ['**bold**er', '\\*\\*bold\\*\\*er'],
+  ])
+    assert.equal(telegramText(markdown), expected);
+  assert.equal(whatsappText('회의는 **3시**에'), '회의는 **3시**에');
+});
 
 test('channel transports check literal instructions against their actual formatting and split rules', async (t) => {
   const sdk = createChatSdkTransport({} as pg.Pool, fixtureEnv);
