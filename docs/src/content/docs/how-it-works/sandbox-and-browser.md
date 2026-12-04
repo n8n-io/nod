@@ -62,17 +62,13 @@ For source installs, `pnpm start` uses the Docker daemon's CPU count when it is 
 
 The self-hosted server reaches Docker through a restricted proxy for its workspace and browser containers. The proxy hands each running command's stream over as a raw connection, so its HTTP time limits don't close commands that run longer. Its Compose configuration allows separate memory limits through `NOD_WORKSPACE_MEMORY` and `NOD_BROWSER_MEMORY`.
 
-## Command permission
+## Command dispatch
 
-Every model-issued Bash command passes the same Trust checker as app and browser actions. The runtime supplies the exact command, its actual folder and its effective time limit, including for delegates and nested calls. It waits behind an earlier app confirmation and checks Stop and application shutdown again before dispatch. The same cancellation signal reaches the command process. A failed check or a command that needs confirmation is refused. No pending shell approval is saved. A command that is allowed still passes the current turn and owner-request checks before it runs.
+Commands run without a [trust check](/trust/approvals/#workspace-commands), including those from delegates and nested calls. A command doesn't run if an earlier call in the same step is waiting for the owner's answer. Nod checks Stop again before dispatch. The same cancellation signal reaches the command process.
 
-The checker cannot read a script from its filename. After a Trust refusal confirms that the command did not run, the model can inspect the program. It can put the full program text in a new checked command only if it contains no secrets or private data. Command records keep a redacted prefix of up to 4,000 characters. The program must not depend on its file name, path, shebang or resources relative to that file. The interpreter, flags, folder, inputs and outputs must stay the same. If the text form can change the effects, the model must not run it. All permission checks apply again. The checker must see the program text itself; command substitution keeps it hidden. A here-document must use a quoted delimiter that is not a complete line of the program.
+Generated file helpers and command wrappers use an absolute shell and a fixed path of system programs. Python helpers run `/usr/bin/python3 -I`, so workspace modules and user startup files cannot replace them. Only the model's own command receives the normal path for installed tools. File reads, output capture and cleanup stay in the helper environment.
 
-Generated file helpers and command wrappers use an absolute shell and a fixed path of system programs. Python helpers run `/usr/bin/python3 -I`, so workspace modules and user startup files cannot replace them. Only the checked model command receives the normal path for installed tools. File reads, output capture and cleanup stay in the helper environment.
-
-Successful commands record the Trust basis in Usage. The action target contains no command text or file content. Existing command records keep their separate redaction rules below.
-
-The checker is a model and can make mistakes. Mutable scripts, imports and program settings can have indirect effects. This check does not inspect each network connection or prevent all data transfer. Public internet access remains available.
+Command records keep a redacted prefix of up to 4,000 characters. Public internet access remains available, and Nod does not inspect each network connection or prevent all data transfer.
 
 ## The command supervisor
 
@@ -125,7 +121,7 @@ Pi reads the page from agent-browser's accessibility snapshot, with `@eN` refere
 
 A snapshot can use a CSS selector to read one part of the page. If the selector is invalid or no element matches it, Nod gets a specific reason and can take a snapshot of the whole page or choose a valid scope. The page stays open.
 
-Pi can run multi-step browser flows in one turn with the `browser_run` tool, which executes a short async JavaScript script in an isolated worker thread with a `node:vm` context and a JSON-bridged `page` helper (`open`, `snapshot`, `click`, `fill`, `type`, `press`, `select`, `check`, `uncheck`, `hover`, `drag`, `scroll`, `back`, `forward`, `reload`, `wait`, `evaluate`, `tabList`, `tabSwitch`, `acceptDialog`, `dismissDialog`, `screenshot`). Every step inside `browser_run` runs sequentially through the same trust check, origin/URL/target guards and turn lock as a direct `browser` call, skips intermediate page snapshots until the script calls `snapshot` or finishes, and pauses cleanly if a step needs the owner's approval (up to 20 steps or 30 seconds per call, after which the worker is terminated).
+Pi can run multi-step browser flows in one turn with the `browser_run` tool, which executes a short async JavaScript script in a separate Node process with a `node:vm` context and a JSON-bridged `page` helper (`open`, `snapshot`, `click`, `fill`, `type`, `press`, `select`, `check`, `uncheck`, `hover`, `drag`, `scroll`, `back`, `forward`, `reload`, `wait`, `evaluate`, `tabList`, `tabSwitch`, `acceptDialog`, `dismissDialog`, `screenshot`). Every step inside `browser_run` runs sequentially through the same trust check, origin/URL/target guards and turn lock as a direct `browser` call, skips intermediate page snapshots until the script calls `snapshot` or finishes, and pauses cleanly if a step needs the owner's approval. A call runs up to 20 steps, and after 60 seconds its process is stopped. A script that returns a value gets no final page view unless a dialog blocks the page.
 
 A browser wait takes one condition: text to appear, a URL to match, or a page load state. `waitMs` sets how long to wait for that condition. If the call omits the condition or supplies more than one, Nod gets a validation error and can correct the wait on the same page.
 
