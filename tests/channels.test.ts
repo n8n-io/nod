@@ -2990,6 +2990,51 @@ test('OpenRouter speech refuses failed, empty, oversized and non-audio responses
   });
 });
 
+test('OpenRouter speech says why a reply could not be voiced', async () => {
+  const voiced = (fetch: typeof globalThis.fetch) =>
+    createSpeech(
+      createOpenRouterSpeechProvider({
+        apiKey: async () => 'fixture-never-live',
+        configured: () => true,
+        fetch,
+      }),
+    ).synthesize('Synthetic reply.');
+  const audio =
+    (body: BodyInit, type = 'audio/mpeg') =>
+    async () =>
+      new Response(body, { headers: { 'Content-Type': type } });
+  const cases: [typeof globalThis.fetch, string][] = [
+    [
+      async () => {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      },
+      'OpenRouter couldn’t generate speech: the request timed out.',
+    ],
+    [
+      async () => {
+        throw new TypeError('fetch failed', {
+          cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+        });
+      },
+      'OpenRouter couldn’t generate speech: the connection failed (ECONNRESET).',
+    ],
+    [
+      audio('{"error":"busy"}', 'application/json'),
+      'OpenRouter couldn’t generate speech: it returned no audio.',
+    ],
+    [
+      audio(new ReadableStream({ start: (stream) => stream.close() })),
+      'OpenRouter couldn’t generate speech: it returned no audio.',
+    ],
+    [
+      audio(Buffer.alloc(50 * 1024 * 1024 + 1)),
+      'OpenRouter couldn’t generate speech: the speech response is too large.',
+    ],
+  ];
+  for (const [fetch, message] of cases)
+    await assert.rejects(voiced(fetch), { name: 'Error', message, statusCode: 400 });
+});
+
 test('speech errors keep the service reason and status, and separate a rate limit from credits', async () => {
   const reply = (status: number, body: unknown) => async () => Response.json(body, { status });
   const audio = { bytes: Buffer.from('abc'), mimeType: 'audio/ogg', name: 'a.ogg' };
