@@ -1384,6 +1384,13 @@ test('comparison notes flag model, effort, judge and scenario-mix differences', 
   assert.match(notes, /different judge models/);
   assert.match(notes, /same scenario mix/);
   assert.doesNotMatch(notes, /run-to-run noise/);
+  for (const diff of [
+    { backgroundModel: 'light' },
+    { effort: 'low' as const },
+    { judge: 'j2' },
+    { scenarioIds: ['alpha'] },
+  ])
+    assert.doesNotMatch(comparisonNotes([run(), run(diff)]).join('\n'), /run-to-run noise/);
   assert.match(
     comparisonNotes([run(), run({ backgroundModel: 'light' })]).join('\n'),
     /different agent or background models/,

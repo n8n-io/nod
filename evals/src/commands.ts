@@ -158,6 +158,7 @@ async function matrix(args: Args, kind: 'model' | 'ref') {
   const runs = await Promise.all(labels.map((label) => loadRun(base.root, label)));
   const table = compareTable(runs);
   console.log(table);
+  for (const note of comparisonNotes(runs)) console.log(`${note}\n`);
   await writeFile(join(base.root, `${prefix}.compare.txt`), table);
   const chart = join(base.root, `${prefix}.compare.html`);
   await writeFile(chart, comparisonChart(runs, `Nod capability evals: ${items.join(' vs ')}`));

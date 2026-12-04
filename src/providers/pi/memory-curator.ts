@@ -91,6 +91,7 @@ export function createPiMemoryCurator(options: {
   runtime?: ModelRuntime;
   traces?: ModelTraces;
   estimateRequestUsd?: (model: Model<Api>, body: RequestInit['body']) => number | null;
+  estimateAnthropicRequestUsd?: (model: Model<Api>, body: RequestInit['body']) => number | null;
 }): MemoryCurator {
   let loaded: ReturnType<typeof load> | undefined;
   async function load(automatic: boolean, resolved: ModelAccess | ModelAccess[] | undefined) {
@@ -197,7 +198,7 @@ export function createPiMemoryCurator(options: {
         const startedAt = new Date().toISOString();
         const started = performance.now();
         let reply: AssistantMessage | undefined;
-        const estimate = options.estimateRequestUsd;
+        const estimate = options.estimateRequestUsd ?? options.estimateAnthropicRequestUsd;
         const dispatched: RequestInit['body'][] | undefined =
           estimate &&
           requestFacts &&

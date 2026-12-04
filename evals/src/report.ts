@@ -342,6 +342,7 @@ export function comparisonNotes(runs: Loaded[]) {
       'Note: these runs did not run the same scenario mix, because of time-window skips or different selections. Compare the per-scenario rows, not the totals.',
     );
   if (
+    !notes.length &&
     runs.length === 2 &&
     manifests[0].model === manifests[1].model &&
     manifests[0].commit === manifests[1].commit &&
@@ -557,7 +558,7 @@ export function efficiencyDrift(a: Loaded, b: Loaded): string[] {
     (ma.backgroundModel ?? '') !== (mb.backgroundModel ?? '') ||
     (ma.effort ?? 'high') !== (mb.effort ?? 'high')
   )
-    return ['Efficiency drift: not comparable — the runs used different models or effort.'];
+    return ['Efficiency drift: not comparable because the runs used different models or effort.'];
   const secs = (value: number) =>
     value >= 90 ? `${(value / 60).toFixed(1)} min` : `${Math.round(value)} s`;
   const paired = (metric: (item: AttemptResult) => number | null) => {

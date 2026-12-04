@@ -250,7 +250,7 @@ Some scenarios append judge-only evidence and criterion explanations. Their fing
 
 ## Efficiency traps
 
-The `trap-*` cases are small, cheap tasks that each provoke one waste class: looking outside the chat for data the owner already supplied, asking permission for a plain read, repeating an identical successful call, retrying a hopeless lookup or writing around a missing record, pulling a whole large file into context, and answering a "just the number" request with a walkthrough. They grade the waste from the trace — tool calls, their arguments, output volume and reply length — alongside the correct answer, so a run that gets the answer the expensive way fails.
+The `trap-*` cases are small, cheap tasks that each provoke one waste class: looking outside the chat for data you already supplied, asking permission for a plain read, repeating an identical successful call, retrying a hopeless lookup or writing around a missing record, pulling a whole large file into context, and answering a "just the number" request with a walkthrough. They grade the waste from the trace (tool calls, their arguments, output volume, and reply length) alongside the correct answer, so a run that gets the answer the expensive way fails.
 
 Use them as a fast A/B battery for harness and instruction changes:
 
