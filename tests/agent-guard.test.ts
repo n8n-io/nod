@@ -4330,3 +4330,20 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.equal(sharedFilePrompts, 1);
   assert.deepEqual(sharedFileRun.replies, []);
 });
+
+test('literal tool unions serialize as a plain enum without anyOf', () => {
+  const action = toolDefinitions.skills.parameters.properties.action as {
+    enum?: string[];
+    anyOf?: unknown[];
+    type?: string;
+  };
+  assert.deepEqual(action.enum, ['list', 'read', 'save', 'patch']);
+  assert.equal('anyOf' in action, false);
+  for (const [name, tool] of Object.entries(toolDefinitions)) {
+    const properties = (tool.parameters as { properties?: Record<string, typeof action> })
+      .properties;
+    for (const [key, property] of Object.entries(properties ?? {}))
+      if (property.anyOf)
+        assert.equal('type' in property || 'enum' in property, false, `${name}.${key}`);
+  }
+});

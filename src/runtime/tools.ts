@@ -141,7 +141,6 @@ function rootObject<P extends TSchema>(schema: P): P {
             typeof variant.const === 'string' &&
             Object.keys(variant).every((key) => key === 'type' || key === 'const'),
         );
-      // Gemini rejects anyOf next to enum/type, so literal unions stay a plain enum.
       const value =
         distinct.length === 1
           ? distinct[0]
