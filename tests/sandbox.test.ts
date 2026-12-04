@@ -1172,6 +1172,66 @@ test('local files require owner evidence for a schedule, including approval-only
   await assert.rejects(files.assertStartedByOwner(turn), /changes without source records/);
 });
 
+test('local file previews read byte-order-marked UTF-16 text within the byte limit', async (t) => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'nod-text-preview-')));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const pool = {
+    query: async () => ({ rows: [{ local_files_enabled: true, local_keep_out: [] }] }),
+  } as unknown as Pool;
+  const files = createLocalFiles(pool, 'owner', {
+    home,
+    dataRoot: join(home, 'data'),
+    available: true,
+  });
+  async function preview(name: string, bytes: Buffer) {
+    const path = join(home, name);
+    await writeFile(path, bytes);
+    const checked = await files.prepare('LOCAL_FILES_READ', { path });
+    return files.execute('LOCAL_FILES_READ', checked);
+  }
+  for (const [name, text, bytes] of [
+    ['little.txt', 'Report: café 🌿\r\n', Buffer.from('\ufeffReport: café 🌿\r\n', 'utf16le')],
+    ['big.txt', '東京会議', Buffer.from('\ufeff東京会議', 'utf16le').swap16()],
+  ] as const) {
+    await t.test(name, async () => {
+      assert.deepEqual(await preview(name, bytes), {
+        path: join(home, name),
+        size: bytes.length,
+        text,
+      });
+    });
+  }
+  await t.test('the byte limit splits a surrogate pair', async () => {
+    const text = 'a'.repeat(131_070);
+    const bytes = Buffer.from('\ufeff' + text + '🌿', 'utf16le');
+    const result = (await preview('long.txt', bytes)) as {
+      size: number;
+      text?: string;
+      truncated?: boolean;
+    };
+    assert.equal(result.size, bytes.length);
+    assert.equal(result.truncated, true);
+    assert.equal(result.text?.length, text.length);
+    assert.ok(result.text === text);
+  });
+  await t.test('a decoded NUL remains binary', async () => {
+    const bytes = Buffer.from('\ufeffA\0B', 'utf16le');
+    assert.deepEqual(await preview('data.bin', bytes), {
+      path: join(home, 'data.bin'),
+      size: bytes.length,
+      binary: true,
+    });
+  });
+  await t.test('an incomplete character in a complete file stays binary', async () => {
+    const bytes = Buffer.from([0xfe, 0xff, 0x67]);
+    assert.deepEqual(await preview('incomplete.bin', bytes), {
+      path: join(home, 'incomplete.bin'),
+      size: bytes.length,
+      binary: true,
+    });
+  });
+});
+
 test('local file reads refuse a write that occurs before the read completes', async (t) => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'nod-read-race-')));
   t.after(() => rm(home, { recursive: true, force: true }));
