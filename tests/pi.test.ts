@@ -10214,6 +10214,61 @@ test('LM Studio servers list tool-trained chat models with their loaded context 
   assert.deepEqual(aliased, definitions);
 });
 
+test('compatible servers read image input from the model list unless model details answer', async () => {
+  const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+  let ollama = false;
+  const entry = (id: string, input_modalities?: unknown) => ({
+    id,
+    object: 'model',
+    owned_by: 'llamacpp',
+    ...(input_modalities === undefined
+      ? {}
+      : { architecture: { input_modalities, output_modalities: ['text'] } }),
+  });
+  const backend = createPiModelBackend({
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/v1/models')
+        return Response.json({
+          data: [
+            entry('fixture/vision', ['text', 'image']),
+            entry('fixture/text', ['text']),
+            entry('fixture/unstated'),
+            entry('fixture/malformed', 'image'),
+          ],
+        });
+      if (ollama && path === '/api/version') return Response.json({ version: 'fixture' });
+      if (ollama && path === '/api/show')
+        return Response.json(
+          (JSON.parse(String(init?.body)) as { model: string }).model === 'fixture/vision'
+            ? { capabilities: ['completion', 'tools'] }
+            : {},
+        );
+      return new Response(null, { status: 404 });
+    },
+  });
+  const images = async () =>
+    (
+      await backend.catalog('compatible', 'api_key', {
+        type: 'endpoint',
+        url: 'http://127.0.0.1:1/v1',
+      })
+    ).map(({ choice }) => [choice.id, choice.images]);
+  assert.deepEqual(await images(), [
+    ['fixture/vision', true],
+    ['fixture/text', false],
+    ['fixture/unstated', false],
+    ['fixture/malformed', false],
+  ]);
+  ollama = true;
+  assert.deepEqual(await images(), [
+    ['fixture/vision', false],
+    ['fixture/text', false],
+    ['fixture/unstated', false],
+    ['fixture/malformed', false],
+  ]);
+});
+
 test('native provider discovery uses owned keys, bounded Google pagination and tool-capable account models', async () => {
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const calls: string[] = [];
