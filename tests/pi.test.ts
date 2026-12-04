@@ -6267,7 +6267,8 @@ test('owner context stays out of the system prompt and compaction summaries and 
   const { createServer } = await import('node:http');
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
-  const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+  const bodies: Array<{ messages: Array<{ role: string; content: unknown }>; tools?: unknown }> =
+    [];
   let promptTokens = 100;
   const server = createServer((request, response) => {
     const parts: Buffer[] = [];
@@ -6360,8 +6361,13 @@ test('owner context stays out of the system prompt and compaction summaries and 
     return bodies[start];
   };
   const copies = (body: unknown) => JSON.stringify(body).split(header).length - 1;
-  const prefixKept = (previous: { messages: unknown[] }, next: { messages: unknown[] }) =>
+  const prefixKept = (
+    previous: { messages: unknown[]; tools?: unknown },
+    next: { messages: unknown[]; tools?: unknown },
+  ) => {
+    assert.deepEqual(next.tools, previous.tools);
     assert.deepEqual(next.messages.slice(0, previous.messages.length), previous.messages);
+  };
 
   const one = await turn(first, 1);
   assert.equal(copies(one), 1);
