@@ -230,7 +230,7 @@ export function backgroundVisibilitySql(sessionParam: string, boundary = 'bounda
 
 export const ownerTaskSources = ['user', 'task', 'resume'];
 
-const languageBoundarySql = `WITH boundary AS (SELECT CASE WHEN task_id IS NOT NULL AND source IN (${ownerTaskSources.map((source) => `'${source}'`).join(',')}) THEN now() ELSE created_at END AS at,parent_turn_id,message_id FROM turns WHERE owner_id=$1 AND thread_id=$2 AND id=$3) `;
+const languageBoundarySql = `WITH boundary AS (SELECT CASE WHEN to_jsonb(turns)->>'task_id' IS NOT NULL AND source IN (${ownerTaskSources.map((source) => `'${source}'`).join(',')}) THEN now() ELSE created_at END AS at,parent_turn_id,message_id FROM turns WHERE owner_id=$1 AND thread_id=$2 AND id=$3) `;
 
 export async function loadConversationLanguage(
   pool: Pick<Pool, 'query'>,
