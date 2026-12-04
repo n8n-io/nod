@@ -191,6 +191,7 @@ export interface RuntimeContext {
     mimeType: string;
     workspaceFile?: string;
     source?: Artifact['source'];
+    version?: { id: string; version: number };
   }>;
   emit(type: string, summary: string, event?: ExecutionEvent): Promise<void>;
   reply(
@@ -224,7 +225,7 @@ export interface RuntimeContext {
     | { result: unknown }
   >;
   delta(text: string, streamId?: string, done?: boolean): void;
-  publish(path: string, name?: string): Promise<Artifact>;
+  publish(path: string, name?: string, artifact?: string): Promise<Artifact>;
   readAudio?(audio: AgentAudio, signal: AbortSignal): Promise<Uint8Array>;
   readAttachment?(
     file: { id: string; mimeType: string },

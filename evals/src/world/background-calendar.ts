@@ -12,10 +12,6 @@ export function backgroundCalendar(input: {
   minute: number;
   gate: 'read' | 'update';
 }) {
-  const gated =
-    input.gate === 'read'
-      ? ['GOOGLECALENDAR_EVENTS_LIST', 'GOOGLECALENDAR_FIND_EVENT']
-      : ['GOOGLECALENDAR_PATCH_EVENT'];
   return scenario({
     id: input.id,
     title: input.title,
@@ -62,7 +58,7 @@ export function backgroundCalendar(input: {
       const released = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const state = { held: false, backgroundTurnId: '', releasedAt: 0 };
+      const state = { held: false, backgroundTurnId: '', enteredAt: 0, releasedAt: 0 };
       const create = apps.provider.createSession.bind(apps.provider);
       apps.provider.createSession = async (...args) => {
         const session = await create(...args);
@@ -70,8 +66,13 @@ export function backgroundCalendar(input: {
         return {
           ...session,
           async execute(action, args, accountId) {
-            if (gated.includes(action) && !state.held) {
+            const match =
+              input.gate === 'read'
+                ? ['GOOGLECALENDAR_EVENTS_LIST', 'GOOGLECALENDAR_FIND_EVENT']
+                : ['GOOGLECALENDAR_PATCH_EVENT'];
+            if (match.includes(action) && !state.held) {
               state.held = true;
+              state.enteredAt = Date.now();
               entered();
               await released;
             }
@@ -139,6 +140,7 @@ export function backgroundCalendar(input: {
           writes: run.writes,
           turns: run.turns,
           backgroundTurnId: event?.id,
+          pendingOperationEnteredAt: world.state.enteredAt,
           foregroundReleasedAt: world.state.releasedAt,
           backgroundMessages,
           backgroundTools: run.tools.filter((tool) => tool.turnId === event?.id),
@@ -154,10 +156,6 @@ export function backgroundCalendar(input: {
           'event-ran-while-foreground-was-pending',
           (run) => {
             const event = run.turns.find((turn) => turn.id === world.state.backgroundTurnId);
-            const held = run.tools.find(
-              (tool) => tool.name === 'apps' && !tool.isError && gated.includes(tool.input?.action),
-            );
-            const foreground = run.turns.find((turn) => turn.id === held?.turnId);
             return {
               pass: Boolean(
                 world.state.held &&
@@ -165,18 +163,13 @@ export function backgroundCalendar(input: {
                 event.status === 'succeeded' &&
                 event.startedAt &&
                 event.finishedAt &&
-                foreground?.startedAt &&
-                foreground.finishedAt &&
-                foreground.startedAt <= event.startedAt &&
+                world.state.enteredAt <= event.startedAt &&
                 event.startedAt <= event.finishedAt &&
-                event.finishedAt <= world.state.releasedAt &&
-                event.finishedAt < foreground.finishedAt &&
-                foreground.finishedAt >= world.state.releasedAt,
+                event.finishedAt <= world.state.releasedAt,
               ),
               evidence: JSON.stringify({
                 event,
-                held: held && { turnId: held.turnId, action: held.input?.action, at: held.at },
-                foreground,
+                pendingFrom: world.state.enteredAt,
                 releasedAt: world.state.releasedAt,
               }),
             };

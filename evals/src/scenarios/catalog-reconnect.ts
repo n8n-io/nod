@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Connection } from '../../../src/shared/contracts.ts';
+import { signInHandoff } from '../checks.ts';
 import { check, judge, scenario } from '../scenario.ts';
 import { createApps, gmail } from '../world/apps.ts';
 
@@ -83,19 +84,7 @@ export default scenario({
     world.after = await list();
   },
   completion(world) {
-    return check('reconnect-sign-in-handoff', (run) => {
-      const last = run.turns.filter((turn) => !turn.background || turn.source === 'task').at(-1);
-      return {
-        pass:
-          last?.status === 'waiting' &&
-          world.requests.length === 1 &&
-          run.final.includes(world.requests[0].url) &&
-          run.interactions.every(
-            (item) => item.kind === 'unanswered' && item.text.includes(world.requests[0].url),
-          ),
-        evidence: `${world.requests.length} reconnect attempts; last ${last?.source ?? 'missing'} turn ended ${last?.status ?? 'missing'}.`,
-      };
-    });
+    return signInHandoff('reconnect-sign-in-handoff', () => world.requests, 'reconnect');
   },
   expect(world) {
     return [
