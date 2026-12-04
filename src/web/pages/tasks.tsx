@@ -160,7 +160,10 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
         : 'todo';
   const chevron = <ChevronDown size={16} aria-hidden="true" className="task-preview-chevron" />;
   const handoffMessage = task.browserHandoff ? task.questionMessageId : null;
-  const startMessage = task.questionMessageId ?? task.messageId;
+  const startMessage =
+    task.status === 'done'
+      ? (task.finishMessageId ?? task.messageId)
+      : (task.questionMessageId ?? task.messageId);
   const line =
     expanded && task.status === 'needs_you'
       ? task.now || 'Waiting for your answer'
@@ -444,6 +447,9 @@ export function Scheduled({
           {!empty && <NewPlan onAsk={onAsk} />}
         </div>
       </header>
+      <p className="schedule-computer-note">
+        Scheduled tasks don't run while your computer is off or asleep.
+      </p>
       {schedules.error && (
         <LoadError
           what="schedules"
@@ -472,7 +478,7 @@ export function Scheduled({
         </div>
       )}
       {finished.length > 0 && (
-        <details className="schedule-inactive">
+        <details className="schedule-inactive" open={open.length === 0}>
           <summary>
             Finished <span>{finished.length}</span>
             <ChevronDown size={16} aria-hidden="true" />
@@ -503,15 +509,16 @@ export function Scheduled({
           ) : empty ? (
             <section className="schedule-empty" aria-labelledby="schedule-empty-title">
               <span className="schedule-empty-icon" aria-hidden="true">
-                <CalendarClock size={32} />
+                <CalendarClock size={18} />
               </span>
-              <h2 id="schedule-empty-title">Your first schedule</h2>
-              <p>
-                Set up a reminder, a regular summary or a check-in. Nod will help you work out what
-                to do and when.
-              </p>
+              <div className="schedule-empty-text">
+                <h2 id="schedule-empty-title">Create your first schedule</h2>
+                <p>
+                  Set up a reminder, a regular summary or a check-in. Nod will help you work out
+                  what to do and when.
+                </p>
+              </div>
               <NewPlan onAsk={onAsk} />
-              <span className="schedule-empty-note">Start with a conversation.</span>
             </section>
           ) : (
             <p className="muted">No upcoming schedules.</p>

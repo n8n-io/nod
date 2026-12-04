@@ -184,7 +184,7 @@ if (process.env.WORKSPACE_CONTAINER) {
     const profile = join(installation, 'synthetic-profile');
     const runtime = await import('../runtime/windows.mjs');
     const { openDatabase } = await import('../runtime/database.mjs');
-    const { availablePort, computerNames } = await import('../runtime/index.mjs');
+    const { availablePort, computerNames, finishRuntime } = await import('../runtime/index.mjs');
     const names = computerNames(profile);
     const system = (name) => join(process.env.SYSTEMROOT, 'System32', name);
     console.log('Checking that a WSL failure offers its repair and keeps the Windows error.');
@@ -249,6 +249,29 @@ if (process.env.WORKSPACE_CONTAINER) {
     try {
       database = await openDatabase({ dataRoot: profile, resourcesPath: engine });
       assert.equal(database.pendingMove, false);
+      assert.equal(
+        (
+          await run(
+            system('WindowsPowerShell/v1.0/powershell.exe'),
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              "$ErrorActionPreference = 'Stop'; $process = Get-Process -Id $env:NOD_DATABASE_PROCESS; $own = (Split-Path (Split-Path $process.Path)) + '\\'; $process.Modules.FileName | Where-Object { -not $_.StartsWith($own, 'OrdinalIgnoreCase') -and [IO.File]::GetAccessControl($_).GetOwner([Security.Principal.NTAccount]).Value -ne 'NT SERVICE\\TrustedInstaller' }",
+            ],
+            {
+              env: {
+                ...process.env,
+                NOD_DATABASE_PROCESS: (
+                  await readFile(join(profile, 'database/data/postmaster.pid'), 'utf8')
+                ).split(/\r?\n/)[0],
+              },
+            },
+          )
+        ).trim(),
+        '',
+        'PostgreSQL loaded files that come with neither Nod nor Windows.',
+      );
       await run(
         system('WindowsPowerShell/v1.0/powershell.exe'),
         [
@@ -280,6 +303,7 @@ if (process.env.WORKSPACE_CONTAINER) {
           dataRoot: profile,
           resourcesPath: engine,
           computerDirectory: elsewhere,
+          finishRuntime,
           onStatus: (value) => value.phase === 'downloading' || console.log(value.message),
           resolveDownloadUrl: async () =>
             'https://runtime.example.invalid/nod-Runtime-win32-x64.tar.gz',
@@ -376,6 +400,7 @@ if (process.env.WORKSPACE_CONTAINER) {
         {
           dataRoot: profile,
           resourcesPath: engine,
+          finishRuntime,
           onStatus: (value) => console.log(value.message),
         },
         () => {},
@@ -407,6 +432,7 @@ if (process.env.WORKSPACE_CONTAINER) {
             dataRoot: profile,
             resourcesPath: engine,
             database,
+            finishRuntime,
             onMoved: () => moved++,
             onStatus: (value) => console.log(value.message),
           },

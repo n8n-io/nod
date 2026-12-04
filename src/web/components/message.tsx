@@ -2,6 +2,7 @@ import {
   lazy,
   memo,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -17,14 +18,16 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { choiceAnswerText, splitQuestion } from '../../shared/answer-choices';
 import type { Activity, Message } from '../../shared/contracts';
+import { describeModelFailure } from '../../shared/model-quota';
+import { ModelFailureCard } from './model-failure';
 import { LiveLine } from './live-line';
 import { reactionEmoji } from '../../shared/emoji';
 import {
   presentationChoices,
   presentationImages,
-  presentationPick,
   presentationSchema,
   presentationText,
+  scheduleRunText,
 } from '../../shared/presentation';
 import { Button, Checkbox, Loading, Notice } from './ui';
 import { ActionMenuItem, ActionMenuSurface, actionMenuTabTarget } from './action-menu';
@@ -49,8 +52,11 @@ import {
 import { nextReaction, reactionName } from '../lib/reactions';
 import { SetupActions } from './setup-link';
 import { TelegramChatLink, useTelegramChatUrl } from './telegram-chat-link';
-import { BrowserHandoff } from './browser-handoff';
 import { MessageAttachments } from './attachment-card';
+
+const BrowserHandoff = lazy(() =>
+  import('./browser-handoff').then((m) => ({ default: m.BrowserHandoff })),
+);
 import { AudioPlayer } from './audio-player';
 import { AnswerChoices, ChoiceAnswer, type AnswerChoicesProps } from './answer-choices';
 import { ApprovalCard, ApprovalChoiceCard, ApprovalFields, CodeRequestCard } from './action-card';
@@ -58,11 +64,16 @@ import { MessageLinkTooltip } from './message-link-tooltip';
 import { Tooltip } from './tooltip';
 import type { ImagePreview } from './attachment-images';
 import { MessagePresentation } from './message-presentation';
-import { CardPickContext, type CardPick } from './presentation-cards';
-import { BugReportCard } from './bug-report-card';
-import { ScheduleRunTrack } from './schedule-run';
+import { CardPickContext, type CardPick } from './card-pick-context';
 import { formatFullDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { copyContent, selectedText } from '../lib/clipboard';
+
+const BugReportCard = lazy(() =>
+  import('./bug-report-card').then((m) => ({ default: m.BugReportCard })),
+);
+const ScheduleRunTrack = lazy(() =>
+  import('./schedule-run').then((m) => ({ default: m.ScheduleRunTrack })),
+);
 
 function CopyBlock({ children, table = false }: { children: React.ReactNode; table?: boolean }) {
   const content = useRef<HTMLDivElement>(null);
@@ -123,7 +134,53 @@ function QuoteBlock({ children }: { children?: React.ReactNode }) {
   return <span> {children} </span>;
 }
 
-export function MessageQuote({
+const quoteRemarkPlugins = [remarkGfm];
+const quoteRehypePlugins: NonNullable<Parameters<typeof Markdown>[0]['rehypePlugins']> = [
+  rehypeRaw,
+  rehypeMessageBreaks,
+  [rehypeSanitize, messageSchema],
+];
+const quoteAllowedElements = [
+  'p',
+  'div',
+  'blockquote',
+  'pre',
+  'li',
+  'td',
+  'th',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'strong',
+  'em',
+  'del',
+  'code',
+  'u',
+  'br',
+  'img',
+];
+const QuoteImage = ({ alt }: { alt?: string }) => <span>{alt || 'Image'}</span>;
+const quoteComponents = {
+  p: QuoteBlock,
+  div: QuoteBlock,
+  blockquote: QuoteBlock,
+  pre: QuoteBlock,
+  li: QuoteBlock,
+  td: QuoteBlock,
+  th: QuoteBlock,
+  h1: QuoteBlock,
+  h2: QuoteBlock,
+  h3: QuoteBlock,
+  h4: QuoteBlock,
+  h5: QuoteBlock,
+  h6: QuoteBlock,
+  img: QuoteImage,
+};
+
+export const MessageQuote = memo(function MessageQuote({
   message,
   composing = false,
 }: {
@@ -154,47 +211,11 @@ export function MessageQuote({
             message.text
           ) : (
             <Markdown
-              remarkPlugins={[remarkGfm]}
-              rehypePlugins={[rehypeRaw, rehypeMessageBreaks, [rehypeSanitize, messageSchema]]}
-              allowedElements={[
-                'p',
-                'div',
-                'blockquote',
-                'pre',
-                'li',
-                'td',
-                'th',
-                'h1',
-                'h2',
-                'h3',
-                'h4',
-                'h5',
-                'h6',
-                'strong',
-                'em',
-                'del',
-                'code',
-                'u',
-                'br',
-                'img',
-              ]}
+              remarkPlugins={quoteRemarkPlugins}
+              rehypePlugins={quoteRehypePlugins}
+              allowedElements={quoteAllowedElements}
               unwrapDisallowed
-              components={{
-                p: QuoteBlock,
-                div: QuoteBlock,
-                blockquote: QuoteBlock,
-                pre: QuoteBlock,
-                li: QuoteBlock,
-                td: QuoteBlock,
-                th: QuoteBlock,
-                h1: QuoteBlock,
-                h2: QuoteBlock,
-                h3: QuoteBlock,
-                h4: QuoteBlock,
-                h5: QuoteBlock,
-                h6: QuoteBlock,
-                img: ({ alt }) => <span>{alt || 'Image'}</span>,
-              }}
+              components={quoteComponents}
             >
               {message.text || 'Attachment'}
             </Markdown>
@@ -203,7 +224,7 @@ export function MessageQuote({
       </button>
     </Tooltip>
   );
-}
+});
 
 export const MessageText = memo(function MessageText({
   text,
@@ -295,12 +316,14 @@ export const MessageText = memo(function MessageText({
         </Markdown>
         <SetupActions actions={actions.filter((action) => !connected(action.href))} />
         {(handoff || kept) && handoffTurnId && (
-          <BrowserHandoff
-            key={handoffTurnId}
-            turnId={handoffTurnId}
-            paused={handoffPaused}
-            onKeep={setKept}
-          />
+          <Suspense fallback={null}>
+            <BrowserHandoff
+              key={handoffTurnId}
+              turnId={handoffTurnId}
+              paused={handoffPaused}
+              onKeep={setKept}
+            />
+          </Suspense>
         )}
       </div>
       <MessageLinkTooltip content={content} text={text} />
@@ -355,7 +378,7 @@ export function WorkLabel({ work, mark = true }: { work: MessageWork; mark?: boo
   );
 }
 
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   message,
   pendingAudio,
   connectedAppIds,
@@ -365,6 +388,7 @@ export function MessageBubble({
   onReply,
   onRetry,
   onAnswer,
+  onDismiss,
   answersDisabled,
   onApprove,
   onStopTask,
@@ -374,14 +398,10 @@ export function MessageBubble({
   handoffPaused,
   work,
   task,
-  pickQuestion,
-  choicesOnCard = false,
   onChoose,
   chosenText,
 }: {
   message: Message;
-  pickQuestion?: Message;
-  choicesOnCard?: boolean;
   onChoose?(text: string): Promise<boolean>;
   chosenText?: string;
   work?: MessageWork;
@@ -394,6 +414,7 @@ export function MessageBubble({
   onReply?(quote?: string): void;
   onRetry?(): void;
   onAnswer?: AnswerChoicesProps['onAnswer'];
+  onDismiss?(): Promise<boolean>;
   answersDisabled?: boolean;
   onApprove?(approved: boolean, label: string): Promise<boolean | 'unavailable'>;
   onStopTask?(): Promise<void>;
@@ -411,6 +432,12 @@ export function MessageBubble({
     (message.role === 'user' ? message.displayText : undefined) ??
     message.audioCaption ??
     message.text;
+  const hasCardChoices = Boolean(
+    message.role === 'assistant' &&
+    !streaming &&
+    message.answerChoices &&
+    (message.presentation?.type === 'items' || message.presentation?.type === 'compare'),
+  );
   const card =
     message.role !== 'assistant' || streaming
       ? null
@@ -418,7 +445,7 @@ export function MessageBubble({
         ? 'approval'
         : !message.answerChoices
           ? null
-          : choicesOnCard
+          : hasCardChoices
             ? null
             : message.answerChoicesPending
               ? onAnswer
@@ -479,16 +506,11 @@ export function MessageBubble({
   const [written, setWritten] = useState('');
   const [sending, setSending] = useState(false);
   const [gone, setGone] = useState(false);
-  const pickOptions = pickQuestion?.answerChoices?.options;
-  const multiple = pickQuestion?.answerChoices?.multiple === true;
-  const answeredIds = pickQuestion?.choiceAnswer?.choiceIds;
+  const pickOptions = hasCardChoices ? message.answerChoices?.options : undefined;
+  const multiple = hasCardChoices && message.answerChoices?.multiple === true;
+  const answeredIds = hasCardChoices ? message.choiceAnswer?.choiceIds : undefined;
   const openChoices =
-    !pickOptions &&
-    onChoose &&
-    message.role === 'assistant' &&
-    !streaming &&
-    message.presentation &&
-    !presentationPick(message.presentation)
+    !pickOptions && onChoose && message.role === 'assistant' && !streaming && message.presentation
       ? presentationChoices(message.presentation).map((choice, index) => ({
           ...choice,
           id: String(index),
@@ -499,12 +521,13 @@ export function MessageBubble({
   );
   const openAnswered = chosenText !== undefined;
   const interactionClosed = Boolean(
-    pickQuestion?.interaction &&
-    (pickQuestion.interaction.status === 'expired' ||
-      pickQuestion.interaction.status === 'superseded' ||
-      pickQuestion.interaction.status === 'cancelled'),
+    hasCardChoices &&
+    message.interaction &&
+    (message.interaction.status === 'expired' ||
+      message.interaction.status === 'superseded' ||
+      message.interaction.status === 'cancelled'),
   );
-  const interactionSelected = pickQuestion?.interaction?.selectedOptionIds;
+  const interactionSelected = hasCardChoices ? message.interaction?.selectedOptionIds : undefined;
   const effectiveAnsweredIds = answeredIds ?? interactionSelected;
   const pickChoices = openChoices.length ? openChoices : (pickOptions ?? []);
   const answered = openChoices.length
@@ -517,116 +540,122 @@ export function MessageBubble({
         )
       : [];
   const pickedChoices = picked.map((index) => pickChoices[index]!);
-  const cardPick: CardPick | null = pickChoices.length
-    ? {
-        chosen: answered.length ? answered : picked,
-        written,
-        multiple,
-        sent:
-          answered.length > 0 ||
-          openAnswered ||
-          Boolean(pickQuestion?.choiceAnswer) ||
-          pickQuestion?.interaction?.status === 'selected' ||
-          pickQuestion?.interaction?.status === 'fulfilled',
-        closed:
-          gone ||
-          interactionClosed ||
-          (!openChoices.length &&
-            !pickQuestion!.answerChoicesPending &&
-            !pickQuestion!.choiceAnswer &&
-            !sending),
-        disabled: openChoices.length
-          ? answersDisabled === true || sending || openAnswered
-          : gone ||
-            interactionClosed ||
-            !pickQuestion!.answerChoicesPending ||
-            !onAnswer ||
-            answersDisabled === true ||
-            sending,
-        choose(index) {
-          if (sending || openAnswered) return;
-          setPicked((current) =>
-            !multiple
-              ? [index]
-              : current.includes(index)
-                ? current.filter((value) => value !== index)
-                : [...current, index].sort((a, b) => a - b),
-          );
-          if (!multiple) setWritten('');
-          setError('');
-        },
-        write(next) {
-          if (sending || openAnswered) return;
-          setWritten(next);
-          if (!multiple && next.trim()) setPicked([]);
-          setError('');
-        },
-        send(fallback) {
-          if (sending || openAnswered || gone) return;
-          const note = (written.trim() || fallback?.trim() || '').trim();
-          const chosen = multiple || !note ? pickedChoices : [];
-          if (!note && !chosen.length) return;
-          const text = [choiceAnswerText(chosen), note].filter(Boolean).join('\n');
-          const choiceIds = chosen.map((choice) => choice.id);
-          const outcome = openChoices.length
-            ? onChoose?.(text)
-            : onAnswer?.(
-                text,
-                !choiceIds.length
-                  ? { custom: true }
-                  : note
-                    ? { choiceIds, custom: true }
-                    : { choiceIds },
-              );
-          if (!outcome) return;
-          setSending(true);
-          setError('');
-          void outcome.then(
-            (result) => {
-              setSending(false);
-              if (result === true) {
-                setWritten('');
-                if (!chosen.length) setPicked([]);
-              } else if (result === 'unavailable') {
-                setGone(true);
-              } else if (result === false) {
-                setError('Your choice could not be sent. Try again.');
-              }
-            },
-            (cause) => {
-              setSending(false);
-              setError(errorMessage(cause));
-            },
-          );
-        },
-        skip() {
-          if (sending || openAnswered || gone) return;
-          const outcome = openChoices.length
-            ? onChoose?.('Skip')
-            : onAnswer?.('Skip', { custom: true });
-          if (!outcome) return;
-          setSending(true);
-          setError('');
-          void outcome.then(
-            (result) => {
-              setSending(false);
-              if (result === true) {
-                setWritten('');
-                setPicked([]);
-              } else if (result === 'unavailable') {
-                setGone(true);
-              } else if (result === false) {
-                setError('Your choice could not be sent. Try again.');
-              }
-            },
-            (cause) => {
-              setSending(false);
-              setError(errorMessage(cause));
-            },
-          );
-        },
-      }
-    : null;
+  const cardPickClosed =
+    gone ||
+    interactionClosed ||
+    (!openChoices.length &&
+      hasCardChoices &&
+      !message.answerChoicesPending &&
+      !message.choiceAnswer &&
+      !sending);
+  const cardPickSent =
+    answered.length > 0 ||
+    openAnswered ||
+    (hasCardChoices &&
+      (Boolean(message.choiceAnswer) ||
+        message.interaction?.status === 'selected' ||
+        message.interaction?.status === 'fulfilled'));
+  const cardPick: CardPick | null =
+    pickChoices.length && (!cardPickClosed || cardPickSent)
+      ? {
+          chosen: answered.length ? answered : picked,
+          written,
+          multiple,
+          sent: cardPickSent,
+          disabled: openChoices.length
+            ? answersDisabled === true || sending || openAnswered
+            : gone ||
+              interactionClosed ||
+              !message.answerChoicesPending ||
+              !onAnswer ||
+              answersDisabled === true ||
+              sending,
+          choose(index) {
+            if (sending || openAnswered) return;
+            setPicked((current) =>
+              !multiple
+                ? [index]
+                : current.includes(index)
+                  ? current.filter((value) => value !== index)
+                  : [...current, index].sort((a, b) => a - b),
+            );
+            if (!multiple) setWritten('');
+            setError('');
+          },
+          write(next) {
+            if (sending || openAnswered) return;
+            setWritten(next);
+            if (!multiple && next.trim()) setPicked([]);
+            setError('');
+          },
+          send(fallback) {
+            if (sending || openAnswered || gone) return;
+            const note = (written.trim() || fallback?.trim() || '').trim();
+            const chosen = multiple || !note ? pickedChoices : [];
+            if (!note && !chosen.length) return;
+            const text = [choiceAnswerText(chosen), note].filter(Boolean).join('\n');
+            const choiceIds = chosen.map((choice) => choice.id);
+            const outcome = openChoices.length
+              ? onChoose?.(text)
+              : onAnswer?.(
+                  text,
+                  !choiceIds.length
+                    ? { custom: true }
+                    : note
+                      ? { choiceIds, custom: true }
+                      : { choiceIds },
+                );
+            if (!outcome) return;
+            setSending(true);
+            setError('');
+            void outcome.then(
+              (result) => {
+                setSending(false);
+                if (result === true) {
+                  setWritten('');
+                  if (!chosen.length) setPicked([]);
+                } else if (result === 'unavailable') {
+                  setGone(true);
+                  setError('This choice is no longer available.');
+                } else if (result === false) {
+                  setError('Your choice could not be sent. Try again.');
+                }
+              },
+              (cause) => {
+                setSending(false);
+                setError(errorMessage(cause));
+              },
+            );
+          },
+          skip() {
+            if (sending || openAnswered || gone) return;
+            if (!onDismiss) {
+              setGone(true);
+              setWritten('');
+              setPicked([]);
+              return;
+            }
+            setSending(true);
+            setError('');
+            void onDismiss().then(
+              (ok) => {
+                setSending(false);
+                if (ok) {
+                  setGone(true);
+                  setWritten('');
+                  setPicked([]);
+                } else {
+                  setError('Could not dismiss this prompt. Try again.');
+                }
+              },
+              (cause) => {
+                setSending(false);
+                setError(errorMessage(cause));
+              },
+            );
+          },
+        }
+      : null;
   const [copied, setCopied] = useState(false);
   const [quote, setQuote] = useState('');
   const [quotePoint, setQuotePoint] = useState({ left: 0, top: 0 });
@@ -690,10 +719,25 @@ export function MessageBubble({
     y: number;
   } | null>(null);
   const canOpenMenu = !streaming && Boolean(onReply || canCopy || message.role === 'assistant');
-  function cancelHold() {
+  const holdListeners = useRef(false);
+  const cancelHold = useCallback(() => {
     if (hold.current) clearTimeout(hold.current.timer);
     hold.current = null;
-  }
+    if (!holdListeners.current) return;
+    holdListeners.current = false;
+    document.removeEventListener('scroll', cancelHold, true);
+    document.removeEventListener('pointerup', cancelHold);
+    document.removeEventListener('pointercancel', cancelHold);
+    window.removeEventListener('blur', cancelHold);
+  }, []);
+  const attachHoldListeners = useCallback(() => {
+    if (holdListeners.current) return;
+    holdListeners.current = true;
+    document.addEventListener('scroll', cancelHold, true);
+    document.addEventListener('pointerup', cancelHold);
+    document.addEventListener('pointercancel', cancelHold);
+    window.addEventListener('blur', cancelHold);
+  }, [cancelHold]);
   function openMenu(point?: { x: number; y: number }) {
     cancelHold();
     setPanel({
@@ -733,19 +777,7 @@ export function MessageBubble({
     },
     [],
   );
-  useEffect(() => {
-    document.addEventListener('scroll', cancelHold, true);
-    document.addEventListener('pointerup', cancelHold);
-    document.addEventListener('pointercancel', cancelHold);
-    window.addEventListener('blur', cancelHold);
-    return () => {
-      cancelHold();
-      document.removeEventListener('scroll', cancelHold, true);
-      document.removeEventListener('pointerup', cancelHold);
-      document.removeEventListener('pointercancel', cancelHold);
-      window.removeEventListener('blur', cancelHold);
-    };
-  }, []);
+  useEffect(() => () => cancelHold(), [cancelHold]);
   useLayoutEffect(() => {
     if (!panel || !panelElement.current) return;
     const element = panelElement.current;
@@ -921,6 +953,10 @@ export function MessageBubble({
     onReply?.(quote || undefined);
     setQuote('');
   }
+  const modelFailure =
+    !run && message.role === 'assistant' && message.streamId?.startsWith('model-failure:')
+      ? describeModelFailure(message.text)
+      : undefined;
   return (
     <article
       ref={articleElement}
@@ -933,8 +969,21 @@ export function MessageBubble({
     >
       <div className="message-content">
         {work && <WorkLabel work={work} />}
-        {run && <ScheduleRunTrack run={run} />}
-        <div className="message-row" hidden={run?.outcome === 'failed' || !hasBubbleContent}>
+        {run && (
+          <Suspense fallback={null}>
+            <ScheduleRunTrack run={run} />
+          </Suspense>
+        )}
+        {modelFailure && <ModelFailureCard failure={modelFailure} />}
+        <div
+          className="message-row"
+          hidden={
+            run?.outcome === 'failed' ||
+            (run && message.text === scheduleRunText(run)) ||
+            Boolean(modelFailure) ||
+            !hasBubbleContent
+          }
+        >
           <div className={`message-bubble${!streaming && shownReaction ? ' has-reaction' : ''}`}>
             <div
               className="message-body"
@@ -954,6 +1003,7 @@ export function MessageBubble({
                 )
                   return;
                 const point = { x: event.clientX, y: event.clientY };
+                attachHoldListeners();
                 hold.current = {
                   ...point,
                   pointerId: event.pointerId,
@@ -1020,6 +1070,7 @@ export function MessageBubble({
                   title={cardTitle}
                   disabled={answersDisabled}
                   onAnswer={onAnswer!}
+                  onDismiss={onDismiss}
                 />
               ) : card === 'answered' ? (
                 <ChoiceAnswer
@@ -1045,15 +1096,21 @@ export function MessageBubble({
                 message.presentation.type !== 'apps' &&
                 message.presentation.type !== 'schedule-run' &&
                 (message.presentation.type === 'bug-report' ? (
-                  <BugReportCard
-                    key={message.presentation.draftId}
-                    draftId={message.presentation.draftId}
-                    title={message.presentation.title}
-                    summary={message.presentation.summary}
-                  />
+                  <Suspense fallback={null}>
+                    <BugReportCard
+                      key={message.presentation.draftId}
+                      draftId={message.presentation.draftId}
+                      title={message.presentation.title}
+                      summary={message.presentation.summary}
+                    />
+                  </Suspense>
                 ) : (
                   <CardPickContext.Provider value={cardPick}>
-                    <MessagePresentation value={message.presentation} messageId={message.id} />
+                    <MessagePresentation
+                      value={message.presentation}
+                      messageId={message.id}
+                      preferList={hasCardChoices}
+                    />
                   </CardPickContext.Provider>
                 ))}
               {message.role === 'assistant' && message.attachments.length > 0 && (
@@ -1208,7 +1265,11 @@ export function MessageBubble({
           message.presentation &&
           ((outsideCard && !cardInRow) || message.presentation.type === 'apps') && (
             <CardPickContext.Provider value={cardPick}>
-              <MessagePresentation value={message.presentation} messageId={message.id} />
+              <MessagePresentation
+                value={message.presentation}
+                messageId={message.id}
+                preferList={hasCardChoices}
+              />
             </CardPickContext.Provider>
           )}
         {message.role === 'assistant' && !streaming && message.approval?.fields && (
@@ -1340,4 +1401,4 @@ export function MessageBubble({
         )}
     </article>
   );
-}
+});

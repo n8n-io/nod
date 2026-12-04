@@ -2,7 +2,7 @@ import { lightestEffort, type ModelSelection } from '../src/shared/models.ts';
 import type { Context, UserMessage } from '@earendil-works/pi-ai';
 import { ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
 import { createPiModelBackend, createPiModelRuntime } from '../src/providers/pi/models.ts';
-import type { Presentation } from '../src/shared/presentation.ts';
+import { presentationSchema, type Presentation } from '../src/shared/presentation.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -28,6 +28,7 @@ import {
   type AssistantMessage,
 } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux';
+import { applyOpenRouterReportedCost } from '@earendil-works/pi-ai/utils/openrouter-cost';
 import {
   appConfirmation,
   ContextLimitError,
@@ -887,6 +888,82 @@ test('an oversized result keeps an inline preview while the workspace is unavail
   assert.ok(saved.preview.startsWith('synthetic result line'));
   assert.ok(saved.tail.endsWith('synthetic last line'));
   assert.match(saved.message, /unavailable/);
+});
+
+test('send_message shows the card schema only to models that need it and leaves card checks to Nod', async (t) => {
+  const { workspace } = await hostSandbox(t);
+  const { toolDefinitions } = await import('../src/runtime/tools.ts');
+  const { writesCardsUnaided } = await import('../src/shared/models.ts');
+  const { validateToolArguments } = await import('@earendil-works/pi-ai');
+  assert.deepEqual(
+    [
+      'gpt-6.2-sol',
+      'openai/gpt-6-sol',
+      'us.anthropic.claude-sonnet-5-5-v1:0',
+      'claude-opus-5-5@20261101',
+      'google/gemini-4.1-argon',
+      'claude-fable-5-2',
+      'gpt-5.6-luna',
+      'gemini-4-flash',
+      'claude-sonnet-4-5',
+      'deepseek-flash',
+    ].map((id) => writesCardsUnaided('openrouter', id)),
+    [true, true, true, true, true, true, false, false, false, false],
+  );
+  assert.equal(writesCardsUnaided('compatible', 'gpt-6.2-sol'), false);
+  const args = { text: 'Synthetic answer.', presentation: { type: 'list', rows: [1] } };
+  for (const [provider, window, id, schema] of [
+    ['compatible', 131_072, 'fixture-card-large', true],
+    ['compatible', 131_072, 'claude-opus-5-5', true],
+    ['openrouter', 131_072, 'anthropic/claude-opus-5-5', false],
+    ['compatible', 8192, 'fixture-card-small', false],
+  ] as const) {
+    const directory = await mkdtemp(join(tmpdir(), 'nod-card-schema-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    let captured: Parameters<typeof createAgentSession>[0];
+    const received: unknown[] = [];
+    const agent = createPiAgent({
+      provider,
+      resolve: async () => smallContextAccess(provider, id, window),
+      sessionRoot: directory,
+      createSession: async (options) => {
+        captured = options;
+        return createAgentSession(options);
+      },
+    });
+    t.after(() => agent.dispose());
+    const session = await agent.open({
+      ...fakeExecution(randomUUID()),
+      systemPrompt: 'Synthetic fixture',
+      workspace,
+      runTool: async (_name, _params, run) => run(),
+      tools: [
+        {
+          name: 'send_message',
+          description: toolDefinitions.send_message.description,
+          parameters: toolDefinitions.send_message.parameters,
+          eager: true,
+          execute: async (params) => {
+            received.push(params);
+            return { content: [] };
+          },
+        },
+      ],
+      shouldStop: () => false,
+      onEvent: () => {},
+    });
+    t.after(() => session.dispose());
+    const send = captured!.customTools!.find((tool) => tool.name === 'send_message')!;
+    const call = (value: unknown) =>
+      ({ type: 'toolCall', id: 'card', name: 'send_message', arguments: value }) as never;
+    const presentation = (send.parameters as { properties: { presentation: { oneOf?: unknown } } })
+      .properties.presentation;
+    assert.equal(Array.isArray(presentation.oneOf), schema);
+    if (schema) assert.throws(() => validateToolArguments(send as never, call(args)));
+    const validated = validateToolArguments(send as never, call(send.prepareArguments!(args)));
+    await send.execute('card', validated, undefined, undefined, undefined as never);
+    assert.deepEqual(received, [args]);
+  }
 });
 
 test('direct image results save over-budget images in the workspace', async (t) => {
@@ -4267,28 +4344,46 @@ test('send_message validates structured visuals and delivers each distinct prese
           abort() {},
           dispose() {},
           prompt: async () => {
-            const send = input.tools.find((tool) => tool.name === 'send_message')!;
-            const pick = { question: 'Which one?' };
+            const ask = input.tools.find((tool) => tool.name === 'ask_user')!;
             await assert.rejects(
-              send.execute({
-                text: '',
-                presentation: { ...items, pick, items: [1, 2, 3, 4, 5, 6, 7].map(row) },
+              ask.execute({
+                question: 'Which one?',
+                presentation: { ...items, items: [1, 2, 3, 4, 5, 6, 7].map(row) },
               }),
+              /at most six/,
             );
             await assert.rejects(
-              send.execute({
-                text: '',
-                intent: 'final',
-                presentation: { ...items, pick, items: [1, 2].map(row) },
+              ask.execute({
+                question: 'Which one?',
+                presentation: {
+                  version: 1,
+                  type: 'facts',
+                  title: 'Synthetic fact',
+                  items: [{ label: 'Total', value: '€10' }],
+                },
               }),
-              /cannot use intent "final"/,
+              /ask_user presentation must be items, compare, or flights/,
+            );
+            await assert.rejects(
+              ask.execute({
+                question: 'Which one?',
+                presentation: { ...items, items: [row(1), row(2)] },
+                choices: [{ label: 'One' }, { label: 'Two' }],
+              }),
+              /Pass either presentation or choices/,
+            );
+            assert.ok(
+              presentationSchema.safeParse({
+                ...items,
+                items: [row(1), row(2)],
+                pick: { question: 'Which one?' },
+              }).success,
             );
             assert.equal(replies.length, 0);
-            await send.execute({
-              text: '',
+            await ask.execute({
+              question: 'Which one?',
               presentation: {
                 ...items,
-                pick,
                 items: [
                   { ...row(1), status: 'Overdue', url: 'http://127.0.0.1/private' },
                   { ...row(2), status: 'Paid', detail: 'd'.repeat(400) },
@@ -4316,16 +4411,16 @@ test('send_message validates structured visuals and delivers each distinct prese
         replies.push(args);
       },
     });
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0][3]?.type, 'items');
-    assert.equal(replies[0][3]?.note?.length, 220);
-    if (replies[0][3]?.type === 'items') {
-      assert.deepEqual(replies[0][3].items[0]?.status, { label: 'Overdue', tone: 'failed' });
-      assert.equal(replies[0][3].items[0]?.url, undefined);
-      assert.deepEqual(replies[0][3].items[1]?.status, { label: 'Paid', tone: 'done' });
-      assert.equal(replies[0][3].items[1]?.detail?.length, 360);
+    assert.equal(replies.length, 0);
+    assert.equal(result.presentation?.type, 'items');
+    assert.equal(result.presentation?.note?.length, 220);
+    if (result.presentation?.type === 'items') {
+      assert.deepEqual(result.presentation.items[0]?.status, { label: 'Overdue', tone: 'failed' });
+      assert.equal(result.presentation.items[0]?.url, undefined);
+      assert.deepEqual(result.presentation.items[1]?.status, { label: 'Paid', tone: 'done' });
+      assert.equal(result.presentation.items[1]?.detail?.length, 360);
     }
-    assert.deepEqual(replies[0][3]?.sources, [
+    assert.deepEqual(result.presentation?.sources, [
       { label: 'Public', url: 'https://news.ycombinator.com/item?id=1' },
     ]);
     assert.equal(result.status, 'waiting_user');
@@ -4338,52 +4433,6 @@ test('send_message validates structured visuals and delivers each distinct prese
       ],
     );
     assert.equal(result.answerChoices?.multiple, false);
-  });
-
-  await t.test('a card with pick waits after a sibling tool failure is retried', async (t) => {
-    const replies: Array<Parameters<RuntimeContext['reply']>> = [];
-    const row = (index: number) => ({ title: `Option ${index}`, value: `€${index}0` });
-    let continued = false;
-    let stopped = false;
-    const runtime = createAgentRuntime({
-      agent: {
-        open: async (input) => ({
-          resumed: false,
-          abort() {},
-          dispose() {},
-          prompt: async () => {
-            const send = input.tools.find((tool) => tool.name === 'send_message')!;
-            await send.execute({
-              text: '',
-              intent: 'update',
-              presentation: { ...items, pick: { question: 'Which one?' }, items: [1, 2].map(row) },
-            });
-            continued = !input.shouldStop([
-              { name: 'task', error: 'Invalid task input' },
-              { name: 'send_message' },
-            ]);
-            stopped = input.shouldStop([{ name: 'task' }]);
-          },
-        }),
-        dispose() {},
-      },
-      computer: fakeComputer(),
-      workspace: fakeWorkspace(),
-    });
-    t.after(() => runtime.dispose());
-    const result = await runtime.runTurn({
-      ...context(directory),
-      turnId: randomUUID(),
-      reply: async (...args) => {
-        replies.push(args);
-      },
-    });
-    assert.equal(continued, true);
-    assert.equal(stopped, true);
-    assert.equal(replies.length, 1);
-    assert.equal(result.status, 'waiting_user');
-    assert.equal(result.message, 'Which one?');
-    assert.equal(result.answerChoices?.options.length, 2);
   });
 
   await t.test('normalization keeps a draft status and coerces a facts status', async (t) => {
@@ -4402,7 +4451,8 @@ test('send_message validates structured visuals and delivers each distinct prese
                 version: 1,
                 type: 'draft',
                 title: 'Draft reply',
-                to: ['sam@example.test'],
+                to: ' sam@example.test ',
+                cc: ['', ' kim@example.test '],
                 subject: 'Schedule update',
                 body: 'Synthetic draft body.',
                 status: 'draft',
@@ -4494,6 +4544,8 @@ test('send_message validates structured visuals and delivers each distinct prese
     assert.equal(replies[0][3]?.type, 'draft');
     if (replies[0][3]?.type === 'draft') {
       assert.equal(replies[0][3].status, 'draft');
+      assert.deepEqual(replies[0][3].to, ['sam@example.test']);
+      assert.deepEqual(replies[0][3].cc, ['kim@example.test']);
     }
     assert.equal(replies[1][3]?.type, 'facts');
     if (replies[1][3]?.type === 'facts') {
@@ -4534,18 +4586,16 @@ test('send_message validates structured visuals and delivers each distinct prese
             dispose() {},
             prompt: async () => {
               const browser = input.tools.find((tool) => tool.name === 'browser')!;
-              const send = input.tools.find((tool) => tool.name === 'send_message')!;
+              const ask = input.tools.find((tool) => tool.name === 'ask_user')!;
               await browser.execute({ action: 'open', url: 'https://example.com' });
-              await send.execute({
-                text: '',
-                intent: 'update',
+              await ask.execute({
+                question: 'Which option?',
                 presentation: {
                   ...items,
-                  pick: { question: 'Which option?' },
                   items: [{ title: 'Option 1' }, { title: 'Option 2' }],
                 },
               });
-              assert.equal(input.shouldStop([{ name: 'send_message' }]), true);
+              assert.equal(input.shouldStop([{ name: 'ask_user' }]), true);
             },
           }),
           dispose() {},
@@ -4578,16 +4628,16 @@ test('send_message validates structured visuals and delivers each distinct prese
       assert.equal(finished, false);
       releaseHold();
       const result = await running;
-      assert.equal(replies.length, 1);
+      assert.equal(replies.length, 0);
       assert.equal(result.status, 'waiting_user');
       assert.equal(result.message, 'Which option?');
+      assert.equal(result.presentation?.type, 'items');
       assert.equal(result.answerChoices?.options.length, 2);
     },
   );
 
-  await t.test('a delivered card with pick is not refused when messages are queued', async (t) => {
+  await t.test('ask_user with presentation waits to read queued messages first', async (t) => {
     const replies: Array<Parameters<RuntimeContext['reply']>> = [];
-    let sent = '';
     const runtime = createAgentRuntime({
       agent: {
         open: async (input) => ({
@@ -4595,16 +4645,16 @@ test('send_message validates structured visuals and delivers each distinct prese
           abort() {},
           dispose() {},
           prompt: async () => {
-            const send = input.tools.find((tool) => tool.name === 'send_message')!;
-            sent = JSON.stringify(
-              await send.execute({
-                text: 'Synthetic fares.',
+            const ask = input.tools.find((tool) => tool.name === 'ask_user')!;
+            await assert.rejects(
+              ask.execute({
+                question: 'Which one?',
                 presentation: {
                   ...items,
-                  pick: { question: 'Which one?' },
                   items: [{ title: 'Option 1' }, { title: 'Option 2' }],
                 },
               }),
+              /new messages you have not read yet/,
             );
           },
         }),
@@ -4624,9 +4674,7 @@ test('send_message validates structured visuals and delivers each distinct prese
         replies.push(args);
       },
     });
-    assert.equal(replies.length, 1);
-    assert.doesNotMatch(sent, /Not run/);
-    assert.match(sent, /without sending this card again/);
+    assert.equal(replies.length, 0);
     assert.equal(result.status, 'succeeded');
   });
 
@@ -4674,42 +4722,6 @@ test('send_message validates structured visuals and delivers each distinct prese
       assert.equal(burstResult.status, 'waiting_user');
       assert.equal(burstResult.message, 'Which synthetic slot?');
       assert.equal(burstResult.replyToMessageId, undefined);
-
-      const pickTarget = randomUUID();
-      const pickRuntime = createAgentRuntime({
-        agent: {
-          open: async (input) => ({
-            resumed: false,
-            abort() {},
-            dispose() {},
-            prompt: async () => {
-              const send = input.tools.find((tool) => tool.name === 'send_message')!;
-              await send.execute({
-                text: 'Synthetic options.',
-                intent: 'update',
-                replyToMessageId: pickTarget,
-                presentation: {
-                  ...items,
-                  pick: { question: 'Which one?' },
-                  items: [{ title: 'Option 1' }, { title: 'Option 2' }],
-                },
-              });
-              input.shouldStop([{ name: 'send_message' }]);
-            },
-          }),
-          dispose() {},
-        },
-        computer: fakeComputer(),
-        workspace: fakeWorkspace(),
-      });
-      t.after(() => pickRuntime.dispose());
-      const pickResult = await pickRuntime.runTurn({
-        ...context(directory),
-        turnId: randomUUID(),
-        reply: async () => {},
-      });
-      assert.equal(pickResult.status, 'waiting_user');
-      assert.equal(pickResult.replyToMessageId, pickTarget);
 
       const unrelatedTarget = randomUUID();
       const unrelatedRuntime = createAgentRuntime({
@@ -12511,6 +12523,33 @@ test('failed model requests keep unknown costs and remain separate from their re
     assert.equal(cached.cacheWriteTokens, 8);
     assert.equal(cached.cacheWrite1hTokens, expected);
   }
+  const billed = {
+    ...succeeded,
+    provider: 'openrouter',
+    model: 'fixture-routed',
+    usage: {
+      ...succeeded.usage,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+  calculateCost(
+    {
+      provider: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 0 },
+    } as never,
+    billed.usage,
+  );
+  applyOpenRouterReportedCost(billed.usage, { cost: 0.00041, is_byok: false, cost_details: null });
+  assert.equal(observe(billed)?.costUsd, 0.00041);
+  assert.equal(
+    observe({
+      ...billed,
+      model: 'fixture-unbilled',
+      usage: { ...billed.usage, cost: { ...billed.usage.cost, totalFromProvider: false } },
+    })?.costUsd,
+    null,
+  );
   const reports: Array<Partial<ProviderUsageEvent>> = [];
   let calls = 0;
   const runtime = {
@@ -14025,6 +14064,55 @@ test('compatible servers offer the effort levels they publish for each model', a
   );
 });
 
+test('Bifrost models take prices from the Bifrost price sheet for their own provider', async () => {
+  const price = (provider: string, input: number) => ({
+    provider,
+    input_cost_per_token: input,
+    output_cost_per_token: input * 5,
+    cache_read_input_token_cost: input / 10,
+    supports_vision: true,
+  });
+  let sheet: unknown = {
+    'claude-fable-5': price('anthropic', 1e-5),
+    'openrouter/anthropic/claude-fable-5': price('openrouter', 2e-5),
+    'gpt-4o': price('openai', 3e-6),
+  };
+  const fetch = async (input: string | URL | Request) => {
+    const url = new URL(new Request(input).url);
+    if (url.href === 'https://getbifrost.ai/datasheet') return Response.json(sheet);
+    assert.equal(url.pathname, '/v1/models');
+    return Response.json({
+      data: [
+        'anthropic/claude-fable-5',
+        'openrouter/anthropic/claude-fable-5',
+        'azure/gpt-4o',
+        'ollama/llama3',
+      ].map((id) => ({ id, context_window: 200000 })),
+    });
+  };
+  const catalog = () =>
+    createPiModelBackend({ fetch: fetch as typeof globalThis.fetch }).catalog(
+      'bifrost',
+      'api_key',
+      { type: 'endpoint', url: 'http://127.0.0.1:1/v1', key: 'sk-bf-synthetic' },
+    );
+  const costs = async () =>
+    Object.fromEntries(
+      (await catalog()).map((entry) => [
+        entry.choice.id,
+        [(entry.spec as { cost: { input: number } }).cost.input, entry.choice.images],
+      ]),
+    );
+  assert.deepEqual(await costs(), {
+    'anthropic/claude-fable-5': [10, true],
+    'openrouter/anthropic/claude-fable-5': [20, true],
+    'azure/gpt-4o': [0, false],
+    'ollama/llama3': [0, false],
+  });
+  sheet = '<html>';
+  assert.deepEqual(Object.values(await costs()), Array(4).fill([0, false]));
+});
+
 test('new and saved Ollama models keep the effort value the server reads', async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
@@ -14138,6 +14226,59 @@ test('selected-model checks use the lightest advertised Ollama effort without re
     else await assert.rejects(result, /The reply stopped at the token limit/);
     assert.deepEqual(efforts, [canDisable ? 'none' : 'high']);
   }
+});
+
+test('review retries once at the lightest effort when reasoning hits the token limit', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const efforts: Array<string | undefined> = [];
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const path = new URL(request.url).pathname;
+    if (path === '/v1/models') return Response.json({ data: [{ id: 'qwen3:8b' }] });
+    if (path === '/api/version') return Response.json({ version: '0.40.16' });
+    if (path === '/api/v1/models') return new Response(null, { status: 404 });
+    if (path === '/api/show')
+      return Response.json({
+        capabilities: ['completion', 'tools', 'thinking'],
+        model_info: { 'qwen3.context_length': 65536 },
+        thinking: { values: [false, true], default: true },
+      });
+    assert.equal(path, '/v1/chat/completions');
+    const body = (await request.json()) as { reasoning_effort?: string };
+    efforts.push(body.reasoning_effort);
+    return body.reasoning_effort === 'none'
+      ? reply({ role: 'assistant', content: '{"run":true,"source":"read"}' })
+      : reply({ role: 'assistant', content: '' }, 'length');
+  };
+  const credential = { type: 'endpoint' as const, url: 'http://127.0.0.1:1/v1' };
+  const [definition] = await createPiModelBackend({ fetch: globalThis.fetch }).catalog(
+    'compatible',
+    'api_key',
+    credential,
+  );
+  const selected: ModelAccess = {
+    provider: 'compatible',
+    method: 'api_key',
+    definition,
+    effort: 'high',
+    read: async () => credential,
+  };
+  const curator = createPiMemoryCurator({
+    provider: 'compatible',
+    resolve: async () => selected,
+  });
+  const result = await curator.curate(
+    {
+      task: 'review',
+      instructions: 'Return JSON.',
+      input: {},
+      automatic: false,
+    },
+    AbortSignal.timeout(30_000),
+  );
+  assert.deepEqual(result, { run: true, source: 'read' });
+  assert.deepEqual(efforts, ['high', 'none']);
 });
 
 test('a rewritten tool call id never takes an id already in the conversation', async (t) => {
@@ -14536,4 +14677,73 @@ test('Ollama discovery uses the loaded context for model registration and comple
   calls.length = 0;
   await backend.catalog('compatible', 'api_key', credential);
   assert.ok(!calls.includes('/api/ps'));
+});
+
+test('a model stream that stalls after its first event outlasts the first-event limit and times out on the longer silence limit', async (t) => {
+  const { setImmediate } = await import('node:timers/promises');
+  const { createPiModelBackend, createPiModelRuntime, modelFirstEventMs, modelStreamSilenceMs } =
+    await import('../src/providers/pi/models.ts');
+  const backend = createPiModelBackend({
+    fetch: async () => {
+      throw new Error('No live catalog request is allowed.');
+    },
+  });
+  const definition = (await backend.catalog('openai', 'api_key')).find(
+    ({ choice }) => choice.id === 'gpt-6.1-sol',
+  )!;
+  const { runtime, model } = await createPiModelRuntime({
+    provider: 'openai',
+    method: 'api_key',
+    definition,
+    effort: 'low',
+    read: async () => ({ type: 'api_key', key: 'fixture-key' }),
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let firstChunkDelivered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstChunkDelivered = resolve;
+  });
+  let streamAborted = false;
+  const encoder = new TextEncoder();
+  const completion = runtime.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: 'Synthetic mid-stream stall', timestamp: 1 }] },
+    {
+      fetch: async (_input, init) => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_stall","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]}}\n\n: keepalive\n\n',
+              ),
+            );
+            setImmediate().then(firstChunkDelivered);
+            const abort = () => {
+              streamAborted = true;
+              try {
+                controller.error(new DOMException('Stream aborted', 'AbortError'));
+              } catch {}
+            };
+            if (init?.signal?.aborted) abort();
+            else init?.signal?.addEventListener('abort', abort, { once: true });
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      },
+    },
+  );
+  await started;
+  await setImmediate();
+  t.mock.timers.tick(modelFirstEventMs);
+  await setImmediate();
+  assert.equal(streamAborted, false);
+  t.mock.timers.tick(modelStreamSilenceMs);
+  await setImmediate();
+  assert.equal(streamAborted, true);
+  const reply = await completion;
+  assert.equal(reply.stopReason, 'error');
+  assert.match(reply.errorMessage!, /stopped responding for 600 seconds, so the request timed out/);
 });

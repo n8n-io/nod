@@ -5,22 +5,23 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@earendil-works/pi-coding-agent>undici': 8.12.4
+  adm-zip@0.5.18: 0.6.1
   '@fastify/proxy-addr@<5.1.3': 5.1.3
   '@hono/node-server@<2.1.3': 2.1.6
-  adm-zip@0.5.18: 0.6.1
+  glob@<14.0.2: 14.0.2
+  minimatch@<11.0.1: 11.0.1
+  qs@<6.16.1: 6.16.1
+  raw-body@<4.0.0: 4.0.0
+  re2js@<2.8.7: 2.8.7
   body-parser@2.3.0: 2.4.0
   dompurify@3.4.16: 3.4.17
   fast-uri@3.1.8: 3.1.9
   fast-uri@4.2.1: 4.2.3
-  glob@<14.0.2: 14.0.2
-  hono@4.13.9: 4.13.16
   ip-address@10.7.2: 10.7.4
-  minimatch@<11.0.1: 11.0.1
+  hono@4.13.9: 4.13.16
   onnxruntime-node@1.21.0: 1.24.2
   pino@9.14.0: 10.1.1
-  qs@<6.16.1: 6.16.1
-  re2js@<2.8.7: 2.8.7
+  '@earendil-works/pi-coding-agent>undici': 8.12.4
   set-cookie-parser@<2.7.3: 2.7.3
   sharp: 0.35.5
 
@@ -31,9 +32,9 @@ patchedDependencies:
   '@earendil-works/pi-coding-agent@1.7.0':
     hash: 5919936c043593969893cf5d65cfdb4ee43c5653ea3b3e1eaaa2bb99ebe28406
     path: patches/@earendil-works__pi-coding-agent@1.7.0.patch
-  '@whiskeysockets/baileys@7.0.0-rc14':
-    hash: 4b39b1d960dd03c09cc725741416fca69f6b7fefefedd5cbe55c31dee50a78aa
-    path: patches/@whiskeysockets__baileys@7.0.0-rc14.patch
+  '@whiskeysockets/baileys@7.0.0':
+    hash: cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50
+    path: patches/@whiskeysockets__baileys@7.0.0.patch
   libsignal@6.0.0:
     hash: c85a97bad5f112bb1fb62d6824af84561f086399ac2934b1e450eaad8a535447
     path: patches/libsignal@6.0.0.patch
@@ -106,8 +107,8 @@ importers:
         specifier: 0.2.1
         version: 0.2.1
       '@whiskeysockets/baileys':
-        specifier: 7.0.0-rc14
-        version: 7.0.0-rc14(patch_hash=4b39b1d960dd03c09cc725741416fca69f6b7fefefedd5cbe55c31dee50a78aa)(sharp@0.35.5(@types/node@24.19.2))
+        specifier: 7.0.0
+        version: 7.0.0(patch_hash=cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50)(sharp@0.35.5(@types/node@24.19.2))
       agent-browser:
         specifier: 0.43.0
         version: 0.43.0
@@ -2222,8 +2223,8 @@ packages:
   '@wasm-audio-decoders/ogg-vorbis@0.1.20':
     resolution: {integrity: sha512-zaQPasU5usRjUDXtXOHYED5tfkR4QMXd+EH3Nrz1+4+M5pCsdD+s9YxJqb0oqnTyRu/KUujOmu5Z/m/NT47vwg==}
 
-  '@whiskeysockets/baileys@7.0.0-rc14':
-    resolution: {integrity: sha512-WK+X8ju8TPGxvWIsP8hrY6JB6FltYuFe+vsqKfjOYX25JObij9qLf2c3ZGdl1Q+vhFwbnT+AZmWAB5pTvzmSiQ==}
+  '@whiskeysockets/baileys@7.0.0':
+    resolution: {integrity: sha512-Qk/xNFqThnHhoaJamfIfz68GGDs2xcO34fC6U/+puLR7z+3xQCOBVOI0SPQ+Kck2ulLO2kMyS3Z4ksilss2D0Q==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       audio-decode: ^2.1.3
@@ -4150,9 +4151,9 @@ packages:
     resolution: {integrity: sha512-hek2mFQpPuI4E1BBKrSto+BU3e3x4xuarsbiwr3+lf7p44juvFMV0XFWQAP3xUyqXA4RrXLIoaSUGbSt056ZMw==}
     engines: {node: '>= 0.6'}
 
-  raw-body@3.0.2:
-    resolution: {integrity: sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==}
-    engines: {node: '>= 0.10'}
+  raw-body@4.0.0:
+    resolution: {integrity: sha512-TMHtwexrgOt9VJ2E5JF9RO8mRXGNgC5wXvKkc5AVSJUt1L5gxvjg7eiCQl96EqUEpCWrnNEkCnbAplYtyuq1IA==}
+    engines: {node: '>=22'}
 
   re2js@2.10.0:
     resolution: {integrity: sha512-/P6FNnLbHjXJMRF1dPoZoVTyHvFcuVhbDpzml9DPMlbeErYlZ18GueAaG9GhYhAm/9AN7i7Y6crmDrLX0DeJ4Q==}
@@ -4701,10 +4702,6 @@ packages:
     peerDependenciesMeta:
       '@napi-rs/canvas':
         optional: true
-
-  unpipe@1.0.0:
-    resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
-    engines: {node: '>= 0.8'}
 
   use-callback-ref@1.3.3:
     resolution: {integrity: sha512-jQL3lRnocaFtu3V00JToYz/4QkNWswxijDaCVNZRiRTO3HQDLsdu1ZtmIUvV4yPp+rvWm5j0y0TG/S61cuijTg==}
@@ -5815,7 +5812,7 @@ snapshots:
       jose: 6.2.18
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
-      raw-body: 3.0.2
+      raw-body: 4.0.0
       zod: 4.6.7
       zod-to-json-schema: 3.25.2(zod@4.6.7)
     optionalDependencies:
@@ -6744,7 +6741,7 @@ snapshots:
       '@wasm-audio-decoders/common': 9.0.7
       codec-parser: 2.5.0
 
-  '@whiskeysockets/baileys@7.0.0-rc14(patch_hash=4b39b1d960dd03c09cc725741416fca69f6b7fefefedd5cbe55c31dee50a78aa)(sharp@0.35.5(@types/node@24.19.2))':
+  '@whiskeysockets/baileys@7.0.0(patch_hash=cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50)(sharp@0.35.5(@types/node@24.19.2))':
     dependencies:
       '@cacheable/node-cache': 1.7.6
       '@hapi/boom': 9.1.4
@@ -6833,7 +6830,7 @@ snapshots:
 
   async-mutex@0.5.0:
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
 
   atomic-sleep@1.0.0: {}
 
@@ -6871,7 +6868,7 @@ snapshots:
       iconv-lite: 0.7.3
       on-finished: 2.4.1
       qs: 6.16.1
-      raw-body: 3.0.2
+      raw-body: 4.0.0
       type-is: 2.1.0
     transitivePeerDependencies:
       - supports-color
@@ -9117,12 +9114,10 @@ snapshots:
 
   range-parser@1.3.0: {}
 
-  raw-body@3.0.2:
+  raw-body@4.0.0:
     dependencies:
       bytes: 3.1.2
       http-errors: 2.0.1
-      iconv-lite: 0.7.3
-      unpipe: 1.0.0
 
   re2js@2.10.0: {}
 
@@ -9802,8 +9797,6 @@ snapshots:
   unpdf@1.9.0(@napi-rs/canvas@1.1.1):
     optionalDependencies:
       '@napi-rs/canvas': 1.1.1
-
-  unpipe@1.0.0: {}
 
   use-callback-ref@1.3.3(@types/react@19.3.0)(react@19.3.1):
     dependencies:
