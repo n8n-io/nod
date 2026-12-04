@@ -279,7 +279,7 @@ let updateStep = 'checking';
 let updateProgress;
 let updateFailure;
 let nextUpdateFailureId = 0;
-let installUpdateOnQuit = true;
+let installUpdateOnQuit = false;
 let dismissedUpdateVersion;
 let pendingPreload;
 let stopUpdateChecks;
@@ -2394,6 +2394,7 @@ async function showKeptOnNotice() {
 }
 
 async function updateWhenIdle(current) {
+  return;
   if (!updates?.ready || quitting || checkingUpdates || macInstallerBusy || openWindow()) return;
   if (
     !remoteConnection &&
