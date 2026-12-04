@@ -1,0 +1,28 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Any Video to Text",
+  "icon": "./io.n8n.nod/icon.svg",
+  "categories": ["Media"],
+  "connection": {
+    "type": "mcp",
+    "server": "anyvideototext",
+    "authentication": ["oauth2"]
+  },
+  "prompts": [
+    "Get the transcript of this YouTube video and pull out the action items.",
+    "Summarize this TikTok and tell me what product it recommends.",
+    "Search my saved transcripts for what was said about pricing.",
+    "Translate this Instagram Reel's transcript into Spanish."
+  ],
+  "requirements": [
+    "An Any Video to Text account, free to create at anyvideototext.com.",
+    "Free accounts get a few transcripts and summaries a day. Longer or more frequent use needs credits, bought on the site.",
+    "Videos must be public. Nod reads only the transcripts saved in the signed-in account."
+  ],
+  "limitations": [
+    "Nod can't buy credits, change account settings or delete saved transcripts.",
+    "Private and members-only videos can't be transcribed.",
+    "Videos without captions are transcribed from audio and can take a minute or more. Nod checks back for the result.",
+    "Live streams can't be transcribed while they are live."
+  ]
+}
