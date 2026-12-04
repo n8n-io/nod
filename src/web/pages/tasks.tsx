@@ -477,19 +477,6 @@ export function Scheduled({
           ))}
         </div>
       )}
-      {finished.length > 0 && (
-        <details className="schedule-inactive" open={open.length === 0}>
-          <summary>
-            Finished <span>{finished.length}</span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </summary>
-          <div className="saved-plan-list">
-            {finished.map((task) => (
-              <TaskCard key={task.id} task={task} />
-            ))}
-          </div>
-        </details>
-      )}
       {!schedules.data ? (
         schedules.loading && <Pending label="Loading schedules…" />
       ) : (
@@ -542,9 +529,22 @@ export function Scheduled({
               </div>
             </details>
           )}
-          <ScheduleIdeas first={empty} onAsk={onAsk} />
         </>
       )}
+      {finished.length > 0 && (
+        <details className="schedule-inactive">
+          <summary>
+            Finished <span>{finished.length}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="saved-plan-list">
+            {finished.map((task) => (
+              <TaskCard key={task.id} task={task} />
+            ))}
+          </div>
+        </details>
+      )}
+      {schedules.data && <ScheduleIdeas first={empty} onAsk={onAsk} />}
     </div>
   );
 }
