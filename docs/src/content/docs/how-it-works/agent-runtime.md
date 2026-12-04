@@ -258,11 +258,13 @@ Each model request includes the active system prompt, tools and session history.
 
 Task IDs stay in the turn message. Pi supplies the workspace path after the shared instructions. These values do not change the shared instruction prefix when a new task starts.
 
-For OpenAI API models that support explicit cache boundaries, Nod marks the end of the shared instructions before the workspace path. This boundary also covers tool definitions that precede the instructions. The request keeps implicit caching for the growing conversation and uses the provider's default cache lifetime.
+For OpenAI API-key connections to models that support explicit cache boundaries, Nod marks the end of the shared instructions before the workspace path. This boundary also covers tool definitions that precede the instructions. The request keeps implicit caching for the growing conversation and uses the provider's default cache lifetime.
 
 For ordinary Anthropic API turns, Nod moves the system text's cache marker to that same boundary. The workspace path follows in a second text block. The request keeps the SDK's tool and conversation markers, cache lifetime and total number of markers. Disabled caching stays disabled.
 
-ChatGPT subscriptions and other model APIs keep their existing cache settings.
+With **Sign in with ChatGPT**, Nod sends a cache key and leaves the cache lifetime to OpenAI. Even when Pi requests long retention, the subscription request omits both the lifetime and explicit cache boundaries. To see how many input tokens OpenAI reported reusing for a request, check `cacheReadTokens` in its model usage record.
+
+Other model APIs use their existing cache settings.
 
 When a model's cache lifetime is known, as for Anthropic, the chat's Pi session stays open after a turn so Pi can keep a large conversation's cache warm for up to 30 minutes. Each refresh gets one Usage record, even if it fails or is cancelled. A cancelled refresh stays unknown if its usage has not arrived. Stop does not wait for a later reply.
 
@@ -272,7 +274,7 @@ The owner context is a message of its own, never part of the system prompt, so a
 - Earlier copies stay where they are, so the cached conversation after them stays valid.
 - Compaction summaries leave the owner context out. A session that compacts it away gets it again with its next request.
 
-Providers that take a prompt cache key, such as OpenAI, get the same one from every session of a thread: a keyed hash of the thread ID that changes when Nod restarts. When a session's system prompt and tools match a recent request from the same thread, as they do for back-to-back background runs even after memory changes, the provider reads them from its cache and bills them at its cheaper cache-read rate. The code is in [`src/providers/pi/index.ts`](https://github.com/n8n-io/nod/blob/main/src/providers/pi/index.ts).
+Providers that take a prompt cache key, such as OpenAI, get the same one from every session of a thread: a keyed hash of the thread ID that changes when Nod restarts. If the provider still has the matching prefix, it can reuse the system prompt and tools across sessions in that thread. The code is in [`src/providers/pi/index.ts`](https://github.com/n8n-io/nod/blob/main/src/providers/pi/index.ts).
 
 ### Scheduled turn caching
 

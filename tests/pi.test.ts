@@ -9502,6 +9502,70 @@ test('OpenAI cache boundaries cover shared instructions and keep task paths outs
   assert.equal(bodies.length, 4);
 });
 
+test('ChatGPT subscription requests keep the cache key and leave retention to the provider', async () => {
+  const credential = chatgptFixtureCredential();
+  const backend = createPiModelBackend({
+    fetch: async () => Response.json({ models: [{ slug: 'gpt-6.2-sol', visibility: 'list' }] }),
+  });
+  const [definition] = await backend.catalog('openai', 'subscription', credential);
+  const { runtime, model } = await createPiModelRuntime({
+    provider: 'openai',
+    method: 'subscription',
+    definition: definition!,
+    effort: 'low',
+    read: async () => credential,
+  });
+  const sessionId = 'synthetic-cache-session';
+  const prefix = 'Shared synthetic instructions.';
+  const observe = createPiUsageTracker({
+    sessionId,
+    provider: 'openai',
+    model: model.id,
+    history: [],
+  });
+  for (const cacheRetention of [undefined, 'long'] as const) {
+    const result = await runtime.completeSimple(
+      model,
+      {
+        systemPrompt: prefix,
+        messages: [{ role: 'user', content: 'Synthetic question.', timestamp: 1 }],
+      },
+      {
+        sessionId,
+        cacheRetention,
+        fetch: async (_url, init) => {
+          const body = JSON.parse(String(init?.body));
+          assert.equal(body.prompt_cache_key, sessionId);
+          assert.equal(body.input[0].content, prefix);
+          assert.equal('prompt_cache_retention' in body, false);
+          assert.equal('prompt_cache_options' in body, false);
+          const event = {
+            type: 'response.completed',
+            response: {
+              id: randomUUID(),
+              status: 'completed',
+              output: [],
+              usage: {
+                input_tokens: 1536,
+                input_tokens_details: { cached_tokens: 1024 },
+                output_tokens: 4,
+                total_tokens: 1540,
+              },
+            },
+          };
+          return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        },
+      },
+    );
+    assert.equal(result.stopReason, 'stop', result.errorMessage);
+    const usage = observe(result);
+    assert.equal(usage?.inputTokens, 512);
+    assert.equal(usage?.cacheReadTokens, 1024);
+  }
+});
+
 test('a model request with no response after it is sent times out for a retry, while a stop stays a cancellation', async (t) => {
   const { createPiModelBackend, createPiModelRuntime, modelFirstEventMs } =
     await import('../src/providers/pi/models.ts');
