@@ -65,7 +65,7 @@ export function registerLocalAccess(
     '/memory',
     '/usage',
     '/vault',
-    '/pages',
+    '/artifacts',
     '/trust',
     '/apps',
     '/onboarding',

@@ -115,16 +115,16 @@ When Nod puts a full workspace file path in a link or inline code in a reply, th
 
 Files Nod saves along the way stay private in the workspace until it shares them. Ask for one by name if you want it. Telegram and the WhatsApp QR connection receive shared files up to 50 MB each. With the WhatsApp Cloud API, open Nod to get files. See [Telegram and WhatsApp](/use/channels/).
 
-## Find a file again
+## Find an artifact again
 
-Every file Nod shares from its workspace is kept on **Pages**, outside the conversation it came from: pages, documents, presentations, spreadsheets, images and other files. Each one shows a small preview, its title, its type, its version and when it was last saved. Select one to open it in the panel. Type in **Search** to show only the ones whose title contains those words.
+Every file Nod shares from its workspace is kept on **Artifacts**, outside the conversation it came from: pages, documents, presentations, spreadsheets, images and other files. Each one shows a small preview, its title, its type, its version and when it was last saved. Select one to open it in the panel. Type in **Search** to show only the ones whose title contains those words.
 
-The buttons next to the search box change how the files are shown. Nod remembers both choices in this browser.
+The buttons next to the search box change how the artifacts are shown. Nod remembers both choices in this browser.
 
-| Button           | What it does                                                                     |
-| ---------------- | -------------------------------------------------------------------------------- |
-| **Sort**         | Orders files by newest first, oldest first or title. Newest first is the default |
-| **Show as list** | Switches between a grid of previews and a compact list                           |
+| Button           | What it does                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| **Sort**         | Orders artifacts by newest first, oldest first or title. Newest first is the default |
+| **Show as list** | Switches between a grid of previews and a compact list                               |
 
 Select a type under the search box to show only that type, and select it again to show everything.
 
@@ -138,12 +138,12 @@ Select a type under the search box to show only that type, and select it again t
 
 Files Nod makes outside its workspace, such as screenshots and voice replies, are not kept. Neither are contact cards and locations Nod sends to a chat app.
 
-When you ask Nod to change a file it made, it saves a new version of the same entry instead of a new one. Nod matches a file to its earlier version by where it is saved in the conversation's workspace: its folder and file name. Two different results need different file names, and a file saved again without any change keeps its version. Use the picker in the panel's title to open an earlier version. To ask for a change from **Pages**, select **Use in message** in the panel: Nod opens the chat with that page attached.
+When you ask Nod to change a file it made, it saves a new version of the same entry instead of a new one. Nod matches a file to its earlier version by where it is saved in the conversation's workspace: its folder and file name. Two different results need different file names, and a file saved again without any change keeps its version. Use the picker in the panel's title to open an earlier version. To ask for a change from **Artifacts**, select **Use in message** in the panel: Nod opens the chat with that artifact attached.
 
-| What you see  | What it means                                     |
-| ------------- | ------------------------------------------------- |
-| **Version 3** | The page has been changed twice since Nod made it |
-| The date      | When the latest version was saved                 |
+| What you see  | What it means                                         |
+| ------------- | ----------------------------------------------------- |
+| **Version 3** | The artifact has been changed twice since Nod made it |
+| The date      | When the latest version was saved                     |
 
 ### Download in another format
 
@@ -165,11 +165,11 @@ Other files download as they are. Files over 4 MB download only in their origina
 
 The second format is made in your browser and isn't saved in Nod.
 
-Pages are private to you. Nod has no link that another person can open. To give someone a page, download it and send the file. A page is one file that needs no internet connection, so it opens the same way on their computer.
+Artifacts are private to you. Nod has no link that another person can open. To give someone a page, download it and send the file. A page is one file that needs no internet connection, so it opens the same way on their computer.
 
-### Delete a file
+### Delete an artifact
 
-A file keeps every version until you delete it. Select the bin on its card in **Pages**, then **Delete**. This removes every version and also takes the file out of the chat it was made in. It cannot be undone. The file Nod wrote in its workspace stays there, so Nod can share it again if you ask. [Remove all data](/trust/privacy/#delete-your-data) deletes every page.
+An artifact keeps every version until you delete it. Select the bin on its card in **Artifacts**, then **Delete**. This removes every version and also takes the file out of the chat it was made in. It cannot be undone. The file Nod wrote in its workspace stays there, so Nod can share it again if you ask. [Remove all data](/trust/privacy/#delete-your-data) deletes every artifact.
 
 ## One workspace for all tasks
 

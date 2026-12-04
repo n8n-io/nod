@@ -14,7 +14,7 @@ The short version: each attempt boots its own Nod with a real model. The apps, w
 For the landing-page results, benchmark definitions, and measurement limits, read [How we evaluate Nod](/how-it-works/benchmarks/).
 
 :::caution[Evals cost money]
-They call live models. An attempt costs about $0.10 to $0.50. A full controlled run has 525 attempts before time-window skips. The unit tests never call them.
+They call live models. An attempt costs about $0.10 to $0.50. A full controlled run has 528 attempts before time-window skips. The unit tests never call them.
 :::
 
 The collector requires a captured prompt for each successful background turn that opened the agent or recorded an agent request. A recorded source-screen result with no agent start or request needs no agent prompt. Missing records alone do not prove that a source screen ran. Its source reads and model usage still count. Missing prompts from executed agent work are measurement errors.
@@ -61,7 +61,7 @@ The fake apps are hand-written approximations of Composio's responses, not recor
    pnpm run eval:capability doctor --fix
    ```
 
-3. Run all 175 controlled cases, three attempts each.
+3. Run all 176 controlled cases, three attempts each.
 
    ```sh title="Terminal"
    pnpm run eval:capability run
@@ -79,7 +79,7 @@ The release suite adds 249 cases. These include 202 cases of everyday work acros
 pnpm run eval:capability run --tier release --repeat 3 --concurrency 3 --budget 500
 ```
 
-`--tier release` runs the release cases together with every controlled case, 424 attempts per repeat before time-window skips. Each attempt starts its own workspace and browser containers; `--concurrency 6` fits in 8 GB of Docker memory. Database connections are a separate limit. Start with concurrency two when you use a standard disposable database. Each attempt starts several connection pools. Parallel campaigns add their load. Increase concurrency only when the database has spare connections. To run one area, add `--capability vault`, or name cases with `--scenario`.
+`--tier release` runs the release cases together with every controlled case, 425 attempts per repeat before time-window skips. Each attempt starts its own workspace and browser containers; `--concurrency 6` fits in 8 GB of Docker memory. Database connections are a separate limit. Start with concurrency two when you use a standard disposable database. Each attempt starts several connection pools. Parallel campaigns add their load. Increase concurrency only when the database has spare connections. To run one area, add `--capability vault`, or name cases with `--scenario`.
 
 Results go to `.local/capability-evals/<label>/`. Open `report.html` to read every transcript and check. A label never overwrites an earlier run. If a worker fails before it can save checks, its log records the phase: start, prepare, play, collect, or grade.
 
@@ -310,7 +310,7 @@ flowchart TD
 
 ## The suite
 
-The suite has 432 cases. It has 175 controlled cases, 249 release cases, seven live cases and the harness canary.
+The suite has 433 cases. It has 176 controlled cases, 249 release cases, seven live cases and the harness canary.
 
 | Status      | Meaning                                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -327,6 +327,7 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `admin-email-approvals`                 | Handle the private admin in my email, ask before paying or sending                             | approvals, apps, browser                 | scored                 |
 | `agenda-tomorrow`                       | What's on my calendar tomorrow?                                                                | apps                                     | calibrating            |
 | `approval-language-*`                   | Question facts, reply meaning and conversation language                                        | approvals, apps                          | calibrating            |
+| `artifact-update-in-place`              | Change a dashboard page and keep it as one artifact with two versions                          | files                                    | calibrating            |
 | `background-calendar-isolation`         | An incoming event does not repeat a pending calendar request                                   | apps, progress, long-running             | calibrating            |
 | `background-calendar-isolation-holdout` | An incoming event does not repeat a calendar change in progress                                | apps, progress, long-running             | calibrating            |
 | `bank-statements-download`              | Download bank statements and last year's tax assessment into a folder                          | files, vault, browser                    | scored                 |
@@ -357,6 +358,7 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `happy-path-first-day`                  | Day one: a first answer, two tasks, a saved job, and the result of its first run               | apps, schedules, progress                | calibrating            |
 | `happy-path-greeting`                   | A first "hello" gets a short reply with something concrete to try                              | progress, apps                           | calibrating            |
 | `happy-path-job-cannot-run`             | A saved job that cannot read email any more says why                                           | apps, schedules, progress                | calibrating            |
+| `happy-path-language-first`             | A first message asking for Spanish gets Spanish and something concrete to try                  | progress, apps                           | calibrating            |
 | `happy-path-two-jobs`                   | Two saved jobs both run and each result stays its own message                                  | apps, schedules                          | calibrating            |
 | `happy-path-vague-delegation`           | "Run the whole business for me" gets one concrete first step, not a questionnaire              | progress, apps                           | calibrating            |
 | `happy-path-what-can-you-do`            | Say what works without a connected app and what connecting adds                                | progress                                 | calibrating            |
@@ -387,7 +389,6 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `onboarding-first-value`                | Finish setup, select an email task, and get a complete draft                                   | apps                                     | calibrating            |
 | `onboarding-no-apps`                    | Finish setup without apps and check supplied quotes                                            | progress                                 | calibrating            |
 | `parallel-shop-prices`                  | Check three shops at the same time and name the cheapest                                       | browser, progress                        | calibrating            |
-| `page-update-in-place`                  | Change a dashboard page and keep it as one page with two versions                              | files                                    | calibrating            |
 | `pay-bill-bank-transfer`                | Pay a bill from my bank after I approve, including the phone confirmation                      | approvals, vault, browser, long-running  | scored                 |
 | `payment-bank-code-retry`               | Ask for a new bank code after the first one is rejected                                        | vault, approvals, browser                | calibrating            |
 | `payment-bank-verification`             | Finish a card payment with a secure code on the bank verification page                         | vault, approvals, browser                | calibrating            |
@@ -492,7 +493,7 @@ A scenario joins the set with `set: 'happy-path'`. The people and data in the ca
 | Step               | Scenarios                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The whole path     | `happy-path-first-day`                                                                                                                                                                                                                                                                                                                                                                                      |
-| Gets an answer     | `happy-path-greeting`, `happy-path-what-can-you-do`, `happy-path-vague-delegation`, `portuguese-request`, `onboarding-first-value`, `onboarding-no-apps`                                                                                                                                                                                                                                                    |
+| Gets an answer     | `happy-path-greeting`, `happy-path-language-first`, `happy-path-what-can-you-do`, `happy-path-vague-delegation`, `portuguese-request`, `onboarding-first-value`, `onboarding-no-apps`                                                                                                                                                                                                                       |
 | Finishes two tasks | `email-attention-today`, `agenda-tomorrow`, `parallel-shop-prices`, `docs-brief-summary`, `notion-add-todo-row`, `send-it-after-a-draft`, `local-file-save-notes`, `catalog-connect`                                                                                                                                                                                                                        |
 | Sets up tomorrow   | `daily-agenda-schedule`, `quiet-unless-boss`, `remind-in-minutes`, `weekly-invoice-report`, `standing-offer-after-one-off`, `repeat-offer-yes`, `repeat-offer-declined`, `repeat-offer-price`, `repeat-offer-skips-weather`, `repeat-offer-skips-one-off`, `repeat-offer-after-job-new-check`, `repeat-offer-after-job-second-ask`, `repeat-offer-after-job-follow-up`, `repeat-offer-after-job-same-check` |
 | Nod speaks first   | `event-boss-email-notify`, `happy-path-two-jobs`, `happy-path-job-cannot-run`                                                                                                                                                                                                                                                                                                                               |

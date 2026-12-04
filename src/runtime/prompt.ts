@@ -429,7 +429,7 @@ function workspaceAttachments(
     mimeType: item.mimeType,
     ...(item.source ? { source: item.source } : {}),
     ...(item.workspaceFile ? { workspaceFile: item.workspaceFile } : {}),
-    ...(item.page ? { page: item.page } : {}),
+    ...(item.version ? { version: item.version } : {}),
     ...(omittedImages.has(item.path) ? { imagePreview: 'omitted' } : {}),
   }));
 }

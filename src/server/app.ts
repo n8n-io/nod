@@ -31,7 +31,7 @@ import {
 } from './config.ts';
 import { events, refresh, type ServerEvent } from './events.ts';
 import { afterCommit, transaction } from './transaction.ts';
-import { pageSorts, pageTypes } from '../shared/attachment-kind.ts';
+import { artifactSorts, artifactTypes } from '../shared/attachment-kind.ts';
 import { artifactView, localArtifacts, type ArtifactService } from './artifacts.ts';
 import {
   abortTurns,
@@ -1084,10 +1084,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return artifacts.renewUploads(ids);
   });
   app.get<{ Querystring: { before?: string; q?: string; type?: string; sort?: string } }>(
-    '/api/pages',
+    '/api/artifacts',
     (request) => {
-      const sort = z.enum(pageSorts).optional().parse(request.query.sort) ?? 'newest';
-      return artifacts.listPages(
+      const sort = z.enum(artifactSorts).optional().parse(request.query.sort) ?? 'newest';
+      return artifacts.listArtifacts(
         z
           .string()
           .max(1000)
@@ -1103,19 +1103,19 @@ export async function createApp(dependencies: AppDependencies = {}) {
           .parse(request.query.before),
         z.string().trim().min(1).max(200).optional().parse(request.query.q),
         50,
-        z.enum(pageTypes).optional().parse(request.query.type),
+        z.enum(artifactTypes).optional().parse(request.query.type),
         sort,
       );
     },
   );
-  app.get<{ Params: { id: string } }>('/api/pages/:id', async (request, reply) => {
-    const versions = await artifacts.readPage(request.params.id);
-    if (!versions.length) return reply.code(404).send({ error: 'Page not found.' });
+  app.get<{ Params: { id: string } }>('/api/artifacts/:id/versions', async (request, reply) => {
+    const versions = await artifacts.readArtifactVersions(request.params.id);
+    if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
     return { versions };
   });
-  app.delete<{ Params: { id: string } }>('/api/pages/:id', async (request, reply) => {
-    if (!(await artifacts.deletePage(request.params.id)))
-      return reply.code(404).send({ error: 'Page not found.' });
+  app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
+    if (!(await artifacts.deleteArtifact(request.params.id)))
+      return reply.code(404).send({ error: 'Artifact not found.' });
     refresh();
     return { ok: true };
   });

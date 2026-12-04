@@ -3,7 +3,7 @@ import type { TaskSuggestions } from './onboarding';
 import type { TrustBecause } from './trust';
 import type { AnswerChoices } from './answer-choices';
 import type { ModelIssue, ModelSelection, WorkKind } from './models';
-import type { PageType } from './attachment-kind';
+import type { ArtifactType } from './attachment-kind';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export interface Artifact {
   id: string;
@@ -12,17 +12,17 @@ export interface Artifact {
   size: number;
   url: string;
   source?: 'browser_screenshot' | 'sticker' | 'sticker-preview' | 'location' | 'contact';
-  page?: { id: string; version: number; title: string; type: PageType };
+  version?: { id: string; version: number; title: string; type: ArtifactType };
 }
-export interface PageVersion {
+export interface ArtifactVersion {
   version: number;
   createdAt: string;
   artifact: Artifact;
 }
-export interface Page extends PageVersion {
+export interface ArtifactEntry extends ArtifactVersion {
   id: string;
   title: string;
-  type: PageType;
+  type: ArtifactType;
 }
 export type MessageReaction = string;
 export type AgentReactionResult =

@@ -2,8 +2,8 @@ type UiPreference =
   | 'nod.sidebar'
   | 'nod.chat-layout'
   | 'nod.artifact-width'
-  | 'nod.pages-view'
-  | 'nod.pages-sort'
+  | 'nod.artifacts-view'
+  | 'nod.artifacts-sort'
   | 'nod.trace-open'
   | 'nod.trace-width'
   | `nod.feedback.discovery.${string}`

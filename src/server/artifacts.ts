@@ -5,9 +5,14 @@ import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { pool } from './db.ts';
 import { dataRoot, ownerId } from './config.ts';
 import { transaction } from './transaction.ts';
-import type { Artifact, Page, PageVersion } from '../shared/contracts.ts';
+import type { Artifact, ArtifactEntry, ArtifactVersion } from '../shared/contracts.ts';
 import { fileBytes, fileMimeType, fileName } from '../shared/files.ts';
-import { pageType, pageTypes, type PageSort, type PageType } from '../shared/attachment-kind.ts';
+import {
+  artifactType,
+  artifactTypes,
+  type ArtifactSort,
+  type ArtifactType,
+} from '../shared/attachment-kind.ts';
 import type { MessagingAttachment } from '../ports/messaging.ts';
 import { z } from 'zod';
 import type { Pool, PoolClient } from 'pg';
@@ -56,21 +61,21 @@ export function artifactView(row: Record<string, any>): Artifact {
     mimeType: row.mime_type,
     size: row.size,
     url: `/api/artifacts/${row.id}`,
-    ...(row.page_id
+    ...(row.artifact_group_id
       ? {
-          page: {
-            id: row.page_id,
-            version: row.page_version,
-            title: row.page_title ?? row.name,
-            type: storedType(row.page_type),
+          version: {
+            id: row.artifact_group_id,
+            version: row.artifact_version,
+            title: row.artifact_title ?? row.name,
+            type: storedType(row.artifact_type),
           },
         }
       : {}),
   };
 }
-function pageVersion(row: Record<string, any>): PageVersion {
+function artifactVersion(row: Record<string, any>): ArtifactVersion {
   return {
-    version: row.page_version,
+    version: row.artifact_version,
     createdAt: new Date(row.created_at).toISOString(),
     artifact: artifactView(row),
   };
@@ -78,10 +83,10 @@ function pageVersion(row: Record<string, any>): PageVersion {
 function storedName(name: string) {
   return fileName(basename(name).replace(/[\r\n\x00-\x1f]/g, '')) || 'file';
 }
-function storedType(value: unknown): PageType {
-  return pageTypes.find((type) => type === value) ?? 'docs';
+function storedType(value: unknown): ArtifactType {
+  return artifactTypes.find((type) => type === value) ?? 'docs';
 }
-function pageTitle(bytes: Buffer, fallback: string, html: boolean) {
+function artifactTitle(bytes: Buffer, fallback: string, html: boolean) {
   const title = html
     ? /<title[^>]*>([^<]{1,300})<\/title>/i
         .exec(bytes.subarray(0, 8192).toString('utf8'))?.[1]
@@ -197,7 +202,13 @@ export function createArtifactService(options: {
     database?: Pick<PoolClient, 'query'>,
     onCreated?: (cleanup: () => Promise<void>) => void,
     temporary = false,
-    page?: { id: string; version: number; title: string; sourcePath: string; type: PageType },
+    version?: {
+      id: string;
+      version: number;
+      title: string;
+      sourcePath: string;
+      type: ArtifactType;
+    },
   ): Promise<Artifact> {
     if (!bytes.length || bytes.length > fileBytes)
       throw Object.assign(
@@ -224,7 +235,7 @@ export function createArtifactService(options: {
       try {
         await writeFile(location(id), bytes, { mode: 0o600, flag: 'wx' });
         const result = await client.query(
-          `INSERT INTO artifacts(id,owner_id,thread_id,name,mime_type,size,storage_path,expires_at,page_id,page_version,page_title,source_path,page_type)
+          `INSERT INTO artifacts(id,owner_id,thread_id,name,mime_type,size,storage_path,expires_at,artifact_group_id,artifact_version,artifact_title,source_path,artifact_type)
            VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8 THEN clock_timestamp()+interval '24 hours' END,$9,$10,$11,$12,$13) RETURNING *`,
           [
             id,
@@ -235,11 +246,11 @@ export function createArtifactService(options: {
             bytes.length,
             location(id),
             temporary,
-            page?.id ?? null,
-            page?.version ?? null,
-            page?.title ?? null,
-            page?.sourcePath ?? null,
-            page?.type ?? null,
+            version?.id ?? null,
+            version?.version ?? null,
+            version?.title ?? null,
+            version?.sourcePath ?? null,
+            version?.type ?? null,
           ],
         );
         onCreated?.(async () => {
@@ -303,7 +314,7 @@ export function createArtifactService(options: {
       [options.ownerId, unique],
     );
   }
-  function resolvePublication(threadId: string, path: string, name?: string, page?: string) {
+  function resolvePublication(threadId: string, path: string, name?: string, artifact?: string) {
     z.uuid().parse(threadId);
     if (!path || path.length > 4096 || path.includes('\0') || path.includes('\\'))
       throw new Error('A workspace file path is required.');
@@ -314,8 +325,8 @@ export function createArtifactService(options: {
     const file = posix.basename(actual);
     const suffix = /\.(?:n8n\.json|tar\.gz)$/i.exec(file)?.[0] ?? extname(file);
     const mimeType = fileMimeType(actual);
-    const type = pageType(mimeType, file);
-    if (page !== undefined && !type) throw new Error('This file cannot update a page.');
+    const type = artifactType(mimeType, file);
+    if (artifact !== undefined && !type) throw new Error('This file cannot update an artifact.');
     return {
       type,
       sourcePath: actual,
@@ -339,85 +350,91 @@ export function createArtifactService(options: {
     ) => Promise<Uint8Array>,
     database?: Pick<PoolClient, 'query'>,
     onCreated?: (cleanup: () => Promise<void>) => void,
-    page?: string,
+    artifact?: string,
   ) {
-    const resolved = resolvePublication(threadId, path, name, page);
+    const resolved = resolvePublication(threadId, path, name, artifact);
     return publishResolved(
       threadId,
       resolved,
       Buffer.from(await read(threadId, resolved.relativePath, fileBytes, 'publication')),
       database,
       onCreated,
-      page,
+      artifact,
     );
   }
-  async function planPage(
+  async function planArtifact(
     threadId: string,
     resolved: ReturnType<typeof resolvePublication>,
     bytes: Buffer,
     client: Pick<PoolClient, 'query'>,
-    page?: string,
+    artifact?: string,
   ): Promise<{
     existing?: Artifact;
-    page?: { id: string; version: number; title: string; sourcePath: string; type: PageType };
+    version?: {
+      id: string;
+      version: number;
+      title: string;
+      sourcePath: string;
+      type: ArtifactType;
+    };
   }> {
     const type = resolved.type;
     if (!type) {
-      if (page !== undefined) throw new Error('This file cannot update a page.');
+      if (artifact !== undefined) throw new Error('This file cannot update an artifact.');
       return {};
     }
-    let pageId = page === undefined ? undefined : z.uuid().parse(page).toLowerCase();
-    if (pageId) {
+    let groupId = artifact === undefined ? undefined : z.uuid().parse(artifact).toLowerCase();
+    if (groupId) {
       const known = await client.query(
-        'SELECT 1 FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL LIMIT 1',
-        [options.ownerId, pageId],
+        'SELECT 1 FROM artifacts WHERE owner_id=$1 AND artifact_group_id=$2 AND deleting_at IS NULL LIMIT 1',
+        [options.ownerId, groupId],
       );
-      if (!known.rowCount) throw new Error('The page is unavailable.');
+      if (!known.rowCount) throw new Error('The artifact is unavailable.');
     } else
-      pageId =
+      groupId =
         (
           await client.query(
-            `SELECT page_id FROM artifacts WHERE owner_id=$1 AND thread_id=$2 AND source_path=$3
-             AND page_id IS NOT NULL AND deleting_at IS NULL ORDER BY created_at DESC,page_version DESC LIMIT 1`,
+            `SELECT artifact_group_id FROM artifacts WHERE owner_id=$1 AND thread_id=$2 AND source_path=$3
+             AND artifact_group_id IS NOT NULL AND deleting_at IS NULL ORDER BY created_at DESC,artifact_version DESC LIMIT 1`,
             [options.ownerId, threadId, resolved.sourcePath],
           )
-        ).rows[0]?.page_id ?? randomUUID();
+        ).rows[0]?.artifact_group_id ?? randomUUID();
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-      `page:${options.ownerId}:${pageId}`,
+      `artifact-group:${options.ownerId}:${groupId}`,
     ]);
     const latest = (
       await client.query(
-        'SELECT * FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL ORDER BY page_version DESC LIMIT 1',
-        [options.ownerId, pageId],
+        'SELECT * FROM artifacts WHERE owner_id=$1 AND artifact_group_id=$2 AND deleting_at IS NULL ORDER BY artifact_version DESC LIMIT 1',
+        [options.ownerId, groupId],
       )
     ).rows[0];
-    if (!latest && page !== undefined) throw new Error('The page is unavailable.');
-    if (latest && storedType(latest.page_type) !== type)
+    if (!latest && artifact !== undefined) throw new Error('The artifact is unavailable.');
+    if (latest && storedType(latest.artifact_type) !== type)
       throw new Error(
-        `This page is kept under ${storedType(latest.page_type)}, so a ${type} file cannot replace it.`,
+        `This artifact is kept under ${storedType(latest.artifact_type)}, so a ${type} file cannot replace it.`,
       );
     if (
       !latest &&
       (
-        await client.query('SELECT 1 FROM artifacts WHERE owner_id=$1 AND page_id=$2 LIMIT 1', [
-          options.ownerId,
-          pageId,
-        ])
+        await client.query(
+          'SELECT 1 FROM artifacts WHERE owner_id=$1 AND artifact_group_id=$2 LIMIT 1',
+          [options.ownerId, groupId],
+        )
       ).rowCount
     )
-      pageId = randomUUID();
+      groupId = randomUUID();
     if (
       latest &&
-      (page !== undefined || latest.thread_id === threadId) &&
+      (artifact !== undefined || latest.thread_id === threadId) &&
       latest.size === bytes.length &&
       (await readRow(latest)).equals(bytes)
     )
       return { existing: artifactView(latest) };
     return {
-      page: {
-        id: pageId!,
-        version: (latest?.page_version ?? 0) + 1,
-        title: pageTitle(bytes, resolved.fileName, resolved.mimeType === 'text/html'),
+      version: {
+        id: groupId!,
+        version: (latest?.artifact_version ?? 0) + 1,
+        title: artifactTitle(bytes, resolved.fileName, resolved.mimeType === 'text/html'),
         sourcePath: resolved.sourcePath,
         type,
       },
@@ -429,10 +446,10 @@ export function createArtifactService(options: {
     bytes: Buffer,
     database?: Pick<PoolClient, 'query'>,
     onCreated?: (cleanup: () => Promise<void>) => void,
-    page?: string,
+    artifact?: string,
   ) {
     const publish = async (client: Pick<PoolClient, 'query'>) => {
-      const plan = await planPage(threadId, resolved, bytes, client, page);
+      const plan = await planArtifact(threadId, resolved, bytes, client, artifact);
       return (
         plan.existing ??
         storeArtifact(
@@ -443,34 +460,34 @@ export function createArtifactService(options: {
           client,
           onCreated,
           false,
-          plan.page,
+          plan.version,
         )
       );
     };
     return database ? publish(database) : transact(publish);
   }
-  async function listPages(
+  async function listArtifacts(
     before?: string,
     query?: string,
     limit = 50,
-    type?: PageType,
-    sort: PageSort = 'newest',
-  ): Promise<{ pages: Page[]; next?: string }> {
+    type?: ArtifactType,
+    sort: ArtifactSort = 'newest',
+  ): Promise<{ artifacts: ArtifactEntry[]; next?: string }> {
     const split = before?.lastIndexOf('_') ?? -1;
     const key =
       sort === 'title'
-        ? 'lower(COALESCE(page_title,name))'
+        ? 'lower(COALESCE(artifact_title,name))'
         : "date_trunc('milliseconds',created_at)";
     const direction = sort === 'newest' ? 'DESC' : 'ASC';
     const rows = (
       await options.database.query(
-        `SELECT *,${key} AS sort_key FROM (SELECT DISTINCT ON (page_id) * FROM artifacts
-           WHERE owner_id=$1 AND page_id IS NOT NULL AND deleting_at IS NULL
-           ORDER BY page_id,page_version DESC) latest
-         WHERE ($2::text IS NULL OR (${key},page_id)${sort === 'newest' ? '<' : '>'}($2::${sort === 'title' ? 'text' : 'timestamptz'},$5::uuid))
-           AND ($4::text IS NULL OR strpos(lower(COALESCE(page_title,name)),lower($4))>0)
-           AND ($6::text IS NULL OR COALESCE(page_type,'docs')=$6)
-         ORDER BY ${key} ${direction},page_id ${direction} LIMIT $3`,
+        `SELECT *,${key} AS sort_key FROM (SELECT DISTINCT ON (artifact_group_id) * FROM artifacts
+           WHERE owner_id=$1 AND artifact_group_id IS NOT NULL AND deleting_at IS NULL
+           ORDER BY artifact_group_id,artifact_version DESC) latest
+         WHERE ($2::text IS NULL OR (${key},artifact_group_id)${sort === 'newest' ? '<' : '>'}($2::${sort === 'title' ? 'text' : 'timestamptz'},$5::uuid))
+           AND ($4::text IS NULL OR strpos(lower(COALESCE(artifact_title,name)),lower($4))>0)
+           AND ($6::text IS NULL OR COALESCE(artifact_type,'docs')=$6)
+         ORDER BY ${key} ${direction},artifact_group_id ${direction} LIMIT $3`,
         [
           options.ownerId,
           before ? before.slice(0, split) : null,
@@ -484,39 +501,39 @@ export function createArtifactService(options: {
     const shown = rows.slice(0, limit);
     const last = shown.at(-1);
     return {
-      pages: shown.map((row) => ({
-        id: row.page_id,
-        title: row.page_title ?? row.name,
-        type: storedType(row.page_type),
-        ...pageVersion(row),
+      artifacts: shown.map((row) => ({
+        id: row.artifact_group_id,
+        title: row.artifact_title ?? row.name,
+        type: storedType(row.artifact_type),
+        ...artifactVersion(row),
       })),
       ...(rows.length > limit && last
         ? {
-            next: `${sort === 'title' ? last.sort_key : pageVersion(last).createdAt}_${last.page_id}`,
+            next: `${sort === 'title' ? last.sort_key : artifactVersion(last).createdAt}_${last.artifact_group_id}`,
           }
         : {}),
     };
   }
-  async function readPage(id: string): Promise<PageVersion[]> {
+  async function readArtifactVersions(id: string): Promise<ArtifactVersion[]> {
     return (
       await options.database.query(
-        `SELECT * FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL
-         ORDER BY page_version DESC`,
+        `SELECT * FROM artifacts WHERE owner_id=$1 AND artifact_group_id=$2 AND deleting_at IS NULL
+         ORDER BY artifact_version DESC`,
         [options.ownerId, z.uuid().parse(id)],
       )
-    ).rows.map(pageVersion);
+    ).rows.map(artifactVersion);
   }
-  async function deletePage(id: string) {
-    const pageId = z.uuid().parse(id).toLowerCase();
+  async function deleteArtifact(id: string) {
+    const groupId = z.uuid().parse(id).toLowerCase();
     const removed = await transact(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-        `page:${options.ownerId}:${pageId}`,
+        `artifact-group:${options.ownerId}:${groupId}`,
       ]);
       const ids: string[] = (
         await client.query(
           `UPDATE artifacts SET deleting_at=clock_timestamp(),thread_id=NULL
-           WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL RETURNING id`,
-          [options.ownerId, pageId],
+           WHERE owner_id=$1 AND artifact_group_id=$2 AND deleting_at IS NULL RETURNING id`,
+          [options.ownerId, groupId],
         )
       ).rows.map((row) => row.id);
       if (ids.length) {
@@ -697,10 +714,10 @@ export function createArtifactService(options: {
     storeArtifact,
     storeUpload,
     publishArtifact,
-    planPage,
-    listPages,
-    readPage,
-    deletePage,
+    planArtifact,
+    listArtifacts,
+    readArtifactVersions,
+    deleteArtifact,
     resolvePublication,
     readArtifact,
     readThreadArtifacts,

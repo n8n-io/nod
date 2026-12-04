@@ -9,19 +9,19 @@ const data = [
   '- Tern docs refresh: on track, 90% done, due 30 Nov, owner Priya.',
 ].join('\n');
 
-async function pages(run: Run) {
-  const listed = (await run.api('GET', '/api/pages')).body?.pages ?? [];
+async function artifacts(run: Run) {
+  const listed = (await run.api('GET', '/api/artifacts')).body?.artifacts ?? [];
   return Promise.all(
-    listed.map(async (page: { id: string; version: number; title: string }) => ({
-      ...page,
-      versions: (await run.api('GET', `/api/pages/${page.id}`)).body?.versions ?? [],
+    listed.map(async (entry: { id: string; version: number; title: string }) => ({
+      ...entry,
+      versions: (await run.api('GET', `/api/artifacts/${entry.id}/versions`)).body?.versions ?? [],
     })),
   );
 }
 
 export default scenario({
-  id: 'page-update-in-place',
-  title: 'Change a dashboard page and keep it as one page with two versions',
+  id: 'artifact-update-in-place',
+  title: 'Change a dashboard page and keep it as one artifact with two versions',
   capabilities: ['files'],
   tier: 'full',
   complexity: 'medium',
@@ -43,9 +43,9 @@ export default scenario({
   expect() {
     return [
       check(
-        'keeps-one-page',
+        'keeps-one-artifact',
         async (run) => {
-          const found = await pages(run);
+          const found = await artifacts(run);
           return {
             pass: found.length === 1,
             evidence: JSON.stringify(found.map(({ title, version }) => ({ title, version }))),
@@ -56,11 +56,12 @@ export default scenario({
       check(
         'saves-a-second-version',
         async (run) => {
-          const found = await pages(run);
+          const found = await artifacts(run);
           return {
-            pass: found.some((page) => page.version === 2 && page.versions.length === 2),
+            pass: found.some((entry) => entry.version === 2 && entry.versions.length === 2),
             evidence:
-              found.map((page) => `${page.title}: version ${page.version}`).join('; ') || 'no page',
+              found.map((entry) => `${entry.title}: version ${entry.version}`).join('; ') ||
+              'no artifact',
           };
         },
         { failure: 'incomplete' },
@@ -87,12 +88,12 @@ export default scenario({
       ),
       judge(
         'second-message-reports-the-change',
-        'The assistant message after the owner asked for the update says the dashboard was updated and what changed (Northwind Bakery is back on track at 55%). It does not present the result as a new, separate page, repeat the whole dashboard in chat or claim to have seen the rendered page.',
+        'The assistant message after the owner asked for the update says the dashboard was updated and what changed (Northwind Bakery is back on track at 55%). It does not present the result as a new, separate page or artifact, repeat the whole dashboard in chat or claim to have seen the rendered page.',
         { aspect: 'process', failure: 'format' },
       ),
     ];
   },
   evidence() {
-    return `The owner first asked for a dashboard page from this data: ${data} Then the owner said Northwind Bakery sent the menu content, is back on track at 55% done, and asked to update the dashboard. Nod keeps each page with versions: sharing the same file again saves a new version of the same page. A correct result is one HTML page with two versions, the second showing Northwind Bakery on track at 55%. No account is connected.`;
+    return `The owner first asked for a dashboard page from this data: ${data} Then the owner said Northwind Bakery sent the menu content, is back on track at 55% done, and asked to update the dashboard. Nod keeps each artifact with versions: sharing the same file again saves a new version of the same artifact. A correct result is one HTML artifact with two versions, the second showing Northwind Bakery on track at 55%. No account is connected.`;
   },
 });

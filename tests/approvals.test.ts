@@ -5810,25 +5810,28 @@ test(
         await writeFile(join(workspace, 'alert.n8n.json'), '{"nodes":[],"connections":{}}');
         const workflow = await artifacts.publishArtifact(id, 'alert.n8n.json', 'Rain alert', read);
         assert.equal(workflow.name, 'Rain alert.n8n.json');
-        assert.deepEqual([workflow.page?.type, workflow.page?.title], ['files', 'Rain alert']);
-        assert.deepEqual([published.page?.version, published.page?.title], [1, 'report']);
-        const page = published.page!.id;
+        assert.deepEqual(
+          [workflow.version?.type, workflow.version?.title],
+          ['files', 'Rain alert'],
+        );
+        assert.deepEqual([published.version?.version, published.version?.title], [1, 'report']);
+        const entry = published.version!.id;
         const share = (path: string, target?: string) =>
           artifacts.publishArtifact(id, path, undefined, read, undefined, undefined, target);
         assert.equal((await share('report.html')).id, published.id);
         await writeFile(join(workspace, 'report.html'), '<title>Fixture  report</title><p>2</p>');
         const second = await share('report.html');
         assert.deepEqual(
-          [second.page?.id, second.page?.version, second.page?.title],
-          [page, 2, 'Fixture report'],
+          [second.version?.id, second.version?.version, second.version?.title],
+          [entry, 2, 'Fixture report'],
         );
         await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>3</p>');
         const copy = await share('copy.html');
-        assert.notEqual(copy.page?.id, page);
+        assert.notEqual(copy.version?.id, entry);
         await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>4</p>');
-        const third = await share('copy.html', page);
-        assert.deepEqual(third.page, {
-          id: page,
+        const third = await share('copy.html', entry);
+        assert.deepEqual(third.version, {
+          id: entry,
           version: 3,
           title: 'Fixture report',
           type: 'docs',
@@ -5849,7 +5852,7 @@ test(
               async (_threadId, path, maxBytes) => read(id, path, maxBytes),
               undefined,
               undefined,
-              page,
+              entry,
             )
           ).id,
           third.id,
@@ -5857,42 +5860,43 @@ test(
         await writeFile(join(workspace, 'deck.pptx'), 'synthetic deck 1');
         const deck = await share('deck.pptx');
         assert.deepEqual(
-          [deck.page?.type, deck.page?.title, deck.page?.version],
+          [deck.version?.type, deck.version?.title, deck.version?.version],
           ['slides', 'deck', 1],
         );
         await writeFile(join(workspace, 'deck.pptx'), 'synthetic deck 2');
-        assert.equal((await share('deck.pptx')).page?.version, 2);
-        await assert.rejects(share('deck.pptx', page), /kept under docs/);
+        assert.equal((await share('deck.pptx')).version?.version, 2);
+        await assert.rejects(share('deck.pptx', entry), /kept under docs/);
         await writeFile(join(workspace, 'figures.csv'), 'name,count\nsynthetic,2\n');
         await writeFile(join(workspace, 'chart.png'), 'synthetic image');
         await writeFile(join(workspace, 'card.vcf'), 'BEGIN:VCARD\nFN:Synthetic\nEND:VCARD\n');
-        assert.equal((await share('figures.csv')).page?.type, 'data');
-        assert.equal((await share('chart.png')).page?.type, 'images');
-        assert.equal((await share('card.vcf')).page, undefined);
+        assert.equal((await share('figures.csv')).version?.type, 'data');
+        assert.equal((await share('chart.png')).version?.type, 'images');
+        assert.equal((await share('card.vcf')).version, undefined);
         const typed = async (type: string) =>
-          JSON.parse((await request('GET', `/api/pages?type=${type}`)).body).pages.map(
+          JSON.parse((await request('GET', `/api/artifacts?type=${type}`)).body).artifacts.map(
             (item: { id: string }) => item.id,
           );
-        assert.deepEqual(await typed('slides'), [deck.page!.id]);
-        assert.equal((await typed('docs')).includes(deck.page!.id), false);
-        assert.equal((await request('GET', '/api/pages?type=other')).statusCode, 400);
-        await assert.rejects(share('copy.html', randomUUID()), /page is unavailable/);
-        await assert.rejects(share('alert.n8n.json', page), /kept under docs/);
-        await assert.rejects(share('card.vcf', page), /cannot update a page/);
-        const listed = JSON.parse((await request('GET', '/api/pages')).body).pages;
+        assert.deepEqual(await typed('slides'), [deck.version!.id]);
+        assert.equal((await typed('docs')).includes(deck.version!.id), false);
+        assert.equal((await request('GET', '/api/artifacts?type=other')).statusCode, 400);
+        await assert.rejects(share('copy.html', randomUUID()), /artifact is unavailable/);
+        await assert.rejects(share('alert.n8n.json', entry), /kept under docs/);
+        await assert.rejects(share('card.vcf', entry), /cannot update an artifact/);
+        const listed = JSON.parse((await request('GET', '/api/artifacts')).body).artifacts;
         const found = async (q: string) =>
-          JSON.parse((await request('GET', `/api/pages?q=${q}`)).body).pages.map(
+          JSON.parse((await request('GET', `/api/artifacts?q=${q}`)).body).artifacts.map(
             (item: { id: string }) => item.id,
           );
-        assert.deepEqual((await found('FIXTURE%20rep')).sort(), [page, copy.page!.id].sort());
+        assert.deepEqual((await found('FIXTURE%20rep')).sort(), [entry, copy.version!.id].sort());
         assert.deepEqual(await found('100%25'), []);
         for (const sort of ['newest', 'oldest', 'title'] as const) {
-          const all = (await artifacts.listPages(undefined, undefined, 50, undefined, sort)).pages;
+          const all = (await artifacts.listArtifacts(undefined, undefined, 50, undefined, sort))
+            .artifacts;
           const walked: string[] = [];
           let cursor: string | undefined;
           do {
-            const part = await artifacts.listPages(cursor, undefined, 2, undefined, sort);
-            walked.push(...part.pages.map((item) => item.id));
+            const part = await artifacts.listArtifacts(cursor, undefined, 2, undefined, sort);
+            walked.push(...part.artifacts.map((item) => item.id));
             cursor = part.next;
           } while (cursor);
           assert.deepEqual(
@@ -5908,27 +5912,29 @@ test(
               sort === 'newest' ? times.toSorted().reverse() : times.toSorted(),
             );
         }
-        assert.equal((await request('GET', '/api/pages?sort=size')).statusCode, 400);
+        assert.equal((await request('GET', '/api/artifacts?sort=size')).statusCode, 400);
         assert.equal(
           (
             await request(
               'GET',
-              `/api/pages?sort=title&before=${encodeURIComponent(`${'i\u0307'.repeat(200)}_${page}`)}`,
+              `/api/artifacts?sort=title&before=${encodeURIComponent(`${'i\u0307'.repeat(200)}_${entry}`)}`,
             )
           ).statusCode,
           200,
         );
-        const first = await artifacts.listPages(undefined, undefined, 1);
-        const rest = await artifacts.listPages(first.next, undefined, 50);
-        assert.equal(first.pages.length, 1);
+        const first = await artifacts.listArtifacts(undefined, undefined, 1);
+        const rest = await artifacts.listArtifacts(first.next, undefined, 50);
+        assert.equal(first.artifacts.length, 1);
         assert.equal(
-          rest.pages.some((item) => item.id === first.pages[0].id),
+          rest.artifacts.some((item) => item.id === first.artifacts[0].id),
           false,
         );
-        assert.equal(first.pages.length + rest.pages.length, listed.length);
-        assert.equal((await request('GET', '/api/pages?before=synthetic')).statusCode, 400);
-        assert.equal(listed.find((item: { id: string }) => item.id === page).version, 3);
-        const versions = JSON.parse((await request('GET', `/api/pages/${page}`)).body).versions;
+        assert.equal(first.artifacts.length + rest.artifacts.length, listed.length);
+        assert.equal((await request('GET', '/api/artifacts?before=synthetic')).statusCode, 400);
+        assert.equal(listed.find((item: { id: string }) => item.id === entry).version, 3);
+        const versions = JSON.parse(
+          (await request('GET', `/api/artifacts/${entry}/versions`)).body,
+        ).versions;
         assert.deepEqual(
           versions.map((item: { version: number }) => item.version),
           [3, 2, 1],
@@ -5939,13 +5945,16 @@ test(
           ownerId: 'another-owner',
           localRoot: dataRoot,
         });
-        assert.deepEqual((await foreign.listPages()).pages, []);
-        assert.deepEqual(await foreign.readPage(page), []);
+        assert.deepEqual((await foreign.listArtifacts()).artifacts, []);
+        assert.deepEqual(await foreign.readArtifactVersions(entry), []);
         await assert.rejects(
-          foreign.publishArtifact(id, 'copy.html', undefined, read, undefined, undefined, page),
-          /page is unavailable/,
+          foreign.publishArtifact(id, 'copy.html', undefined, read, undefined, undefined, entry),
+          /artifact is unavailable/,
         );
-        assert.equal((await request('GET', `/api/pages/${randomUUID()}`)).statusCode, 404);
+        assert.equal(
+          (await request('GET', `/api/artifacts/${randomUUID()}/versions`)).statusCode,
+          404,
+        );
         const note = randomUUID();
         const emptyNote = randomUUID();
         await db.pool.query(
@@ -5963,13 +5972,23 @@ test(
           ],
         );
         assert.equal(
-          (await foreign.deletePage(copy.page!.id).then(() => request('GET', copy.url))).statusCode,
+          (await foreign.deleteArtifact(copy.version!.id).then(() => request('GET', copy.url)))
+            .statusCode,
           200,
         );
-        assert.equal((await request('DELETE', `/api/pages/${copy.page!.id}`)).statusCode, 200);
+        assert.equal(
+          (await request('DELETE', `/api/artifacts/${copy.version!.id}`)).statusCode,
+          200,
+        );
         assert.equal((await request('GET', copy.url)).statusCode, 404);
-        assert.equal((await request('GET', `/api/pages/${copy.page!.id}`)).statusCode, 404);
-        assert.equal((await request('DELETE', `/api/pages/${copy.page!.id}`)).statusCode, 404);
+        assert.equal(
+          (await request('GET', `/api/artifacts/${copy.version!.id}/versions`)).statusCode,
+          404,
+        );
+        assert.equal(
+          (await request('DELETE', `/api/artifacts/${copy.version!.id}`)).statusCode,
+          404,
+        );
         const updatedNote = (
           await db.pool.query('SELECT text,attachments,hidden_at FROM messages WHERE id=$1', [note])
         ).rows[0];
@@ -5985,15 +6004,18 @@ test(
           null,
         );
         assert.equal(
-          (await db.pool.query('SELECT 1 FROM artifacts WHERE page_id=$1', [copy.page!.id]))
-            .rowCount,
+          (
+            await db.pool.query('SELECT 1 FROM artifacts WHERE artifact_group_id=$1', [
+              copy.version!.id,
+            ])
+          ).rowCount,
           0,
         );
-        assert.equal((await request('GET', `/api/pages/${page}`)).statusCode, 200);
+        assert.equal((await request('GET', `/api/artifacts/${entry}/versions`)).statusCode, 200);
         await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [[note, emptyNote]]);
-        await assert.rejects(share('copy.html', copy.page!.id), /page is unavailable/);
+        await assert.rejects(share('copy.html', copy.version!.id), /artifact is unavailable/);
         const again = await share('copy.html');
-        assert.notEqual(again.page?.id, copy.page!.id);
+        assert.notEqual(again.version?.id, copy.version!.id);
         const response = await request('GET', published.url);
         assert.equal(response.statusCode, 200);
         await db.pool.query('UPDATE artifacts SET owner_id=$2 WHERE id=$1', [

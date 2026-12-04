@@ -365,7 +365,7 @@ const appOpenRoutes = new Set([
   '/prepared',
   '/usage',
   '/vault',
-  '/pages',
+  '/artifacts',
   '/settings',
 ]);
 

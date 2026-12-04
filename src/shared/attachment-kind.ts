@@ -98,12 +98,12 @@ export function attachmentKind(mimeType: string, name = ''): AttachmentKind | nu
     : (extensionKind ?? declaredKind);
 }
 
-export const pageTypes = ['docs', 'slides', 'data', 'images', 'files'] as const;
-export type PageType = (typeof pageTypes)[number];
-export const pageSorts = ['newest', 'oldest', 'title'] as const;
-export type PageSort = (typeof pageSorts)[number];
+export const artifactTypes = ['docs', 'slides', 'data', 'images', 'files'] as const;
+export type ArtifactType = (typeof artifactTypes)[number];
+export const artifactSorts = ['newest', 'oldest', 'title'] as const;
+export type ArtifactSort = (typeof artifactSorts)[number];
 
-export function pageType(mimeType: string, name = ''): PageType | null {
+export function artifactType(mimeType: string, name = ''): ArtifactType | null {
   const type = mimeType.split(';', 1)[0].trim().toLowerCase();
   if (type === 'text/vcard' || /\.vcf$/i.test(name) || /^location\.json$/i.test(name)) return null;
   const kind = attachmentKind(mimeType, name);
