@@ -466,17 +466,6 @@ export function Scheduled({
           retry={tasks.refresh}
         />
       )}
-      {open.length > 0 && (
-        <div className="saved-plan-list open-task-list">
-          {open.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              live={activity.find((item) => item.taskId === task.id)}
-            />
-          ))}
-        </div>
-      )}
       {!schedules.data ? (
         schedules.loading && <Pending label="Loading schedules…" />
       ) : (
@@ -489,7 +478,6 @@ export function Scheduled({
                   schedule={schedule}
                   activity={activity}
                   onAsk={onAsk}
-                  defaultOpen={upcoming.length === 1}
                 />
               ))}
             </div>
@@ -523,13 +511,23 @@ export function Scheduled({
                     schedule={schedule}
                     activity={activity}
                     onAsk={onAsk}
-                    defaultOpen={!upcoming.length && inactive.length === 1}
                   />
                 ))}
               </div>
             </details>
           )}
         </>
+      )}
+      {open.length > 0 && (
+        <div className="saved-plan-list open-task-list">
+          {open.map((task) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              live={activity.find((item) => item.taskId === task.id)}
+            />
+          ))}
+        </div>
       )}
       {finished.length > 0 && (
         <details className="schedule-inactive">
