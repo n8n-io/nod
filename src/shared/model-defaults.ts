@@ -16,8 +16,8 @@ export const agentModels: Partial<Record<ModelProvider, string>> = {
   huggingface: 'moonshotai/Kimi-K3',
   'kimi-coding': 'k3',
   meta: 'muse-spark-1.3',
-  minimax: 'MiniMax-M3',
-  'minimax-cn': 'MiniMax-M3',
+  minimax: 'MiniMax-M4',
+  'minimax-cn': 'MiniMax-M4',
   mistral: 'mistral-large-4',
   moonshotai: 'kimi-k3',
   'moonshotai-cn': 'kimi-k3',
@@ -45,6 +45,8 @@ export const agentModels: Partial<Record<ModelProvider, string>> = {
 export const memoryModels: Partial<Record<ModelProvider, string>> = {
   openai: 'gpt-6-luna',
   anthropic: 'claude-haiku-5-5',
+  minimax: 'MiniMax-M3.1-Flash',
+  'minimax-cn': 'MiniMax-M3.1-Flash',
   openrouter: 'openai/gpt-6-luna',
   hostinger: 'gpt-6-luna',
   google: 'gemini-3.8-flash',
@@ -66,6 +68,7 @@ export function defaultModel(provider: ModelProvider, models: ModelChoice[], met
 }
 
 export function defaultEffort(model: ModelChoice): ModelEffort {
+  if (model.id === 'MiniMax-M4' && model.efforts.includes('max')) return 'max';
   return (
     (['medium', 'high'] as const).find((effort) => model.efforts.includes(effort)) ??
     model.efforts[0]
