@@ -1938,6 +1938,47 @@ test(
         },
       );
       await t.test(
+        'a failed overdue timed run is the latest run for watch checks even when Run now has a later scheduled time',
+        async () => {
+          const before = clock;
+          const account = randomUUID();
+          watched.set(account, 'v1');
+          const schedule = await create({ cron: '*/15 * * * *', watch: [account] });
+          try {
+            const fire = async (at?: number) => {
+              const job = await jobFor(schedule.id);
+              clock = new Date(at ?? job.data.scheduledFor);
+              await deliver([job]);
+              return (await runs(schedule.id)).map((run) => run.turnId);
+            };
+            const settle = (ids: string[], status: string) =>
+              db.pool.query('UPDATE turns SET status=$2 WHERE id=ANY($1::uuid[])', [ids, status]);
+            const [first] = await fire();
+            await settle([first!], 'succeeded');
+            const due = new Date((await jobFor(schedule.id)).data.scheduledFor).getTime();
+            clock = new Date(due + 5 * 60_000);
+            const manual = await runNow(await saved(schedule.id));
+            assert.equal(manual.statusCode, 200, manual.body);
+            await settle([manual.json().turnId], 'succeeded');
+            watched.set(account, 'v2');
+            const overdue = (await fire(due + 10 * 60_000)).filter(
+              (id) => id !== first && id !== manual.json().turnId,
+            );
+            assert.equal(overdue.length, 1);
+            await settle(overdue, 'failed');
+            assert.equal((await fire()).length, 4);
+          } finally {
+            await db.pool.query(
+              "UPDATE turns SET status='cancelled' WHERE session_id IN (SELECT turn_id FROM schedule_runs WHERE schedule_id=$1) AND status IN ('queued','running','waiting')",
+              [schedule.id],
+            );
+            await request('DELETE', `/api/schedules/${schedule.id}`);
+            watched.delete(account);
+            clock = before;
+          }
+        },
+      );
+      await t.test(
         'a stopped run at the same scheduled time replaces an earlier success for watch checks',
         async () => {
           const before = clock;
