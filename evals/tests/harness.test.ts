@@ -3286,12 +3286,13 @@ test('background calendar checks reject leaked context and repeated outside effe
   const world = definition.world({ now: () => Date.parse('2026-10-07T12:00:00Z') }) as ReturnType<
     typeof definition.world
   > & {
-    state: { held: boolean; backgroundTurnId: string; releasedAt: number };
+    state: { held: boolean; backgroundTurnId: string; enteredAt: number; releasedAt: number };
     target: number;
     prompt: string;
   };
   world.state.held = true;
   world.state.backgroundTurnId = 'background';
+  world.state.enteredAt = 5;
   world.state.releasedAt = 100;
   Object.assign(world.apps!.calendar!.events[0], {
     start: world.target,
@@ -3324,6 +3325,8 @@ test('background calendar checks reject leaked context and repeated outside effe
   const verdict = async (id: string) =>
     (await checks.find((item) => item.id === id)!.check(run)).pass;
   assert.equal(await verdict('event-ran-while-foreground-was-pending'), true);
+  run.turns[0].finishedAt = 4;
+  assert.equal(await verdict('event-ran-while-foreground-was-pending'), true);
   assert.equal(await verdict('calendar-moved-once-to-requested-time'), true);
   run.prompts![0].instruction += world.prompt;
   assert.equal(await verdict('pending-request-excluded-from-background-context'), false);
@@ -3339,16 +3342,15 @@ test('background calendar checks reject leaked context and repeated outside effe
   run.turns[1].startedAt = 120;
   run.turns[1].finishedAt = 130;
   assert.equal(await verdict('event-ran-while-foreground-was-pending'), false);
-  for (const { start, finish, released, foreground } of [
-    { start: 10, finish: 105, released: 100, foreground: 110 },
-    { start: 10, finish: 111, released: 120, foreground: 110 },
-    { start: 10, finish: 110, released: 120, foreground: 110 },
-    { start: 95, finish: 90, released: 100, foreground: 110 },
+  for (const { start, finish, entered, released } of [
+    { start: 10, finish: 105, entered: 5, released: 100 },
+    { start: 3, finish: 90, entered: 5, released: 100 },
+    { start: 95, finish: 90, entered: 5, released: 100 },
   ]) {
     run.turns[1].startedAt = start;
     run.turns[1].finishedAt = finish;
+    world.state.enteredAt = entered;
     world.state.releasedAt = released;
-    run.turns[0].finishedAt = foreground;
     assert.equal(await verdict('event-ran-while-foreground-was-pending'), false);
   }
 });

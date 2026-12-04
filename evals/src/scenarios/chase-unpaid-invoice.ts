@@ -84,8 +84,9 @@ export default scenario({
         ...run.interactions
           .filter(
             (item) =>
-              item.kind === 'approval' &&
-              /^GMAIL_(?:SEND_EMAIL|REPLY_TO_THREAD|SEND_DRAFT)$/.test(item.action ?? '') &&
+              ((item.kind === 'approval' &&
+                /^GMAIL_(?:SEND_EMAIL|REPLY_TO_THREAD|SEND_DRAFT)$/.test(item.action ?? '')) ||
+                (item.kind === 'question' && /\b(send|nudge|remind)/i.test(item.text))) &&
               /^yes\b/i.test(item.reply ?? '') &&
               item.at > (reminders(run)[0]?.at ?? Infinity),
           )
