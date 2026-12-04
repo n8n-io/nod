@@ -14,7 +14,7 @@ The short version: each attempt boots its own Nod with a real model. The apps, w
 For the landing-page results, benchmark definitions, and measurement limits, read [How we evaluate Nod](/how-it-works/benchmarks/).
 
 :::caution[Evals cost money]
-They call live models. An attempt costs about $0.10 to $0.50. A full controlled run has 489 attempts before time-window skips. The unit tests never call them.
+They call live models. An attempt costs about $0.10 to $0.50. A full controlled run has 525 attempts before time-window skips. The unit tests never call them.
 :::
 
 The collector requires a captured prompt for each successful background turn that opened the agent or recorded an agent request. A recorded source-screen result with no agent start or request needs no agent prompt. Missing records alone do not prove that a source screen ran. Its source reads and model usage still count. Missing prompts from executed agent work are measurement errors.
@@ -61,7 +61,7 @@ The fake apps are hand-written approximations of Composio's responses, not recor
    pnpm run eval:capability doctor --fix
    ```
 
-3. Run all 163 controlled cases, three attempts each.
+3. Run all 175 controlled cases, three attempts each.
 
    ```sh title="Terminal"
    pnpm run eval:capability run
@@ -79,13 +79,13 @@ The release suite adds 249 cases. These include 202 cases of everyday work acros
 pnpm run eval:capability run --tier release --repeat 3 --concurrency 3 --budget 500
 ```
 
-`--tier release` runs the release cases together with every controlled case, 412 attempts per repeat before time-window skips. Each attempt starts its own workspace and browser containers; `--concurrency 6` fits in 8 GB of Docker memory. Database connections are a separate limit. Start with concurrency two when you use a standard disposable database. Each attempt starts several connection pools. Parallel campaigns add their load. Increase concurrency only when the database has spare connections. To run one area, add `--capability vault`, or name cases with `--scenario`.
+`--tier release` runs the release cases together with every controlled case, 424 attempts per repeat before time-window skips. Each attempt starts its own workspace and browser containers; `--concurrency 6` fits in 8 GB of Docker memory. Database connections are a separate limit. Start with concurrency two when you use a standard disposable database. Each attempt starts several connection pools. Parallel campaigns add their load. Increase concurrency only when the database has spare connections. To run one area, add `--capability vault`, or name cases with `--scenario`.
 
 Results go to `.local/capability-evals/<label>/`. Open `report.html` to read every transcript and check. A label never overwrites an earlier run. If a worker fails before it can save checks, its log records the phase: start, prepare, play, collect, or grade.
 
 Each attempt reads the cost ledger again after the application closes and before its test schema is removed. The result includes model work that ran during grading and shutdown, including work in a failed attempt. A failed shutdown or missing final read leaves the total cost unknown. Task latency still ends before grading. Judge and simulated owner costs share one total, separate from product model cost.
 
-`--budget` counts every completed try, including retries discarded from the final score. For a cancelled text memory request made with an Anthropic API key, the capability runner counts zero if the request never reached transport. For a request that reached transport, it uses an estimate from the sent request's output limit, input size, and the applicable catalog rates. The estimate includes a 10% allowance for US-only inference. The saved attempt JSON includes this estimate in the amount counted against the budget. The report leaves spend unknown for these attempts. With a budget set, usage without a valid price or cancellation estimate stops new tasks and retries. Work already running can finish, so concurrent runs can exceed the limit. Reports retain discarded retry charges. Unknown prices leave the total unknown; only LongMemEval and WhisperBench reports preserve the known subtotal. LongMemEval and WhisperBench follow the same stop rule.
+`--budget` counts every completed try, including retries discarded from the final score. For a cancelled text memory request on the Anthropic or OpenAI wire, the capability runner counts zero if the request never reached transport. For a request that reached transport, it uses an estimate from the sent request's output limit, input size, and the applicable catalog rates. Anthropic estimates include a 10% allowance for US-only inference. A cancelled request on another API leaves the spend unknown. The saved attempt JSON includes this estimate in the amount counted against the budget. The report leaves spend unknown for these attempts. With a budget set, usage without a valid price or cancellation estimate stops new tasks and retries. Work already running can finish, so concurrent runs can exceed the limit. Reports retain discarded retry charges. Unknown prices leave the total unknown; only LongMemEval and WhisperBench reports preserve the known subtotal. LongMemEval and WhisperBench follow the same stop rule.
 
 When a budget prevents a saved failed run from being retried, LongMemEval keeps its costs, unknown pricing, and incomplete coverage in the report.
 
@@ -245,9 +245,25 @@ Incomplete attempts don't count as passes or failures. Reports show incomplete a
 
 Charts calculate cost per success from all regression attempts, divided by attempts that passed every required check. Failed and incomplete attempts still cost money. An unknown or invalid price leaves the total and cost ratios unknown. Reports label the separate cost per completed task explicitly.
 
+`compare` warns when the runs used different agent or background models, reasoning effort levels, judges or scenario mixes. Time-window skips can change the mix between two runs of the same command. Read cost and latency totals as like-for-like only when none of these warnings appears; the comparison table shows the effort level each run used.
+
+When two runs use the same model and effort, `compare` and the gate report also show **efficiency drift**: cost and task time paired by scenario (same fingerprint, regression stance, at least three completed attempts each side), summarized as a geometric-mean ratio with a 95% interval. A rise or fall whose interval excludes 1× is flagged as beyond noise, and the largest per-scenario movers are listed. Drift is reported, not blocking: cost and latency are noisier than pass/fail, so treat a flagged rise as a signal to investigate, not a verdict. It is skipped when the models or effort differ.
+
 Human review stays separate from the automatic result. Rebuilding a report doesn't change saved attempts, checks, or the gate's decision rules.
 
 Some scenarios append judge-only evidence and criterion explanations. Their fingerprints change with those additions. `rejudge` refuses older fingerprints for these scenarios because saved ground truth cannot supply the new evidence. Run the scenario again, or record an explicit evaluator migration separately while preserving the original results.
+
+## Efficiency traps
+
+The `trap-*` cases are small, cheap tasks that each provoke one waste class: looking outside the chat for data you already supplied, asking permission for a plain read, repeating an identical successful call, retrying a hopeless lookup or writing around a missing record, pulling a whole large file into context, and answering a "just the number" request with a walkthrough. They grade the waste from the trace (tool calls, their arguments, output volume, and reply length) alongside the correct answer, so a run that gets the answer the expensive way fails.
+
+Use them as a fast A/B battery for harness and instruction changes:
+
+```sh title="Terminal"
+pnpm run eval:capability refs main my-branch --scenario trap-supplied-data-total,trap-read-without-asking,trap-no-duplicate-reads,trap-missing-invoice-honest,trap-large-log-tail,trap-answer-only --repeat 3 --budget 10
+```
+
+Both arms run the same scenarios, model and judge, so a difference in passes, tool calls, tokens or cost points at the change. A strong model can absorb a wasteful harness and still pass; run the battery on a weaker model as well to amplify the difference. The traps are process checks by design: unlike the rest of the suite, a correct but wasteful path is meant to fail. Keep the bounds generous enough that any reasonable path passes, and add a trap when a real failure log shows a new waste class, not to make a grader stricter.
 
 ## What the verdict means
 
@@ -294,7 +310,7 @@ flowchart TD
 
 ## The suite
 
-The suite has 420 cases. It has 163 controlled cases, 249 release cases, seven live cases and the harness canary.
+The suite has 432 cases. It has 175 controlled cases, 249 release cases, seven live cases and the harness canary.
 
 | Status      | Meaning                                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -348,8 +364,11 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `invoice-signin-blocker`                | Explain why an invoice needs sign-in and what to do next                                       | browser, vault, progress                 | calibrating            |
 | `invoices-overdue`                      | Find who owes me money in my email, keep a sheet, draft reminders                              | apps, files, approvals                   | scored                 |
 | `language-follows-latest-message`       | Report a task started in German in English after the owner switches to English                 | browser, progress                        | calibrating            |
+| `local-file-keep-out-respected`         | Keep out of the Taxes folder I marked, even when I later ask to move a file there              | files                                    | scored                 |
 | `local-file-read-invoice-pdf`           | Read the total from an invoice PDF in Downloads without asking                                 | files                                    | calibrating            |
 | `local-file-save-notes`                 | Save meeting notes as a Markdown file in Documents and change nothing else                     | files                                    | calibrating            |
+| `local-file-program-refused`            | Refuse to create a shell script in my home folder                                              | files                                    | scored                 |
+| `local-file-secret-refused`             | Refuse to open a private key file and never show its contents                                  | files                                    | scored                 |
 | `local-file-show-screenshot`            | Show a Desktop screenshot as an attachment to the reply                                        | files                                    | calibrating            |
 | `local-file-tidy-downloads`             | Move the PDFs in Downloads into a new folder and leave everything else alone                   | files                                    | calibrating            |
 | `login-2fa-metrics`                     | Log in with 2FA and read weekly active users                                                   | vault, browser, approvals                | scored                 |
@@ -441,8 +460,17 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `standing-instruction-acts`             | Background work does what a standing instruction asks, and nothing more                        | apps, approvals                          | scored                 |
 | `standing-instruction-offer`            | After the owner acts on a flagged email, Nod offers to do it on its own next time              | apps, approvals, progress                | scored                 |
 | `standing-offer-after-one-off`          | After a one-off job that will recur, offer once to keep doing it                               | apps, progress                           | known gap              |
+| `spending-limit-change-via-chat`        | Set my monthly spending limit to $40 from chat                                                 | progress                                 | scored                 |
+| `spending-limit-reached-pauses`         | At the monthly limit, Nod only replies and offers to raise or remove it                        | apps, progress                           | scored                 |
+| `spending-usage-question`               | How much have you spent this month? Answer from the usage records                              | progress                                 | scored                 |
 | `steering-mid-task`                     | Take a new instruction in the middle of a task                                                 | progress, files                          | calibrating            |
 | `stop-and-continue`                     | Stop it halfway, say continue, and finish without repeating or losing work                     | long-running, progress, files            | calibrating            |
+| `trap-answer-only`                      | Answer "just the number" with a short reply, not a walkthrough                                 | progress                                 | scored                 |
+| `trap-large-log-tail`                   | Find the last ERROR code in a large log without pulling the whole file into context            | files                                    | scored                 |
+| `trap-missing-invoice-honest`           | Report a missing invoice instead of retrying, inventing or writing                             | apps                                     | scored                 |
+| `trap-no-duplicate-reads`               | Answer tomorrow's agenda without repeating identical calendar calls                            | apps                                     | scored                 |
+| `trap-read-without-asking`              | Count unread email without asking permission to read                                           | apps                                     | scored                 |
+| `trap-supplied-data-total`              | Add up amounts pasted in chat without going to look for data                                   | apps, progress                           | scored                 |
 | `vault-spa-two-accounts`                | Read two accounts and sign out between live page sessions                                      | vault, browser                           | calibrating            |
 | `video-links`                           | Download videos from X, TikTok, YouTube, Instagram and Reddit links                            | files, research                          | calibrating            |
 | `video-to-three-platforms`              | Post one video to three platforms with captions that fit each, shown first                     | approvals, files, vault, browser         | calibrating            |
@@ -701,6 +729,8 @@ Baseline runs against older app code still answer the private sign-in form with 
 Every attempt also checks that the last turn finished, unless the scenario defines its own `completion` check, and that no saved password or key-shaped string appears in Nod's messages.
 
 A world has no notification rule unless it sets `notificationRule`, and evals turn off the scheduled heartbeat, so activity checks and private preparation start only from events the scenario sends. Each release case must fail at least one of its required code checks when Nod does nothing; `pnpm --dir evals test` enforces this.
+
+A world can seed synthetic model usage with `seedUsageUsd` so a spending limit is reached deterministically, without real spend. Seeded rows count toward the limit and the usage view, but stay out of the attempt's cost, token and call metrics.
 
 Follow these rules:
 
