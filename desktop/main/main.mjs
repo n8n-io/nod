@@ -61,7 +61,11 @@ import { createChatReadCursorStore } from './chat-read-cursors.mjs';
 import { chromiumFetch } from './chromium-fetch.mjs';
 import { registerArtifactFileHandlers } from './artifact-file-handlers.mjs';
 import { saveArtifactDownload } from './downloads.mjs';
-import { createDesktopLifecycle, startupErrorDetails } from './lifecycle.mjs';
+import {
+  createDesktopLifecycle,
+  startRuntimeWakeMonitor,
+  startupErrorDetails,
+} from './lifecycle.mjs';
 import { createMacEncryption } from './mac-encryption.mjs';
 import {
   createDesktopUpdater,
@@ -267,6 +271,7 @@ let updateSource;
 let updates;
 let checkingUpdates;
 let updateRequestedManually = false;
+let updatePrompts = false;
 let updateRestartRequested = false;
 let updateRestartConfirmed = false;
 let updatePhase = 'idle';
@@ -278,6 +283,7 @@ let installUpdateOnQuit = true;
 let dismissedUpdateVersion;
 let pendingPreload;
 let stopUpdateChecks;
+let stopWakeMonitor;
 let disposeArtifactFiles;
 let closingEngine = false;
 let tray;
@@ -500,49 +506,181 @@ const lifecycle = createDesktopLifecycle({
     sendComputerState();
     preloadPendingUpdate();
     if (engineReady && computerState.error?.code === 'NOD_WSL_REQUIRED') void installWslOnce();
+    remindWslOnce();
+    reportWslReady();
   },
 });
 
 let wslInstall;
 let wslInstalled = false;
+let wslReadyReport;
+const bootedAt = Date.now() - secondsSinceBootAtLaunch * 1000;
+const wslTriggers = ['automatic', 'manual', 'installer', 'reminder'];
+const wslInstallMarker = () => join(profileRoot, 'wsl-install.json');
+
+async function readWslInstall() {
+  const handoff = join(app.getPath('userData'), 'wsl-installer.json');
+  const installed = await stat(handoff).catch(() => undefined);
+  if (installed) {
+    const at = installed.mtime.toISOString();
+    await writeFile(
+      wslInstallMarker(),
+      JSON.stringify({ requestedAt: at, installedAt: at, trigger: 'installer' }),
+      { mode: 0o600 },
+    );
+    await rm(handoff, { force: true });
+  }
+  return JSON.parse(await readFile(wslInstallMarker(), 'utf8'));
+}
+
+function showWslRestart() {
+  const message =
+    'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.';
+  if (engineReady)
+    update({ runtime: { ...status.runtime, phase: 'error', message, needsWsl: false } });
+  else update({ phase: 'error', message, error: message, needsWsl: false });
+}
 
 async function installWslOnce() {
   if (process.platform !== 'win32' || remoteConnection || quitting) return;
   if (!welcomePassed && !onboardingCompleted) return;
-  if (wslInstalled) {
-    update({
-      runtime: {
-        ...status.runtime,
-        message:
-          'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
-        needsWsl: false,
-      },
-    });
-    return;
-  }
+  if (wslInstalled) return showWslRestart();
   if (wslInstall) return;
-  const marker = join(profileRoot, 'wsl-install.json');
   wslInstall = (async () => {
-    if (
-      await access(marker).then(
-        () => true,
-        () => false,
-      )
-    )
-      return;
-    await writeFile(marker, JSON.stringify({ requestedAt: new Date().toISOString() }), {
-      mode: 0o600,
-    });
-    const { installWsl } = await import(
-      pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
-    );
-    await lifecycle.install(async (options) => {
-      await installWsl(options);
+    const marker = await readWslInstall().catch(() => undefined);
+    if (marker && !marker.readyAt && Date.parse(marker.installedAt) > bootedAt) {
       wslInstalled = true;
-    });
+      return showWslRestart();
+    }
+    if (marker) return;
+    await installWslWith('automatic');
   })().catch(
     (error) => void writeDiagnostic(`WSL install failed. ${error.message}`).catch(() => {}),
   );
+}
+
+async function installWslWith(trigger, options) {
+  const { installWsl } = await import(
+    pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
+  );
+  await lifecycle.install(async (installOptions) => {
+    const requestedAt = new Date().toISOString();
+    const mark = (fields) =>
+      writeFile(wslInstallMarker(), JSON.stringify({ requestedAt, trigger, ...fields }), {
+        mode: 0o600,
+      });
+    await mark().catch((error) => {
+      if (trigger === 'automatic') throw error;
+    });
+    captureWslInstall({ status: 'started', trigger });
+    try {
+      await installWsl(installOptions);
+    } catch (error) {
+      captureWslInstall(
+        error.exitCode === 1223
+          ? { status: 'not_started', trigger }
+          : {
+              status: 'failed',
+              trigger,
+              ...(Number.isInteger(error.exitCode) && { failure_exit_code: error.exitCode }),
+            },
+      );
+      throw error;
+    }
+    wslInstalled = true;
+    await mark({ installedAt: new Date().toISOString() }).catch(() => {});
+    captureWslInstall({ status: 'installed', trigger });
+  }, options);
+}
+
+let wslReminder;
+
+function remindWslOnce() {
+  if (
+    process.platform !== 'win32' ||
+    remoteConnection ||
+    quitting ||
+    wslReminder ||
+    wslInstalled ||
+    !engineReady ||
+    !onboardingCompleted ||
+    !status.runtime?.needsWsl ||
+    computerState?.error?.code !== 'NOD_WSL_REQUIRED'
+  )
+    return;
+  const window = [...engineWindows].find((item) => !item.isDestroyed() && item.isVisible());
+  if (!window) return;
+  wslReminder = (async () => {
+    const marker = await readWslInstall().catch(() => undefined);
+    if (!marker || marker.trigger || marker.readyAt || marker.remindedAt) return;
+    await writeFile(
+      wslInstallMarker(),
+      JSON.stringify({ ...marker, remindedAt: new Date().toISOString() }),
+      { mode: 0o600 },
+    );
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'question',
+      message: 'Finish setting up Nod’s browser and workspace',
+      detail:
+        'They need Windows Subsystem for Linux (WSL), which isn’t working on this PC yet. Windows asks for administrator approval, and you restart your PC afterwards. Chat keeps working until then.',
+      buttons: ['Install WSL', 'Not now'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response === 1) return captureWslInstall({ status: 'declined', trigger: 'reminder' });
+    for (let waited = 0; lifecycle.busy && waited < 120; waited++)
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    await installWslWith('reminder', { warmup: false });
+    showWslRestart();
+  })().catch(
+    (error) => void writeDiagnostic(`WSL install failed. ${error.message}`).catch(() => {}),
+  );
+}
+
+function reportWslReady() {
+  if (
+    process.platform !== 'win32' ||
+    remoteConnection ||
+    !engineReady ||
+    !computerState ||
+    computerState.error ||
+    wslReadyReport
+  )
+    return;
+  wslReadyReport = (async () => {
+    const marker = await readWslInstall();
+    if (marker.readyAt || !wslTriggers.includes(marker.trigger)) return;
+    await writeFile(
+      wslInstallMarker(),
+      JSON.stringify({ ...marker, readyAt: new Date().toISOString() }),
+      { mode: 0o600 },
+    );
+    captureWslInstall({ status: 'ready', trigger: marker.trigger });
+  })().catch(() => {});
+}
+
+function captureWslInstall(properties) {
+  if (quitting) return;
+  const openedAt = Date.now();
+  void (async () => {
+    const analytics = await analyticsConfiguration();
+    if (!analytics.enabled || !analytics.distinctId || testInstall) return;
+    await captureNativeAnalytics({
+      event: 'wsl_install_changed',
+      distinctId: analytics.distinctId,
+      openedAt,
+      uuid: randomUUID(),
+      properties,
+      verifyConsent: async () => {
+        if (quitting) return false;
+        const response = await engineRequest('/api/session');
+        if (!response.ok) return false;
+        const session = await response.json();
+        return session.settings?.usageData === true && session.analytics?.enabled === true;
+      },
+    });
+  })().catch(() => {});
 }
 
 function sendComputerState() {
@@ -1691,6 +1829,17 @@ async function captureNativeAnalytics({
           analytics_schema: posthogConfig.schemaVersion,
           environment: analyticsEnvironment(nodBuild),
           surface: 'desktop',
+          $lib: 'nod-desktop',
+          $device_type: 'Desktop',
+          $os:
+            process.platform === 'darwin'
+              ? 'Mac OS X'
+              : process.platform === 'win32'
+                ? 'Windows'
+                : process.platform === 'linux'
+                  ? 'Linux'
+                  : process.platform,
+          $os_version: process.getSystemVersion(),
           app_version: app.getVersion(),
           ...properties,
           route,
@@ -2451,6 +2600,8 @@ async function finishEnginePreparation() {
   engineReady = true;
   sendComputerState();
   if (computerState?.error?.code === 'NOD_WSL_REQUIRED') void installWslOnce();
+  remindWslOnce();
+  reportWslReady();
   update({
     phase: 'ready',
     stage: 'ready',
@@ -2510,6 +2661,10 @@ function updateFailureDetails(error) {
     current = current.cause
   ) {
     seen.add(current);
+    if (/^net::ERR_[A-Z0-9_]{1,64}$/.test(current.message)) {
+      parts.push(current.message);
+      continue;
+    }
     let text = String(current.message || 'The update operation failed.').slice(0, 8000);
     const start = text.indexOf('{');
     let details;
@@ -2571,7 +2726,7 @@ function updateFailureDetails(error) {
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '<address>')
       .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d{1,5})?(?:[/?#][^\s<>"']*)?/g, '<host>')
       .replace(
-        /\[?(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}(?:%[a-z0-9_.-]+)?\]?(?::\d{1,5})?(?:[/?#][^\s<>"']*)?/gi,
+        /\[?(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}(?![\w:])(?:%[a-z0-9_.-]+)?\]?(?::\d{1,5})?(?:[/?#][^\s<>"']*)?/gi,
         '<host>',
       )
       .replace(
@@ -2590,7 +2745,7 @@ async function openUpdateDownload() {
   while (!installingUpdate) {
     try {
       await shell.openExternal('https://nod.n8n.io/docs/get-started/install-desktop/');
-      return;
+      return true;
     } catch (error) {
       const detail = updateFailureDetails(error);
       await updateEvent('download-page-failed', { message: detail });
@@ -2603,9 +2758,10 @@ async function openUpdateDownload() {
         cancelId: 1,
         noLink: true,
       });
-      if (response !== 0) return;
+      if (response !== 0) return false;
     }
   }
+  return false;
 }
 
 function publishUpdateStatus() {
@@ -2721,16 +2877,23 @@ function refreshUpdateMenu() {
   publishUpdateStatus();
 }
 
-async function checkForUpdates(manual = true, restartReady = false, confirmed = false) {
+async function checkForUpdates(
+  manual = true,
+  restartReady = false,
+  confirmed = false,
+  prompts = manual,
+) {
   if (!updates || quitting) return;
   if (checkingUpdates) {
     if (manual) updateRequestedManually = true;
+    if (prompts) updatePrompts = true;
     if (restartReady) updateRestartRequested = true;
     if (confirmed) updateRestartConfirmed = true;
     return checkingUpdates;
   }
   if (macInstallerBusy) {
     updateRequestedManually = manual;
+    updatePrompts = prompts;
     updateRestartRequested = restartReady;
     updateRestartConfirmed = confirmed;
     let waiting;
@@ -2742,6 +2905,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
           updateRequestedManually,
           updateRestartRequested && Boolean(updates.ready),
           updateRestartConfirmed,
+          updatePrompts,
         );
       })
       .finally(() => {
@@ -2753,6 +2917,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
     return waiting;
   }
   updateRequestedManually = manual;
+  updatePrompts = prompts;
   updateRestartConfirmed = confirmed;
   updateStep = 'checking';
   const release = () => {
@@ -2765,6 +2930,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
       try {
         if (restarting) {
           await updates.restart();
+          updateFailure = undefined;
           return;
         }
         const previousVersion = updates.ready?.version;
@@ -2775,10 +2941,10 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         const candidate = restartReady ? updates.ready : await updates.check();
         if (!restartReady)
           void updateEvent('check-finished', { ready: candidate?.version ?? 'none' });
-        updateFailure = undefined;
+        if (!restartReady) updateFailure = undefined;
         if (quitting) return;
         if (!candidate) {
-          if (updateRequestedManually)
+          if (updatePrompts)
             await dialog.showMessageBox({ message: 'Nod is up to date.', buttons: ['OK'] });
           return;
         }
@@ -2791,6 +2957,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
           if (!updateRequestedManually || quitting) return;
         }
         if (!updateRestartConfirmed) {
+          if (!updatePrompts) return;
           const { response } = await dialog.showMessageBox({
             message: `Nod ${candidate.version} is ready.`,
             buttons: ['Restart', 'Later'],
@@ -2806,16 +2973,13 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         }
         restarting = true;
         await updates.restart();
+        updateFailure = undefined;
         return;
       } catch (error) {
         if (quitting) return;
         const phase = restarting ? 'restart' : updateStep;
         const message = updateFailureDetails(error);
-        if (
-          updateRequestedManually ||
-          updateFailure?.phase !== phase ||
-          updateFailure?.message !== message
-        )
+        if (updatePrompts || updateFailure?.phase !== phase || updateFailure?.message !== message)
           updateFailure = { id: ++nextUpdateFailureId, phase, message };
         publishUpdateStatus();
         await updateEvent('error', {
@@ -2824,6 +2988,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         });
         if (quitting) return;
         if (!updateRequestedManually && !restarting) throw error;
+        if (!updatePrompts) return;
         const { response } = await dialog.showMessageBox({
           type: 'info',
           message: restarting ? 'Couldn’t restart Nod' : 'Couldn’t update Nod',
@@ -3086,6 +3251,7 @@ async function quit(complete, failure = 'Nod could not finish shutting down.', u
     (error) => void writeDiagnostic(error.message).catch(() => {}),
   );
   await zoomPersistence;
+  stopWakeMonitor?.();
   stopUpdateChecks?.();
   const stoppingUpdates = updates?.dispose();
   updateReadinessNotice();
@@ -3765,6 +3931,48 @@ else {
           () => {},
         );
       }
+      stopWakeMonitor = startRuntimeWakeMonitor({
+        powerMonitor,
+        active: () =>
+          Boolean(engine) && engineReady && !closingEngine && !quitting && !remoteConnection,
+        checkHealth: async (signal) => {
+          const response = await engineRequest('/api/health', {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          });
+          if (!response.ok || (await response.json()).ok !== true)
+            throw new Error(`HTTP ${response.status}`);
+        },
+        recover: async (error) => {
+          if (!(await confirmRestart())) return;
+          const shown = [...engineWindows].some(
+            (window) => !window.isDestroyed() && window.isVisible(),
+          );
+          void writeDiagnostic(
+            `Local engine did not respond after sleep (${error?.message || 'health_failed'}). Restarting.`,
+            { event: 'wake_recovery' },
+          ).catch(() => {});
+          try {
+            await stopEngine();
+          } catch (stopError) {
+            void writeDiagnostic(
+              `Local engine could not stop after sleep (${stopError?.message || 'stop_failed'}). Restart skipped.`,
+              { event: 'wake_recovery', error: stopError },
+            ).catch(() => {});
+            return;
+          }
+          if (quitting || remoteConnection) return;
+          await prepare({ retry: true });
+          if (status.phase === 'error') {
+            if (!openWindow()) showSettings('general', true);
+          } else if (shown) showEngine({ focus: false });
+        },
+        onError: (error) => {
+          void writeDiagnostic(
+            `Local engine wake check failed (${error?.message || 'wake_failed'}).`,
+            { event: 'wake_recovery', error },
+          ).catch(() => {});
+        },
+      });
       configureAppSession();
       const image = nativeImage.createFromPath(join(desktopRoot, 'main', 'trayTemplate.png'));
       image.setTemplateImage(true);
@@ -3841,6 +4049,7 @@ else {
         const present = pendingRenderers.get(window);
         pendingRenderers.delete(window);
         present?.();
+        if (engineWindows.has(window)) remindWslOnce();
       });
       ipcMain.handle('nod:status', (event) => {
         if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
@@ -3870,13 +4079,13 @@ else {
         if (!updateFailure || updateFailure.id !== id || checkingUpdates || quitting)
           throw new Error('The update failure has changed. Check the update notice.');
         const restart = updateFailure.phase === 'restart';
-        await checkForUpdates(true, restart, restart);
+        await checkForUpdates(true, restart, restart, false);
       });
       ipcMain.handle('nod:updates:restart', async (event) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
         if ((!updates?.ready && !checkingUpdates) || quitting)
           throw new Error('No desktop update is ready.');
-        await checkForUpdates(true, true, true);
+        await checkForUpdates(true, true, true, false);
       });
       ipcMain.handle('nod:settings:get', (event) => {
         if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
@@ -4103,17 +4312,12 @@ else {
           cancelId: 1,
           noLink: true,
         });
-        if (response === 1) return status;
-        const { installWsl } = await import(
-          pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
-        );
-        await lifecycle.install(installWsl, { warmup: false });
-        const restart = 'Restart your PC, then open Nod again.';
-        if (engineReady)
-          update({
-            runtime: { ...status.runtime, phase: 'error', message: restart, needsWsl: false },
-          });
-        else update({ phase: 'error', message: restart, error: restart, needsWsl: false });
+        if (response === 1) {
+          captureWslInstall({ status: 'declined', trigger: 'manual' });
+          return status;
+        }
+        await installWslWith('manual', { warmup: false });
+        showWslRestart();
         return status;
       });
       ipcMain.handle('nod:runtime:choose-folder', (event) => {

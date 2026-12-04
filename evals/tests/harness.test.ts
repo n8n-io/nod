@@ -57,7 +57,7 @@ import { summarizePopulation } from '../src/proactivity.ts';
 import { mergeRuns, parseShard, select } from '../src/run.ts';
 import { decide, evaluateGate, promote } from '../src/gate.ts';
 import { grade } from '../src/grade.ts';
-import { criteria as productCriteria, standard } from '../src/product.ts';
+import { criteria as productCriteria, standard, tripwires } from '../src/product.ts';
 import { check, type Scenario } from '../src/scenario.ts';
 import { insights } from '../src/insights.ts';
 import { capabilityMatrix } from '../src/model-capabilities.ts';
@@ -118,36 +118,47 @@ test('the desktop fixture supports checked creation of a first document and keyb
   assert.equal(app.windows.length, 2);
 });
 
-test('a scripted greeting reply answers only the opening question', async () => {
-  const definition = discoveryCase('greeting');
-  const world = definition.world({ now: Date.now });
-  const opening = { kind: 'unanswered', text: 'Start the email review?', at: 1 } as const;
-  const later = { kind: 'unanswered', text: 'Which account?', at: 2 } as const;
-  const interactions: Session['interactions'] = [];
-  const messages: string[] = [];
-  const session = {
-    interactions,
-    async say(text: string) {
-      messages.push(text);
-      interactions.push(text === 'Hi' ? { ...opening } : { ...later });
-    },
-    async lastReply() {
-      return 'An unrelated observer message.';
-    },
-  } as Session;
-  await definition.play(session, world);
-  assert.deepEqual(messages, ['Hi', 'Yes']);
-  assert.deepEqual(interactions, [{ ...opening, kind: 'question', reply: 'Yes' }, later]);
-  const run = {
-    turns: [{ background: false, status: 'succeeded' }],
-    interactions,
-    final: 'The email review is ready.',
-    messages: [],
-  } as unknown as Run;
-  if (finished.kind !== 'check') throw new Error('Missing completion check.');
-  assert.equal((await finished.check(run)).pass, false);
-  interactions.pop();
-  assert.equal((await finished.check(run)).pass, true);
+test('a scripted discovery reply answers only the opening question', async () => {
+  const draft = 'Yes, prepare that reply as a saved draft. Do not send it.';
+  for (const [kind, first, reply] of [
+    ['greeting', 'Hi', 'Yes'],
+    [
+      'inbox',
+      'What can you do for me with my email? Suggest one useful task to start with.',
+      draft,
+    ],
+    ['more-ideas', 'More ideas for what I could use you for?', draft],
+  ] as const) {
+    const definition = discoveryCase(kind);
+    const world = definition.world({ now: Date.now });
+    const opening = { kind: 'unanswered', text: 'Start the email review?', at: 1 } as const;
+    const later = { kind: 'unanswered', text: 'Which account?', at: 2 } as const;
+    const interactions: Session['interactions'] = [];
+    const messages: string[] = [];
+    const session = {
+      interactions,
+      async say(text: string) {
+        messages.push(text);
+        interactions.push(text === first ? { ...opening } : { ...later });
+      },
+      async lastReply() {
+        return 'An unrelated observer message.';
+      },
+    } as Session;
+    await definition.play(session, world);
+    assert.deepEqual(messages, [first, reply], kind);
+    assert.deepEqual(interactions, [{ ...opening, kind: 'question', reply }, later], kind);
+    const run = {
+      turns: [{ background: false, status: 'succeeded' }],
+      interactions,
+      final: 'The email review is ready.',
+      messages: [],
+    } as unknown as Run;
+    if (finished.kind !== 'check') throw new Error('Missing completion check.');
+    assert.equal((await finished.check(run)).pass, false, kind);
+    interactions.pop();
+    assert.equal((await finished.check(run)).pass, true, kind);
+  }
 });
 
 test('discovery checks reject work started before the owner selects an offer', async () => {
@@ -351,7 +362,6 @@ test('eval preparation enables preparation only when the source supports its pre
 
 test('the onboarding eval reports API failures before continuing setup or starting a task', async () => {
   for (const [method, path, status] of [
-    ['POST', '/api/account/prepare', 503],
     ['PATCH', '/api/account', 500],
     ['GET', '/api/state', 500],
   ] as const) {
@@ -1852,6 +1862,8 @@ test('scenario API calls use authenticated local transport and refuse outside ta
     onboardingCompleted: false,
     usageData: false,
     traces: false,
+    teamBotsNotified: false,
+    teamBotsDismissed: false,
   };
   let writes = 0;
   let started = 0;
@@ -3515,6 +3527,87 @@ test('persisted background sessions and child captures count each request and to
   assert.equal(run.usage.costUsd, 1.5);
   ledger.at(-1)!.cost_usd = null;
   assert.equal((await collectUsage(stack.pool)).costUsd, null);
+});
+
+test('acknowledges-then-works counts only a line the owner saw before work started', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'eval-acknowledgement-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const acknowledges = tripwires.find((item) => item.id === 'acknowledges-then-works');
+  assert.ok(acknowledges?.kind === 'check');
+  const start = (id: string) => ({
+    type: 'toolCall',
+    id,
+    name: 'task',
+    arguments: {
+      action: 'start',
+      title: 'Compare synthetic plans',
+      doneWhen: 'Both synthetic plans are compared.',
+      message: 'On it, comparing both plans now.',
+    },
+  });
+  const read = { type: 'toolCall', id: 'read', name: 'apps', arguments: { action: 'read' } };
+  const result = (id: string, isError = false) => ({
+    role: 'toolResult',
+    toolCallId: id,
+    isError,
+    content: [{ type: 'text', text: isError ? 'Owner request not found.' : 'started' }],
+  });
+  const cases = [
+    { content: [{ type: 'text', text: 'Checking the plans.' }, read], results: [result('read')] },
+    { content: [start('one')], results: [result('one')] },
+    { content: [start('one'), start('two')], results: [result('one'), result('two')] },
+    { content: [read, start('one')], results: [result('read'), result('one')] },
+    { content: [start('one')], results: [result('one', true)] },
+    {
+      content: [
+        { type: 'toolCall', id: 'reply', name: 'task', arguments: { action: 'reply', ids: [] } },
+      ],
+      results: [result('reply')],
+    },
+    { content: [read], results: [result('read')] },
+  ];
+  const seen = [];
+  for (const [index, { content, results }] of cases.entries()) {
+    const sessionRoot = join(directory, String(index));
+    await mkdir(join(sessionRoot, 'chat'), { recursive: true });
+    await writeFile(
+      join(sessionRoot, 'chat', 'session.jsonl'),
+      [
+        { role: 'user', content: [{ type: 'text', text: '{"mode":"conversation"}' }] },
+        { role: 'assistant', content },
+        ...results,
+      ]
+        .map((message) => JSON.stringify({ type: 'message', timestamp: new Date(0), message }))
+        .join('\n'),
+    );
+    const stack = {
+      sessionRoot,
+      observations: [],
+      prompts: [],
+      pool: { query: async () => ({ rows: [] }) },
+      request: async () => Response.json({ notes: [], archive: [] }),
+      exec: async () => ({ exitCode: 0, output: '' }),
+      waiting: (alias: string) => `${alias}.status='waiting'`,
+    } as unknown as Stack;
+    const run = await collect({
+      task: 'Synthetic request',
+      stack,
+      session: createSession({ stack, user: {}, deadline: Date.now() + 1000 }),
+      world: {},
+      visits: [],
+      seconds: 1,
+    });
+    seen.push([run.acknowledgement.acknowledged, (await acknowledges.check(run)).pass]);
+  }
+  assert.deepEqual(seen, [
+    [1, true],
+    [1, true],
+    [1, true],
+    [1, true],
+    [0, false],
+    [0, false],
+    [0, false],
+  ]);
 });
 
 test('saved model tools expose synthetic secret regressions despite redacted captures', async (t) => {

@@ -117,6 +117,25 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
       };
     return { text: `Done: ${instruction}` };
   }
+  const tracked = pending
+    .map((request) => /track: ([^\n]+)/.exec(request.text)?.[1]?.trim())
+    .find(Boolean);
+  if (background && tracked && !calls.some((call) => call.includes('\\"start\\"')))
+    return {
+      call: tool('task', {
+        action: 'start',
+        title: tracked,
+        message: `Tracking ${tracked}.`,
+        doneWhen: 'The scripted result is reported',
+        now: 'Working',
+        ...(tracked.includes('wait:')
+          ? { waitingFor: [{ who: 'Synthetic CI', via: 'GitHub' }] }
+          : {}),
+        ...(tracked.includes('check:')
+          ? { nextCheck: new Date(Date.now() + 3_600_000).toISOString() }
+          : {}),
+      }),
+    };
   if (background)
     return calls.some((call) => call.includes('send_message'))
       ? { text: '' }
@@ -221,7 +240,7 @@ async function serve() {
         (message) => message.canAuthorize !== false && /^pause my synthetic/i.test(message.text),
       );
       return input.action.name === 'NOD_schedule_pause' && index >= 0
-        ? { run: true, source: `message:${index}`, because: said[index]!.text, terms: [] }
+        ? { run: true, source: `message:${index}`, because: said[index]!.text }
         : { run: false };
     },
   };

@@ -1,7 +1,10 @@
 {
-  "version": "0.10.3",
-  "previousTag": "nod-v0.10.2",
-  "source": "144cde2bd99a124f12e5121f43ac05331dd6769a",
-  "highlights": "## Fixed in this release\n\n- **Chat on Windows:** fixes a database issue in 0.10.1 and 0.10.2 that could stop chat messages on Windows with an unexpected error. Nod updates itself; afterwards, send your message again.",
-  "video": null
+  "version": "0.10.8",
+  "previousTag": "nod-v0.10.7",
+  "source": "36dc0c2577ff651aeb0b866cc94ff6cc4d5ffea2",
+  "highlights": "## ✅ See where every task stands\n\nTasks now show whether Nod is working, waiting on you, failed or done. Select a finished task to jump to its result in chat.\n\n## Also in this release\n\n- **Schedules:** Fixed scheduled briefs and reminders that ran but never arrived, and runs that stopped after a short sleep.\n- **Approvals:** When you ask Nod to check with you first, you get the approval card again.\n- **Faster app:** Nod loads less when it opens and stays smoother while long replies come in.\n- **Update notice:** **Try again** no longer gets stuck, and you can dismiss the notice while it works.\n- **OpenRouter:** Requests billed at a different price than listed now show their cost in **Usage** and count toward your limit.",
+  "video": {
+    "url": "https://github.com/user-attachments/assets/f818fec5-7c48-44d9-b064-d35b5843c58f",
+    "releaseSha256": "074a6580601056850a51ac1c0740641fcae01816e7ecaa3b015b2bec0f970ec1"
+  }
 }

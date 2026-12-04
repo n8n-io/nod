@@ -42,6 +42,7 @@ export type RuntimeObservation = (
       status: 'succeeded' | 'failed' | 'cancelled';
       output?: unknown;
       error?: string;
+      failure?: MessageFailure;
       finishedAt: string;
       durationMs: number;
     }
@@ -113,6 +114,7 @@ export interface RuntimeContext {
   prompt: string;
   audioCaption?: string;
   background?: boolean;
+  scheduledRun?: boolean;
   scheduleCache?: 'short' | 'long';
   model?: ModelSelection;
   modelChosen?: boolean;
@@ -199,6 +201,7 @@ export interface RuntimeContext {
     presentation?: Presentation,
     handoff?: boolean,
   ): Promise<void>;
+  validatePresentation?(presentation: Presentation): Promise<void>;
   reactToMessage?(
     messageId: string,
     reaction: MessageReaction | null,
@@ -290,6 +293,7 @@ export interface RuntimeResult {
   waitingFor?: 'question' | 'approval' | 'credentials';
   message?: string;
   replyToMessageId?: string | null;
+  presentation?: Presentation;
   answerChoices?: AnswerChoices;
   handoffBrowserId?: string;
   result?: string;
@@ -437,6 +441,21 @@ export class ContextLimitError extends ModelRequestError {}
 export class OutputLimitError extends Error {}
 export class ToolFailureError extends Error {}
 export class InvalidToolCallsError extends ToolFailureError {}
+export const messageFailures = [
+  'invalid_presentation',
+  'invalid_arguments',
+  'empty_message',
+  'pick_with_final',
+  'delivery',
+] as const;
+export type MessageFailure = (typeof messageFailures)[number];
+export class MessageRejectedError extends Error {
+  reason: MessageFailure;
+  constructor(reason: MessageFailure, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.reason = reason;
+  }
+}
 export function modelOutputFailure(error: unknown): ModelFailure['kind'] | undefined {
   if (error instanceof OutputLimitError) return 'output_limit';
   if (error instanceof InvalidToolCallsError) return 'invalid_tool_calls';

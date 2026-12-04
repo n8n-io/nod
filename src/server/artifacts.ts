@@ -291,6 +291,28 @@ export function createArtifactService(options: {
       [options.ownerId, unique],
     );
   }
+  function resolvePublication(threadId: string, path: string, name?: string, page?: string) {
+    z.uuid().parse(threadId);
+    if (!path || path.length > 4096 || path.includes('\0') || path.includes('\\'))
+      throw new Error('A workspace file path is required.');
+    const base = `/workspace/${threadId}`;
+    const actual = posix.resolve(base, path);
+    if (!actual.startsWith(base + '/'))
+      throw new Error('Only files inside this workspace can be published.');
+    const file = posix.basename(actual);
+    const suffix = /\.(?:n8n\.json|tar\.gz)$/i.exec(file)?.[0] ?? extname(file);
+    if (page !== undefined && fileMimeType(actual) !== 'text/html')
+      throw new Error('Only an HTML file can update a page.');
+    return {
+      sourcePath: actual,
+      relativePath: posix.relative(base, actual),
+      fileName:
+        name && !name.toLowerCase().endsWith(suffix.toLowerCase())
+          ? `${name}${suffix}`
+          : name || file,
+      mimeType: fileMimeType(actual),
+    };
+  }
   async function publishArtifact(
     threadId: string,
     path: string,
@@ -305,76 +327,105 @@ export function createArtifactService(options: {
     onCreated?: (cleanup: () => Promise<void>) => void,
     page?: string,
   ) {
-    z.uuid().parse(threadId);
-    if (!path || path.length > 4096 || path.includes('\0') || path.includes('\\'))
-      throw new Error('A workspace file path is required.');
-    const base = `/workspace/${threadId}`;
-    const actual = posix.resolve(base, path);
-    if (!actual.startsWith(base + '/'))
-      throw new Error('Only files inside this workspace can be published.');
-    const file = posix.basename(actual);
-    const suffix = /\.(?:n8n\.json|tar\.gz)$/i.exec(file)?.[0] ?? extname(file);
-    const mimeType = fileMimeType(actual);
-    const kept = mimeType === 'text/html';
-    if (page !== undefined && !kept) throw new Error('Only an HTML file can update a page.');
-    const bytes = Buffer.from(
-      await read(threadId, posix.relative(base, actual), fileBytes, 'publication'),
+    const resolved = resolvePublication(threadId, path, name, page);
+    return publishResolved(
+      threadId,
+      resolved,
+      Buffer.from(await read(threadId, resolved.relativePath, fileBytes, 'publication')),
+      database,
+      onCreated,
+      page,
     );
-    const label =
-      name && !name.toLowerCase().endsWith(suffix.toLowerCase())
-        ? `${name}${suffix}`
-        : name || file;
-    if (!kept) return storeArtifact(bytes, label, mimeType, threadId, database, onCreated);
-    const publish = async (client: Pick<PoolClient, 'query'>) => {
-      let pageId = page === undefined ? undefined : z.uuid().parse(page).toLowerCase();
-      if (pageId) {
-        const known = await client.query(
-          'SELECT 1 FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL LIMIT 1',
-          [options.ownerId, pageId],
-        );
-        if (!known.rowCount) throw new Error('The page is unavailable.');
-      } else
-        pageId =
-          (
-            await client.query(
-              `SELECT page_id FROM artifacts WHERE owner_id=$1 AND thread_id=$2 AND source_path=$3
-               AND page_id IS NOT NULL AND deleting_at IS NULL ORDER BY created_at DESC,page_version DESC LIMIT 1`,
-              [options.ownerId, threadId, actual],
-            )
-          ).rows[0]?.page_id ?? randomUUID();
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
-        `page:${options.ownerId}:${pageId}`,
-      ]);
-      const latest = (
-        await client.query(
-          'SELECT * FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL ORDER BY page_version DESC LIMIT 1',
-          [options.ownerId, pageId],
-        )
-      ).rows[0];
-      if (!latest && page !== undefined) throw new Error('The page is unavailable.');
-      if (
-        !latest &&
+  }
+  async function planPage(
+    threadId: string,
+    resolved: ReturnType<typeof resolvePublication>,
+    bytes: Buffer,
+    client: Pick<PoolClient, 'query'>,
+    page?: string,
+  ): Promise<{
+    existing?: Artifact;
+    page?: { id: string; version: number; title: string; sourcePath: string };
+  }> {
+    if (resolved.mimeType !== 'text/html') {
+      if (page !== undefined) throw new Error('Only an HTML file can update a page.');
+      return {};
+    }
+    let pageId = page === undefined ? undefined : z.uuid().parse(page).toLowerCase();
+    if (pageId) {
+      const known = await client.query(
+        'SELECT 1 FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL LIMIT 1',
+        [options.ownerId, pageId],
+      );
+      if (!known.rowCount) throw new Error('The page is unavailable.');
+    } else
+      pageId =
         (
-          await client.query('SELECT 1 FROM artifacts WHERE owner_id=$1 AND page_id=$2 LIMIT 1', [
-            options.ownerId,
-            pageId,
-          ])
-        ).rowCount
+          await client.query(
+            `SELECT page_id FROM artifacts WHERE owner_id=$1 AND thread_id=$2 AND source_path=$3
+             AND page_id IS NOT NULL AND deleting_at IS NULL ORDER BY created_at DESC,page_version DESC LIMIT 1`,
+            [options.ownerId, threadId, resolved.sourcePath],
+          )
+        ).rows[0]?.page_id ?? randomUUID();
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      `page:${options.ownerId}:${pageId}`,
+    ]);
+    const latest = (
+      await client.query(
+        'SELECT * FROM artifacts WHERE owner_id=$1 AND page_id=$2 AND deleting_at IS NULL ORDER BY page_version DESC LIMIT 1',
+        [options.ownerId, pageId],
       )
-        pageId = randomUUID();
-      if (
-        latest &&
-        latest.thread_id === threadId &&
-        latest.size === bytes.length &&
-        (await readRow(latest)).equals(bytes)
-      )
-        return artifactView(latest);
-      return storeArtifact(bytes, label, mimeType, threadId, client, onCreated, false, {
+    ).rows[0];
+    if (!latest && page !== undefined) throw new Error('The page is unavailable.');
+    if (
+      !latest &&
+      (
+        await client.query('SELECT 1 FROM artifacts WHERE owner_id=$1 AND page_id=$2 LIMIT 1', [
+          options.ownerId,
+          pageId,
+        ])
+      ).rowCount
+    )
+      pageId = randomUUID();
+    if (
+      latest &&
+      latest.thread_id === threadId &&
+      latest.size === bytes.length &&
+      (await readRow(latest)).equals(bytes)
+    )
+      return { existing: artifactView(latest) };
+    return {
+      page: {
         id: pageId!,
         version: (latest?.page_version ?? 0) + 1,
-        title: pageTitle(bytes, label),
-        sourcePath: actual,
-      });
+        title: pageTitle(bytes, resolved.fileName),
+        sourcePath: resolved.sourcePath,
+      },
+    };
+  }
+  async function publishResolved(
+    threadId: string,
+    resolved: ReturnType<typeof resolvePublication>,
+    bytes: Buffer,
+    database?: Pick<PoolClient, 'query'>,
+    onCreated?: (cleanup: () => Promise<void>) => void,
+    page?: string,
+  ) {
+    const publish = async (client: Pick<PoolClient, 'query'>) => {
+      const plan = await planPage(threadId, resolved, bytes, client, page);
+      return (
+        plan.existing ??
+        storeArtifact(
+          bytes,
+          resolved.fileName,
+          resolved.mimeType,
+          threadId,
+          client,
+          onCreated,
+          false,
+          plan.page,
+        )
+      );
     };
     return database ? publish(database) : transact(publish);
   }
@@ -596,9 +647,11 @@ export function createArtifactService(options: {
     storeArtifact,
     storeUpload,
     publishArtifact,
+    planPage,
     listPages,
     readPage,
     deletePage,
+    resolvePublication,
     readArtifact,
     readThreadArtifacts,
     renewUploads,

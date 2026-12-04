@@ -1871,7 +1871,7 @@ test(
         const index = (input.userMessages ?? []).findLastIndex(
           (message: { text: string }) => message.text === text,
         );
-        return index < 0 ? { run: false } : { run: true, source: `message:${index}`, terms: [] };
+        return index < 0 ? { run: false } : { run: true, source: `message:${index}` };
       };
       t.beforeEach(() => {
         aligned = false;
@@ -1917,7 +1917,7 @@ test(
           if (yes && typeof yes === 'object') return yes;
           return {
             run: yes,
-            ...(yes === true ? { source: cite(input), terms: [] } : {}),
+            ...(yes === true ? { source: cite(input) } : {}),
             ...(ruled ? { rule: true } : {}),
           };
         },
@@ -2389,9 +2389,11 @@ test(
         await finish(empty.turnId, 'cancelled');
 
         const invented = await begin('Email Ana the synthetic invoice.');
-        aligned = () => ({ run: true, source: 'message:99', terms: [] });
+        aligned = () => ({ run: true, source: 'message:99' });
         await checkWith(invented);
-        assert.deepEqual(unusable(), [{ name: 'TrustCheckUnusable', code: 'basis_rejected' }]);
+        assert.deepEqual(unusable(), [
+          { name: 'TrustCheckUnusable', code: 'basis_rejected:out_of_range' },
+        ]);
         await finish(invented.turnId, 'cancelled');
 
         const declined = await begin('Email Ana the synthetic invoice.');
@@ -2427,7 +2429,7 @@ test(
               args.step === 'click' &&
               args.control?.[0]?.name === 'Create' &&
               index >= 0
-              ? { run: true, source: `message:${index}`, terms: [] }
+              ? { run: true, source: `message:${index}` }
               : false;
           };
 
@@ -2653,7 +2655,6 @@ test(
             review: async (_instructions, input) => ({
               run: true,
               source: cite(input),
-              terms: [],
             }),
           });
           const args = email('ana@example.test');
@@ -3393,7 +3394,7 @@ test(
             () => {
               throw new Error('Synthetic checker failure.');
             },
-            () => ({ run: true, source: 'schedule:9', terms: [] }),
+            () => ({ run: true, source: 'schedule:9' }),
           ]) {
             aligned = undecided;
             for (const turn of [event, authorized])
@@ -6106,3 +6107,43 @@ test(
     }
   },
 );
+
+test('trust.answer bounds reply interpretation with a timeout and honors caller cancellation', async () => {
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createTrust } = await import('../src/server/trust.ts');
+  let receivedSignal: AbortSignal | undefined;
+  let releaseCurate = () => {};
+  const trust = createTrust({
+    review: (_instructions: string, _input: unknown, signal?: AbortSignal) => {
+      receivedSignal = signal;
+      return new Promise((_resolve, reject) => {
+        const onAbort = () => reject(signal?.reason ?? new DOMException('Cancelled', 'AbortError'));
+        releaseCurate = onAbort;
+        if (signal?.aborted) return onAbort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+    ownerWords: async () => ({ current: '', recent: [], rules: '', schedule: null }),
+  } as unknown as Parameters<typeof createTrust>[0]);
+
+  const stop = new AbortController();
+  const pending = (
+    trust.answer as (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>
+  )('Yes, send the synthetic report now.', stop.signal);
+  pending.catch(() => {});
+  try {
+    await delay(10);
+    assert.ok(receivedSignal);
+    stop.abort(new DOMException('Stopped by owner', 'AbortError'));
+    const outcome = await Promise.race([
+      pending.then(
+        () => 'resolved',
+        () => 'aborted',
+      ),
+      delay(200).then(() => 'hung'),
+    ]);
+    assert.equal(outcome, 'aborted');
+  } finally {
+    releaseCurate();
+  }
+});
