@@ -148,13 +148,17 @@ export function createSession(options: {
 
   async function lastReply() {
     const id = await thread();
-    const row = (
+    const rows = (
       await pool.query(
-        "SELECT text,to_jsonb(m)->'presentation' AS presentation FROM messages m WHERE thread_id=$1 AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 1",
+        "SELECT text,to_jsonb(m)->'presentation' AS presentation FROM messages m WHERE thread_id=$1 AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 10",
         [id],
       )
-    ).rows[0];
-    return row ? replyText({ text: row.text, presentation: row.presentation }) : '';
+    ).rows;
+    for (const row of rows) {
+      const text = replyText({ text: row.text, presentation: row.presentation });
+      if (text) return text;
+    }
+    return '';
   }
 
   async function credentialForm(text: string) {
