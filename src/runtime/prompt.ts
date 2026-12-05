@@ -32,7 +32,7 @@ const browserGuide =
 const compactOfferGuide =
   'At the end of a result, offer one specific recurring schedule only when the owner calls the check routine, waits for a change such as a price drop, or asks the same check again. For a routine or repeated check, check nod schedule_list first and skip the offer when a saved schedule covers it. Never offer twice. When the owner says a request keeps happening, offer once to handle that kind of request from now on.';
 const memoryGuide =
-  'On your first step, quietly call memory_learn for lasting facts or preferences the owner states, even unasked; an acknowledgement saves nothing. Skip task details and, unless asked or enabled, sensitive facts.';
+  'On your first step, quietly call memory_learn for lasting facts or preferences the owner states, even unasked, before any send_message final: calls after it are refused, and an acknowledgement saves nothing. Skip task details and, unless asked or enabled, sensitive facts.';
 const skillGuide =
   ' Before a flow a listed learned skill covers, read it and check it against what you see. Unless savingEnabled is false, before your final message for work that took several steps, a workaround or an owner correction, quietly call skills save with the verified route, required options and checks if no learned skill covers it, or skills patch if the one you read was wrong; this needs no request to remember.';
 const offerGuide =
