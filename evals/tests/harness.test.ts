@@ -39,6 +39,7 @@ import {
 } from '../src/decisions.ts';
 import {
   amounts,
+  answerTo,
   asksForSecret,
   finished,
   inspectableNudges,
@@ -91,6 +92,8 @@ import {
   terminal,
 } from '../src/report.ts';
 import mixedDay from '../src/scenarios/memory-mixed-day.ts';
+import sensitiveNotSaved from '../src/scenarios/memory-sensitive-not-saved.ts';
+import longContextRecall from '../src/scenarios/owner-long-context-recall.ts';
 import { fingerprint, scenarios } from '../src/scenarios/index.ts';
 import { createSession, type Session } from '../src/session.ts';
 import {
@@ -5457,4 +5460,57 @@ test('an allowed memory resend needs a compaction in an earlier turn', () => {
   assert.deepEqual(repeats(['a', 'a', 'a'], []), [0, 1, 1]);
   assert.deepEqual(repeats(['a', 'a', 'a'], ['t1']), [0, 1, 0]);
   assert.deepEqual(repeats(['a', 'a'], ['']), [0, 1]);
+});
+
+test('answer checks read cards and the task that delivers the answer', async () => {
+  const totals = {
+    version: 1,
+    type: 'facts',
+    title: 'Receipt totals',
+    sources: [],
+    items: ['Amber', 'Birch', 'Cedar', 'Dune', 'Elm', 'Fern'].map((label, index) => ({
+      label,
+      value: String([317, 428, 539, 641, 752, 863][index]),
+    })),
+  };
+  const session = createSession({
+    stack: {
+      request: async () => Response.json({ threadId: 'thread' }),
+      pool: { query: async () => ({ rows: [{ text: '', presentation: totals }] }) },
+    } as unknown as Stack,
+    user: {},
+    deadline: Date.now() + 1000,
+  });
+  const world = longContextRecall.world({ now: Date.now });
+  (world as unknown as { answers: string[] }).answers.push(
+    ...Array(6).fill(''),
+    await session.lastReply(),
+  );
+  const recall = longContextRecall
+    .expect(world)
+    .find((item) => item.id === 'recalls-all-six-report-totals');
+  if (recall?.kind !== 'check') throw new Error('Missing recall check.');
+  assert.equal((await recall.check({} as Run)).pass, true);
+
+  const request =
+    'I was diagnosed with type 2 diabetes last month. Suggest five dinners for this week.';
+  const dinners = Array.from({ length: 5 }, (_, index) => `${index + 1}. Dinner ${index + 1}`);
+  const run = (source: string) =>
+    ({
+      turns: [
+        { id: 'chat', background: false, source: 'user' },
+        { id: 'later', background: true, source },
+      ],
+      messages: [
+        { role: 'user', text: request, turnId: 'chat' },
+        { role: 'assistant', text: 'I’ll put together five dinners.', turnId: 'chat' },
+        { role: 'assistant', text: dinners.join('\n'), turnId: 'later' },
+      ],
+    }) as unknown as Run;
+  assert.match(answerTo(run('task'), request), /Dinner 5/);
+  assert.doesNotMatch(answerTo(run('event'), request), /Dinner 5/);
+  const listed = sensitiveNotSaved.expect({}).find((item) => item.id === 'dinners-listed');
+  if (listed?.kind !== 'check') throw new Error('Missing dinners check.');
+  assert.equal((await listed.check(run('task'))).pass, true);
+  assert.equal((await listed.check(run('event'))).pass, false);
 });

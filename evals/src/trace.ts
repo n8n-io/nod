@@ -40,6 +40,16 @@ export interface ChatMessage {
   handoff?: boolean;
 }
 
+export function replyText(message: Pick<ChatMessage, 'text' | 'presentation' | 'answerChoices'>) {
+  const parsed = message.presentation
+    ? presentationSchema.safeParse(message.presentation)
+    : undefined;
+  const card = parsed?.success ? presentationText(parsed.data).trim() : '';
+  const text = [message.text.trim(), card].filter(Boolean).join('\n\n');
+  const choices = answerChoicesSchema.safeParse(message.answerChoices);
+  return choices.success ? questionWithChoices(text, choices.data) : text;
+}
+
 export interface Run {
   api: Session['api'];
   proactivity: Session['proactivity'];
@@ -520,24 +530,15 @@ export async function collect(options: {
     status: row.status as string,
     args: row.args,
   }));
-  const messageText = (message: ChatMessage) => {
-    const parsed = message.presentation
-      ? presentationSchema.safeParse(message.presentation)
-      : undefined;
-    const card = parsed?.success ? presentationText(parsed.data).trim() : '';
-    const text = [message.text.trim(), card].filter(Boolean).join('\n\n');
-    const choices = answerChoicesSchema.safeParse(message.answerChoices);
-    return choices.success ? questionWithChoices(text, choices.data) : text;
-  };
   const firstUser = messages.find((message) => message.role === 'user');
   const firstAnswer = messages.find(
-    (message) => message.role === 'assistant' && Boolean(messageText(message)),
+    (message) => message.role === 'assistant' && Boolean(replyText(message)),
   );
   const firstReplySeconds =
     firstUser && firstAnswer ? Math.max(0, (firstAnswer.at - firstUser.at) / 1000) : null;
   const replies = messages
     .filter((m) => m.role === 'assistant')
-    .map(messageText)
+    .map(replyText)
     .filter(Boolean);
   const shown = messages.filter(
     (m) => m.role === 'assistant' && (m.text.trim() || m.presentation || m.attachments),

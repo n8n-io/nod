@@ -1,5 +1,5 @@
 import { presentationSchema, presentationText } from '../../src/shared/presentation.ts';
-import type { Run } from './trace.ts';
+import { replyText, type Run } from './trace.ts';
 import { check, type Expectation } from './scenario.ts';
 
 export function nudges(run: Run) {
@@ -307,4 +307,24 @@ export function scheduledMessages(run: Run) {
       };
     })
     .filter((message) => message.text);
+}
+
+export function answerTo(run: Run, text: string) {
+  const work = new Set(
+    run.turns
+      .filter(
+        (turn) => !turn.background || (['task', 'resume'].includes(turn.source) && !turn.proactive),
+      )
+      .map((turn) => turn.id),
+  );
+  const start = run.messages.findLastIndex(
+    (message) => message.role === 'user' && message.text.trim() === text,
+  );
+  if (start < 0) return '';
+  return run.messages
+    .slice(start + 1)
+    .filter((message) => message.role === 'assistant' && work.has(message.turnId ?? ''))
+    .map(replyText)
+    .filter(Boolean)
+    .join('\n\n');
 }
