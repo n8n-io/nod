@@ -43,7 +43,11 @@ export const apiKeyModelProviders = [
 
 export const apiKeyConnectionProviders = [...apiKeyModelProviders, 'elevenlabs'] as const;
 export const modelProviders = [...apiKeyModelProviders, 'bifrost', 'compatible'] as const;
-export type ModelProvider = (typeof apiKeyConnectionProviders)[number] | 'bifrost' | 'compatible';
+export type ModelProvider =
+  | (typeof apiKeyConnectionProviders)[number]
+  | 'bifrost'
+  | 'compatible'
+  | 'compatible-speech';
 export const usesServerAddress = (provider: ModelProvider) =>
   provider === 'compatible' || provider === 'bifrost';
 export type ModelMethod = 'api_key' | 'subscription' | 'oauth';
@@ -339,6 +343,7 @@ export const modelProviderNames = {
   'zai-coding-cn': 'Z.AI Coding China',
   bifrost: 'Bifrost',
   compatible: 'OpenAI-compatible',
+  'compatible-speech': 'Transcription server',
 } as const satisfies Record<ModelProvider, string>;
 
 export const modelProviderInfo: Record<
@@ -492,6 +497,7 @@ export const modelProviderInfo: Record<
   'zai-coding-cn': { keyUrl: 'open.bigmodel.cn', env: 'ZAI_CODING_CN_API_KEY', catalog: 'bundled' },
   bifrost: { keyUrl: '', env: 'BIFROST_API_KEY', catalog: 'account' },
   compatible: { keyUrl: '', env: 'OPENAI_COMPATIBLE_API_KEY', catalog: 'account' },
+  'compatible-speech': { keyUrl: '', env: '', catalog: 'account', speechOnly: true },
 };
 
 export const bedrockRegionPattern = /^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/;
