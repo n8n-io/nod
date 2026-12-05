@@ -90,7 +90,7 @@ Selection can make mistakes. If a call fails or returns invalid data, Nod keeps 
 
 ## How the model saves memory
 
-The memory tools are actions of Pi's `memory` tool. Pi never writes a note. `memory_learn` names the owner's messages, and the memory model writes the notes from them. Pi calls it on its first step, before its final message, when the owner states a lasting fact or preference, such as where they live or how they sign emails, even when they don't say "remember" and Pi only acknowledges the message. A call after the final message is refused. It skips task details, and sensitive facts unless sensitive topics are on or the owner asks. The shorter prompt for small context windows only tells Pi to save lasting stated facts quietly.
+The memory tools are actions of Pi's `memory` tool. Pi never writes a note. `memory_learn` names the owner's messages, and the memory model writes the notes from them. Pi calls it in its first response, next to its short opening line and before its final message, when the owner states a lasting fact or preference, such as where they live or how they sign emails, even when they don't say "remember" and Pi only acknowledges the message. A call after the final message is refused. It skips task details, and sensitive facts unless sensitive topics are on or the owner asks. The shorter prompt for small context windows only tells Pi to save lasting stated facts quietly.
 
 ```mermaid
 flowchart LR
