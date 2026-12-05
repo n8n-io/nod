@@ -6411,7 +6411,7 @@ test(
   },
 );
 
-test('a transcription server gets the recording once with its key, and its failures stay with it', async () => {
+test('a transcription server gets the recording once as 16 kHz WAV with its key, and its failures stay with it', async () => {
   const audio = { bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/ogg', name: 'voice.ogg' };
   const requests: { url: string; init: RequestInit }[] = [];
   const usage: import('../src/ports/provider-usage.ts').ProviderUsageEvent[] = [];
@@ -6444,9 +6444,46 @@ test('a transcription server gets the recording once with its key, and its failu
   assert.deepEqual(requests[0]!.init.headers, { Authorization: 'Bearer fixture-never-live' });
   const body = requests[0]!.init.body as FormData;
   assert.equal(body.get('model'), 'large-v3');
-  assert.deepEqual(new Uint8Array(await (body.get('file') as File).arrayBuffer()), audio.bytes);
+  const unreadable = body.get('file') as File;
+  assert.equal(unreadable.name, 'voice.ogg');
+  assert.equal(unreadable.type, 'audio/ogg');
+  assert.deepEqual(new Uint8Array(await unreadable.arrayBuffer()), audio.bytes);
   assert.equal(usage.at(-1)!.provider, 'compatible-speech');
   assert.equal(usage.at(-1)!.status, 'succeeded');
+
+  const frames = 24000;
+  const stereo = Buffer.alloc(44 + frames * 4);
+  stereo.write('RIFF', 0);
+  stereo.writeUInt32LE(stereo.length - 8, 4);
+  stereo.write('WAVEfmt ', 8);
+  stereo.writeUInt32LE(16, 16);
+  stereo.writeUInt16LE(1, 20);
+  stereo.writeUInt16LE(2, 22);
+  stereo.writeUInt32LE(48000, 24);
+  stereo.writeUInt32LE(48000 * 4, 28);
+  stereo.writeUInt16LE(4, 32);
+  stereo.writeUInt16LE(16, 34);
+  stereo.write('data', 36);
+  stereo.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i++) {
+    const value = Math.round(Math.sin((i * 2 * Math.PI * 440) / 48000) * 12000);
+    stereo.writeInt16LE(value, 44 + i * 4);
+    stereo.writeInt16LE(value, 46 + i * 4);
+  }
+  await provider(() => Response.json({ text: 'Synthetic voice note.' })).transcribe({
+    bytes: stereo,
+    mimeType: 'audio/x-wav',
+    name: 'note.48k.wave',
+  });
+  const converted = (requests.at(-1)!.init.body as FormData).get('file') as File;
+  assert.equal(converted.name, 'note.48k.wav');
+  assert.equal(converted.type, 'audio/wav');
+  const sent = Buffer.from(await converted.arrayBuffer());
+  assert.equal(sent.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(sent.readUInt16LE(22), 1);
+  assert.equal(sent.readUInt32LE(24), 16000);
+  assert.equal(sent.readUInt16LE(34), 16);
+  assert.ok(Math.abs(sent.readUInt32LE(40) / 2 - 8000) < 4);
 
   await assert.rejects(
     provider(() => {

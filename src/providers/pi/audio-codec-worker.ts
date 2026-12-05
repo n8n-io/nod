@@ -5,15 +5,21 @@ process.once('disconnect', () => process.exit(0));
 process.once('message', async (raw: unknown) => {
   try {
     if (!raw || typeof raw !== 'object') throw new Error('format');
-    const request = raw as { bytes?: unknown; mimeType?: unknown };
+    const request = raw as { bytes?: unknown; mimeType?: unknown; seconds?: unknown };
     if (
       !(request.bytes instanceof Uint8Array) ||
       !request.bytes.byteLength ||
       request.bytes.byteLength > 25 * 1024 * 1024 ||
-      typeof request.mimeType !== 'string'
+      typeof request.mimeType !== 'string' ||
+      !Number.isInteger(request.seconds) ||
+      (request.seconds as number) < 1
     )
       throw new Error('format');
-    const samples = await decodeLocalAudio(request.bytes, request.mimeType);
+    const samples = await decodeLocalAudio(
+      request.bytes,
+      request.mimeType,
+      request.seconds as number,
+    );
     const bytes = new Uint8Array(44 + samples.length * 2);
     const view = new DataView(bytes.buffer);
     bytes.set(Buffer.from('RIFF'), 0);

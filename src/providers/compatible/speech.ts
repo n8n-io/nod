@@ -2,9 +2,26 @@ import { randomUUID } from 'node:crypto';
 import { SpeechProviderError, type SpeechProvider } from '../../ports/speech.ts';
 import type { ProviderUsageEvent } from '../../ports/provider-usage.ts';
 import { nodFetch } from '../attribution.ts';
+import { normalizeAgentAudio } from '../pi/audio-codec.ts';
 import { readSpeechResponse } from '../speech.ts';
 
 type TranscriptionServer = { url: string; key?: string; model?: string };
+type Recording = Parameters<NonNullable<SpeechProvider['transcribe']>>[0];
+
+const wavSeconds = Math.floor((25_000_000 - 44) / 32_000);
+
+async function wavRecording(audio: Recording, signal?: AbortSignal): Promise<Recording> {
+  try {
+    return {
+      bytes: await normalizeAgentAudio(audio.bytes, audio.mimeType, signal, wavSeconds),
+      mimeType: 'audio/wav',
+      name: `${audio.name.replace(/\.[^./]*$/, '') || 'voice'}.wav`,
+    };
+  } catch {
+    signal?.throwIfAborted();
+    return audio;
+  }
+}
 
 export function createCompatibleTranscriptionProvider(options: {
   connection: () => Promise<TranscriptionServer | undefined>;
@@ -16,7 +33,7 @@ export function createCompatibleTranscriptionProvider(options: {
     signal?.throwIfAborted();
     const server = await options.connection();
     if (!server) throw new Error('Voice transcription is not configured.');
-    signal?.throwIfAborted();
+    const upload = await wavRecording(audio, signal);
     const started = Date.now();
     const model = server.model || 'whisper-1';
     const usage: ProviderUsageEvent = {
@@ -36,8 +53,8 @@ export function createCompatibleTranscriptionProvider(options: {
       body.set('response_format', 'json');
       body.set(
         'file',
-        new Blob([Uint8Array.from(audio.bytes)], { type: audio.mimeType }),
-        audio.name,
+        new Blob([Uint8Array.from(upload.bytes)], { type: upload.mimeType }),
+        upload.name,
       );
       const response = await request(`${server.url}/audio/transcriptions`, {
         method: 'POST',
