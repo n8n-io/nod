@@ -86,6 +86,29 @@ function supportedModel(model: Model<Api>): Model<Api> {
   return model;
 }
 
+const zeroRate = z.union([z.literal(0), z.string().regex(/^0(?:\.0+)?$/)]);
+const freePricing = z
+  .object({
+    prompt: zeroRate,
+    completion: zeroRate,
+    request: zeroRate,
+    input_cache_read: zeroRate,
+    input_cache_write: zeroRate,
+    internal_reasoning: zeroRate,
+  })
+  .catchall(zeroRate);
+const freeModelId = /[-:/]free$/;
+
+function freeOpenCodeModel(model: Model<Api>) {
+  return (
+    model.provider === 'opencode' &&
+    freeModelId.test(model.id) &&
+    model.cost.input === 0 &&
+    model.cost.output === 0 &&
+    Object.values(model.cost).every((rate) => rate === 0)
+  );
+}
+
 const resource = 'https://api.openai.com/v1';
 
 const routers = {
@@ -369,6 +392,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
   function definition(model: Model<Api>): ModelDefinition {
     model = supportedModel(model);
     return {
+      ...(freeOpenCodeModel(model) ? { free: true } : {}),
       choice: {
         id: model.id,
         name: model.name,
@@ -436,6 +460,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       found.data,
       z.object({
         id: z.string().min(1).max(200),
+        pricing: z.unknown().optional(),
         context_length: size,
         context_window: size,
         max_model_len: size,
@@ -444,6 +469,19 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           .optional()
           .catch(undefined),
       }),
+    );
+    const freeIds = new Set(
+      listed.some((entry) => entry.pricing === undefined && freeModelId.test(entry.id))
+        ? (await runtime())
+            .getModels('opencode')
+            .filter(
+              (model) =>
+                model.baseUrl === found.url &&
+                model.api === 'openai-completions' &&
+                freeOpenCodeModel(model),
+            )
+            .map((model) => model.id)
+        : [],
     );
     const root = found.url.replace(/\/v1$/, '');
     const serverJson = (path: string, init: RequestInit = {}) =>
@@ -516,26 +554,31 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
                   .map((model) => model.context_length)),
           );
           const price = bifrostPrice(prices, entry.id);
-          return [
-            definition({
-              id: entry.id,
-              name: entry.id,
-              api: 'openai-completions',
-              provider,
-              baseUrl: found.url,
-              compat: {
-                supportsStore: false,
-                supportsDeveloperRole: false,
-                maxTokensField: 'max_tokens',
-              },
-              reasoning: !!thinkingLevelMap,
-              thinkingLevelMap,
-              input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
-              contextWindow,
-              maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
-              cost: bifrostCost(price),
-            } as Model<Api>),
-          ];
+          const model = definition({
+            id: entry.id,
+            name: entry.id,
+            api: 'openai-completions',
+            provider,
+            baseUrl: found.url,
+            compat: {
+              supportsStore: false,
+              supportsDeveloperRole: false,
+              maxTokensField: 'max_tokens',
+            },
+            reasoning: !!thinkingLevelMap,
+            thinkingLevelMap,
+            input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
+            contextWindow,
+            maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
+            cost: bifrostCost(price),
+          } as Model<Api>);
+          if (
+            entry.pricing === undefined
+              ? freeIds.has(entry.id)
+              : freeModelId.test(entry.id) && freePricing.safeParse(entry.pricing).success
+          )
+            model.free = true;
+          return [model];
         }),
       );
       models.push(...batch.flat());
@@ -1344,8 +1387,12 @@ export async function createPiModelRuntime(
     access.definition.spec as unknown as Model<Api>,
     access.textModel?.definition.spec as unknown as Model<Api> | undefined,
   ).model;
+  const definitions = [
+    access.definition,
+    ...(access.textModel ? [access.textModel.definition] : []),
+  ];
   runtime.registerProvider(provider, {
-    models: [access.definition, ...(access.textModel ? [access.textModel.definition] : [])].map(
+    models: definitions.map(
       ({ spec }) => modelContext(supportedModel(spec as unknown as Model<Api>), limits).model,
     ) as unknown as ProviderModelConfig[],
   });
@@ -1556,7 +1603,14 @@ export async function createPiModelRuntime(
           : body;
         settleBudget = await access.reserve?.(() => {
           const prices = target.cost;
-          return boundedPrice(prices)
+          const free = definitions.some(
+            (definition) =>
+              definition.free &&
+              definition.choice.id === target.id &&
+              definition.spec.provider === target.provider &&
+              definition.spec.baseUrl === target.baseUrl,
+          );
+          return boundedPrice(prices, free)
             ? (Buffer.byteLength(JSON.stringify(prepared)) *
                 Math.max(prices.input * 2, prices.cacheWrite, prices.cacheRead) +
                 output * prices.output) /

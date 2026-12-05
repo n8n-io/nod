@@ -5392,6 +5392,62 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(owner.view().unpricedPreparationModel, undefined);
   });
 
+  test('compatible preparation distinguishes catalog-confirmed free models from unknown prices', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    const rates = {
+      prompt: '0',
+      completion: '0.00',
+      request: 0,
+      input_cache_read: 0,
+      input_cache_write: 0,
+      internal_reasoning: 0,
+    };
+    const entries = [
+      { id: 'hy4-flash-free' },
+      { id: 'fixture-partial-free', pricing: { prompt: '0', completion: '0' } },
+      { id: 'fixture-cache-free', pricing: { ...rates, input_cache_write: 1 } },
+      { id: 'fixture-free', pricing: rates },
+      { id: 'fixture-unpriced', pricing: { prompt: '0', completion: '0' } },
+      { id: 'fixture-fee-free', pricing: { prompt: '0', completion: '0', request: '0.01' } },
+      { id: 'fixture-missing-free', pricing: { prompt: '0' } },
+      { id: 'fixture-null-free', pricing: { prompt: null, completion: '' } },
+    ];
+    const backend = createPiModelBackend({
+      fetch: async (url) =>
+        String(url).endsWith('/v1/models') && !String(url).endsWith('/api/v1/models')
+          ? Response.json({ data: entries })
+          : new Response(null, { status: 404 }),
+    });
+    const owner = await f.create('fixture-free-preparation', backend);
+    const thirdParty = await owner.addEndpoint('https://models.example.test/v1');
+    const official = await owner.addEndpoint('https://opencode.ai/inference/openai/v1');
+    for (const [connectionId, modelId, free] of [
+      [thirdParty, 'hy4-flash-free', false],
+      [official, 'hy4-flash-free', true],
+      [thirdParty, 'fixture-free', true],
+      [thirdParty, 'fixture-partial-free', false],
+      [thirdParty, 'fixture-cache-free', false],
+      [thirdParty, 'fixture-unpriced', false],
+      [thirdParty, 'fixture-fee-free', false],
+      [thirdParty, 'fixture-missing-free', false],
+      [thirdParty, 'fixture-null-free', false],
+    ] as const) {
+      await owner.select({ connectionId, modelId, effort: 'off' });
+      assert.equal(owner.view().unpricedPreparationModel, free ? undefined : modelId);
+    }
+    await owner.select({ connectionId: official, modelId: 'hy4-flash-free', effort: 'off' });
+    entries[0] = {
+      id: 'hy4-flash-free',
+      pricing: { prompt: '0', completion: '0', request: '0.01' },
+    };
+    await owner.refreshCatalog(official);
+    assert.equal(owner.unpricedPreparationModel(), 'hy4-flash-free');
+    const zen = await owner.addKey('opencode', 'fixture-zen-key');
+    await owner.select({ connectionId: zen, modelId: 'hy4-flash-free', effort: 'off' });
+    assert.equal(owner.unpricedPreparationModel(), undefined);
+  });
+
   test('classification keeps subscription access on the approved small model', async (t) => {
     const f = await fixture(t);
     const catalog = await f.backend.catalog('openai', 'api_key', {

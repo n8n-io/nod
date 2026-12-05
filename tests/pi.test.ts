@@ -14592,8 +14592,8 @@ test('invalid tool calls stop before another model request and a valid repair re
 
 test('preparation reserves model cost before dispatch and blocks a request without a price', async () => {
   const { piModelTrace } = await import('../src/providers/pi/traces.ts');
-  for (const price of ['known', 'missing', 'negative']) {
-    const priced = price === 'known';
+  for (const price of ['known', 'free', 'other-endpoint', 'missing', 'negative']) {
+    const priced = price === 'known' || price === 'free';
     let calls = 0;
     let reservations = 0;
     const settlements: Array<number | null> = [];
@@ -14602,16 +14602,18 @@ test('preparation reserves model cost before dispatch and blocks a request witho
       ...base,
       definition: {
         ...base.definition!,
+        ...(price === 'free' || price === 'other-endpoint' ? { free: true as const } : {}),
         spec: {
           ...base.definition!.spec,
-          cost: priced
-            ? { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 2 }
-            : {
-                input: price === 'negative' ? -1 : 0,
-                output: price === 'negative' ? 2 : 0,
-                cacheRead: 0,
-                cacheWrite: 0,
-              },
+          cost:
+            price === 'known'
+              ? { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 2 }
+              : {
+                  input: price === 'negative' ? -1 : 0,
+                  output: price === 'negative' ? 2 : 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                },
         },
       },
       reserve: async (estimate) => {
@@ -14622,7 +14624,8 @@ test('preparation reserves model cost before dispatch and blocks a request witho
           assert.equal(maximum, null);
           throw new Error('Synthetic preparation price is unknown.');
         }
-        assert.ok(maximum !== null && maximum > 0 && maximum < 0.02);
+        if (price === 'free') assert.equal(maximum, 0);
+        else assert.ok(maximum !== null && maximum > 0 && maximum < 0.02);
         return async (spent) => {
           settlements.push(spent);
         };
@@ -14633,7 +14636,7 @@ test('preparation reserves model cost before dispatch and blocks a request witho
       trace: (call) => traced.push(call),
     });
     const result = await runtime.completeSimple(
-      model,
+      price === 'other-endpoint' ? { ...model, baseUrl: 'https://other.example.test/v1' } : model,
       {
         messages: [{ role: 'user', content: 'Synthetic budget check', timestamp: 1 }],
       },

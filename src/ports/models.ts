@@ -65,6 +65,7 @@ export class ModelCatalogError extends Error {
 export interface ModelDefinition {
   choice: ModelChoice;
   spec: Record<string, unknown>;
+  free?: true;
 }
 
 export interface ModelAccess {
