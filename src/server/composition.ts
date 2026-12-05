@@ -2743,6 +2743,7 @@ async function initializeApplication(
     planningTasks: onboardingSuggestions.planning,
     phoneOffer: phoneOffer.pending,
     sleepNotice: sleepNotice?.pending,
+    ownerChannel: () => channels?.ownerChannel() ?? Promise.resolve('web'),
     computer,
     saveLogin: (login) => vault.saveLogin(login),
     configuration: () => {

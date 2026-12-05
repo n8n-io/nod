@@ -15,7 +15,12 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
 import type { PoolClient } from 'pg';
 import type { SpeechService } from './speech.ts';
-import { messageInput, registerAudioMessages } from './audio-messages.ts';
+import {
+  checkReplyIn,
+  messageInput,
+  registerAudioMessages,
+  replyChannel,
+} from './audio-messages.ts';
 import { messageTooLongError } from '../shared/message-limits.ts';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
@@ -293,6 +298,7 @@ export interface AppDependencies {
   planningTasks?: () => string | undefined;
   phoneOffer?: () => Promise<PhoneOffer | undefined>;
   sleepNotice?: () => Promise<boolean>;
+  ownerChannel?: () => Promise<string>;
   rateLimit?: boolean;
 }
 
@@ -929,7 +935,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   app.post('/api/messages', textMessageOptions, async (request) => {
     const arrival = stopSignal();
-    const input = messageInput
+    const { replyIn, ...input } = messageInput
       .refine((value) => value.text.length > 0 || value.attachmentIds.length > 0)
       .refine(
         (value) =>
@@ -954,6 +960,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
             value.attachmentIds.length === 0),
       )
       .parse(request.body);
+    checkReplyIn(replyIn, input);
     const clientMessageId = input.clientMessageId ?? randomUUID();
     if (
       input.text.trim().toLowerCase() === '/clear' &&
@@ -988,6 +995,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         new Error('Configure an agent provider before starting a conversation.'),
         { statusCode: 503 },
       );
+    const channel = await replyChannel(dependencies, replyIn);
     const result = await pool.query(
       'SELECT * FROM artifacts WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND deleting_at IS NULL',
       [input.attachmentIds, ownerId],
@@ -1000,7 +1008,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         artifactView(result.rows.find((artifact) => artifact.id === id)!),
       ),
       {
-        channel: 'web',
+        channel,
         displayText: input.displayText,
         replyToMessageId: input.replyToMessageId,
         replyQuote: input.replyQuote,
