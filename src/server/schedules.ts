@@ -14,7 +14,18 @@ import type {
   TurnStatus,
 } from '../shared/contracts.ts';
 import { abortTurns, cancelTurns, lockThread, type enqueueTurn } from './thread.ts';
-import { modelSelectionInput } from './models.ts';
+import {
+  createSchema,
+  historySchema,
+  observationSchema,
+  patchSchedule,
+  previewSchedule,
+  runSchedule,
+  scheduleModel,
+  timingSchema,
+  updateSchema,
+  workRoutes,
+} from './work-api.ts';
 import {
   canReuseWorkCost,
   repriceUsd,
@@ -76,54 +87,7 @@ const runJoins = `${runTurn}
       AND jsonb_array_length(m.attachments)>0
     ORDER BY st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
   ) files ON true`;
-const timingSchema = z.object({
-  kind: z.enum(['once', 'recurring']).default('recurring'),
-  cron: z.string().trim().min(1).nullable().optional(),
-  runAt: z.iso.datetime({ offset: true }).nullable().optional(),
-  timeZone: z.string().trim().min(1),
-});
-const observationFields = {
-  sourceUrl: z.url({ protocol: /^https?$/ }),
-  summary: z.string().trim().min(1),
-};
-const verifiedObservationSchema = z
-  .object({
-    status: z.literal('verified'),
-    ...observationFields,
-    value: z.string().trim().min(1),
-  })
-  .strict();
-const observationSchema = z.discriminatedUnion('status', [
-  verifiedObservationSchema,
-  z.object({ status: z.literal('unavailable'), ...observationFields, value: z.null() }).strict(),
-]);
-const watchSchema = z.array(z.uuid()).min(1).max(10);
-const createSchema = timingSchema
-  .extend({
-    title: z.string().trim().min(1),
-    prompt: z.string().trim().min(1),
-    baselineObservation: verifiedObservationSchema.optional(),
-    watch: watchSchema.optional(),
-    model: modelSelectionInput.optional(),
-  })
-  .strict();
-const updateSchema = createSchema
-  .omit({ kind: true, watch: true, model: true })
-  .partial()
-  .extend({
-    kind: z.enum(['once', 'recurring']).optional(),
-    enabled: z.boolean().optional(),
-    watch: watchSchema.nullable().optional(),
-  })
-  .strict();
 const cursorSchema = z.object({ createdAt: z.iso.datetime(), id: z.uuid() }).strict();
-const historySchema = z
-  .object({
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-    cursor: z.string().min(1).max(500).optional(),
-    scheduleId: z.uuid().optional(),
-  })
-  .strict();
 const columns =
   'id,title,prompt,kind,cron,run_at AS "runAt",time_zone AS "timeZone",enabled,revision,next_run_at AS "nextRun",job_id AS "jobId",authority,baseline_observation AS "baselineObservation",watch,watch_marker AS "watchMarker",model,default_key AS "defaultKey"';
 
@@ -511,15 +475,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     return { turnId };
   }
 
-  async function runNow(id: string, raw: unknown) {
-    z.uuid().parse(id);
-    const input = z
-      .object({
-        requestId: z.uuid(),
-        expectedRevision: z.number().int().nonnegative(),
-      })
-      .strict()
-      .parse(raw);
+  async function runNow(id: string, input: z.output<typeof runSchedule>) {
     const run = await transaction(async (client) => {
       const row = (
         await client.query<ScheduleRow>(
@@ -1610,56 +1566,63 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   }
 
   function registerRoutes(app: FastifyInstance) {
-    app.get('/api/schedules', () => list(true));
-    app.post<{ Params: { id: string } }>('/api/schedules/:id/run', (request) =>
-      runNow(request.params.id, request.body),
-    );
-    app.post<{ Params: { id: string; turnId: string } }>(
-      '/api/schedules/:id/runs/:turnId/stop',
-      (request) => stopRun(request.params.id, request.params.turnId),
-    );
-    app.post<{ Params: { id: string } }>('/api/schedules/:id/preview', async (request) => {
-      const previous = await read(z.uuid().parse(request.params.id));
-      const input = updateSchema
-        .pick({ cron: true, runAt: true, timeZone: true })
-        .parse(request.body);
-      const next = updateValue(previous, input);
-      validateTiming(next, false);
-      if (next.kind === 'once' && next.runAt && new Date(next.runAt) <= now())
-        return { nextRun: null };
-      return {
-        nextRun:
-          nextOccurrence({
-            ...previous,
-            cron: next.cron,
-            timeZone: next.timeZone,
-            runAt: next.runAt ? new Date(next.runAt) : null,
-            enabled: true,
-          })?.toISOString() ?? null,
-      };
+    app.route({ ...workRoutes.listSchedules, handler: () => list(true) });
+    app.route<{ Params: { id: string }; Body: z.output<typeof runSchedule> }>({
+      ...workRoutes.runSchedule,
+      handler: (request) => runNow(request.params.id, request.body),
     });
-    app.post('/api/schedules', async (request) => {
-      const schedule = await create(request.body);
-      const phoneOffer = await dependencies.phoneOffer?.offer();
-      return phoneOffer ? { ...schedule, phoneOffer } : schedule;
+    app.route<{ Params: { id: string; turnId: string } }>({
+      ...workRoutes.stopScheduleRun,
+      handler: (request) => stopRun(request.params.id, request.params.turnId),
     });
-    app.patch<{ Params: { id: string } }>('/api/schedules/:id', (request) => {
-      const { expectedRevision, ...body } = updateSchema
-        .extend({ expectedRevision: z.number().int().nonnegative().optional() })
-        .parse(request.body);
-      return update(request.params.id, body, undefined, expectedRevision);
+    app.route<{ Params: { id: string }; Body: z.output<typeof previewSchedule> }>({
+      ...workRoutes.previewSchedule,
+      handler: async (request) => {
+        const previous = await read(z.uuid().parse(request.params.id));
+        const input = request.body;
+        const next = updateValue(previous, input);
+        validateTiming(next, false);
+        if (next.kind === 'once' && next.runAt && new Date(next.runAt) <= now())
+          return { nextRun: null };
+        return {
+          nextRun:
+            nextOccurrence({
+              ...previous,
+              cron: next.cron,
+              timeZone: next.timeZone,
+              runAt: next.runAt ? new Date(next.runAt) : null,
+              enabled: true,
+            })?.toISOString() ?? null,
+        };
+      },
     });
-    app.put<{ Params: { id: string } }>('/api/schedules/:id/model', (request) => {
-      const { model } = z
-        .object({ model: modelSelectionInput.nullable() })
-        .strict()
-        .parse(request.body);
-      return setModel(request.params.id, model, 'owner');
+    app.route({
+      ...workRoutes.createSchedule,
+      handler: async (request) => {
+        const schedule = await create(request.body);
+        const phoneOffer = await dependencies.phoneOffer?.offer();
+        return phoneOffer ? { ...schedule, phoneOffer } : schedule;
+      },
     });
-    app.delete<{ Params: { id: string } }>('/api/schedules/:id', (request) =>
-      remove(request.params.id),
-    );
-    app.get('/api/schedule-runs', (request) => history(request.query));
+    app.route<{ Params: { id: string }; Body: z.output<typeof patchSchedule> }>({
+      ...workRoutes.updateSchedule,
+      handler: (request) => {
+        const { expectedRevision, ...body } = request.body;
+        return update(request.params.id, body, undefined, expectedRevision);
+      },
+    });
+    app.route<{ Params: { id: string }; Body: z.output<typeof scheduleModel> }>({
+      ...workRoutes.setScheduleModel,
+      handler: (request) => {
+        const { model } = request.body;
+        return setModel(request.params.id, model, 'owner');
+      },
+    });
+    app.route<{ Params: { id: string } }>({
+      ...workRoutes.deleteSchedule,
+      handler: (request) => remove(request.params.id),
+    });
+    app.route({ ...workRoutes.listScheduleRuns, handler: (request) => history(request.query) });
   }
 
   return {

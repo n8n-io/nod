@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { modelSelectionInput } from '../shared/work-contracts.ts';
 import type {
   ModelAccess,
   ModelBackend,
@@ -74,13 +75,7 @@ const keySchema = z
     workspaceId: z.string().trim().max(100).optional(),
   })
   .strict();
-export const modelSelectionInput = z
-  .object({
-    connectionId: z.uuid(),
-    modelId: z.string().min(1).max(200),
-    effort: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-  })
-  .strict();
+export { modelSelectionInput } from '../shared/work-contracts.ts';
 class ConnectionError extends ModelRequestError {}
 
 const rates = {
