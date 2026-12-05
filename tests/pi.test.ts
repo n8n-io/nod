@@ -14879,3 +14879,193 @@ test('a model stream that stalls after its first event outlasts the first-event 
   assert.equal(reply.stopReason, 'error');
   assert.match(reply.errorMessage!, /stopped responding for 600 seconds, so the request timed out/);
 });
+
+test('outgoing tool schemas replace const with single-value enum and infer missing types for strict providers', async (t) => {
+  const { createSkillLibrary } = await import('../src/providers/pi/skills.ts');
+  const { coreSkills } = await import('../src/runtime/prompt.ts');
+  const directory = await mkdtemp(join(tmpdir(), 'nod-strict-tool-schemas-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const access = smallContextAccess('compatible', 'moonshotai/Kimi-K3', 131_072);
+  const bodies: Array<{
+    tools?: Array<{ function: { name: string; parameters: Record<string, any> } }>;
+  }> = [];
+  let turn = 0;
+  const serve = async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    bodies.push(body);
+    if (turn++ === 0) {
+      const searchTool = body.tools.find((item: any) => item.function.name.includes('tool_search'))!
+        .function.name;
+      return reply(
+        {
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_load_files',
+              type: 'function',
+              function: {
+                name: searchTool,
+                arguments: JSON.stringify({ query: 'task', limit: 5 }),
+              },
+            },
+          ],
+        },
+        'tool_calls',
+      );
+    }
+    return reply({ role: 'assistant', content: 'Synthetic strict schema turn succeeded.' });
+  };
+  let fetchMocked = false;
+  const customTool: ToolDefinition = {
+    name: 'inspect_record',
+    label: 'Inspect record',
+    description: 'Inspect a synthetic record.',
+    parameters: {
+      properties: {
+        kind: { const: 'record' },
+        version: { const: 1 },
+        active: { const: true },
+        empty: { const: null },
+        mode: {
+          anyOf: [
+            { type: 'integer', const: 1 },
+            { type: 'integer', const: 2 },
+          ],
+        },
+        filter: { properties: { tag: { const: 'primary' } } },
+        rows: { items: { const: 'row' } },
+      },
+    } as unknown as ToolDefinition['parameters'],
+    execute: async () => ({ content: [], details: {} }),
+  };
+  const runtime = createAgentRuntime({
+    agent: createPiAgent({
+      provider: 'compatible',
+      resolve: async () => access,
+      sessionRoot: join(directory, 'sessions'),
+      createSession: async (options) => {
+        if (!fetchMocked) {
+          t.mock.method(globalThis, 'fetch', serve);
+          fetchMocked = true;
+        }
+        const result = await createAgentSession({
+          ...options,
+          customTools: [...(options?.customTools ?? []), customTool],
+        });
+        result.session.setActiveToolsByName([
+          ...result.session.getActiveToolNames(),
+          'inspect_record',
+        ]);
+        return result;
+      },
+    }),
+    skills: createSkillLibrary(join(process.cwd(), 'src/runtime/skills'), coreSkills),
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => runtime.dispose());
+  const delivered: string[] = [];
+  await runtime.runTurn({
+    ...context(directory),
+    turnId: randomUUID(),
+    prompt: 'Inspect the synthetic record.',
+    reply: async (text) => void delivered.push(text),
+  });
+  assert.deepEqual(delivered, ['Synthetic strict schema turn succeeded.']);
+  assert.equal(bodies.length, 2);
+  const schemaMaps = new Set([
+    'properties',
+    '$defs',
+    'definitions',
+    'dependentSchemas',
+    'patternProperties',
+  ]);
+  const subschemas = new Set([
+    'additionalProperties',
+    'unevaluatedProperties',
+    'propertyNames',
+    'items',
+    'prefixItems',
+    'additionalItems',
+    'unevaluatedItems',
+    'contains',
+    'allOf',
+    'anyOf',
+    'oneOf',
+    'not',
+    'if',
+    'then',
+    'else',
+    'contentSchema',
+  ]);
+  const assertStrictProviderSchema = (node: unknown, at: string, inMap = false) => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => assertStrictProviderSchema(item, `${at}[${index}]`, false));
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const record = node as Record<string, unknown>;
+    if (!inMap) {
+      assert.equal('const' in record, false, `${at} still contains const`);
+      if (
+        'enum' in record ||
+        'properties' in record ||
+        'required' in record ||
+        'items' in record ||
+        'prefixItems' in record
+      ) {
+        assert.equal(typeof record.type, 'string', `${at} is missing explicit type`);
+      }
+      if ('anyOf' in record || 'oneOf' in record) {
+        assert.equal('type' in record || 'enum' in record, false, `${at} overlaps union parent`);
+      }
+    }
+    for (const [key, value] of Object.entries(record)) {
+      if (schemaMaps.has(key)) assertStrictProviderSchema(value, `${at}.${key}`, true);
+      else if (inMap || subschemas.has(key))
+        assertStrictProviderSchema(value, `${at}.${key}`, false);
+    }
+  };
+  const allTools = new Map(
+    bodies.flatMap((body) => (body.tools ?? []).map((tool) => [tool.function.name, tool.function])),
+  );
+  const names = [...allTools.keys()].join(', ');
+  assert.ok(allTools.has('skills'), names);
+  assert.ok(allTools.has('send_message'), names);
+  assert.ok(allTools.has('task'), names);
+  assert.ok(allTools.has('nod'), names);
+  assert.ok(allTools.has('inspect_record'), names);
+  for (const [name, fn] of allTools) {
+    assertStrictProviderSchema(fn.parameters, name);
+  }
+  assert.deepEqual(allTools.get('skills')!.parameters.properties.action, {
+    type: 'string',
+    enum: ['list', 'read', 'save', 'patch'],
+  });
+  assert.deepEqual(
+    allTools.get('send_message')!.parameters.properties.presentation.oneOf[0].properties.version,
+    {
+      type: 'number',
+      enum: [1],
+    },
+  );
+  assert.deepEqual(allTools.get('inspect_record')!.parameters, {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: ['record'] },
+      version: { type: 'number', enum: [1] },
+      active: { type: 'boolean', enum: [true] },
+      empty: { type: 'null', enum: [null] },
+      mode: { type: 'integer', enum: [1, 2] },
+      filter: {
+        type: 'object',
+        properties: { tag: { type: 'string', enum: ['primary'] } },
+      },
+      rows: {
+        type: 'array',
+        items: { type: 'string', enum: ['row'] },
+      },
+    },
+  });
+});
