@@ -88,6 +88,7 @@ const tools = [
   'create_audio',
   'delegate',
   'follow_up',
+  'goal',
   'manage_apps',
   'manage_personal_context',
   'memory',

@@ -62,6 +62,7 @@ export function registerLocalAccess(
   const pages = new Set([
     '/',
     '/tasks',
+    '/goals',
     '/memory',
     '/usage',
     '/vault',

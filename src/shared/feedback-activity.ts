@@ -48,6 +48,7 @@ const fields: Record<string, Record<string, readonly unknown[] | number>> = {
       '/apps',
       '/channels',
       '/tasks',
+      '/goals',
       '/usage',
       '/vault',
       '/artifacts',

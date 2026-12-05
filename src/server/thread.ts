@@ -359,6 +359,8 @@ export interface ThreadDependencies {
   taskContext?: (turn: TurnRef) => Promise<RuntimeContext['taskContext']>;
   settleTask?: (turn: TurnRef, result: string, finishMessageId?: string) => Promise<void>;
   taskLedger?: (threadId: string) => Promise<NonNullable<RuntimeContext['tasks']>>;
+  goal?: (turn: TurnRef, input: unknown, sourceMessageId: string | null) => Promise<unknown>;
+  goalLedger?: () => Promise<NonNullable<RuntimeContext['goals']>>;
   startTurn?: (turn: TurnRef) => Promise<void>;
   runTurn: (context: RuntimeContext) => Promise<RuntimeResult>;
   speech: Pick<SpeechService, 'synthesize'> & Partial<Pick<SpeechService, 'configured'>>;
@@ -2671,6 +2673,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
     const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
+    const goals = await dependencies.goalLedger?.();
     const workspacePath = join(dataRoot, 'workspaces', threadId);
     await mkdir(workspacePath, { recursive: true });
     const workspaceReference = (path: string) =>
@@ -2961,6 +2964,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ...(proactivity ? { proactivity } : {}),
       taskContext,
       tasks,
+      ...(goals ? { goals } : {}),
       ...(checkIn ? { checkIn } : {}),
       ...(limit ? { spendingLimitReached: { monthlyUsd: limit.monthlyUsd } } : {}),
       currentMessageId: burst.at(-1),
@@ -3113,6 +3117,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             return res;
           });
         }),
+      goal: dependencies.goal && fenced((raw) => dependencies.goal!(ref, raw, sourceMessageId)),
       takeMessages:
         turn.background && !taskContext
           ? undefined

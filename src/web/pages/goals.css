@@ -1,0 +1,149 @@
+.goal-section + .goal-section {
+  margin-top: 24px;
+}
+.goal-section-title {
+  margin-bottom: 12px;
+  color: var(--muted-foreground);
+  font-size: var(--text-control);
+  font-weight: 500;
+}
+.goal-card {
+  border-left-width: 4px;
+}
+.goal-card[data-priority='1'] {
+  border-left-color: var(--error);
+}
+.goal-card[data-priority='2'] {
+  border-left-color: var(--primary);
+}
+.goal-card[data-priority='3'] {
+  border-left-color: var(--muted-foreground);
+}
+.goal-card[data-priority='4'] {
+  border-left-color: var(--border);
+}
+.goal-card[data-state='done'],
+.goal-card[data-state='dropped'] {
+  opacity: 0.7;
+}
+.goal-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--control);
+}
+.goal-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.3s ease;
+}
+.goal-done-when,
+.goal-text {
+  color: var(--text-secondary);
+  font-size: var(--text-control);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.goal-done-when strong {
+  margin-right: 6px;
+  color: var(--foreground);
+  font-weight: 500;
+}
+.goal-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: var(--text-control);
+  list-style: none;
+  cursor: pointer;
+}
+.goal-details > summary::-webkit-details-marker {
+  display: none;
+}
+.goal-details > summary:hover {
+  color: var(--foreground);
+}
+.goal-details > summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.goal-details[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.goal-details[open] {
+  display: grid;
+  gap: 12px;
+}
+.goal-milestones,
+.goal-log {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-control);
+}
+.goal-milestones label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.goal-milestones [data-done='true'] {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+.goal-log {
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.goal-log time {
+  margin-right: 8px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.goal-log span {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.goal-priority {
+  width: auto;
+  min-height: var(--control-height-sm);
+}
+.goal-delete {
+  margin-left: auto;
+}
+.goal-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 420px;
+  margin: 64px auto;
+  color: var(--muted-foreground);
+  text-align: center;
+  line-height: 1.55;
+}
+.goal-dialog form {
+  display: grid;
+  gap: 12px;
+}
+.goal-dialog-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.goal-dialog textarea {
+  resize: vertical;
+}

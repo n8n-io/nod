@@ -41,6 +41,7 @@ const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m
 const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
 const Payment = lazy(() => import('./pages/payment').then((m) => ({ default: m.Payment })));
 const Scheduled = lazy(() => import('./pages/tasks').then((m) => ({ default: m.Scheduled })));
+const Goals = lazy(() => import('./pages/goals').then((m) => ({ default: m.Goals })));
 const PreparedWork = lazy(() =>
   import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
 );
@@ -207,6 +208,7 @@ function Workspace({
       '/api/trust',
       '/api/tasks',
       '/api/schedules',
+      '/api/goals',
       '/api/apps',
       '/api/apps/catalog',
       '/api/memory',
@@ -313,6 +315,7 @@ function Workspace({
               )}
               {path === '/channels' && <Channels />}
               {path === '/artifacts' && <Artifacts />}
+              {path === '/goals' && <Goals onAsk={askInChat} />}
               {path === '/tasks' && (
                 <Scheduled onAsk={askInChat} activity={connected ? state?.activity : undefined} />
               )}
