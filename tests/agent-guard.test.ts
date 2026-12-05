@@ -52,7 +52,7 @@ import { createMemoryRecall } from '../src/server/memory-recall.ts';
 import { createMemoryService } from '../src/server/memory.ts';
 import type { Presentation } from '../src/shared/presentation.ts';
 import { appToolArgs, type AppTool } from '../src/server/app-reads.ts';
-import { withoutSchemaPatterns } from '../src/shared/json-schema.ts';
+import { providerToolSchema, withoutSchemaPatterns } from '../src/shared/json-schema.ts';
 import { sourceReadSchema } from '../src/shared/proactivity.ts';
 import { memoryObjectStore } from './fixtures/object-store.ts';
 import { createCommandRedactor, createErrorRedactor } from '../src/server/redaction.ts';
@@ -3835,6 +3835,55 @@ test('external regex removal keeps valid compound arguments and shared definitio
   });
   assert.equal(Compile(nested as never).Check({ value: { value: 'not-a-match' } }), true);
   assert.deepEqual(withoutSchemaPatterns(nested), nested);
+  const providerInput = {
+    properties: {
+      type: { const: 'items', type: 'string' },
+      const: { const: 'literal-property' },
+      action: {
+        enum: ['list', 'read'],
+        anyOf: [
+          { const: 'list', type: 'string' },
+          { const: 'read', type: 'string' },
+        ],
+      },
+      variant: {
+        oneOf: [
+          {
+            type: 'object',
+            properties: { version: { type: 'number', const: 1 }, payload: { type: 'string' } },
+            required: ['version', 'payload'],
+          },
+          {
+            type: 'object',
+            properties: { version: { type: 'number', const: 2 }, count: { type: 'number' } },
+            required: ['version', 'count'],
+          },
+        ],
+      },
+      tags: { items: { const: 'pinned' } },
+    },
+    required: ['type', 'action'],
+  };
+  const providerNormalized = providerToolSchema(providerInput);
+  assert.deepEqual(providerToolSchema(providerNormalized), providerNormalized);
+  for (const candidate of [
+    {
+      type: 'items',
+      const: 'literal-property',
+      action: 'list',
+      variant: { version: 1, payload: 'ok' },
+      tags: ['pinned'],
+    },
+    { type: 'items', action: 'other' },
+    { type: 'other', action: 'list' },
+    { type: 'items', action: 'read', variant: { version: 3, payload: 'bad' } },
+    { type: 'items', action: 'read', tags: ['unpinned'] },
+  ]) {
+    assert.equal(
+      Compile(providerNormalized as never).Check(candidate),
+      Compile(providerInput as never).Check(candidate),
+    );
+  }
 });
 
 test(

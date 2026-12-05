@@ -66,7 +66,7 @@ import {
 } from '../../shared/models.ts';
 import { createSandbox, workspaceOutputs } from './sandbox.ts';
 import { untrustedBlock } from '../../shared/untrusted.ts';
-import { draft2020Schema } from '../../shared/json-schema.ts';
+import { providerToolSchema } from '../../shared/json-schema.ts';
 import { isPublicAddress, publicLookup } from '../agent-browser/network.ts';
 
 function isFinalAnswer(signature: string | undefined) {
@@ -386,7 +386,7 @@ function draft2020Tools(pi: ExtensionAPI) {
             ...message,
             toolsAdded: message.toolsAdded.map((tool) => ({
               ...tool,
-              parameters: draft2020Schema(tool.parameters) as typeof tool.parameters,
+              parameters: providerToolSchema(tool.parameters) as typeof tool.parameters,
             })),
           }
         : message,
