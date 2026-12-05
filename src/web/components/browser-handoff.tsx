@@ -61,7 +61,7 @@ export function BrowserHandoff({
   const keyboard = useRef<HTMLTextAreaElement>(null);
   const typed = useRef('');
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches);
+  const [touch] = useState(() => window.matchMedia('(any-pointer: coarse)').matches);
   const dialog = useRef<HTMLDivElement>(null);
   const pending = useRef<BrowserHandoffInput[]>([]);
   const sending = useRef<Promise<void> | null>(null);
