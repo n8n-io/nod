@@ -1,4 +1,5 @@
 import { lightestEffort, type ModelSelection } from '../src/shared/models.ts';
+import { fileBytes } from '../src/shared/files.ts';
 import type { Context, UserMessage } from '@earendil-works/pi-ai';
 import { ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
 import { createPiModelBackend, createPiModelRuntime } from '../src/providers/pi/models.ts';
@@ -7,7 +8,18 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import path, { join, win32 } from 'node:path';
@@ -3658,6 +3670,93 @@ test('a paused turn cannot start a subagent still preparing and failed children 
     release();
     await runtime.dispose();
   }
+});
+
+test('a delegated file result is verified in the child workspace independently of its answer', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-delegate-file-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = directory.replaceAll('\\', '/');
+  const filename = 'review.md';
+  const verdict = 'No findings. I saved review.md.';
+  const contents = 'Synthetic review evidence';
+  const replies: Array<{
+    answer: string;
+    verifiedFile: { path: string; bytes: number } | null;
+    fileError?: string;
+  }> = [];
+  const children: string[] = [];
+  await writeFile(join(directory, filename), 'A different file in the parent workspace');
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          if (input.ephemeral) {
+            children.push(input.workspace.path);
+            if (children.length >= 2 && children.length <= 4) {
+              await mkdir(input.workspace.path, { recursive: true });
+              await writeFile(
+                join(input.workspace.path, filename),
+                children.length === 3 ? contents : '',
+              );
+              if (children.length === 4)
+                await truncate(join(input.workspace.path, filename), fileBytes + 1);
+            }
+            input.onEvent({ type: 'final', text: verdict });
+            return;
+          }
+          const delegate = input.tools.find((tool) => tool.name === 'delegate')!;
+          for (const outputFile of [filename, filename, filename, filename, undefined]) {
+            const result = await delegate.execute({
+              title: 'Review inputs',
+              instruction: 'Review the sources.',
+              ...(outputFile ? { outputFile } : {}),
+            });
+            const text = result.content.find((part) => part.type === 'text')!.text;
+            replies.push(JSON.parse(text.slice(text.indexOf('\n\n') + 2, text.lastIndexOf('\n'))));
+          }
+          await assert.rejects(
+            delegate.execute({
+              title: 'Review',
+              instruction: 'Review the sources.',
+              outputFile: '../review.md',
+            }),
+            /relative.*path/i,
+          );
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace({
+      open: () => ({ path: root, instructions: '', exec: async () => ({ exitCode: 0 }) }),
+      artifactSize: async (_threadId, path, maxBytes) => {
+        assert.equal(maxBytes, fileBytes);
+        const size = (await stat(path)).size;
+        if (size > maxBytes) throw new Error('File exceeds the size limit');
+        return size;
+      },
+      readArtifact: async () => assert.fail('The file contents should not be read.'),
+    }),
+  });
+  t.after(() => runtime.dispose());
+  const result = await runtime.runTurn({ ...context(directory), turnId: randomUUID() });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(children.length, 5);
+  assert.equal(replies[0]!.answer, verdict);
+  assert.equal(replies[0]!.verifiedFile, null);
+  assert.match(replies[0]!.fileError ?? '', /ENOENT/);
+  assert.equal(replies[1]!.verifiedFile, null);
+  assert.match(replies[1]!.fileError ?? '', /empty/);
+  assert.deepEqual(replies[2], {
+    verifiedFile: { path: `${children[2]}/${filename}`, bytes: Buffer.byteLength(contents) },
+    answer: verdict,
+  });
+  assert.equal(replies[3]!.verifiedFile, null);
+  assert.match(replies[3]!.fileError ?? '', /exceeds the size limit/);
+  assert.deepEqual(replies[4], { verifiedFile: null, answer: verdict });
 });
 
 test('a subagent returns partial findings when capped at its step limit', async (t) => {

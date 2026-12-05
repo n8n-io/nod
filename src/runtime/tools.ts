@@ -578,10 +578,11 @@ export const toolDefinitions = {
   ),
   delegate: defineTool(
     'delegate',
-    "Run one part of the request as a faster subagent with its own browser tab, Nod's tools and the shared workspace, and get its final answer back. For 2+ independent sites, venues or options, call delegate in parallel in one step instead of browsing sequentially. The instruction must stand alone (the subagent does not see this conversation). Each subagent writes new files in its own workspace directory and cannot delegate, message the owner, connect apps, sign in or pay; handle questions and blockers yourself.",
+    "Run one part of the request as a faster subagent with its own browser tab, Nod's tools and the shared workspace, and get its final answer back. For 2+ independent sites, venues or options, call delegate in parallel in one step instead of browsing sequentially. The instruction must stand alone (the subagent does not see this conversation). For a file deliverable, set outputFile to its path relative to the subagent directory. Use verifiedFile as evidence that the file exists and read it to check its contents. Each subagent writes new files in its own workspace directory and cannot delegate, message the owner, connect apps, sign in or pay; handle questions and blockers yourself.",
     Type.Object({
       title: Type.String({ minLength: 1 }),
       instruction: Type.String({ minLength: 1 }),
+      outputFile: Type.Optional(Type.String({ minLength: 1 })),
     }),
     true,
   ),
@@ -1564,7 +1565,11 @@ export function nodTools(
       };
     }),
     ...(turn.delegate
-      ? [bind(toolDefinitions.delegate, (p) => turn.delegate!(p.title, p.instruction))]
+      ? [
+          bind(toolDefinitions.delegate, (p) =>
+            turn.delegate!(p.title, p.instruction, p.outputFile),
+          ),
+        ]
       : []),
     bind(toolDefinitions.ask_user, async (p) => {
       let text = p.question.trim();

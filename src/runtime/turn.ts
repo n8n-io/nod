@@ -30,5 +30,13 @@ export interface Turn {
   checkInCost?(): { spent: string; plan: string } | undefined;
   confirm(result: unknown): Promise<unknown>;
   visited(browserId: string, url: string): void;
-  delegate?(title: string, instruction: string): Promise<string>;
+  delegate?(
+    title: string,
+    instruction: string,
+    outputFile?: string,
+  ): Promise<{
+    answer: string;
+    verifiedFile: { path: string; bytes: number } | null;
+    fileError?: string;
+  }>;
 }
