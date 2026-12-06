@@ -113,7 +113,7 @@ Your data lives in PostgreSQL, which runs on your computer next to the Nod serve
 - A Flatpak runs Electron, the Nod server and the same Lima runtime as the Mac, with QEMU and KVM instead of Apple's Virtualization framework. Install the [Linux x64 preview](/get-started/install-desktop/#linux), or [build the Flatpak](/contribute/desktop-releases/#build-a-linux-flatpak).
 - The VM, its firewall rules, container protection and the workspace and browser containers are the same as on a Mac. Docker runs only inside the VM, and Nod never uses a Docker installation on your computer.
 - Nod needs `/dev/kvm`. Without hardware virtualization it refuses to start its private computer rather than fall back to slow emulation.
-- The VM files live in `~/.nod-desktop`, as on a Mac. Saved keys use your desktop's Secret Service, such as GNOME Keyring or KWallet; Nod refuses to save keys when no secret store is available.
+- By default, the VM files live in `~/.nod-desktop`, as on a Mac. You can [choose another folder](#choose-a-private-computer-storage-folder). Saved keys use your desktop's Secret Service, such as GNOME Keyring or KWallet; Nod refuses to save keys when no secret store is available.
 - A Flatpak installed from a Nod repository updates itself through the Flatpak portal, once such a repository is published; none is yet. A Flatpak installed from a bundle file has no repository, so install the next release bundle to update it. An RPM install shows a notice that says to run `sudo dnf upgrade nod`, but the command needs a `dnf` package repository, which is not published yet. See [Update Nod](/get-started/install-desktop/#update-nod).
 - [Computer use](/connect/computer-use/) doesn't work in the Flatpak yet: agent-desktop needs the host's process list to reach the AT-SPI accessibility bus, and the sandbox hides it ([agent-desktop issue #593](https://github.com/vercel-labs/agent-desktop/issues/593)).
 - Like the Mac and Windows apps, the Flatpak can reach your home folder and external drives, so [Local files](/connect/local-files/) and saving to Downloads work. Moving files to the Trash goes through your desktop's portal service (`xdg-desktop-portal`), and saved files go to the Downloads folder your desktop names in `~/.config/user-dirs.dirs`, or your home folder without one. A normal desktop session provides both.
@@ -217,6 +217,17 @@ Your installation is the VM disks, database, workspace files, browser profiles, 
 :::caution[No tested backup yet]
 There's no supported backup, restore or downgrade. Don't delete the profile, VM or runtime cache to fix a problem. Retry first, then [report a bug](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report).
 :::
+
+### Choose a private-computer storage folder
+
+In the local desktop app, open **Settings → General → Private-computer storage** and choose a folder on a local or external drive. Nod checks that the folder exists, that it can write to it and that it is outside its own profile. Your profile and settings stay in their normal location. Without a custom folder, Nod keeps using the default locations in the tables above.
+
+- **Mac and Linux:** the private computer goes in `<folder>/.nod-desktop/<profile>`. The drive needs at least 20 GB free and a format that supports the sockets the VM uses, such as APFS, Mac OS Extended or ext4. Nod refuses exFAT, FAT, NTFS and network shares that can't hold those sockets, such as SMB and many NFS shares. The folder's path can have at most 47 characters on a Mac and 51 on Linux, fewer if it uses accented or non-Latin letters, because the VM's socket paths inside it have a fixed length limit in bytes. The Linux Flatpak can use only folders under your home directory, `/media` or `/run/media`.
+- **Windows:** the WSL disk goes in a `nod-<profile>-…` folder inside the one you chose, the same as when setup offers **Choose folder** for more disk space. The folder needs at least 20 GB free, and Nod checks the exact space it needs again when it creates the computer. Nod refuses network shares, because WSL can't store its disk there. If the drive with the private computer is disconnected, Nod asks you to reconnect it instead of offering to install WSL.
+
+Changing the folder **recreates** the private computer; it doesn't move or copy its disks. After a separate confirmation, Nod deletes the old private computer and creates a new one in the selected folder. This permanently deletes what lives inside the private computer: the files in Nod's workspace, the sign-ins and other data in Nod's browser, and tools installed in the workspace. Your conversations, memories, settings, and model and app connections stay, because they live in your profile. Cancelling changes nothing. **Use default** moves the private computer back to the default location the same way.
+
+Each time it starts, Nod checks that the selected folder is still the same reachable folder. If the drive is disconnected or the folder now points somewhere else, Nod doesn't start the private computer until you reconnect the drive or choose another folder. On a Mac and Linux it also refuses to use `.nod-desktop`, the profile folder or its `nod` folder when one of them is a symlink or not a normal folder.
 
 ## Updates
 

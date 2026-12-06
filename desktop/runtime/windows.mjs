@@ -14,10 +14,14 @@ import {
   statfs,
   writeFile,
 } from 'node:fs/promises';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
+import {
+  assertComputerDirectoryAvailable,
+  validateComputerDirectory,
+} from './computer-storage.mjs';
 import { assetHash, execute, resumableDownload, timeLeft } from './assets.mjs';
 import { startupWslCode } from '../../src/shared/startup-feedback-facts.mjs';
 
@@ -366,6 +370,15 @@ async function prepareWindows(options, onComputerStart, progress) {
   const distribution = distributionName(dataRoot);
   const configPath = join(controlRoot, 'state.json');
   let saved = await readComputerState(configPath, distribution);
+  const inChosenFolder = (path) => {
+    const inside = relative(resolve(options.computerDirectory), path);
+    return inside === '' || (!inside.startsWith('..') && !isAbsolute(inside));
+  };
+  if (options.computerDirectory && (!saved?.computerPath || inChosenFolder(saved.computerPath)))
+    await assertComputerDirectoryAvailable(options.computerDirectory, {
+      dataRoot,
+      platform: 'win32',
+    });
   progress.step = 'wsl';
   const { ready, registered } = await distributions(wsl, hostEnvironment, signal);
   const finished = saved !== undefined && saved.initializing !== true;
@@ -434,7 +447,12 @@ async function prepareWindows(options, onComputerStart, progress) {
     const archive = present ? placed : join(controlRoot, archiveName);
     const partial = present ? 0 : ((await stat(archive).catch(() => undefined))?.size ?? 0);
     const elsewhere = !existing && options.computerDirectory;
-    if (elsewhere) await mkdir(computerPath, { recursive: true });
+    if (elsewhere)
+      await validateComputerDirectory(computerPath, {
+        dataRoot,
+        platform: 'win32',
+        minimumFreeBytes: 0,
+      });
     const free = async (path) => {
       const space = await (options.inspectDisk ?? statfs)(path);
       return {
@@ -499,14 +517,34 @@ async function prepareWindows(options, onComputerStart, progress) {
         throw new Error('The Windows computer image has an unexpected size.');
       if (!existing) {
         progress.step = 'import';
-        await mkdir(computerPath, { recursive: true });
         saved.initializing = true;
         saved.computerPath = await mkdtemp(join(computerPath, `${distribution}-`));
         if (elsewhere) await protectWindowsProfile(saved.computerPath, resourcesPath);
         await save();
-        await host(['--import', distribution, saved.computerPath, image, '--version', '2'], {
-          timeout: 1_200_000,
-        });
+        try {
+          await host(['--import', distribution, saved.computerPath, image, '--version', '2'], {
+            timeout: 1_200_000,
+          });
+        } catch (error) {
+          if (
+            !elsewhere ||
+            (error.code !== 'NOD_WSL_REQUIRED' && error.wslCode !== 'ERROR_DISK_FULL')
+          )
+            throw error;
+          await rm(saved.computerPath, { recursive: true, force: true }).catch(() => {});
+          throw Object.assign(
+            new Error(
+              `Nod could not create the private computer in "${computerPath}". Choose a different folder on a local drive.`,
+            ),
+            {
+              code: 'NOD_COMPUTER_STORAGE_FULL',
+              step: 'import',
+              exitCode: error.exitCode,
+              ...(error.wslCode && { wslCode: error.wslCode }),
+              details: error.details ?? error.message,
+            },
+          );
+        }
         saved.initializing = false;
       } else {
         progress.step = 'update';

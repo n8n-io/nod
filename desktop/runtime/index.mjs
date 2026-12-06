@@ -20,6 +20,11 @@ import { pipeline } from 'node:stream/promises';
 import { moveDatabase } from './database.mjs';
 import { guestConfiguration, protectGuest, protectNetworks } from './guest-config.mjs';
 import {
+  assertComputerDirectoryAvailable,
+  assertComputerStoragePathSafe,
+  computerStoragePath,
+} from './computer-storage.mjs';
+import {
   assetHash,
   availablePort,
   execute,
@@ -139,6 +144,9 @@ async function prepare(options, onComputerStart, progress = {}) {
   const resourcesPath = resolve(options.resourcesPath || options.resources);
   const onStatus = options.onStatus || options.onProgress || (() => {});
   const signal = options.signal;
+  if (options.computerDirectory)
+    await assertComputerDirectoryAvailable(options.computerDirectory, { dataRoot });
+  await assertComputerStoragePathSafe(dataRoot, options.computerDirectory);
   progress.step = 'assets';
   await mkdir(dataRoot, { recursive: true, mode: 0o700 });
   const controlRoot = join(dataRoot, 'desktop-runtime');
@@ -187,7 +195,7 @@ async function prepare(options, onComputerStart, progress = {}) {
       throw new Error('The Nod computer manifest is invalid.');
   }
   const identity = createHash('sha256').update(dataRoot).digest('hex').slice(0, 12);
-  const limaHome = join(homedir(), '.nod-desktop', identity);
+  const limaHome = computerStoragePath(dataRoot, options.computerDirectory);
   await mkdir(limaHome, { recursive: true, mode: 0o700 });
   await chmod(limaHome, 0o700);
   const lima = join(assets, 'lima/bin/limactl');
@@ -409,7 +417,8 @@ async function prepare(options, onComputerStart, progress = {}) {
     saved.initializing = false;
     await saveState();
   }
-  if (!options.preserveRuntimeCache) await removeUnmountedRuntimes(assets).catch(() => {});
+  if (!options.preserveRuntimeCache)
+    await removeUnmountedRuntimes(assets, options.computerDirectory).catch(() => {});
   await waitFor(() => runDocker(['info', '--format', '{{.ServerVersion}}']), { signal });
   const prepareImage = async (name) => {
     const item = validImage(manifest.images.find((image) => image.name === name));
@@ -438,6 +447,7 @@ async function prepare(options, onComputerStart, progress = {}) {
   };
   return finishRuntime({
     dataRoot,
+    computerDirectory: options.computerDirectory,
     resourcesPath,
     assets,
     manifest,
@@ -468,13 +478,13 @@ function validImage(item) {
   return item;
 }
 
-export async function preloadRuntimeImages({ dataRoot, assets, signal }) {
+export async function preloadRuntimeImages({ dataRoot, assets, signal, computerDirectory }) {
   const root = resolve(dataRoot);
-  const identity = createHash('sha256').update(root).digest('hex').slice(0, 12);
+  await assertComputerStoragePathSafe(root, computerDirectory);
   const env = {
     PATH: ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter),
     HOME: homedir(),
-    DOCKER_HOST: `unix://${join(homedir(), '.nod-desktop', identity, 'nod/sock/docker.sock')}`,
+    DOCKER_HOST: `unix://${join(computerStoragePath(root, computerDirectory), 'nod/sock/docker.sock')}`,
     DOCKER_CONFIG: join(root, 'desktop-runtime/docker-config'),
   };
   const runDocker = (args, extra = {}) =>
@@ -498,14 +508,23 @@ export async function preloadRuntimeImages({ dataRoot, assets, signal }) {
   return loaded;
 }
 
-async function removeUnmountedRuntimes(assets) {
-  const homes = join(homedir(), '.nod-desktop');
+async function removeUnmountedRuntimes(assets, computerDirectory) {
   const keep = [];
-  for (const name of await readdir(homes)) {
-    const config = await readFile(join(homes, name, 'nod/lima.yaml'), 'utf8').catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
+  for (const parent of new Set([
+    homedir(),
+    ...(computerDirectory ? [resolve(computerDirectory)] : []),
+  ])) {
+    const homes = join(parent, '.nod-desktop');
+    const names = await readdir(homes).catch((error) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
     });
-    if (config) keep.push(...JSON.parse(config).mounts.map((mount) => mount.location));
+    for (const name of names) {
+      const config = await readFile(join(homes, name, 'nod/lima.yaml'), 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (config) keep.push(...JSON.parse(config).mounts.map((mount) => mount.location));
+    }
   }
   await removeUnusedRuntimes({ current: assets, keep });
 }
@@ -748,6 +767,7 @@ async function moveComputerDatabase({
 
 export async function finishRuntime({
   dataRoot,
+  computerDirectory,
   resourcesPath,
   assets,
   manifest,
@@ -858,7 +878,7 @@ exec "$docker" "$@"
       DOCKER_CONFIG: dockerEnvironment.DOCKER_CONFIG,
       DOCKER_CONTEXT: '',
     },
-    close: () => stopRuntime({ dataRoot, resourcesPath }),
+    close: () => stopRuntime({ dataRoot, resourcesPath, computerDirectory }),
   };
   signal?.throwIfAborted();
   const startContainers = async () => {
@@ -1017,16 +1037,14 @@ export async function stopRuntime(options) {
   await stopComputer(options);
 }
 
-export async function removeProfile(options) {
+export async function removeComputer(options) {
   const dataRoot = resolve(options.dataRoot || options.root);
   if (process.platform === 'win32') {
     const { removeWindowsComputer } = await import('./windows.mjs');
-    await removeWindowsComputer(dataRoot);
-    return rm(dataRoot, { recursive: true, force: true });
+    return removeWindowsComputer(dataRoot);
   }
-  await rm(dataRoot, { recursive: true, force: true });
-  const homes = join(homedir(), '.nod-desktop');
-  const limaHome = join(homes, createHash('sha256').update(dataRoot).digest('hex').slice(0, 12));
+  await assertComputerStoragePathSafe(dataRoot, options.computerDirectory);
+  const limaHome = computerStoragePath(dataRoot, options.computerDirectory);
   const assets = await findRuntimeAssets({
     resourcesPath: resolve(options.resourcesPath || options.resources),
   });
@@ -1044,7 +1062,13 @@ export async function removeProfile(options) {
       timeout: 120_000,
     });
   await rm(limaHome, { recursive: true, force: true });
-  await rmdir(homes).catch(() => {});
+  await rm(join(dataRoot, 'desktop-runtime/state.json'), { force: true });
+  await rmdir(join(limaHome, '..')).catch(() => {});
+}
+
+export async function removeProfile(options) {
+  await removeComputer(options);
+  await rm(resolve(options.dataRoot || options.root), { recursive: true, force: true });
 }
 
 async function stopComputer(options) {
@@ -1054,8 +1078,7 @@ async function stopComputer(options) {
   }
   const dataRoot = resolve(options.dataRoot || options.root);
   const resourcesPath = resolve(options.resourcesPath || options.resources);
-  const identity = createHash('sha256').update(dataRoot).digest('hex').slice(0, 12);
-  const expected = join(homedir(), '.nod-desktop', identity);
+  const expected = computerStoragePath(dataRoot, options.computerDirectory);
   try {
     const exists = await access(join(expected, 'nod/lima.yaml')).then(
       () => true,

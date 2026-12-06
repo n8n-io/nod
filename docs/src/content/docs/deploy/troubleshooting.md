@@ -143,6 +143,12 @@ On Windows, removal stops if WSL cannot list or remove the private computer. Nod
 
 Setup needs room for the private computer's disk and for the files it downloads and unpacks. If your system drive is too full for the private computer during first setup, select **Choose folder** and pick a folder on another drive. Nod keeps the private computer there and tries again. The download and unpacked files still use the system drive, so if the same message returns, free space there and select **Try again**. Your profile, keys and settings stay where they are. **Remove all data…** removes the private computer from that folder too.
 
+### Nod cannot use or reach its private-computer storage folder
+
+If Nod says it cannot reach its storage folder, reconnect the drive and select **Try again**, or choose another folder in **Settings → General → Private-computer storage**. When Nod refuses a folder you choose, the message names the reason: the folder is missing or not writable, it is inside Nod's own data, it has less than 20 GB free, it is on a network share, or, on a Mac and Linux, its drive format doesn't support sockets or its path is too long. On the Linux Flatpak, choose a folder under your home directory, `/media` or `/run/media`.
+
+If Nod says a private-computer storage folder is not a normal directory, check `.nod-desktop`, your profile's folder inside it and its `nod` folder. Rename or remove the symlink or other entry, then reopen Nod.
+
 ### Windows keeps offering the same update
 
 Nod versions before 0.7.0 on Windows can't install their own updates. Quit Nod from the tray icon, then run the latest installer as described in [Update Nod](/get-started/install-desktop/#update-nod). It keeps your profile, keys and data. Don't uninstall Nod or delete its folders first.

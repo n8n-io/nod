@@ -13,6 +13,8 @@ import { useSettingsDraft } from './settings-drafts';
 import { usePageData } from '../hooks/use-page-data';
 import { errorMessage } from '../lib/api';
 import {
+  changeDesktopComputerDirectory,
+  desktopComputerDirectoryAvailable,
   desktopRuntimeAvailable,
   desktopZoomAvailable,
   getDesktopZoomFactor,
@@ -204,6 +206,8 @@ export function GeneralPreferences({
   } = usePageData<AccountPreferences>('/api/preferences');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [storageError, setStorageError] = useState('');
   const controller = useRef<AbortController | null>(null);
   const active = useRef(true);
   const id = useId();
@@ -232,6 +236,18 @@ export function GeneralPreferences({
         controller.current = null;
         if (!request.signal.aborted) setBusy(false);
       }
+    }
+  }
+  async function chooseComputerStorage(reset = false) {
+    if (storageBusy) return;
+    setStorageBusy(true);
+    setStorageError('');
+    try {
+      await changeDesktopComputerDirectory(reset ? { reset } : undefined);
+    } catch (cause) {
+      setStorageError(errorMessage(cause));
+    } finally {
+      setStorageBusy(false);
     }
   }
   const theme = desktop ? native.settings?.theme : account.theme;
@@ -396,6 +412,47 @@ export function GeneralPreferences({
                 Schedules and phone messages keep working. The screen still turns off, and closing
                 the lid still sleeps.
               </p>
+              {desktopComputerDirectoryAvailable() && (
+                <>
+                  <div className="account-preference-row">
+                    <div>
+                      <span>Private-computer storage</span>
+                      <p className="field-hint">
+                        {native.settings.computerDirectory || 'Default location'}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={storageBusy || native.busy}
+                      onClick={() => void chooseComputerStorage()}
+                    >
+                      {storageBusy ? 'Opening…' : 'Choose folder'}
+                    </Button>
+                    {native.settings.computerDirectory && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={storageBusy || native.busy}
+                        onClick={() => void chooseComputerStorage(true)}
+                      >
+                        Use default
+                      </Button>
+                    )}
+                  </div>
+                  <p className="field-hint">
+                    Use a folder on a local or external drive with at least 20 GB free, not a
+                    network share. On a Mac or Linux the drive must be formatted like APFS, Mac OS
+                    Extended or ext4. Changing it recreates your private computer: the files in
+                    Nod&apos;s workspace, the sign-ins in Nod&apos;s browser and tools installed in
+                    the workspace are permanently deleted. Conversations, memories, settings and
+                    connections stay.
+                  </p>
+                  {storageError && <Notice>{storageError}</Notice>}
+                </>
+              )}
             </>
           )}
         </section>
