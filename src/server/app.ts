@@ -11,13 +11,15 @@ import Fastify, { type FastifyReply } from 'fastify';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
 import type { PoolClient } from 'pg';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
 import { messageTooLongError } from '../shared/message-limits.ts';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { pool } from './db.ts';
+import { cancellationTransaction, pool } from './db.ts';
 import {
   accessOrigin,
   authToken,
@@ -28,11 +30,14 @@ import {
   port,
 } from './config.ts';
 import { events, refresh, type ServerEvent } from './events.ts';
-import { transaction } from './transaction.ts';
+import { afterCommit, transaction } from './transaction.ts';
+import { artifactSorts, artifactTypes } from '../shared/attachment-kind.ts';
 import { artifactView, localArtifacts, type ArtifactService } from './artifacts.ts';
 import {
+  abortTurns,
   activeHandoffSql,
   activeThread,
+  cancelTurns,
   chatRecovery,
   lockThread,
   ownerStarted,
@@ -64,6 +69,7 @@ import type {
   Message,
   MessageHistoryPage,
   MessageReaction,
+  PhoneOffer,
   Turn,
 } from '../shared/contracts.ts';
 import type { createChatVerification } from './chat-verification.ts';
@@ -71,6 +77,7 @@ import { registerWorkAdmission, type WorkAdmission } from './work-admission.ts';
 import { registerAnalyticsRoutes, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import { messagePreview } from './message-preview.ts';
 import { validateRequestText } from './request-text.ts';
+import { confirmationChangedEvent } from './approvals.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
 const messageFields = `m.id,m.role,m.text,CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
@@ -281,9 +288,11 @@ export interface AppDependencies {
   configuration?: () => Configuration;
   onboard?: (timeZone?: string, threadId?: string) => Promise<unknown>;
   forgetLearned?: () => Promise<void>;
-  taskLedger?: () => Promise<import('../shared/contracts.ts').Task[]>;
+  taskLedger?: (threadId?: string) => Promise<import('../shared/contracts.ts').Task[]>;
   activity?: () => Promise<Activity[]>;
   planningTasks?: () => string | undefined;
+  phoneOffer?: () => Promise<PhoneOffer | undefined>;
+  sleepNotice?: () => Promise<boolean>;
   rateLimit?: boolean;
 }
 
@@ -331,6 +340,78 @@ export async function createApp(dependencies: AppDependencies = {}) {
     forceCloseConnections: true,
   });
   const streams = new Set<ServerResponse>();
+  const compressGzip = promisify(gzip);
+  const compressBrotli = promisify(brotliCompress);
+  const compressibleType =
+    /^(?:application\/(?:json|javascript)|text\/(?!event-stream)|image\/svg\+xml)/i;
+  function preferredEncoding(header: unknown): 'br' | 'gzip' | null {
+    const accept =
+      typeof header === 'string' ? header : Array.isArray(header) ? header.join(',') : '';
+    if (!accept) return null;
+    let br = 0;
+    let gzipQ = 0;
+    let star = 0;
+    for (const part of accept.split(',')) {
+      const [rawName, ...params] = part.trim().toLowerCase().split(';');
+      if (!rawName) continue;
+      let q = 1;
+      for (const param of params) {
+        const [k, v] = param.trim().split('=');
+        if (k === 'q') {
+          const parsed = Number(v);
+          q = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+        }
+      }
+      if (rawName === 'br') br = Math.max(br, q);
+      else if (rawName === 'gzip') gzipQ = Math.max(gzipQ, q);
+      else if (rawName === '*') star = Math.max(star, q);
+    }
+    const brAllowed = br > 0 || (br === 0 && !/\bbr\b/i.test(accept) && star > 0);
+    const gzipAllowed = gzipQ > 0 || (gzipQ === 0 && !/\bgzip\b/i.test(accept) && star > 0);
+    if (brAllowed && (!gzipAllowed || br >= gzipQ)) return 'br';
+    if (gzipAllowed) return 'gzip';
+    return null;
+  }
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (
+      payload == null ||
+      reply.getHeader('content-encoding') ||
+      reply.getHeader('content-range') ||
+      request.method === 'HEAD' ||
+      reply.statusCode < 200 ||
+      reply.statusCode === 204 ||
+      reply.statusCode === 206 ||
+      reply.statusCode === 304
+    )
+      return payload;
+    const contentType = String(reply.getHeader('content-type') ?? '');
+    if (!compressibleType.test(contentType)) return payload;
+    const raw =
+      typeof payload === 'string'
+        ? Buffer.from(payload)
+        : Buffer.isBuffer(payload)
+          ? payload
+          : null;
+    if (!raw || raw.length < 1024) return payload;
+    const encoding = preferredEncoding(request.headers['accept-encoding']);
+    if (!encoding) return payload;
+    const compressed =
+      encoding === 'br'
+        ? await compressBrotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+        : await compressGzip(raw, { level: 6 });
+    reply.header('content-encoding', encoding);
+    const existingVary = reply.getHeader('vary');
+    const varyText = Array.isArray(existingVary)
+      ? existingVary.join(', ')
+      : existingVary
+        ? String(existingVary)
+        : '';
+    if (!varyText) reply.header('vary', 'Accept-Encoding');
+    else if (!/\baccept-encoding\b/i.test(varyText))
+      reply.header('vary', `${varyText}, Accept-Encoding`);
+    reply.removeHeader('content-length');
+    return compressed;
+  });
   const browserFrameAcks = new Map<
     string,
     { turnId: string; browserId: string; origin?: string; acknowledge(): void }
@@ -453,16 +534,18 @@ export async function createApp(dependencies: AppDependencies = {}) {
   }
   app.get('/api/configuration', async () => publicConfiguration());
   app.get('/api/state', async () => {
-    const thread = await activeThread(pool);
-    const cleared = (
-      await pool.query<{ at: string | null }>(
-        `SELECT to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM threads WHERE id=$1 AND owner_id=$2`,
-        [thread.id, ownerId],
+    const existingThread = (
+      await pool.query<{ id: string; at: string | null }>(
+        `SELECT id,to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+         FROM threads WHERE owner_id=$1 AND archived_at IS NULL`,
+        [ownerId],
       )
-    ).rows[0]?.at;
+    ).rows[0];
+    const thread = existingThread ? { id: existingThread.id } : await activeThread(pool);
+    const cleared = existingThread?.at ?? undefined;
     const messageRows = pool.query(
-      `SELECT ${messageFields} FROM (SELECT m.* FROM messages m WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND m.created_at>=COALESCE($3::timestamptz,'-infinity') AND ${chatMessageSql} ORDER BY date_trunc('milliseconds',m.created_at) DESC,m.id DESC LIMIT 151) m
-         LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL ORDER BY date_trunc('milliseconds',m.created_at),m.id`,
+      `SELECT ${messageFields} FROM (SELECT m.* FROM messages m WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND m.created_at>=COALESCE($3::timestamptz,'-infinity') AND ${chatMessageSql} ORDER BY date_trunc('milliseconds',m.created_at AT TIME ZONE 'UTC') DESC,m.id DESC LIMIT 151) m
+         LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL ORDER BY date_trunc('milliseconds',m.created_at AT TIME ZONE 'UTC'),m.id`,
       [ownerId, thread.id, cleared ?? null],
     );
     const hiddenMetadata = messageRows.then(({ rows }) =>
@@ -484,6 +567,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       verificationRequests,
       activity,
       recovery,
+      phoneOffer,
+      sleepNotice,
+      tasks,
     ] = await Promise.all([
       messageRows,
       hiddenMetadata,
@@ -504,6 +590,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       dependencies.verification?.pending() ?? [],
       dependencies.activity?.() ?? [],
       chatRecovery(thread.id),
+      dependencies.phoneOffer?.(),
+      dependencies.sleepNotice?.(),
+      dependencies.taskLedger?.(thread.id),
     ]);
     const hasEarlierMessages = messages.rows.length > 150;
     const visibleIds = new Set(hiddenMessages.rows[0]!.visibleIds);
@@ -511,26 +600,31 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .slice(hasEarlierMessages ? 1 : 0)
       .filter((message) => visibleIds.has(message.id));
     const recentIds = new Set(turns.rows.map((turn) => turn.id));
-    const olderTurns = await messageTurns(
-      thread.id,
-      visibleMessages.map((message) => message.turnId).filter((id) => id && !recentIds.has(id)),
-    );
+    const [olderTurns, renderedMessages] = await Promise.all([
+      messageTurns(
+        thread.id,
+        visibleMessages.map((message) => message.turnId).filter((id) => id && !recentIds.has(id)),
+      ),
+      messageViews(visibleMessages),
+    ]);
     const planning = dependencies.planningTasks?.();
     return {
       threadId: thread.id,
       ...(cleared ? { chatClearedAt: cleared } : {}),
       ...(recovery ? { chatRecovery: recovery } : {}),
-      tasks: await dependencies.taskLedger?.(),
+      tasks,
       hasEarlierMessages,
       hiddenMessageCount: hiddenMessages.rows[0]!.count,
       hiddenMessageIds: hiddenMessages.rows[0]!.ids,
       pendingAnswerChoiceMessageIds: pendingChoices.rows.map(({ id }) => id),
-      messages: await messageViews(visibleMessages),
+      messages: renderedMessages,
       turns: [...turns.rows, ...olderTurns],
       activity,
       verificationRequests,
       planningTasks: planning !== undefined,
       ...(planning ? { planningStep: planning } : {}),
+      ...(phoneOffer ? { phoneOffer } : {}),
+      ...(sleepNotice ? { sleepNotice: true as const } : {}),
       configuration: publicConfiguration(),
     };
   });
@@ -606,10 +700,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
         { statusCode: 409 },
       );
     const rows = await pool.query(
-      `SELECT ${messageFields} FROM messages m
-      LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
-      WHERE m.owner_id=$1 AND m.thread_id=$4 AND m.hidden_at IS NULL AND m.created_at>=COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$4 AND owner_id=$1),'-infinity') AND ${chatMessageSql} AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',m.created_at) < $2 OR (date_trunc('milliseconds',m.created_at) = $2 AND $3::uuid IS NOT NULL AND m.id < $3))
-      ORDER BY date_trunc('milliseconds',m.created_at) DESC,m.id DESC LIMIT 61`,
+      `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
+      WHERE m.owner_id=$1 AND m.thread_id=$4 AND m.hidden_at IS NULL AND m.created_at>=COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$4 AND owner_id=$1),'-infinity') AND ${chatMessageSql}
+        AND ($2::timestamptz IS NULL
+          OR ($3::uuid IS NULL AND date_trunc('milliseconds',m.created_at AT TIME ZONE 'UTC') < date_trunc('milliseconds',$2::timestamptz AT TIME ZONE 'UTC'))
+          OR ($3::uuid IS NOT NULL AND (date_trunc('milliseconds',m.created_at AT TIME ZONE 'UTC'),m.id) < (date_trunc('milliseconds',$2::timestamptz AT TIME ZONE 'UTC'),$3::uuid)))
+      ORDER BY date_trunc('milliseconds',m.created_at AT TIME ZONE 'UTC') DESC,m.id DESC LIMIT 61`,
       [ownerId, query.before ?? null, query.beforeId ?? null, thread.id],
     );
     const page = rows.rows.slice(0, 60);
@@ -700,6 +796,128 @@ export async function createApp(dependencies: AppDependencies = {}) {
       selectedOptionIds: result.interaction.selectedOptionIds,
       alreadySelected: result.alreadySelected,
       ...('submitted' in result ? { submitted: result.submitted } : {}),
+    };
+  });
+  async function cancelDismissedSession(
+    client: PoolClient,
+    threadId: string,
+    sessionId: string,
+    capture: CaptureAnalytics | undefined,
+  ) {
+    const expired = await client.query<{ action: string; source: string }>(
+      `UPDATE approvals a SET status='expired' FROM turns u
+       WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND a.owner_id=$1 AND u.session_id=$2 AND a.status='pending'
+       RETURNING a.action,u.source`,
+      [ownerId, sessionId],
+    );
+    if (expired.rows.length) {
+      afterCommit(client, () => {
+        for (const row of expired.rows) {
+          const event = confirmationChangedEvent('expired', row.action, row.source);
+          if (event) capture?.(event);
+        }
+      });
+    }
+    return cancelTurns(
+      client,
+      threadId,
+      { sessionId, withdrawRequest: true, withdrawWholeRequest: false },
+      capture,
+      'owner',
+    );
+  }
+  app.post('/api/messages/:id/dismiss', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const capture = snapshotAnalytics(dependencies.analytics);
+    const result = await cancellationTransaction(async (client) => {
+      const thread = await lockThread(client);
+      const found = await client.query<{
+        id: string;
+        session_id: string | null;
+        pending: boolean;
+      }>(
+        `SELECT m.id,u.session_id,(${pendingAnswerChoicesSql}) AS pending
+         FROM messages m
+         LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+         WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.role='assistant' AND m.answer_choices IS NOT NULL`,
+        [id, ownerId, thread.id],
+      );
+      const row = found.rows[0];
+      if (!row) return { ok: false as const, code: 'not_found' as const };
+      if (!row.pending || !row.session_id)
+        return { ok: false as const, code: 'unavailable' as const };
+      await client.query(
+        "UPDATE card_interactions SET status='cancelled',updated_at=now() WHERE message_id=$1 AND owner_id=$2 AND status='open'",
+        [id, ownerId],
+      );
+      const cancelled = await cancelDismissedSession(client, thread.id, row.session_id, capture);
+      return { ok: true as const, cancelled };
+    }, pool);
+    if (!result.ok) {
+      const status = result.code === 'not_found' ? 404 : 409;
+      return reply.code(status).send({
+        error:
+          result.code === 'unavailable'
+            ? 'This question is no longer open.'
+            : 'Question not found.',
+        code: result.code === 'unavailable' ? 'question_unavailable' : 'question_not_found',
+      });
+    }
+    abortTurns(result.cancelled.ids);
+    await Promise.allSettled(
+      result.cancelled.browsers.map((browserId) => dependencies.computer?.clear(browserId)),
+    );
+    refresh();
+    return { messageId: id, status: 'cancelled' };
+  });
+  app.post('/api/interactions/:id/dismiss', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    const capture = snapshotAnalytics(dependencies.analytics);
+    const result = await cancellationTransaction(async (client) => {
+      const thread = await lockThread(client);
+      const cancelledInteraction = await cardInteractions.cancelInteraction(client, id);
+      if (!cancelledInteraction.ok || cancelledInteraction.alreadyCancelled) {
+        return { cancelledInteraction, cancelled: null };
+      }
+      const pending = await client.query<{ pending: boolean }>(
+        `SELECT (${pendingAnswerChoicesSql}) AS pending
+         FROM messages m
+         WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3`,
+        [cancelledInteraction.interaction.messageId, ownerId, thread.id],
+      );
+      if (!pending.rows[0]?.pending) {
+        return { cancelledInteraction, cancelled: null };
+      }
+      const cancelled = await cancelDismissedSession(
+        client,
+        thread.id,
+        cancelledInteraction.interaction.sessionId,
+        capture,
+      );
+      return { cancelledInteraction, cancelled };
+    }, pool);
+    if (!result.cancelledInteraction.ok) {
+      const status = result.cancelledInteraction.code === 'not_found' ? 404 : 409;
+      return reply.code(status).send({
+        error:
+          result.cancelledInteraction.code === 'closed'
+            ? 'This card is no longer open.'
+            : 'Interaction not found.',
+        code: `interaction_${result.cancelledInteraction.code}`,
+        status: result.cancelledInteraction.status,
+      });
+    }
+    if (result.cancelled) {
+      abortTurns(result.cancelled.ids);
+      await Promise.allSettled(
+        result.cancelled.browsers.map((browserId) => dependencies.computer?.clear(browserId)),
+      );
+    }
+    refresh();
+    return {
+      interactionId: result.cancelledInteraction.interaction.id,
+      status: result.cancelledInteraction.interaction.status,
+      alreadyCancelled: result.cancelledInteraction.alreadyCancelled,
     };
   });
   app.post('/api/conversation/restart-context', async (request) => {
@@ -811,13 +1029,15 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   app.get('/api/events', async (_request, reply) => {
     reply.hijack();
+    if (reply.raw.destroyed || reply.raw.writableEnded) return;
     streams.add(reply.raw);
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+    reply.raw.flushHeaders();
     const send = (event: ServerEvent) => {
       const payload =
         event.type === 'refresh'
@@ -840,12 +1060,17 @@ export async function createApp(dependencies: AppDependencies = {}) {
     };
     send({ type: 'refresh' });
     events.on('event', send);
-    const timer = setInterval(() => reply.raw.write(': keepalive\n\n'), 15000);
-    reply.raw.on('close', () => {
+    const timer = setInterval(() => {
+      if (!reply.raw.destroyed) reply.raw.write(': keepalive\n\n');
+    }, 15000);
+    timer.unref();
+    const cleanup = () => {
       streams.delete(reply.raw);
       clearInterval(timer);
       events.off('event', send);
-    });
+    };
+    reply.raw.on('close', cleanup);
+    if (reply.raw.destroyed) cleanup();
   });
   app.post('/api/uploads', async (request) => {
     const file = await request.file();
@@ -858,6 +1083,42 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .strict()
       .parse(request.body);
     return artifacts.renewUploads(ids);
+  });
+  app.get<{ Querystring: { before?: string; q?: string; type?: string; sort?: string } }>(
+    '/api/artifacts',
+    (request) => {
+      const sort = z.enum(artifactSorts).optional().parse(request.query.sort) ?? 'newest';
+      return artifacts.listArtifacts(
+        z
+          .string()
+          .max(1000)
+          .refine((value) => {
+            const split = value.lastIndexOf('_');
+            return (
+              split >= 0 &&
+              z.uuid().safeParse(value.slice(split + 1)).success &&
+              (sort === 'title' || z.iso.datetime().safeParse(value.slice(0, split)).success)
+            );
+          })
+          .optional()
+          .parse(request.query.before),
+        z.string().trim().min(1).max(200).optional().parse(request.query.q),
+        50,
+        z.enum(artifactTypes).optional().parse(request.query.type),
+        sort,
+      );
+    },
+  );
+  app.get<{ Params: { id: string } }>('/api/artifacts/:id/versions', async (request, reply) => {
+    const versions = await artifacts.readArtifactVersions(request.params.id);
+    if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
+    return { versions };
+  });
+  app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
+    if (!(await artifacts.deleteArtifact(request.params.id)))
+      return reply.code(404).send({ error: 'Artifact not found.' });
+    refresh();
+    return { ok: true };
   });
   app.get<{ Params: { id: string } }>('/api/artifacts/:id/metadata', async (request, reply) => {
     const { rows } = await pool.query(
@@ -1053,10 +1314,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
       reply.raw.on('close', () => streams.delete(reply.raw));
       reply.raw.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'no-store, no-transform',
         'X-Content-Type-Options': 'nosniff',
         'X-Accel-Buffering': 'no',
       });
+      reply.raw.flushHeaders();
       while (!next.done && !controller.signal.aborted) {
         const length = Buffer.alloc(4);
         length.writeUInt32BE(next.value.image.length);
@@ -1080,12 +1342,26 @@ export async function createApp(dependencies: AppDependencies = {}) {
           });
         }
         reply.raw.write(length);
-        if (!reply.raw.write(next.value.image))
-          await new Promise((resolve) => {
-            reply.raw.once('drain', resolve);
-            reply.raw.once('close', resolve);
+        if (!reply.raw.write(next.value.image) && !controller.signal.aborted)
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              reply.raw.off('drain', done);
+              reply.raw.off('close', done);
+              controller.signal.removeEventListener('abort', done);
+              resolve();
+            };
+            reply.raw.once('drain', done);
+            reply.raw.once('close', done);
+            controller.signal.addEventListener('abort', done, { once: true });
+            if (controller.signal.aborted) done();
           });
-        await acknowledge;
+        if (acknowledge) {
+          const nudge = setInterval(() => {
+            if (!controller.signal.aborted && reply.raw.writableLength === 0)
+              reply.raw.write(Buffer.alloc(4));
+          }, 200);
+          await acknowledge.finally(() => clearInterval(nudge));
+        }
         if (controller.signal.aborted) break;
         next = await frames.next();
         if (next.done && !controller.signal.aborted) {

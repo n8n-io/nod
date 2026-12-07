@@ -43,6 +43,7 @@ import {
   modelProviderNames,
   type ModelProvider,
   type ModelMethod,
+  usesServerAddress,
 } from '../../shared/models.ts';
 import { signInPage } from '../../shared/sign-in-page.ts';
 import type { PiModelCall, ModelRequestFacts } from './traces.ts';
@@ -68,6 +69,7 @@ const reconnectChatGpt = `Reconnect your ChatGPT account in ${appPages['/setting
 
 export const localModelSilenceMs = 30 * 60_000;
 export const modelFirstEventMs = 90_000;
+export const modelStreamSilenceMs = 10 * 60_000;
 
 function supportedModel(model: Model<Api>): Model<Api> {
   if (model.provider === 'groq' && model.id.startsWith('qwen/'))
@@ -76,7 +78,10 @@ function supportedModel(model: Model<Api>): Model<Api> {
     return { ...model, compat: { ...model.compat, supportsStrictMode: false } };
   if (model.provider === 'openrouter' && model.id === 'openrouter/free')
     return { ...model, thinkingLevelMap: { ...model.thinkingLevelMap, off: null } };
-  if (model.provider === 'compatible' && model.thinkingLevelMap?.high === 'true')
+  if (
+    (model.provider === 'compatible' || model.provider === 'bifrost') &&
+    model.thinkingLevelMap?.high === 'true'
+  )
     return { ...model, thinkingLevelMap: { ...model.thinkingLevelMap, high: 'high' } };
   return model;
 }
@@ -92,6 +97,104 @@ const routers = {
   hostinger: { baseUrl: 'https://router.hostinger.com/v1', perMillion: 10_000, compat: {} },
 } as const;
 const issuer = 'https://auth.openai.com';
+const bifrostPrices = 'https://getbifrost.ai/datasheet';
+const bifrostPriceBytes = 20_000_000;
+const bifrostTiers = [100_000, 128_000, 200_000, 272_000] as const;
+const bifrostChatModes = new Set(['chat', 'responses']);
+const bifrostRateFields = {
+  input: 'input_cost_per_token',
+  output: 'output_cost_per_token',
+  cacheRead: 'cache_read_input_token_cost',
+  cacheWrite: 'cache_creation_input_token_cost',
+} as const;
+const bifrostPriceSchema = z
+  .object({
+    provider: z.string().nullish(),
+    mode: z.string().nullish(),
+    input_cost_per_token: z.number().nonnegative(),
+    output_cost_per_token: z.number().nonnegative(),
+    supports_vision: z.boolean().nullish(),
+  })
+  .catchall(z.unknown());
+
+type BifrostPrice = z.infer<typeof bifrostPriceSchema>;
+
+const bifrostRate = (value: unknown) => z.number().nonnegative().safeParse(value).data;
+
+function bifrostCost(price: BifrostPrice | undefined) {
+  const rates = (suffix: string, base?: Record<string, number>) =>
+    Object.fromEntries(
+      Object.entries(bifrostRateFields).map(([name, field]) => {
+        const value = bifrostRate(price?.[`${field}${suffix}`]);
+        return [name, value === undefined ? (base?.[name] ?? 0) : value * 1_000_000];
+      }),
+    ) as Record<keyof typeof bifrostRateFields, number>;
+  const cost = rates('');
+  const tiers = bifrostTiers.flatMap((tokens) => {
+    const suffix = `_above_${tokens / 1000}k_tokens`;
+    return bifrostRate(price?.[`input_cost_per_token${suffix}`]) === undefined
+      ? []
+      : [{ ...rates(suffix, cost), inputTokensAbove: tokens }];
+  });
+  return tiers.length ? { ...cost, tiers } : cost;
+}
+
+function bifrostProvider(name: string) {
+  if (name.includes('together')) return 'together_ai';
+  if (name.includes('vertex_ai') || name === 'google-vertex') return 'vertex';
+  return (
+    (
+      [
+        ['bedrock', 'bedrock'],
+        ['cohere', 'cohere'],
+        ['runwayml', 'runway'],
+        ['fireworks_ai', 'fireworks'],
+        ['github_copilot', 'github-copilot'],
+      ] as const
+    ).find(([part]) => name.includes(part))?.[1] ?? name
+  );
+}
+
+function bifrostRank(price: BifrostPrice, source: number) {
+  const mode = price.mode?.toLowerCase();
+  const chat = !mode || bifrostChatModes.has(mode) ? 0 : 1;
+  const kind = mode === 'chat' ? 0 : mode === 'responses' ? 1 : !mode ? 2 : 3;
+  return chat * 16 + source * 4 + kind;
+}
+
+function bifrostPriceIndex(sheet: Record<string, unknown>) {
+  const index = new Map<string, BifrostPrice>();
+  const ranks = new Map<string, number>();
+  const set = (key: string, price: BifrostPrice, source: number) => {
+    const rank = bifrostRank(price, source);
+    if (rank >= (ranks.get(key) ?? Infinity)) return;
+    index.set(key, price);
+    ranks.set(key, rank);
+  };
+  for (const [rawKey, value] of Object.entries(sheet)) {
+    const price = bifrostPriceSchema.safeParse(value).data;
+    if (!price) continue;
+    const key = rawKey.toLowerCase();
+    set(key, price, 0);
+    const provider = price.provider?.toLowerCase();
+    if (!provider) continue;
+    const normalized = bifrostProvider(provider);
+    const name = key.startsWith(`${provider}/`) ? key.slice(provider.length + 1) : key;
+    set(`${normalized}/${name}`, price, normalized === provider ? 1 : 2);
+  }
+  return index;
+}
+
+function bifrostPrice(index: Map<string, BifrostPrice>, model: string) {
+  const id = model.toLowerCase();
+  const slash = id.indexOf('/');
+  return (
+    index.get(id) ??
+    (slash > 0
+      ? index.get(`${bifrostProvider(id.slice(0, slash))}/${id.slice(slash + 1)}`)
+      : undefined)
+  );
+}
 
 const registration = 'dynamic_agent_client';
 const planScope = 'chatgpt.tokens.use.direct';
@@ -277,12 +380,25 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       spec: JSON.parse(JSON.stringify(model)),
     };
   }
-  async function endpointCatalog(credential?: ModelCredential) {
+  async function endpointCatalog(provider: 'compatible' | 'bifrost', credential?: ModelCredential) {
     if (credential?.type !== 'endpoint') throw new Error('Add the server address in Models.');
     const headers: Record<string, string> = credential.key
       ? { Authorization: `Bearer ${credential.key}` }
       : {};
     const secrets = [credential.url, credential.key ?? ''];
+    const pendingPrices: Promise<Map<string, BifrostPrice>> =
+      provider === 'bifrost'
+        ? request(bifrostPrices, { redirect: 'error', signal: AbortSignal.timeout(30000) })
+            .then(async (response) => {
+              const text = response.ok ? await response.text() : '';
+              return bifrostPriceIndex(
+                text.length > bifrostPriceBytes
+                  ? {}
+                  : z.record(z.string(), z.unknown()).parse(JSON.parse(text)),
+              );
+            })
+            .catch(() => new Map())
+        : Promise.resolve(new Map());
     const failures: ModelCatalogFailure[] = [];
     let found: { url: string; data: unknown[] } | undefined;
     for (const url of credential.url.endsWith('/v1')
@@ -292,6 +408,8 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         headers,
         redirect: 'error',
         signal: AbortSignal.timeout(15000),
+      }).catch((error: unknown) => {
+        throw new Error(`Model discovery failed: ${discoveryCause(error, secrets)}.`);
       });
       const path = url === credential.url ? '/models' : '/v1/models';
       if (!response.ok) {
@@ -337,10 +455,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       })
         .then((response) => (response.ok ? response.json() : undefined))
         .catch(() => undefined);
-    const [version, studio] = await Promise.all([
-      serverJson('/api/version'),
-      serverJson('/api/v1/models'),
-    ]);
+    const [version, studio] =
+      provider === 'compatible'
+        ? await Promise.all([serverJson('/api/version'), serverJson('/api/v1/models')])
+        : [];
     const ollama = z.object({ version: z.string() }).safeParse(version).success;
     const running = ollama ? await serverJson('/api/ps') : undefined;
     const loadedModels = entries(
@@ -355,6 +473,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       z.object({ models: z.array(z.unknown()) }).safeParse(studio).data?.models ?? [],
       lmStudioModelSchema,
     );
+    const prices = await pendingPrices;
     const models: ModelDefinition[] = [];
     for (let index = 0; index < listed.length; index += 3) {
       const batch = await Promise.all(
@@ -396,12 +515,13 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
                   .filter((model) => model.name === entry.id || model.model === entry.id)
                   .map((model) => model.context_length)),
           );
+          const price = bifrostPrice(prices, entry.id);
           return [
             definition({
               id: entry.id,
               name: entry.id,
               api: 'openai-completions',
-              provider: 'compatible',
+              provider,
               baseUrl: found.url,
               compat: {
                 supportsStore: false,
@@ -410,10 +530,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               },
               reasoning: !!thinkingLevelMap,
               thinkingLevelMap,
-              input: known?.images ? ['text', 'image'] : ['text'],
+              input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
               contextWindow,
               maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              cost: bifrostCost(price),
             } as Model<Api>),
           ];
         }),
@@ -793,10 +913,15 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       }
       if (!modelProviders.includes(provider))
         throw new Error('This model provider is unavailable.');
-      if (provider === 'compatible') return endpointCatalog(credential);
+      if (provider === 'compatible' || provider === 'bifrost')
+        return endpointCatalog(provider, credential);
       let local = assistantModels(
         provider === 'ant-ling' ? [antLingModel] : (await runtime()).getModels(provider),
       );
+      if (provider === 'openai') {
+        const own = openAIModels(credential?.type === 'api_key' ? credential.region : undefined);
+        local = [...local.filter((m) => !own.some(({ id }) => id === m.id)), ...own];
+      }
       if (provider === 'openai' && method === 'api_key') {
         const baseUrl = openAIBaseUrl(
           credential?.type === 'api_key' ? credential.region : undefined,
@@ -902,12 +1027,6 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         const ids = new Set(
           list.filter((m) => !m.visibility || m.visibility === 'list').map((m) => m.slug ?? m.id),
         );
-        if (provider === 'openai')
-          local.push(
-            ...openAIModels(credential.type === 'api_key' ? credential.region : undefined).filter(
-              (model) => !local.some(({ id }) => id === model.id),
-            ),
-          );
         return local.filter((m) => ids.has(m.id)).map(definition);
       }
       const list = entries(
@@ -1256,20 +1375,32 @@ export async function createPiModelRuntime(
     let completeRequest: ((error?: string, status?: number) => Promise<void>) | undefined;
     let settleBudget: ((spentUsd: number | null) => Promise<void>) | undefined;
     const silence = new AbortController();
+    const quiet = { ms: 0, streaming: false };
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const heard = () => clearTimeout(silenceTimer);
+    const armSilence = (streaming: boolean) => {
+      heard();
+      quiet.streaming = streaming;
+      quiet.ms =
+        access.provider === 'compatible'
+          ? localModelSilenceMs
+          : streaming
+            ? modelStreamSilenceMs
+            : modelFirstEventMs;
+      silenceTimer = setTimeout(() => silence.abort(), quiet.ms);
+      silenceTimer.unref?.();
+    };
     const guardedFetch =
-      access.provider === 'compatible' ||
+      usesServerAddress(access.provider) ||
       access.provider === 'radius' ||
       access.provider === 'cloudflare-workers-ai' ||
       access.provider === 'cloudflare-ai-gateway' ||
       (access.provider === 'openai' && !subscription) ||
       Boolean(usage);
     const sent = audio?.context ?? context;
-    const replay =
-      access.provider === 'compatible'
-        ? { ...sent, messages: portableToolCallIds(sent.messages, target.id) }
-        : sent;
+    const replay = usesServerAddress(access.provider)
+      ? { ...sent, messages: portableToolCallIds(sent.messages, target.id) }
+      : sent;
     const output = Math.min(options?.maxTokens ?? target.maxTokens, target.maxTokens);
     const upstream = stream(target, replay, {
       ...options,
@@ -1284,7 +1415,7 @@ export async function createPiModelRuntime(
         await options?.onResponse?.(response, model);
       },
       onProviderStreamEvent: async (event, model) => {
-        heard();
+        armSilence(true);
         phase = 'stream';
         if (model.api === 'openai-completions') textContentParts(event);
         await options?.onProviderStreamEvent?.(event, model);
@@ -1433,66 +1564,66 @@ export async function createPiModelRuntime(
             : null;
         });
         phase = 'payload';
-        if (access.provider !== 'compatible') {
-          heard();
-          silenceTimer = setTimeout(() => silence.abort(), modelFirstEventMs);
-          silenceTimer.unref?.();
-        }
+        armSilence(false);
         return prepared;
       },
     });
     const events = createAssistantMessageEventStream();
     void (async () => {
-      for await (const event of upstream) {
-        if (usage && (event.type === 'done' || event.type === 'error'))
-          usage.apply(event.type === 'done' ? event.message.usage : event.error.usage);
-        if (event.type === 'error')
-          Object.assign(
-            event.error,
-            JSON.parse(
-              JSON.stringify(event.error, (_key, value) => {
-                if (typeof value !== 'string') return value;
-                for (const secret of secrets) value = value.replaceAll(secret, '[redacted]');
-                return value;
-              }),
-            ),
-          );
-        if (event.type === 'done' || event.type === 'error') heard();
-        if (event.type === 'error' && silence.signal.aborted && !options?.signal?.aborted) {
-          event.error.stopReason = 'error';
-          event.error.errorMessage = `${modelProviderNames[access.provider]} sent no response for ${modelFirstEventMs / 1000} seconds, so the request timed out.`;
-        }
-        if (event.type === 'error') {
-          const error = event.error;
-          error.errorMessage = `${error.errorMessage || 'The provider gave no reason.'}${status ? ` (HTTP ${status})` : ''}${transportCause ? ` (transport cause: ${transportCause})` : ''} [request phase: ${phase}]`;
-        }
-        if ((event.type === 'done' || event.type === 'error') && phase !== 'prepare') {
-          const message = event.type === 'done' ? event.message : event.error;
-          if (
-            message.stopReason !== 'aborted' &&
-            !options?.signal?.aborted &&
-            (message.stopReason !== 'error' ||
-              !(
-                isRetryableAssistantError(message) ||
-                isContextOverflow(message, target.contextWindow)
-              ))
-          )
-            await completeRequest?.(
-              message.stopReason === 'error' ? message.errorMessage : undefined,
-              status,
+      try {
+        for await (const event of upstream) {
+          if (usage && (event.type === 'done' || event.type === 'error'))
+            usage.apply(event.type === 'done' ? event.message.usage : event.error.usage);
+          if (event.type === 'error')
+            Object.assign(
+              event.error,
+              JSON.parse(
+                JSON.stringify(event.error, (_key, value) => {
+                  if (typeof value !== 'string') return value;
+                  for (const secret of secrets) value = value.replaceAll(secret, '[redacted]');
+                  return value;
+                }),
+              ),
             );
+          if (event.type === 'done' || event.type === 'error') heard();
+          if (event.type === 'error' && silence.signal.aborted && !options?.signal?.aborted) {
+            event.error.stopReason = 'error';
+            event.error.errorMessage = `${modelProviderNames[access.provider]} ${quiet.streaming ? 'stopped responding' : 'sent no response'} for ${quiet.ms / 1000} seconds, so the request timed out.`;
+          }
+          if (event.type === 'error') {
+            const error = event.error;
+            error.errorMessage = `${error.errorMessage || 'The provider gave no reason.'}${status ? ` (HTTP ${status})` : ''}${transportCause ? ` (transport cause: ${transportCause})` : ''} [request phase: ${phase}]`;
+          }
+          if ((event.type === 'done' || event.type === 'error') && phase !== 'prepare') {
+            const message = event.type === 'done' ? event.message : event.error;
+            if (
+              message.stopReason !== 'aborted' &&
+              !options?.signal?.aborted &&
+              (message.stopReason !== 'error' ||
+                !(
+                  isRetryableAssistantError(message) ||
+                  isContextOverflow(message, target.contextWindow)
+                ))
+            )
+              await completeRequest?.(
+                message.stopReason === 'error' ? message.errorMessage : undefined,
+                status,
+              );
+          }
+          if (event.type === 'done' || event.type === 'error') {
+            const message = event.type === 'done' ? event.message : event.error;
+            await settleBudget?.(piUsageMetrics(message.usage).costUsd ?? null);
+            requestFacts.set(message, {
+              requestPhase: phase,
+              requestKind: cacheWarm ? 'cache_warm' : 'regular',
+            });
+          }
+          events.push(event);
         }
-        if (event.type === 'done' || event.type === 'error') {
-          const message = event.type === 'done' ? event.message : event.error;
-          await settleBudget?.(piUsageMetrics(message.usage).costUsd ?? null);
-          requestFacts.set(message, {
-            requestPhase: phase,
-            requestKind: cacheWarm ? 'cache_warm' : 'regular',
-          });
-        }
-        events.push(event);
+        events.end(await upstream.result());
+      } finally {
+        heard();
       }
-      events.end(await upstream.result());
     })();
     if (reportCacheUsage && options?.maxTokens === 1 && options.maxRetries === 0) {
       const id = randomUUID();

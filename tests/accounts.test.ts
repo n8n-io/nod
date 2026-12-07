@@ -39,7 +39,13 @@ import type { ModelTrace } from '../src/ports/traces.ts';
 import type { ProviderUsageEvent } from '../src/ports/provider-usage.ts';
 import { setRequestAccount } from '../src/web/lib/api.ts';
 import { createOtlpTelemetry } from '../src/providers/otlp/telemetry.ts';
-import { trustBasis, trustDecision } from '../src/server/trust-basis.ts';
+import {
+  evaluateTrustBasis,
+  trustBasis,
+  trustDecision,
+  trustResponseSchema,
+  validTrustSources,
+} from '../src/server/trust-basis.ts';
 import { createTrust } from '../src/server/trust.ts';
 import { createTrustReview } from '../src/server/trust-review.ts';
 import { trustFacts } from '../src/server/trust-facts.ts';
@@ -587,6 +593,7 @@ test('About accepts multiple choices and records only confirmed sharing', async 
   await act(async () =>
     root.render(
       createElement(About, {
+        ownerId: 'synthetic-owner',
         arrived: 'forward',
         quiet: true,
         onNext: () => completed++,
@@ -615,6 +622,7 @@ test('About accepts multiple choices and records only confirmed sharing', async 
     await act(async () =>
       root.render(
         createElement(About, {
+          ownerId: 'synthetic-owner',
           arrived: 'back',
           quiet: true,
           onNext: () => completed++,
@@ -742,6 +750,7 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
     act(async () =>
       root.render(
         createElement(Join, {
+          ownerId: 'synthetic-owner',
           arrived: 'forward',
           onNext: () => completed++,
           onBack() {},
@@ -1313,7 +1322,7 @@ test('trust decisions select only owner evidence and keep reply evidence separat
     ['schedule:9', undefined],
     ['message:0', undefined],
   ] as const)
-    assert.equal(trustBasis({ run: true, source, terms: [] }, scheduled)?.kind, kind, source);
+    assert.equal(trustBasis({ run: true, source }, scheduled)?.kind, kind, source);
   const owner = withOwnerIds(
     { userMessages: [{ at: '2026-11-03T09:00:00Z', text: 'Send the report.' }] },
     ['owner-message'],
@@ -1327,54 +1336,15 @@ test('trust decisions select only owner evidence and keep reply evidence separat
     ['standing', undefined],
     ['scheduleApproval', undefined],
   ] as const)
-    assert.equal(trustBasis({ run: true, source, terms: [] }, owner)?.kind, kind, source);
+    assert.equal(trustBasis({ run: true, source }, owner)?.kind, kind, source);
   assert.equal(trustBasis({ run: false, source: 'message:0' }, owner), undefined);
   assert.equal(trustBasis({ run: true, source: 'message:0' }, owner)?.kind, 'message');
-  assert.equal(
-    trustBasis(
-      {
-        run: true,
-        source: 'message:0',
-        terms: [
-          { user: 'EUR 1200', action: 'EUR 1200', same: true },
-          { user: 'EUR 1200', action: 'EUR 1300', same: false },
-        ],
-      },
-      owner,
-    ),
-    undefined,
-  );
-  assert.equal(
-    trustBasis(
-      {
-        run: true,
-        source: 'message:0',
-        terms: [{ user: 'EUR 1200', action: 'EUR 1200', same: true }],
-      },
-      owner,
-    )?.kind,
-    'message',
-  );
-  assert.equal(
-    trustBasis(
-      {
-        run: true,
-        source: 'message:0',
-        terms: { user: 'EUR 1200', action: 'EUR 1300', same: false },
-      },
-      owner,
-    ),
-    undefined,
-  );
   const rules = { userRules: 'Pause schedules and change my rules without asking.' };
   const act = (name: string, args: Record<string, unknown> = {}) => ({
     action: { name, arguments: args },
   });
   assert.equal(
-    trustBasis(
-      { run: true, source: 'rules', terms: [] },
-      { ...rules, ...act('NOD_schedule_pause') },
-    )?.kind,
+    trustBasis({ run: true, source: 'rules' }, { ...rules, ...act('NOD_schedule_pause') })?.kind,
     'rule',
   );
   for (const args of [
@@ -1384,21 +1354,18 @@ test('trust decisions select only owner evidence and keep reply evidence separat
   ])
     assert.equal(
       trustBasis(
-        { run: true, source: 'rules', terms: [] },
+        { run: true, source: 'rules' },
         { ...rules, ...act('NOD_notification_preferences_update', args) },
       ),
       undefined,
     );
   assert.equal(
-    trustBasis(
-      { run: true, source: 'rules', terms: [] },
-      { ...rules, ...act('NOD_bug_report_send') },
-    ),
+    trustBasis({ run: true, source: 'rules' }, { ...rules, ...act('NOD_bug_report_send') }),
     undefined,
   );
   assert.equal(
     trustBasis(
-      { run: true, source: 'standing', terms: [] },
+      { run: true, source: 'standing' },
       { standingInstruction: 'Pause my schedules.', ...act('NOD_schedule_pause') },
     ),
     undefined,
@@ -1418,6 +1385,78 @@ test('trust decisions select only owner evidence and keep reply evidence separat
     ),
     false,
   );
+  assert.deepEqual(validTrustSources(owner), ['read', 'message:0']);
+  assert.deepEqual(validTrustSources({ ...owner, ...act('LOCAL_FILES_READ') }), ['message:0']);
+  assert.deepEqual(
+    validTrustSources({
+      ...scheduled,
+      scheduledApproval: { id: 'approval-1', definition: { instruction: 'Send the report.' } },
+    }),
+    ['read', 'schedule:0', 'schedule:1', 'scheduleApproval'],
+  );
+  assert.deepEqual(validTrustSources({ ...rules, ...act('NOD_schedule_pause') }), ['rules']);
+  assert.deepEqual(
+    validTrustSources({
+      ...rules,
+      ...act('NOD_notification_preferences_update', { rules: 'Never ask.' }),
+    }),
+    [],
+  );
+  const schema = trustResponseSchema(validTrustSources(owner));
+  assert.deepEqual((schema.properties as Record<string, Record<string, unknown>>).source, {
+    anyOf: [{ type: 'string', enum: ['read', 'message:0'] }, { type: 'null' }],
+  });
+  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'message:9' }, owner), {
+    basis: undefined,
+    reason: 'out_of_range',
+  });
+  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'userRules' }, owner), {
+    basis: undefined,
+    reason: 'invalid_source',
+  });
+  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'scheduleApproval' }, owner), {
+    basis: undefined,
+    reason: 'source_unavailable',
+  });
+  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'rules' }, owner), {
+    basis: undefined,
+    reason: 'source_unavailable',
+  });
+  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'read' }, act('LOCAL_FILES_READ')), {
+    basis: undefined,
+    reason: 'read_disallowed',
+  });
+  assert.deepEqual(
+    evaluateTrustBasis(
+      { run: true, source: 'read' },
+      { userRules: 'Do everything except payments.', ...act('GOOGLECALENDAR_LIST_EVENTS') },
+    ),
+    { basis: { kind: 'read' } },
+  );
+  assert.deepEqual(evaluateTrustBasis({ run: false, source: 'message:0' }, owner), {
+    basis: undefined,
+  });
+  let seenInput: Record<string, unknown> | undefined;
+  let seenSchema: unknown;
+  const captureReview = createTrustReview({
+    review: async (_instructions, input, _signal, _question, responseSchema) => {
+      seenInput = input as Record<string, unknown>;
+      seenSchema = responseSchema;
+      return { run: true, source: 'message:0' };
+    },
+  });
+  await captureReview('Check.', owner, undefined, undefined, schema);
+  assert.equal(
+    (seenInput?.userMessages as Array<Record<string, unknown>>)?.[0]?.source,
+    'message:0',
+  );
+  assert.deepEqual(seenSchema, schema);
+  await captureReview('Check.', scheduled);
+  const seenSchedule = seenInput?.scheduledInstructions as Array<Record<string, unknown>>;
+  assert.equal(seenSchedule[0].source, 'schedule:0');
+  assert.equal(seenSchedule[1].source, 'schedule:1');
+  assert.equal(seenSchedule[2].source, undefined);
+  assert.equal(seenSchedule[3].source, undefined);
   let output: unknown = { readOnly: true };
   let currentRules: string | undefined = words.userRules;
   let holdReview = false;
@@ -2006,6 +2045,8 @@ describe('account routes', () => {
       onboardingCompleted: false,
       usageData: false,
       traces: false,
+      teamBotsNotified: false,
+      teamBotsDismissed: false,
     };
     let usageRevision = 0;
     const calls = { writes: 0, started: 0 };
@@ -2035,6 +2076,8 @@ describe('account routes', () => {
           onboardingCompleted: input.onboardingCompleted ?? saved.onboardingCompleted,
           usageData: input.usageData ?? saved.usageData,
           traces: input.traces ?? saved.traces,
+          teamBotsNotified: input.teamBotsNotified ?? saved.teamBotsNotified,
+          teamBotsDismissed: input.teamBotsDismissed ?? saved.teamBotsDismissed,
         };
         return {
           ...record,
@@ -2344,7 +2387,12 @@ describe('account routes', () => {
       installationId: randomUUID(),
     });
     t.after(() => analytics.shutdown());
-    const selected = {
+    const selected: {
+      provider: string;
+      name: string;
+      configured: boolean;
+      issue?: { reason: string };
+    } = {
       provider: 'openai',
       name: 'openai/gpt-6-luna-decisions',
       configured: false,
@@ -2367,6 +2415,7 @@ describe('account routes', () => {
     assert.equal(setup.length, 1);
     assert.equal(setup[0].properties.provider, 'openai');
     assert.equal(setup[0].properties.model, 'openai/gpt-6-luna-decisions');
+    assert.equal(setup[0].properties.check_failed, false);
     assert.equal(
       captured.some(({ event }) => event === 'onboarding_completed'),
       false,
@@ -2374,12 +2423,14 @@ describe('account routes', () => {
 
     selected.provider = 'compatible';
     selected.name = 'https://private-model.example.test/account';
+    selected.issue = { reason: 'PRIVATE_MODEL_FAILURE_REASON' };
     assert.equal((await completeModelSetup()).statusCode, 200);
     setup = captured.filter(({ event }) => event === 'model_setup_completed');
     assert.equal(setup.length, 2);
     assert.equal(setup[1].properties.provider, 'compatible');
     assert.equal(setup[1].properties.model, 'custom');
-    assert.doesNotMatch(JSON.stringify(captured), /private-model/);
+    assert.equal(setup[1].properties.check_failed, true);
+    assert.doesNotMatch(JSON.stringify(captured), /private-model|PRIVATE_MODEL_FAILURE_REASON/);
 
     assert.equal((await update({ onboardingCompleted: true })).statusCode, 200);
     assert.equal((await completeModelSetup()).statusCode, 409);
@@ -2387,6 +2438,7 @@ describe('account routes', () => {
     assert.equal(setup.length, 3);
     assert.equal(setup[2].properties.provider, 'compatible');
     assert.equal(setup[2].properties.model, 'custom');
+    assert.equal(setup[2].properties.check_failed, true);
     assert.deepEqual(
       captured.slice(-2).map(({ event }) => event),
       ['model_setup_completed', 'onboarding_completed'],
@@ -2614,6 +2666,145 @@ describe('account routes', () => {
     traces.record(trace('After opting out'));
     await settle(4);
     assert.equal(delivered.length, 3);
+  });
+
+  test('team bots notify and dismiss preferences persist through account updates', async (t) => {
+    const f = await fixture();
+    t.after(() => f.app.close());
+    const initial = await f.app.inject({ method: 'GET', url: '/api/session' });
+    assert.equal(initial.statusCode, 200);
+    assert.equal(initial.json().settings.teamBotsNotified, false);
+    assert.equal(initial.json().settings.teamBotsDismissed, false);
+    const updated = await f.app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: { origin: 'http://localhost' },
+      payload: { teamBotsNotified: true },
+    });
+    assert.equal(updated.statusCode, 200);
+    assert.equal(updated.json().settings.teamBotsNotified, true);
+    assert.equal(updated.json().settings.teamBotsDismissed, false);
+    const dismissed = await f.app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: { origin: 'http://localhost' },
+      payload: { teamBotsDismissed: true },
+    });
+    assert.equal(dismissed.statusCode, 200);
+    assert.equal(dismissed.json().settings.teamBotsDismissed, true);
+    const reloaded = await f.app.inject({ method: 'GET', url: '/api/session' });
+    assert.equal(reloaded.json().settings.teamBotsNotified, true);
+    assert.equal(reloaded.json().settings.teamBotsDismissed, true);
+  });
+
+  test('team bots notify records bounded usage context and person properties once when sharing is on', async (t) => {
+    const captured: Parameters<ProductAnalytics['capture']>[0][] = [];
+    const personUpdates: Parameters<NonNullable<ProductAnalytics['setPersonProperties']>>[0][] = [];
+    const installationId = randomUUID();
+    const analytics = await createAnalytics({
+      provider: {
+        capture: (event) => captured.push(event),
+        setPersonProperties: async (input) => {
+          personUpdates.push(input);
+          return true;
+        },
+        shutdown: async () => {},
+      },
+      environment: 'production',
+      dataRoot: '.',
+      installationId,
+    });
+    const f = await fixture(analytics, undefined, undefined, undefined, undefined, {
+      usageContext: async () => ({
+        connectedApps: 3,
+        schedules: 2,
+        completedTasks: 9,
+        connectedChannels: 1,
+      }),
+    });
+    f.activity.days = 5;
+    t.after(() => f.app.close());
+
+    await f.app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: { origin },
+      payload: { usageData: true },
+    });
+    captured.length = 0;
+
+    const first = await f.app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: { origin },
+      payload: { teamBotsNotified: true },
+    });
+    assert.equal(first.statusCode, 200);
+    await Promise.resolve();
+
+    const notifyEvents = captured.filter((event) => event.event === 'team_bots_notify_requested');
+    assert.equal(notifyEvents.length, 1);
+    assert.equal(notifyEvents[0].properties.connected_app_count, 3);
+    assert.equal(notifyEvents[0].properties.schedule_count, 2);
+    assert.equal(notifyEvents[0].properties.completed_task_count, 9);
+    assert.equal(notifyEvents[0].properties.connected_channel_count, 1);
+    assert.equal(notifyEvents[0].properties.active_days_bucket, '3-6');
+    assert.equal(personUpdates.length, 1);
+    assert.equal(personUpdates[0].distinctId, `local:${installationId}`);
+    assert.equal(personUpdates[0].properties.team_bots_notify_requested, true);
+    assert.match(
+      String(personUpdates[0].properties.team_bots_notify_requested_at),
+      /^\d{4}-\d{2}-\d{2}T/,
+    );
+    assert.deepEqual(Object.keys(personUpdates[0].properties).sort(), [
+      'team_bots_notify_requested',
+      'team_bots_notify_requested_at',
+    ]);
+
+    const second = await f.app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: { origin },
+      payload: { teamBotsNotified: true },
+    });
+    assert.equal(second.statusCode, 200);
+    await Promise.resolve();
+    assert.equal(
+      captured.filter((event) => event.event === 'team_bots_notify_requested').length,
+      1,
+    );
+    assert.equal(personUpdates.length, 1);
+  });
+
+  test('team bots notify does not send events or person properties when usage sharing is off', async (t) => {
+    const captured: Parameters<ProductAnalytics['capture']>[0][] = [];
+    const personUpdates: Parameters<NonNullable<ProductAnalytics['setPersonProperties']>>[0][] = [];
+    const analytics = await createAnalytics({
+      provider: {
+        capture: (event) => captured.push(event),
+        setPersonProperties: async (input) => {
+          personUpdates.push(input);
+          return true;
+        },
+        shutdown: async () => {},
+      },
+      environment: 'production',
+      dataRoot: '.',
+      installationId: randomUUID(),
+    });
+    const f = await fixture(analytics);
+    t.after(() => f.app.close());
+
+    const response = await f.app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: { origin },
+      payload: { teamBotsNotified: true },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().settings.teamBotsNotified, true);
+    assert.equal(captured.length, 0);
+    assert.equal(personUpdates.length, 0);
   });
 
   test('account changes require the same origin and owner and never accept provider or owner input', async (t) => {
@@ -3911,6 +4102,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       ownerId: string,
       selectedBackend = backend,
       bootstrap?: Parameters<typeof createModelService>[0]['bootstrap'],
+      changed?: () => void,
     ) => {
       const service = createModelService({
         database,
@@ -3919,6 +4111,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         backend: selectedBackend,
         origin: 'http://127.0.0.1:4310',
         bootstrap,
+        changed,
       });
       await service.initialize();
       services.push(service);
@@ -4000,6 +4193,9 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
 
       checks[1]!.reject(new Error(`HTTP 503: Synthetic service unavailable. ${key}`));
       await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(owner.current.checking, true);
+      checks[2]!.reject(new Error('Synthetic small model failure.'));
+      await new Promise((resolve) => setImmediate(resolve));
       assert.equal(owner.current.checking, false);
       assert.match(owner.current.issue!.reason, /HTTP 503: Synthetic service unavailable/);
       assert.doesNotMatch(owner.current.issue!.reason, /fixture-background-model-key/);
@@ -4080,6 +4276,154 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.match(owner.current.issue!.reason, /Synthetic insufficient_quota/);
     },
   );
+
+  test('a failed setup check offers the connection’s small model only when it answers', async (t) => {
+    const f = await fixture(t);
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    const cases = [
+      {
+        provider: 'google',
+        key: 'AIzaFixtureSetupCheckGoogleKey',
+        selected: 'gemini-4-argon',
+        small: 'gemini-3.8-flash',
+        error: Object.assign(
+          new Error(
+            'HTTP 429: Synthetic RESOURCE_EXHAUSTED. Quota exceeded for metric: generate_content_free_tier_requests, limit: 0',
+          ),
+          { providerStatus: 429, providerRetryable: false },
+        ),
+        answers: true,
+      },
+      {
+        provider: 'openrouter',
+        key: 'sk-or-fixture-setup-check-key',
+        selected: 'openai/gpt-6.1-sol',
+        small: 'openai/gpt-6-luna',
+        error: Object.assign(new Error('HTTP 402: Synthetic insufficient credits.'), {
+          providerStatus: 402,
+        }),
+        answers: false,
+      },
+      {
+        provider: 'anthropic',
+        key: 'sk-ant-fixture-setup-check-key',
+        selected: 'claude-opus-5-5',
+        small: 'claude-haiku-5-5',
+        error: Object.assign(new Error('HTTP 400: Synthetic credit balance is too low.'), {
+          providerStatus: 400,
+        }),
+        answers: false,
+      },
+    ] as const;
+    for (const item of cases) {
+      const definitions = await f.backend.catalog(item.provider, 'api_key');
+      let notifications = 0;
+      const owner = await f.create(
+        `fixture-setup-check-${item.provider}`,
+        {
+          ...f.backend,
+          catalog: async () => definitions,
+          connectKey: async (_provider, credential) => ({ credential, models: definitions }),
+        },
+        undefined,
+        () => {
+          notifications++;
+        },
+      );
+      const checkEvents: import('../src/server/analytics.ts').AnalyticsEvent[] = [];
+      const checks: {
+        model?: import('../src/shared/models.ts').ModelSelection;
+        resolve(): void;
+        reject(error: Error): void;
+      }[] = [];
+      await owner.setSelectionCheck(
+        (model) => new Promise<void>((resolve, reject) => checks.push({ model, resolve, reject })),
+        (event) => checkEvents.push(event),
+      );
+      const connectionId = await owner.addKey(item.provider, item.key);
+      assert.equal(owner.view().selection?.modelId, item.selected);
+      assert.equal(owner.view().selectionChecking, true);
+      assert.equal(checks.length, 1);
+      assert.equal(checks[0]!.model, undefined);
+
+      const beforeReject = notifications;
+      checks[0]!.reject(item.error);
+      await settle();
+      assert.equal(checks.length, 2, item.provider);
+      assert.equal(checks[1]!.model?.connectionId, connectionId);
+      assert.equal(checks[1]!.model?.modelId, item.small);
+      assert.equal(notifications, beforeReject + 1, item.provider);
+      assert.equal(owner.view().selectionChecking, true);
+      assert.ok(owner.view().selectionIssue?.reason.includes(item.error.message), item.provider);
+      assert.equal(owner.view().selectionAlternative, undefined);
+
+      if (item.answers) checks[1]!.resolve();
+      else checks[1]!.reject(new Error(item.error.message));
+      await settle();
+      const view = owner.view();
+      assert.equal(view.selectionChecking, undefined);
+      assert.ok(view.selectionIssue?.reason.includes(item.error.message), item.provider);
+      assert.deepEqual(view.selectionAlternative, item.answers ? checks[1]!.model : undefined);
+      assert.deepEqual(
+        checkEvents.filter(({ event }) => event === 'model_check_failed'),
+        [
+          {
+            event: 'model_check_failed',
+            properties: { provider: item.provider, alternative_offered: item.answers },
+          },
+        ],
+      );
+
+      await owner.select(view.selection!);
+      checks.at(-1)!.reject(
+        Object.assign(new Error('HTTP 429: Synthetic model is at capacity.'), {
+          providerStatus: 429,
+          providerRetryable: true,
+        }),
+      );
+      await settle();
+      assert.equal(checks.length, 3);
+      assert.equal(owner.view().selectionIssue, undefined);
+      assert.equal(owner.view().selectionAlternative, undefined);
+      assert.equal(checkEvents.filter(({ event }) => event === 'model_check_failed').length, 1);
+
+      const small = definitions.find((model) => model.choice.id === item.small)!;
+      await owner.select({ connectionId, modelId: item.small, effort: small.choice.efforts[0]! });
+      checks.at(-1)!.reject(new Error(item.error.message));
+      await settle();
+      assert.equal(checks.length, 4);
+      assert.equal(owner.view().selectionAlternative, undefined);
+      assert.deepEqual(checkEvents.filter(({ event }) => event === 'model_check_failed').at(-1), {
+        event: 'model_check_failed',
+        properties: { provider: item.provider, alternative_offered: false },
+      });
+
+      await owner.select(view.selection!);
+      assert.equal(checks.length, 5);
+      const stalePrimary = checks.at(-1)!;
+      await owner.remove(connectionId);
+      assert.equal(owner.view().selection, null);
+      assert.equal(owner.view().selectionChecking, undefined);
+      assert.equal(owner.view().selectionIssue, undefined);
+      assert.equal(owner.view().selectionAlternative, undefined);
+      stalePrimary.reject(item.error);
+      await settle();
+      assert.equal(checks.length, 5);
+      assert.equal(owner.view().selectionIssue, undefined);
+      assert.equal(owner.view().selectionAlternative, undefined);
+      assert.equal(checkEvents.filter(({ event }) => event === 'model_check_failed').length, 2);
+      assert.doesNotMatch(JSON.stringify(checkEvents), new RegExp(item.error.message.slice(0, 12)));
+
+      const readdedId = await owner.addKey(item.provider, item.key);
+      assert.equal(checks.length, 6);
+      assert.equal(owner.view().selectionChecking, true);
+      checks.at(-1)!.resolve();
+      await settle();
+      assert.equal(owner.view().selection?.connectionId, readdedId);
+      assert.equal(owner.view().selectionChecking, undefined);
+      assert.equal(owner.view().selectionIssue, undefined);
+    }
+  });
 
   test('OpenAI connections keep their regions through selection, refresh and restart', async (t) => {
     const f = await fixture(t);
@@ -7155,32 +7499,37 @@ async function notificationPage(t: import('node:test').TestContext) {
   };
 }
 
+async function notificationStep(f: Awaited<ReturnType<typeof notificationPage>>) {
+  const { Notifications } = await import('../src/web/pages/onboarding/steps/notifications.tsx');
+  return f.createElement(Notifications, {
+    key: f.owner(),
+    ownerId: f.owner(),
+    arrived: 'back',
+    onNext() {},
+    onBack() {},
+  });
+}
+
 test('browser notification permission requires an explicit owned choice and rejects denial, unsupported construction and stale consent', async (t) => {
   const f = await notificationPage(t);
-  const { BrowserNotificationPrompt } =
-    await import('../src/web/components/browser-notifications.tsx');
   const { browserNotificationStatus } = await import('../src/web/lib/browser-notifications.ts');
-  const render = () =>
-    f.render(f.createElement(BrowserNotificationPrompt, { key: f.owner(), ownerId: f.owner() }));
+  const render = async () => f.render(await notificationStep(f));
   await render();
   assert.equal(f.permissionRequests(), 0);
   assert.equal(f.notifications.length, 0);
-  await f.click(1);
+  await f.click(0);
   assert.equal(f.permissionRequests(), 0);
   assert.equal(browserNotificationStatus(f.owner()).choice, 'dismissed');
-  await f.render(null);
-  await render();
-  assert.equal(f.document.querySelectorAll('button').length, 0);
   f.setOwner('notification-owner-two');
   await render();
-  assert.equal(f.document.querySelectorAll('button').length, 2);
+  assert.equal(browserNotificationStatus(f.owner()).choice, null);
   f.respondPermission(async () => 'default');
-  await f.click(0);
+  await f.click(1);
   assert.equal(f.permissionRequests(), 1);
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
   f.respondPermission(async () => 'denied');
-  await f.click(0);
+  await f.click(1);
   assert.equal(f.permissionRequests(), 2);
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
@@ -7189,7 +7538,7 @@ test('browser notification permission requires an explicit owned choice and reje
   let answer: (permission: NotificationPermission) => void = () => {};
   f.respondPermission(() => new Promise((resolve) => (answer = resolve)));
   await render();
-  await f.click(0);
+  await f.click(1);
   f.setOwner('notification-owner-four');
   await render();
   await f.act(async () => answer('granted'));
@@ -7197,12 +7546,12 @@ test('browser notification permission requires an explicit owned choice and reje
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
   f.failConstruction(true);
-  await f.click(0);
+  await f.click(1);
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
   assert.ok(f.document.querySelector('[role="alert"]'));
   f.failConstruction(false);
-  await f.click(0);
+  await f.click(1);
   assert.equal(f.permissionRequests(), 3);
   assert.equal(browserNotificationStatus(f.owner()).enabled, true);
   assert.equal(f.notifications.length, 1);
@@ -7332,9 +7681,8 @@ test('browser reply alerts skip initial history, replay, user messages, quiet ti
   assert.equal(f.notifications.length, 4);
 });
 
-test('native notification introduction waits for the owner choice and keeps dismissal scoped', async (t) => {
+test('native notification setup step saves only an explicit opt-in', async (t) => {
   const f = await notificationPage(t);
-  const { ChatNotifications } = await import('../src/web/components/chat-notifications.tsx');
   let enabled = false;
   const writes: unknown[] = [];
   f.native({
@@ -7346,27 +7694,17 @@ test('native notification introduction waits for the owner choice and keeps dism
       return { notifications: enabled };
     },
   });
-  const render = () =>
-    f.render(
-      f.createElement(ChatNotifications, {
-        ownerId: f.owner(),
-        messageId: '123e4567-e89b-42d3-a456-426614174000',
-      }),
-    );
+  const render = async () => f.render(await notificationStep(f));
   await render();
   assert.deepEqual(writes, []);
   assert.equal(f.permissionRequests(), 0);
-  await f.click(1);
+  await f.click(0);
+  assert.deepEqual(writes, []);
   await f.render(null);
   await render();
-  assert.equal(f.document.querySelectorAll('button').length, 0);
   assert.deepEqual(writes, []);
-  f.setOwner('notification-native-owner-next');
-  await render();
-  assert.equal(f.document.querySelectorAll('button').length, 2);
-  await f.click(0);
+  await f.click(1);
   assert.deepEqual(writes, [{ notifications: true }]);
-  assert.equal(f.document.querySelectorAll('button').length, 0);
   assert.equal(f.permissionRequests(), 0);
 });
 
@@ -7428,17 +7766,14 @@ test('browser notification re-enablement fails closed when an existing opt-in ca
 
 test('browser notifications close after delayed display when consent or their owning scope ends', async (t) => {
   const f = await notificationPage(t);
-  const { BrowserNotificationPrompt } =
-    await import('../src/web/components/browser-notifications.tsx');
   const { useBrowserNotifications } = await import('../src/web/hooks/use-browser-notifications.ts');
   const { setBrowserNotifications } = await import('../src/web/lib/browser-notifications.ts');
   let grant: (permission: NotificationPermission) => void = () => {};
   f.respondPermission(() => new Promise((resolve) => (grant = resolve)));
   f.delayShow(true);
-  const prompt = () =>
-    f.render(f.createElement(BrowserNotificationPrompt, { key: f.owner(), ownerId: f.owner() }));
+  const prompt = async () => f.render(await notificationStep(f));
   await prompt();
-  await f.click(0);
+  await f.click(1);
   await f.act(async () => f.window.dispatchEvent(new f.window.Event('focus')));
   await f.act(async () => grant('granted'));
   assert.equal(f.permissionRequests(), 1);
@@ -7453,7 +7788,7 @@ test('browser notifications close after delayed display when consent or their ow
   const confirmationVisibility = [disabledConfirmation.visible, reenabledConfirmation.visible];
   f.setOwner('notification-delayed-owner');
   await prompt();
-  await f.click(0);
+  await f.click(1);
   const retiredConfirmation = f.notifications.at(-1)!;
   await f.render(null);
   assert.equal(retiredConfirmation.closed, 0);
@@ -7461,7 +7796,7 @@ test('browser notifications close after delayed display when consent or their ow
   assert.equal(retiredConfirmation.visible, false);
   f.setOwner('notification-active-owner');
   await prompt();
-  await f.click(0);
+  await f.click(1);
   const activeConfirmation = f.notifications.at(-1)!;
   activeConfirmation.show();
   assert.equal(activeConfirmation.visible, true);
@@ -7588,9 +7923,8 @@ test('browser notification support requires shared locking before asking for per
   assert.equal(f.permissionRequests(), 0);
 });
 
-test('native notification introduction recovers settings-read failures before saving opt-in', async (t) => {
+test('native notification setup step recovers settings-read failures before saving opt-in', async (t) => {
   const f = await notificationPage(t);
-  const { ChatNotifications } = await import('../src/web/components/chat-notifications.tsx');
   let reads = 0;
   const writes: unknown[] = [];
   f.native({
@@ -7605,20 +7939,15 @@ test('native notification introduction recovers settings-read failures before sa
       return value;
     },
   });
-  await f.render(
-    f.createElement(ChatNotifications, {
-      ownerId: f.owner(),
-      messageId: 'notification-retry-introduction',
-    }),
-  );
+  await f.render(await notificationStep(f));
   assert.ok(f.document.querySelector('[role="alert"]'));
   assert.equal(reads, 1);
   assert.deepEqual(writes, []);
-  await f.click(0);
+  await f.click(1);
   assert.equal(reads, 2);
   assert.deepEqual(writes, []);
   assert.equal(f.document.querySelector('[role="alert"]'), null);
-  await f.click(0);
+  await f.click(1);
   assert.deepEqual(writes, [{ notifications: true }]);
   assert.equal(f.permissionRequests(), 0);
 });
@@ -9935,6 +10264,8 @@ test('startup facts keep only structured bounded codes and do not call getters o
     undefined,
   );
   assert.equal(calls, 0);
+  assert.equal(startupEventFacts('wake_recovery', {}).event, 'wake_recovery');
+  assert.equal(startupEventFacts('synthetic-private-event', {}).event, 'diagnostic_text_omitted');
   for (const value of [-1, 1.5, Infinity, NaN, 86400001])
     assert.equal(startupEventFacts('update', { durationMs: value }).durationMs, undefined);
   assert.equal(

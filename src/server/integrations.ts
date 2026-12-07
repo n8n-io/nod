@@ -13,6 +13,7 @@ import {
   IntegrationInboxCursorExpired,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  connectionCode,
   type ConnectedApp,
   type IntegrationProvider,
   type IntegrationSearch,
@@ -194,9 +195,12 @@ const serviceRefusal = z.object({ status: z.union([z.literal(429), z.literal(503
 const notRunMarker = z.object({ notRun: z.literal(true) });
 function requestFailure(prefix: string, error: unknown) {
   const status = z.object({ status: z.number().int().min(100).max(599) }).safeParse(error);
+  const code = connectionCode((error as { code?: unknown } | null)?.code);
   return Object.assign(
     new IntegrationError(failure(prefix, error), 502),
     status.success ? { upstreamStatus: status.data.status } : {},
+    code ? { code } : {},
+    notRunMarker.safeParse(error).success ? { notRun: true } : {},
   );
 }
 function messageIdentity(data: Record<string, unknown>, field: 'message' | 'thread') {
@@ -279,6 +283,9 @@ export async function initializeIntegrationSchema(pool: Pool) {
       SELECT owner_id,setup_link_hash,slug FROM app_connections WHERE setup_link_hash IS NOT NULL
       ON CONFLICT DO NOTHING;
     ALTER TABLE integration_events ADD COLUMN IF NOT EXISTS poll_connection_id uuid;
+    CREATE INDEX IF NOT EXISTS integration_events_pending ON integration_events(provider_id,owner_id,created_at) WHERE state IN ('queued','processing');
+    CREATE INDEX IF NOT EXISTS integration_events_terminal ON integration_events(owner_id,created_at) WHERE state IN ('delivered','discarded');
+    CREATE INDEX IF NOT EXISTS integration_events_account_slug ON integration_events(owner_id,account_id,slug);
   `);
 }
 
@@ -414,7 +421,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         }`,
         wait.status,
       ),
-      { status: wait.status, notRun: true },
+      { status: wait.status, notRun: true, ...(wait.code ? { code: wait.code } : {}) },
     );
   }
 
@@ -503,6 +510,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
   }
 
+  const featuredOrder = new Map<string, number>(
+    integrationServiceIds.map((slug, index) => [slug, index]),
+  );
+
   async function providerCatalog() {
     if (!provider.configured) return new Map<string, IntegrationServiceInfo>();
     let entries: IntegrationServiceInfo[];
@@ -541,11 +552,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       for (const slug of directApps.keys()) services.set(slug, serviceInfo(slug));
     return [...services.values()]
       .sort((left, right) => {
-        const featured = (slug: string) => {
-          const index = (integrationServiceIds as readonly string[]).indexOf(slug);
-          return index < 0 ? integrationServiceIds.length : index;
-        };
-        return featured(left.slug) - featured(right.slug) || left.name.localeCompare(right.name);
+        const leftRank = featuredOrder.get(left.slug) ?? integrationServiceIds.length;
+        const rightRank = featuredOrder.get(right.slug) ?? integrationServiceIds.length;
+        return leftRank - rightRank || left.name.localeCompare(right.name);
       })
       .map((service) => ({
         ...serviceInfo(service.slug),
@@ -1899,8 +1908,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     signal?.throwIfAborted();
     if (isLocalFilesAction(action)) {
       if (!options.localFiles) throw new IntegrationError('Local files are unavailable.', 503);
-      if (turn) await options.localFiles.assertStartedByOwner(turn);
-      const prepared = (await options.localFiles.prepare(action, args)) as Record<string, unknown>;
+      if (turn) await options.localFiles.assertStartedByOwner(turn, client);
+      const prepared = (await options.localFiles.prepare(action, args, client)) as Record<
+        string,
+        unknown
+      >;
       if (!hasWorkspaceFiles(prepared) || (!turn && !pin && pinnedWorkspaceFiles(prepared)))
         return prepared;
       return (await pinWorkspaceFiles(prepared, (input) =>
@@ -2214,22 +2226,26 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     if (closed || !provider.configured || !provider.pollInbox) return Promise.resolve();
     if (polling) return only ? polling.then(() => pollInboxes(only)) : polling;
     polling = (async () => {
-      if (!only && (await options.paused?.())) return;
-      const { rows } = await pool.query<ConnectionRow>(
-        `WITH due AS (SELECT id FROM app_connections WHERE owner_id=$1 AND provider_id=$2 AND slug='gmail'
+      const due = `SELECT id FROM app_connections WHERE owner_id=$1 AND provider_id=$2 AND slug='gmail'
          AND watch_requested AND account_active AND NOT revoked AND NOT inbox_reconnect_required AND account_id IS NOT NULL
-         AND ($4::text IS NULL OR configuration_id=$4)
-         AND ($5::uuid[] IS NULL AND (inbox_poll_at IS NULL OR inbox_poll_at<=now()) OR id=ANY($5::uuid[]))
-         ORDER BY inbox_poll_at NULLS FIRST LIMIT CASE WHEN $5::uuid[] IS NULL THEN 4 END FOR UPDATE SKIP LOCKED)
-         UPDATE app_connections c SET inbox_poll_at=now()+interval '15 minutes',inbox_claim_id=$3
+         AND ($3::text IS NULL OR configuration_id=$3)
+         AND ($4::uuid[] IS NULL AND (inbox_poll_at IS NULL OR inbox_poll_at<=now()) OR id=ANY($4::uuid[]))
+         ORDER BY inbox_poll_at NULLS FIRST LIMIT CASE WHEN $4::uuid[] IS NULL THEN 4 END`;
+      const selection = [
+        configuredOwner,
+        providerId,
+        provider.configurationId ?? null,
+        only ?? null,
+      ];
+      if (!only && options.paused) {
+        const pending = await pool.query(due, selection);
+        if (!pending.rowCount || (await options.paused())) return;
+      }
+      const { rows } = await pool.query<ConnectionRow>(
+        `WITH due AS (${due} FOR UPDATE SKIP LOCKED)
+         UPDATE app_connections c SET inbox_poll_at=now()+interval '15 minutes',inbox_claim_id=$5
          FROM due WHERE c.id=due.id RETURNING c.*`,
-        [
-          configuredOwner,
-          providerId,
-          randomBytes(16).toString('hex'),
-          provider.configurationId ?? null,
-          only ?? null,
-        ],
+        [...selection, randomBytes(16).toString('hex')],
       );
       await Promise.all(
         rows.map(async (row) => {
@@ -2391,8 +2407,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           summary: string;
           claim: string;
         }>(
-          `WITH next AS (SELECT e.id FROM integration_events e WHERE e.provider_id=$1 AND e.owner_id=$2 AND (e.state = 'queued' OR
-           (e.state = 'processing' AND e.claimed_at < now() - interval '5 minutes')) AND EXISTS (${currentConnection})
+          `WITH next AS (SELECT e.id FROM integration_events e WHERE e.provider_id=$1 AND e.owner_id=$2 AND e.state IN ('queued','processing') AND (e.state = 'queued' OR
+           e.claimed_at < now() - interval '5 minutes') AND EXISTS (${currentConnection})
            ORDER BY e.created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
            UPDATE integration_events e SET state = 'processing', claimed_at = now() FROM next WHERE e.id = next.id
            RETURNING e.id,e.summary,e.claimed_at::text AS claim`,
@@ -2443,8 +2459,30 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       draining = false;
     }
   }
+  let lastPruneAt = 0;
+  async function pruneEvents() {
+    if (Date.now() - lastPruneAt < 3_600_000) return;
+    try {
+      await pool.query(
+        `DELETE FROM integration_events
+         WHERE owner_id=$1 AND state IN ('delivered','discarded')
+           AND created_at<now()-interval '30 days'
+           AND id IN (
+             SELECT id FROM integration_events
+             WHERE owner_id=$1 AND state IN ('delivered','discarded')
+               AND created_at<now()-interval '30 days'
+             LIMIT 1000
+           )`,
+        [configuredOwner],
+      );
+      lastPruneAt = Date.now();
+    } catch {
+      lastPruneAt = Date.now() - 3_600_000 + 60_000;
+    }
+  }
   const timer = setInterval(() => {
     void background(drain)?.catch(() => {});
+    void background(pruneEvents)?.catch(() => {});
     void background(syncWatches)?.catch(() => {});
     void background(() => pollInboxes())?.catch(() => {});
     void background(() => pollActivityChanges())?.catch(() => {});
@@ -2543,6 +2581,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           pairingUrl && pendingPairing?.available
             ? await provider.connectionStatus?.(configuredOwner, pairingUrl).catch(() => undefined)
             : undefined;
+        if (
+          pendingPairing &&
+          connectionStatus?.failed &&
+          (await abandonSetup(pendingPairing.hash, 'cancelled'))
+        )
+          pendingPairing.available = false;
         const discoveredLinks = discovered.flatMap(
           ({ id, link_hash, available, expired, error, ...service }) => {
             const proposalHash = createHash('sha256').update(`/apps?connect=${id}`).digest('hex');

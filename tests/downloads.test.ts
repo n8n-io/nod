@@ -234,18 +234,7 @@ test(
           await computer.close('attachment');
           await computer.act('popup', { action: 'open', url: `${fixture.origin}/session` });
           const beforePopup = fixture.authenticatedDownloads();
-          try {
-            await computer.act('popup', { action: 'click', selector: '#popup' });
-          } catch (error) {
-            if (
-              !(error instanceof Error) ||
-              !(error.cause instanceof BrowserActionError) ||
-              error.cause.code !== 'browser_observation_failed'
-            )
-              throw error;
-            assert.ok((await computer.screenshot('popup'))?.length);
-            assert.equal(computer.screenStatus!('popup').state, 'live');
-          }
+          await computer.act('popup', { action: 'click', selector: '#popup' });
           assert.deepEqual(
             (await computer.download!('popup', { name: 'popup.pdf' })).bytes,
             browserDownloadPdf,
@@ -423,7 +412,7 @@ test(
     });
     try {
       await database.query(
-        `CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL); CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid REFERENCES threads(id),name text NOT NULL CHECK(name <> 'reject'),mime_type text NOT NULL,size integer NOT NULL,storage_path text NOT NULL,expires_at timestamptz,deleting_at timestamptz)`,
+        `CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL); CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid REFERENCES threads(id),name text NOT NULL CHECK(name <> 'reject'),mime_type text NOT NULL,size integer NOT NULL,storage_path text NOT NULL,expires_at timestamptz,deleting_at timestamptz,artifact_group_id uuid,artifact_version integer,artifact_title text,source_path text,artifact_type text)`,
       );
       const thread = randomUUID();
       const foreignThread = randomUUID();
@@ -517,10 +506,12 @@ test(
     });
     await database.query(`
       CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL);
-      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,attachments jsonb NOT NULL DEFAULT '[]');
+      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,text text NOT NULL DEFAULT '',
+        attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,hidden_at timestamptz);
       CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid REFERENCES threads(id),
         name text NOT NULL,mime_type text NOT NULL,size integer NOT NULL,storage_path text NOT NULL,
-        created_at timestamptz NOT NULL DEFAULT now(),expires_at timestamptz,deleting_at timestamptz);
+        created_at timestamptz NOT NULL DEFAULT now(),expires_at timestamptz,deleting_at timestamptz,
+        artifact_group_id uuid,artifact_version integer,artifact_title text,source_path text,artifact_type text);
     `);
 
     await t.test(
@@ -558,7 +549,7 @@ test(
           legacyPath,
         ]);
         assert.equal((await service.readArtifact(legacy.id)).toString(), 'legacy');
-        await database.query('INSERT INTO messages VALUES($1,$2,$3)', [
+        await database.query('INSERT INTO messages(id,owner_id,attachments) VALUES($1,$2,$3)', [
           randomUUID(),
           owner,
           JSON.stringify([sent]),

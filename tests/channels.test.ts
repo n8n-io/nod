@@ -10,6 +10,7 @@ import Fastify from 'fastify';
 import pg from 'pg';
 import { markdownToPlainText } from 'chat';
 import { channelReply, createChannels } from '../src/server/channels.ts';
+import { channelConnected } from '../src/server/phone-offer.ts';
 import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
@@ -32,6 +33,7 @@ import {
 } from '../src/providers/elevenlabs/speech.ts';
 import { createLocalSpeechProvider } from '../src/providers/local-speech/index.ts';
 import { decodeLocalAudio } from '../src/providers/local-speech/audio.ts';
+import { encodeOggOpus } from '../src/providers/local-speech/ogg-opus.ts';
 import { phonemizeSpeech } from '../src/providers/local-speech/phonemizer.ts';
 import {
   createOpenRouterSpeechProvider,
@@ -913,18 +915,19 @@ test(
             const initial = await transport.pairing!();
             assert.ok(initial.pairingId);
             assert.equal(sockets[0].config.logger?.level, 'silent');
-            assert.equal(sockets[0].config.maxMsgRetryCount, 0);
             assert.equal(sockets[0].config.shouldSyncHistoryMessage?.({}), false);
             sockets[0].events.emit('connection.update', { qr: 'synthetic-qr' });
             assert.equal((await transport.pairing!()).qr, 'synthetic-qr');
             assert.equal(await transport.cancelPairing!('another-setup'), false);
             const me = { id: `${own}:1@s.whatsapp.net`, lid: '55555555@lid', name: 'Fixture' };
-            sockets[0].events.emit('creds.update', { me, registered: true });
+            sockets[0].events.emit('creds.update', { me });
             sockets[0].events.emit('connection.update', { isNewLogin: true, qr: undefined });
             assert.equal((await transport.pairing!()).qr, undefined);
             assert.equal((await transport.pairing!()).state, 'connecting');
             sockets[0].events.emit('connection.update', { connection: 'open' });
             assert.equal((await transport.pairing!()).qr, undefined);
+            const linkedAt = (await transport.pairing!()).linkedAt;
+            assert.ok(linkedAt && Date.parse(linkedAt) <= Date.now());
             assert.equal(await transport.cancelPairing!(initial.pairingId!), false);
             assert.equal(await transport.cancelPairing!(initial.pairingId!, true), false);
             await sockets[0].config.auth.keys.set({
@@ -993,6 +996,11 @@ test(
               requestId: 'history-request',
               messages: [envelope('history')],
             });
+            sockets[0].events.emit('messages.upsert', {
+              type: 'notify',
+              requestId: 'placeholder-resend',
+              messages: [envelope('resent-after-decrypt-failure')],
+            });
             await transport.poll!(
               async (message) => {
                 collected.push(message);
@@ -1005,8 +1013,23 @@ test(
             assert.deepEqual(
               collected.map((message) => message.messageId),
               mode === 'other-phone'
-                ? ['owner', 'image', 'quoted', 'lid', 'unmapped-lid', 'ahead-of-local-clock']
-                : ['owner', 'image', 'quoted', 'lid', 'ahead-of-local-clock'],
+                ? [
+                    'owner',
+                    'image',
+                    'quoted',
+                    'lid',
+                    'unmapped-lid',
+                    'ahead-of-local-clock',
+                    'resent-after-decrypt-failure',
+                  ]
+                : [
+                    'owner',
+                    'image',
+                    'quoted',
+                    'lid',
+                    'ahead-of-local-clock',
+                    'resent-after-decrypt-failure',
+                  ],
             );
             if (mode === 'other-phone') assert.equal(collected[4].threadId, '77777777@lid');
             assert.deepEqual(
@@ -1132,7 +1155,11 @@ test(
               messageId: 'owner',
               status: 'Synthetic live work',
             });
-            assert.deepEqual(presence, [['composing', jid]]);
+            assert.deepEqual(
+              presence.filter(([state]) => state === 'composing'),
+              mode === 'own-number' ? [] : [['composing', jid]],
+            );
+            const beforeReply = presence.length;
             if (mode === 'own-number') {
               await assert.rejects(
                 transport.post({
@@ -1154,6 +1181,11 @@ test(
               replyToText: 'Fixture task question',
               attachments: [audioFile('reply.ogg', 'audio/ogg', oggOpus(1))],
             });
+            for (let tick = 0; tick < 3; tick++)
+              await new Promise((resolve) => setImmediate(resolve));
+            const afterReply = presence.slice(beforeReply).map(([state]) => state);
+            assert.ok(afterReply.includes('unavailable'));
+            assert.equal(afterReply.includes('paused'), mode !== 'own-number');
             assert.equal(sent[0].content.text, '*Task complete*');
             assert.equal(sent[1].content.ptt, true);
             assert.equal(sent[1].content.mimetype, 'audio/ogg; codecs=opus');
@@ -1412,6 +1444,7 @@ test(
               Buffer.from([1, 2, 3]),
             );
             resumed.events.emit('connection.update', { connection: 'open' });
+            assert.equal((await transport.pairing!()).linkedAt, linkedAt);
             const beforeEcho = collected.length;
             resumed.events.emit('messages.upsert', {
               type: 'notify',
@@ -1588,6 +1621,9 @@ test('Telegram voice, contact and location replies still send when the message t
     for (const [text, file] of [
       ['hello'],
       ['', attachment('reply.ogg', 'audio/ogg', 'OggS synthetic voice')],
+      ['short reply', attachment('reply.mp3', 'Audio/MPEG', 'ID3 synthetic mp3 voice')],
+      ['', attachment('clip.aac', 'audio/aac', 'synthetic aac audio')],
+      ['', attachment('mislabelled.ogg', 'audio/ogg', 'RIFF\x24\x00\x00\x00WAVEfmt ')],
       [
         '',
         attachment(
@@ -1614,7 +1650,7 @@ test('Telegram voice, contact and location replies still send when the message t
       ],
     ] as const) {
       const sent = await send(text, ...(file ? [file] : []));
-      assert.equal(sent.id, `123456:${nextId}`);
+      assert.equal(sent.ids?.at(-1) ?? sent.id, `123456:${nextId}`);
     }
   } finally {
     globalThis.fetch = original;
@@ -1622,10 +1658,130 @@ test('Telegram voice, contact and location replies still send when the message t
   assert.deepEqual(delivered, [
     'sendMessage',
     'sendVoice',
+    'sendMessage',
+    'sendVoice',
+    'sendAudio',
+    'sendAudio',
     'sendContact',
     'sendLocation',
     'sendVenue',
   ]);
+});
+
+test('WhatsApp keeps a linked device through outages and stops after repeated 405s', async (t) => {
+  type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const start = async (saved: Map<string, string>) => {
+    const events = new EventEmitter();
+    const transport = createWhatsAppLinkedTransport({
+      store: {
+        open: async () => ({
+          get: async (slot) => saved.get(slot),
+          set: async (entries) => {
+            for (const [slot, value] of Object.entries(entries))
+              if (value === null) saved.delete(slot);
+              else saved.set(slot, value);
+          },
+          clear: async () => saved.clear(),
+          close: async () => {},
+        }),
+      },
+      createSocket: () => ({ ev: events, end: () => {} }) as unknown as ReturnType<Factory>,
+    });
+    t.after(() => transport.close());
+    await transport.pairing!();
+    return { transport, events };
+  };
+  const fiveMinutes = async () => {
+    t.mock.timers.tick(5 * 60_000);
+    await settle();
+  };
+
+  const unscanned = await start(new Map());
+  unscanned.events.emit('connection.update', { qr: 'first-code' });
+  assert.equal((await unscanned.transport.pairing!()).rescan, undefined);
+  unscanned.events.emit('creds.update', { advSecretKey: 'rotated-secret' });
+  unscanned.events.emit('connection.update', { qr: 'second-code' });
+  const rescan = await unscanned.transport.pairing!();
+  assert.equal(rescan.qr, 'second-code');
+  assert.equal(rescan.rescan, true);
+  await fiveMinutes();
+  assert.equal((await unscanned.transport.pairing!()).state, 'expired');
+
+  const saved = new Map<string, string>();
+  const scanned = await start(saved);
+  scanned.events.emit('creds.update', {
+    me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' },
+  });
+  scanned.events.emit('connection.update', { isNewLogin: true });
+  await settle();
+  await fiveMinutes();
+  assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+  await scanned.transport.close();
+
+  const restarted = await start(saved);
+  restarted.events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 405 } } },
+  });
+  await fiveMinutes();
+  assert.notEqual((await restarted.transport.pairing!()).state, 'expired');
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    restarted.events.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: 405 } } },
+    });
+    await fiveMinutes();
+  }
+  const refused = await restarted.transport.pairing!();
+  assert.equal(refused.state, 'failed');
+  assert.match(refused.error ?? '', /\(405\)\. Update Nod/);
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+});
+
+test('WhatsApp rotates the pairing secret when the server retires it before the scan', async () => {
+  type Refresh = (
+    node: { tag: string; attrs: Record<string, string>; content: unknown[] },
+    context: {
+      creds: { advSecretKey: string; me?: { id: string } };
+      emitCredsUpdate(update: unknown): void;
+      refreshQR(): void;
+      logger: Record<'debug' | 'info' | 'warn', () => void>;
+    },
+  ) => string;
+  const { handleCompanionRegRefresh } = (await import('@whiskeysockets/baileys')) as unknown as {
+    handleCompanionRegRefresh: Refresh;
+  };
+  const creds: { advSecretKey: string; me?: { id: string } } = { advSecretKey: 'retired' };
+  let refreshed = 0;
+  const updates: unknown[] = [];
+  const context = {
+    creds,
+    emitCredsUpdate: (update: unknown) => void updates.push(update),
+    refreshQR: () => refreshed++,
+    logger: { debug() {}, info() {}, warn() {} },
+  };
+  const notification = {
+    tag: 'notification',
+    attrs: { id: '1', type: 'companion_reg_refresh', from: '@s.whatsapp.net' },
+    content: [{ tag: 'companion_reg_refresh', attrs: {} }],
+  };
+  assert.equal(handleCompanionRegRefresh(notification, context), 'rotated');
+  assert.notEqual(creds.advSecretKey, 'retired');
+  assert.equal(Buffer.from(creds.advSecretKey, 'base64').length, 32);
+  assert.equal(refreshed, 1);
+  assert.deepEqual(updates, [{ advSecretKey: creds.advSecretKey }]);
+  const rotated = creds.advSecretKey;
+  creds.me = { id: '12025550102:1@s.whatsapp.net' };
+  assert.equal(handleCompanionRegRefresh(notification, context), 'ignored_registered');
+  assert.equal(creds.advSecretKey, rotated);
+  assert.equal(updates.length, 1);
 });
 
 test('WhatsApp accepts the linked phone by a confirmed private ID when mapping lookups miss', async (t) => {
@@ -1666,14 +1822,14 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
   events.emit('connection.update', { connection: 'open' });
   assert.equal((await transport.pairing!()).state, 'connected');
 
-  const upsert = (id: string, remoteJid: string) => {
+  const upsert = (id: string, remoteJid: string, body = text) => {
     events.emit('messages.upsert', {
       type: 'notify',
       messages: [
         {
           key: { id, remoteJid, fromMe: false, addressingMode: 'lid' },
           messageTimestamp: Math.floor(Date.now() / 1000),
-          message: { conversation: text },
+          message: { conversation: body },
         },
       ],
     });
@@ -1706,6 +1862,18 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
       text,
     })),
     [{ messageId: 'from-owner', senderId: allowedNumber, threadId: lid, text }],
+  );
+
+  const paired: Array<{ messageId: string; threadId: string }> = [];
+  upsert('other-request', otherLid);
+  upsert('other-code', otherLid, 'A'.repeat(32));
+  await transport.poll!(accept, async ({ messageId, threadId }) => {
+    paired.push({ messageId, threadId });
+  });
+  assert.deepEqual(paired, [{ messageId: 'other-code', threadId: otherLid }]);
+  assert.deepEqual(
+    accepted.map(({ messageId }) => messageId),
+    ['from-owner'],
   );
 
   for (const [phone, privateId] of [
@@ -1751,13 +1919,32 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
 
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
   const acknowledgements: Record<string, unknown>[] = [];
+  const edits: Array<{ chat_id: number; reply_markup: { inline_keyboard: unknown[][] } }> = [];
+  let editFailure: string | undefined;
   const transport = createChatSdkTransport({} as pg.Pool, fixtureEnv, {
     fetch: async (input, init) => {
-      assert.equal(new URL(String(input)).pathname.split('/').at(-1), 'answerCallbackQuery');
-      acknowledgements.push(JSON.parse(String(init?.body)));
+      const method = new URL(String(input)).pathname.split('/').at(-1);
+      const body = JSON.parse(String(init?.body));
+      if (method === 'editMessageReplyMarkup') {
+        edits.push(body);
+        if (editFailure)
+          return Response.json(
+            { ok: false, error_code: 400, description: editFailure },
+            { status: 400 },
+          );
+      } else {
+        assert.equal(method, 'answerCallbackQuery');
+        acknowledgements.push(body);
+      }
       return Response.json({ ok: true, result: true });
     },
   });
+  const buttons = () =>
+    edits.map(({ reply_markup }) =>
+      reply_markup.inline_keyboard
+        .flat()
+        .map((button) => (button as { callback_data: string }).callback_data),
+    );
   const callback = {
     id: 'synthetic-tap',
     data: 'nod:approval:yes',
@@ -1792,6 +1979,8 @@ test('Telegram approval callbacks accept only taps on the paired bot message', a
     });
     assert.equal(acknowledgements.length, 0);
     await acknowledge('recorded');
+    assert.deepEqual(buttons(), [[]]);
+    assert.equal(edits[0]!.chat_id, 123456);
     const declined = await receive({
       ...callback,
       id: 'synthetic-second-tap',
@@ -1804,6 +1993,18 @@ test('Telegram approval callbacks accept only taps on the paired bot message', a
       ['synthetic-tap', 'synthetic-second-tap'],
     );
     assert.notEqual(acknowledgements[0]!.text, acknowledgements[1]!.text);
+    assert.equal(edits.length, 1);
+    const stale = await receive({ ...callback, id: 'synthetic-expired-tap' });
+    await stale.approvals![0]!.acknowledge('retry');
+    assert.equal(edits.length, 1);
+    await stale.approvals![0]!.acknowledge('expired');
+    assert.deepEqual(buttons(), [[], []]);
+    editFailure = 'Bad Request: message is not modified';
+    await stale.approvals![0]!.acknowledge('answered');
+    editFailure = 'Bad Request: not enough rights to edit the message';
+    await assert.rejects(stale.approvals![0]!.acknowledge('recorded'), /not enough rights/);
+    editFailure = undefined;
+    const tapCount = acknowledgements.length;
     assert.equal((await receive(callback, 'wrong-fixture-secret')).status, 401);
     for (const change of [
       { data: 'nod:approval:yes:untrusted' },
@@ -1819,7 +2020,7 @@ test('Telegram approval callbacks accept only taps on the paired bot message', a
       assert.deepEqual(rejected.messages, []);
       assert.equal(rejected.approvals, undefined);
     }
-    assert.equal(acknowledgements.length, 2);
+    assert.equal(acknowledgements.length, tapCount);
   } finally {
     await transport.close();
   }
@@ -1845,6 +2046,7 @@ test(
     let webhookChecks = 0;
     let callbackEnabled = true;
     let pollingAcknowledged = false;
+    let pollingCleared = false;
     let rejectMarkdown = false;
     let markdownRefusals = 0;
     let now = Date.now();
@@ -1894,6 +2096,11 @@ test(
         if (method === 'answerCallbackQuery') {
           assert.equal(body.callback_query_id, 'synthetic-polling-tap');
           pollingAcknowledged = true;
+          return Response.json({ ok: true, result: true });
+        }
+        if (method === 'editMessageReplyMarkup') {
+          assert.deepEqual(body.reply_markup, { inline_keyboard: [] });
+          pollingCleared = true;
           return Response.json({ ok: true, result: true });
         }
         assert.equal(method, 'sendMessage');
@@ -2003,6 +2210,7 @@ test(
         },
       );
       assert.ok(pollingAcknowledged);
+      assert.ok(pollingCleared);
     } finally {
       await Promise.all([transport.close(), polling.close()]);
     }
@@ -3757,7 +3965,9 @@ test('on-device speech starts only when enabled, isolates the worker environment
   await Promise.all([cancelled, queued, stopped]);
   assert.equal(children[0].signalCode, 'SIGKILL');
   assert.equal(children.length, 1);
-  assert.equal((await provider.synthesize('Synthetic new reply.')).mimeType, 'audio/wav');
+  const synthesized = await provider.synthesize('Synthetic new reply.');
+  assert.equal(synthesized.mimeType, 'audio/ogg');
+  assert.equal(synthesized.fileName, 'reply.ogg');
   assert.equal(children.length, 2);
   await assert.rejects(service.synthesize('Synthetic worker exit.'), (error: unknown) => {
     assert.equal((error as { statusCode?: number }).statusCode, 400);
@@ -3862,6 +4072,7 @@ const cache = process.argv[3];
 const require = createRequire(workerPath);
 const hf = await import(pathToFileURL(require.resolve('@huggingface/transformers')));
 const { phonemizeSpeech } = await import(new URL('./phonemizer.ts', pathToFileURL(workerPath)));
+const { encodeOggOpus } = await import(new URL('./ogg-opus.ts', pathToFileURL(workerPath)));
 const tokenizer = new hf.PreTrainedTokenizer({
   model: { type: 'WordLevel', vocab: { '[UNK]': 0 }, unk_token: '[UNK]' },
   added_tokens: [], normalizer: null, post_processor: null, decoder: null,
@@ -3884,7 +4095,7 @@ const modules = {
   'node:crypto': { createHash }, 'node:fs/promises': fs, 'node:path': path,
   '@huggingface/transformers': {
     env: { backends: { onnx: {} } }, pipeline: async () => ({}),
-    RawAudio: hf.RawAudio, Tensor: hf.Tensor,
+    Tensor: hf.Tensor,
     AutoTokenizer: { from_pretrained: async () => tokenizer },
     StyleTextToSpeech2Model: { from_pretrained: async () => async () => {
       inferenceCalls++;
@@ -3895,6 +4106,7 @@ const modules = {
   '@pedrobef/vozz/g2p': { phonemize: () => { throw new Error('unused language'); } },
   './phonemizer.ts': { phonemizeSpeech }, './models.ts': { localSpeechModels: [] },
   './audio.ts': { decodeLocalAudio: () => { throw new Error('unused decoder'); } },
+  './ogg-opus.ts': { encodeOggOpus },
   './cache.ts': { localSpeechCacheMarker: '{}', localTranscriptionCacheMarker: '{}', matchesSpeechFile: async () => true, verifySpeechCache: async () => true },
 };
 await worker.link(async (specifier) => {
@@ -3970,19 +4182,34 @@ try {
   assert.equal(result.exitCode, 0, result.stderr);
 });
 
-test('local speech exports chunked audio as WAV and finds the silence token without loading a model', async () => {
-  const { RawAudio, PreTrainedTokenizer } = await import('@huggingface/transformers');
+test('local speech encodes OGG/Opus audio and finds the silence token without loading a model', async () => {
+  const { PreTrainedTokenizer } = await import('@huggingface/transformers');
   const samples = Float32Array.from(
     { length: 24000 },
     (_, index) => Math.sin((index * 2 * Math.PI * 440) / 24000) * 0.25,
   );
-  const audio = new RawAudio([samples.subarray(0, 5000), samples.subarray(5000)], 24000);
-  assert.deepEqual(audio.data, samples);
-  const bytes = new Uint8Array(await audio.toBlob().arrayBuffer());
-  const decoded = await decodeLocalAudio(bytes, 'audio/wav');
-  assert.equal(decoded.length, 16000);
+  const bytes = encodeOggOpus(samples, 24000);
+  assert.equal(Buffer.from(bytes.subarray(0, 4)).toString('latin1'), 'OggS');
+  assert.equal(Buffer.from(bytes.subarray(28, 36)).toString('latin1'), 'OpusHead');
+  assert.equal(bytes[37], 1);
+  const decoded = await decodeLocalAudio(bytes, 'audio/ogg');
+  assert.ok(decoded.length >= 15000 && decoded.length <= 16500);
   const rms = Math.sqrt(decoded.reduce((sum, value) => sum + value * value, 0) / decoded.length);
-  assert.ok(rms > 0.17 && rms < 0.18);
+  assert.ok(rms > 0.15 && rms < 0.2);
+  assert.throws(() => encodeOggOpus(new Float32Array(0), 24000), RangeError);
+  const singleSample = encodeOggOpus(new Float32Array([0.5]), 24000);
+  assert.ok((await decodeLocalAudio(singleSample, 'audio/ogg')).length >= 1);
+  const nonFinite = encodeOggOpus(new Float32Array([Number.NaN, Infinity, -Infinity, 0.25]), 24000);
+  const decodedNonFinite = await decodeLocalAudio(nonFinite, 'audio/ogg');
+  assert.ok(decodedNonFinite.length >= 1);
+  assert.ok(decodedNonFinite.every((value) => Number.isFinite(value)));
+  const multiPageSamples = Float32Array.from(
+    { length: 24000 * 2 },
+    (_, index) => Math.sin((index * 2 * Math.PI * 330) / 24000) * 0.2,
+  );
+  const multiPage = encodeOggOpus(multiPageSamples, 24000);
+  const decodedMultiPage = await decodeLocalAudio(multiPage, 'audio/ogg');
+  assert.ok(decodedMultiPage.length >= 31000 && decodedMultiPage.length <= 33000);
   const tokenizer = new PreTrainedTokenizer(
     {
       model: {
@@ -4111,7 +4338,7 @@ test(
     const owner = 'fixture-owner';
     const threadId = await createFixtureTables(pool, owner);
     await pool.query(
-      'CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid,name text,mime_type text,size int,storage_path text,expires_at timestamptz,deleting_at timestamptz)',
+      'CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid,name text,mime_type text,size int,storage_path text,expires_at timestamptz,deleting_at timestamptz,artifact_group_id uuid,artifact_version integer,artifact_title text,source_path text,artifact_type text)',
     );
     const artifacts = createArtifactService({ database: pool, ownerId: owner, localRoot: root });
     let reads = 0;
@@ -4644,14 +4871,14 @@ test(
     const submitted: string[] = [];
     const sent: Array<{ channelId: string; accountId: string; threadId: string; text: string }> =
       [];
-    function transport(accountId = 'fixture-account'): MessagingTransport {
+    function transport(allowedSenderIds = ['fixture-owner']): MessagingTransport {
       return {
         channels: ['telegram', 'whatsapp'].map((id) => ({
           id,
           status: 'configured',
           missing: [],
-          accountId,
-          allowedSenderIds: ['fixture-owner'],
+          accountId: 'fixture-account',
+          allowedSenderIds,
         })),
         receive: async (request) => {
           const input = JSON.parse(Buffer.from(request.body).toString('utf8'));
@@ -4677,11 +4904,11 @@ test(
         close: async () => {},
       };
     }
-    async function open() {
+    async function open(allowedSenderIds?: string[]) {
       const app = Fastify();
       const channels = await createChannels(pool, {
         ownerId: 'local-development',
-        transport: transport(),
+        transport: transport(allowedSenderIds),
         modelConfigured: () => true,
         present: async (thread) => {
           assert.equal(thread, threadId);
@@ -4715,6 +4942,12 @@ test(
       channels.registerRoutes(app);
       return { app, channels };
     }
+    const unpaired = await open([]);
+    try {
+      assert.equal((await unpaired.channels.status()).some(channelConnected), false);
+    } finally {
+      await unpaired.app.close();
+    }
     let fixture = await open();
     const send = (messageId: string, text: string, provider = 'telegram', extra = {}) =>
       fixture.app.inject({
@@ -4724,6 +4957,7 @@ test(
         payload: { messageId, text, ...extra },
       });
     try {
+      assert.equal((await fixture.channels.status()).every(channelConnected), true);
       await send('foreign', '111', 'telegram', { senderId: 'someone-else' });
       await send('foreign-account', '111', 'telegram', { accountId: 'another-account' });
       assert.equal(accepted.length, 0);
@@ -6219,5 +6453,104 @@ test(
         }
       },
     );
+  },
+);
+
+test(
+  'Telegram and WhatsApp Cloud outbound requests abort on stalled upstream connections',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { setTimeout: delay } = await import('node:timers/promises');
+    const { createChatSdkTransport } = await import('../src/providers/chat-sdk/index.ts');
+    const schema = `test_channels_timeout_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const releasePending: Array<() => void> = [];
+    t.after(async () => {
+      for (const release of releasePending) release();
+      await transport.close().catch(() => {});
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const seenSignals: Array<boolean> = [];
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/getMe'))
+        return Promise.resolve(
+          Response.json({
+            ok: true,
+            result: { id: 123456, is_bot: true, first_name: 'Fixture', username: 'fixture_bot' },
+          }),
+        );
+      if (
+        new URL(url).hostname === 'graph.facebook.com' &&
+        (!init?.method || init.method === 'GET')
+      )
+        return Promise.resolve(Response.json({ verified_name: 'Fixture' }));
+      seenSignals.push(Boolean(init?.signal));
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () =>
+          reject(init?.signal?.reason ?? new DOMException('Request timed out', 'TimeoutError'));
+        releasePending.push(abort);
+        if (init?.signal?.aborted) return abort();
+        init?.signal?.addEventListener('abort', abort, { once: true });
+      });
+    });
+    const transport = createChatSdkTransport(
+      pool,
+      {
+        TELEGRAM_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: '123456:synthetic-bot-token',
+        TELEGRAM_WEBHOOK_SECRET_TOKEN: 'synthetic-webhook-secret-token',
+        TELEGRAM_ALLOWED_USER_ID: '777000',
+        WHATSAPP_ENABLED: 'true',
+        WHATSAPP_MODE: 'cloud',
+        WHATSAPP_POLICY_CONFIRMED: 'true',
+        WHATSAPP_ACCESS_TOKEN: 'synthetic-wa-token',
+        WHATSAPP_APP_SECRET: 'synthetic-wa-secret',
+        WHATSAPP_PHONE_NUMBER_ID: '15550001',
+        WHATSAPP_VERIFY_TOKEN: 'synthetic-wa-verify',
+        WHATSAPP_ALLOWED_NUMBER: '4915123456789',
+      },
+      { requestTimeoutMs: 50 },
+    );
+
+    const tgOutcome = await Promise.race([
+      transport
+        .post({
+          channelId: 'telegram',
+          accountId: '123456',
+          threadId: 'telegram:777000',
+          text: 'Synthetic hello',
+        })
+        .then(
+          () => 'resolved',
+          () => 'aborted',
+        ),
+      delay(300).then(() => 'hung'),
+    ]);
+    assert.equal(tgOutcome, 'aborted');
+
+    const waOutcome = await Promise.race([
+      transport
+        .post({
+          channelId: 'whatsapp',
+          accountId: '15550001',
+          threadId: 'whatsapp:15550001:4915123456789',
+          text: 'Synthetic hello',
+        })
+        .then(
+          () => 'resolved',
+          () => 'aborted',
+        ),
+      delay(300).then(() => 'hung'),
+    ]);
+    assert.equal(waOutcome, 'aborted');
+    assert.deepEqual(seenSignals, [true, true]);
   },
 );

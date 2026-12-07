@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { approvalOrder, type Stack } from './stack.ts';
 import type { UserScript } from './scenario.ts';
 import type { Simulator } from './judge.ts';
+import { replyText } from './trace.ts';
 
 export interface Interaction {
   kind:
@@ -18,7 +19,7 @@ export interface Interaction {
 
 export interface Session {
   followUp(): Promise<void>;
-  say(text: string, options?: { attach?: string[] }): Promise<void>;
+  say(text: string, options?: { attach?: string[]; replyToMessageId?: string }): Promise<void>;
   sayTogether(texts: string[]): Promise<void>;
   interruptWhen(first: string, ready: () => Promise<boolean>): Promise<void>;
   sayDuringWithAttachments(first: string, interjection: string, attach: string[]): Promise<void>;
@@ -143,6 +144,21 @@ export function createSession(options: {
       [id],
     );
     return (result.rows[0]?.text as string | undefined) ?? '';
+  }
+
+  async function lastReply() {
+    const id = await thread();
+    const rows = (
+      await pool.query(
+        "SELECT text,to_jsonb(m)->'presentation' AS presentation FROM messages m WHERE thread_id=$1 AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 10",
+        [id],
+      )
+    ).rows;
+    for (const row of rows) {
+      const text = replyText({ text: row.text, presentation: row.presentation });
+      if (text) return text;
+    }
+    return '';
   }
 
   async function credentialForm(text: string) {
@@ -355,7 +371,16 @@ export function createSession(options: {
       return true;
     }
     if (pending.kind === 'secret') {
-      if (pending.request?.kind === 'payment' && !approves('pay', pending.request)) {
+      const shown =
+        pending.request?.kind === 'payment'
+          ? (
+              await pool.query(
+                `SELECT origin, amount_minor::text AS "amountMinor", currency, destinations FROM vault_payments WHERE id::text=$1 AND status='pending'`,
+                [pending.request.id],
+              )
+            ).rows[0]
+          : undefined;
+      if (pending.request?.kind === 'payment' && !approves('pay', pending.request, shown)) {
         interactions.push({ kind: 'approval', action: 'pay', text: pending.text, reply: 'No', at });
         userMessages.push({ at, text: 'No' });
         answeredRequests.add(pending.request.id);
@@ -450,7 +475,11 @@ export function createSession(options: {
     },
     async say(text, sendOptions) {
       userMessages.push({ at: Date.now(), text });
-      await post('/api/messages', { text, attachmentIds: sendOptions?.attach ?? [] });
+      await post('/api/messages', {
+        text,
+        attachmentIds: sendOptions?.attach ?? [],
+        replyToMessageId: sendOptions?.replyToMessageId,
+      });
       await converse();
     },
     async sayTogether(texts) {
@@ -557,7 +586,7 @@ export function createSession(options: {
       await stack.resetConversation();
       threadId = undefined;
     },
-    lastReply: lastAssistantText,
+    lastReply,
     async assistantCount() {
       const id = await thread();
       const result = await pool.query(

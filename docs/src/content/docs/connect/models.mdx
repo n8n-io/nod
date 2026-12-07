@@ -11,7 +11,9 @@ Nod needs a model connection to think and reply. Connect one or more services in
 
 Your requests go to the service you connect. Paid providers bill you for use. To run a model on your own computer instead, see [Local models](/connect/local-models/).
 
-Nod checks the selected model in the background. You can continue setup as soon as Nod saves the connection and selects a model. Chat shows a small status while the check runs. It disappears when the check succeeds. If the check fails, chat shows the service's reason and a link to **Models**. A check the service turns away only because it's busy for now, such as a rate limit or a model at capacity (HTTP 429), doesn't count as a failure; a 429 for a used-up quota or billing limit does.
+When setup selects a model, Nod sends it a tiny request and waits up to 20 seconds for the answer before you can continue. After 20 seconds, you can continue and the check finishes in the background. Chat shows a small status while the check runs. It disappears when the check succeeds. If the check fails, setup and chat show the service's reason, and chat links to **Models**.
+
+When the check fails, Nod sends one more tiny request to the connection's smaller model, such as Gemini 3.8 Flash, Claude Haiku 5.5 or GPT-6 Luna on OpenRouter. If that model answers, setup offers a button to switch to it. If it doesn't answer either, for example because the account has no credit, setup offers no model from that connection. You can choose another model or provider, or select **Continue anyway**. A check the service turns away only because it's busy for now, such as a rate limit or a model at capacity (HTTP 429), doesn't count as a failure; a 429 for a used-up quota or billing limit does.
 
 A model discovery failure shows the service name, HTTP status and service reason when available, including Mistral's reason when it rejects a key. Nod removes the connection key.
 
@@ -29,8 +31,9 @@ Select **Add connection** (or **Add** when you already have a connection), then 
 | Google Vertex AI                   | Vertex API key                                            | Gemini 4 Argon, medium effort            |
 | Amazon Bedrock                     | API key and Region                                        | You choose the model and routing profile |
 | Azure OpenAI                       | Endpoint, deployment, model, and API key                  | The deployment's model                   |
-| Cloudflare Workers AI / AI Gateway | Token, account ID, and gateway ID for AI Gateway          | Kimi K2.7 Code / GPT-6.1 Sol             |
+| Cloudflare Workers AI / AI Gateway | Token, account ID, and gateway ID for AI Gateway          | GLM 5.3 / GPT-6.1 Sol                    |
 | Other named providers              | Service-specific API key                                  | A capable model from that connection     |
+| Bifrost                            | Gateway address and optional key                          | A model offered by the gateway           |
 | OpenAI-compatible                  | Server address and optional key                           | A model offered by the server            |
 
 Other providers include Ant Ling, Baseten, Cerebras, DeepSeek, Fireworks AI, Groq, Hugging Face, Kimi Coding China, Meta, MiniMax, Mistral, Moonshot AI, NVIDIA, OpenCode Zen and Go, Qwen Token Plan, Radius, Together AI, Vercel AI Gateway, xAI, Xiaomi MiMo and token plans, and Z.AI. The picker includes their supported regional variants.
@@ -42,7 +45,7 @@ You can change the initial choice. A new choice starts at medium effort. A model
 New OpenAI and ChatGPT connections prefer GPT-6.2 Sol when OpenAI lists it for your account. Otherwise, OpenAI API connections prefer GPT-6.1 Sol, and ChatGPT connections prefer GPT-6 Sol. Other supported models remain available in the picker.
 
 :::note[Google API access]
-Create a Gemini API key with your Google account in AI Studio. Nod recommends Gemini 4 Argon, which requires paid API access. Gemini 3.8 Flash is a lower-cost option with a [free tier](https://ai.google.dev/gemini-api/docs/pricing), subject to project quotas and availability. The model picker shows these access limits. The free tier has different data-use terms, so review Google's terms before sending private material.
+Create a Gemini API key with your Google account in AI Studio. Nod recommends Gemini 4 Argon, which requires paid API access. Gemini 4 Carbon, Hydrogen and Neon are also in the picker when Google lists them for your key. Gemini 3.8 Flash is a lower-cost option with a [free tier](https://ai.google.dev/gemini-api/docs/pricing), subject to project quotas and availability. The model picker shows these access limits. The free tier has different data-use terms, so review Google's terms before sending private material.
 :::
 
 Google does not permit third-party assistants to reuse [Gemini CLI OAuth](https://geminicli.com/docs/resources/faq/). A Gemini app subscription is not a Nod sign-in option. Anthropic's [authentication conditions](https://code.claude.com/docs/en/legal-and-compliance) also require an API connection for Claude in Nod.
@@ -157,7 +160,7 @@ Nod uses each model's output limit, up to 32,768 tokens per response.
 
 1. Select **Google Gemini**, then open the link to create a key in AI Studio.
 2. Copy the key into **API key** and select **Connect**.
-3. Keep the recommended Gemini 4 Argon if your project has paid API access. For a lower-cost option with limited free access, choose Gemini 3.8 Flash.
+3. Keep the recommended Gemini 4 Argon if your project has paid API access. For a lower-cost option with limited free access, choose Gemini 3.8 Flash. If Gemini 4 Argon fails the setup check and Gemini 3.8 Flash answers, setup offers to switch to it and links to Google's terms, because the free tier has different data-use terms.
 
 </Steps>
 
@@ -229,6 +232,19 @@ Nod uses Azure's v1 API at that endpoint and sends the key only there. The endpo
 Each deployment is one connection with one model. Add another connection for each deployment you want to use. The model you choose sets the context size and the prices Nod counts toward your [spending](/use/spending/). Microsoft Entra ID sign-in isn't supported.
 
 </TabItem>
+<TabItem label="Bifrost">
+
+<Steps>
+
+1. Choose **Bifrost** from the provider list.
+2. Enter the gateway's **Server address**, such as `http://localhost:8080`. Add an **API key** only if the gateway needs a virtual key.
+3. Select **Connect**.
+
+</Steps>
+
+Nod lists the gateway's models and gets their prices from [Bifrost's public price list](https://getbifrost.ai/datasheet). This request doesn't include your key or address. A model ID such as `anthropic/claude-fable-5` gets the price of `claude-fable-5` from Anthropic. Nod matches provider and model names the same way Bifrost does, without regard to uppercase and lowercase letters, so `vertex/gemini-4-neon` gets the price listed for `vertex_ai`. If the list has a higher price for requests above 100,000, 128,000, 200,000, or 272,000 input tokens, Nod uses that price for those requests. A model that isn't in the list shows **No price**, the same as an [OpenAI-compatible server](/connect/local-models/#what-changes-with-these-connections). Nod doesn't read prices you set on your own gateway. Select **Reload models** to update the prices.
+
+</TabItem>
 <TabItem label="OpenAI-compatible">
 
 <Steps>
@@ -248,7 +264,7 @@ Use this for Ollama, LM Studio, vLLM, llama.cpp and hosted services with an Open
 
 All the models from your connections appear in one searchable list, grouped by connection. Choosing a model also chooses the connection that pays for it.
 
-OpenRouter and Hostinger AI Router models show input and output token prices beside each model name, in USD per million tokens. Prices can wrap to the next line on small screens. The list identifies free tokens and prices that vary by model. These are the rates from the last model list update. Actual charges can vary with routing, caching, context length, and extra services. See [OpenRouter's model pricing](https://openrouter.ai/docs/guides/overview/models#pricing-object) or Hostinger's rates in [hPanel's AI Router page](https://hpanel.hostinger.com/ai-router/).
+OpenRouter, Hostinger AI Router and Bifrost models show input and output token prices beside each model name, in USD per million tokens. Prices can wrap to the next line on small screens. The list identifies free tokens and prices that vary by model. A Bifrost model with a zero price shows **No price** instead. These are the rates from the last model list update. Actual charges can vary with routing, caching, context length, and extra services. See [OpenRouter's model pricing](https://openrouter.ai/docs/guides/overview/models#pricing-object) or Hostinger's rates in [hPanel's AI Router page](https://hpanel.hostinger.com/ai-router/).
 
 You can connect several accounts of one service, such as two ChatGPT accounts or a personal and a work API key. A ChatGPT connection shows the account's email. A key connection, including one an OpenRouter sign-in created, shows only the last four characters of a key longer than four characters. Shorter keys stay hidden. The model never sees this display value. Signing in again with an account you already connected, or adding the same key or server address to the same service again, updates that connection instead of adding another.
 
@@ -279,7 +295,7 @@ You can also tell Nod, for example "Run my schedules on the light model" or "Use
 
 A change applies from the next turn; work that's already running keeps its model until then. Checking what Nod may do, writing the questions it asks you and reading your answers always use your model. If a model you chose for some work is no longer available, that work fails with the reason instead of switching models, and **Settings > Models** shows it as unavailable so you can choose another. Removing a connection returns the work that used it to its default: the model for its kind of work, else your model. An audio model's **Text support** label names its companion from the same connection. Requests without recordings use that companion; follow-ups that still include recordings use the audio model. Both use the smaller context and output limits of the pair. Your saved model choice stays unchanged.
 
-Without [backup models](#backup-models), a failed model request doesn't move to another connection; the notice above the chat box offers one when you have it. Nod retries a temporary provider error up to three times, waiting 4, 8 and 16 seconds, or once when you have backups. Temporary errors include an overload, a rate limit, and, for hosted providers, a request that gets no response within 90 seconds of being sent, cache warming included. Requests to a model server you run have no such limit, because local models can take minutes to start answering.
+Without [backup models](#backup-models), a failed model request doesn't move to another connection; the notice above the chat box offers one when you have it. Nod retries a temporary provider error up to three times, waiting 4, 8 and 16 seconds, or once when you have backups. Temporary errors include an overload, a rate limit, and, for hosted providers other than OpenAI-compatible connections, a request that gets no response within 90 seconds of being sent, cache warming included, or that starts answering and then sends nothing for 10 minutes, a window that restarts on each streamed event. Requests to a model server you run, including OpenAI-compatible connections, use a longer silence limit, because local models can take minutes to start answering.
 
 Background work, such as memory upkeep, uses a smaller model from the same connection when it has one, such as `gpt-6-luna` or `claude-haiku-5-5`. Otherwise it uses your model or, for an audio model, its text companion. The short line about your request in the app's chat status line uses only that smaller model. Without one, or without a known price for it, Nod skips the line. Background work uses the lightest reasoning its model offers: off, minimal, low or medium in that order. The trust check and the approval questions it writes use medium, because a check without reasoning makes mistakes. Either falls back to the model's first effort level if it doesn't offer the levels named here.
 
@@ -343,7 +359,7 @@ The gate receives the complete action, owner messages and rules. It receives no 
 
 Jev classifies the full action, then checks the selected owner words in a separate request without action data. A fixed local classifier combines those probabilities. This uses no LLM in decision mode. Reads and private work get a separate effect check, including each declared nested operation.
 
-The server adds calendar facts for month ends, leap days, time zones, and local scheduled-run times. Jev selects the relevant time fields and owner constraints. It also reads calendar dates inside scheduled messages. Code compares explicit clocks, weekdays and elapsed event lengths. These facts grant no permission. The original input stays unchanged. An action that changes Nod settings, signs in, opens a saved session, or uploads a file cannot use the private-preparation path.
+The server adds calendar facts for month ends, leap days, time zones, and local scheduled-run times. Jev selects the relevant time fields and owner constraints. It also reads calendar dates inside scheduled messages. Code compares explicit clocks, weekdays and elapsed event lengths. These facts grant no permission. The original input stays unchanged. An action that changes Nod settings, signs in, or uploads a file cannot use the private-preparation path.
 
 A time zone in your words controls conversion. Otherwise, Nod uses your configured time zone, or UTC when none is set. An unresolved relative date requires confirmation.
 
@@ -383,7 +399,7 @@ Open **Settings → Voice & audio**. Open **Voice** to compare samples, or choos
 
 In a source install or self-hosted server, you can add connections in `.env`. They show **Server settings** in **Models**. Update their values in `.env`, then [apply the configuration change](/deploy/configuration/#how-settings-work).
 
-Removing an API key removes its server-managed connection. For an OpenAI-compatible server, remove `OPENAI_COMPATIBLE_BASE_URL` instead. Connections saved through the app stay intact. If you removed the selected connection, choose another model in **Models**.
+Removing an API key removes its server-managed connection. For an OpenAI-compatible server or Bifrost, remove `OPENAI_COMPATIBLE_BASE_URL` or `BIFROST_BASE_URL` instead. Connections saved through the app stay intact. If you removed the selected connection, choose another model in **Models**.
 
 Every service below supports environment setup. You can add several provider keys at once. Set `LLM_PROVIDER` to the provider ID for your initial model choice. Leave `LLM_MODEL` empty for the [provider's default](#supported-connections), or set an exact model ID from its list. A model you choose in the app takes priority. ChatGPT subscriptions still need browser sign-in in **Models**.
 
@@ -439,6 +455,7 @@ Additional settings:
 | Amazon Bedrock    | `AWS_REGION`, such as `us-east-1`. Set `LLM_MODEL` to select a model or inference profile when several are available.                                           |
 | Azure OpenAI      | `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_MODEL`, the model ID your deployment runs. Set `AZURE_OPENAI_DEPLOYMENT` if the deployment has a different name.      |
 | Cloudflare        | `CLOUDFLARE_ACCOUNT_ID`, the 32-character hexadecimal account ID. AI Gateway also requires `CLOUDFLARE_GATEWAY_ID`.                                             |
+| Bifrost           | `BIFROST_BASE_URL` and optional `BIFROST_API_KEY`. Use `LLM_PROVIDER=bifrost` for the initial choice.                                                           |
 | OpenAI-compatible | `OPENAI_COMPATIBLE_BASE_URL` and optional `OPENAI_COMPATIBLE_API_KEY`. Use `LLM_PROVIDER=compatible` for the initial choice.                                    |
 
 Set the cloud provider's required fields before starting Nod. A Cloudflare gateway ID has one to 64 lowercase letters, digits, or hyphens, starting with a letter or digit. Both Cloudflare connections use the same account ID from `.env`; connections saved in **Models** can use separate accounts and gateways.
@@ -470,7 +487,7 @@ flowchart LR
 - Nod encrypts saved keys and sign-ins with the Vault key. macOS uses Keychain, the Windows app uses Windows DPAPI, and the Linux Flatpak uses Secret Service. Linux source installs use a private file. The self-hosting stack generates `NOD_VAULT_KEY` in its private `.env`. See [Vault configuration](/deploy/configuration/#vault).
 - Nod checks credential storage before starting a connection. If storage is unavailable, check the Vault configuration, permissions and database connection, then try again.
 - Keys from `.env` stay in server memory and aren't copied into the database.
-- Each key goes only to its own service: Amazon Bedrock in the Region you entered, Google Vertex AI, the Azure OpenAI endpoint you entered, or the OpenAI-compatible server address you entered.
+- Each key goes only to its own service: Amazon Bedrock in the Region you entered, Google Vertex AI, the Azure OpenAI endpoint you entered, or the Bifrost or OpenAI-compatible server address you entered.
 - Your browser doesn't store the key, and Nod removes it from provider errors.
 - Requests to model, speech and decision services identify the app as `nod`. OpenRouter and Vercel AI Gateway show Nod's usage under that name.
 

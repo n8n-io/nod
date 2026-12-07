@@ -261,6 +261,29 @@ export interface IntegrationBackoff {
   status: number;
   code?: IntegrationConnectionError['code'];
 }
+export class ScheduledAppReadError extends Error {}
+export const scheduledReadRetryDelayMinMs = 15_000;
+export const scheduledReadRetryDelayMaxMs = 45_000;
+export function randomScheduledReadRetryDelayMs(random: () => number = Math.random): number {
+  return (
+    scheduledReadRetryDelayMinMs +
+    random() * (scheduledReadRetryDelayMaxMs - scheduledReadRetryDelayMinMs)
+  );
+}
+export async function awaitScheduledReadRetry(delayMs: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, delayMs);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
 export interface SentEmail {
   from: string;
   to: string[];
@@ -309,7 +332,7 @@ export interface IntegrationProvider {
     ownerId: string,
     url: string,
     signal?: AbortSignal,
-  ): Promise<{ pairingConfirmed: boolean }>;
+  ): Promise<{ pairingConfirmed: boolean; failed?: true }>;
   createSession(
     ownerId: string,
     accounts: Partial<Record<IntegrationService, string | string[]>>,

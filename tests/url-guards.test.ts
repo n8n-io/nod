@@ -6,6 +6,7 @@ import {
   mapTileSize,
   presentationImages,
   presentationInputSchema,
+  presentationPickChoices,
   presentationSchema,
   presentationText,
   type Presentation,
@@ -714,6 +715,13 @@ test('chat presentations reject unsafe URLs, executable shapes and inconsistent 
   }));
   assert.ok(presentationSchema.safeParse(diagram).success);
   assert.ok(presentationSchema.safeParse(seats).success);
+  const linked = (url: string) =>
+    presentationSchema.parse({ ...diagram, sources: [{ label: 'Email', url }] }).sources[0]!.url;
+  assert.equal(
+    linked('https://mail.google.com/mail/u/0/#all/19a3f0c27be4d115'),
+    'https://mail.google.com/mail/u/0/#all/19a3f0c27be4d115',
+  );
+  assert.equal(linked(`https://example.com/page#${'a'.repeat(64)}`), 'https://example.com/page');
   const apps = { ...common, type: 'apps', services: ['slack', 'google_drive'] };
   assert.ok(presentationSchema.safeParse(apps).success);
   assert.ok(presentationSchema.safeParse({ ...apps, services: [`a${'b'.repeat(79)}`] }).success);
@@ -839,6 +847,9 @@ test('chat presentations reject unsafe URLs, executable shapes and inconsistent 
     'token=synthetic-secret',
     'id_token=synthetic-secret',
     'code=synthetic-secret',
+    'code%3Dsynthetic-secret',
+    'token/synthetic-secret',
+    'password:synthetic-secret',
   ]) {
     const normalized = presentationSchema.parse({
       ...diagram,
@@ -1227,6 +1238,10 @@ test('flight journeys preserve every leg and distinguish connections from techni
   );
   if (items.type !== 'items') throw new Error('Expected an items presentation.');
   const row = items.items[0]!;
+  assert.match(
+    presentationPickChoices(items)[0]!.description ?? '',
+    /Outbound: ND123, SA12, .* · 2026-12-01 20:15 → 08:00 · Return: .* → 20:00/,
+  );
   assert.equal(row.status?.label, 'Booked');
   assert.equal(row.route?.from.place, 'LIS');
   assert.equal(row.route?.to.place, 'BKK');
@@ -1278,7 +1293,10 @@ test('flight journeys preserve every leg and distinguish connections from techni
     ],
   }).items[0]!;
   assert.match(returnLeg.warning ?? '', /Return: Self-transfer at IST/);
-  assert.match(presentationText(items), /LIS → 08:00 BKK .*via LHR, DXB/);
+  assert.match(
+    presentationText(items),
+    /LIS 2026-12-01 → 08:00 BKK 2026-12-03 via LHR, DXB · 34h 45m/,
+  );
   const booked = presentationSchema.parse({
     ...parsed,
     options: [{ ...option, status: 'booked', bookingReference: 'SYNTH42', price: undefined }],
@@ -1654,4 +1672,20 @@ test('the browser proxy refuses a WebSocket upgrade to a private destination', a
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('print frames run only the print command, without same-origin, network or page scripts', async () => {
+  const { printSandbox, printSource } = await import('../src/web/lib/print.ts');
+  const source = printSource(
+    '<script>top.postMessage("synthetic-page-script","*")</script><p>synthetic</p>',
+    'a'.repeat(32),
+  );
+  const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(source)![1];
+  assert.deepEqual(printSandbox.split(' ').sort(), ['allow-modals', 'allow-scripts']);
+  assert.equal(
+    policy,
+    `default-src 'none'; script-src 'nonce-${'a'.repeat(32)}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'`,
+  );
+  assert.equal((source.match(/nonce="/g) ?? []).length, 1);
+  assert.ok(source.indexOf('Content-Security-Policy') < source.indexOf('synthetic-page-script'));
 });

@@ -15,6 +15,7 @@ import { pageDataCache } from '../src/web/lib/page-data-cache.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 import pg, { DatabaseError } from 'pg';
 import { BrowserActionError, type CredentialInput } from '../src/ports/computer.ts';
+import { browserErrorMessage } from '../src/shared/browser-errors.ts';
 import { registerLocalAccess } from '../src/server/access.ts';
 import { normalizedEmail } from '../src/server/email-address.ts';
 import {
@@ -1296,7 +1297,7 @@ test(
             return card;
           },
           fill: async (input, signal) => {
-            if (failFill) throw new Error('Synthetic stale field.');
+            if (failFill) throw new BrowserActionError('browser_card_total');
             await duringFill(signal);
             signal?.throwIfAborted();
             fills.push(input);
@@ -1427,9 +1428,15 @@ test(
       assert.deepEqual(secureEntries.slice(-2), ['superseded', 'requested']);
       assert.equal((await payments.submitCode(turn.turnId, '737', older)).status, 'unavailable');
       failFill = true;
+      const resumedBeforeFailure = resumed.length;
       assert.equal(await reply('737'), 'unavailable');
       failFill = false;
       assert.equal((await latest()).status, 'uncertain');
+      assert.ok(
+        resumed
+          .slice(resumedBeforeFailure)
+          .some((prompt) => prompt.includes(browserErrorMessage('browser_card_total')!)),
+      );
       assert.equal(fills.length, 1);
 
       elsewhere = 'https://pay.fixture.test';
@@ -2132,6 +2139,8 @@ test('analytics routes collapse private paths to known pages', async () => {
     ['/settings-typo', '/not-found'],
     ['/usage?private=synthetic#private', '/usage'],
     ['/vault?item=synthetic-private-id', '/vault'],
+    ['/artifacts?before=synthetic-private', '/artifacts'],
+    ['/artifacts/synthetic-private-id', '/not-found'],
     ['https://private.invalid/apps?connect=synthetic-private', '/apps'],
     ['/vault/synthetic-private-id', '/not-found'],
     ['/credentials/synthetic-private-id?token=synthetic-private', '/not-found'],
@@ -2185,7 +2194,16 @@ let completions=0;
 let statusListener;
 let modelConnected=true;
 let modelFailure;
+let modelChecking=false;
+let modelAlternative;
+let modelSelected='synthetic-model';
 let modelReads=0;
+const analyticsEvents=[];
+const analyticsClient={
+  init(_key,options){this.options=options;options.loaded?.()},
+  capture(event,properties={}){const value=this.options.before_send({event,properties});if(value)analyticsEvents.push(value)},
+  reset(){},set_config(){},stopSessionRecording(){},startSessionRecording(){},
+};
 window.nodDesktop={
   ready:async()=>{rendererReady++},
   status:async()=>({phase:'ready',runtime:{phase:'preparing'}}),
@@ -2195,9 +2213,11 @@ window.nodDesktop={
   saveSettings:async change=>{saves++;if(failSave)throw new Error('Synthetic native save failed');if(failLogin&&change.launchAtLogin)return store.save({onboardingPreferenceStep:'complete'});return store.save(change)},
 };
 const calls=[];
+const modelsPayload=()=>({connections:modelConnected?[{id:'synthetic',provider:'anthropic',method:'api_key',label:'Synthetic model',managed:false,status:'connected',models:[{id:'synthetic-model',name:'Synthetic model',efforts:['medium'],images:false,contextWindow:1000},{id:'claude-haiku-5-5',name:'Claude Haiku 5.5',efforts:['medium'],images:false,contextWindow:1000}]}]:[],selection:modelConnected?{connectionId:'synthetic',modelId:modelSelected,effort:'medium'}:null,...(modelFailure?{selectionIssue:{reason:modelFailure}}:{})  ,...(modelChecking?{selectionChecking:true}:{}),...(modelFailure&&modelAlternative?{selectionAlternative:modelAlternative}:{})});
 window.fetch=globalThis.fetch=async(url,options={})=>{
  const path=new URL(url,window.location.href).pathname;calls.push(path);
- if(path==='/api/models'){modelReads++;return Response.json({connections:modelConnected?[{id:'synthetic',provider:'anthropic',method:'api_key',label:'Synthetic model',managed:false,status:'connected',models:[{id:'synthetic-model',name:'Synthetic model',efforts:['medium'],images:false,contextWindow:1000}]}]:[],selection:modelConnected?{connectionId:'synthetic',modelId:'synthetic-model',effort:'medium'}:null,...(modelFailure?{selectionIssue:{reason:modelFailure}}:{})})}
+ if(path==='/api/models') {modelReads++;return Response.json(modelsPayload())}
+ if(path==='/api/models/selection'&&options.method==='PUT'){modelSelected=JSON.parse(options.body).modelId;modelFailure=undefined;modelAlternative=undefined;return Response.json(modelsPayload())}
  if(path==='/api/preferences')return Response.json({timeZone:'Europe/Lisbon',locale:'en-GB',hourCycle:'h23',quietHoursEnabled:false,quietStart:'22:00',quietEnd:'08:00',speechReply:'auto',speechVoice:null});
  if(path==='/api/speech')return Response.json({transcription:false,synthesis:false,voices:[],speechVoice:null,speechReply:'auto'});
  if(path==='/api/memory')return Response.json({saving:true,sensitive:false,notes:[],skills:[],archive:[]});
@@ -2213,9 +2233,12 @@ const {Onboarding}=await import('./src/web/pages/onboarding/index.tsx');
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const session={user:{id:'synthetic-native-owner',name:'',email:null,avatarUrl:null},settings:{usageData:false,onboardingCompleted:false}};
 const {sessionStore}=await import('./src/web/lib/session.ts');
+const {setAnalyticsClient,configureAnalytics}=await import('./src/web/lib/analytics.ts');
 const {writeStep}=await import('./src/web/pages/onboarding/storage.ts');
 const {onboardingVersion}=await import('./src/shared/onboarding.ts');
 sessionStore.getSnapshot=()=>({session,epoch:0});
+setAnalyticsClient(analyticsClient);
+configureAnalytics({enabled:true,distinctId:'local:synthetic-native-owner',environment:'development'},'web');
 let stream;
 globalThis.EventSource=class{
  static CLOSED=2;
@@ -2342,9 +2365,14 @@ await changed();
 await waitForModel(()=>!document.querySelector('.ob-brain-connected details'));
 assert.ok(document.querySelector('[data-step="brain"]'));
 await act(async()=>button('Continue').click());
+await waitFor(()=>document.querySelector('[data-step="notifications"]'));
+const savesBeforeNotifications=saves;
+await act(async()=>button('Not now').click());
 await waitFor(()=>document.querySelector('[data-step="join"]'));
+assert.equal(saves,savesBeforeNotifications,'Not now saves no notification preference');
+assert.equal((await store.get()).notifications,false);
 assert.ok(calls.includes('/api/onboarding/profile'));
-assert.equal(document.querySelector('.ob-dots').getAttribute('aria-label'),'Step 4 of 4');
+assert.equal(document.querySelector('.ob-dots').getAttribute('aria-label'),'Step 5 of 5');
 completionFailure=new Error('Synthetic account save failed.');
 const beforeFinish=completions;
 await act(async()=>button('Continue').click());
@@ -2365,20 +2393,42 @@ await render();
 await waitFor(()=>button('Continue')?.disabled===true);
 assert.ok(stream);
 modelConnected=true;
+modelChecking=true;
 await changed();
-await waitForModel(()=>button('Continue')?.disabled===false);
+await waitForModel(()=>document.querySelector('.ob-brain-note')?.textContent.includes('Checking that this model answers'));
+assert.equal(button('Continue').disabled,true);
 modelFailure='Synthetic provider rejected the selected model request.';
 await changed();
 await waitForModel(()=>document.querySelector('.ob-brain-connected details')?.textContent.includes(modelFailure));
 assert.ok(document.querySelector('.ob-brain-connected [role="alert"]'));
-assert.equal(button('Continue').disabled,false);
+assert.equal(button('Continue anyway').disabled,false);
+modelAlternative={connectionId:'synthetic',modelId:'claude-haiku-5-5',effort:'medium'};
+modelChecking=false;
+await changed();
+await waitForModel(()=>button('Use Claude Haiku 5.5'));
+session.settings.usageData=true;
+await act(async()=>button('Use Claude Haiku 5.5').click());
+await waitForModel(()=>modelSelected==='claude-haiku-5-5'&&button('Continue')?.disabled===false);
+const selectedEvent=analyticsEvents.find(event=>event.event==='model_selected');
+assert.deepEqual(selectedEvent&&{provider:selectedEvent.properties.provider,entry:selectedEvent.properties.entry,recommended:selectedEvent.properties.recommended,source:selectedEvent.properties.source},{provider:'anthropic',entry:'onboarding',recommended:false,source:'alternative'});
+session.settings.usageData=false;
+modelSelected='synthetic-model';
 await act(async()=>root.unmount());
 assert.equal(stream.closed,true);
 const beforeClosed=modelReads;
 await changed();
 await settle();
 assert.equal(modelReads,beforeClosed);
-modelFailure=undefined;
+modelChecking=true;
+writeStep({owner:session.user.id,step:'about',version:onboardingVersion});
+root=createRoot(document.getElementById('root'));
+await render();
+await waitFor(()=>document.querySelector('[data-step="about"]'));
+await waitForModel(()=>document.querySelector('.ob-dots')?.getAttribute('aria-label')==='Step 2 of 5');
+modelChecking=false;
+await changed();
+await waitForModel(()=>document.querySelector('.ob-dots')?.getAttribute('aria-label')==='Step 2 of 4');
+await act(async()=>root.unmount());
 writeStep({owner:session.user.id,step:'privacy',version:onboardingVersion});
 root=createRoot(document.getElementById('root'));
 const shared=usageShared=>act(async()=>root.render(createElement(Onboarding,{user:session.user,usageShared,onComplete:async()=>{}})));
@@ -2949,7 +2999,8 @@ window.fetch=globalThis.fetch=async(url,options={})=>{
 };
 const {sessionStore}=await import('./src/web/lib/session.ts');
 await sessionStore.refresh();restore();
-const {BrowserNotificationSettings,BrowserNotificationPrompt}=await import('./src/web/components/browser-notifications.tsx');
+const {BrowserNotificationSettings}=await import('./src/web/components/browser-notifications.tsx');
+const {Notifications}=await import('./src/web/pages/onboarding/steps/notifications.tsx');
 const notice=()=>document.querySelector('[role="switch"][aria-label="Notifications"]');
 await remount(createElement(BrowserNotificationSettings,{ownerId:owner}));
 const startNotifications=count('local_setting_changed');
@@ -2957,7 +3008,7 @@ await click(notice());check('BN1-enabled',count('local_setting_changed')===start
 await click(button('Send test notification'));check('BN1-test-not-change',count('local_setting_changed')===startNotifications+1);
 await click(notice());check('BN1-disabled',count('local_setting_changed')===startNotifications+2);
 window.localStorage.removeItem('nod.browser-notifications.'+owner);
-await remount(createElement(BrowserNotificationPrompt,{ownerId:owner}));
+await remount(createElement(Notifications,{ownerId:owner,arrived:'back',onNext(){},onBack(){}}));
 await click(button('Not now'));check('BN1-dismissed',count('local_setting_changed')===startNotifications+3);
 await remount(createElement(BrowserNotificationSettings,{ownerId:owner}));
 permission='default';await click(notice());await waitFor(()=>releasePermission);
@@ -3131,7 +3182,6 @@ window.fetch=globalThis.fetch=async(url,options={})=>{
  if(url==='/api/speech')return Response.json({transcription:false});
  if(url==='/api/apps')return Response.json([]);
  if(url==='/api/trust')return Response.json({});
- if(url==='/api/onboarding/introduction')return Response.json({messageId:null});
  if(url==='/api/uploads/renew'){
   const ids=JSON.parse(options.body).ids;renewals.push({ids,owner:options.headers.get('X-nod-Account')});
   if(holdRenewals)await new Promise(resolve=>releaseRenewal=resolve);

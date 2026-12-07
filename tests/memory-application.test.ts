@@ -108,12 +108,16 @@ test(
         agent: {
           async open(options) {
             contexts.push(options.ownerContext ?? '');
+            let step = 0;
             return {
               resumed: false,
               abort() {},
               dispose() {},
               async prompt(text) {
-                const input = text.split('Request data (JSON):\n')[1]?.split('\n')[0];
+                const firstStep = step++ === 0;
+                const input = firstStep
+                  ? text.split('Request data (JSON):\n')[1]?.split('\n')[0]
+                  : undefined;
                 const plan = input ? plans.get(JSON.parse(input).currentInstruction) : undefined;
                 for (const step of plan?.steps ?? []) {
                   if (step.rejected) await assert.rejects(run(options, step));
@@ -121,7 +125,9 @@ test(
                 }
                 options.onEvent({
                   type: 'final',
-                  text: plan?.finalText ?? 'Synthetic memory request handled.',
+                  text: firstStep
+                    ? (plan?.finalText ?? 'Synthetic memory request handled.')
+                    : 'NO_REPLY',
                 });
               },
             };
@@ -690,14 +696,6 @@ test(
             headers,
             payload: { onboardingCompleted: true },
           });
-        const introduction = async () =>
-          (
-            await application.app.inject({
-              method: 'GET',
-              url: '/api/onboarding/introduction',
-              headers,
-            })
-          ).json();
         assert.deepEqual(await application.integrations.connectedApps(), []);
         assert.equal((await session()).settings.onboardingCompleted, false);
         const turnsBefore = (await pool.query('SELECT count(*) FROM turns')).rows[0].count;
@@ -705,7 +703,6 @@ test(
         model.configured = false;
         assert.equal((await complete()).statusCode, 409);
         assert.equal((await session()).settings.onboardingCompleted, false);
-        assert.deepEqual(await introduction(), { messageId: null });
         assert.equal(onboardingInboxReads, 0);
         model.configured = true;
         assert.equal((await complete()).statusCode, 200);
@@ -731,7 +728,6 @@ test(
             ),
           'First-chat suggestions without an inbox',
         );
-        assert.equal(typeof (await introduction()).messageId, 'string');
         assert.deepEqual(await application.integrations.connectedApps(), []);
         assert.equal(onboardingInboxReads, 0);
         assert.equal(contexts.length, openedBefore);

@@ -2,6 +2,7 @@ import makeWASocket, {
   BufferJSON,
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestWaWebVersion,
   generateMessageIDV2,
   initAuthCreds,
   jidNormalizedUser,
@@ -72,7 +73,7 @@ export function createWhatsAppLinkedTransport(options: {
   allowedNumber?: string;
   allowedLid?: string;
   store: ChannelSessionStore;
-  createSocket?: (configuration: Parameters<typeof makeWASocket>[0]) => Socket;
+  createSocket?: (configuration: Parameters<typeof makeWASocket>[0]) => Socket | Promise<Socket>;
   download?: typeof downloadMediaMessage;
   onDrop?: (drop: WhatsAppDrop) => void;
 }): MessagingTransport {
@@ -93,17 +94,28 @@ export function createWhatsAppLinkedTransport(options: {
   const revokedLids = new Set<string>();
   let state: ChannelLinkStatus = { state: 'connecting' };
   const lifetime = new AbortController();
+  let versionChecked = true;
+  let refused = 0;
+  const createSocket =
+    options.createSocket ??
+    (async (configuration: Parameters<typeof makeWASocket>[0]) => {
+      const latest = await fetchLatestWaWebVersion({
+        signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]),
+      });
+      versionChecked = latest.isLatest;
+      return makeWASocket({ ...configuration, version: latest.version });
+    });
   const pairingId = randomUUID();
   const sentIds = new Set<string>();
   const incoming: InboundMessage[] = [];
   const reactions: InboundReaction[] = [];
-  const pairings: ChannelPairingRequest[] = [];
+  const pending: Array<{ message: WAMessage; socket: Socket }> = [];
+  let pairing: ChannelPairingRequest | undefined;
   let inputListener: (() => void) | undefined;
   let allowedNumber = options.allowedNumber;
   let allowedLid = options.allowedLid;
   let otherPhone = allowedNumber ?? allowedLid;
   let received = Promise.resolve();
-  let queued = 0;
   const drops = new Map<string, { at: number; suppressed: number }>();
   const channel: MessagingChannel = {
     id: 'whatsapp',
@@ -119,6 +131,8 @@ export function createWhatsAppLinkedTransport(options: {
     const code = errorCode(cause);
     if (code) error += ` Error code: ${code}.`;
     halted = true;
+    pending.length = 0;
+    pairing = undefined;
     channel.available = false;
     state = {
       state: next,
@@ -207,7 +221,7 @@ export function createWhatsAppLinkedTransport(options: {
       return own && (normalizedJid === `${own}@s.whatsapp.net` || normalizedJid === ownLid(current))
         ? { phone: own, jid: normalizedJid }
         : 'from_me';
-    if (revokedLids.has(normalizedJid)) return 'not_owner';
+    if (revokedLids.has(normalizedJid)) return { stranger: normalizedJid, jid: normalizedJid };
     if (allowedLid && normalizedJid === allowedLid)
       return { phone: otherPhone!, jid: normalizedJid };
     let phone = numberOf(jid) ?? numberOf(message.key.remoteJidAlt);
@@ -333,7 +347,7 @@ export function createWhatsAppLinkedTransport(options: {
       },
     ];
   }
-  async function intake(message: WAMessage, current: Socket) {
+  async function intake(message: WAMessage, current: Socket, allowPairing: boolean) {
     if (closed || halted || socket !== current || !identity()) return;
     const id = message.key.id;
     const at = Number(message.messageTimestamp) * 1000 || Date.now();
@@ -342,14 +356,14 @@ export function createWhatsAppLinkedTransport(options: {
     const source = await sender(message, current);
     if (closed || halted || socket !== current) return;
     if (typeof source === 'string') return drop(source, message);
-    if (revokedLids.has(source.jid)) return drop('not_owner', message);
+    if (!('stranger' in source) && revokedLids.has(source.jid)) return drop('not_owner', message);
     const content = normalizeMessageContent(message.message);
     if ('stranger' in source) {
       const code = /^[A-Za-z0-9_-]{32}$/.exec(
         (content?.conversation ?? content?.extendedTextMessage?.text ?? '').trim(),
       )?.[0];
-      if (!code || pairings.length >= 10) return drop('not_owner', message);
-      pairings.push({
+      if (!code || !allowPairing) return drop('not_owner', message);
+      pairing = {
         channelId: 'whatsapp',
         accountId: channel.accountId!,
         senderId: source.stranger,
@@ -358,7 +372,7 @@ export function createWhatsAppLinkedTransport(options: {
         threadId: source.jid,
         code,
         sentAt: new Date(at),
-      });
+      };
       inputListener?.();
       return;
     }
@@ -416,7 +430,21 @@ export function createWhatsAppLinkedTransport(options: {
     });
     inputListener?.();
   }
-  function connect() {
+  function readPending(allowPairing = true) {
+    received = received
+      .then(async () => {
+        while (!closed && !halted && !pairing && pending.length) {
+          const next = pending.shift()!;
+          await intake(next.message, next.socket, allowPairing);
+        }
+      })
+      .catch((cause) => {
+        if (!closed && !halted)
+          stop('failed', 'Nod could not read a WhatsApp message. Select Reconnect.', cause);
+      });
+    return received;
+  }
+  async function connect() {
     if (closed || halted) return;
     state = {
       ...state,
@@ -426,7 +454,7 @@ export function createWhatsAppLinkedTransport(options: {
       error: undefined,
     };
     channel.error = undefined;
-    const current = (options.createSocket ?? makeWASocket)({
+    const current = await createSocket({
       auth,
       logger: silent,
       browser: ['nod', 'Chrome', '1.0'],
@@ -434,9 +462,6 @@ export function createWhatsAppLinkedTransport(options: {
       shouldSyncHistoryMessage: () => false,
       markOnlineOnConnect: false,
       emitOwnEvents: false,
-      maxMsgRetryCount: 0,
-      enableAutoSessionRecreation: false,
-      enableRecentMessageCache: false,
       getMessage: async () => undefined,
       connectTimeoutMs: 30_000,
       defaultQueryTimeoutMs: 30_000,
@@ -444,6 +469,10 @@ export function createWhatsAppLinkedTransport(options: {
       shouldIgnoreJid: (jid) =>
         jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@newsletter'),
     });
+    if (closed || halted) {
+      current.end(undefined);
+      return;
+    }
     socket = current;
     learnedLid = undefined;
     current.ev.on('lid-mapping.update', ({ lid, pn }) => {
@@ -469,32 +498,26 @@ export function createWhatsAppLinkedTransport(options: {
     current.ev.on('creds.update', (update) => {
       if (closed || halted || socket !== current) return;
       Object.assign(auth.creds, update);
+      if (update.advSecretKey && !auth.creds.me) state = { ...state, rescan: true };
       void save({ creds: JSON.stringify(auth.creds, BufferJSON.replacer) }).catch(() => {});
     });
     current.ev.on('messages.upsert', (event) => {
       if (closed || halted || socket !== current) return;
-      if (event.requestId) return drop('resend_ignored', event.messages[0]);
-      const messages = event.messages.slice(0, Math.max(0, 1000 - queued));
+      if (event.requestId && event.type !== 'notify')
+        return drop('resend_ignored', event.messages[0]);
+      const idle = !pending.length && !pairing;
+      const messages = event.messages.slice(0, Math.max(0, 1000 - pending.length));
       if (messages.length < event.messages.length)
         drop('queue_full', event.messages[messages.length]);
-      queued += messages.length;
-      received = received
-        .then(async () => {
-          for (const message of messages) await intake(message, current);
-        })
-        .catch((cause) => {
-          if (!closed && !halted)
-            stop('failed', 'Nod could not read a WhatsApp message. Select Reconnect.', cause);
-        })
-        .finally(() => {
-          queued -= messages.length;
-        });
+      for (const message of messages) pending.push({ message, socket: current });
+      if (idle && messages.length) void readPending();
     });
     current.ev.on('connection.update', (update) => {
       if (closed || halted || socket !== current) return;
-      if (update.isNewLogin)
+      if (update.isNewLogin) {
+        clearTimeout(expiry);
         state = { ...state, state: 'connecting', qr: undefined, expiresAt: undefined };
-      else if (update.qr)
+      } else if (update.qr)
         state = {
           ...state,
           state: 'awaiting_scan',
@@ -508,6 +531,8 @@ export function createWhatsAppLinkedTransport(options: {
         }
         clearTimeout(expiry);
         attempt = 0;
+        refused = 0;
+        quiet(current);
         state = {
           ...state,
           state: 'connected',
@@ -521,6 +546,7 @@ export function createWhatsAppLinkedTransport(options: {
           linkedAt = Date.now() - 2000;
           void save({ 'intake-start': String(linkedAt) }).catch(() => {});
         }
+        state.linkedAt = new Date(linkedAt).toISOString();
       }
       if (update.connection === 'close') {
         channel.available = false;
@@ -554,18 +580,23 @@ export function createWhatsAppLinkedTransport(options: {
             'failed',
             `${reason} (${code}). Select Reconnect. If it still fails, check Linked Devices in WhatsApp.`,
           );
+        } else if (code === 405 && ++refused >= 3) {
+          stop(
+            'failed',
+            versionChecked
+              ? 'WhatsApp turned down this version of Nod (405). Update Nod, then select Reconnect.'
+              : 'WhatsApp turned down this version of Nod (405). Nod could not check the current WhatsApp version at web.whatsapp.com. Check the internet connection or firewall, then select Reconnect.',
+          );
         } else {
+          if (code !== 405) refused = 0;
           state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);
           reconnect = setTimeout(
-            () => {
-              try {
-                connect();
-              } catch (cause) {
-                stop('failed', 'Nod could not reconnect to WhatsApp. Select Reconnect.', cause);
-              }
-            },
+            () =>
+              void connect().catch((cause) =>
+                stop('failed', 'Nod could not reconnect to WhatsApp. Select Reconnect.', cause),
+              ),
             Math.min(60_000, 1000 * 2 ** Math.min(attempt++, 6)),
           );
           reconnect.unref();
@@ -613,7 +644,7 @@ export function createWhatsAppLinkedTransport(options: {
         sentIds.add(id);
       identity();
       if (!credentials) await save({ creds: JSON.stringify(auth.creds, BufferJSON.replacer) });
-      if (!auth.creds.registered) {
+      if (!auth.creds.me) {
         expiry = setTimeout(() => {
           stop('expired', 'The WhatsApp QR setup expired. Start again to get a new code.');
           void clearSaved().catch(() => {
@@ -625,7 +656,7 @@ export function createWhatsAppLinkedTransport(options: {
         }, 5 * 60_000);
         expiry.unref();
       }
-      connect();
+      await connect();
     })().catch((cause) => {
       if (!closed && !halted)
         stop(
@@ -664,7 +695,14 @@ export function createWhatsAppLinkedTransport(options: {
     });
     if (!result?.key.id || result.key.id !== id)
       throw new Error('WhatsApp delivery was not confirmed.');
+    quiet(current, jid);
     return id;
+  }
+  function quiet(current: Socket, jid?: string) {
+    void (async () => {
+      if (jid && !selfChat(jid)) await current.sendPresenceUpdate('paused', jid);
+      await current.sendPresenceUpdate('unavailable');
+    })().catch(() => {});
   }
   const target = (input: { channelId: string; accountId: string; threadId: string }) => {
     if (
@@ -701,9 +739,13 @@ export function createWhatsAppLinkedTransport(options: {
     async poll(accept, pair, react) {
       await start();
       await received;
-      while (!closed && !halted && pairings.length) {
-        await pair?.(pairings[0]);
-        pairings.shift();
+      if (!closed && !halted && !pairing && pending.length) await readPending();
+      let attempts = 0;
+      while (!closed && !halted && pairing) {
+        await pair?.(pairing);
+        pairing = undefined;
+        attempts++;
+        await readPending(attempts < 10);
       }
       while (!closed && !halted && incoming.length) {
         await accept(incoming[0]);
@@ -842,6 +884,7 @@ export function createWhatsAppLinkedTransport(options: {
     },
     async presence(input) {
       target(input);
+      if (selfChat(input.threadId)) return;
       if (socket && channel.available) await socket.sendPresenceUpdate('composing', input.threadId);
     },
     async unlink() {
@@ -856,6 +899,8 @@ export function createWhatsAppLinkedTransport(options: {
       clearTimeout(reconnect);
       clearTimeout(expiry);
       lifetime.abort();
+      pending.length = 0;
+      pairing = undefined;
       incoming.length = 0;
       reactions.length = 0;
       try {
@@ -904,6 +949,8 @@ export function createWhatsAppLinkedTransport(options: {
       await writes;
       await received;
       await session?.close();
+      pending.length = 0;
+      pairing = undefined;
       incoming.length = 0;
       reactions.length = 0;
     },

@@ -37,7 +37,6 @@ import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { post, errorMessage } from '../lib/api';
 import { ScheduleRow } from './schedule';
 import { ScheduleIdeas } from '../components/schedule-ideas';
-import { LiveLine } from '../components/live-line';
 import { WorkModel } from '../components/model-choices';
 
 const icons = {
@@ -56,7 +55,7 @@ const showMessage = (messageId: string) =>
 
 function TaskActivity({ id }: { id: string }) {
   const data = usePageData<TaskDetail>(`/api/tasks/${id}`);
-  if (data.error) return <Notice>Could not load activity.</Notice>;
+  if (data.error) return <Notice>Could not load activity. {data.error}</Notice>;
   const rows: Array<TaskDetail['events'][number] & { count: number }> = [];
   for (const event of data.data?.events ?? []) {
     const last = rows.at(-1);
@@ -139,7 +138,7 @@ function TaskCommands({ id }: { id: string }) {
   );
 }
 
-export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
+export function TaskCard({ task }: { task: Task }) {
   const headingId = useId();
   const [expanded, setExpanded] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
@@ -160,18 +159,20 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
         : 'todo';
   const chevron = <ChevronDown size={16} aria-hidden="true" className="task-preview-chevron" />;
   const handoffMessage = task.browserHandoff ? task.questionMessageId : null;
-  const startMessage = task.questionMessageId ?? task.messageId;
+  const startMessage =
+    task.status === 'done'
+      ? (task.finishMessageId ?? task.messageId)
+      : (task.questionMessageId ?? task.messageId);
   const line =
     expanded && task.status === 'needs_you'
       ? task.now || 'Waiting for your answer'
       : taskHeadline(task);
-  const showLive = live && (task.status === 'working' || task.status === 'queued') ? live : null;
   return (
     <article className="task-preview" data-status={task.status} aria-labelledby={headingId}>
       <h2 className="task-preview-heading">
         <button
           type="button"
-          className={`task-preview-head${showLive ? ' task-preview-head-live' : ''}`}
+          className="task-preview-head"
           aria-expanded={expanded}
           aria-controls={`${headingId}-body`}
           onClick={() => {
@@ -193,20 +194,13 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
             </span>
             {chevron}
           </span>
-          {!showLive && (
-            <span className="task-preview-line">
-              <Markdown allowedElements={[]} unwrapDisallowed>
-                {line}
-              </Markdown>
-            </span>
-          )}
+          <span className="task-preview-line">
+            <Markdown allowedElements={[]} unwrapDisallowed>
+              {line}
+            </Markdown>
+          </span>
         </button>
       </h2>
-      {showLive && (
-        <div className="task-preview-live-line">
-          <LiveLine item={showLive} />
-        </div>
-      )}
       <div
         className="task-preview-disclosure"
         id={`${headingId}-body`}
@@ -381,16 +375,18 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
 
 function LoadError({
   what,
+  error,
   refreshing,
   retry,
 }: {
   what: string;
+  error: string;
   refreshing: boolean;
   retry(): Promise<unknown>;
 }) {
   return (
     <Notice>
-      Could not load {what}.{' '}
+      Could not load {what}. {error}{' '}
       <Button variant="ghost" size="sm" disabled={refreshing} onClick={() => void retry()}>
         {refreshing ? 'Retrying…' : 'Try again'}
       </Button>
@@ -415,8 +411,16 @@ export function Scheduled({
 }) {
   const schedules = usePageData<Schedule[]>('/api/schedules');
   const tasks = usePageData<Task[]>('/api/tasks');
-  const open = (tasks.data ?? []).filter((task) => !closed(task));
   const finished = (tasks.data ?? []).filter(closed);
+  const running = new Set(activity.flatMap((item) => (item.taskId ? [item.taskId] : [])));
+  const open = (tasks.data ?? []).filter(
+    (task) =>
+      !closed(task) &&
+      !(
+        task.messageId &&
+        (task.status === 'queued' || task.status === 'working' || running.has(task.id))
+      ),
+  );
   const upcoming = (schedules.data ?? [])
     .filter((schedule) => schedule.enabled && schedule.nextRun)
     .sort((a, b) => a.nextRun!.localeCompare(b.nextRun!) || a.id.localeCompare(b.id));
@@ -442,35 +446,24 @@ export function Scheduled({
           {!empty && <NewPlan onAsk={onAsk} />}
         </div>
       </header>
+      <p className="schedule-computer-note">
+        Scheduled tasks don't run while your computer is off or asleep.
+      </p>
       {schedules.error && (
-        <LoadError what="schedules" refreshing={schedules.refreshing} retry={schedules.refresh} />
+        <LoadError
+          what="schedules"
+          error={schedules.error}
+          refreshing={schedules.refreshing}
+          retry={schedules.refresh}
+        />
       )}
       {tasks.error && (
-        <LoadError what="tasks" refreshing={tasks.refreshing} retry={tasks.refresh} />
-      )}
-      {open.length > 0 && (
-        <div className="saved-plan-list open-task-list">
-          {open.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              live={activity.find((item) => item.taskId === task.id)}
-            />
-          ))}
-        </div>
-      )}
-      {finished.length > 0 && (
-        <details className="schedule-inactive">
-          <summary>
-            Finished <span>{finished.length}</span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </summary>
-          <div className="saved-plan-list">
-            {finished.map((task) => (
-              <TaskCard key={task.id} task={task} />
-            ))}
-          </div>
-        </details>
+        <LoadError
+          what="tasks"
+          error={tasks.error}
+          refreshing={tasks.refreshing}
+          retry={tasks.refresh}
+        />
       )}
       {!schedules.data ? (
         schedules.loading && <Pending label="Loading schedules…" />
@@ -484,22 +477,22 @@ export function Scheduled({
                   schedule={schedule}
                   activity={activity}
                   onAsk={onAsk}
-                  defaultOpen={upcoming.length === 1}
                 />
               ))}
             </div>
           ) : empty ? (
             <section className="schedule-empty" aria-labelledby="schedule-empty-title">
               <span className="schedule-empty-icon" aria-hidden="true">
-                <CalendarClock size={32} />
+                <CalendarClock size={18} />
               </span>
-              <h2 id="schedule-empty-title">Your first schedule</h2>
-              <p>
-                Set up a reminder, a regular summary or a check-in. Nod will help you work out what
-                to do and when.
-              </p>
+              <div className="schedule-empty-text">
+                <h2 id="schedule-empty-title">Create your first schedule</h2>
+                <p>
+                  Set up a reminder, a regular summary or a check-in. Nod will help you work out
+                  what to do and when.
+                </p>
+              </div>
               <NewPlan onAsk={onAsk} />
-              <span className="schedule-empty-note">Start with a conversation.</span>
             </section>
           ) : (
             <p className="muted">No upcoming schedules.</p>
@@ -517,15 +510,34 @@ export function Scheduled({
                     schedule={schedule}
                     activity={activity}
                     onAsk={onAsk}
-                    defaultOpen={!upcoming.length && inactive.length === 1}
                   />
                 ))}
               </div>
             </details>
           )}
-          <ScheduleIdeas first={empty} onAsk={onAsk} />
         </>
       )}
+      {open.length > 0 && (
+        <div className="saved-plan-list open-task-list">
+          {open.map((task) => (
+            <TaskCard key={task.id} task={task} />
+          ))}
+        </div>
+      )}
+      {finished.length > 0 && (
+        <details className="schedule-inactive">
+          <summary>
+            Finished <span>{finished.length}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="saved-plan-list">
+            {finished.map((task) => (
+              <TaskCard key={task.id} task={task} />
+            ))}
+          </div>
+        </details>
+      )}
+      {schedules.data && <ScheduleIdeas first={empty} onAsk={onAsk} />}
     </div>
   );
 }
