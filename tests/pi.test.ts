@@ -15852,3 +15852,32 @@ test('Claude Code Windows shims resolve to the native binary or the node launche
   });
   assert.deepEqual(claudeInvocation(shim, 'linux'), { file: shim, args: [] });
 });
+
+test(
+  'Claude plan turns keep the transport cause when the upstream is unreachable',
+  { skip: process.platform === 'win32' ? 'fake CLI uses a POSIX shebang' : false },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'nod-claude-transport-'));
+    const command = join(directory, 'claude');
+    await writeFile(command, fakeClaudeCli);
+    await chmod(command, 0o755);
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const port = (probe.address() as import('node:net').AddressInfo).port;
+    await new Promise((resolve) => probe.close(resolve));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const transport = createClaudeCodeFetch({ command, upstream: `http://127.0.0.1:${port}` });
+    await assert.rejects(
+      transport('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          model: 'claude-sonnet-5-5',
+          max_tokens: 64,
+          system: [{ type: 'text', text: 'You are Nod.' }],
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+        }),
+      }),
+      /Claude upstream request failed:.*ECONNREFUSED/s,
+    );
+  },
+);

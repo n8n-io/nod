@@ -833,13 +833,24 @@ function startRelay(input: {
         });
       } catch (error) {
         if (signal.aborted) return;
-        const message = error instanceof Error ? error.message : String(error);
+        let message = error instanceof Error ? error.message : String(error);
+        for (
+          let cause = error instanceof Error ? error.cause : undefined, depth = 0;
+          depth < 4 && cause instanceof Error;
+          cause = cause.cause, depth++
+        ) {
+          const code = (cause as NodeJS.ErrnoException).code;
+          if (typeof code === 'string') {
+            message = `${message} (${code})`;
+            break;
+          }
+        }
         fail(new Error(`Claude upstream request failed: ${message}`));
         respondNative(
           res,
           502,
           { 'content-type': 'application/json' },
-          JSON.stringify({ type: 'error', error: { type: 'api_error', message } }),
+          '{"type":"error","error":{"type":"api_error","message":"Claude upstream request failed"}}',
         );
         return;
       }
