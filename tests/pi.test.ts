@@ -3328,6 +3328,8 @@ test('a task that ends without sending anything is asked once for its result', a
                 id: randomUUID(),
                 now: 'Waiting for the synthetic reply',
               });
+          if (text.includes('Synthetic listing task') && !text.includes('without sending anything'))
+            await input.tools.find((tool) => tool.name === 'task')!.execute({ action: 'list' });
           const answer = text.includes('without sending anything')
             ? 'The synthetic result is ready.'
             : '';
@@ -3353,6 +3355,7 @@ test('a task that ends without sending anything is asked once for its result', a
     for (const [prompt, automatic, scheduledRun, expected] of [
       ['Synthetic silent task', false, false, ['The synthetic result is ready.']],
       ['Synthetic parked task', false, false, []],
+      ['Synthetic listing task', false, false, ['The synthetic result is ready.']],
       ['Synthetic planned check', true, false, []],
       ['Synthetic scheduled task', false, true, []],
       ['Synthetic noted task', false, false, ['Synthetic live note.']],
@@ -3381,7 +3384,7 @@ test('a task that ends without sending anything is asked once for its result', a
       assert.equal(result.status, 'succeeded');
       assert.equal(
         instructions.filter((text) => text.includes('without sending anything')).length,
-        prompt === 'Synthetic silent task' ? 1 : 0,
+        prompt === 'Synthetic silent task' || prompt === 'Synthetic listing task' ? 1 : 0,
       );
       assert.deepEqual(posted, expected);
     }
@@ -3705,6 +3708,11 @@ test('task handoff shows only the start message unless a steered request needs a
                     () => '',
                     (error: Error) => error.message,
                   );
+              if ('works' in scenario)
+                await input.runTool('tool_search', { query: 'memory' }, async () => ({
+                  content: [],
+                  details: undefined,
+                }));
               if (!('steerBefore' in scenario && scenario.steerBefore))
                 incoming.push(...((await input.nextMessages?.()) ?? []).map((item) => item.text));
               input.onEvent({ type: 'message_start' });

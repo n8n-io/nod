@@ -5819,11 +5819,14 @@ test(
         const share = (path: string, target?: string) =>
           artifacts.publishArtifact(id, path, undefined, read, undefined, undefined, target);
         assert.equal((await share('report.html')).id, published.id);
-        await writeFile(join(workspace, 'report.html'), '<title>Fixture  report</title><p>2</p>');
+        await writeFile(
+          join(workspace, 'report.html'),
+          '<title>Fixture  report &amp; notes</title><p>2</p>',
+        );
         const second = await share('report.html');
         assert.deepEqual(
           [second.version?.id, second.version?.version, second.version?.title],
-          [entry, 2, 'Fixture report'],
+          [entry, 2, 'Fixture report & notes'],
         );
         await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>3</p>');
         const copy = await share('copy.html');

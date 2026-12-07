@@ -1526,6 +1526,137 @@ test('a cancelled browser action cannot feed its cached screenshot back to the m
   }
 });
 
+test('an aborted or offline reopen during handoff view does not fence or poison later reconnects', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-browser-reopen-'));
+  const fixture = stagedLoginBrowser();
+  let mode: 'ok' | 'abort' | 'offline' = 'ok';
+  const abortOpenStarted = deferred();
+  const computer = createBrowserFixture({
+    dataRoot: directory,
+    run: async (executable, args, input) => {
+      const owned = ownerBrowserCommand(args);
+      if (owned) return owned;
+      const action = args[args.indexOf('--idle-timeout') + 2];
+      const url = args[args.indexOf('--idle-timeout') + 3];
+      if (action === 'open' && url === 'about:blank' && mode === 'abort') {
+        abortOpenStarted.resolve();
+        await new Promise((_, reject) => {
+          input?.signal?.addEventListener('abort', () => reject(input.signal!.reason), {
+            once: true,
+          });
+        });
+      }
+      if (action === 'open' && url === 'https://1.1.1.1/login' && mode === 'offline') {
+        return {
+          stdout: JSON.stringify({
+            success: false,
+            error: 'Navigation failed: net::ERR_INTERNET_DISCONNECTED',
+          }),
+          stderr: '',
+          exitCode: 1,
+        };
+      }
+      return fixture.run(executable, args, input);
+    },
+  });
+  try {
+    await computer.act('fixture', { action: 'open', url: 'https://1.1.1.1/login' });
+    await computer.screenshot('fixture');
+    await computer.dispose();
+    const reopenedFixture = stagedLoginBrowser();
+    const reopened = createBrowserFixture({
+      dataRoot: directory,
+      onDaemonCommand: (command) => {
+        if (
+          command.action === 'navigate' &&
+          command.url === 'https://1.1.1.1/login' &&
+          mode === 'offline'
+        )
+          throw new BrowserActionError('browser_navigation_failed');
+      },
+      run: async (executable, args, input) => {
+        const owned = ownerBrowserCommand(args);
+        if (owned) return owned;
+        const action = args[args.indexOf('--idle-timeout') + 2];
+        const url = args[args.indexOf('--idle-timeout') + 3];
+        if (action === 'open' && url === 'about:blank' && mode === 'abort') {
+          abortOpenStarted.resolve();
+          await new Promise((_, reject) => {
+            input?.signal?.addEventListener('abort', () => reject(input.signal!.reason), {
+              once: true,
+            });
+          });
+        }
+        if (action === 'get' && url === 'url' && mode === 'offline') {
+          return {
+            stdout: JSON.stringify({ success: true, data: { url: 'about:blank' } }),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return reopenedFixture.run(executable, args, input);
+      },
+    });
+    try {
+      mode = 'abort';
+      const controller = new AbortController();
+      const pending = reopened.view!('fixture', controller.signal)[Symbol.asyncIterator]().next();
+      await abortOpenStarted.promise;
+      controller.abort();
+      await pending.catch(() => {});
+      mode = 'offline';
+      await assert.rejects(
+        reopened.act('fixture', { action: 'snapshot' }),
+        (error: unknown) =>
+          error instanceof BrowserActionError && error.code === 'browser_navigation_failed',
+      );
+      mode = 'ok';
+      const snapshot = await reopened.act('fixture', { action: 'snapshot' });
+      assert.equal(snapshot.url, 'https://1.1.1.1/login');
+    } finally {
+      await reopened.dispose();
+    }
+    const slow = createBrowserFixture({
+      dataRoot: directory,
+      onDaemonCommand: (command) => {
+        if (command.action === 'navigate' && command.url === 'https://1.1.1.1/login') {
+          fixture.run('agent-browser', ['--idle-timeout', '0', 'open', command.url]);
+          throw new BrowserActionError('browser_navigation_failed');
+        }
+      },
+      run: async (executable, args, input) =>
+        ownerBrowserCommand(args) ?? fixture.run(executable, args, input),
+    });
+    try {
+      const snapshot = await slow.act('fixture', { action: 'snapshot' });
+      assert.equal(snapshot.url, 'https://1.1.1.1/login');
+    } finally {
+      await slow.dispose();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('currentPage reports browser_not_open instead of an untyped error when no browser is open', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-browser-not-open-'));
+  const fixture = stagedLoginBrowser();
+  const computer = createBrowserFixture({
+    dataRoot: directory,
+    run: async (executable, args, input) =>
+      ownerBrowserCommand(args) ?? fixture.run(executable, args, input),
+  });
+  try {
+    await assert.rejects(
+      computer.currentPage!('missing'),
+      (error: unknown) => error instanceof BrowserActionError && error.code === 'browser_not_open',
+    );
+  } finally {
+    await computer.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('an aborted live handoff url poll does not kill or fence the browser', async () => {
   const browser = await transportFixture();
   const sockets = new Set<Socket>();
@@ -5763,6 +5894,59 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           await act(async () => screen.dispatchEvent(pasted));
           assert.equal(pasted.defaultPrevented, true);
           assert.deepEqual(received, [{ type: 'text', text: 'First\nSecond' }]);
+          received.length = 0;
+          screen.focus();
+          const bodyPasted = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(bodyPasted, 'clipboardData', { value: { getData: () => 'FromBody\n' } });
+          await act(async () => document.body.dispatchEvent(bodyPasted));
+          assert.equal(bodyPasted.defaultPrevented, true);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromBody' }]);
+          received.length = 0;
+          let readTextCalls = 0;
+          navigator.clipboard.readText = async () => {
+            readTextCalls += 1;
+            return 'FromClipboardApi\r\n';
+          };
+          assert.equal(await key('v', primary), false);
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+          assert.equal(readTextCalls, 1);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromClipboardApi' }]);
+          received.length = 0;
+          readTextCalls = 0;
+          navigator.clipboard.readText = async () => {
+            readTextCalls += 1;
+            throw new DOMException('Clipboard read denied', 'NotAllowedError');
+          };
+          assert.equal(await key('v', primary), false);
+          const nativeAfterKey = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(nativeAfterKey, 'clipboardData', { value: { getData: () => 'FromNativePaste\n' } });
+          await act(async () => document.body.dispatchEvent(nativeAfterKey));
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+          assert.equal(nativeAfterKey.defaultPrevented, true);
+          assert.equal(readTextCalls, 0);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromNativePaste' }]);
+          received.length = 0;
+          readTextCalls = 0;
+          let resolveReadText;
+          navigator.clipboard.readText = () => {
+            readTextCalls += 1;
+            return new Promise((resolve) => {
+              resolveReadText = resolve;
+            });
+          };
+          assert.equal(await key('v', primary), false);
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+          assert.equal(readTextCalls, 1);
+          const lateNativePaste = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(lateNativePaste, 'clipboardData', { value: { getData: () => 'FromLateNative\n' } });
+          await act(async () => document.body.dispatchEvent(lateNativePaste));
+          await act(async () => {
+            resolveReadText('FromLateNative\n');
+            await new Promise(resolve => setTimeout(resolve, 10));
+          });
+          assert.equal(lateNativePaste.defaultPrevented, true);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromLateNative' }]);
+          delete navigator.clipboard.readText;
           received.length = 0;
           if (platform === 'MacIntel') {
             assert.equal(await key('ë', { altKey: true }), true);

@@ -1244,7 +1244,10 @@ export async function cancelTurns(
     ids: current.rows.map((row) => row.id as string),
     browsers: [
       ...new Set(
-        current.rows.map((row) => row.session_id as string).filter((id) => id !== threadId),
+        [
+          ...current.rows.map((row) => row.session_id as string),
+          ...tasks.map((task) => task.sessionId),
+        ].filter((id) => id !== threadId),
       ),
     ],
   };

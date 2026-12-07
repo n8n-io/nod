@@ -4180,6 +4180,20 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.equal(lowercaseQuietPrompts, 1);
   assert.deepEqual(lowercaseQuiet.replies, []);
 
+  const senderText = 'Synthetic storage alert from no_reply@example.test: free space by Friday.';
+  let senderPrompts = 0;
+  const sender = await fixture(
+    async (_tools, emit) => {
+      senderPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: senderText });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(senderPrompts, 2);
+  assert.deepEqual(sender.replies, [senderText]);
+
   let watchNudgePrompts = 0;
   const watchConfirmedQuiet = await fixture(
     async (_tools, emit) => {
@@ -4693,6 +4707,13 @@ describe('memory evidence resend through the runtime', () => {
     const retry = await turn({ ids: ['a', 'b', 'c'] });
     assert.deepEqual(ids(retry), ['c']);
     assert.equal(memory(retry)?.alreadyInConversation, 2);
+  });
+
+  test('a fresh session starts with an empty record even when its first turn fails', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a'], resumed: false });
+    await assert.rejects(turn({ ids: [], resumed: false, fail: true }));
+    assert.deepEqual(ids(await turn({ ids: ['a'] })), ['a']);
   });
 
   test('a turn that compacts and then fails forgets earlier evidence too', async (t) => {

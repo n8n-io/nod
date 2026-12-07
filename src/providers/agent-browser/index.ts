@@ -852,16 +852,20 @@ export function createAgentBrowserComputer(options: {
     };
     const window = action === 'close' ? undefined : await openWindow(state);
     try {
-      const result = await drainInterruptedCommand(state, request, () =>
-        run(
-          executable,
-          [...attach, ...(action === 'close' ? ['close'] : ['open', String(request.url)])],
-          {
-            ...environment,
-            timeoutMs: options.timeoutMs ?? daemonDeadline(request) + 30_000,
-            maxBytes: options.maxBytes ?? 16 * 1024 * 1024,
-          },
-        ),
+      const result = await drainInterruptedCommand(
+        state,
+        request,
+        () =>
+          run(
+            executable,
+            [...attach, ...(action === 'close' ? ['close'] : ['open', String(request.url)])],
+            {
+              ...environment,
+              timeoutMs: options.timeoutMs ?? daemonDeadline(request) + 30_000,
+              maxBytes: options.maxBytes ?? 16 * 1024 * 1024,
+            },
+          ),
+        options.readOnly,
       );
       let response: { success?: boolean; data?: Record<string, unknown>; error?: unknown };
       try {
@@ -882,8 +886,11 @@ export function createAgentBrowserComputer(options: {
               ? new DaemonCommandError()
               : undefined;
       if (action === 'navigate') {
-        await drainInterruptedCommand(state, { action: 'connect' }, () =>
-          daemonSocket(state, options.signal),
+        await drainInterruptedCommand(
+          state,
+          { action: 'connect' },
+          () => daemonSocket(state, options.signal),
+          options.readOnly,
         ).catch((error: unknown) => {
           if (!failed) throw error;
           throw (
@@ -905,7 +912,7 @@ export function createAgentBrowserComputer(options: {
           await command(
             state,
             { action: 'viewport', width: viewport.width, height: viewport.height },
-            { signal: options.signal },
+            { signal: options.signal, readOnly: options.readOnly },
           );
       }
       if (known) throw known;
@@ -1174,6 +1181,7 @@ export function createAgentBrowserComputer(options: {
         id,
         { action: 'open', url: last.url, timeZone: last.timeZone, locale: last.locale },
         signal,
+        { reopen: true },
       );
   }
 
@@ -1186,6 +1194,7 @@ export function createAgentBrowserComputer(options: {
     id: string,
     input: BrowserAction,
     signal?: AbortSignal,
+    mode?: { reopen?: boolean },
   ): Promise<BrowserObservation> {
     if (disposed) throw new Error('The browser service has stopped.');
     const gesture = visualGesture(input);
@@ -1230,8 +1239,16 @@ export function createAgentBrowserComputer(options: {
         }
         try {
           if (!state.socket)
-            await command(state, { action: 'navigate', url: 'about:blank' }, { signal });
-          await command(state, { action: 'navigate', url: url.href }, { signal });
+            await command(
+              state,
+              { action: 'navigate', url: 'about:blank' },
+              { signal, readOnly: mode?.reopen },
+            );
+          await command(
+            state,
+            { action: 'navigate', url: url.href },
+            { signal, readOnly: mode?.reopen },
+          );
           state.saved.navigationFailed = false;
         } catch (error) {
           if (
@@ -1254,7 +1271,14 @@ export function createAgentBrowserComputer(options: {
               }
             } catch {}
           }
+          if (mode?.reopen) {
+            state.started = false;
+            state.closed = true;
+            await shutDown(state).catch(() => {});
+            if (browsers.get(id) === state) browsers.delete(id);
+          }
           if (
+            !mode?.reopen &&
             !signal?.aborted &&
             !state.closing &&
             error instanceof BrowserActionError &&
@@ -2229,7 +2253,7 @@ export function createAgentBrowserComputer(options: {
     const state = await liveBrowser(id);
     if (state?.saved.navigationFailed || (!state && (await screens.load(id))?.navigationFailed))
       throw new BrowserActionError('browser_navigation_failed');
-    if (!state?.started) throw new Error('Open the login page in this task browser first.');
+    if (!state?.started) throw new BrowserActionError('browser_not_open');
     if (state.injecting) throw new BrowserLockedError();
     return serialize(state, async () => {
       if (state.injecting) throw new BrowserLockedError();
