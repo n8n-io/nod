@@ -72,6 +72,8 @@ The full note index stays available. The selected evidence appears next to the c
 
 For totals and comparisons, Nod can select up to 100 facts. Other requests use up to 12 selected facts. Automatic retrieval follows up to five pages per search. It uses up to five searches and keeps at most 100 messages. A history excerpt has at most 1,200 characters. A saved support quote has at most 400 characters. Each model input is bounded at 256,000 characters. The packet marks omitted records when retrieval reaches its limit. A shortened message remains marked so Pi can read the full source. Ranking can select fewer records. Pi receives a smaller packet when its model has a small context window. A shortened packet keeps source references and requires further reads for complete evidence.
 
+On a resumed conversation turn, Nod skips unchanged facts and messages it already sent in that session and notes how many it left out. Items cut by the 32,000-character packet budget stay queued for a later turn. Scheduled, proactive, and other automatic turns always carry the full packet and clear the session record, and compaction, a new session (such as after `/clear`) or a server restart resets it too.
+
 `history_search` returns `totalMatches`, `nextCursor` and `complete`. Continue with `cursor: nextCursor`, keeping the same query, dates and order. `before` limits the message date; it is not a relevance-page cursor. `order` can be `relevance` or `newest`. Dates filter when messages were sent, not when their events happened. A reset conversation is not searched.
 
 Counts need all relevant searches, event dates, duplicate removal and the requested conditions.
@@ -88,7 +90,7 @@ Selection can make mistakes. If a call fails or returns invalid data, Nod keeps 
 
 ## How the model saves memory
 
-The memory tools are actions of Pi's `memory` tool. Pi never writes a note. `memory_learn` names the owner's messages, and the memory model writes the notes from them:
+The memory tools are actions of Pi's `memory` tool. Pi never writes a note. `memory_learn` names the owner's messages, and the memory model writes the notes from them. Pi calls it in its first response, next to its short opening line and before its final message, when the owner states a lasting fact or preference, such as where they live or how they sign emails, even when they don't say "remember" and Pi only acknowledges the message. A call after the final message is refused. It skips task details, and sensitive facts unless sensitive topics are on or the owner asks. The shorter prompt for small context windows only tells Pi to save lasting stated facts quietly.
 
 ```mermaid
 flowchart LR
@@ -185,7 +187,7 @@ Nod saves it as `preferences/writing-style`, labelled **Learned from your sent e
 Learned skills are procedures Nod writes for itself after a task, as [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills) does. Each one covers one site, app or flow: the steps, the gotchas Nod hit and how it got past them, what to verify and what didn't work. They sit in the same memory document as the notes. Built-in [task guides](/how-it-works/skills/) cover kinds of work; a learned skill covers one concrete flow and can point to the guide it extends.
 
 - **Index and body.** The owner context lists each learned skill's name and one-line description. Pi reads the body with `skills read` before a matching flow. The body reaches Pi inside an `untrusted_tool_result` block.
-- **Writing.** Pi calls `skills save` when no learned skill covers a flow that took several steps, needed a workaround or was corrected, and `skills patch` when a skill it followed was wrong or out of date. It saves quietly.
+- **Writing.** Before its final message, Pi calls `skills save` when no learned skill covers a flow that took several steps, needed a workaround or was corrected, and `skills patch` when a skill it followed was wrong or out of date. The owner doesn't need to ask. It saves quietly. Before a flow that a listed skill covers, Pi reads that skill. The shorter prompt for small context windows leaves these instructions out.
 - **Preparing.** The server first removes known secret values from the draft. The memory model then rewrites it as a reusable procedure. It is told to remove names, contact details, addresses, account, order and booking numbers, amounts and message content and to write placeholders such as `<order number>` instead; as a model, it can miss one. It drops any step that sends something to an outside party unless that is the flow's purpose. The server refuses a result with card numbers, keys or links with logins. Unless **Include sensitive details** is on, a skill about a sensitive topic isn't saved.
 - **Who can write.** Only work the owner started, in chat, a task or a schedule, can save or patch a skill, including its subagents. Background event runs can read skills but not write them. Nothing is saved while saving is off.
 - **Owner edits.** Once the owner edits a skill in Settings, Pi can no longer save over it or patch it. The call is refused and tells Pi to ask the owner first.

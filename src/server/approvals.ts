@@ -81,6 +81,7 @@ export interface ChatConfirmationInput {
   clientMessageId?: string;
   sourceId?: string;
   hasAttachments?: boolean;
+  signal?: AbortSignal;
   answer?: { approvalId: string; approved?: boolean };
   clicked?: true;
 }
@@ -94,8 +95,10 @@ const deliveredSql = (message: string, owner: string, channel: string) =>
   `EXISTS (SELECT 1 FROM channel_outbox o JOIN channel_inbox ci ON ci.source_id=o.source_id
     WHERE o.message_id=${message} AND o.state='sent' AND ci.owner_id=${owner} AND ci.channel=${channel})`;
 
-async function channelsReady() {
-  return Boolean((await pool.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name);
+async function channelsReady(connection: Pick<PoolClient, 'query'> = pool) {
+  return Boolean(
+    (await connection.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name,
+  );
 }
 
 function chatConfirmationSql(match: string, delivered = false) {
@@ -296,6 +299,22 @@ export async function turnOrigin(turnId: string) {
   }
 }
 
+export async function turnStartedSideEffect(turnId: string) {
+  return Boolean(
+    (
+      await pool.query<{ started: boolean }>(
+        `SELECT
+           EXISTS (SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND outside_action_at IS NOT NULL)
+           OR EXISTS (SELECT 1 FROM approvals WHERE owner_id=$2 AND (turn_id=$1 OR execution_turn_id=$1)
+             AND status IN ('confirmed','executing','uncertain','completed'))
+           OR EXISTS (SELECT 1 FROM messages WHERE owner_id=$2 AND turn_id=$1 AND role='assistant')
+           AS started`,
+        [turnId, ownerId],
+      )
+    ).rows[0]?.started,
+  );
+}
+
 export function confirmationChangedEvent(
   status: 'asked' | 'approved' | 'declined' | 'executed' | 'expired' | 'uncertain',
   action: string,
@@ -333,7 +352,7 @@ export async function createApprovals(
     expectedRevision?: number,
     client?: PoolClient,
   ) => Promise<void>,
-  interpret?: (reply: string) => Promise<boolean | undefined>,
+  interpret?: (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>,
   describe?: (
     proposal: ApprovalDescription,
     signal?: AbortSignal,
@@ -905,9 +924,10 @@ export async function createApprovals(
     const approvalId = approval.id as string;
     if (input.hasAttachments) return { approvalId };
     try {
-      const approved = await interpret(input.text);
+      const approved = await interpret(input.text, input.signal);
       return approved === undefined ? { approvalId } : { approvalId, approved };
-    } catch {
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
       return undefined;
     }
   }
@@ -922,7 +942,7 @@ export async function createApprovals(
       await client.query(
         `${chatConfirmationSql(
           input.clicked ? 'a.id=$1 AND a.confirmation_message_id=$5' : 'a.id=$1',
-          await channelsReady(),
+          await channelsReady(client),
         )} FOR UPDATE OF a`,
         [
           input.answer.approvalId,

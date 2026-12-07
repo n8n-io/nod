@@ -21,6 +21,7 @@ import {
   modelProviderNames,
   modelProviders,
   modelSource,
+  usesServerAddress,
 } from '../../../../shared/models';
 import { Button, Input, Notice, SearchField } from '../../../components/ui';
 import {
@@ -41,6 +42,7 @@ import {
   useModels,
   type KeySettings,
 } from '../../../hooks/use-models';
+import { analyticsForCurrentSession } from '../../../lib/analytics';
 import { ApiError, api, errorMessage } from '../../../lib/api';
 import { pageDataCache } from '../../../lib/page-data-cache';
 import type { StepProps } from '..';
@@ -71,6 +73,8 @@ const placeholders: Partial<Record<ModelProvider, string>> = {
 
 const depth = { list: 0, setup: 1, done: 2 } as const;
 
+const checkWaitMs = 20_000;
+
 type View = keyof typeof depth;
 
 function signsIn(provider: ModelProvider): provider is SignInProvider {
@@ -78,7 +82,10 @@ function signsIn(provider: ModelProvider): provider is SignInProvider {
 }
 
 function ownerChooses(source: ModelConnection) {
-  return ['amazon-bedrock', 'compatible'].includes(source.provider) && source.models.length > 1;
+  return (
+    ['amazon-bedrock', 'compatible', 'bifrost'].includes(source.provider) &&
+    source.models.length > 1
+  );
 }
 
 function recommended(source: ModelConnection) {
@@ -112,6 +119,18 @@ function useConnect() {
   const ready = modelReady(data) && selected?.id === shown?.id;
   const recommendation = shown?.status === 'connected' ? recommended(shown) : undefined;
   const signingIn = !!flow.signIn || flow.pending;
+  const current = selected && selected.id === shown?.id;
+  const issue = current ? data?.selectionIssue : undefined;
+  const alternative = issue ? data?.selectionAlternative : undefined;
+  const choice = data?.selection ? `${data.selection.connectionId}:${data.selection.modelId}` : '';
+  const verifying = Boolean(current && data?.selectionChecking && !issue);
+  const [waited, setWaited] = useState('');
+
+  useEffect(() => {
+    if (!verifying) return;
+    const timer = setTimeout(() => setWaited(choice), checkWaitMs);
+    return () => clearTimeout(timer);
+  }, [verifying, choice]);
 
   useEffect(() => {
     if (!shown || !recommendation || ready || models.busy || models.error || signingIn || checking)
@@ -127,7 +146,7 @@ function useConnect() {
   async function save(provider: ModelProvider, key: string, settings = noKeySettings, url = '') {
     if (submitting.current) return false;
     const value = key.trim();
-    const endpoint = provider === 'compatible';
+    const endpoint = usesServerAddress(provider);
     if (endpoint && !url.trim()) return (setKeyError('Enter the server address first.'), false);
     if (!keySettingsReady(provider, settings))
       return (setKeyError('Fill in every field first.'), false);
@@ -143,7 +162,9 @@ function useConnect() {
         {
           method: 'POST',
           body: JSON.stringify(
-            endpoint ? { url: url.trim(), key: value } : keyConnection(provider, value, settings),
+            endpoint
+              ? { url: url.trim(), key: value, provider }
+              : keyConnection(provider, value, settings),
           ),
         },
       );
@@ -179,6 +200,9 @@ function useConnect() {
     ready,
     recommendation,
     signingIn,
+    issue,
+    alternative,
+    verifying: verifying && waited !== choice,
     locked: models.busy || checking || flow.pending,
     checking,
     keyError,
@@ -384,8 +408,8 @@ function KeyForm({
   );
 }
 
-function ServerForm({ c }: { c: Connect }) {
-  const [url, setUrl] = useState(localServerAddress);
+function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bifrost' }) {
+  const [url, setUrl] = useState(provider === 'compatible' ? localServerAddress : '');
   const [key, setKey] = useState('');
   return (
     <form
@@ -393,7 +417,7 @@ function ServerForm({ c }: { c: Connect }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void c.save('compatible', key, noKeySettings, url).then((saved) => saved && setKey(''));
+        void c.save(provider, key, noKeySettings, url).then((saved) => saved && setKey(''));
       }}
     >
       <label className="ob-brain-label" htmlFor="ob-brain-url">
@@ -405,7 +429,7 @@ function ServerForm({ c }: { c: Connect }) {
         autoComplete="off"
         spellCheck={false}
         maxLength={2000}
-        placeholder={localServerAddress}
+        placeholder={provider === 'compatible' ? localServerAddress : 'http://localhost:8080'}
         autoFocus
         value={url}
         disabled={c.checking}
@@ -418,7 +442,9 @@ function ServerForm({ c }: { c: Connect }) {
         }}
       />
       <p className="ob-brain-note ob-brain-server-hint" id="ob-brain-url-hint">
-        Ollama, LM Studio, vLLM or any OpenAI-compatible server.
+        {provider === 'compatible'
+          ? 'Ollama, LM Studio, vLLM or any OpenAI-compatible server.'
+          : 'The address of your Bifrost gateway. I use its public price list to track spending.'}
       </p>
       <label className="ob-brain-label" htmlFor="ob-brain-server-key">
         API key <span className="ob-brain-optional">optional</span>
@@ -486,14 +512,56 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
 
 function Setup({ c, provider }: { c: Connect; provider: ModelProvider }) {
   if (c.signingIn) return <Waiting c={c} />;
-  if (provider === 'compatible') return <ServerForm c={c} />;
+  if (provider === 'compatible' || provider === 'bifrost')
+    return <ServerForm c={c} provider={provider} />;
   if (signsIn(provider)) return <SignInFirst c={c} provider={provider} />;
   return <KeyForm c={c} provider={provider} autoFocus />;
 }
 
+function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
+  const model = source.models.find((item) => item.id === c.alternative?.modelId);
+  if (!c.alternative || !model) return null;
+  const alternative = c.alternative;
+  return (
+    <div className="ob-brain-alternative" data-analytics-private>
+      <p className="ob-brain-note">
+        {model.name} answered with this {source.method === 'api_key' ? 'key' : 'connection'}.
+        {source.provider === 'google' && (
+          <>
+            {' '}
+            If your project uses Google’s free tier,{' '}
+            <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
+              different data-use terms
+            </a>{' '}
+            apply.
+          </>
+        )}
+      </p>
+      <Button
+        disabled={c.locked}
+        onClick={() => {
+          const capture = analyticsForCurrentSession();
+          void c.models.change('/api/models/selection', 'PUT', alternative).then((saved) => {
+            if (saved)
+              capture('model_selected', {
+                provider: source.provider in modelProviderNames ? source.provider : 'other',
+                entry: 'onboarding',
+                recommended: model.id === recommended(source)?.id,
+                source: 'alternative',
+              });
+            else capture('ui_error', { area: 'models', action: 'save' });
+          });
+        }}
+      >
+        Use {model.name}
+      </Button>
+    </div>
+  );
+}
+
 function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) {
   const source = c.shown!;
-  const issue = c.data?.selection?.connectionId === source.id ? c.data.selectionIssue : undefined;
+  const issue = c.issue;
   const saved = modelProviderInfo[source.provider]?.catalog === 'bundled';
   const choosing =
     source.status === 'connected' &&
@@ -510,7 +578,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
           <p className="ob-brain-title">
             {saved ? 'Key saved for ' : 'Connected to '}
             <span data-analytics-private>
-              {source.provider === 'compatible' ? source.label : modelSource(source)}
+              {usesServerAddress(source.provider) ? source.label : modelSource(source)}
             </span>
           </p>
           <p className="ob-brain-note">
@@ -520,11 +588,13 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
                 ? 'Choose the model I should use.'
                 : missing
                   ? 'No supported models are available for this account.'
-                  : issue
-                    ? 'Choose another model or continue with this one.'
-                    : saved
-                      ? 'I’ll check the connection in the background. You can continue.'
-                      : 'I’ll use this model for every reply. You can change it any time.'}
+                  : c.verifying
+                    ? 'Checking that this model answers…'
+                    : issue
+                      ? 'Choose another model or continue with this one.'
+                      : c.data?.selectionChecking
+                        ? 'I’ll finish checking in the background. You can continue.'
+                        : 'I’ll use this model for every reply. You can change it any time.'}
           </p>
         </div>
       </div>
@@ -552,7 +622,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
       )}
       {(source.status === 'loading' || missing) && (
         <Button variant="ghost" disabled={c.locked} onClick={onReconnect}>
-          {source.provider === 'compatible'
+          {usesServerAddress(source.provider)
             ? 'Change server'
             : source.method === 'api_key'
               ? 'Use another API key'
@@ -578,6 +648,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
           </>
         );
       })()}
+      <Alternative c={c} source={source} />
       <button type="button" className="ob-link ob-brain-another" onClick={c.addAnother}>
         Use a different provider
       </button>
@@ -837,7 +908,8 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
         backLabel={keepCurrent ? 'Keep current' : 'Back'}
         busy={c.locked}
         onNext={onNext}
-        nextDisabled={!c.ready || c.models.busy || c.checking || c.signingIn}
+        nextLabel={view === 'done' && c.issue ? 'Continue anyway' : undefined}
+        nextDisabled={!c.ready || c.models.busy || c.checking || c.signingIn || c.verifying}
       />
     </section>
   );

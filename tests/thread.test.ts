@@ -40,6 +40,7 @@ import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/objec
 import { createAgentRuntime, webTarget } from '../src/runtime/index.ts';
 import { compactOwnerContext, firstInstruction, ownerContext } from '../src/runtime/prompt.ts';
 import { createPreferencesStore } from '../src/server/preferences.ts';
+import { createCommunication } from '../src/server/communication.ts';
 import type { ThreadDependencies } from '../src/server/thread.ts';
 import type {
   Artifact,
@@ -435,6 +436,8 @@ test(
     const discarded: string[] = [];
     const planInputs: Array<{ owner: string; input: object }> = [];
     let planAnswer: (owner: string) => unknown = () => null;
+    let followAnswer: unknown = { offer: null };
+    const followInputs: object[] = [];
     let planGate: Promise<void> | undefined;
     const suggestionApps = new Map<string, Connection[]>();
     const onboardingFor = (
@@ -452,6 +455,10 @@ test(
             return configured();
           },
           curate: async ({ task, input }) => {
+            if (task === 'ideas') {
+              followInputs.push(structuredClone(input));
+              return followAnswer;
+            }
             assert.equal(task, 'plan');
             planInputs.push({ owner, input: structuredClone(input) });
             await planGate;
@@ -2184,15 +2191,28 @@ test(
           const savedTask = randomUUID();
           const taskTurn = randomUUID();
           const anchor = randomUUID();
+          const schedule = randomUUID();
           t.after(async () => {
             await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [savedTask]);
             await db.pool.query('DELETE FROM tasks WHERE id=$1', [savedTask]);
             await db.pool.query('DELETE FROM messages WHERE reply_to_message_id=$1', [anchor]);
             await db.pool.query('DELETE FROM messages WHERE id=$1', [anchor]);
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [schedule]);
+            await db.pool.query('DELETE FROM schedules WHERE id=$1', [schedule]);
           });
           await db.pool.query(
             "INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,started_at) VALUES($1,'local-development',$3,'user','Do not repeat','running',false,now()),($2,'local-development',$3,'schedule','Do not repeat quietly','running',true,now())",
             [foreground, background, threadId],
+          );
+          await db.pool.query(
+            `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+             VALUES($1,$2,'Restart schedule fixture','Do not repeat quietly','0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+            [schedule, ownerId],
+          );
+          await db.pool.query(
+            `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+             VALUES($1,$2,$3,0,$4,'Restart schedule fixture',$5,now(),'Europe/Lisbon')`,
+            [randomUUID(), ownerId, schedule, randomUUID(), background],
           );
           await db.pool.query(
             "INSERT INTO messages(id,owner_id,thread_id,role,text) VALUES($1,$2,$3,'assistant','Saved task fixture')",
@@ -2252,6 +2272,17 @@ test(
           assert.deepEqual(await interruptedReplies(background), [
             { text: interruptedText, thread_id: threadId },
           ]);
+          const restartNotice = (
+            await db.pool.query(
+              "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant'",
+              [background],
+            )
+          ).rows[0]?.presentation;
+          assert.equal(restartNotice?.type, 'schedule-run');
+          assert.equal(restartNotice?.scheduleId, schedule);
+          assert.equal(restartNotice?.outcome, 'failed');
+          assert.ok(String(restartNotice?.reason ?? '').trim());
+          assert.equal(restartNotice?.link, undefined);
           assert.deepEqual(await interruptedReplies(taskTurn), [
             { text: interruptedText, thread_id: threadId },
           ]);
@@ -2908,6 +2939,94 @@ test(
         }
       });
 
+      await t.test('a running task reads the language of newer finished chat only', async (t) => {
+        await waitFor(settledThread);
+        const previousObserver = inspectObserver;
+        const prompt = 'Vergleiche bitte die synthetischen Preise für die Sprachprüfung.';
+        const later = 'Which synthetic newsletter name fits the language check?';
+        const pending = 'Synthetic pending request for the language check.';
+        const seen: Array<string | undefined> = [];
+        const written: Array<{
+          languageContext: {
+            conversationLanguage?: { owner?: { text: string } };
+            userMessages: Array<{ text: string }>;
+          };
+        }> = [];
+        const writer = createCommunication({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, input) => {
+            written.push(structuredClone(input) as (typeof written)[number]);
+            return { text: 'Synthetic notice.' };
+          },
+        });
+        let taskTurn = '';
+        let resume!: () => void;
+        const resumed = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        inspectObserver = async (context) => {
+          if (context.prompt !== prompt) return;
+          if (!context.taskContext) {
+            await context.task!({
+              action: 'start',
+              title: 'Synthetic language check',
+              message: 'Ich vergleiche die synthetischen Preise.',
+              doneWhen: 'Synthetic prices compared',
+              now: 'Comparing synthetic prices',
+            });
+            return { status: 'succeeded' };
+          }
+          taskTurn = context.turnId;
+          seen.push(context.conversationLanguage?.owner?.text);
+          await resumed;
+          seen.push((await context.currentLanguage!()).owner?.text);
+          await writer.present(
+            threadId,
+            { kind: 'media_failure', reason: 'text_too_long' },
+            undefined,
+            context.turnId,
+          );
+          await context.task!({
+            action: 'finish',
+            id: context.taskContext.id,
+            status: 'done',
+            result: 'Synthetic prices compared.',
+          });
+          return { status: 'succeeded' };
+        };
+        block(pending);
+        t.after(() => {
+          inspectObserver = previousObserver;
+          resume();
+          release(pending);
+        });
+        const request = await thread.submitUserMessage(prompt);
+        await waitFor(settled(request.turnId));
+        await waitFor(() => seen.length === 1);
+        const finished = await thread.submitUserMessage(later);
+        await waitFor(settled(finished.turnId));
+        const active = await thread.submitUserMessage(pending);
+        await waitFor(() => Boolean(ran(active.turnId)));
+        resume();
+        await waitFor(() => seen.length === 2);
+        release(pending);
+        await waitFor(settled(active.turnId));
+        await waitFor(settled(taskTurn));
+        await waitFor(
+          async () =>
+            !(
+              await db.pool.query(
+                `SELECT 1 FROM ${bossSchema}.job WHERE name='thread-drain' AND state<>'completed'`,
+              )
+            ).rowCount,
+        );
+        assert.deepEqual(seen, [prompt, later]);
+        assert.equal(written[0]?.languageContext.conversationLanguage?.owner?.text, later);
+        assert.equal(written[0]?.languageContext.userMessages.at(-1)?.text, later);
+        assert.ok(!written[0]?.languageContext.userMessages.some((m) => m.text === pending));
+      });
+
       await t.test('a failed task check enqueue keeps its planned time', async (t) => {
         await waitFor(settledThread);
         const previousChecks = dependencies.taskChecks;
@@ -3533,7 +3652,7 @@ test(
             }
           };
           const start = await thread.submitUserMessage('Synthetic owner task creation');
-          await completed(start.turnId, 'immediate', true, 'no_reply');
+          await completed(start.turnId, 'immediate', true, 'task_started');
           const taskTurn = async (messageId: string) =>
             (
               await db.pool.query<{ id: string }>(
@@ -4192,6 +4311,364 @@ test(
         },
       );
 
+      await t.test('a scheduled run cut off partway says why and offers Run now', async (t) => {
+        await waitFor(settledThread);
+        const scheduleId = randomUUID();
+        const stranded = randomUUID();
+        const desktopBefore = dependencies.desktopRuntime;
+        dependencies.desktopRuntime = true;
+        t.after(async () => {
+          dependencies.desktopRuntime = desktopBefore;
+          release('cut-off asleep fixture');
+          await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [scheduleId]);
+          await db.pool.query('DELETE FROM schedules WHERE id=$1', [scheduleId]);
+        });
+        await db.pool.query(
+          `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+           VALUES($1,$2,'cut-off fixture','cut-off fixture','0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+          [scheduleId, ownerId],
+        );
+        const recordRun = (turnId: string) =>
+          db.pool.query(
+            `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+             VALUES($1,$2,$3,0,$4,'cut-off fixture',$5,now(),'Europe/Lisbon')`,
+            [randomUUID(), ownerId, scheduleId, randomUUID(), turnId],
+          );
+        const notice = async (turnId: string) => {
+          await waitFor(settled(turnId));
+          const shown = async () =>
+            (
+              await db.pool.query(
+                "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant'",
+                [turnId],
+              )
+            ).rows as Array<{ presentation: Record<string, unknown> | null }>;
+          await waitFor(async () => (await shown()).length === 1);
+          const [{ presentation }] = (await shown()) as [{ presentation: Record<string, unknown> }];
+          assert.equal(presentation?.type, 'schedule-run');
+          assert.equal(presentation?.scheduleId, scheduleId);
+          assert.equal(presentation?.outcome, 'failed');
+          assert.ok(String(presentation?.reason ?? '').trim());
+          return { reason: presentation?.reason, link: presentation?.link };
+        };
+
+        block('cut-off asleep fixture');
+        const asleep = await thread.enqueueTurn('cut-off asleep fixture', {
+          source: 'schedule',
+          sourceId: `schedule:${scheduleId}:${randomUUID()}`,
+          background: true,
+        });
+        await recordRun(asleep);
+        await waitFor(() => Boolean(ran(asleep)));
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,started_at) VALUES($1,$2,$3,'schedule','cut-off stranded fixture','running',true,now())",
+          [stranded, ownerId, threadId],
+        );
+        await recordRun(stranded);
+        await db.pool.query(
+          "UPDATE turns SET lease_expires_at=now()-interval '1 second',fence_token=fence_token+1 WHERE id=ANY($1::uuid[])",
+          [[asleep, stranded]],
+        );
+        await thread.sweepExpiredTurns({ desktop: true });
+
+        const paused = await notice(asleep);
+        const restarted = await notice(stranded);
+        assert.equal(await turnStatus(asleep), 'failed');
+        assert.equal(paused.link, 'server');
+        assert.equal(restarted.link, undefined);
+        assert.notEqual(paused.reason, restarted.reason);
+      });
+
+      await t.test(
+        'scheduled runs deliver plain-text briefings, keep watch checks quiet, and survive transient retries and sleep lease expiry without interrupted telemetry',
+        async (t) => {
+          await waitFor(settledThread);
+          const created: string[] = [];
+          const previousObserver = inspectObserver;
+          const scheduleRuntime = createAgentRuntime({
+            agent: {
+              open: async (input) => ({
+                resumed: false,
+                abort() {},
+                dispose() {},
+                async prompt(instruction) {
+                  if (instruction.includes('plain-text-briefing-fixture')) {
+                    input.onEvent({ type: 'message_start' });
+                    input.onEvent({
+                      type: 'text_delta',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({
+                      type: 'final',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({ type: 'message_end', status: 'succeeded' });
+                    return;
+                  }
+                  if (instruction.includes('You ended this scheduled run with plain text')) {
+                    input.onEvent({ type: 'message_start' });
+                    input.onEvent({
+                      type: 'text_delta',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({
+                      type: 'final',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({ type: 'message_end', status: 'succeeded' });
+                    return;
+                  }
+                  input.onEvent({ type: 'message_start' });
+                  input.onEvent({ type: 'final', text: 'NO_REPLY' });
+                  input.onEvent({ type: 'message_end', status: 'succeeded' });
+                },
+              }),
+              dispose() {},
+            },
+            computer: fakeComputer(),
+            workspace: fakeWorkspace(),
+          });
+          t.after(async () => {
+            inspectObserver = previousObserver;
+            await scheduleRuntime.dispose();
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=ANY($1::uuid[])', [
+              created,
+            ]);
+            await db.pool.query('DELETE FROM schedules WHERE id=ANY($1::uuid[])', [created]);
+          });
+
+          const enqueueScheduled = async (title: string, prompt: string) =>
+            transaction(async (client) => {
+              const scheduleId = randomUUID();
+              const runId = randomUUID();
+              created.push(scheduleId);
+              await client.query(
+                `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+                 VALUES($1,$2,$3,$4,'0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+                [scheduleId, ownerId, title, prompt],
+              );
+              const turnId = await thread.enqueueTurn(prompt, {
+                source: 'schedule',
+                sourceId: `schedule:${scheduleId}:${randomUUID()}`,
+                background: true,
+                client,
+              });
+              await client.query(
+                `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+                 VALUES($1,$2,$3,0,$4,$5,$6,now(),'Europe/Lisbon')`,
+                [runId, ownerId, scheduleId, randomUUID(), title, turnId],
+              );
+              return { scheduleId, runId, turnId };
+            }, db.pool);
+
+          let transientAttempts = 0;
+          let sleepEntered!: () => void;
+          const enteredSleep = new Promise<void>((resolve) => {
+            sleepEntered = resolve;
+          });
+          let wakeSleep!: () => void;
+          const releaseSleep = new Promise<void>((resolve) => {
+            wakeSleep = resolve;
+          });
+
+          inspectObserver = async (context) => {
+            if (
+              context.prompt === 'plain-text-briefing-fixture' ||
+              context.prompt === 'quiet-watch-schedule-fixture'
+            ) {
+              assert.equal(context.scheduledRun, true);
+              return scheduleRuntime.runTurn(context);
+            }
+            if (context.prompt === 'transient-schedule-retry-fixture') {
+              transientAttempts++;
+              if (transientAttempts === 1)
+                throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                  failure: { kind: 'rate_limited', status: 429 },
+                });
+              await context.reply('Synthetic briefing after transient retry.');
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === 'quota-schedule-no-retry-fixture')
+              throw Object.assign(new ModelRequestError('Synthetic quota exhausted'), {
+                failure: { kind: 'quota_exhausted', status: 429 },
+              });
+            if (context.prompt === 'sleep-wake-schedule-fixture') {
+              sleepEntered();
+              await releaseSleep;
+              await context.reply('Synthetic briefing delivered after wake.');
+              return { status: 'succeeded' };
+            }
+            return undefined;
+          };
+
+          const briefing = await enqueueScheduled(
+            'Morning briefing',
+            'plain-text-briefing-fixture',
+          );
+          const watch = await enqueueScheduled('Quiet watch', 'quiet-watch-schedule-fixture');
+          await waitFor(settled(briefing.turnId));
+          await waitFor(settled(watch.turnId));
+          const historyResponse = await request('GET', '/api/schedule-runs?limit=20');
+          assert.equal(historyResponse.statusCode, 200, historyResponse.body);
+          const historyRuns = historyResponse.json<{
+            runs: Array<{
+              id: string;
+              status: string;
+              messageId: string | null;
+              messagePreview: string | null;
+              messageText: string | null;
+              quiet?: boolean;
+            }>;
+          }>().runs;
+          const briefingRun = historyRuns.find((entry) => entry.id === briefing.runId);
+          assert.equal(briefingRun?.status, 'succeeded');
+          assert.ok(briefingRun?.messageId);
+          assert.equal(briefingRun?.quiet, false);
+          assert.equal(
+            briefingRun?.messageText,
+            'Synthetic morning briefing: two items due today.',
+          );
+          const watchRun = historyRuns.find((entry) => entry.id === watch.runId);
+          assert.equal(watchRun?.status, 'succeeded');
+          assert.equal(watchRun?.messageId, null);
+          assert.equal(watchRun?.messageText, null);
+          assert.equal(watchRun?.quiet, true);
+          await db.pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [
+            briefingRun!.messageId,
+          ]);
+          const hiddenHistory = (await request('GET', '/api/schedule-runs?limit=20'))
+            .json<{ runs: Array<{ id: string; messageId: string | null; quiet?: boolean }> }>()
+            .runs.find((entry) => entry.id === briefing.runId);
+          assert.equal(hiddenHistory?.messageId, null);
+          assert.equal(hiddenHistory?.quiet, false);
+          const listed = (await request('GET', '/api/schedules')).json<
+            Array<{
+              id: string;
+              lastRun: { id: string; messageId: string | null; quiet?: boolean } | null;
+            }>
+          >();
+          assert.equal(
+            listed.find((entry) => entry.id === briefing.scheduleId)?.lastRun?.quiet,
+            false,
+          );
+          assert.equal(listed.find((entry) => entry.id === watch.scheduleId)?.lastRun?.quiet, true);
+          await db.pool.query('UPDATE messages SET hidden_at=NULL WHERE id=$1', [
+            briefingRun!.messageId,
+          ]);
+
+          const beforeAnalytics = analyticsEvents.length;
+          const retried = await enqueueScheduled(
+            'Transient retry briefing',
+            'transient-schedule-retry-fixture',
+          );
+          await waitFor(settled(retried.turnId));
+          assert.equal(transientAttempts, 2);
+          assert.equal(await turnStatus(retried.turnId), 'succeeded');
+          assert.equal(
+            (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [retried.turnId]))
+              .rows[0]?.retry_count,
+            1,
+          );
+          const retryWindowStarts = analyticsEvents
+            .slice(beforeAnalytics)
+            .filter(
+              (event) =>
+                event.event === 'turn_started' && event.properties.work_type === 'scheduled',
+            );
+          const retryWindowEvents = analyticsEvents
+            .slice(beforeAnalytics)
+            .filter(
+              (event) =>
+                event.event === 'turn_completed' && event.properties.work_type === 'scheduled',
+            );
+          assert.equal(retryWindowStarts.length, retryWindowEvents.length);
+          assert.equal(
+            retryWindowEvents.some((event) => event.properties.outcome === 'interrupted'),
+            false,
+          );
+          assert.deepEqual(
+            retryWindowEvents.map((event) => event.properties.outcome),
+            ['retried', 'succeeded'],
+          );
+          assert.equal(
+            retryWindowEvents.find(
+              (event) => event.properties.run_id === analyticsRuns.get(retried.turnId),
+            )?.properties.outcome,
+            'succeeded',
+          );
+
+          const quota = await enqueueScheduled(
+            'Quota exhausted schedule',
+            'quota-schedule-no-retry-fixture',
+          );
+          await waitFor(settled(quota.turnId));
+          assert.equal(await turnStatus(quota.turnId), 'failed');
+          assert.equal(
+            (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [quota.turnId]))
+              .rows[0]?.retry_count,
+            0,
+          );
+
+          const sleeping = await enqueueScheduled(
+            'Sleep wake schedule',
+            'sleep-wake-schedule-fixture',
+          );
+          await enteredSleep;
+          const beforeSleepAnalytics = analyticsEvents.length;
+          const orphanTurnId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,lease_expires_at,fence_token)
+             VALUES($1,$2,$3,$1,'schedule','orphan-crashed-turn','running',true,now()-interval '5 minutes',now()-interval '2 minutes',1)`,
+            [orphanTurnId, ownerId, threadId],
+          );
+          await db.pool.query(
+            "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
+            [sleeping.turnId],
+          );
+          const swept = await thread.sweepExpiredTurns({ present: presentInterruption });
+          assert.equal(swept, 1);
+          assert.equal(await turnStatus(orphanTurnId), 'failed');
+          assert.equal(await turnStatus(sleeping.turnId), 'running');
+          assert.equal(
+            (
+              await db.pool.query<{ renewed: boolean }>(
+                'SELECT lease_expires_at>now() AS renewed FROM turns WHERE id=$1',
+                [sleeping.turnId],
+              )
+            ).rows[0]?.renewed,
+            true,
+          );
+          await db.pool.query(
+            "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
+            [sleeping.turnId],
+          );
+          wakeSleep();
+          await waitFor(settled(sleeping.turnId));
+          assert.equal(await turnStatus(sleeping.turnId), 'succeeded');
+          assert.equal(
+            analyticsEvents
+              .slice(beforeSleepAnalytics)
+              .some(
+                (event) =>
+                  event.event === 'turn_completed' && event.properties.outcome === 'interrupted',
+              ),
+            false,
+          );
+          assert.deepEqual(
+            (
+              await db.pool.query(
+                "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'",
+                [sleeping.turnId],
+              )
+            ).rows.map((row) => row.text),
+            ['Synthetic briefing delivered after wake.'],
+          );
+          await db.pool.query('DELETE FROM turn_events WHERE turn_id=$1', [orphanTurnId]);
+          await db.pool.query('DELETE FROM messages WHERE turn_id=$1', [orphanTurnId]);
+          await db.pool.query('DELETE FROM turns WHERE id=$1', [orphanTurnId]);
+        },
+      );
+
       await t.test(
         'an uploaded attachment stays in the thread workspace for later turns',
         async () => {
@@ -4736,6 +5213,13 @@ test(
           await waitFor(settled(waiting.turnId));
           const before = (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0]
             .n;
+          const saved = async () =>
+            (
+              await db.pool.query(
+                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
+              )
+            ).rowCount;
+          const savedBefore = await saved();
           transcript = '7392';
           chatReady = false;
           try {
@@ -4754,14 +5238,7 @@ test(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,
               before,
             );
-            assert.equal(
-              (
-                await db.pool.query(
-                  "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
-                )
-              ).rowCount,
-              0,
-            );
+            assert.equal(await saved(), savedBefore);
             const calls = transcriptions.length;
             assert.deepEqual(
               (await sendAudio(message, Buffer.from('Synthetic private code recording'))).json(),
@@ -5128,9 +5605,27 @@ test(
             const followUpMessages = await assistantMessages(followUp.turnId);
             assert.equal(followUpMessages.length, 3);
             assert.equal(followUpMessages[2].reply_to_message_id, followUpMessages[0].id);
+            const readsOutsideTurnLock: boolean[] = [];
             dependencies.readArtifact = async (workspace, path) => {
               assert.equal(workspace, threadId);
               assert.equal(path, 'spoken-update.txt');
+              const probe = await admin.connect();
+              try {
+                await probe.query('BEGIN');
+                readsOutsideTurnLock.push(
+                  await probe
+                    .query(
+                      `SELECT id FROM ${schema}.turns WHERE status='running' FOR NO KEY UPDATE NOWAIT`,
+                    )
+                    .then(
+                      (result) => result.rowCount! > 0,
+                      () => false,
+                    ),
+                );
+                await probe.query('ROLLBACK');
+              } finally {
+                probe.release();
+              }
               return readFile(join(root, 'workspaces', workspace, path));
             };
             for (const mode of ['voice', 'always'] as const) {
@@ -5159,6 +5654,8 @@ test(
                 Buffer.from('Synthetic generated audio'),
               );
             }
+            assert.ok(readsOutsideTurnLock.length >= 2);
+            assert.ok(readsOutsideTurnLock.every(Boolean));
             synthesisError = new Error('Synthetic unavailable voice');
             const failure = await thread.submitUserMessage('audio-failure-fixture');
             await waitFor(settled(failure.turnId));
@@ -5189,6 +5686,36 @@ test(
           }
         },
       );
+      await t.test('a queued turn with no drain job runs after the queued-turn sweep', async () => {
+        const stranded = randomUUID();
+        const active = await thread.activeThread();
+        await db.pool.query(
+          `DELETE FROM ${bossSchema}.job WHERE name='thread-drain' AND data->>'threadId'=$1`,
+          [active.id],
+        );
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status) VALUES($1,$2,$3,$3,'user','audio-text-fixture','queued')",
+          [stranded, ownerId, active.id],
+        );
+        await delay(50);
+        assert.equal(await turnStatus(stranded), 'queued');
+        assert.equal(
+          (
+            await db.pool.query(
+              `SELECT 1 FROM ${bossSchema}.job WHERE name='thread-drain' AND data->>'threadId'=$1`,
+              [active.id],
+            )
+          ).rowCount,
+          0,
+        );
+        await createTriage({
+          signal: async () => {},
+          due: async () => {},
+          sweep: () => thread.sweepTurns(),
+        }).heartbeat();
+        await waitFor(settled(stranded));
+        assert.equal(await turnStatus(stranded), 'succeeded');
+      });
 
       await t.test(
         'Auto leaves spoken delivery to the agent while preserving conversation, ownership and stop',
@@ -7325,6 +7852,8 @@ test(
             analytics: captureAnalytics,
           });
           const title = 'Draft replies to the Juniper workshop thread';
+          const other = 'Summarize the Juniper channel every Friday';
+          const reply = 'Reply in the Juniper channel';
           const cards = (tasks: Array<Record<string, string>>) => ({
             intro: 'Choose a first task.',
             tasks: tasks.map((task): Record<string, string> => ({ id: randomUUID(), ...task })),
@@ -7343,6 +7872,7 @@ test(
               origin: 'learned',
             },
             { kind: 'ongoing', title, source: 'slack', origin: 'learned' },
+            { kind: 'ongoing', title: other, source: 'slack', origin: 'learned' },
             {
               kind: 'ongoing',
               title: 'Brief me on new email every morning',
@@ -7363,7 +7893,7 @@ test(
           const offerMessages = async () =>
             (
               await db.pool.query(
-                "SELECT text,suggestions,turn_id FROM messages WHERE owner_id=$1 AND thread_id=$2 AND suggestions->>'offer'='true'",
+                "SELECT text,suggestions,turn_id FROM messages WHERE owner_id=$1 AND thread_id=$2 AND suggestions->>'offer'='true' ORDER BY created_at,id",
                 [ownerId, (await thread.activeThread()).id],
               )
             ).rows;
@@ -7414,19 +7944,14 @@ test(
             ]);
           suggestionApps.set(ownerId, [slack, gmail]);
           try {
-            for (const mode of [
-              'wrote_again',
-              'started_card',
-              'cleared',
-              'nothing_prepared',
-              'unread_source',
-              'disconnected',
-              'telegram',
-            ]) {
+            for (const [mode, expected] of [
+              ['wrote_again', [title, reply]],
+              ['started_card', [other, reply]],
+              ['nothing_prepared', ['Brief me on my day every morning']],
+            ] as const) {
               const first = await fresh(
                 mode === 'nothing_prepared' ? generic : learned,
-                mode === 'started_card' ? title : mode === 'cleared' ? '/clear' : undefined,
-                mode === 'unread_source' ? ['gmail'] : undefined,
+                mode === 'started_card' ? title : undefined,
               );
               await quietFor(first.turnId);
               if (mode === 'wrote_again') {
@@ -7434,10 +7959,39 @@ test(
                 await waitFor(settled(again.turnId));
                 await quietFor(again.turnId);
               }
+              await offers.offer();
+              const sent = await offerMessages();
+              assert.deepEqual(
+                sent.map((message) =>
+                  message.suggestions.tasks.map((task: { title: string }) => task.title),
+                ),
+                [expected],
+                mode,
+              );
+              assert.equal(/Slack/.test(sent[0].text), mode !== 'nothing_prepared', mode);
+            }
+            for (const mode of [
+              'cleared',
+              'unread_source',
+              'disconnected',
+              'telegram',
+              'question',
+            ]) {
+              const first = await fresh(
+                learned,
+                mode === 'cleared' ? '/clear' : undefined,
+                mode === 'unread_source' ? ['gmail'] : undefined,
+              );
+              await quietFor(first.turnId);
               if (mode === 'telegram')
                 await db.pool.query("UPDATE turns SET channel='telegram' WHERE id=$1", [
                   first.turnId,
                 ]);
+              if (mode === 'question')
+                await db.pool.query(
+                  `INSERT INTO messages(id,owner_id,role,text,thread_id,answer_choices) VALUES($1,$2,'assistant','Synthetic question',$3,'{"multiple":false,"options":[]}')`,
+                  [randomUUID(), ownerId, first.threadId],
+                );
               suggestionApps.set(ownerId, mode === 'disconnected' ? [gmail] : [slack, gmail]);
               await offers.offer();
               assert.deepEqual(await offerMessages(), [], mode);
@@ -7447,10 +8001,17 @@ test(
             const eventsBefore = analyticsEvents.length;
             await offers.offer();
             assert.deepEqual(await offerMessages(), []);
-            await quietFor(first.turnId, '25 hours');
+            await quietFor(first.turnId);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET posted_at=now()-interval '8 days' WHERE owner_id=$1",
+              [ownerId],
+            );
             await offers.offer();
             assert.deepEqual(await offerMessages(), []);
-            await quietFor(first.turnId);
+            await db.pool.query(
+              'UPDATE onboarding_suggestions SET posted_at=now() WHERE owner_id=$1',
+              [ownerId],
+            );
             quiet = true;
             await offers.offer();
             quiet = false;
@@ -7497,7 +8058,7 @@ test(
             assert.equal(offered[0].suggestions.offer, true);
             assert.deepEqual(
               offered[0].suggestions.tasks.map((task: { title: string }) => task.title),
-              [title],
+              [title, reply],
             );
             assert.match(offered[0].text, /Slack/);
             assert.equal(
@@ -7518,7 +8079,7 @@ test(
             assert.equal(offerEvents()[0]!.properties.kind, 'ongoing');
             assert.doesNotMatch(JSON.stringify(offerEvents()), /Juniper|slack/i);
 
-            const accepted = await thread.submitUserMessage(title);
+            const accepted = await thread.submitUserMessage('1');
             await waitFor(settled(accepted.turnId));
             assert.equal(
               await assertStartedByOwner(db.pool, ownerId, accepted, 'Not started by the owner.'),
@@ -7534,6 +8095,19 @@ test(
                 ['onboarding_offer_answered', true],
               ],
             );
+            await quietFor(accepted.turnId);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET offered_at=now()-interval '2 days' WHERE owner_id=$1",
+              [ownerId],
+            );
+            await offers.offer();
+            await offers.offer();
+            assert.deepEqual(
+              (await offerMessages()).map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [[title, reply], [other]],
+            );
 
             const second = await fresh({
               ...learned,
@@ -7545,7 +8119,7 @@ test(
               (await offerMessages()).map((message) =>
                 message.suggestions.tasks.map((task: { title: string }) => task.title),
               ),
-              [['Reply in the Juniper channel']],
+              [[other, reply]],
             );
             const typed = await thread.submitUserMessage('Yes');
             await waitFor(settled(typed.turnId));
@@ -7564,10 +8138,213 @@ test(
               [
                 ['onboarding_offer_sent', 'ongoing'],
                 ['onboarding_offer_answered', true],
-                ['onboarding_offer_sent', 'immediate'],
+                ['onboarding_offer_sent', 'ongoing'],
+                ['onboarding_offer_sent', 'ongoing'],
                 ['onboarding_offer_answered', false],
               ],
             );
+
+            const linear = {
+              connectionId: randomUUID(),
+              slug: 'linear',
+              name: 'Linear',
+              status: 'connected',
+            } as Connection;
+            const inbox = { ...gmail, connectionId: randomUUID() } as Connection;
+            const reads: string[] = [];
+            const account = (app: Connection) => ({
+              connectionId: app.connectionId!,
+              binding: app.connectionId!,
+              slug: app.slug,
+              name: app.name,
+            });
+            const late = createOnboardingSuggestions({
+              ownerId,
+              timeZone: async () => 'UTC',
+              answers: async () => [],
+              telegram: async () => false,
+              connectable: async () => ['notion'],
+              mailCheck: async (emails) => emails.map(() => false),
+              analytics: captureAnalytics,
+              curator: {
+                id: 'fixture',
+                configured: true,
+                curate: async ({ input }) =>
+                  'tools' in input
+                    ? {
+                        reads: [
+                          {
+                            tool: (input.tools as Array<{ name: string }>)[0]!.name,
+                            args: { limit: 2 },
+                          },
+                        ],
+                      }
+                    : {
+                        intro: 'Choose a task.',
+                        tasks: [
+                          {
+                            kind: 'now',
+                            title: 'Triage the Juniper backlog',
+                            pitch: 'triage your Juniper backlog.',
+                            source: 'gmail',
+                          },
+                          {
+                            kind: 'ongoing',
+                            title: 'Review new Juniper issues every Monday',
+                            pitch: 'review your new Juniper issues every Monday',
+                            source: 'gmail',
+                          },
+                          {
+                            kind: 'ongoing',
+                            title: 'Brief me on Juniper mail every morning',
+                            pitch: 'brief you on Juniper mail every morning',
+                            source: 'gmail',
+                            daily: true,
+                          },
+                        ],
+                      },
+              },
+              discovery: {
+                accounts: async () => (suggestionApps.get(ownerId) ?? []).map(account),
+                search: async () => ({
+                  tools: {
+                    LINEAR_ISSUES: {
+                      description: 'Read recent issues',
+                      inputSchema: {
+                        type: 'object',
+                        properties: { limit: { type: 'integer', minimum: 1, maximum: 10 } },
+                        required: ['limit'],
+                        additionalProperties: false,
+                      },
+                    },
+                  },
+                }),
+                read: async (app) => {
+                  reads.push(app.slug);
+                  return [{ from: 'no-reply@notion.so', subject: 'Synthetic Juniper page' }];
+                },
+                current: async (accounts) =>
+                  accounts.every((entry) =>
+                    (suggestionApps.get(ownerId) ?? []).some(
+                      (app) => app.connectionId === entry.connectionId,
+                    ),
+                  ),
+              },
+            });
+            const quietOwner = await fresh(learned);
+            await quietFor(quietOwner.turnId);
+            await late.offer();
+            assert.equal((await offerMessages()).length, 1);
+            suggestionApps.set(ownerId, [slack, gmail, linear, inbox]);
+            await late.offer();
+            assert.equal((await offerMessages()).length, 1);
+            assert.deepEqual(reads, ['gmail']);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET suggestions=jsonb_set(suggestions,'{freshAt}',to_jsonb(now()-interval '3 minutes')) WHERE owner_id=$1",
+              [ownerId],
+            );
+            const lateBefore = analyticsEvents.length;
+            const lastQuiet = () =>
+              db.pool
+                .query('SELECT offered_at FROM onboarding_suggestions WHERE owner_id=$1', [ownerId])
+                .then((result) => result.rows[0].offered_at.getTime());
+            const quietAt = await lastQuiet();
+            await late.offer();
+            await late.offer();
+            assert.equal(await lastQuiet(), quietAt);
+            const joined = await offerMessages();
+            assert.deepEqual(
+              joined.map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [
+                [title, reply],
+                [
+                  'Brief me on Juniper mail every morning',
+                  'Triage the Juniper backlog',
+                  'Review new Juniper issues every Monday',
+                ],
+              ],
+            );
+            assert.match(
+              joined[1].text,
+              /Gmail[\s\S]*Brief you on Juniper mail every morning[\s\S]*Triage your Juniper backlog/,
+            );
+            assert.deepEqual(joined[1].suggestions.apps, ['notion']);
+            assert.deepEqual(reads, ['gmail']);
+            assert.deepEqual(
+              analyticsEvents
+                .slice(lateBefore)
+                .filter(({ event }) => event === 'onboarding_offer_sent')
+                .map(({ properties }) => properties.trigger),
+              ['connected'],
+            );
+
+            const capped = await fresh(learned);
+            await quietFor(capped.turnId);
+            const earlier = Array.from({ length: 3 }, () => randomUUID());
+            for (const id of earlier)
+              await db.pool.query(
+                "INSERT INTO messages(id,owner_id,role,text,thread_id,suggestions,created_at) VALUES($1,$2,'assistant','Offer',$3,$4,now()-interval '1 hour')",
+                [
+                  id,
+                  ownerId,
+                  capped.threadId,
+                  JSON.stringify({ intro: 'Offer', tasks: [], offer: true }),
+                ],
+              );
+            await offers.offer();
+            assert.equal((await offerMessages()).length, 3);
+            await db.pool.query(
+              `UPDATE messages SET suggestions=suggestions||'{"connected":true}' WHERE id=$1`,
+              [earlier[0]],
+            );
+            await offers.offer();
+            assert.equal((await offerMessages()).length, 4);
+
+            const linked = await fresh(learned);
+            await quietFor(linked.turnId);
+            followAnswer = {
+              offer: 'See https://synthetic.example for the Juniper notes. Want me to open it?',
+              title: 'Open the Juniper notes',
+              kind: 'now',
+            };
+            await offers.offer();
+            assert.deepEqual(
+              (await offerMessages()).map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [[title, reply]],
+            );
+            const continued = await fresh(learned, 'Compare synthetic Juniper quotes');
+            await quietFor(continued.turnId);
+            const next = 'I compared the Juniper quotes. Want me to check for new ones every week?';
+            followAnswer = {
+              offer: next,
+              title: 'Check for new Juniper quotes every week',
+              kind: 'ongoing',
+            };
+            const asked = followInputs.length;
+            const followBefore = analyticsEvents.length;
+            await offers.offer();
+            await offers.offer();
+            const follow = await offerMessages();
+            assert.equal(follow.length, 1);
+            assert.equal(follow[0].text, next);
+            assert.equal(follow[0].turn_id, null);
+            assert.equal(followInputs.length, asked + 1);
+            assert.ok(
+              JSON.stringify(followInputs.at(-1)).includes('Compare synthetic Juniper quotes'),
+            );
+            const followEvents = analyticsEvents
+              .slice(followBefore)
+              .filter(({ event }) => event === 'onboarding_offer_sent');
+            assert.deepEqual(
+              followEvents.map(({ properties }) => [properties.kind, properties.source]),
+              [['ongoing', 'conversation']],
+            );
+            assert.doesNotMatch(JSON.stringify(followEvents), /Juniper/);
+            followAnswer = { offer: null };
           } finally {
             suggestionApps.delete(ownerId);
             await waitFor(settledThread);
@@ -10228,6 +11005,7 @@ test(
                     0,
                   );
                   assert.notEqual(child!.sessionId, ran(observer)!.sessionId);
+                  assert.equal(child!.currentLanguage, undefined);
                   assert.equal(
                     await engine.context({ turnId: child!.turnId, threadId: currentThread }),
                     undefined,
@@ -11419,73 +12197,41 @@ test(
               assert.equal((await engine.view()).issues.length, 1);
               assert.equal(await delivered(), 1);
             });
-            await t.test('evidence expires while a save waits for the owner lock', async () => {
-              await reset();
-              const { lockKey } = await import('../src/server/locks.ts');
-              const held = await db.pool.connect();
-              await held.query('BEGIN');
-              const pid = (await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-              let queued = false;
-              let locked: Promise<void> | undefined;
-              const loaded = createProactivity({
-                ...options,
-                sources: async (client?: import('pg').PoolClient) => {
-                  const catalog = await options.sources();
-                  if (client && !queued) {
-                    queued = true;
-                    const writer = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0]
-                      .pid;
-                    locked = lockKey(held, `proactivity:${ownerId}`);
-                    await waitFor(async () =>
-                      Boolean(
-                        (
-                          await client.query('SELECT $1=ANY(pg_blocking_pids($2)) AS waiting', [
-                            writer,
-                            pid,
-                          ])
-                        ).rows[0].waiting,
-                      ),
-                    );
-                  }
-                  return catalog;
-                },
-              });
-              const pending = Promise.allSettled([loaded.save(ref, proposal())]);
-              let expired: boolean | null = null;
-              try {
-                await waitFor(() => Boolean(locked));
-                await locked;
-                let started: Date | undefined;
-                await waitFor(async () => {
-                  started = (
-                    await db.pool.query(
-                      'SELECT xact_start FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
-                      [pid],
-                    )
-                  ).rows[0]?.xact_start;
-                  return !!started;
+            await t.test(
+              'evidence that expires before a locked save checks it is refused',
+              async () => {
+                await reset();
+                let writes = 0;
+                let expired: boolean | null = null;
+                const loaded = createProactivity({
+                  ...options,
+                  sources: async (client?: import('pg').PoolClient) => {
+                    const catalog = await options.sources();
+                    if (client && writes++ === 1) {
+                      const started = (await client.query('SELECT now() AS at')).rows[0].at;
+                      await db.pool.query(
+                        "UPDATE proactive_evidence SET checked_at=$2::timestamptz-interval '119.9 seconds' WHERE owner_id=$1",
+                        [ownerId, started],
+                      );
+                      await delay(250);
+                      expired = (
+                        await db.pool.query(
+                          "SELECT bool_and(checked_at<clock_timestamp()-interval '2 minutes') AS expired FROM proactive_evidence WHERE owner_id=$1",
+                          [ownerId],
+                        )
+                      ).rows[0].expired;
+                    }
+                    return catalog;
+                  },
                 });
-                await db.pool.query(
-                  "UPDATE proactive_evidence SET checked_at=$2::timestamptz-interval '119.9 seconds' WHERE owner_id=$1",
-                  [ownerId, started],
-                );
-                await delay(250);
-                expired = (
-                  await db.pool.query(
-                    "SELECT bool_and(checked_at<clock_timestamp()-interval '2 minutes') AS expired FROM proactive_evidence WHERE owner_id=$1",
-                    [ownerId],
-                  )
-                ).rows[0].expired;
-              } finally {
-                await held.query('COMMIT');
-                held.release();
-              }
-              const results = await pending;
-              assert.equal(expired, true);
-              assert.equal(results[0].status, 'rejected');
-              assert.equal(await delivered(), 0);
-              assert.equal((await engine.view()).issues.length, 0);
-            });
+                const results = await Promise.allSettled([loaded.save(ref, proposal())]);
+                assert.equal(writes, 2);
+                assert.equal(expired, true);
+                assert.equal(results[0].status, 'rejected');
+                assert.equal(await delivered(), 0);
+                assert.equal((await engine.view()).issues.length, 0);
+              },
+            );
             await t.test('Stop ends a proactive save blocked by a database row lock', async () => {
               await reset();
               const held = await db.pool.connect();
@@ -11769,6 +12515,7 @@ test(
             await waitFor(settled(research));
             assert.equal(await turnStatus(research), 'waiting');
             assert.equal(ran(research)?.takeMessages, undefined);
+            assert.equal(ran(research)?.currentLanguage, undefined);
             const messages = (
               await db.pool.query('SELECT text,attachments FROM messages WHERE turn_id=$1', [
                 research,
@@ -11821,6 +12568,8 @@ test(
                 'Which account should I use?',
               ])
                 assert.ok(!history.some((message) => message.text === text), text);
+              assert.notEqual(ran(resumed.id)!.conversationLanguage?.owner?.text, pending);
+              assert.equal(ran(resumed.id)!.currentLanguage, undefined);
               assert.equal(
                 (await db.pool.query('SELECT id FROM messages WHERE turn_id=$1', [resumed.id]))
                   .rowCount,
@@ -11858,6 +12607,118 @@ test(
             dependencies.readArtifact = previousRead;
             release(pending);
             if (active) await waitFor(settled(active.turnId));
+          }
+        },
+      );
+      await t.test(
+        'background work does not see a chat request while the task it started is running',
+        async () => {
+          const request = `Handed-off request fixture ${randomUUID()}`;
+          const ack = 'Starting the handed-off fixture work.';
+          const resumed = `Handed-off resume fixture ${randomUUID()}`;
+          const retried = `Handed-off retry fixture ${randomUUID()}`;
+          const event = `handed-off-event-${randomUUID()}`;
+          const original = dependencies.runTurn;
+          let taskId = '';
+          block(request);
+          block(resumed);
+          block(retried);
+          dependencies.runTurn = async (context) => {
+            if (context.prompt === retried) {
+              runs.push(context);
+              if (context.sessionId !== context.threadId) await waiting.get(retried);
+              else await context.task!({ action: 'reply', ids: [taskId], retry: true });
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === request && context.sessionId === context.threadId) {
+              runs.push(context);
+              await context.task!({
+                action: 'start',
+                title: 'Synthetic handed-off work',
+                message: ack,
+                doneWhen: 'Synthetic handed-off work is done',
+                now: 'Working',
+              });
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === event) {
+              runs.push(context);
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === request) {
+              runs.push(context);
+              await waiting.get(request);
+              return { status: 'waiting_user', message: 'Which synthetic calendar should I use?' };
+            }
+            if (context.prompt.startsWith(resumed)) {
+              runs.push(context);
+              await waiting.get(resumed);
+              await context.reply('Synthetic handed-off work is done.');
+              return { status: 'succeeded' };
+            }
+            return original(context);
+          };
+          const eventContext = async () => {
+            const turnId = await thread.enqueueTurn(event, { source: 'event', background: true });
+            await waitFor(settled(turnId));
+            const context = ran(turnId)!;
+            return JSON.stringify([context.history, context.conversationLanguage]);
+          };
+          try {
+            const chat = await thread.submitUserMessage(request, [], { channel: 'web' });
+            await waitFor(settled(chat.turnId));
+            assert.equal(await turnStatus(chat.turnId), 'succeeded');
+            const task = (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE parent_turn_id=$1 AND source='task'",
+                [chat.turnId],
+              )
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(task)));
+            const during = await eventContext();
+            assert.equal(await turnStatus(task), 'running');
+            assert.ok(!during.includes(request));
+            assert.ok(!during.includes(ack));
+            release(request);
+            await waitFor(settled(task));
+            assert.equal(await turnStatus(task), 'waiting');
+            await thread.resumeAfterPayment(task, resumed);
+            const resume = (
+              await db.pool.query<{ id: string }>('SELECT id FROM turns WHERE source_id=$1', [
+                `credentials:${task}`,
+              ])
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(resume)));
+            assert.ok(!(await eventContext()).includes(request));
+            release(resumed);
+            await waitFor(settled(resume));
+            assert.ok((await eventContext()).includes(request));
+            taskId = (
+              await db.pool.query<{ task_id: string }>('SELECT task_id FROM turns WHERE id=$1', [
+                task,
+              ])
+            ).rows[0]!.task_id;
+            await db.pool.query("UPDATE tasks SET state='done',closed_at=now() WHERE id=$1", [
+              taskId,
+            ]);
+            const again = await thread.submitUserMessage(retried, [], { channel: 'web' });
+            await waitFor(settled(again.turnId));
+            const retry = (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE message_id=$1 AND source='task'",
+                [again.messageId],
+              )
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(retry)));
+            assert.ok(!(await eventContext()).includes(retried));
+            release(retried);
+            await waitFor(settled(retry));
+            assert.ok((await eventContext()).includes(retried));
+          } finally {
+            release(request);
+            release(resumed);
+            release(retried);
+            dependencies.runTurn = original;
           }
         },
       );
