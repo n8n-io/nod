@@ -566,38 +566,42 @@ async function installWslOnce() {
   );
 }
 
-async function installWslWith(trigger, options) {
+async function installWslWith(trigger) {
   const { installWsl } = await import(
     pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
   );
-  await lifecycle.install(async (installOptions) => {
-    const requestedAt = new Date().toISOString();
-    const mark = (fields) =>
-      writeFile(wslInstallMarker(), JSON.stringify({ requestedAt, trigger, ...fields }), {
-        mode: 0o600,
+  await lifecycle.install(
+    async (installOptions) => {
+      const requestedAt = new Date().toISOString();
+      const mark = (fields) =>
+        writeFile(wslInstallMarker(), JSON.stringify({ requestedAt, trigger, ...fields }), {
+          mode: 0o600,
+        });
+      await mark().catch((error) => {
+        if (trigger === 'automatic') throw error;
       });
-    await mark().catch((error) => {
-      if (trigger === 'automatic') throw error;
-    });
-    captureWslInstall({ status: 'started', trigger });
-    try {
-      await installWsl(installOptions);
-    } catch (error) {
-      captureWslInstall(
-        error.exitCode === 1223
-          ? { status: 'not_started', trigger }
-          : {
-              status: 'failed',
-              trigger,
-              ...(Number.isInteger(error.exitCode) && { failure_exit_code: error.exitCode }),
-            },
-      );
-      throw error;
-    }
-    wslInstalled = true;
-    await mark({ installedAt: new Date().toISOString() }).catch(() => {});
-    captureWslInstall({ status: 'installed', trigger });
-  }, options);
+      captureWslInstall({ status: 'started', trigger });
+      try {
+        await installWsl(installOptions);
+      } catch (error) {
+        captureWslInstall(
+          error.exitCode === 1223
+            ? { status: 'not_started', trigger }
+            : {
+                status: 'failed',
+                trigger,
+                ...(Number.isInteger(error.exitCode) && { failure_exit_code: error.exitCode }),
+              },
+        );
+        throw error;
+      }
+      wslInstalled = true;
+      await mark({ installedAt: new Date().toISOString() }).catch(() => {});
+      captureWslInstall({ status: 'installed', trigger });
+    },
+    { warmup: false },
+  );
+  showWslRestart();
 }
 
 let wslReminder;
@@ -638,8 +642,7 @@ function remindWslOnce() {
     if (response === 1) return captureWslInstall({ status: 'declined', trigger: 'reminder' });
     for (let waited = 0; lifecycle.busy && waited < 120; waited++)
       await new Promise((resolve) => setTimeout(resolve, 1000));
-    await installWslWith('reminder', { warmup: false });
-    showWslRestart();
+    await installWslWith('reminder');
   })().catch(
     (error) => void writeDiagnostic(`WSL install failed. ${error.message}`).catch(() => {}),
   );
@@ -4324,8 +4327,7 @@ else {
           captureWslInstall({ status: 'declined', trigger: 'manual' });
           return status;
         }
-        await installWslWith('manual', { warmup: false });
-        showWslRestart();
+        await installWslWith('manual');
         return status;
       });
       ipcMain.handle('nod:runtime:choose-folder', (event) => {
