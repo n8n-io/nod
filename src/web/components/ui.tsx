@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { Popover } from '@base-ui/react/popover';
 import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { LoaderCircle, Search, X } from './icons';
@@ -169,6 +170,18 @@ export function DialogContent({
         </DialogPrimitive.Close>
       </DialogPrimitive.Popup>
     </DialogPrimitive.Portal>
+  );
+}
+
+const popoverCollisionAvoidance = { fallbackAxisSide: 'none' } as const;
+
+export function PopoverPositioner(props: Popover.Positioner.Props) {
+  return (
+    <Popover.Positioner
+      collisionPadding={0}
+      collisionAvoidance={popoverCollisionAvoidance}
+      {...props}
+    />
   );
 }
 

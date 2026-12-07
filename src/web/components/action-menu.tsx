@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { cn } from '../lib/utils';
+import { PopoverPositioner } from './ui';
 
 function menuItems(element: HTMLElement) {
   return Array.from(
@@ -301,7 +302,7 @@ export function ActionMenu({
         />
       </span>
       <Popover.Portal>
-        <Popover.Positioner
+        <PopoverPositioner
           className="action-menu-positioner"
           align={align}
           side={side}
@@ -360,7 +361,7 @@ export function ActionMenu({
               </ActionMenuSurface>
             }
           />
-        </Popover.Positioner>
+        </PopoverPositioner>
       </Popover.Portal>
     </Popover.Root>
   );

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './icons';
-import { Button, keepFocusInside } from './ui';
+import { Button, keepFocusInside, PopoverPositioner } from './ui';
 import {
   ActionMenuItem,
   actionMenuTabTarget,
@@ -130,7 +130,7 @@ export function MicrophonePicker({
         </span>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Positioner
+        <PopoverPositioner
           className="action-menu-positioner"
           anchor={anchor}
           align="end"
@@ -238,7 +238,7 @@ export function MicrophonePicker({
               </>
             )}
           </Popover.Popup>
-        </Popover.Positioner>
+        </PopoverPositioner>
       </Popover.Portal>
     </Popover.Root>
   );

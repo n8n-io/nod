@@ -9,7 +9,7 @@ import {
   focusActionMenuItem,
 } from './action-menu';
 import { ModelProviderLogo } from './models';
-import { Button, SearchField } from './ui';
+import { Button, PopoverPositioner, SearchField } from './ui';
 
 export const voiceProviderNames = {
   local: 'Free voices',
@@ -218,7 +218,7 @@ export function VoicePicker({
         <ChevronDown size={12} />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner
+        <PopoverPositioner
           className="action-menu-positioner"
           align="end"
           sideOffset={8}
@@ -451,7 +451,7 @@ export function VoicePicker({
               </p>
             )}
           </Popover.Popup>
-        </Popover.Positioner>
+        </PopoverPositioner>
       </Popover.Portal>
     </Popover.Root>
   );

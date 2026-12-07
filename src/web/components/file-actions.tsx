@@ -7,7 +7,7 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import { copyImage, selectedText } from '../lib/clipboard';
 import { desktopFileAction, desktopFilesAvailable, nativeFileMenu } from '../lib/desktop';
 import { errorMessage } from '../lib/api';
-import { Button } from './ui';
+import { Button, PopoverPositioner } from './ui';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from './action-menu';
@@ -310,7 +310,7 @@ export function FileActions({
         )}
       </span>
       <Popover.Portal>
-        <Popover.Positioner
+        <PopoverPositioner
           className="file-action-notice-positioner"
           anchor={actions}
           side="bottom"
@@ -386,7 +386,7 @@ export function FileActions({
               </>
             )}
           </Popover.Popup>
-        </Popover.Positioner>
+        </PopoverPositioner>
       </Popover.Portal>
     </Popover.Root>
   );

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Popover } from '@base-ui/react/popover';
 import { actionMenuTabTarget } from './action-menu';
 import { Check, ChevronDown } from './icons';
-import { Button, SearchField } from './ui';
+import { Button, PopoverPositioner, SearchField } from './ui';
 import { Tooltip } from './tooltip';
 
 function searchText(value: string) {
@@ -175,7 +175,7 @@ export function SearchPicker(props: SearchPickerProps) {
       </Tooltip>
       <Popover.Portal>
         <Popover.Backdrop className="search-picker-backdrop" />
-        <Popover.Positioner
+        <PopoverPositioner
           className="search-picker-positioner"
           align="end"
           sideOffset={7}
@@ -348,7 +348,7 @@ export function SearchPicker(props: SearchPickerProps) {
               </div>
             )}
           </Popover.Popup>
-        </Popover.Positioner>
+        </PopoverPositioner>
       </Popover.Portal>
     </Popover.Root>
   );

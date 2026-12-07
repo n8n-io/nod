@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { focusFirstField, keepFocusInside } from './ui';
+import { focusFirstField, keepFocusInside, PopoverPositioner } from './ui';
 
 export function StatementValue({
   text,
@@ -17,7 +17,7 @@ export function StatementValue({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger className="statement-value">{text}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner className="statement-pop-positioner" align="start" sideOffset={8}>
+        <PopoverPositioner className="statement-pop-positioner" align="start" sideOffset={8}>
           <Popover.Popup
             ref={popup}
             className="statement-pop"
@@ -27,7 +27,7 @@ export function StatementValue({
           >
             {children(() => setOpen(false))}
           </Popover.Popup>
-        </Popover.Positioner>
+        </PopoverPositioner>
       </Popover.Portal>
     </Popover.Root>
   );
