@@ -24,6 +24,7 @@ import {
 } from './telegram.ts';
 import { modelServiceError } from '../model-error.ts';
 import { errorCode } from '../../shared/error-code.ts';
+import { channelProviders, type ChannelProvider } from '../../shared/contracts.ts';
 import {
   canDeliverWhatsAppLiteral,
   hasLiteralBlock,
@@ -434,19 +435,38 @@ function channelConfiguration(env: Environment) {
   if (env.WHATSAPP_PHONE_NUMBER_ID && !/^\d+$/.test(env.WHATSAPP_PHONE_NUMBER_ID))
     whatsappMissing.push('WHATSAPP_PHONE_NUMBER_ID');
   if (env.WHATSAPP_POLICY_CONFIRMED !== 'true') whatsappMissing.push('WHATSAPP_POLICY_CONFIRMED');
-  return (['telegram', 'whatsapp'] as const).map((provider) => {
+  const present = (value: string | undefined) => (value ? [value] : []);
+  const channels: Record<ChannelProvider, Omit<MessagingChannel, 'id' | 'status'>> = {
+    telegram: {
+      missing: telegramMissing,
+      accountId: telegramBotId(env),
+      allowedSenderIds: present(env.TELEGRAM_ALLOWED_USER_ID),
+      supportsAttachments: true,
+      presenceMs: 3000,
+    },
+    whatsapp: {
+      missing: whatsappMissing,
+      accountId: env.WHATSAPP_PHONE_NUMBER_ID,
+      allowedSenderIds: present(env.WHATSAPP_ALLOWED_NUMBER),
+      supportsAttachments: true,
+      replyWindowMs: 86400000,
+      presenceMs: 20000,
+    },
+  };
+  return channelProviders.map((provider): MessagingChannel => {
+    const channel = channels[provider];
     const enabled = env[`${provider.toUpperCase()}_ENABLED`] === 'true';
-    const missing = provider === 'telegram' ? telegramMissing : whatsappMissing;
     return {
-      provider,
-      status: (!enabled
-        ? 'disabled'
-        : missing.length
-          ? 'setup_required'
-          : 'configured') as MessagingChannel['status'],
-      missing: enabled ? missing : [],
+      ...channel,
+      id: provider,
+      status: !enabled ? 'disabled' : channel.missing.length ? 'setup_required' : 'configured',
+      missing: enabled ? channel.missing : [],
     };
   });
+}
+
+function telegramBotId(env: Environment) {
+  return env.TELEGRAM_BOT_TOKEN?.split(':')[0];
 }
 
 export function createChatSdkTransport(
@@ -461,12 +481,10 @@ export function createChatSdkTransport(
     requestTimeoutMs: options.requestTimeoutMs ?? defaultRequestTimeoutMs,
     uploadTimeoutMs: options.uploadTimeoutMs ?? defaultUploadTimeoutMs,
   };
-  const telegramAccountId = env.TELEGRAM_BOT_TOKEN?.split(':')[0];
-  const configuration = channelConfiguration(env);
+  const telegramAccountId = telegramBotId(env);
+  const channels = channelConfiguration(env);
   const configured = (provider: string) =>
-    configuration.some(
-      (channel) => channel.provider === provider && channel.status === 'configured',
-    );
+    channels.some((channel) => channel.id === provider && channel.status === 'configured');
   const telegram = configured('telegram')
     ? new Telegram(
         {
@@ -502,18 +520,6 @@ export function createChatSdkTransport(
     state,
     logger,
   });
-  const channels: MessagingChannel[] = configuration.map((channel) => ({
-    id: channel.provider,
-    status: channel.status,
-    missing: channel.missing,
-    accountId: channel.provider === 'telegram' ? telegramAccountId : env.WHATSAPP_PHONE_NUMBER_ID,
-    allowedSenderIds: [
-      channel.provider === 'telegram' ? env.TELEGRAM_ALLOWED_USER_ID : env.WHATSAPP_ALLOWED_NUMBER,
-    ].filter((value): value is string => Boolean(value)),
-    ...(channel.provider === 'whatsapp'
-      ? { supportsAttachments: true, replyWindowMs: 86400000, presenceMs: 20000 }
-      : { supportsAttachments: true, presenceMs: 3000 }),
-  }));
   const error = (status: number, message: string): MessagingWebhookResult => ({
     status,
     body: { error: message },

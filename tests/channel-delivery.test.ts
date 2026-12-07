@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import Fastify from 'fastify';
 import pg from 'pg';
 import type { ChannelSetupConfiguration } from '../src/ports/channel-settings.ts';
+import type { ChannelProvider } from '../src/shared/contracts.ts';
 import type {
   ChannelPairingRequest,
   InboundMessage,
@@ -491,7 +492,7 @@ test(
     assert.deepEqual((await pool.query('SELECT * FROM channel_settings')).rows, rows);
     const observeManaged = async (
       environment: Record<string, string | undefined>,
-      provider: 'telegram' | 'whatsapp',
+      provider: ChannelProvider,
     ) => {
       let last: ChannelConnectionObservation[] = [];
       const candidate = await createChannelSettings(pool, {
@@ -1047,7 +1048,7 @@ test(
     const options = {
       keyStore: { id: 'fixture', configured: true, getKey: async () => key },
       verifier: {
-        verify: async (provider: 'telegram' | 'whatsapp'): Promise<ChannelSetupConfiguration> => {
+        verify: async (provider: ChannelProvider): Promise<ChannelSetupConfiguration> => {
           if (fails) throw new Error('secret-provider-error');
           if (provider === 'whatsapp')
             return {
