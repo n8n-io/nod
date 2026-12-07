@@ -42,6 +42,7 @@ import {
   useModels,
   type KeySettings,
 } from '../../../hooks/use-models';
+import { analyticsForCurrentSession } from '../../../lib/analytics';
 import { ApiError, api, errorMessage } from '../../../lib/api';
 import { pageDataCache } from '../../../lib/page-data-cache';
 import type { StepProps } from '..';
@@ -122,7 +123,7 @@ function useConnect() {
   const issue = current ? data?.selectionIssue : undefined;
   const alternative = issue ? data?.selectionAlternative : undefined;
   const choice = data?.selection ? `${data.selection.connectionId}:${data.selection.modelId}` : '';
-  const verifying = Boolean(current && data?.selectionChecking);
+  const verifying = Boolean(current && data?.selectionChecking && !issue);
   const [waited, setWaited] = useState('');
 
   useEffect(() => {
@@ -524,7 +525,7 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
   return (
     <div className="ob-brain-alternative" data-analytics-private>
       <p className="ob-brain-note">
-        {model.name} answered with this key.
+        {model.name} answered with this {source.method === 'api_key' ? 'key' : 'connection'}.
         {source.provider === 'google' && (
           <>
             {' '}
@@ -538,7 +539,18 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
       </p>
       <Button
         disabled={c.locked}
-        onClick={() => void c.models.change('/api/models/selection', 'PUT', alternative)}
+        onClick={() => {
+          const capture = analyticsForCurrentSession();
+          void c.models.change('/api/models/selection', 'PUT', alternative).then((saved) => {
+            if (saved)
+              capture('model_selected', {
+                provider: source.provider in modelProviderNames ? source.provider : 'other',
+                entry: 'onboarding',
+                recommended: model.id === recommended(source)?.id,
+              });
+            else capture('ui_error', { area: 'models', action: 'save' });
+          });
+        }}
       >
         Use {model.name}
       </Button>

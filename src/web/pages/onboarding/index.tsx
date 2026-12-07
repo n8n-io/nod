@@ -251,7 +251,10 @@ export function Onboarding({
   useEffect(() => {
     if (!initialModelsChecked.current || !models.data) return;
     const ready = modelReady(models.data) && !models.data.selectionIssue;
-    setSkipModelStep((previous) => previous !== false && ready);
+    const settled = ready && !models.data.selectionChecking;
+    setSkipModelStep((previous) =>
+      index < onboardingSteps.indexOf('brain') ? settled : previous !== false && ready,
+    );
   }, [models.data]);
 
   useEffect(() => {

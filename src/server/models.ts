@@ -479,7 +479,14 @@ export function createModelService(options: {
   }
   function checkSelection(state: ModelState) {
     const row = state.connections.find((item) => item.id === state.selection?.connectionId);
-    if (!selectionCheck || !row || row.status !== 'connected' || closed) return;
+    if (!row || row.status !== 'connected') {
+      checked = undefined;
+      pendingCheck = undefined;
+      checkIssue = undefined;
+      checkAlternative = undefined;
+      return;
+    }
+    if (!selectionCheck || closed) return;
     const key = `${row.id}:${state.selection!.modelId}:${credentialTag(credential(row))}`;
     if (key === checked) return;
     checked = key;
@@ -493,7 +500,7 @@ export function createModelService(options: {
         if (
           pendingCheck === check &&
           !(Object(error).providerStatus === 429 && Object(error).providerRetryable)
-        )
+        ) {
           checkIssue = {
             reason: createTextRedactor([...secrets])(
               modelFailureReason(error instanceof Error ? error.message : String(error)),
@@ -502,6 +509,8 @@ export function createModelService(options: {
               .trim()
               .slice(0, 300),
           };
+          options.changed?.();
+        }
         logFailure('model_check_failed', error, {
           provider: row.provider,
           ...(port === undefined

@@ -4093,6 +4093,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       ownerId: string,
       selectedBackend = backend,
       bootstrap?: Parameters<typeof createModelService>[0]['bootstrap'],
+      changed?: () => void,
     ) => {
       const service = createModelService({
         database,
@@ -4101,6 +4102,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         backend: selectedBackend,
         origin: 'http://127.0.0.1:4310',
         bootstrap,
+        changed,
       });
       await service.initialize();
       services.push(service);
@@ -4306,11 +4308,19 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     ] as const;
     for (const item of cases) {
       const definitions = await f.backend.catalog(item.provider, 'api_key');
-      const owner = await f.create(`fixture-setup-check-${item.provider}`, {
-        ...f.backend,
-        catalog: async () => definitions,
-        connectKey: async (_provider, credential) => ({ credential, models: definitions }),
-      });
+      let notifications = 0;
+      const owner = await f.create(
+        `fixture-setup-check-${item.provider}`,
+        {
+          ...f.backend,
+          catalog: async () => definitions,
+          connectKey: async (_provider, credential) => ({ credential, models: definitions }),
+        },
+        undefined,
+        () => {
+          notifications++;
+        },
+      );
       const checks: {
         model?: import('../src/shared/models.ts').ModelSelection;
         resolve(): void;
@@ -4325,12 +4335,15 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.equal(checks.length, 1);
       assert.equal(checks[0]!.model, undefined);
 
+      const beforeReject = notifications;
       checks[0]!.reject(item.error);
       await settle();
       assert.equal(checks.length, 2, item.provider);
       assert.equal(checks[1]!.model?.connectionId, connectionId);
       assert.equal(checks[1]!.model?.modelId, item.small);
+      assert.equal(notifications, beforeReject + 1, item.provider);
       assert.equal(owner.view().selectionChecking, true);
+      assert.ok(owner.view().selectionIssue?.reason.includes(item.error.message), item.provider);
       assert.equal(owner.view().selectionAlternative, undefined);
 
       if (item.answers) checks[1]!.resolve();
@@ -4359,6 +4372,29 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       await settle();
       assert.equal(checks.length, 4);
       assert.equal(owner.view().selectionAlternative, undefined);
+
+      await owner.select(view.selection!);
+      assert.equal(checks.length, 5);
+      const stalePrimary = checks.at(-1)!;
+      await owner.remove(connectionId);
+      assert.equal(owner.view().selection, null);
+      assert.equal(owner.view().selectionChecking, undefined);
+      assert.equal(owner.view().selectionIssue, undefined);
+      assert.equal(owner.view().selectionAlternative, undefined);
+      stalePrimary.reject(item.error);
+      await settle();
+      assert.equal(checks.length, 5);
+      assert.equal(owner.view().selectionIssue, undefined);
+      assert.equal(owner.view().selectionAlternative, undefined);
+
+      const readdedId = await owner.addKey(item.provider, item.key);
+      assert.equal(checks.length, 6);
+      assert.equal(owner.view().selectionChecking, true);
+      checks.at(-1)!.resolve();
+      await settle();
+      assert.equal(owner.view().selection?.connectionId, readdedId);
+      assert.equal(owner.view().selectionChecking, undefined);
+      assert.equal(owner.view().selectionIssue, undefined);
     }
   });
 
