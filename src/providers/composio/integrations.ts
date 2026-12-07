@@ -691,7 +691,7 @@ export function createComposioProvider(options: {
               const rayId = ray && /^[0-9a-f]{16}-[A-Z]{3}$/i.test(ray) ? ray : undefined;
               throw Object.assign(
                 new Error(
-                  `The app request received HTTP 403 at ${new Date().toISOString()}${rayId ? ` (Cloudflare Ray ID 0x${rayId})` : ''}.`,
+                  `The app request was rejected by an intermediary with HTTP 403 at ${new Date().toISOString()}${rayId ? ` (Cloudflare Ray ID 0x${rayId})` : ''}. Do not resend this request; report the failed step with this time and any Ray ID.`,
                 ),
                 { status: 403 },
               );

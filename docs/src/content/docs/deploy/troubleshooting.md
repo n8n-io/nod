@@ -177,7 +177,7 @@ If you cancel in the app, or the app refuses access, the connection service mark
 
 ### An app tool fails with HTTP 403
 
-If an app tool error shows `HTTP 403` and a UTC time, [report a bug with a diagnostic report](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report). Include that time and any Cloudflare Ray ID in your feedback text. The displayed `0x` is a formatting prefix; support removes it before searching Cloudflare.
+If an app tool error shows `HTTP 403` and a UTC time, an intermediary in front of the connection service rejected the request. Nod doesn't resend it, because the same request would be rejected again. [Report a bug with a diagnostic report](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report). Include that time and any Cloudflare Ray ID in your feedback text. The displayed `0x` is a formatting prefix; support removes it before searching Cloudflare.
 
 ### An app tool isn't offered or fails with HTTP 404
 
