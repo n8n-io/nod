@@ -255,83 +255,43 @@ function draft2020Schema(value: unknown): unknown {
   );
 }
 
-const schemaPropertyMaps = new Set([
-  'properties',
-  '$defs',
-  'definitions',
-  'dependentSchemas',
-  'patternProperties',
-]);
-const schemaCompositions = new Set(['anyOf', 'oneOf', 'allOf', 'not']);
-const schemaReferences = new Set(['$ref', '$dynamicRef', '$recursiveRef']);
-
-function jsonLiteralType(value: unknown): string | undefined {
+function jsonType(value: unknown): string | undefined {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean' ||
-    typeof value === 'object'
-  )
-    return typeof value;
-  return undefined;
+  const type = typeof value;
+  return type === 'string' || type === 'number' || type === 'boolean' || type === 'object'
+    ? type
+    : undefined;
 }
 
-function enumLiteralType(values: unknown[]): string | undefined {
-  if (!values.length) return undefined;
-  const first = jsonLiteralType(values[0]);
-  return first && values.every((item) => jsonLiteralType(item) === first) ? first : undefined;
+function enumType(values: unknown[]): string | undefined {
+  const first = values.length ? jsonType(values[0]) : undefined;
+  return first && values.every((item) => jsonType(item) === first) ? first : undefined;
 }
 
-function branchLiteralType(branch: Record<string, unknown>): string | undefined {
-  const values = branch.enum;
-  if (!Array.isArray(values) || !values.length) return undefined;
-  const inferred = enumLiteralType(values);
+function branchType(branch: Record<string, unknown>): string | undefined {
+  if (!Array.isArray(branch.enum) || !branch.enum.length) return undefined;
+  const inferred = enumType(branch.enum);
   if (!inferred) return undefined;
-  if (!Object.hasOwn(branch, 'type')) return inferred;
-  if (branch.type === inferred) return inferred;
-  if (
-    branch.type === 'integer' &&
-    inferred === 'number' &&
-    values.every((item) => typeof item === 'number' && Number.isInteger(item))
-  )
+  if (!Object.hasOwn(branch, 'type') || branch.type === inferred) return inferred;
+  if (branch.type === 'integer' && inferred === 'number' && branch.enum.every(Number.isInteger))
     return 'integer';
   return undefined;
 }
 
-function distinctJsonValues(values: unknown[]): unknown[] {
-  return values.filter(
-    (item, index) => values.findIndex((other) => isDeepStrictEqual(other, item)) === index,
-  );
-}
-
-function normalizeProviderSchema(value: unknown, propertyMap = false): unknown {
-  if (Array.isArray(value)) return value.map((item) => normalizeProviderSchema(item, false));
+function normalizeProviderSchema(value: unknown, inMap = false): unknown {
+  if (Array.isArray(value)) return value.map((item) => normalizeProviderSchema(item));
   if (!value || typeof value !== 'object') return value;
-  if (propertyMap) {
-    return Object.fromEntries(
-      Object.entries(value).map(([name, schema]) => [name, normalizeProviderSchema(schema, false)]),
-    );
-  }
   const result = Object.fromEntries(
-    Object.entries(value).map(([key, item]) => {
-      if (schemaPropertyMaps.has(key)) return [key, normalizeProviderSchema(item, true)];
-      if (key === 'dependencies' && item && typeof item === 'object' && !Array.isArray(item)) {
-        return [
-          key,
-          Object.fromEntries(
-            Object.entries(item).map(([name, target]) => [
-              name,
-              Array.isArray(target) ? target : normalizeProviderSchema(target, false),
-            ]),
-          ),
-        ];
-      }
-      if (schemas.has(key)) return [key, normalizeProviderSchema(item, false)];
-      return [key, item];
-    }),
+    Object.entries(value).map(([key, item]) =>
+      inMap || schemas.has(key)
+        ? [key, normalizeProviderSchema(item)]
+        : maps.has(key) || key === 'patternProperties'
+          ? [key, normalizeProviderSchema(item, true)]
+          : [key, item],
+    ),
   );
+  if (inMap) return result;
 
   if (Object.hasOwn(result, 'const')) {
     const literal = result.const;
@@ -348,46 +308,39 @@ function normalizeProviderSchema(value: unknown, propertyMap = false): unknown {
   if (
     Array.isArray(result.anyOf) &&
     result.anyOf.length > 0 &&
-    !Object.hasOwn(result, 'oneOf') &&
-    !Object.hasOwn(result, 'allOf') &&
-    !Object.hasOwn(result, 'not') &&
+    !['oneOf', 'allOf', 'not'].some((key) => Object.hasOwn(result, key)) &&
     result.anyOf.every(
       (branch) =>
-        Boolean(branch) &&
+        branch &&
         typeof branch === 'object' &&
         !Array.isArray(branch) &&
         Object.keys(branch).every((key) => key === 'enum' || key === 'type'),
     )
   ) {
-    const branchTypes = result.anyOf.map((branch) =>
-      branchLiteralType(branch as Record<string, unknown>),
-    );
-    const sharedType =
-      branchTypes[0] && branchTypes.every((type) => type === branchTypes[0])
-        ? branchTypes[0]
-        : undefined;
-    if (sharedType && (!Object.hasOwn(result, 'type') || result.type === sharedType)) {
-      const merged = distinctJsonValues(
-        result.anyOf.flatMap((branch) => (branch as { enum: unknown[] }).enum),
-      );
-      const filtered = Array.isArray(result.enum)
-        ? merged.filter((item) =>
-            (result.enum as unknown[]).some((allowed) => isDeepStrictEqual(allowed, item)),
-          )
-        : merged;
-      if (filtered.length > 0) {
+    const types = result.anyOf.map((branch) => branchType(branch as Record<string, unknown>));
+    const shared = types[0] && types.every((type) => type === types[0]) ? types[0] : undefined;
+    if (shared && (!Object.hasOwn(result, 'type') || result.type === shared)) {
+      let merged = [...new Set(result.anyOf.flatMap((branch) => branch.enum))];
+      if (Array.isArray(result.enum))
+        merged = merged.filter((item) =>
+          (result.enum as unknown[]).some((allowed) => isDeepStrictEqual(allowed, item)),
+        );
+      if (merged.length > 0) {
         delete result.anyOf;
-        result.type = sharedType;
-        result.enum = filtered;
+        result.type = shared;
+        result.enum = merged;
       }
     }
   }
 
-  const hasComposition = [...schemaCompositions].some((key) => Object.hasOwn(result, key));
-  const hasReference = [...schemaReferences].some((key) => Object.hasOwn(result, key));
-  if (!Object.hasOwn(result, 'type') && !hasComposition && !hasReference) {
+  if (
+    !Object.hasOwn(result, 'type') &&
+    !['anyOf', 'oneOf', 'allOf', 'not', '$ref', '$dynamicRef', '$recursiveRef'].some((key) =>
+      Object.hasOwn(result, key),
+    )
+  ) {
     const inferred = Array.isArray(result.enum)
-      ? enumLiteralType(result.enum)
+      ? enumType(result.enum)
       : Object.hasOwn(result, 'properties') || Array.isArray(result.required)
         ? 'object'
         : Object.hasOwn(result, 'items') || Array.isArray(result.prefixItems)

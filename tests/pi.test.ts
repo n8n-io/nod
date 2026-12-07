@@ -15142,6 +15142,7 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
     parameters: {
       properties: {
         kind: { const: 'record' },
+        narrowed: { const: 'a', enum: ['a', 'b'] },
         version: { const: 1 },
         active: { const: true },
         empty: { const: null },
@@ -15272,6 +15273,7 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
     type: 'object',
     properties: {
       kind: { type: 'string', enum: ['record'] },
+      narrowed: { type: 'string', enum: ['a'] },
       version: { type: 'number', enum: [1] },
       active: { type: 'boolean', enum: [true] },
       empty: { type: 'null', enum: [null] },
@@ -15286,4 +15288,38 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
       },
     },
   });
+  const { providerToolSchema } = await import('../src/shared/json-schema.ts');
+  assert.deepEqual(providerToolSchema({ const: 'a', enum: ['a', 'b'] }), {
+    type: 'string',
+    enum: ['a'],
+  });
+  assert.deepEqual(providerToolSchema({ const: 'c', enum: ['a', 'b'] }), { enum: [] });
+  assert.deepEqual(
+    providerToolSchema({
+      anyOf: [
+        { type: 'string', enum: [1] },
+        { type: 'string', enum: ['a'] },
+      ],
+    }),
+    {
+      anyOf: [
+        { type: 'string', enum: [1] },
+        { type: 'string', enum: ['a'] },
+      ],
+    },
+  );
+  assert.deepEqual(
+    providerToolSchema({
+      anyOf: [
+        { type: 'integer', enum: [1.5] },
+        { type: 'integer', enum: [2] },
+      ],
+    }),
+    {
+      anyOf: [
+        { type: 'integer', enum: [1.5] },
+        { type: 'integer', enum: [2] },
+      ],
+    },
+  );
 });
