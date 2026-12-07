@@ -5261,6 +5261,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
   for (const outcome of [
     'ready',
     'low-memory',
+    'low-memory-no-swap',
     'aborted',
     'move-failed',
     'windows-ready',
@@ -5389,7 +5390,9 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         status() {},
         swap: outcome === 'low-memory',
         memoryBytes:
-          outcome === 'low-memory' || outcome === 'move-failed' ? 8 * 1024 ** 3 : 16 * 1024 ** 3,
+          outcome.startsWith('low-memory') || outcome === 'move-failed'
+            ? 8 * 1024 ** 3
+            : 16 * 1024 ** 3,
         prepareImage: async (name) => {
           calls.push(['prepare-image', name]);
           windows?.run('image', name);
@@ -5429,6 +5432,12 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
           (command) => Array.isArray(command) && command[0] === 'run' && command.includes(name),
         );
         return run?.flatMap((arg, index) => (arg === '--tmpfs' ? [run[index + 1]] : []));
+      };
+      const swapOf = (name) => {
+        const run = calls.find(
+          (command) => Array.isArray(command) && command[0] === 'run' && command.includes(name),
+        );
+        return run?.includes('--memory-swap') ? run[run.indexOf('--memory-swap') + 1] : undefined;
       };
       if (outcome === 'move-failed') {
         assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
@@ -5516,11 +5525,14 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
       } else assert.equal(runs(names.workspace), 1);
       assert.equal(error, undefined);
       assert.deepEqual(
-        [memoryOf(names.workspace), memoryOf(names.browser)],
-        outcome === 'low-memory' ? ['1g', '1536m'] : ['2g', '2g'],
+        [memoryOf(names.workspace), memoryOf(names.browser), swapOf(names.browser)],
+        {
+          'low-memory': ['1g', '1536m', '3g'],
+          'low-memory-no-swap': ['1g', '1g', undefined],
+        }[outcome] ?? ['2g', '2g', undefined],
       );
       assert.deepEqual(tmpfsOf(names.browser), [
-        outcome === 'low-memory' ? '/tmp:size=256m' : '/tmp:size=1g',
+        outcome.startsWith('low-memory') ? '/tmp:size=256m' : '/tmp:size=1g',
         '/home/node:uid=1000,gid=1000,mode=700,size=256m',
       ]);
       assert.deepEqual(Object.keys(runtime).sort(), ['close', 'environment']);
