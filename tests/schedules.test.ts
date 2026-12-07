@@ -2964,6 +2964,8 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     CustomEvent: dom.window.CustomEvent,
     MutationObserver: dom.window.MutationObserver,
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   };
   const originals = new Map(

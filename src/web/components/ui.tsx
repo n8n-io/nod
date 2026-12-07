@@ -38,8 +38,7 @@ export function Button({
     tooltipDelay?: number;
   }) {
   const control = useRender({
-    defaultTagName: 'button',
-    render,
+    render: render ?? <button />,
     props: { ...props, className: cn(buttonVariants({ variant, size }), className) },
   });
   return (
@@ -104,15 +103,63 @@ export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
 export const DialogClose = DialogPrimitive.Close;
 
+function focusableFields(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLElement>('*')].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled, input[type="hidden"]') &&
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility !== 'hidden',
+  );
+}
+
+function focusField(element: HTMLElement | undefined) {
+  element?.focus({ preventScroll: true });
+  if (element instanceof HTMLInputElement) element.select();
+}
+
+export function focusFirstField(container: HTMLElement | null) {
+  if (!container) return true;
+  if (container.contains(document.activeElement)) return false;
+  const field = focusableFields(container).find((element) => element.tagName !== 'A');
+  if (!field) return container;
+  focusField(field);
+  return false;
+}
+
+export function keepFocusInside(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+  const fields = focusableFields(event.currentTarget);
+  const edge = (event.shiftKey ? fields[0] : fields.at(-1)) ?? event.currentTarget;
+  if (document.activeElement !== edge) return;
+  event.preventDefault();
+  focusField(event.shiftKey ? fields.at(-1) : fields[0]);
+}
+
 export function DialogContent({
   className,
   children,
+  initialFocus,
   ...props
-}: Omit<DialogPrimitive.Popup.Props, 'className'> & { className?: string }) {
+}: Omit<DialogPrimitive.Popup.Props, 'className' | 'ref'> & { className?: string }) {
+  const popup = React.useRef<HTMLDivElement>(null);
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop className="dialog-overlay" forceRender />
-      <DialogPrimitive.Popup className={cn('dialog-content', className)} {...props}>
+      <DialogPrimitive.Popup
+        ref={popup}
+        className={cn('dialog-content', className)}
+        initialFocus={(type) => {
+          const target =
+            typeof initialFocus === 'function'
+              ? initialFocus(type)
+              : typeof initialFocus === 'object'
+                ? initialFocus.current
+                : (initialFocus ?? true);
+          return target === true || target === null ? focusFirstField(popup.current) : target;
+        }}
+        {...props}
+      >
         {children}
         <DialogPrimitive.Close
           className="button button-ghost button-icon dialog-close"

@@ -116,6 +116,17 @@ export function FileActions({
     const timer = setTimeout(() => setNotice(''), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (!notice) return;
+    const leave = (event: FocusEvent) => {
+      if (noticePanel.current?.contains(event.target as Node)) return;
+      returnFocus.current = false;
+      noticeTabTarget.current = null;
+      setNotice('');
+    };
+    document.addEventListener('focusin', leave);
+    return () => document.removeEventListener('focusin', leave);
+  }, [notice]);
   const converted =
     location === 'drawer' && kind !== 'file' && (kind === 'html' || item.size <= textPreviewBytes)
       ? exportFormats[kind]

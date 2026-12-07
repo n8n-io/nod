@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './icons';
-import { Button } from './ui';
+import { Button, keepFocusInside } from './ui';
 import {
   ActionMenuItem,
   actionMenuTabTarget,
@@ -188,7 +188,7 @@ export function MicrophonePicker({
               );
               changeOpen(false);
             }}
-            onKeyDown={navigateMenu}
+            onKeyDown={setupOpen ? keepFocusInside : navigateMenu}
             onPointerDownCapture={() => {
               awaitSelected.current = false;
             }}

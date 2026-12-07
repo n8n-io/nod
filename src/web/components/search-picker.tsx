@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
+import { actionMenuTabTarget } from './action-menu';
 import { Check, ChevronDown } from './icons';
 import { Button, SearchField } from './ui';
 import { Tooltip } from './tooltip';
@@ -173,6 +174,7 @@ export function SearchPicker(props: SearchPickerProps) {
         </Popover.Trigger>
       </Tooltip>
       <Popover.Portal>
+        <Popover.Backdrop className="search-picker-backdrop" />
         <Popover.Positioner
           className="search-picker-positioner"
           align="end"
@@ -202,17 +204,6 @@ export function SearchPicker(props: SearchPickerProps) {
               )
                 return;
               const panel = event.currentTarget;
-              const scope = trigger.current?.closest('[role="dialog"]') ?? document.body;
-              const candidates = [
-                ...scope.querySelectorAll<HTMLElement>('button,a,input,select,textarea,[tabindex]'),
-              ].filter(
-                (candidate) =>
-                  candidate.tabIndex >= 0 &&
-                  !candidate.matches(':disabled') &&
-                  !candidate.closest('[hidden],[inert]') &&
-                  candidate.getClientRects().length > 0 &&
-                  getComputedStyle(candidate).visibility !== 'hidden',
-              );
               const inside = [...panel.querySelectorAll<HTMLElement>('input,button')].filter(
                 (candidate) => candidate.tabIndex >= 0 && !candidate.matches(':disabled'),
               );
@@ -220,9 +211,7 @@ export function SearchPicker(props: SearchPickerProps) {
               const boundary = event.shiftKey ? inside[0] : inside.at(-1);
               if (target !== boundary) return;
               event.preventDefault();
-              const outside = candidates.filter((candidate) => !panel.contains(candidate));
-              const index = outside.indexOf(trigger.current!);
-              tabTarget.current = outside[index + (event.shiftKey ? -1 : 1)] ?? trigger.current;
+              tabTarget.current = actionMenuTabTarget(trigger.current, event.shiftKey, panel);
               setOpen(false);
             }}
           >

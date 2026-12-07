@@ -24,6 +24,11 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.search-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+}
 .search-picker-positioner {
   z-index: 55;
 }
