@@ -536,6 +536,13 @@ async function readWslInstall() {
 function showWslRestart() {
   const message =
     'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.';
+  if (
+    computerState?.error?.code === 'NOD_WSL_REQUIRED' &&
+    computerState.error.message !== message
+  ) {
+    computerState = { error: { ...computerState.error, message } };
+    sendComputerState();
+  }
   if (engineReady)
     update({ runtime: { ...status.runtime, phase: 'error', message, needsWsl: false } });
   else update({ phase: 'error', message, error: message, needsWsl: false });
@@ -1978,6 +1985,7 @@ function captureLocalSetup() {
     ...(failure.httpStatus && { failure_http_status: failure.httpStatus }),
     ...(failure.signal && { failure_signal: failure.signal }),
     ...(failure.syscall && { failure_syscall: failure.syscall }),
+    ...(failure.wslCode && { failure_wsl_code: failure.wslCode }),
   };
   const key = JSON.stringify(properties);
   if (observation.previous === key) return;

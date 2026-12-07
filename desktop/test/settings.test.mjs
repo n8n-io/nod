@@ -1461,6 +1461,7 @@ test('native local setup observes early runtime failure and recovery without pri
             statusCode: 503,
             signal: 'SIGKILL',
             syscall: 'open',
+            wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE',
           },
         );
       onStatus({ stage: privateText, message: privateText, progress: 0.2 });
@@ -1500,6 +1501,7 @@ test('native local setup observes early runtime failure and recovery without pri
     assert.equal(observations()[0].properties.failure_http_status, 503);
     assert.equal(observations()[0].properties.failure_signal, 'SIGKILL');
     assert.equal(observations()[0].properties.failure_syscall, 'open');
+    assert.equal(observations()[0].properties.failure_wsl_code, 'HCS_E_SERVICE_NOT_AVAILABLE');
     await f.handlers.get('nod:prepare')(event, { retry: true });
     await waitFor(
       () => assert.ok(observations().some((item) => item.properties.runtime_status === 'ready')),
@@ -1554,6 +1556,7 @@ test('native local setup observes early runtime failure and recovery without pri
                 'failure_signal',
                 'failure_step',
                 'failure_syscall',
+                'failure_wsl_code',
               ]
             : item.properties.startup_status === 'failed'
               ? ['failure_exit_code']
@@ -2113,6 +2116,14 @@ test('a WSL install still waiting for a restart shows the restart step instead o
       () => {
         assert.equal(f.status().runtime?.phase, 'error');
         assert.equal(f.status().runtime?.needsWsl, false);
+        assert.deepEqual(
+          JSON.parse(
+            JSON.stringify(
+              f.children[0].sent.filter((message) => message.type === 'nod-runtime').at(-1)?.error,
+            ),
+          ),
+          { code: 'NOD_WSL_REQUIRED', message: f.status().runtime.message },
+        );
       },
       { attempts: 80, interval: 10 },
     );
