@@ -124,8 +124,15 @@ export function FileActions({
       noticeTabTarget.current = null;
       setNotice('');
     };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) event.preventDefault();
+    };
     document.addEventListener('focusin', leave);
-    return () => document.removeEventListener('focusin', leave);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('focusin', leave);
+      document.removeEventListener('keydown', escape, true);
+    };
   }, [notice]);
   const converted =
     location === 'drawer' && kind !== 'file' && (kind === 'html' || item.size <= textPreviewBytes)

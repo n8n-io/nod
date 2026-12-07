@@ -144,11 +144,28 @@ export function DialogContent({
   ...props
 }: Omit<DialogPrimitive.Popup.Props, 'className' | 'ref'> & { className?: string }) {
   const popup = React.useRef<HTMLDivElement>(null);
+  const keepFocus = React.useCallback((element: HTMLDivElement | null) => {
+    popup.current = element;
+    if (!element) return;
+    const lost = (event: FocusEvent) => {
+      const target = event.target as Element;
+      queueMicrotask(() => {
+        if (
+          document.activeElement === document.body &&
+          element.isConnected &&
+          (!target.isConnected || !target.getClientRects().length)
+        )
+          element.focus({ preventScroll: true });
+      });
+    };
+    element.addEventListener('focusout', lost, true);
+    return () => element.removeEventListener('focusout', lost, true);
+  }, []);
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal className="dialog-portal">
       <DialogPrimitive.Backdrop className="dialog-overlay" forceRender />
       <DialogPrimitive.Popup
-        ref={popup}
+        ref={keepFocus}
         className={cn('dialog-content', className)}
         initialFocus={(type) => {
           const target =
