@@ -867,15 +867,6 @@ async function initializeApplication(
   const onboardingCurator = adapters.onboardingCurator
     ? ledger.curator(adapters.onboardingCurator)
     : curator;
-  void adapters.models?.setSelectionCheck((model) =>
-    onboardingCurator.curate({
-      task: 'check',
-      instructions: 'Return only {"ok":true}.',
-      input: {},
-      automatic: false,
-      ...(model ? { model } : {}),
-    }),
-  );
   const decisions = adapters.decisions && ledger.decisions(adapters.decisions);
   const review: ModelReview = async (instructions, input, signal, question, responseSchema) => {
     if (question) {
@@ -1879,6 +1870,17 @@ async function initializeApplication(
   });
   const localConsent = await localAccounts.readConsent(ownerId);
   analytics.setUsageData(ownerId, localConsent?.enabled ?? false, localConsent?.revision);
+  void adapters.models?.setSelectionCheck(
+    (model) =>
+      onboardingCurator.curate({
+        task: 'check',
+        instructions: 'Return only {"ok":true}.',
+        input: {},
+        automatic: false,
+        ...(model ? { model } : {}),
+      }),
+    captureAnalytics,
+  );
   const ownerProfile = async () => {
     const [connections, preferences] = await Promise.all([
       integrations.list(ownerId, { refresh: false }),

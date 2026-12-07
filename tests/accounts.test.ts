@@ -2387,7 +2387,12 @@ describe('account routes', () => {
       installationId: randomUUID(),
     });
     t.after(() => analytics.shutdown());
-    const selected = {
+    const selected: {
+      provider: string;
+      name: string;
+      configured: boolean;
+      issue?: { reason: string };
+    } = {
       provider: 'openai',
       name: 'openai/gpt-6-luna-decisions',
       configured: false,
@@ -2410,6 +2415,7 @@ describe('account routes', () => {
     assert.equal(setup.length, 1);
     assert.equal(setup[0].properties.provider, 'openai');
     assert.equal(setup[0].properties.model, 'openai/gpt-6-luna-decisions');
+    assert.equal(setup[0].properties.check_failed, false);
     assert.equal(
       captured.some(({ event }) => event === 'onboarding_completed'),
       false,
@@ -2417,12 +2423,14 @@ describe('account routes', () => {
 
     selected.provider = 'compatible';
     selected.name = 'https://private-model.example.test/account';
+    selected.issue = { reason: 'PRIVATE_MODEL_FAILURE_REASON' };
     assert.equal((await completeModelSetup()).statusCode, 200);
     setup = captured.filter(({ event }) => event === 'model_setup_completed');
     assert.equal(setup.length, 2);
     assert.equal(setup[1].properties.provider, 'compatible');
     assert.equal(setup[1].properties.model, 'custom');
-    assert.doesNotMatch(JSON.stringify(captured), /private-model/);
+    assert.equal(setup[1].properties.check_failed, true);
+    assert.doesNotMatch(JSON.stringify(captured), /private-model|PRIVATE_MODEL_FAILURE_REASON/);
 
     assert.equal((await update({ onboardingCompleted: true })).statusCode, 200);
     assert.equal((await completeModelSetup()).statusCode, 409);
@@ -2430,6 +2438,7 @@ describe('account routes', () => {
     assert.equal(setup.length, 3);
     assert.equal(setup[2].properties.provider, 'compatible');
     assert.equal(setup[2].properties.model, 'custom');
+    assert.equal(setup[2].properties.check_failed, true);
     assert.deepEqual(
       captured.slice(-2).map(({ event }) => event),
       ['model_setup_completed', 'onboarding_completed'],
@@ -4321,6 +4330,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
           notifications++;
         },
       );
+      const checkEvents: import('../src/server/analytics.ts').AnalyticsEvent[] = [];
       const checks: {
         model?: import('../src/shared/models.ts').ModelSelection;
         resolve(): void;
@@ -4328,6 +4338,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       }[] = [];
       await owner.setSelectionCheck(
         (model) => new Promise<void>((resolve, reject) => checks.push({ model, resolve, reject })),
+        (event) => checkEvents.push(event),
       );
       const connectionId = await owner.addKey(item.provider, item.key);
       assert.equal(owner.view().selection?.modelId, item.selected);
@@ -4353,6 +4364,15 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.equal(view.selectionChecking, undefined);
       assert.ok(view.selectionIssue?.reason.includes(item.error.message), item.provider);
       assert.deepEqual(view.selectionAlternative, item.answers ? checks[1]!.model : undefined);
+      assert.deepEqual(
+        checkEvents.filter(({ event }) => event === 'model_check_failed'),
+        [
+          {
+            event: 'model_check_failed',
+            properties: { provider: item.provider, alternative_offered: item.answers },
+          },
+        ],
+      );
 
       await owner.select(view.selection!);
       checks.at(-1)!.reject(
@@ -4365,6 +4385,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.equal(checks.length, 3);
       assert.equal(owner.view().selectionIssue, undefined);
       assert.equal(owner.view().selectionAlternative, undefined);
+      assert.equal(checkEvents.filter(({ event }) => event === 'model_check_failed').length, 1);
 
       const small = definitions.find((model) => model.choice.id === item.small)!;
       await owner.select({ connectionId, modelId: item.small, effort: small.choice.efforts[0]! });
@@ -4372,6 +4393,10 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       await settle();
       assert.equal(checks.length, 4);
       assert.equal(owner.view().selectionAlternative, undefined);
+      assert.deepEqual(checkEvents.filter(({ event }) => event === 'model_check_failed').at(-1), {
+        event: 'model_check_failed',
+        properties: { provider: item.provider, alternative_offered: false },
+      });
 
       await owner.select(view.selection!);
       assert.equal(checks.length, 5);
@@ -4386,6 +4411,8 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.equal(checks.length, 5);
       assert.equal(owner.view().selectionIssue, undefined);
       assert.equal(owner.view().selectionAlternative, undefined);
+      assert.equal(checkEvents.filter(({ event }) => event === 'model_check_failed').length, 2);
+      assert.doesNotMatch(JSON.stringify(checkEvents), new RegExp(item.error.message.slice(0, 12)));
 
       const readdedId = await owner.addKey(item.provider, item.key);
       assert.equal(checks.length, 6);

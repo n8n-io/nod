@@ -547,6 +547,7 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
                 provider: source.provider in modelProviderNames ? source.provider : 'other',
                 entry: 'onboarding',
                 recommended: model.id === recommended(source)?.id,
+                source: 'alternative',
               });
             else capture('ui_error', { area: 'models', action: 'save' });
           });

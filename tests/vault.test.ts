@@ -2410,7 +2410,7 @@ session.settings.usageData=true;
 await act(async()=>button('Use Claude Haiku 5.5').click());
 await waitForModel(()=>modelSelected==='claude-haiku-5-5'&&button('Continue')?.disabled===false);
 const selectedEvent=analyticsEvents.find(event=>event.event==='model_selected');
-assert.deepEqual(selectedEvent&&{provider:selectedEvent.properties.provider,entry:selectedEvent.properties.entry,recommended:selectedEvent.properties.recommended},{provider:'anthropic',entry:'onboarding',recommended:false});
+assert.deepEqual(selectedEvent&&{provider:selectedEvent.properties.provider,entry:selectedEvent.properties.entry,recommended:selectedEvent.properties.recommended,source:selectedEvent.properties.source},{provider:'anthropic',entry:'onboarding',recommended:false,source:'alternative'});
 session.settings.usageData=false;
 modelSelected='synthetic-model';
 await act(async()=>root.unmount());

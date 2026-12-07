@@ -495,6 +495,7 @@ export function createModelService(options: {
     const modelId = state.selection!.modelId;
     const saved = credential(row);
     const port = saved?.type === 'endpoint' ? new URL(saved.url).port : undefined;
+    const capture = snapshotAnalytics(analytics);
     const check = selectionCheck()
       .catch(async (error: unknown) => {
         if (
@@ -542,6 +543,14 @@ export function createModelService(options: {
       .finally(() => {
         if (pendingCheck !== check) return;
         pendingCheck = undefined;
+        if (checkIssue)
+          capture?.({
+            event: 'model_check_failed',
+            properties: {
+              provider: analyticsModel(row.provider).provider,
+              alternative_offered: Boolean(checkAlternative),
+            },
+          });
         options.changed?.();
       });
     pendingCheck = check;
@@ -1733,12 +1742,16 @@ export function createModelService(options: {
     setRequestBudget(reserve: NonNullable<ModelAccess['reserve']>) {
       requestBudget = reserve;
     },
-    async setSelectionCheck(check: (model?: ModelSelection) => Promise<unknown>) {
+    setSelectionCheck(
+      check: (model?: ModelSelection) => Promise<unknown>,
+      capture?: CaptureAnalytics,
+    ) {
+      if (capture) analytics = capture;
       selectionCheck = check;
-      if (initialized)
-        await store
-          .read()
-          .then(checkSelection, (error: unknown) => logFailure('model_check_failed', error));
+      if (!initialized) return Promise.resolve();
+      return store
+        .read()
+        .then(checkSelection, (error: unknown) => logFailure('model_check_failed', error));
     },
     async resolve(
       auxiliary = false,
