@@ -636,7 +636,13 @@ function TrustRow({
           </span>
         ) : entry.pricing ? (
           <span className="usage-row-cost is-label">
-            {entry.pricing === 'plan' ? 'ChatGPT plan' : 'No price'}
+            {entry.pricing === 'plan'
+              ? entry.models?.some(
+                  (model) => model.billing === 'plan' && model.provider === 'anthropic',
+                )
+                ? 'Claude plan'
+                : 'ChatGPT plan'
+              : 'No price'}
           </span>
         ) : (
           <span />

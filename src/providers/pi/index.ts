@@ -862,7 +862,12 @@ export function createPiAgent(options: {
         compaction: budget.compaction,
         transport: 'sse',
         steeringMode: 'all',
-        cacheWarming: input.keepWarm ? 'idle' : 'streaming',
+        cacheWarming:
+          access?.provider === 'anthropic' && access.method === 'subscription'
+            ? 'off'
+            : input.keepWarm
+              ? 'idle'
+              : 'streaming',
         retry,
       });
       const extensionLoader = new DefaultResourceLoader({
