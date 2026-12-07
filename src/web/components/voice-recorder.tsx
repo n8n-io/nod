@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './icons';
-import { Button, keepFocusInside, PopoverPositioner } from './ui';
+import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from './ui';
 import {
   ActionMenuItem,
   actionMenuTabTarget,
@@ -90,7 +90,7 @@ export function MicrophonePicker({
   }, [open, setupOpen, recorder.microphoneId, selected?.deviceId, microphoneAccess]);
   useEffect(() => () => recorder.cancelMicrophoneDiscovery(), []);
   return (
-    <Popover.Root
+    <PopoverRoot
       open={open || setupOpen}
       onOpenChange={(value, details) => {
         if (!value && ['outside-press', 'focus-out'].includes(details.reason)) {
@@ -131,7 +131,7 @@ export function MicrophonePicker({
       </Tooltip>
       <Popover.Portal>
         <PopoverPositioner
-          className="action-menu-positioner"
+          className={setupOpen ? 'microphone-setup-positioner' : 'action-menu-positioner'}
           anchor={anchor}
           align="end"
           side="top"
@@ -240,7 +240,7 @@ export function MicrophonePicker({
           </Popover.Popup>
         </PopoverPositioner>
       </Popover.Portal>
-    </Popover.Root>
+    </PopoverRoot>
   );
 }
 

@@ -9,7 +9,7 @@ import {
   focusActionMenuItem,
 } from './action-menu';
 import { ModelProviderLogo } from './models';
-import { Button, PopoverPositioner, SearchField } from './ui';
+import { Button, PopoverPositioner, PopoverRoot, SearchField } from './ui';
 
 export const voiceProviderNames = {
   local: 'Free voices',
@@ -176,7 +176,7 @@ export function VoicePicker({
     return () => window.removeEventListener('blur', blur);
   }, [open, onOpenChange]);
   return (
-    <Popover.Root
+    <PopoverRoot
       open={open}
       onOpenChange={(next, details) => {
         if (!next && ['outside-press', 'focus-out'].includes(details.reason))
@@ -453,6 +453,6 @@ export function VoicePicker({
           </Popover.Popup>
         </PopoverPositioner>
       </Popover.Portal>
-    </Popover.Root>
+    </PopoverRoot>
   );
 }

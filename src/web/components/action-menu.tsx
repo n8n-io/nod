@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { cn } from '../lib/utils';
-import { PopoverPositioner } from './ui';
+import { PopoverPositioner, PopoverRoot } from './ui';
 
 function menuItems(element: HTMLElement) {
   return Array.from(
@@ -264,7 +264,7 @@ export function ActionMenu({
     return () => window.removeEventListener('blur', blur);
   }, [open]);
   return (
-    <Popover.Root
+    <PopoverRoot
       open={open}
       onOpenChange={(next, details) => {
         if (!next && ['outside-press', 'focus-out'].includes(details.reason))
@@ -363,6 +363,6 @@ export function ActionMenu({
           />
         </PopoverPositioner>
       </Popover.Portal>
-    </Popover.Root>
+    </PopoverRoot>
   );
 }

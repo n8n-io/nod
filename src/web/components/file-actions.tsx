@@ -7,7 +7,7 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import { copyImage, selectedText } from '../lib/clipboard';
 import { desktopFileAction, desktopFilesAvailable, nativeFileMenu } from '../lib/desktop';
 import { errorMessage } from '../lib/api';
-import { Button, PopoverPositioner } from './ui';
+import { Button, PopoverPositioner, PopoverRoot } from './ui';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from './action-menu';
@@ -203,7 +203,7 @@ export function FileActions({
     }
   }
   return (
-    <Popover.Root
+    <PopoverRoot
       open={Boolean(notice)}
       onOpenChange={(open, details) => {
         if (open) return;
@@ -395,7 +395,7 @@ export function FileActions({
           </Popover.Popup>
         </PopoverPositioner>
       </Popover.Portal>
-    </Popover.Root>
+    </PopoverRoot>
   );
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Popover } from '@base-ui/react/popover';
 import { actionMenuTabTarget } from './action-menu';
 import { Check, ChevronDown } from './icons';
-import { Button, PopoverPositioner, SearchField } from './ui';
+import { Button, PopoverPositioner, PopoverRoot, SearchField } from './ui';
 import { Tooltip } from './tooltip';
 
 function searchText(value: string) {
@@ -133,7 +133,7 @@ export function SearchPicker(props: SearchPickerProps) {
     if (open) scrollActiveIntoView();
   }, [open, activeValue, query, scrollActiveIntoView]);
   return (
-    <Popover.Root open={open} onOpenChange={(next) => changeOpen(next)} modal>
+    <PopoverRoot open={open} onOpenChange={(next) => changeOpen(next)} modal>
       <Tooltip content={label}>
         <Popover.Trigger
           ref={trigger}
@@ -350,6 +350,6 @@ export function SearchPicker(props: SearchPickerProps) {
           </Popover.Popup>
         </PopoverPositioner>
       </Popover.Portal>
-    </Popover.Root>
+    </PopoverRoot>
   );
 }

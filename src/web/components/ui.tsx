@@ -98,7 +98,42 @@ export const Input = React.forwardRef<
   );
 });
 Input.displayName = 'Input';
-export const Dialog = DialogPrimitive.Root;
+function useUnmountOnClose(open: boolean | undefined) {
+  const actions = React.useRef<DialogPrimitive.Root.Actions & Popover.Root.Actions>(null);
+  React.useLayoutEffect(() => {
+    if (open === false) actions.current?.unmount();
+  }, [open]);
+  return actions;
+}
+
+export function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
+  const actions = useUnmountOnClose(props.open);
+  return (
+    <DialogPrimitive.Root
+      {...props}
+      actionsRef={actions}
+      onOpenChange={(open, details) => {
+        onOpenChange?.(open, details);
+        if (!open) actions.current?.unmount();
+      }}
+    />
+  );
+}
+
+export function PopoverRoot({ onOpenChange, ...props }: Popover.Root.Props) {
+  const actions = useUnmountOnClose(props.open);
+  return (
+    <Popover.Root
+      {...props}
+      actionsRef={actions}
+      onOpenChange={(open, details) => {
+        onOpenChange?.(open, details);
+        if (!open) actions.current?.unmount();
+      }}
+    />
+  );
+}
+
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;

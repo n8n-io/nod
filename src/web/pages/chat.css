@@ -407,6 +407,9 @@
   font-size: 12px;
   line-height: 1.5;
 }
+.microphone-setup-positioner {
+  z-index: 55;
+}
 .microphone-setup {
   z-index: 55;
   width: min(280px, calc(100vw - 24px));
