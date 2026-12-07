@@ -1878,7 +1878,7 @@ export function createModelService(options: {
         routes.post('/api/models/oauth', async (request) => {
           const input = z
             .object({
-              provider: z.enum(['openai', 'openrouter']),
+              provider: z.enum(['openai', 'anthropic', 'openrouter']),
               connectionId: z.uuid().optional(),
             })
             .strict()

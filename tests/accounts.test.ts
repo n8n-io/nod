@@ -5597,7 +5597,16 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         }),
       }),
     });
-    const signIn = await owner.start('anthropic');
+    const app = Fastify();
+    owner.register(app);
+    t.after(() => app.close());
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/models/oauth',
+      payload: { provider: 'anthropic' },
+    });
+    assert.equal(started.statusCode, 200, started.body);
+    const signIn = started.json();
     assert.equal(signIn.url, undefined);
     assert.equal(owner.signInStatus(signIn.attempt).status, 'waiting');
     await assert.rejects(
@@ -6726,7 +6735,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     owner.register(app);
     t.after(() => app.close());
     for (const payload of [
-      { provider: 'anthropic' },
+      { provider: 'google' },
       { provider: 'openrouter', connectionId: randomUUID() },
     ]) {
       const rejected = await app.inject({ method: 'POST', url: '/api/models/oauth', payload });
