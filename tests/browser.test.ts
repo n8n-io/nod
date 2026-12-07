@@ -1376,6 +1376,73 @@ test('a browser that stops answering is restarted once running steps finish, nev
   const profile = join(directory, 'runtime', 'profiles', 'owner');
   const pids: number[] = [];
   const lock = join(profile, 'SingletonLock');
+  const cdpSockets = new Set<Socket>();
+  const cdpServer = createHttpServer();
+  let cdpHung = false;
+  cdpServer.on('upgrade', (request, socket: Socket) => {
+    const accept = createHash('sha1')
+      .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    cdpSockets.add(socket);
+    socket.on('close', () => cdpSockets.delete(socket));
+    const send = (message: unknown) => {
+      const data = Buffer.from(JSON.stringify(message));
+      const header =
+        data.length < 126
+          ? Buffer.from([0x81, data.length])
+          : Buffer.from([0x81, 126, (data.length >> 8) & 0xff, data.length & 0xff]);
+      socket.write(Buffer.concat([header, data]));
+    };
+    let buffer = Buffer.alloc(0);
+    socket.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= 2) {
+        let length = buffer[1]! & 0x7f;
+        let offset = 2;
+        if (length === 126) {
+          if (buffer.length < 4) return;
+          length = buffer.readUInt16BE(2);
+          offset = 4;
+        }
+        if (buffer.length < offset + 4 + length) return;
+        const mask = buffer.subarray(offset, offset + 4);
+        const payload = Buffer.from(buffer.subarray(offset + 4, offset + 4 + length));
+        for (let index = 0; index < payload.length; index++) payload[index]! ^= mask[index % 4]!;
+        const opcode = buffer[0]! & 0x0f;
+        buffer = buffer.subarray(offset + 4 + length);
+        if (opcode === 8) return void socket.end();
+        if (opcode !== 1) continue;
+        const message = JSON.parse(payload.toString()) as { id: number; method: string };
+        if (message.method === 'Target.getTargets' && cdpHung) {
+          send({ id: message.id, error: { message: 'Target.getTargets failed' } });
+          continue;
+        }
+        if (message.method === 'Target.createTarget') {
+          const targetId = 'fixture-session-root';
+          send({
+            method: 'Target.targetCreated',
+            params: { targetInfo: { targetId, type: 'page' } },
+          });
+          send({ id: message.id, result: { targetId } });
+          continue;
+        }
+        if (message.method === 'Target.getTargets') {
+          send({
+            id: message.id,
+            result: { targetInfos: [{ targetId: 'fixture-session-root', type: 'page' }] },
+          });
+          continue;
+        }
+        send({ id: message.id, result: {} });
+      }
+    });
+  });
+  await new Promise<void>((resolve) => cdpServer.listen(0, '127.0.0.1', resolve));
+  const cdpPort = (cdpServer.address() as { port: number }).port;
+  const cdpUrl = `ws://127.0.0.1:${cdpPort}/devtools/browser/owner`;
   const browser = async () => {
     const chrome = spawn(
       process.execPath,
@@ -1402,10 +1469,29 @@ test('a browser that stops answering is restarted once running steps finish, nev
     dataRoot: directory,
     run: async (executable, args, input) => {
       const owned = ownerBrowserCommand(args);
-      if (owned) return owned;
+      if (owned) {
+        if (args.includes('cdp-url'))
+          return {
+            stdout: JSON.stringify({ success: true, data: { cdpUrl } }),
+            stderr: '',
+            exitCode: 0,
+          };
+        return owned;
+      }
       if (hung && args[args.indexOf('--idle-timeout') + 2] === 'open')
         throw new RuntimeTimeLimitError();
-      return fixture.run(executable, args, input);
+      const result = await fixture.run(executable, args, input);
+      if (args[args.indexOf('--idle-timeout') + 2] === 'open') {
+        const parsed = JSON.parse(result.stdout) as { data?: Record<string, unknown> };
+        return {
+          ...result,
+          stdout: JSON.stringify({
+            ...parsed,
+            data: { ...parsed.data, targetId: 'fixture-session-root' },
+          }),
+        };
+      }
+      return result;
     },
     onDaemonCommand: async (command) => {
       if (!slow || command.action !== 'snapshot') return;
@@ -1425,11 +1511,15 @@ test('a browser that stops answering is restarted once running steps finish, nev
     hung = false;
     await computer.hold('chat', false);
     await open('chat');
+    await open('existing');
     slow = true;
     const reading = computer.act('chat', { action: 'snapshot' });
     await reached.promise;
     hung = true;
-    const restarted = assert.rejects(open('task'), { code: 'browser_restarted' });
+    cdpHung = true;
+    const restarted = assert.rejects(computer.act('existing', { action: 'snapshot' }), {
+      code: 'browser_restarted',
+    });
     await delay(600);
     assert.equal(running(), true);
     step.resolve();
@@ -1437,6 +1527,7 @@ test('a browser that stops answering is restarted once running steps finish, nev
     await restarted;
     assert.equal(running(), false);
     hung = false;
+    cdpHung = false;
     slow = false;
     await browser();
     assert.equal((await open('chat')).url, 'https://1.1.1.1/login');
@@ -1449,6 +1540,8 @@ test('a browser that stops answering is restarted once running steps finish, nev
         process.kill(pid, 'SIGKILL');
       } catch {}
     await computer.dispose().catch(() => {});
+    for (const socket of cdpSockets) socket.destroy();
+    await new Promise<void>((resolve) => cdpServer.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
   }
 });
