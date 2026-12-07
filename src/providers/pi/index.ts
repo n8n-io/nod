@@ -378,7 +378,7 @@ function ownerContextCopies(ownerContext: string | undefined) {
   };
 }
 
-function draft2020Tools(pi: ExtensionAPI) {
+function normalizeToolSchemas(pi: ExtensionAPI) {
   pi.on('context_with_system', ({ messages }) => ({
     messages: messages.map((message) =>
       message.role === 'system' && message.toolsAdded
@@ -932,7 +932,7 @@ export function createPiAgent(options: {
             : []),
           earlierResults(requestStart(manager)),
           recentImages,
-          draft2020Tools,
+          normalizeToolSchemas,
           audioContext(manager, readsNativeAudio(model) && Boolean(input.readAudio)),
           threadPromptCache(input.threadId),
           ...(keepCache || scheduleCache

@@ -3882,6 +3882,7 @@ test('external regex removal keeps valid compound arguments and shared definitio
       Compile(providerInput as never).Check(candidate),
     );
   }
+  assert.deepEqual(providerToolSchema({ const: undefined }), {});
 });
 
 test(

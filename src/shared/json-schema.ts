@@ -232,7 +232,7 @@ const draft2020 = Compile(
   Meta['https://json-schema.org/draft/2020-12/schema'] as Parameters<typeof Compile>[0],
 );
 
-export function draft2020Schema(value: unknown): unknown {
+function draft2020Schema(value: unknown): unknown {
   if (draft2020.Check(value)) return value;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(
@@ -336,11 +336,13 @@ function normalizeProviderSchema(value: unknown, propertyMap = false): unknown {
   if (Object.hasOwn(result, 'const')) {
     const literal = result.const;
     delete result.const;
-    result.enum = Array.isArray(result.enum)
-      ? result.enum.some((item) => isDeepStrictEqual(item, literal))
-        ? [literal]
-        : []
-      : [literal];
+    if (literal !== undefined) {
+      result.enum = Array.isArray(result.enum)
+        ? result.enum.some((item) => isDeepStrictEqual(item, literal))
+          ? [literal]
+          : []
+        : [literal];
+    }
   }
 
   if (
