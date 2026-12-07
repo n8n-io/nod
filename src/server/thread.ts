@@ -87,7 +87,12 @@ import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
 import { lockKey } from './locks.ts';
 import { redactSecretText } from './redaction.ts';
-import { backgroundVisibilitySql, loadConversationLanguage } from './communication.ts';
+import {
+  backgroundBoundarySql,
+  backgroundVisibilitySql,
+  loadConversationLanguage,
+  ownerTaskSources,
+} from './communication.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
@@ -1239,7 +1244,10 @@ export async function cancelTurns(
     ids: current.rows.map((row) => row.id as string),
     browsers: [
       ...new Set(
-        current.rows.map((row) => row.session_id as string).filter((id) => id !== threadId),
+        [
+          ...current.rows.map((row) => row.session_id as string),
+          ...tasks.map((task) => task.sessionId),
+        ].filter((id) => id !== threadId),
       ),
     ],
   };
@@ -1747,7 +1755,7 @@ async function failTurn(
     type,
   }: {
     next?: string;
-    failure?: 'model' | 'offline' | 'unknown';
+    failure?: 'model' | 'offline' | 'connection_service' | 'unknown';
     contextExhausted?: boolean;
     cause?: Pick<ScheduleRunPresentation, 'reason' | 'code' | 'link'>;
     onlyExpired?: boolean;
@@ -2179,7 +2187,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
     pool.query(
       `WITH seen AS (SELECT max(started_at) AS at FROM turns
          WHERE owner_id=$1 AND thread_id=$2 AND session_id=$6 AND id<>$4),
-       boundary AS (SELECT created_at AS at,parent_turn_id,message_id FROM turns WHERE owner_id=$1 AND thread_id=$2 AND id=$4)
+       ${backgroundBoundarySql('$1', '$2', '$4')}
        SELECT role,text,audio_caption AS "audioCaption",created_at AS "createdAt",reaction,attachments,presentation,answer_choices AS "answerChoices",unseen,turn_id AS "turnId" FROM (
        SELECT m.role,m.text,m.audio_caption,m.created_at,m.id,m.reaction,m.attachments,m.presentation,m.answer_choices,m.turn_id,
        COALESCE(u.background AND m.created_at > COALESCE(seen.at,'-infinity'),false) AS unseen
@@ -2361,7 +2369,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     'failed';
   let waitingReason: 'question' | 'approval' | 'credentials' | undefined;
   let limited = false;
-  let failure: 'model' | 'offline' | 'unknown' = 'unknown';
+  let failure: 'model' | 'offline' | 'connection_service' | 'unknown' = 'unknown';
   let modelFailure: ModelFailure = { kind: 'unknown' };
   let modelOutput = false;
   let settledTurn = false;
@@ -2553,7 +2561,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     let rolledBack = false;
     const assets = await fetchPresentationAssets(presentation);
     const references = replyFileReferences(text);
-    const stagedFiles = new Map<string, { bytes: Buffer; fileName: string; mimeType: string }>();
+    const stagedFiles = new Map<
+      string,
+      { bytes: Buffer; resolved: ReturnType<typeof artifacts.resolvePublication> }
+    >();
     const skippedPaths = new Set<string>();
     for (const reference of references) {
       const path = posix.resolve(`/workspace/${threadId}`, reference.path);
@@ -2566,11 +2577,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         const bytes = Buffer.from(
           await read(threadId, resolved.relativePath, fileBytes, 'publication'),
         );
-        stagedFiles.set(path, {
-          bytes,
-          fileName: resolved.fileName,
-          mimeType: resolved.mimeType,
-        });
+        stagedFiles.set(path, { bytes, resolved });
       } catch (error) {
         if (signal.aborted) throw error;
         skippedPaths.add(path);
@@ -2594,14 +2601,24 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             if (!staged) continue;
             await client.query('SAVEPOINT reply_file');
             try {
-              artifact = await artifacts.storeArtifact(
-                staged.bytes,
-                staged.fileName,
-                staged.mimeType,
+              const plan = await artifacts.planArtifact(
                 threadId,
+                staged.resolved,
+                staged.bytes,
                 client,
-                (remove) => cleanup.push(remove),
               );
+              artifact =
+                plan.existing ??
+                (await artifacts.storeArtifact(
+                  staged.bytes,
+                  staged.resolved.fileName,
+                  staged.resolved.mimeType,
+                  threadId,
+                  client,
+                  (remove) => cleanup.push(remove),
+                  false,
+                  plan.version,
+                ));
               await client.query('RELEASE SAVEPOINT reply_file');
             } catch (error) {
               if (signal.aborted) throw error;
@@ -2655,6 +2672,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await dependencies.startTurn?.(ref);
     const taskContext = await dependencies.taskContext?.(ref);
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
+    const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
     const workspacePath = join(dataRoot, 'workspaces', threadId);
     await mkdir(workspacePath, { recursive: true });
@@ -2751,7 +2769,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       const uploads = ids.length
         ? (
             await pool.query(
-              'SELECT id,name,mime_type FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND deleting_at IS NULL',
+              'SELECT id,name,mime_type,artifact_group_id,artifact_version FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[]) AND deleting_at IS NULL',
               [ownerId, ids],
             )
           ).rows
@@ -2776,6 +2794,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           mimeType: upload.mime_type,
           ...(name ? { workspaceFile: `/workspace/${threadId}/${name}` } : {}),
           ...(source ? { source } : {}),
+          ...(upload.artifact_group_id
+            ? { version: { id: upload.artifact_group_id, version: upload.artifact_version } }
+            : {}),
         });
       }
       return staged;
@@ -3151,25 +3172,46 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           : async () =>
               !(await Promise.resolve(dependencies.spendingLimit?.()).catch(() => true)) &&
               hasQueuedMessages(turn.session_id, turn.channel),
+      currentLanguage:
+        turn.background && ownerTask
+          ? () =>
+              loadConversationLanguage(pool, ownerId, threadId, undefined, {
+                turnId,
+                sessionId: turn.session_id,
+              })
+          : undefined,
       createAudio: async (text) => {
         explicitAudio = true;
         const audio = await fenced(() => dependencies.speech.synthesize(text, signal))();
         return attach(audio.bytes, audio.fileName, audio.mimeType);
       },
-      publish: async (path, name) => {
+      publish: async (path, name, target) => {
         const read = dependencies.readArtifact;
         if (!read) throw new Error('Workspace file delivery is unavailable.');
         const targetPath = taskContext
           ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
           : path;
-        const resolved = artifacts.resolvePublication(threadId, targetPath, name);
+        const resolved = artifacts.resolvePublication(threadId, targetPath, name, target);
         await ensureCurrent();
         const bytes = Buffer.from(
           await read(threadId, resolved.relativePath, fileBytes, 'publication'),
         );
-        const artifact = await current((client) =>
-          artifacts.storeArtifact(bytes, resolved.fileName, resolved.mimeType, threadId, client),
-        );
+        const artifact = await current(async (client) => {
+          const plan = await artifacts.planArtifact(threadId, resolved, bytes, client, target);
+          return (
+            plan.existing ??
+            artifacts.storeArtifact(
+              bytes,
+              resolved.fileName,
+              resolved.mimeType,
+              threadId,
+              client,
+              undefined,
+              false,
+              plan.version,
+            )
+          );
+        });
         published.set(
           posix.resolve(
             `/workspace/${threadId}${taskContext ? `/tasks/${taskContext.id}` : ''}`,
@@ -3207,7 +3249,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       },
       publishBrowserFile: attachFile,
     });
-    if (!['succeeded', 'waiting_credentials', 'waiting_user'].includes(result.status))
+    if (!['succeeded', 'failed', 'waiting_credentials', 'waiting_user'].includes(result.status))
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
@@ -3307,6 +3349,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       afterRollback(client, () => {
         questionRolledBack = true;
       });
+      if (result.status === 'failed') return;
       if (result.status === 'succeeded') {
         await cardInteractions.fulfillSession(client, turn.session_id);
         if (!(await finishTurn(client, turnId, 'succeeded'))) return;
@@ -3394,6 +3437,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       return;
     }
     settledTurn = true;
+    if (result.status === 'failed' && !signal.aborted) {
+      outcome = 'failed';
+      failure = 'connection_service';
+      await failTurn(
+        turnId,
+        dependencies.present,
+        result.error ?? 'The connection service refused a scheduled app read.',
+        { expected: true, failure },
+      );
+      return;
+    }
     outcome = signal.aborted ? 'cancelled' : result.status;
     if (outcome === 'waiting_credentials') waitingReason = 'credentials';
     else if (outcome === 'waiting_user') waitingReason = result.waitingFor ?? 'question';
