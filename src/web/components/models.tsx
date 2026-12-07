@@ -834,11 +834,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
         <DialogContent
           id={`${keyErrorId}-dialog`}
           className={`model-connection-dialog${panel?.type === 'providers' ? ' model-provider-dialog' : ''}`}
-          aria-describedby={undefined}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
-          }}
+          finalFocus={() => (trigger.current?.isConnected ? trigger.current : false)}
         >
           <DialogTitle tabIndex={-1} className="model-dialog-title">
             {panelProvider && <ModelProviderLogo provider={panelProvider} size={24} />}
@@ -1536,16 +1532,9 @@ export function ModelPicker({
       >
         <DialogContent
           className="model-picker-dialog"
-          aria-describedby={undefined}
           onKeyDown={navigate}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            searchInput.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (!manage) trigger.current?.focus();
-          }}
+          initialFocus={searchInput}
+          finalFocus={() => (manage ? false : (trigger.current ?? false))}
         >
           <DialogTitle>{target?.title ?? 'Choose a model'}</DialogTitle>
           <p className="field-hint">
@@ -1785,11 +1774,7 @@ export function ModelPicker({
       <Dialog open={manage} onOpenChange={setManage}>
         <DialogContent
           className="model-settings-dialog"
-          aria-describedby={undefined}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            trigger.current?.focus();
-          }}
+          finalFocus={() => trigger.current ?? false}
         >
           <DialogTitle>Models</DialogTitle>
           <ModelSettings />

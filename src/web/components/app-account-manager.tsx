@@ -123,14 +123,18 @@ export function AppAccountManager({
     }
   }
 
-  function restoreAccountFocus() {
+  function accountFocusTarget() {
     const id = accountTrigger.current?.dataset.disconnectAccount;
     const previous = Array.from(
       title.current
         ?.closest('[role="dialog"]')
         ?.querySelectorAll<HTMLButtonElement>('[data-disconnect-account]') ?? [],
     ).find((button) => button.dataset.disconnectAccount === id);
-    const target = previous ?? title.current;
+    return previous ?? title.current;
+  }
+
+  function restoreAccountFocus() {
+    const target = accountFocusTarget();
     if (target?.isConnected) target.focus({ preventScroll: true });
     else onRestoreFocus();
   }
@@ -155,30 +159,26 @@ export function AppAccountManager({
     <>
       <Dialog
         open={Boolean(group?.accounts.length) && !suspended && !selected}
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
+          if (!open && details.reason === 'escape-key' && editingName) {
+            details.cancel();
+            if (!savingName) finishRenaming();
+            return;
+          }
           if (!open && !selected && !savingName) onClose();
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open && !suspended && !selected) onRestoreFocus();
         }}
       >
         <DialogContent
           className="app-manage-dialog"
-          aria-describedby={undefined}
           aria-busy={savingName || undefined}
-          onEscapeKeyDown={(event) => {
-            if (!editingName) return;
-            event.preventDefault();
-            if (!savingName) finishRenaming();
-          }}
           onKeyDownCapture={(event) => {
             if (event.key !== 'Escape') onKeyboard?.();
           }}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            restoreAccountFocus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (!suspended && !selected) onRestoreFocus();
-          }}
+          initialFocus={accountFocusTarget}
+          finalFocus={false}
         >
           <div className="dialog-heading app-manage-heading">
             {group && <ServiceLogo {...group.service} size={28} />}
@@ -327,6 +327,9 @@ export function AppAccountManager({
         onOpenChange={(open) => {
           if (!open && !disconnecting) setSelected(undefined);
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) restoreAccountFocus();
+        }}
       >
         <DialogContent
           className="app-disconnect-dialog"
@@ -334,14 +337,8 @@ export function AppAccountManager({
           onKeyDownCapture={(event) => {
             if (event.key !== 'Escape') onKeyboard?.();
           }}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            keepAccount.current?.focus({ preventScroll: true });
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            restoreAccountFocus();
-          }}
+          initialFocus={keepAccount}
+          finalFocus={false}
         >
           <DialogTitle>
             Disconnect from{' '}

@@ -6,10 +6,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type HTMLAttributes,
   type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Slot } from '@radix-ui/react-slot';
+import { useRender } from '@base-ui/react/use-render';
 
 let dismissActive: (() => void) | undefined;
 const forcedHints = new Set<string>();
@@ -224,46 +225,49 @@ export function Tooltip({
   const description = [child.props['aria-describedby'], visible && content ? id : undefined]
     .filter(Boolean)
     .join(' ');
+  const triggerProps = {
+    'aria-describedby': description || undefined,
+    'data-tooltip-trigger': content ? id : undefined,
+    onPointerEnter: (event) => {
+      if (
+        event.pointerType !== 'mouse' ||
+        (event.target instanceof Element &&
+          event.target.closest('[data-tooltip-trigger]') !== anchor.current)
+      )
+        return;
+      hovered.current = true;
+      dismissed.current = false;
+      show(delay);
+    },
+    onPointerLeave: () => {
+      hovered.current = false;
+      dismissed.current = false;
+      leave();
+    },
+    onPointerDown: dismiss,
+    onPointerCancel: dismiss,
+    onFocus: () => {
+      if (!hasKeyboardFocus()) return;
+      dismissed.current = false;
+      show(0);
+    },
+    onBlur: () => {
+      dismissed.current = false;
+      hide();
+    },
+    onKeyDown: (event) => {
+      if (['Escape', 'Enter', ' ', 'Tab'].includes(event.key)) dismiss();
+    },
+    onClick: dismiss,
+  } satisfies HTMLAttributes<HTMLElement> & { 'data-tooltip-trigger'?: string };
+  const trigger = useRender({
+    render: cloneElement(child, { title: undefined, 'aria-describedby': description || undefined }),
+    ref: anchor,
+    props: triggerProps,
+  });
   return (
     <>
-      <Slot
-        ref={anchor}
-        aria-describedby={description || undefined}
-        data-tooltip-trigger={content ? id : undefined}
-        onPointerEnter={(event) => {
-          if (
-            event.pointerType !== 'mouse' ||
-            (event.target instanceof Element &&
-              event.target.closest('[data-tooltip-trigger]') !== anchor.current)
-          )
-            return;
-          hovered.current = true;
-          dismissed.current = false;
-          show(delay);
-        }}
-        onPointerLeave={() => {
-          hovered.current = false;
-          dismissed.current = false;
-          leave();
-        }}
-        onPointerDown={dismiss}
-        onPointerCancel={dismiss}
-        onFocus={() => {
-          if (!hasKeyboardFocus()) return;
-          dismissed.current = false;
-          show(0);
-        }}
-        onBlur={() => {
-          dismissed.current = false;
-          hide();
-        }}
-        onKeyDown={(event) => {
-          if (['Escape', 'Enter', ' ', 'Tab'].includes(event.key)) dismiss();
-        }}
-        onClick={dismiss}
-      >
-        {cloneElement(child, { title: undefined, 'aria-describedby': description || undefined })}
-      </Slot>
+      {trigger}
       {visible &&
         content &&
         createPortal(

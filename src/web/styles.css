@@ -344,7 +344,7 @@ input[type='range']:disabled {
     min-height: 44px;
   }
 }
-.input[data-state='open'],
+.input[data-popup-open],
 .input:focus-visible {
   border-color: var(--focus-border);
   box-shadow: var(--focus-halo);

@@ -344,24 +344,22 @@ export function ScheduleEditor({
         if (!change.busy) setEditing(open ? { ...schedule } : null);
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={change.busy}
-          aria-label={`Edit schedule ${schedule.title}`}
-        >
-          <Pencil size={16} aria-hidden="true" />
-          Edit schedule
-        </Button>
+      <DialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={change.busy}
+            aria-label={`Edit schedule ${schedule.title}`}
+          />
+        }
+      >
+        <Pencil size={16} aria-hidden="true" />
+        Edit schedule
       </DialogTrigger>
       {editing && (
-        <DialogContent
-          className="schedule-editor-dialog"
-          aria-describedby={undefined}
-          aria-busy={change.busy}
-        >
+        <DialogContent className="schedule-editor-dialog" aria-busy={change.busy}>
           <DialogTitle>Edit schedule</DialogTitle>
           <ScheduleEditorForm schedule={editing} change={change} onClose={() => setEditing(null)} />
         </DialogContent>

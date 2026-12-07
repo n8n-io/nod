@@ -398,7 +398,7 @@ export function Artifacts() {
           if (!open && !busy) setDeleting(null);
         }}
       >
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent>
           <DialogTitle>Delete {deleting?.title}?</DialogTitle>
           <p className="field-hint">
             Every version is deleted and the artifact is removed from the chat it was made in. This

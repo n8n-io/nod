@@ -63,10 +63,7 @@ export function ManualMcpDialog({
       <DialogContent
         className="app-discovery-dialog"
         aria-busy={saving}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!continuing.current) returnFocus()?.focus({ preventScroll: true });
-        }}
+        finalFocus={() => (continuing.current ? false : (returnFocus() ?? false))}
       >
         <div className="app-discovery-heading">
           <span className="app-discovery-logo">

@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { LoaderCircle, Search, X } from './icons';
 import { cn } from '../lib/utils';
@@ -25,26 +25,26 @@ export function Button({
   className,
   variant,
   size,
-  asChild = false,
+  render,
   title,
   shortcut,
   tooltipSide,
   tooltipDelay,
   ...props
-}: React.ComponentProps<'button'> &
+}: useRender.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
-    asChild?: boolean;
     shortcut?: string;
     tooltipSide?: TooltipProps['side'];
     tooltipDelay?: number;
   }) {
-  const Component = asChild ? Slot : 'button';
-  const control = (
-    <Component className={cn(buttonVariants({ variant, size }), className)} {...props} />
-  );
+  const control = useRender({
+    defaultTagName: 'button',
+    render,
+    props: { ...props, className: cn(buttonVariants({ variant, size }), className) },
+  });
   return (
     <Tooltip content={title} shortcut={shortcut} side={tooltipSide} delay={tooltipDelay}>
-      {props.disabled && title && !asChild ? (
+      {props.disabled && title && !render ? (
         <span className="tooltip-disabled-trigger" tabIndex={0}>
           {control}
         </span>
@@ -108,11 +108,11 @@ export function DialogContent({
   className,
   children,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+}: Omit<DialogPrimitive.Popup.Props, 'className'> & { className?: string }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="dialog-overlay" />
-      <DialogPrimitive.Content className={cn('dialog-content', className)} {...props}>
+      <DialogPrimitive.Backdrop className="dialog-overlay" forceRender />
+      <DialogPrimitive.Popup className={cn('dialog-content', className)} {...props}>
         {children}
         <DialogPrimitive.Close
           className="button button-ghost button-icon dialog-close"
@@ -120,7 +120,7 @@ export function DialogContent({
         >
           <X size={16} />
         </DialogPrimitive.Close>
-      </DialogPrimitive.Content>
+      </DialogPrimitive.Popup>
     </DialogPrimitive.Portal>
   );
 }

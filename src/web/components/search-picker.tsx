@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import * as Popover from '@radix-ui/react-popover';
+import { Popover } from '@base-ui/react/popover';
 import { Check, ChevronDown } from './icons';
 import { Button, SearchField } from './ui';
 import { Tooltip } from './tooltip';
@@ -102,6 +102,7 @@ export function SearchPicker(props: SearchPickerProps) {
   const changeOpen = (next: boolean) => {
     setOpen(next);
     if (next) {
+      tabTarget.current = null;
       revealActive.current = true;
       setQuery('');
       setActive(firstSelected);
@@ -131,7 +132,7 @@ export function SearchPicker(props: SearchPickerProps) {
     if (open) scrollActiveIntoView();
   }, [open, activeValue, query, scrollActiveIntoView]);
   return (
-    <Popover.Root open={open} onOpenChange={changeOpen} modal>
+    <Popover.Root open={open} onOpenChange={(next) => changeOpen(next)} modal>
       <Tooltip content={label}>
         <Popover.Trigger
           ref={trigger}
@@ -172,195 +173,193 @@ export function SearchPicker(props: SearchPickerProps) {
         </Popover.Trigger>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content
-          className="search-picker-panel menu"
-          data-multiple={props.multiple || undefined}
-          aria-label={labels.choose}
+        <Popover.Positioner
+          className="search-picker-positioner"
           align="end"
           sideOffset={7}
           collisionPadding={12}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            search.current?.focus({ preventScroll: true });
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (tabTarget.current?.isConnected) {
-              tabTarget.current.focus();
-            } else if (trigger.current?.disabled) restoreFocus.current = true;
-            else trigger.current?.focus({ preventScroll: true });
-            tabTarget.current = null;
-          }}
-          onKeyDown={(event) => {
-            if (
-              event.key !== 'Tab' ||
-              event.defaultPrevented ||
-              event.nativeEvent.isComposing ||
-              event.altKey ||
-              event.ctrlKey ||
-              event.metaKey
-            )
-              return;
-            const panel = event.currentTarget;
-            const scope = trigger.current?.closest('[role="dialog"]') ?? document.body;
-            const candidates = [
-              ...scope.querySelectorAll<HTMLElement>('button,a,input,select,textarea,[tabindex]'),
-            ].filter(
-              (candidate) =>
-                candidate.tabIndex >= 0 &&
-                !candidate.matches(':disabled') &&
-                !candidate.closest('[hidden],[inert]') &&
-                candidate.getClientRects().length > 0 &&
-                getComputedStyle(candidate).visibility !== 'hidden',
-            );
-            const inside = [...panel.querySelectorAll<HTMLElement>('input,button')].filter(
-              (candidate) => candidate.tabIndex >= 0 && !candidate.matches(':disabled'),
-            );
-            const target = event.target as HTMLElement;
-            const boundary = event.shiftKey ? inside[0] : inside.at(-1);
-            if (target !== boundary) return;
-            event.preventDefault();
-            const outside = candidates.filter((candidate) => !panel.contains(candidate));
-            const index = outside.indexOf(trigger.current!);
-            tabTarget.current = outside[index + (event.shiftKey ? -1 : 1)] ?? trigger.current;
-            setOpen(false);
-          }}
         >
-          <SearchField
-            className="search-picker-search"
-            inputRef={search}
-            type="text"
-            role="combobox"
-            aria-label={labels.search}
-            aria-autocomplete="list"
-            aria-expanded="true"
-            aria-controls={`${id}-options`}
-            aria-activedescendant={
-              activeValue !== undefined ? `${id}-option-${activeIndex}` : undefined
-            }
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={labels.placeholder}
-            value={query}
-            onChange={(event) => {
-              revealActive.current = true;
-              setQuery(event.target.value);
-              setActive('');
+          <Popover.Popup
+            className="search-picker-panel menu"
+            data-multiple={props.multiple || undefined}
+            aria-label={labels.choose}
+            initialFocus={search}
+            finalFocus={() => {
+              const target = tabTarget.current;
+              if (target?.isConnected) return target;
+              if (!trigger.current?.disabled) return trigger.current ?? false;
+              restoreFocus.current = true;
+              return false;
             }}
             onKeyDown={(event) => {
               if (
+                event.key !== 'Tab' ||
                 event.defaultPrevented ||
                 event.nativeEvent.isComposing ||
                 event.altKey ||
-                event.metaKey ||
                 event.ctrlKey ||
-                event.shiftKey
+                event.metaKey
               )
                 return;
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                if (activeValue !== undefined) select(activeValue);
-                return;
-              }
-              const next =
-                event.key === 'ArrowDown'
-                  ? (activeIndex + 1) % matches.length
-                  : event.key === 'ArrowUp'
-                    ? (activeIndex - 1 + matches.length) % matches.length
-                    : event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? matches.length - 1
-                        : null;
-              if (next !== null) {
-                event.preventDefault();
-                if (matches[next] !== undefined) {
-                  revealActive.current = true;
-                  setActive(matches[next]);
-                  if (matches[next] === activeValue) scrollActiveIntoView();
-                }
-              }
-            }}
-            clearLabel={labels.clear}
-            onClear={() => {
-              revealActive.current = true;
-              setQuery('');
-              setActive(firstSelected);
-              search.current?.focus({ preventScroll: true });
-            }}
-          />
-          <div
-            ref={observeOptions}
-            id={`${id}-options`}
-            role="listbox"
-            aria-label={labels.list}
-            aria-multiselectable={props.multiple || undefined}
-            className="search-picker-options"
-            onWheel={() => {
-              revealActive.current = false;
-            }}
-            onPointerDown={() => {
-              revealActive.current = false;
+              const panel = event.currentTarget;
+              const scope = trigger.current?.closest('[role="dialog"]') ?? document.body;
+              const candidates = [
+                ...scope.querySelectorAll<HTMLElement>('button,a,input,select,textarea,[tabindex]'),
+              ].filter(
+                (candidate) =>
+                  candidate.tabIndex >= 0 &&
+                  !candidate.matches(':disabled') &&
+                  !candidate.closest('[hidden],[inert]') &&
+                  candidate.getClientRects().length > 0 &&
+                  getComputedStyle(candidate).visibility !== 'hidden',
+              );
+              const inside = [...panel.querySelectorAll<HTMLElement>('input,button')].filter(
+                (candidate) => candidate.tabIndex >= 0 && !candidate.matches(':disabled'),
+              );
+              const target = event.target as HTMLElement;
+              const boundary = event.shiftKey ? inside[0] : inside.at(-1);
+              if (target !== boundary) return;
+              event.preventDefault();
+              const outside = candidates.filter((candidate) => !panel.contains(candidate));
+              const index = outside.indexOf(trigger.current!);
+              tabTarget.current = outside[index + (event.shiftKey ? -1 : 1)] ?? trigger.current;
+              setOpen(false);
             }}
           >
-            {matches.map((value, index) => (
-              <button
-                key={value}
-                id={`${id}-option-${index}`}
-                type="button"
-                role="option"
-                className="menu-item search-picker-option"
-                aria-selected={selectedValues.includes(value)}
-                data-active={value === activeValue}
-                tabIndex={-1}
-                onPointerMove={(event) => {
-                  if (event.pointerType === 'mouse') {
-                    revealActive.current = false;
-                    setActive(value);
+            <SearchField
+              className="search-picker-search"
+              inputRef={search}
+              type="text"
+              role="combobox"
+              aria-label={labels.search}
+              aria-autocomplete="list"
+              aria-expanded="true"
+              aria-controls={`${id}-options`}
+              aria-activedescendant={
+                activeValue !== undefined ? `${id}-option-${activeIndex}` : undefined
+              }
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={labels.placeholder}
+              value={query}
+              onChange={(event) => {
+                revealActive.current = true;
+                setQuery(event.target.value);
+                setActive('');
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.nativeEvent.isComposing ||
+                  event.altKey ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey
+                )
+                  return;
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  if (activeValue !== undefined) select(activeValue);
+                  return;
+                }
+                const next =
+                  event.key === 'ArrowDown'
+                    ? (activeIndex + 1) % matches.length
+                    : event.key === 'ArrowUp'
+                      ? (activeIndex - 1 + matches.length) % matches.length
+                      : event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? matches.length - 1
+                          : null;
+                if (next !== null) {
+                  event.preventDefault();
+                  if (matches[next] !== undefined) {
+                    revealActive.current = true;
+                    setActive(matches[next]);
+                    if (matches[next] === activeValue) scrollActiveIntoView();
                   }
-                }}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => select(value)}
-              >
-                {props.multiple && (
-                  <span className="search-picker-checkbox" aria-hidden="true">
-                    {selectedValues.includes(value) && <Check size={12} />}
-                  </span>
-                )}
-                <span className="search-picker-option-label">{labelOf(value)}</span>
-                {!props.multiple && selectedValues.includes(value) && (
-                  <Check size={16} aria-hidden="true" />
-                )}
-              </button>
-            ))}
-          </div>
-          {!matches.length && (
-            <p className="search-picker-empty" role="status">
-              {labels.empty}
-            </p>
-          )}
-          {props.multiple && (
-            <div className="search-picker-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!props.value.length}
-                onClick={() => {
-                  props.onChange([]);
-                  search.current?.focus({ preventScroll: true });
-                }}
-              >
-                Clear all
-              </Button>
-              <Popover.Close asChild>
-                <Button type="button" variant="secondary" size="sm">
-                  Done
-                </Button>
-              </Popover.Close>
+                }
+              }}
+              clearLabel={labels.clear}
+              onClear={() => {
+                revealActive.current = true;
+                setQuery('');
+                setActive(firstSelected);
+                search.current?.focus({ preventScroll: true });
+              }}
+            />
+            <div
+              ref={observeOptions}
+              id={`${id}-options`}
+              role="listbox"
+              aria-label={labels.list}
+              aria-multiselectable={props.multiple || undefined}
+              className="search-picker-options"
+              onWheel={() => {
+                revealActive.current = false;
+              }}
+              onPointerDown={() => {
+                revealActive.current = false;
+              }}
+            >
+              {matches.map((value, index) => (
+                <button
+                  key={value}
+                  id={`${id}-option-${index}`}
+                  type="button"
+                  role="option"
+                  className="menu-item search-picker-option"
+                  aria-selected={selectedValues.includes(value)}
+                  data-active={value === activeValue}
+                  tabIndex={-1}
+                  onPointerMove={(event) => {
+                    if (event.pointerType === 'mouse') {
+                      revealActive.current = false;
+                      setActive(value);
+                    }
+                  }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => select(value)}
+                >
+                  {props.multiple && (
+                    <span className="search-picker-checkbox" aria-hidden="true">
+                      {selectedValues.includes(value) && <Check size={12} />}
+                    </span>
+                  )}
+                  <span className="search-picker-option-label">{labelOf(value)}</span>
+                  {!props.multiple && selectedValues.includes(value) && (
+                    <Check size={16} aria-hidden="true" />
+                  )}
+                </button>
+              ))}
             </div>
-          )}
-        </Popover.Content>
+            {!matches.length && (
+              <p className="search-picker-empty" role="status">
+                {labels.empty}
+              </p>
+            )}
+            {props.multiple && (
+              <div className="search-picker-actions">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!props.value.length}
+                  onClick={() => {
+                    props.onChange([]);
+                    search.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  Clear all
+                </Button>
+                <Popover.Close render={<Button type="button" variant="secondary" size="sm" />}>
+                  Done
+                </Popover.Close>
+              </div>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   );

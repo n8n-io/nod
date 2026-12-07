@@ -121,23 +121,22 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
         else close();
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Delete schedule ${title}`}
-          title="Delete"
-          onClick={() => !uncertain && setError('')}
-        >
-          <Trash2 size={16} aria-hidden="true" />
-        </Button>
+      <DialogTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Delete schedule ${title}`}
+            title="Delete"
+            onClick={() => !uncertain && setError('')}
+          />
+        }
+      >
+        <Trash2 size={16} aria-hidden="true" />
       </DialogTrigger>
       <DialogContent
         className="delete-plan-dialog"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          document.querySelector<HTMLButtonElement>('[data-keep-plan]')?.focus();
-        }}
+        initialFocus={() => document.querySelector<HTMLButtonElement>('[data-keep-plan]')}
       >
         <DialogTitle>Delete schedule?</DialogTitle>
         <DialogDescription>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import * as Popover from '@radix-ui/react-popover';
+import { Popover } from '@base-ui/react/popover';
 
 export function StatementValue({
   text,
@@ -15,9 +15,11 @@ export function StatementValue({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger className="statement-value">{text}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="statement-pop" align="start" sideOffset={8} aria-label={label}>
-          {children(() => setOpen(false))}
-        </Popover.Content>
+        <Popover.Positioner className="statement-pop-positioner" align="start" sideOffset={8}>
+          <Popover.Popup className="statement-pop" aria-label={label}>
+            {children(() => setOpen(false))}
+          </Popover.Popup>
+        </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   );

@@ -10,7 +10,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import * as Popover from '@radix-ui/react-popover';
+import { Popover } from '@base-ui/react/popover';
 import { cn } from '../lib/utils';
 
 function menuItems(element: HTMLElement) {
@@ -77,7 +77,7 @@ export function actionMenuTabTarget(
     (item) =>
       item.tabIndex >= 0 &&
       !item.matches(':disabled') &&
-      !item.hasAttribute('data-radix-focus-guard') &&
+      !item.hasAttribute('data-base-ui-focus-guard') &&
       !item.closest('[hidden],[inert]') &&
       !menu?.contains(item) &&
       item.getClientRects().length > 0 &&
@@ -216,7 +216,7 @@ export function ActionMenu({
   matchTriggerWidth = false,
   className,
   contentClassName,
-  onCloseAutoFocus,
+  finalFocus,
 }: {
   label: string;
   trigger: ReactElement;
@@ -229,7 +229,7 @@ export function ActionMenu({
   matchTriggerWidth?: boolean;
   className?: string;
   contentClassName?: string;
-  onCloseAutoFocus?: ComponentProps<typeof Popover.Content>['onCloseAutoFocus'];
+  finalFocus?(): boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -263,13 +263,20 @@ export function ActionMenu({
     return () => window.removeEventListener('blur', blur);
   }, [open]);
   return (
-    <Popover.Root open={open} onOpenChange={changeOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && ['outside-press', 'focus-out'].includes(details.reason))
+          returnFocus.current = false;
+        changeOpen(next);
+      }}
+    >
       <span
         className={cn('action-menu-root', className)}
         data-match-trigger={matchTriggerWidth || undefined}
       >
         <Popover.Trigger
-          asChild
+          render={trigger}
           ref={triggerRef}
           disabled={disabled}
           aria-label={label}
@@ -291,71 +298,69 @@ export function ActionMenu({
             initialFocus.current = event.key === 'ArrowUp' ? 'last' : 'first';
             changeOpen(true);
           }}
-        >
-          {trigger}
-        </Popover.Trigger>
+        />
       </span>
       <Popover.Portal>
-        <Popover.Content
-          asChild
+        <Popover.Positioner
+          className="action-menu-positioner"
           align={align}
           side={side}
           sideOffset={8}
           collisionPadding={12}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            returnFocus.current = true;
-            tabTarget.current = null;
-            const items = content.current ? menuItems(content.current) : [];
-            const selected = items.find((item) => item.getAttribute('aria-checked') === 'true');
-            focusActionMenuItem(
-              selected ?? (initialFocus.current === 'last' ? items.at(-1) : items[0]),
-            );
-            initialFocus.current = 'first';
-          }}
-          onInteractOutside={() => {
-            returnFocus.current = false;
-          }}
-          onCloseAutoFocus={(event) => {
-            onCloseAutoFocus?.(event);
-            if (event.defaultPrevented) return;
-            event.preventDefault();
-            const target = tabTarget.current;
-            tabTarget.current = null;
-            if (!returnFocus.current) return;
-            if (target?.isConnected) target.focus({ preventScroll: true });
-            else if (triggerRef.current?.disabled) pendingFocus.current = true;
-            else triggerRef.current?.focus({ preventScroll: true });
-          }}
         >
-          <ActionMenuSurface
-            ref={content}
-            id={id}
-            aria-label={label}
-            className={contentClassName}
-            data-match-trigger={matchTriggerWidth || undefined}
-            onKeyDownCapture={(event) => {
-              if (
-                event.key !== 'Tab' ||
-                event.altKey ||
-                event.ctrlKey ||
-                event.metaKey ||
-                event.nativeEvent.isComposing
-              )
-                return;
-              event.preventDefault();
-              event.stopPropagation();
-              tabTarget.current = actionMenuTabTarget(
-                triggerRef.current,
-                event.shiftKey,
-                content.current,
+          <Popover.Popup
+            initialFocus={() => {
+              const menu = content.current;
+              if (!menu || menu.contains(document.activeElement)) return false;
+              returnFocus.current = true;
+              tabTarget.current = null;
+              const items = menuItems(menu);
+              const selected = items.find((item) => item.getAttribute('aria-checked') === 'true');
+              focusActionMenuItem(
+                selected ?? (initialFocus.current === 'last' ? items.at(-1) : items[0]),
               );
-              changeOpen(false);
+              initialFocus.current = 'first';
+              return false;
             }}
-          >
-            {typeof children === 'function' ? children(() => changeOpen(false)) : children}
-          </ActionMenuSurface>
-        </Popover.Content>
+            finalFocus={() => {
+              if (finalFocus?.() === false || !returnFocus.current) return false;
+              const target = tabTarget.current;
+              if (target?.isConnected) return target;
+              if (!triggerRef.current?.disabled) return triggerRef.current ?? false;
+              pendingFocus.current = true;
+              return false;
+            }}
+            render={
+              <ActionMenuSurface
+                ref={content}
+                id={id}
+                aria-label={label}
+                className={contentClassName}
+                data-match-trigger={matchTriggerWidth || undefined}
+                onKeyDownCapture={(event) => {
+                  if (
+                    event.key !== 'Tab' ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.nativeEvent.isComposing
+                  )
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  tabTarget.current = actionMenuTabTarget(
+                    triggerRef.current,
+                    event.shiftKey,
+                    content.current,
+                  );
+                  changeOpen(false);
+                }}
+              >
+                {typeof children === 'function' ? children(() => changeOpen(false)) : children}
+              </ActionMenuSurface>
+            }
+          />
+        </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   );

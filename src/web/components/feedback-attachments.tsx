@@ -981,7 +981,31 @@ function AttachmentEditor({
 
   return (
     <>
-      <Dialog open onOpenChange={(open) => !open && requestClose()}>
+      <Dialog
+        open
+        onOpenChange={(open, details) => {
+          if (open) return;
+          if (
+            details.reason === 'escape-key' &&
+            (pan.current || drawing.current || moving.current || draft)
+          ) {
+            details.cancel();
+            if (pan.current) {
+              endPan(true);
+              setSpaceHeld(false);
+            } else if (drawing.current) {
+              const pointer = drawing.current.pointer;
+              drawing.current = null;
+              if (canvas.current?.hasPointerCapture(pointer))
+                canvas.current.releasePointerCapture(pointer);
+              redraw();
+            } else if (moving.current) cancelMove();
+            else requestClose('comment');
+            return;
+          }
+          requestClose();
+        }}
+      >
         <DialogContent
           className="feedback-image-dialog"
           aria-describedby={description}
@@ -998,31 +1022,6 @@ function AttachmentEditor({
           onDrop={(event) => {
             event.stopPropagation();
             if (event.dataTransfer.files.length) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (pan.current) {
-              event.preventDefault();
-              endPan(true);
-              setSpaceHeld(false);
-              return;
-            }
-            if (drawing.current) {
-              event.preventDefault();
-              const pointer = drawing.current.pointer;
-              drawing.current = null;
-              if (canvas.current?.hasPointerCapture(pointer))
-                canvas.current.releasePointerCapture(pointer);
-              redraw();
-              return;
-            }
-            if (moving.current) {
-              event.preventDefault();
-              cancelMove();
-              return;
-            }
-            if (!draft) return;
-            event.preventDefault();
-            requestClose('comment');
           }}
           onKeyDown={(event) => {
             if (
@@ -1679,45 +1678,44 @@ function AttachmentEditor({
               {saving ? 'Saving…' : 'Save changes'}
             </Button>
           </footer>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={!!discard} onOpenChange={(open) => !open && setDiscard(undefined)}>
-        <DialogContent
-          className="feedback-image-discard"
-          aria-describedby={`${description}-discard`}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            (commentInput.current ?? canvas.current)?.focus({ preventScroll: true });
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-          onPaste={(event) => event.stopPropagation()}
-          onDrop={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-        >
-          <DialogTitle>Discard changes?</DialogTitle>
-          <p id={`${description}-discard`}>
-            {discard === 'comment'
-              ? 'Your comment has unsaved changes.'
-              : 'Your image has unsaved changes.'}
-          </p>
-          <div>
-            <Button type="button" variant="ghost" onClick={() => setDiscard(undefined)}>
-              Keep editing
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => {
-                if (discard === 'comment') closeComment();
-                else onClose();
-                setDiscard(undefined);
+          <Dialog open={!!discard} onOpenChange={(open) => !open && setDiscard(undefined)}>
+            <DialogContent
+              className="feedback-image-discard"
+              aria-describedby={`${description}-discard`}
+              finalFocus={() => commentInput.current ?? canvas.current}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') event.stopPropagation();
+              }}
+              onPaste={(event) => event.stopPropagation()}
+              onDrop={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
               }}
             >
-              Discard changes
-            </Button>
-          </div>
+              <DialogTitle>Discard changes?</DialogTitle>
+              <p id={`${description}-discard`}>
+                {discard === 'comment'
+                  ? 'Your comment has unsaved changes.'
+                  : 'Your image has unsaved changes.'}
+              </p>
+              <div>
+                <Button type="button" variant="ghost" onClick={() => setDiscard(undefined)}>
+                  Keep editing
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => {
+                    if (discard === 'comment') closeComment();
+                    else onClose();
+                    setDiscard(undefined);
+                  }}
+                >
+                  Discard changes
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </DialogContent>
       </Dialog>
     </>

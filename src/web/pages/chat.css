@@ -239,7 +239,7 @@
 }
 .action-menu-surface.microphone-picker {
   width: min(280px, calc(100vw - 24px));
-  max-height: min(320px, var(--radix-popover-content-available-height));
+  max-height: min(320px, var(--available-height));
 }
 .microphone-picker-heading,
 .microphone-picker > p[role='alert'] {

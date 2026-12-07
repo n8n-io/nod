@@ -438,7 +438,7 @@ export function VoiceConnections({
           if (!open && !models.busy) setDisconnecting(null);
         }}
       >
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent>
           <DialogTitle>Disconnect {modelProviderNames[provider]}?</DialogTitle>
           <p className="field-hint">
             Voices and models using this connection will need another account.

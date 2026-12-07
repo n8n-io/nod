@@ -1,6 +1,6 @@
 import { Tooltip } from './tooltip';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import * as Popover from '@radix-ui/react-popover';
+import { Popover } from '@base-ui/react/popover';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './icons';
 import { Button } from './ui';
@@ -92,148 +92,153 @@ export function MicrophonePicker({
   return (
     <Popover.Root
       open={open || setupOpen}
-      onOpenChange={(value) => {
+      onOpenChange={(value, details) => {
+        if (!value && ['outside-press', 'focus-out'].includes(details.reason)) {
+          restoreAnchorFocus.current = false;
+          tabTarget.current = null;
+        }
         if (setupOpen) onSetupOpenChange?.(value);
         else changeOpen(value);
       }}
     >
       <Tooltip content={hint} shortcut={shortcut}>
-        <Popover.Anchor asChild>
-          <span
-            ref={anchor}
-            className="composer-microphone tooltip-disabled-trigger"
-            tabIndex={triggerDisabled ? 0 : undefined}
-            aria-label={triggerDisabled ? hint : undefined}
-            onContextMenu={(event) => {
-              if (disabled) return;
+        <span
+          ref={anchor}
+          className="composer-microphone tooltip-disabled-trigger"
+          tabIndex={triggerDisabled ? 0 : undefined}
+          aria-label={triggerDisabled ? hint : undefined}
+          onContextMenu={(event) => {
+            if (disabled) return;
+            event.preventDefault();
+            onSetupOpenChange?.(false);
+            changeOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (
+              !disabled &&
+              (event.key === 'ContextMenu' ||
+                (event.shiftKey && event.key === 'F10') ||
+                (event.altKey && event.key === 'ArrowDown'))
+            ) {
               event.preventDefault();
               onSetupOpenChange?.(false);
               changeOpen(true);
-            }}
-            onKeyDown={(event) => {
-              if (
-                !disabled &&
-                (event.key === 'ContextMenu' ||
-                  (event.shiftKey && event.key === 'F10') ||
-                  (event.altKey && event.key === 'ArrowDown'))
-              ) {
-                event.preventDefault();
-                onSetupOpenChange?.(false);
-                changeOpen(true);
-              }
-            }}
-          >
-            {children}
-          </span>
-        </Popover.Anchor>
+            }
+          }}
+        >
+          {children}
+        </span>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Content
-          ref={observePanel}
-          className={setupOpen ? 'microphone-setup' : 'microphone-picker menu action-menu-surface'}
-          data-analytics-private
-          role={setupOpen ? 'dialog' : 'menu'}
-          aria-label={setupOpen ? 'Audio messages' : 'Microphone'}
+        <Popover.Positioner
+          className="action-menu-positioner"
+          anchor={anchor}
           align="end"
           side="top"
           sideOffset={8}
           collisionPadding={12}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const target = tabTarget.current;
-            tabTarget.current = null;
-            if (!restoreAnchorFocus.current) return;
-            if (target?.isConnected) target.focus({ preventScroll: true });
-            else if (!currentlyDisabled.current) anchor.current?.querySelector('button')?.focus();
-          }}
-          onInteractOutside={() => {
-            restoreAnchorFocus.current = false;
-            tabTarget.current = null;
-          }}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            restoreAnchorFocus.current = true;
-            tabTarget.current = null;
-            focusActionMenuItem(
-              panel.current?.querySelector<HTMLButtonElement>(
-                setupOpen
-                  ? 'button'
-                  : '[aria-checked="true"], [aria-label="Allow microphone access"]',
-              ),
-            );
-            if (setupOpen || (microphoneAccess && (!recorder.microphoneId || selected)))
-              awaitSelected.current = false;
-          }}
-          onKeyDownCapture={(event) => {
-            if (setupOpen) return;
-            awaitSelected.current = false;
-            if (
-              event.key !== 'Tab' ||
-              event.altKey ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.nativeEvent.isComposing
-            )
-              return;
-            event.preventDefault();
-            event.stopPropagation();
-            tabTarget.current = actionMenuTabTarget(
-              anchor.current?.querySelector('button'),
-              event.shiftKey,
-              panel.current,
-            );
-            changeOpen(false);
-          }}
-          onKeyDown={navigateMenu}
-          onPointerDownCapture={() => {
-            awaitSelected.current = false;
-          }}
-          onWheelCapture={() => {
-            awaitSelected.current = false;
-          }}
         >
-          {setupOpen ? (
-            setup
-          ) : (
-            <>
-              <p className="microphone-picker-heading">Microphone</p>
-              {choices.map((choice) => (
-                <ActionMenuItem
-                  key={choice.id}
-                  aria-label={choice.label}
-                  checked={choice.id === (selected?.deviceId ?? '')}
-                  onClick={() => {
-                    recorder.selectMicrophone(choice.id);
-                    changeOpen(false);
-                  }}
-                >
-                  <span>{choice.label}</span>
-                  {choice.id === (selected?.deviceId ?? '') && (
-                    <Check size={14} aria-hidden="true" />
-                  )}
-                </ActionMenuItem>
-              ))}
-              {!microphoneAccess && (
-                <ActionMenuItem
-                  aria-label="Allow microphone access"
-                  aria-disabled={recorder.discovering}
-                  onClick={() => {
-                    awaitSelected.current = true;
-                    void recorder.discoverMicrophones();
-                  }}
-                >
-                  {recorder.discovering ? (
-                    <LoaderCircle size={14} className="spin" />
-                  ) : (
-                    <Mic size={14} />
-                  )}
-                  {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
-                </ActionMenuItem>
-              )}
-              {recorder.microphoneFailure && <p role="alert">{recorder.microphoneFailure}</p>}
-            </>
-          )}
-        </Popover.Content>
+          <Popover.Popup
+            ref={observePanel}
+            className={
+              setupOpen ? 'microphone-setup' : 'microphone-picker menu action-menu-surface'
+            }
+            data-analytics-private
+            role={setupOpen ? 'dialog' : 'menu'}
+            aria-label={setupOpen ? 'Audio messages' : 'Microphone'}
+            initialFocus={() => {
+              if (panel.current?.contains(document.activeElement)) return false;
+              restoreAnchorFocus.current = true;
+              tabTarget.current = null;
+              focusActionMenuItem(
+                panel.current?.querySelector<HTMLButtonElement>(
+                  setupOpen
+                    ? 'button'
+                    : '[aria-checked="true"], [aria-label="Allow microphone access"]',
+                ),
+              );
+              if (setupOpen || (microphoneAccess && (!recorder.microphoneId || selected)))
+                awaitSelected.current = false;
+              return false;
+            }}
+            finalFocus={() => {
+              if (!restoreAnchorFocus.current) return false;
+              const target = tabTarget.current;
+              if (target?.isConnected) return target;
+              if (currentlyDisabled.current) return false;
+              return anchor.current?.querySelector('button') ?? false;
+            }}
+            onKeyDownCapture={(event) => {
+              if (setupOpen) return;
+              awaitSelected.current = false;
+              if (
+                event.key !== 'Tab' ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.nativeEvent.isComposing
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              tabTarget.current = actionMenuTabTarget(
+                anchor.current?.querySelector('button'),
+                event.shiftKey,
+                panel.current,
+              );
+              changeOpen(false);
+            }}
+            onKeyDown={navigateMenu}
+            onPointerDownCapture={() => {
+              awaitSelected.current = false;
+            }}
+            onWheelCapture={() => {
+              awaitSelected.current = false;
+            }}
+          >
+            {setupOpen ? (
+              setup
+            ) : (
+              <>
+                <p className="microphone-picker-heading">Microphone</p>
+                {choices.map((choice) => (
+                  <ActionMenuItem
+                    key={choice.id}
+                    aria-label={choice.label}
+                    checked={choice.id === (selected?.deviceId ?? '')}
+                    onClick={() => {
+                      recorder.selectMicrophone(choice.id);
+                      changeOpen(false);
+                    }}
+                  >
+                    <span>{choice.label}</span>
+                    {choice.id === (selected?.deviceId ?? '') && (
+                      <Check size={14} aria-hidden="true" />
+                    )}
+                  </ActionMenuItem>
+                ))}
+                {!microphoneAccess && (
+                  <ActionMenuItem
+                    aria-label="Allow microphone access"
+                    aria-disabled={recorder.discovering}
+                    onClick={() => {
+                      awaitSelected.current = true;
+                      void recorder.discoverMicrophones();
+                    }}
+                  >
+                    {recorder.discovering ? (
+                      <LoaderCircle size={14} className="spin" />
+                    ) : (
+                      <Mic size={14} />
+                    )}
+                    {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
+                  </ActionMenuItem>
+                )}
+                {recorder.microphoneFailure && <p role="alert">{recorder.microphoneFailure}</p>}
+              </>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   );

@@ -117,7 +117,7 @@
 }
 
 :root[data-focus-input='pointer']
-  button.input:focus-visible:not([data-state='open'], [aria-invalid='true']) {
+  button.input:focus-visible:not([data-popup-open], [aria-invalid='true']) {
   border-color: var(--input);
   box-shadow: none;
 }

@@ -960,7 +960,7 @@ function AddNote({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="memory-dialog" aria-describedby={undefined} data-analytics-private>
+      <DialogContent className="memory-dialog" data-analytics-private>
         <DialogTitle>Add a note</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
           <textarea
@@ -1072,10 +1072,7 @@ function ImportNotes({
       <DialogContent
         className="memory-dialog memory-import"
         data-analytics-private
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          copyButton.current?.focus();
-        }}
+        initialFocus={copyButton}
       >
         <DialogTitle>
           {!result ? 'Import memory' : result.added ? 'Memory imported' : 'Nothing new to add'}

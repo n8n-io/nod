@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import * as Popover from '@radix-ui/react-popover';
+import { Popover } from '@base-ui/react/popover';
 import type { SpeechVoice } from '../../shared/speech';
 import { Check, ChevronDown, Download, LoaderCircle, Play, RefreshCw, Square } from './icons';
 import {
@@ -176,85 +176,100 @@ export function VoicePicker({
     return () => window.removeEventListener('blur', blur);
   }, [open, onOpenChange]);
   return (
-    <Popover.Root open={open} onOpenChange={changeOpen}>
-      <Popover.Trigger asChild>
-        <Button
-          ref={trigger}
-          type="button"
-          variant="outline"
-          className="voice-picker-trigger"
-          aria-disabled={disabled}
-          aria-haspopup="menu"
-          aria-labelledby={`${labelledBy} ${id}-value`}
-          onClick={(event) => {
-            if (disabled) event.preventDefault();
-          }}
-          onKeyDown={(event) => {
-            if (disabled || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-              return;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              changeOpen(true);
-            }
-          }}
-        >
-          <span id={`${id}-value`}>
-            {value === null
-              ? voices.length
-                ? 'Automatic'
-                : 'Choose voice'
-              : (selected?.name ?? 'Unavailable voice')}
-          </span>
-          <ChevronDown size={12} />
-        </Button>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && ['outside-press', 'focus-out'].includes(details.reason))
+          returnFocus.current = false;
+        changeOpen(next);
+      }}
+    >
+      <Popover.Trigger
+        render={
+          <Button
+            ref={trigger}
+            type="button"
+            variant="outline"
+            className="voice-picker-trigger"
+            aria-disabled={disabled}
+            aria-haspopup="menu"
+            aria-labelledby={`${labelledBy} ${id}-value`}
+            onClick={(event) => {
+              if (disabled) event.preventDefault();
+            }}
+            onKeyDown={(event) => {
+              if (disabled || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+                return;
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                changeOpen(true);
+              }
+            }}
+          />
+        }
+      >
+        <span id={`${id}-value`}>
+          {value === null
+            ? voices.length
+              ? 'Automatic'
+              : 'Choose voice'
+            : (selected?.name ?? 'Unavailable voice')}
+        </span>
+        <ChevronDown size={12} />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
-          asChild
+        <Popover.Positioner
+          className="action-menu-positioner"
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            handoff.current = false;
-            returnFocus.current = true;
-            tabTarget.current = null;
-            setQuery('');
-            search.current?.focus({ preventScroll: true });
-          }}
-          onInteractOutside={() => {
-            returnFocus.current = false;
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (!returnFocus.current || handoff.current) return;
-            (tabTarget.current ?? trigger.current)?.focus({ preventScroll: true });
-          }}
         >
-          <ActionMenuSurface
-            ref={menu}
-            className="voice-choice-menu"
-            aria-label="Choose voice"
-            onKeyDownCapture={(event) => {
-              if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing)
-                return;
-              if (event.key === 'Tab') {
-                event.preventDefault();
-                event.stopPropagation();
-                tabTarget.current = actionMenuTabTarget(
-                  trigger.current,
-                  event.shiftKey,
-                  menu.current,
-                );
-                changeOpen(false);
-              }
-              if (event.target === search.current && event.key === 'ArrowDown') {
-                event.preventDefault();
-                focusActionMenuItem(
-                  menu.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)'),
-                );
-              }
+          <Popover.Popup
+            initialFocus={() => {
+              if (menu.current?.contains(document.activeElement)) return false;
+              handoff.current = false;
+              returnFocus.current = true;
+              tabTarget.current = null;
+              setQuery('');
+              return search.current;
             }}
+            finalFocus={() =>
+              returnFocus.current && !handoff.current
+                ? (tabTarget.current ?? trigger.current)
+                : false
+            }
+            render={
+              <ActionMenuSurface
+                ref={menu}
+                className="voice-choice-menu"
+                aria-label="Choose voice"
+                onKeyDownCapture={(event) => {
+                  if (
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.nativeEvent.isComposing
+                  )
+                    return;
+                  if (event.key === 'Tab') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    tabTarget.current = actionMenuTabTarget(
+                      trigger.current,
+                      event.shiftKey,
+                      menu.current,
+                    );
+                    changeOpen(false);
+                  }
+                  if (event.target === search.current && event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    focusActionMenuItem(
+                      menu.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)'),
+                    );
+                  }
+                }}
+              />
+            }
           >
             <SearchField
               inputRef={search}
@@ -435,8 +450,8 @@ export function VoicePicker({
                 {error}
               </p>
             )}
-          </ActionMenuSurface>
-        </Popover.Content>
+          </Popover.Popup>
+        </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   );

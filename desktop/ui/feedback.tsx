@@ -100,7 +100,7 @@ export function StartupFeedback({
         if (!open) close();
       }}
     >
-      <DialogContent className="startup-feedback" aria-describedby={undefined} aria-busy={busy}>
+      <DialogContent className="startup-feedback" aria-busy={busy}>
         <DialogTitle>Report a startup bug</DialogTitle>
         <p>Nod can send this report while its background service is stopped.</p>
         {context && (

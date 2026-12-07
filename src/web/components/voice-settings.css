@@ -46,8 +46,8 @@
 .voice-choice-menu.action-menu-surface {
   width: 340px;
   max-width: calc(100vw - 24px);
-  max-height: min(480px, var(--radix-popover-content-available-height, calc(100dvh - 24px)));
-  height: min(440px, var(--radix-popover-content-available-height, calc(100dvh - 24px)));
+  max-height: min(480px, var(--available-height, calc(100dvh - 24px)));
+  height: min(440px, var(--available-height, calc(100dvh - 24px)));
   padding: 6px;
   border-radius: 18px;
 }

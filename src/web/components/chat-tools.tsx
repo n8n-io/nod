@@ -229,23 +229,23 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
           <Search size={16} />
         </Button>
       </span>
-      <Dialog open={opened} onOpenChange={setOpened}>
+      <Dialog
+        open={opened}
+        onOpenChange={setOpened}
+        onOpenChangeComplete={(next) => {
+          if (next) return;
+          const action = pendingAction.current;
+          pendingAction.current = null;
+          if (action) action();
+          else if (previousFocus.current?.isConnected)
+            previousFocus.current.focus({ preventScroll: true });
+        }}
+      >
         <DialogContent
           className="chat-search-dialog"
-          aria-describedby={undefined}
           data-analytics-private
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            input.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const action = pendingAction.current;
-            pendingAction.current = null;
-            if (action) action();
-            else if (previousFocus.current?.isConnected)
-              previousFocus.current.focus({ preventScroll: true });
-          }}
+          initialFocus={input}
+          finalFocus={false}
         >
           <DialogTitle>{mode === 'find' ? 'Search chat' : 'Commands'}</DialogTitle>
           <SearchField

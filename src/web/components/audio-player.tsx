@@ -236,11 +236,9 @@ function Player({ item, selected = false, onDuration }: AudioPlayerProps) {
           size="icon"
           className="audio-player-download"
           title="Download audio"
-          asChild
+          render={<a href={item.url} download={item.name} aria-label={`Download ${item.name}`} />}
         >
-          <a href={item.url} download={item.name} aria-label={`Download ${item.name}`}>
-            <Download size={16} aria-hidden="true" />
-          </a>
+          <Download size={16} aria-hidden="true" />
         </Button>
       </div>
       {failed && (

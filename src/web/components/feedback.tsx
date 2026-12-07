@@ -752,20 +752,15 @@ function FeedbackDraftDialog({
       >
         <DialogContent
           className="feedback-dialog"
-          aria-describedby={undefined}
           data-busy={(!!busy && busy !== 'checking') || discarding}
-          onOpenAutoFocus={(event) => {
-            if (detailsInput.current) {
-              event.preventDefault();
-              detailsInput.current.focus();
-            }
+          initialFocus={() => {
+            if (!detailsInput.current) return true;
+            detailsInput.current.focus();
+            return false;
           }}
-          onCloseAutoFocus={(event) => {
+          finalFocus={() => {
             const target = returnFocus();
-            if (target?.isConnected) {
-              event.preventDefault();
-              target.focus({ preventScroll: true });
-            }
+            return target?.isConnected ? target : true;
           }}
         >
           <header className="feedback-header">

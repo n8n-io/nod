@@ -31,10 +31,17 @@ export function ResetChat({ onReset }: { onReset(): Promise<unknown> }) {
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && setOpen(value)}>
       <Tooltip content="Reset chat">
-        <DialogTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Reset chat" onClick={() => setError('')}>
-            <RotateCcw size={16} />
-          </Button>
+        <DialogTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Reset chat"
+              onClick={() => setError('')}
+            />
+          }
+        >
+          <RotateCcw size={16} />
         </DialogTrigger>
       </Tooltip>
       <DialogContent className="delete-plan-dialog">

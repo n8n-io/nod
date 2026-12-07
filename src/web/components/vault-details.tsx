@@ -643,11 +643,8 @@ export function VaultDetails({
       >
         <DialogContent
           className="vault-confirm"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            footer.current?.querySelector<HTMLButtonElement>('button')?.focus();
-          }}
-          onCloseAutoFocus={(event) => event.preventDefault()}
+          initialFocus={() => footer.current?.querySelector<HTMLButtonElement>('button') ?? true}
+          finalFocus={false}
         >
           <DialogTitle>Delete this {item}?</DialogTitle>
           <DialogDescription>{removal}</DialogDescription>

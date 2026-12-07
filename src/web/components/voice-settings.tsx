@@ -489,21 +489,18 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
           if (connectionDirty) setDiscardConnection(true);
           else setConnection(null);
         }}
+        onOpenChangeComplete={(open) => {
+          if (open) return;
+          if (returnToChooser.current) {
+            returnToChooser.current = false;
+            setPickerOpen(true);
+          } else
+            voiceRow.current
+              ?.querySelector<HTMLButtonElement>('.voice-picker-trigger')
+              ?.focus({ preventScroll: true });
+        }}
       >
-        <DialogContent
-          className="voice-connection-dialog"
-          aria-describedby={undefined}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (returnToChooser.current) {
-              returnToChooser.current = false;
-              setPickerOpen(true);
-            } else
-              voiceRow.current
-                ?.querySelector<HTMLButtonElement>('.voice-picker-trigger')
-                ?.focus({ preventScroll: true });
-          }}
-        >
+        <DialogContent className="voice-connection-dialog" finalFocus={false}>
           <DialogTitle>
             {connection ? voiceProviderNames[connection] : 'Voice connection'}
           </DialogTitle>
@@ -531,7 +528,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
         </DialogContent>
       </Dialog>
       <Dialog open={discardConnection} onOpenChange={setDiscardConnection}>
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent>
           <DialogTitle>Discard connection details?</DialogTitle>
           <p className="field-hint">These details haven’t been saved.</p>
           <div className="dialog-actions">
