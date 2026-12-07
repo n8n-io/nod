@@ -80,6 +80,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { SearchPicker } from './search-picker';
 import { Tooltip } from './tooltip';
 import { useSettingsDraft } from './settings-drafts';
+import { desktopLinksAvailable } from '../lib/desktop';
 import {
   Button,
   Dialog,
@@ -1030,7 +1031,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
             <>
               {!keyForm &&
               (panel.provider === 'openai' ||
-                panel.provider === 'anthropic' ||
+                (panel.provider === 'anthropic' && desktopLinksAvailable()) ||
                 panel.provider === 'openrouter') ? (
                 <div className="model-connect-methods">
                   <p>{providerDescription(panel.provider)}</p>

@@ -48,6 +48,7 @@ import { pageDataCache } from '../../../lib/page-data-cache';
 import type { StepProps } from '..';
 import { Rise } from '../../../components/motion';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
+import { desktopLinksAvailable } from '../../../lib/desktop';
 
 const sequence: RevealStep[] = [{ typing: 450 }, { wait: 200 }, { wait: 300 }];
 
@@ -79,7 +80,11 @@ const checkWaitMs = 20_000;
 type View = keyof typeof depth;
 
 function signsIn(provider: ModelProvider): provider is SignInProvider {
-  return provider === 'openai' || provider === 'anthropic' || provider === 'openrouter';
+  return (
+    provider === 'openai' ||
+    (provider === 'anthropic' && desktopLinksAvailable()) ||
+    provider === 'openrouter'
+  );
 }
 
 function ownerChooses(source: ModelConnection) {

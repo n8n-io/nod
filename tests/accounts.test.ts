@@ -4103,6 +4103,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       selectedBackend = backend,
       bootstrap?: Parameters<typeof createModelService>[0]['bootstrap'],
       changed?: () => void,
+      desktop?: boolean,
     ) => {
       const service = createModelService({
         database,
@@ -4112,6 +4113,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         origin: 'http://127.0.0.1:4310',
         bootstrap,
         changed,
+        desktop,
       });
       await service.initialize();
       services.push(service);
@@ -5587,16 +5589,22 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       (model) => model.choice.id === 'claude-opus-5-5',
     );
     let finishSignIn!: (value: import('../src/ports/models.ts').ModelCredential) => void;
-    const owner = await f.create('fixture-claude-signin', {
-      ...f.backend,
-      catalog: async () => definitions,
-      signIn: async () => ({
-        state: 'fixture-claude-state',
-        result: new Promise<import('../src/ports/models.ts').ModelCredential>((resolve) => {
-          finishSignIn = resolve;
+    const owner = await f.create(
+      'fixture-claude-signin',
+      {
+        ...f.backend,
+        catalog: async () => definitions,
+        signIn: async () => ({
+          state: 'fixture-claude-state',
+          result: new Promise<import('../src/ports/models.ts').ModelCredential>((resolve) => {
+            finishSignIn = resolve;
+          }),
         }),
-      }),
-    });
+      },
+      undefined,
+      undefined,
+      true,
+    );
     const app = Fastify();
     owner.register(app);
     t.after(() => app.close());
@@ -5633,6 +5641,12 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(row?.method, 'subscription');
     assert.equal(row?.label, 'fixture-claude@example.com');
     assert.equal(row?.status, 'connected');
+  });
+
+  test('Claude sign-in is refused outside the desktop app', async (t) => {
+    const f = await fixture(t);
+    const owner = await f.create('fixture-claude-desktop-gate');
+    await assert.rejects(owner.start('anthropic'), /desktop app/);
   });
 
   test('classification uses the same Anthropic workspace and refuses unsupported connection types', async (t) => {

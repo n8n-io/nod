@@ -341,6 +341,7 @@ export function createModelService(options: {
   keyStore: CredentialKeyStore;
   backend: ModelBackend;
   origin: string;
+  desktop?: boolean;
   bootstrap?: {
     provider: ModelProvider;
     model?: string;
@@ -1199,6 +1200,10 @@ export function createModelService(options: {
   }
   async function begin(provider: SignInModelProvider, connectionId?: string) {
     if (closed) throw new ConnectionError('Model connections have stopped.');
+    if (provider === 'anthropic' && !options.desktop)
+      throw new ConnectionError(
+        'Claude plan sign-in is available only in the Nod desktop app, on the computer with Claude Code.',
+      );
     await checkStorage();
     const saved = await store.read();
     await reload();
