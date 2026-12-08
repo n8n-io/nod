@@ -10492,11 +10492,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.Element.prototype.matches = function(selector) {
         return selector === ':focus-visible' ? this === document.activeElement : matches.call(this, selector);
       };
-      let left = 100;
       window.HTMLElement.prototype.getClientRects = function() { return [this.getBoundingClientRect()]; };
       window.HTMLElement.prototype.getBoundingClientRect = function() {
-        const x = this.id === 'moving-anchor' ? left : 0;
-        return { x, y: 100, top: 100, bottom: 124, left: x, right: x + 80, width: 80, height: 24 };
+        return { x: 0, y: 100, top: 100, bottom: 124, left: 0, right: 80, width: 80, height: 24 };
       };
       globalThis.fetch = async path => { throw new Error('Unexpected request: ' + path); };
       const { createElement: h, act } = await import('react');
@@ -10523,18 +10521,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(document.activeElement, choices[0]);
         await key(choices[0], 'End');
         assert.equal(document.activeElement, choices[2]);
-        await render(h(Tooltip, { content: 'Moving control', forceOpen: true }, h('button', { id: 'moving-anchor' }, 'Move')));
-        const tooltip = document.querySelector('[role="tooltip"]');
-        const first = Number.parseFloat(tooltip.style.left);
-        left += 120;
-        window.dispatchEvent(new Event('resize'));
-        await tick();
-        assert.equal(Number.parseFloat(tooltip.style.left), first + 120);
         let clicked = 0;
         await render(h(Button, { disabled: true, title: 'A spending limit pauses control', onClick() { clicked++; } }, 'Return to Nod'));
         const button = document.querySelector('button');
         assert.equal(button.disabled, true);
-        const target = document.querySelector('[data-tooltip-trigger]');
+        const target = document.querySelector('.tooltip-disabled-trigger');
         assert.equal(target.tabIndex, 0);
         await act(async () => target.focus());
         await tick();

@@ -9,6 +9,7 @@ import { Check, LoaderCircle, Search, X } from './icons';
 import { cn } from '../lib/utils';
 import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
+import { useUnmountOnClose } from './unmount-on-close';
 
 const buttonVariants = cva('button', {
   variants: {
@@ -100,13 +101,6 @@ export const Input = React.forwardRef<
   );
 });
 Input.displayName = 'Input';
-function useUnmountOnClose(open: boolean | undefined) {
-  const actions = React.useRef<DialogPrimitive.Root.Actions & Popover.Root.Actions>(null);
-  React.useLayoutEffect(() => {
-    if (open === false) actions.current?.unmount();
-  }, [open]);
-  return actions;
-}
 
 export function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
   const actions = useUnmountOnClose(props.open);
