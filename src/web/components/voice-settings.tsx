@@ -18,7 +18,7 @@ import {
   type ConnectedVoiceProvider,
   type LocalVoiceStatus,
 } from './voice-picker';
-import { Button, Dialog, DialogContent, DialogTitle, Notice } from './ui';
+import { Button, Dialog, DialogContent, DialogTitle, Notice, Toggle, ToggleGroup } from './ui';
 
 interface SpeechSettings {
   transcription: boolean;
@@ -438,7 +438,15 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
           )}
           <div className="account-preference-row voice-spoken-row">
             <span id={`${id}-replies`}>Spoken replies</span>
-            <div className="voice-reply-options" role="group" aria-labelledby={`${id}-replies`}>
+            <ToggleGroup
+              className="voice-reply-options"
+              aria-labelledby={`${id}-replies`}
+              value={[pendingReply ?? data.speechReply]}
+              disabled={saving}
+              onValueChange={([value]) => {
+                if (value && value !== data.speechReply) void save({ speechReply: value });
+              }}
+            >
               {(
                 [
                   ['auto', 'Auto'],
@@ -447,19 +455,11 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                   ['never', 'Off'],
                 ] as const
               ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={(pendingReply ?? data.speechReply) === value}
-                  disabled={saving}
-                  onClick={() => {
-                    if (value !== data.speechReply) void save({ speechReply: value });
-                  }}
-                >
+                <Toggle key={value} value={value}>
                   {label}
-                </button>
+                </Toggle>
               ))}
-            </div>
+            </ToggleGroup>
           </div>
         </>
       ) : (

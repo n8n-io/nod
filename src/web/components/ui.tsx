@@ -3,6 +3,8 @@ import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
+import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
+import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
 import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Check, LoaderCircle, Search, X } from './icons';
@@ -331,6 +333,26 @@ export function Checkbox({
         <Check size={12} />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
+  );
+}
+
+const ToggleGroupValue = React.createContext<readonly string[]>([]);
+
+export function ToggleGroup<Value extends string>(props: ToggleGroupPrimitive.Props<Value>) {
+  return (
+    <ToggleGroupValue.Provider value={props.value ?? []}>
+      <ToggleGroupPrimitive {...props} />
+    </ToggleGroupValue.Provider>
+  );
+}
+
+export function Toggle<Value extends string>(props: TogglePrimitive.Props<Value>) {
+  const pressed = React.useContext(ToggleGroupValue);
+  return (
+    <TogglePrimitive
+      {...props}
+      data-composite-item-active={props.value && pressed.includes(props.value) ? '' : undefined}
+    />
   );
 }
 

@@ -36,7 +36,7 @@ import {
   type FeedbackMark as Mark,
   type FeedbackPoint as Point,
 } from '../lib/feedback-attachment';
-import { Button, Dialog, DialogContent, DialogTitle } from './ui';
+import { Button, Dialog, DialogContent, DialogTitle, Toggle, ToggleGroup } from './ui';
 import { isPrimaryModifier } from '../lib/navigation';
 
 type Bounds = { x: number; y: number; width: number; height: number };
@@ -1085,84 +1085,51 @@ function AttachmentEditor({
             <DialogTitle>Annotate image</DialogTitle>
           </header>
           <div className="feedback-image-toolbar">
-            <div className="feedback-image-tools" role="group" aria-label="Image tools">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={locked || !!draft || !!movePreview || panning}
-                aria-pressed={tool === 'move'}
-                onClick={() => changeTool('move')}
-              >
-                <MousePointer2 size={15} aria-hidden="true" />
-                Move
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={locked || !!draft || !!movePreview || panning}
-                aria-pressed={tool === 'pen'}
-                onClick={() => changeTool('pen')}
-              >
-                <PenLine size={16} aria-hidden="true" />
-                Pen
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={locked || !!draft || !!movePreview || panning}
-                aria-pressed={tool === 'highlight'}
-                onClick={() => changeTool('highlight')}
-              >
-                <Highlighter size={16} aria-hidden="true" />
-                Highlight
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={locked || !!draft || !!movePreview || panning}
-                aria-pressed={tool === 'redact'}
-                onClick={() => changeTool('redact')}
-              >
-                <Square size={14} fill="currentColor" aria-hidden="true" />
-                Cover
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={locked || !!draft || !!movePreview || panning}
-                aria-pressed={tool === 'comment'}
-                onClick={() => changeTool('comment')}
-              >
-                <MessageSquare size={15} aria-hidden="true" />
-                Comment
-              </Button>
-            </div>
-            <div className="feedback-image-colors" role="group" aria-label="Annotation color">
+            <ToggleGroup
+              className="feedback-image-tools"
+              aria-label="Image tools"
+              value={[tool]}
+              disabled={locked || !!draft || !!movePreview || panning}
+              onValueChange={([value]) => changeTool(value ?? tool)}
+            >
+              {(
+                [
+                  ['move', 'Move', <MousePointer2 size={15} aria-hidden="true" />],
+                  ['pen', 'Pen', <PenLine size={16} aria-hidden="true" />],
+                  ['highlight', 'Highlight', <Highlighter size={16} aria-hidden="true" />],
+                  ['redact', 'Cover', <Square size={14} fill="currentColor" aria-hidden="true" />],
+                  ['comment', 'Comment', <MessageSquare size={15} aria-hidden="true" />],
+                ] as const
+              ).map(([value, label, icon]) => (
+                <Toggle key={value} value={value} render={<Button variant="ghost" size="sm" />}>
+                  {icon}
+                  {label}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+            <ToggleGroup
+              className="feedback-image-colors"
+              aria-label="Annotation color"
+              value={[color.name]}
+              disabled={locked || !!movePreview || panning || tool === 'redact' || tool === 'move'}
+              onValueChange={([value]) => {
+                const option = annotationColors.find((item) => item.name === value) ?? color;
+                setColor(option);
+                if (tool !== 'move') toolColors.current[tool] = option;
+                setDraft((current) =>
+                  current ? { ...current, mark: { ...current.mark, color: option } } : current,
+                );
+              }}
+            >
               {annotationColors.map((option) => (
-                <button
-                  type="button"
+                <Toggle
                   key={option.name}
+                  value={option.name}
                   aria-label={option.name}
-                  aria-pressed={color.name === option.name}
-                  disabled={
-                    locked || !!movePreview || panning || tool === 'redact' || tool === 'move'
-                  }
                   style={{ backgroundColor: option.ink }}
-                  onClick={() => {
-                    setColor(option);
-                    if (tool !== 'move') toolColors.current[tool] = option;
-                    setDraft((current) =>
-                      current ? { ...current, mark: { ...current.mark, color: option } } : current,
-                    );
-                  }}
                 />
               ))}
-            </div>
+            </ToggleGroup>
             <Button
               type="button"
               variant="ghost"
@@ -1615,20 +1582,18 @@ function AttachmentEditor({
           )}
           <footer className="feedback-image-footer">
             <div className="feedback-image-zoom" role="group" aria-label="Image zoom">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
+              <Toggle
                 aria-label="Pan image"
-                aria-pressed={panMode}
+                pressed={panMode}
                 disabled={locked || !!draft || !!movePreview || panning}
-                onClick={() => {
-                  setPanMode(!panMode);
+                onPressedChange={(pressed) => {
+                  setPanMode(pressed);
                   canvas.current?.focus({ preventScroll: true });
                 }}
+                render={<Button variant="ghost" size="icon" />}
               >
                 <Hand size={15} aria-hidden="true" />
-              </Button>
+              </Toggle>
               <Button
                 type="button"
                 variant="ghost"

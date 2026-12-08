@@ -1,12 +1,5 @@
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { Autocomplete } from '@base-ui/react/autocomplete';
 import {
   Brain,
   Check,
@@ -1264,13 +1257,10 @@ export function ModelPicker({
   const [manage, setManage] = useState(false);
   const [search, setSearch] = useState('');
   const [provider, setProvider] = useState('all');
-  const [active, setActive] = useState('');
   const [height, setHeight] = useState(300);
   const trigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
-  const optionNodes = useRef(new Map<string, HTMLButtonElement>());
-  const id = useId();
   const selected = target
     ? target.value && target.value !== 'light'
       ? target.value
@@ -1328,7 +1318,6 @@ export function ModelPicker({
       ? target.defaults.map((item) => ({ ...item, key: item.value ?? 'same' }))
       : [];
   const enabledKeys = [...leading.map(({ key }) => key), ...enabled.map(({ key }) => key)];
-  const filterKey = enabledKeys.join('|');
   const selectedKey = target
     ? target.value === 'light'
       ? 'light'
@@ -1346,30 +1335,8 @@ export function ModelPicker({
     };
   };
   useEffect(() => {
-    if (!open) return;
-    setActive((value) =>
-      enabledKeys.includes(value)
-        ? value
-        : enabledKeys.includes(selectedKey)
-          ? selectedKey
-          : (enabledKeys[0] ?? ''),
-    );
-  }, [filterKey, selectedKey, open]);
-  useEffect(() => {
     if (results.current) results.current.scrollTop = 0;
   }, [search, provider, open]);
-  function focusOption(key: string) {
-    const node = optionNodes.current.get(key);
-    if (!node || node.disabled) return;
-    setActive(key);
-    node.focus({ preventScroll: true });
-    const viewport = results.current;
-    if (!viewport) return;
-    const bounds = viewport.getBoundingClientRect();
-    const item = node.getBoundingClientRect();
-    if (item.top < bounds.top) viewport.scrollTop -= bounds.top - item.top;
-    else if (item.bottom > bounds.bottom) viewport.scrollTop += item.bottom - bounds.bottom;
-  }
   async function choose(key: string) {
     if (busy) return;
     if (target) {
@@ -1382,10 +1349,7 @@ export function ModelPicker({
         .save(fixed ? fixed.value : modelSelection(choice!.source, choice!.item.id))
         .finally(() => setSaving(false));
       if (saved === true) setOpen(false);
-      else {
-        setTargetError(saved);
-        requestAnimationFrame(() => focusOption(key));
-      }
+      else setTargetError(saved);
       return;
     }
     const choice = current.current.find((value) => value.key === key);
@@ -1405,51 +1369,9 @@ export function ModelPicker({
         source: 'picker',
       });
       setOpen(false);
-    } else {
-      capture('ui_error', { area: 'models', action: 'save' });
-      requestAnimationFrame(() => focusOption(key));
-    }
+    } else capture('ui_error', { area: 'models', action: 'save' });
   }
-  function navigate(event: KeyboardEvent<HTMLElement>) {
-    if (
-      event.defaultPrevented ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.nativeEvent.isComposing ||
-      event.keyCode === 229 ||
-      busy ||
-      !enabledKeys.length
-    )
-      return;
-    const input = event.target === searchInput.current;
-    if (!input && !(event.target as HTMLElement).closest('.model-option')) return;
-    if (input && ['Home', 'End'].includes(event.key)) return;
-    if (event.key === 'Enter' && input) {
-      event.preventDefault();
-      void choose(enabledKeys.includes(active) ? active : enabledKeys[0]!);
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const index = enabledKeys.indexOf(active);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? enabledKeys.length - 1
-          : input
-            ? event.key === 'ArrowUp'
-              ? enabledKeys.length - 1
-              : Math.max(0, index)
-            : Math.min(
-                enabledKeys.length - 1,
-                Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)),
-              );
-    focusOption(enabledKeys[next]!);
-  }
+  let optionIndex = 0;
   const openPicker = () => {
     setTargetError('');
     setSearch('');
@@ -1464,7 +1386,6 @@ export function ModelPicker({
         ),
       ),
     );
-    setActive(selectedKey);
     canChoose ? setOpen(true) : setManage(true);
   };
   const triggerLabel = target
@@ -1532,7 +1453,6 @@ export function ModelPicker({
       >
         <DialogContent
           className="model-picker-dialog"
-          onKeyDown={navigate}
           initialFocus={searchInput}
           finalFocus={() => (manage ? false : (trigger.current ?? false))}
         >
@@ -1540,208 +1460,226 @@ export function ModelPicker({
           <p className="field-hint">
             {target ? 'Applies from the next run.' : 'Applies to your next message.'}
           </p>
-          <div className="model-picker-toolbar">
-            <SearchField
-              inputRef={searchInput}
-              placeholder="Search models or accounts"
-              aria-label="Search models or accounts"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onClear={() => {
-                setSearch('');
-                searchInput.current?.focus();
-              }}
-            />
-            <SearchPicker
-              className="model-provider-filter"
-              value={provider}
-              onChange={setProvider}
-              disabled={busy}
-              options={[
-                { value: 'all', label: 'All providers' },
-                ...Array.from(new Set(connections.map((source) => source.provider))).map(
-                  (value) => ({ value, label: modelProviderNames[value] }),
-                ),
-              ]}
-              labels={{
-                choose: 'Filter model providers',
-                search: 'Search model providers',
-                placeholder: 'Search providers',
-                clear: 'Clear provider search',
-                list: 'Model providers',
-                empty: 'No matching providers',
-              }}
-            />
-          </div>
-          <div
-            ref={results}
-            className="model-options"
-            role={choices.length ? 'listbox' : 'region'}
-            aria-label="Available models"
-            aria-busy={busy}
-            style={{ '--model-results-height': `${height}px` } as CSSProperties}
+          <Autocomplete.Root
+            inline
+            open={open}
+            filter={null}
+            value={search}
+            onValueChange={setSearch}
           >
-            {!!leading.length && (
-              <div className="model-option-group" role="group" aria-label="Defaults">
-                {leading.map((item) => {
-                  const { source, model: chosen } = describe(item.model);
-                  const price = workPrice(usage, chosen);
-                  return (
-                    <button
-                      ref={(node) => {
-                        if (node) optionNodes.current.set(item.key, node);
-                        else optionNodes.current.delete(item.key);
-                      }}
-                      key={item.key}
-                      type="button"
-                      role="option"
-                      aria-selected={selectedKey === item.key}
-                      className="model-option model-option-default"
-                      tabIndex={active === item.key ? 0 : -1}
-                      disabled={busy}
-                      onFocus={() => focusOption(item.key)}
-                      onClick={() => void choose(item.key)}
-                    >
-                      <span className="model-option-copy">
-                        <span className="model-option-heading">
-                          <strong>{item.label}</strong>
-                        </span>
-                        <span className="model-option-detail">
-                          {chosen && source
-                            ? `${chosen.name} · ${modelProviderNames[source.provider]}`
-                            : 'No model available'}
-                        </span>
-                      </span>
-                      <span className="model-option-capabilities" />
-                      {price && (
-                        <span className="model-option-price" aria-label={`${price} over 30 days`}>
-                          {price}
-                        </span>
-                      )}
-                      <span className="model-option-status" aria-hidden="true">
-                        {selectedKey === item.key && <Check size={15} />}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {groups.map(({ source, choices: group }) => (
-              <div
-                key={source.id}
-                className="model-option-group"
-                role="group"
-                aria-labelledby={`${id}-${source.id}`}
-              >
-                <div id={`${id}-${source.id}`} className="model-option-group-heading">
-                  <ModelProviderLogo provider={source.provider} />
-                  <strong>{modelProviderNames[source.provider]}</strong>
-                  <span>{connectionName(source, true)}</span>
+            <div className="model-picker-toolbar">
+              <Autocomplete.Input
+                ref={searchInput}
+                render={
+                  <SearchField
+                    onClear={() => {
+                      setSearch('');
+                      searchInput.current?.focus();
+                    }}
+                  />
+                }
+                placeholder="Search models or accounts"
+                aria-label="Search models or accounts"
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== 'Enter' ||
+                    event.nativeEvent.isComposing ||
+                    event.currentTarget.hasAttribute('aria-activedescendant')
+                  )
+                    return;
+                  event.preventDefault();
+                  event.preventBaseUIHandler();
+                  const key = enabledKeys.includes(selectedKey) ? selectedKey : enabledKeys[0];
+                  if (key) void choose(key);
+                }}
+              />
+              <SearchPicker
+                className="model-provider-filter"
+                value={provider}
+                onChange={setProvider}
+                disabled={busy}
+                options={[
+                  { value: 'all', label: 'All providers' },
+                  ...Array.from(new Set(connections.map((source) => source.provider))).map(
+                    (value) => ({ value, label: modelProviderNames[value] }),
+                  ),
+                ]}
+                labels={{
+                  choose: 'Filter model providers',
+                  search: 'Search model providers',
+                  placeholder: 'Search providers',
+                  clear: 'Clear provider search',
+                  list: 'Model providers',
+                  empty: 'No matching providers',
+                }}
+              />
+            </div>
+            <div
+              ref={results}
+              className="model-options"
+              aria-busy={busy}
+              style={{ '--model-results-height': `${height}px` } as CSSProperties}
+            >
+              {(!!leading.length || !!groups.length) && (
+                <Autocomplete.List aria-label="Available models">
+                  {!!leading.length && (
+                    <Autocomplete.Group className="model-option-group" aria-label="Defaults">
+                      {leading.map((item) => {
+                        const { source, model: chosen } = describe(item.model);
+                        const price = workPrice(usage, chosen);
+                        return (
+                          <Autocomplete.Item
+                            key={item.key}
+                            value={item.key}
+                            index={optionIndex++}
+                            nativeButton
+                            render={<button type="button" />}
+                            aria-selected={selectedKey === item.key}
+                            className="model-option model-option-default"
+                            disabled={busy}
+                            onClick={() => void choose(item.key)}
+                          >
+                            <span className="model-option-copy">
+                              <span className="model-option-heading">
+                                <strong>{item.label}</strong>
+                              </span>
+                              <span className="model-option-detail">
+                                {chosen && source
+                                  ? `${chosen.name} · ${modelProviderNames[source.provider]}`
+                                  : 'No model available'}
+                              </span>
+                            </span>
+                            <span className="model-option-capabilities" />
+                            {price && (
+                              <span
+                                className="model-option-price"
+                                aria-label={`${price} over 30 days`}
+                              >
+                                {price}
+                              </span>
+                            )}
+                            <span className="model-option-status" aria-hidden="true">
+                              {selectedKey === item.key && <Check size={15} />}
+                            </span>
+                          </Autocomplete.Item>
+                        );
+                      })}
+                    </Autocomplete.Group>
+                  )}
+                  {groups.map(({ source, choices: group }) => (
+                    <Autocomplete.Group key={source.id} className="model-option-group">
+                      <Autocomplete.GroupLabel className="model-option-group-heading">
+                        <ModelProviderLogo provider={source.provider} />
+                        <strong>{modelProviderNames[source.provider]}</strong>
+                        <span>{connectionName(source, true)}</span>
+                      </Autocomplete.GroupLabel>
+                      {group.map(({ item, key, recommended }) => {
+                        const price = pricedUsage
+                          ? workPrice(usage, item)
+                          : target || listsPrices(source.provider)
+                            ? tokenPrice(item.pricing)
+                            : null;
+                        return (
+                          <Autocomplete.Item
+                            key={key}
+                            value={key}
+                            index={optionIndex++}
+                            nativeButton
+                            render={<button type="button" />}
+                            aria-selected={selectedKey === key}
+                            className="model-option"
+                            disabled={busy || (item.audio && !item.textModelName)}
+                            onClick={() => void choose(key)}
+                          >
+                            <span className="model-option-copy">
+                              <span className="model-option-heading">
+                                <strong>{item.name}</strong>
+                                {recommended && (
+                                  <span className="model-option-recommended">Recommended</span>
+                                )}
+                              </span>
+                              {source.provider === 'google' && item.id === 'gemini-4-argon' && (
+                                <span className="model-option-detail">
+                                  Requires paid API access
+                                </span>
+                              )}
+                              {source.provider === 'google' && item.id === 'gemini-3.8-flash' && (
+                                <span className="model-option-detail">
+                                  Lower cost · Limited free access
+                                </span>
+                              )}
+                              {item.audio && (
+                                <span className="model-option-detail">
+                                  {item.textModelName
+                                    ? `Text support: ${item.textModelName}`
+                                    : 'Text model unavailable'}
+                                </span>
+                              )}
+                            </span>
+                            <span className="model-option-capabilities">
+                              {item.images && (
+                                <Tooltip content="Reads images">
+                                  <span role="img" aria-label="Reads images">
+                                    <FileImage size={14} />
+                                  </span>
+                                </Tooltip>
+                              )}
+                              {item.audio && (
+                                <Tooltip content="Audio input">
+                                  <span role="img" aria-label="Audio input">
+                                    <FileAudio size={14} />
+                                  </span>
+                                </Tooltip>
+                              )}
+                              {item.efforts.some((effort) => effort !== 'off') && (
+                                <Tooltip content="Extra thinking">
+                                  <span role="img" aria-label="Extra thinking">
+                                    <Brain size={14} />
+                                  </span>
+                                </Tooltip>
+                              )}
+                            </span>
+                            {price && (
+                              <span
+                                className="model-option-price"
+                                aria-label={
+                                  pricedUsage
+                                    ? `${price} over 30 days`
+                                    : `${price} tokens in US dollars`
+                                }
+                              >
+                                {price}
+                              </span>
+                            )}
+                            <span className="model-option-status" aria-hidden="true">
+                              {selectedKey === key && <Check size={15} />}
+                            </span>
+                          </Autocomplete.Item>
+                        );
+                      })}
+                    </Autocomplete.Group>
+                  ))}
+                </Autocomplete.List>
+              )}
+              {!choices.length && (
+                <div className="model-picker-empty" role="status">
+                  <span>No matching models.</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setSearch('');
+                      setProvider('all');
+                      searchInput.current?.focus();
+                    }}
+                  >
+                    Clear filters
+                  </Button>
                 </div>
-                {group.map(({ item, key, recommended }) => {
-                  const price = pricedUsage
-                    ? workPrice(usage, item)
-                    : target || listsPrices(source.provider)
-                      ? tokenPrice(item.pricing)
-                      : null;
-                  return (
-                    <button
-                      ref={(node) => {
-                        if (node) optionNodes.current.set(key, node);
-                        else optionNodes.current.delete(key);
-                      }}
-                      key={key}
-                      type="button"
-                      role="option"
-                      aria-selected={selectedKey === key}
-                      className="model-option"
-                      tabIndex={active === key ? 0 : -1}
-                      disabled={busy || (item.audio && !item.textModelName)}
-                      onFocus={() => focusOption(key)}
-                      onClick={() => void choose(key)}
-                    >
-                      <span className="model-option-copy">
-                        <span className="model-option-heading">
-                          <strong>{item.name}</strong>
-                          {recommended && (
-                            <span className="model-option-recommended">Recommended</span>
-                          )}
-                        </span>
-                        {source.provider === 'google' && item.id === 'gemini-4-argon' && (
-                          <span className="model-option-detail">Requires paid API access</span>
-                        )}
-                        {source.provider === 'google' && item.id === 'gemini-3.8-flash' && (
-                          <span className="model-option-detail">
-                            Lower cost · Limited free access
-                          </span>
-                        )}
-                        {item.audio && (
-                          <span className="model-option-detail">
-                            {item.textModelName
-                              ? `Text support: ${item.textModelName}`
-                              : 'Text model unavailable'}
-                          </span>
-                        )}
-                      </span>
-                      <span className="model-option-capabilities">
-                        {item.images && (
-                          <Tooltip content="Reads images">
-                            <span role="img" aria-label="Reads images">
-                              <FileImage size={14} />
-                            </span>
-                          </Tooltip>
-                        )}
-                        {item.audio && (
-                          <Tooltip content="Audio input">
-                            <span role="img" aria-label="Audio input">
-                              <FileAudio size={14} />
-                            </span>
-                          </Tooltip>
-                        )}
-                        {item.efforts.some((effort) => effort !== 'off') && (
-                          <Tooltip content="Extra thinking">
-                            <span role="img" aria-label="Extra thinking">
-                              <Brain size={14} />
-                            </span>
-                          </Tooltip>
-                        )}
-                      </span>
-                      {price && (
-                        <span
-                          className="model-option-price"
-                          aria-label={
-                            pricedUsage ? `${price} over 30 days` : `${price} tokens in US dollars`
-                          }
-                        >
-                          {price}
-                        </span>
-                      )}
-                      <span className="model-option-status" aria-hidden="true">
-                        {selectedKey === key && <Check size={15} />}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-            {!choices.length && (
-              <div className="model-picker-empty" role="status">
-                <span>No matching models.</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setSearch('');
-                    setProvider('all');
-                    searchInput.current?.focus();
-                  }}
-                >
-                  Clear filters
-                </Button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          </Autocomplete.Root>
           <div className="model-picker-footer">
             <span role="status">
               {choices.length} {choices.length === 1 ? 'model' : 'models'}

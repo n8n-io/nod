@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { reviewCount, type Presentation } from '../../shared/presentation';
 import { useArtifactDrawer } from './artifact-context';
 import { ArrowUpRight, CalendarClock, ChevronDown, ExternalLink, Maximize2 } from './icons';
+import { Toggle, ToggleGroup } from './ui';
 
 const priceLabel = /price|fare|cost|total|cena|preis|prix|precio|prezzo/i;
 
@@ -68,14 +69,17 @@ function VenuePhotos({
         {action}
       </div>
       {photos.length > 1 && (
-        <div className="booking-photo-picker" role="group" aria-label={`Photos of ${name}`}>
+        <ToggleGroup
+          className="booking-photo-picker"
+          aria-label={`Photos of ${name}`}
+          value={[String(active)]}
+          onValueChange={([value]) => value && setActive(Number(value))}
+        >
           {photos.map((item, index) => (
-            <button
-              type="button"
+            <Toggle
               key={`${item.artifactId}-${index}`}
+              value={String(index)}
               aria-label={`Photo ${index + 1}: ${item.alt}`}
-              aria-pressed={active === index}
-              onClick={() => setActive(index)}
             >
               {failed.has(item.artifactId) ? (
                 <span>{index + 1}</span>
@@ -87,9 +91,9 @@ function VenuePhotos({
                   onError={() => setFailed((current) => new Set([...current, item.artifactId]))}
                 />
               )}
-            </button>
+            </Toggle>
           ))}
-        </div>
+        </ToggleGroup>
       )}
     </div>
   );

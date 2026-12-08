@@ -266,7 +266,7 @@
   color: var(--foreground);
 }
 
-.artifact-segmented button[aria-pressed='true'] {
+.artifact-segmented button[data-pressed] {
   background: var(--surface);
   color: var(--foreground);
   box-shadow: var(--shadow-sm);
@@ -860,7 +860,11 @@
   padding: 0 12px;
 }
 
-.artifact-zoom [aria-pressed='true'] {
+.artifact-zoom-fit {
+  display: contents;
+}
+
+.artifact-zoom [data-pressed] {
   background: var(--control-active);
   color: var(--foreground);
 }

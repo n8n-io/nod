@@ -44,6 +44,8 @@ import {
   Notice,
   SearchField,
   Switch,
+  Toggle,
+  ToggleGroup,
 } from '../components/ui';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
@@ -149,35 +151,29 @@ function Stages({
   disabled?: boolean;
 }) {
   return (
-    <div className="memory-stages" role="group" aria-label="Filter by status">
-      <button
-        type="button"
-        className="memory-stage"
-        disabled={disabled}
-        aria-pressed={!selected}
-        onClick={() => onSelect(null)}
-      >
+    <ToggleGroup
+      className="memory-stages"
+      aria-label="Filter by status"
+      value={[selected ?? 'all']}
+      disabled={disabled}
+      onValueChange={([value]) => onSelect(value && value !== 'all' ? value : null)}
+    >
+      <Toggle value="all" className="memory-stage">
         All
         <span className="memory-stage-count">
           {counts.tentative + counts.observed + counts.stated}
         </span>
-      </button>
+      </Toggle>
       {stages.map((stage) => (
         <Tooltip key={stage.id} content={stage.hint}>
-          <button
-            type="button"
-            className="memory-stage"
-            disabled={disabled}
-            aria-pressed={selected === stage.id}
-            onClick={() => onSelect(selected === stage.id ? null : stage.id)}
-          >
+          <Toggle value={stage.id} className="memory-stage">
             <MemoryMark stage={stage.id} />
             {stage.label}
             <span className="memory-stage-count">{counts[stage.id]}</span>
-          </button>
+          </Toggle>
         </Tooltip>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 

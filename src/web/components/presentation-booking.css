@@ -150,7 +150,7 @@
   font-size: 12px;
   cursor: pointer;
 }
-.booking-photo-picker button[aria-pressed='true'] {
+.booking-photo-picker button[data-pressed] {
   border-color: var(--accent);
 }
 .booking-photo-picker img {

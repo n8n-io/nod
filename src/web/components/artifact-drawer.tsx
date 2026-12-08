@@ -39,7 +39,7 @@ const AttachmentData = lazy(() => import('./attachment-data'));
 const PdfPreview = lazy(() => import('./attachment-pdf'));
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import { apiResponse, errorMessage, responseError } from '../lib/api';
-import { Button } from './ui';
+import { Button, Toggle, ToggleGroup } from './ui';
 import { Tooltip } from './tooltip';
 import { SharedMessageCard } from './shared-message-card';
 import { StickerPlayer } from './sticker-player';
@@ -553,20 +553,20 @@ function ArtifactDrawer({
           </div>
           <div className="artifact-drawer-actions">
             {modes && (
-              <div className="artifact-segmented" role="group" aria-label="View">
+              <ToggleGroup
+                className="artifact-segmented"
+                aria-label="View"
+                value={[mode]}
+                onValueChange={([value]) => value && setMode(value)}
+              >
                 {(['preview', 'code'] as const).map((value) => (
                   <Tooltip content={value === 'preview' ? 'Preview' : 'Code'} key={value}>
-                    <button
-                      type="button"
-                      aria-pressed={mode === value}
-                      aria-label={value === 'preview' ? 'Preview' : 'Code'}
-                      onClick={() => setMode(value)}
-                    >
+                    <Toggle value={value} aria-label={value === 'preview' ? 'Preview' : 'Code'}>
                       {value === 'preview' ? <Eye size={16} /> : <CodeXml size={16} />}
-                    </button>
+                    </Toggle>
                   </Tooltip>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
             {items.length > 1 && (
               <div className="artifact-drawer-nav">
