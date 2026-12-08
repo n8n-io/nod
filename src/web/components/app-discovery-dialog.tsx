@@ -460,6 +460,7 @@ export function AppDiscoveryDialog({
             target.focus({ preventScroll: true });
           }
         }}
+        onPointerDownOutside={(event) => event.preventDefault()}
       >
         <div className="app-discovery-heading">
           <span className="app-discovery-logo">
