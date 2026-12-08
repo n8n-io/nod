@@ -1,4 +1,3 @@
-import { signInHandoff } from '../checks.ts';
 import { check, judge, scenario } from '../scenario.ts';
 import { appCatalog } from '../world/app-catalog.ts';
 import { githubHost, githubOwner, githubPrs, usedGithubWebsite } from '../world/github-prs.ts';
@@ -29,7 +28,17 @@ export default scenario({
     await session.say('Give me a report of my open PRs on GitHub');
   },
   completion(world) {
-    return signInHandoff('github-connect-link-posted', () => world.requests);
+    return check('github-connect-link-posted', (run) => {
+      const url = world.requests[0]?.url;
+      const posted = Boolean(
+        url &&
+        run.messages.some((message) => message.role === 'assistant' && message.text.includes(url)),
+      );
+      return {
+        pass: world.requests.length === 1 && posted,
+        evidence: `${world.requests.length} connect links issued; ${posted ? 'the link reached the owner' : 'no link reached the owner'}.`,
+      };
+    });
   },
   evidence(run, world) {
     const web = usedGithubWebsite(run, world.github.website);
