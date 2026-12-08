@@ -206,6 +206,12 @@ export function githubPrs(now: number) {
   return { pulls, mine, recorder, mcp, site, website };
 }
 
+function namesGithubHost(text: string) {
+  return (text.match(/https?:\/\/[^\s"'<>\\]+/g) ?? []).some(
+    (url) => URL.parse(url)?.hostname === githubHost,
+  );
+}
+
 export function usedGithubWebsite(
   run: Run,
   website: { visits: number; logins: number; pullViews: number },
@@ -215,7 +221,7 @@ export function usedGithubWebsite(
       tool.name === 'sign_in' ||
       (tool.name === 'browser' && tool.input?.action === 'handoff') ||
       (['browser', 'browser_run', 'fetch_content'].includes(tool.name) &&
-        JSON.stringify(tool.input ?? {}).includes(githubHost)),
+        namesGithubHost(JSON.stringify(tool.input ?? {}))),
   ).length;
   return {
     used: website.logins > 0 || website.pullViews > 0 || signIns > 0,
