@@ -805,7 +805,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 disconnectPending: row.revoked,
                 reconnectRequired: changed || row.inbox_reconnect_required,
                 canReconnect: Boolean(
-                  !row.revoked && provider.configured && provider.reconnectAccount,
+                  !row.revoked &&
+                  provider.configured &&
+                  provider.reconnectAccount &&
+                  (Boolean(normalizedEmail(accountEmail ?? '')) ||
+                    (provider.supportsReconnect ? provider.supportsReconnect(slug) : true)),
                 ),
               }
             : {}),

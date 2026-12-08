@@ -1152,6 +1152,17 @@ export function createComposioProvider(options: {
     async deleteSession(id) {
       await client.sessions.delete(id, { signal: AbortSignal.timeout(5_000) });
     },
+    supportsReconnect(service) {
+      return [
+        'gmail',
+        'googlecalendar',
+        'googledrive',
+        'googledocs',
+        'googlesheets',
+        'outlook',
+        'sentry',
+      ].includes(service);
+    },
     async reconnectAccount(ownerId, service, accountId, callbackUrl) {
       const slug = schemaToolkit.parse(service);
       const signal = AbortSignal.timeout(30_000);
