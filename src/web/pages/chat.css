@@ -1125,7 +1125,7 @@ button.message-work:is(:hover, :focus-visible) {
   cursor: pointer;
 }
 .chat-tool-results button[role='option']:hover,
-.chat-tool-results button[role='option'][aria-selected='true'] {
+.chat-tool-results button[role='option'][data-highlighted] {
   background: var(--surface-subtle);
 }
 .chat-tool-results button[role='option']:focus-visible {
