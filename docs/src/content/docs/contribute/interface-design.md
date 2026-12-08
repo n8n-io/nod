@@ -110,7 +110,7 @@ Use `isPrimaryModifier` for Command on macOS and Control on Windows and Linux. G
 
 Use `Tabs` for switching between related panels. Apps and workbook sheets use pills; Settings and diagnostics use the underline variant. The component owns selection, focus and arrow-key navigation. Pages own the content and can refuse a tab change while an edit needs saving. Keep page-specific tab styles to layout and spacing.
 
-Use `ActionMenu` for a button that opens a list of actions or choices. It shares menu spacing, selection, disabled states, keyboard navigation, dismissal and focus return. Message and microphone menus reuse its surface, items and navigation while keeping their own context-click, recording and permission behavior.
+Use `ActionMenu` for a button that opens a list of actions or choices. It shares menu spacing, selection, disabled states, keyboard navigation, dismissal and focus return. Menus that open from somewhere other than one button, such as the message, microphone and voice menus, build on `useActionMenu`, `ActionMenuPopup` and `ActionMenuItem` so they keep the same Tab, Escape and focus-return rules while adding their own context-click, recording, search and permission behavior.
 
 Keep searchable selection in `SearchPicker`. Form popovers, editor tools, emoji pickers and native system menus retain their own interaction rules.
 

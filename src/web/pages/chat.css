@@ -10,9 +10,11 @@
   width: fit-content;
   max-width: 100%;
 }
-.message-link-tooltip {
-  position: fixed;
+.message-link-positioner {
   z-index: 400;
+}
+.message-link-tooltip {
+  position: relative;
   max-width: min(420px, calc(100vw - 16px));
   text-decoration: none;
 }
@@ -24,7 +26,7 @@
   left: 0;
   height: 10px;
 }
-.message-link-tooltip-below::before {
+.message-link-tooltip[data-side='bottom']::before {
   top: auto;
   bottom: 100%;
 }

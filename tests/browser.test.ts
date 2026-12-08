@@ -6488,10 +6488,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(picker().querySelectorAll('.voice-choice').length, 1);
         await act(async () => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
         assert.equal(document.activeElement, picker().querySelector('.voice-choice'));
-        await act(async () => {
-          picker().querySelector('.voice-sample').focus();
-          document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
-        });
+        await act(async () => picker().querySelector('.voice-sample').focus());
+        await act(async () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })));
         assert.equal(document.activeElement, picker().querySelector('.voice-choice'));
         await click('Clear voice search', picker());
         assert.equal(document.activeElement, search);
@@ -6502,10 +6500,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(picker().querySelectorAll('.voice-choice').length, 1);
         assert.ok(picker().querySelector('[aria-label^="Choose Heart"]'));
         await click('Clear voice search', picker());
-        await act(async () => {
-          picker().querySelector('[aria-label^="Choose Coral"]').focus();
-          document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
-        });
+        await act(async () => picker().querySelector('[aria-label^="Choose Coral"]').focus());
+        await act(async () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true })));
         assert.equal(document.activeElement, picker().querySelector('[aria-label^="Choose Dora"]'));
         assert.deepEqual(writes, []);
         await click('Play ' + dora, picker());
@@ -10467,7 +10463,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
 
-  test('shared controls retain visible-label typeahead and disabled explanations', async () => {
+  test('shared controls retain disabled explanations', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -10499,28 +10495,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       globalThis.fetch = async path => { throw new Error('Unexpected request: ' + path); };
       const { createElement: h, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { ActionMenuSurface, ActionMenuItem } = await import('./src/web/components/action-menu.tsx');
-      const { Tooltip } = await import('./src/web/components/tooltip.tsx');
       const { Button } = await import('./src/web/components/ui.tsx');
       const root = createRoot(document.querySelector('#root'));
       const render = content => act(async () => root.render(content));
       const key = (node, key) => act(async () => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
       const tick = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 45)); });
       try {
-        await render(h(ActionMenuSurface, { 'aria-label': 'Choose voice' },
-          h(ActionMenuItem, { 'aria-label': 'Choose Alpha' }, 'Alpha'),
-          h(ActionMenuItem, { 'aria-label': 'Choose Beta' }, 'Beta'),
-          h(ActionMenuItem, { textValue: 'Zulu', 'aria-label': 'Choose Alternate' }, 'Alternate'),
-          h(ActionMenuItem, { disabled: true }, 'Bravo')));
-        const menu = document.querySelector('[role="menu"]');
-        const choices = menu.querySelectorAll('[role="menuitem"]');
-        await act(async () => choices[0].focus());
-        await key(choices[0], 'b');
-        assert.equal(document.activeElement, choices[1]);
-        await key(choices[1], 'Home');
-        assert.equal(document.activeElement, choices[0]);
-        await key(choices[0], 'End');
-        assert.equal(document.activeElement, choices[2]);
         let clicked = 0;
         await render(h(Button, { disabled: true, title: 'A spending limit pauses control', onClick() { clicked++; } }, 'Return to Nod'));
         const button = document.querySelector('button');

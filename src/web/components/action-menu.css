@@ -62,7 +62,7 @@
 .action-menu-item[aria-checked='true'] > svg {
   color: var(--accent);
 }
-.action-menu-item[aria-disabled='true'] {
+.action-menu-item[data-disabled] {
   opacity: 0.5;
   cursor: default;
 }
