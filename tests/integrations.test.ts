@@ -6486,7 +6486,7 @@ test(
           payload: {},
         });
         rejection = undefined;
-        assert.equal(rejected.statusCode, 502, rejected.body);
+        assert.equal(rejected.statusCode, 422, rejected.body);
         assert.match(rejected.body, /Synthetic redirect address not approved\./);
         assert.doesNotMatch(rejected.body, /synthetic-provider-secret/);
         for (const [cause, expected] of [
@@ -6710,7 +6710,7 @@ test(
             returnTo,
           });
           rejection = undefined;
-          assert.equal(refused.statusCode, 502, refused.body);
+          assert.equal(refused.statusCode, 422, refused.body);
           assert.match(refused.body, /did not answer at .*Synthetic metadata not found\./);
           const instance = await post(`/api/apps/discovery/${proposalId}/instance`, {
             instanceUrl: `https://${returnTo}.n8n.example`,
@@ -7772,7 +7772,7 @@ test(
     );
     assert.equal((await setupStatus()).apps[0].error, undefined);
     beginFails = true;
-    assert.equal((await authorize({ restart: true })).statusCode, 502);
+    assert.equal((await authorize({ restart: true })).statusCode, 422);
     assert.equal((await status()).oauthError, undefined);
     beginFails = false;
     assert.equal((await rawStatus(authorizations.get(states[1])!.url)).apps[0].available, false);
