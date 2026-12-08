@@ -356,6 +356,7 @@ export interface IntegrationProvider {
     accountEmail?: string;
     authConfigId?: string;
   }>;
+  accountBoundReconnect?: boolean;
   deleteAccount(id: string, ownerId?: string): Promise<void>;
   sentEmails?(accountId: string, signal: AbortSignal): Promise<SentEmail[]>;
   inboxSnippets?(accountId: string, signal: AbortSignal): Promise<InboxSnippet[]>;

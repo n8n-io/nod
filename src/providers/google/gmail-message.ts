@@ -1,6 +1,17 @@
-import type { Composio } from '@composio/core';
 import { parseFragment } from 'parse5';
 import { z } from 'zod';
+
+export interface GoogleProxy {
+  proxyExecute(
+    request: {
+      connectedAccountId: string;
+      endpoint: string;
+      method: 'GET';
+      parameters: Array<{ in: 'query'; name: string; value: string | number }>;
+    },
+    options: { signal: AbortSignal },
+  ): Promise<{ status: number; data?: unknown }>;
+}
 
 function withoutComments(value: string) {
   let plain = '';
