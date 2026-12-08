@@ -503,7 +503,9 @@ const lifecycle = createDesktopLifecycle({
           },
         }
       : { environment: value.environment };
+    runtimeFailureFacts = value.error ? startupErrorFacts(value.error) : undefined;
     sendComputerState();
+    captureWslFailure();
     preloadPendingUpdate();
     if (engineReady && computerState.error?.code === 'NOD_WSL_REQUIRED') void installWslOnce();
     remindWslOnce();
@@ -711,14 +713,41 @@ function reportWslReady() {
   })().catch(() => {});
 }
 
-function captureWslInstall(properties) {
+let runtimeFailureFacts;
+const reportedWslFailures = new Set();
+
+function captureWslFailure() {
+  const failure = runtimeFailureFacts;
+  if (
+    process.platform !== 'win32' ||
+    remoteConnection ||
+    !engineReady ||
+    !(welcomePassed || onboardingCompleted) ||
+    !(failure?.wslCode || failure?.code === 'NOD_WSL_REQUIRED')
+  )
+    return;
+  const properties = {
+    ...(failure.code && { failure_code: failure.code }),
+    ...(failure.wslCode && { failure_wsl_code: failure.wslCode }),
+    ...(failure.exitCode !== undefined && { failure_exit_code: failure.exitCode }),
+    ...(failure.step && { failure_step: failure.step }),
+  };
+  const key = JSON.stringify(properties);
+  if (reportedWslFailures.has(key)) return;
+  reportedWslFailures.add(key);
+  captureWslEvent('wsl_failure_observed', properties);
+}
+
+const captureWslInstall = (properties) => captureWslEvent('wsl_install_changed', properties);
+
+function captureWslEvent(event, properties) {
   if (quitting) return;
   const openedAt = Date.now();
   void (async () => {
     const analytics = await analyticsConfiguration();
     if (!analytics.enabled || !analytics.distinctId || testInstall) return;
     await captureNativeAnalytics({
-      event: 'wsl_install_changed',
+      event,
       distinctId: analytics.distinctId,
       openedAt,
       uuid: randomUUID(),
@@ -2651,6 +2680,7 @@ async function finishEnginePreparation() {
   if (quitting || !engine) throw new Error(engineFailure || 'Nod is closing.');
   engineReady = true;
   sendComputerState();
+  captureWslFailure();
   if (computerState?.error?.code === 'NOD_WSL_REQUIRED') void installWslOnce();
   remindWslOnce();
   reportWslReady();

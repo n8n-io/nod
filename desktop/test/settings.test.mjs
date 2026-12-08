@@ -2042,6 +2042,81 @@ test('a WSL install that Nod ran reports the first ready private computer once, 
   }
 });
 
+test('a WSL failure after Welcome reports its WSL code once a launch, only while usage sharing is on', async (t) => {
+  const failures = [
+    { code: 'NOD_WSL_REQUIRED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE', exitCode: 4294967295 },
+    { code: 'NOD_WSL_REQUIRED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE', exitCode: 4294967295 },
+    { wslCode: 'E_ACCESSDENIED', exitCode: 4294967295, step: 'import' },
+    { code: 'NOD_COMPUTER_STORAGE_FULL' },
+  ];
+  for (const usageData of [false, true]) {
+    let attempt = 0;
+    const f = await runningDesktop(
+      t,
+      async (resource) =>
+        new URL(resource).pathname === '/api/session'
+          ? Response.json({
+              settings: { usageData, onboardingCompleted: true },
+              analytics: { enabled: true },
+            })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        platform: 'win32',
+        packaged: true,
+        buildMetadata: { release: true },
+        allowStart: true,
+        installWsl: async () => assert.fail('No install is needed.'),
+        prepareRuntime: async () => {
+          throw Object.assign(new Error('Synthetic private-path WSL failure'), failures[attempt++]);
+        },
+      },
+    );
+    const events = () => f.nativeAnalytics.filter((item) => item.event === 'wsl_failure_observed');
+    try {
+      await mkdir(f.profileRoot, { recursive: true });
+      await writeFile(
+        join(f.profileRoot, 'wsl-install.json'),
+        JSON.stringify({ requestedAt: '2020-01-01T10:00:00.000Z', trigger: 'automatic' }),
+      );
+      await f.launch();
+      await f.prepare();
+      for (let retry = 1; retry < failures.length; retry++) {
+        await waitFor(() => assert.equal(attempt, retry), { attempts: 80, interval: 10 });
+        await f.prepare({ retry: true });
+      }
+      await waitFor(() => assert.equal(attempt, failures.length), { attempts: 80, interval: 10 });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!usageData) {
+        assert.equal(events().length, 0);
+        continue;
+      }
+      assert.deepEqual(
+        events().map(({ properties }) =>
+          Object.fromEntries(
+            Object.entries(properties).filter(([key]) => key.startsWith('failure_')),
+          ),
+        ),
+        [
+          {
+            failure_code: 'NOD_WSL_REQUIRED',
+            failure_wsl_code: 'HCS_E_SERVICE_NOT_AVAILABLE',
+            failure_exit_code: 4294967295,
+          },
+          {
+            failure_wsl_code: 'E_ACCESSDENIED',
+            failure_exit_code: 4294967295,
+            failure_step: 'import',
+          },
+        ],
+      );
+      assert.doesNotMatch(JSON.stringify(events()), /private-path/);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test('the installer hands its WSL install to the app and markers without a trigger stay silent', async (t) => {
   for (const handoff of [false, true]) {
     const f = await runningDesktop(
