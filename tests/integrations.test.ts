@@ -2818,6 +2818,7 @@ test('managed integration requests bind SDK calls to a private persisted install
   }
   uploadBlock = new Headers({
     'content-type': 'text/plain; charset=UTF-8',
+    'cf-mitigated': 'challenge',
     'cf-ray': '230b030023ae2822-SJC',
   });
   await assert.rejects(
