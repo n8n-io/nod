@@ -424,6 +424,7 @@ export function Channels() {
   const removeTrigger = useRef<HTMLButtonElement | null>(null);
   const setupTrigger = useRef<HTMLButtonElement | null>(null);
   const manageTitle = useRef<HTMLHeadingElement>(null);
+  const returnToDisconnect = useRef(false);
   const removeProvider = useRef<ChannelProvider | null>(null);
   const channels = providers.map((provider) => {
     const setup = settings?.channels.find((item) => item.provider === provider.id);
@@ -464,6 +465,7 @@ export function Channels() {
         ?.focus({ preventScroll: true });
   }, [telegramStage]);
   function close() {
+    returnToDisconnect.current = false;
     setEditing(null);
     setFields({});
     setPolicy(false);
@@ -550,6 +552,7 @@ export function Channels() {
     removeTrigger.current =
       document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     removeProvider.current = provider;
+    returnToDisconnect.current = true;
     setRemoveError('');
     setRemoving(provider);
   }
@@ -627,7 +630,7 @@ export function Channels() {
           if (!value && !busy) setRemoving(null);
         }}
         onOpenChangeComplete={(open) => {
-          if (open) return;
+          if (open || editing) return;
           const trigger = removeTrigger.current;
           if (trigger?.isConnected) trigger.focus({ preventScroll: true });
           else
@@ -687,7 +690,14 @@ export function Channels() {
           className={
             managing ? 'channel-wizard app-manage-dialog channel-manage-dialog' : 'channel-wizard'
           }
-          initialFocus={() => (managing ? manageTitle.current : true)}
+          initialFocus={() => {
+            const back = returnToDisconnect.current;
+            returnToDisconnect.current = false;
+            const disconnect = back
+              ? document.querySelector<HTMLButtonElement>('[data-channel-disconnect]')
+              : null;
+            return disconnect ?? (managing ? manageTitle.current : true);
+          }}
           finalFocus={false}
         >
           {managing ? (
