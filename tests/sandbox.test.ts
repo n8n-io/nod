@@ -3377,3 +3377,35 @@ server.serve_forever()`;
       assert.equal(await captured(), Buffer.byteLength(data));
     },
   );
+
+test('sandbox file tools reject Windows host paths and direct callers to the local files tool', async () => {
+  let execCalls = 0;
+  const tools = createSandbox({
+    path: '/workspace/thread-1',
+    instructions: '',
+    available: () => true,
+    exec: async () => {
+      execCalls++;
+      return { exitCode: 0 };
+    },
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    tools
+      .find((tool) => tool.name === name)!
+      .execute(randomUUID(), args, new AbortController().signal, undefined, {} as never);
+  for (const hostPath of [
+    'C:\\Users\\Synthetic\\Desktop\\project\\package.json',
+    'C:/Users/Synthetic/Desktop/project/package.json',
+    'D:\\work\\notes.md',
+    '\\\\fileserver\\share\\report.csv',
+    '@C:\\Users\\Synthetic\\file.txt',
+  ]) {
+    await assert.rejects(call('read', { path: hostPath }), /Use the files tool/);
+    await assert.rejects(call('write', { path: hostPath, content: 'x' }), /Use the files tool/);
+    await assert.rejects(
+      call('edit', { path: hostPath, oldText: 'a', newText: 'b' }),
+      /Use the files tool/,
+    );
+  }
+  assert.equal(execCalls, 0);
+});
