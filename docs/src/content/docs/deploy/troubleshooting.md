@@ -151,9 +151,11 @@ Nod versions before 0.7.0 on Windows can't install their own updates. Quit Nod f
 
 Nod needs WSL 2 only for its workspace and browser. Chat, apps, memory and schedules work without it. Nod says it could not start WSL 2 when WSL is missing, when Windows has not turned on its virtual machine feature, or when WSL needs an update. The message ends with the error from Windows, in your language.
 
-When WSL is missing, Nod starts installing it once after setup. Approve the administrator request, then restart the PC. If you declined or the install failed, select **Install WSL** in Nod's notice. This installs or updates WSL and turns on the features it needs. A device policy can block WSL installation. If the Windows error says virtualization is turned off, turn it on in your PC's firmware settings first.
+When WSL is missing, Nod starts installing it once after setup. Approve the administrator request, then restart the PC. If you declined the administrator request or the install failed, Nod's notice says so, shows the Windows exit code of a failed install, and offers **Install WSL** to try again. If it fails again, run `wsl.exe --install` in Windows, then restart the PC. This installs or updates WSL and turns on the features it needs. A device policy can block WSL installation. If the Windows error says virtualization is turned off, turn it on in your PC's firmware settings first.
 
-A recognized WSL location conflict, access error, or import error keeps its specific cause. These errors do not offer **Install WSL**.
+A recognized WSL location conflict, access error, import error or timeout keeps its specific cause. These errors do not offer **Install WSL**. After a timeout, such as `ERROR_TIMEOUT` or `WSAETIMEDOUT`, select **Try again**. If it keeps timing out, restart the PC. If WSL reports `Wsl/CallMsi/E_ACCESSDENIED`, Windows denied access while WSL was installing or updating itself. A device policy or missing administrator rights can cause this. Run `wsl.exe --update` in a terminal opened as administrator, or ask whoever manages the PC. Then select **Try again**.
+
+If an install finished and the PC restarted, but Windows still reports `HCS_E_HYPERV_NOT_INSTALLED`, installing WSL again won't help. Nod stops offering **Install WSL** and asks you to turn on virtualization in your PC's firmware (BIOS or UEFI) settings and to check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for that machine. Then restart the PC.
 
 ### Moving data fails after a Mac VM kernel update
 
@@ -175,9 +177,9 @@ A sign-in link expires after 10 minutes. The diagnostic report then records the 
 
 If you cancel in the app, or the app refuses access, the connection service marks the sign-in as failed. While Nod waits for the sign-in, it sees this within a few seconds, ends the sign-in and records it as cancelled. You can connect again at once.
 
-### An app tool fails with HTTP 403
+### An app tool or file upload fails with HTTP 403
 
-If an app tool error shows `HTTP 403` and a UTC time, [report a bug with a diagnostic report](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report). Include that time and any Cloudflare Ray ID in your feedback text. The displayed `0x` is a formatting prefix; support removes it before searching Cloudflare.
+If an app tool or file upload error shows `HTTP 403` and a UTC time, [report a bug with a diagnostic report](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report). Include that time and any Cloudflare Ray ID in your feedback text. The displayed `0x` is a formatting prefix; support removes it before searching Cloudflare.
 
 ### An app tool isn't offered or fails with HTTP 404
 
@@ -222,6 +224,8 @@ The bot was set up with a webhook elsewhere. Remove that webhook to use local po
 ### A scheduled task didn't run
 
 For a local desktop assistant, scheduled tasks run only while Nod is on and your computer is awake. Closing the window or pressing `Cmd+Q` keeps Nod on in the menu bar or tray, but **Turn Off Nod** stops it. **Open at login** and **Keep this computer awake when plugged in** are on after setup; keep them on in **Settings → General** if you rely on schedules. Closing a laptop's lid still puts it to sleep. After a restart or power cut, Nod starts only once you sign in to your computer, and a Mac with FileVault turned on never signs in automatically. For a remote assistant, check that the server is running; closing a desktop client does not stop its schedules.
+
+If Nod's own local service stopped responding while the computer slept, Nod checks it after waking and offers a restart; see [What runs on your computer](/deploy/desktop-app/#what-runs-on-your-computer).
 
 A run that starts while the computer has no internet connection, such as right after it wakes, fails with "Nod couldn't reach Anthropic because this computer had no internet connection", naming your model provider, with the code (such as `ENOTFOUND`) beside it. The chat shows when the run was due, which runs were skipped and when Nod tried. OpenAI-compatible, Azure OpenAI and Amazon Bedrock connections keep their usual error, because their address or Region may be wrong, and so do providers that report no network code, such as Google. Nod doesn't run it again on its own; select **Run now** once you're online, or wait for the next run. To keep schedules running while your computer sleeps, [run Nod on a server](/deploy/self-host/).
 

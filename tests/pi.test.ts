@@ -2,7 +2,7 @@ import { lightestEffort, type ModelSelection } from '../src/shared/models.ts';
 import type { Context, UserMessage } from '@earendil-works/pi-ai';
 import { ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
 import { createPiModelBackend, createPiModelRuntime } from '../src/providers/pi/models.ts';
-import type { Presentation } from '../src/shared/presentation.ts';
+import { presentationSchema, type Presentation } from '../src/shared/presentation.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -28,9 +28,11 @@ import {
   type AssistantMessage,
 } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux';
+import { applyOpenRouterReportedCost } from '@earendil-works/pi-ai/utils/openrouter-cost';
 import {
   appConfirmation,
   ContextLimitError,
+  ModelRequestError,
   type AgentEvent,
   type AgentSessionOptions,
   type RuntimeContext,
@@ -759,6 +761,60 @@ test('streamed content part arrays reach the answer as text', async (t) => {
       blocks,
     );
   }
+});
+
+test('Pi credential and sign-in failures reach the turn as model failures with their reason', async (t) => {
+  const { workspace } = await hostSandbox(t);
+  const directory = await mkdtemp(join(tmpdir(), 'nod-models-error-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { ModelsError } = await import('@earendil-works/pi-ai/models');
+  let thrown: unknown;
+  const agent = createPiAgent({
+    provider: 'compatible',
+    resolve: async () => smallContextAccess('compatible', 'fixture-small', 8192),
+    sessionRoot: directory,
+    createSession: async (options) => {
+      const created = await createAgentSession(options);
+      created.session.prompt = async () => {
+        throw thrown;
+      };
+      return created;
+    },
+  });
+  t.after(() => agent.dispose());
+  const session = await agent.open({
+    ...fakeExecution(randomUUID()),
+    systemPrompt: 'Synthetic fixture',
+    workspace,
+    runTool: async (_name, _params, run) => run(),
+    tools: [],
+    shouldStop: () => false,
+    onEvent: () => {},
+  });
+  for (const [error, kind] of [
+    [new ModelsError('oauth', 'OAuth refresh failed for synthetic'), 'authentication'],
+    [new ModelsError('auth', 'Credential store read failed for synthetic'), 'authentication'],
+    [
+      new ModelsError('oauth', 'OAuth refresh failed for synthetic', {
+        cause: new Error('fetch failed (UND_ERR_CONNECT_TIMEOUT)'),
+      }),
+      'timeout',
+    ],
+    [new ModelsError('provider', 'Unknown provider: synthetic'), 'invalid_request'],
+  ] as const) {
+    thrown = error;
+    await assert.rejects(session.prompt('Synthetic request', []), (failure: unknown) => {
+      assert.ok(failure instanceof ModelRequestError);
+      assert.equal(failure.failure?.kind, kind);
+      assert.ok(failure.message.includes(error.message));
+      return true;
+    });
+  }
+  thrown = new Error('Synthetic unrelated failure');
+  await assert.rejects(session.prompt('Synthetic request', []), (failure: unknown) => {
+    assert.equal(failure, thrown);
+    return true;
+  });
 });
 
 test('small Pi sessions save full output and keep nested results available to scripts', async (t) => {
@@ -3240,6 +3296,226 @@ test('a question waits until messages queued during the step are read', async (t
   assert.equal(result.status, 'waiting_user');
 });
 
+test('a task reads a newer conversation language at its next step, not as an owner message and never to restart an ending turn', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-language-refresh-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const german = {
+    at: '2026-01-05T10:00:00.000Z',
+    text: 'Vergleiche bitte die synthetischen Preise.',
+  };
+  const english = { at: '2026-01-05T10:00:05.000Z', text: 'Which synthetic newsletter name fits?' };
+  const update = { id: randomUUID(), text: 'Synthetic task update', attachments: [] };
+  const german2 = {
+    at: '2026-01-05T10:00:12.000Z',
+    text: 'Danke, bitte kurz halten. Buche danach den synthetischen Tisch für Freitagabend.',
+  };
+  let latest: { at: string; text: string } = german;
+  let queued: (typeof update)[] = [];
+  const steps: string[][] = [];
+  const events: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          for (const [next, owner, ending] of [
+            [german, [], false],
+            [english, [], false],
+            [english, [], false],
+            [{ at: '2026-01-05T10:00:09.000Z', text: update.text }, [update], false],
+            [german2, [], true],
+            [german2, [], false],
+          ] as const) {
+            latest = next;
+            queued = [...owner];
+            steps.push((await input.nextMessages!({ ending })).map((message) => message.text));
+          }
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => runtime.dispose());
+  await runtime.runTurn({
+    ...context(directory),
+    turnId: randomUUID(),
+    prompt: german.text,
+    background: true,
+    conversationLanguage: { owner: german },
+    takeMessages: async () => queued.splice(0),
+    currentLanguage: async () => ({ owner: latest }),
+    emit: async (type) => {
+      events.push(type);
+    },
+  });
+  assert.deepEqual(
+    steps.map((texts) => texts.length),
+    [0, 1, 0, 1, 0, 1],
+  );
+  assert.ok(steps[5]![0]!.includes('Danke, bitte kurz halten.'));
+  assert.ok(!steps[5]![0]!.includes('Freitagabend'));
+  assert.ok(steps[1]![0]!.includes(english.text));
+  assert.ok(steps[3]![0]!.includes(update.text));
+  assert.equal(events.filter((type) => type === 'steered').length, 1);
+});
+
+test('a task that ends without sending anything is asked once for its result', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-silent-task-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let instructions: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async (text) => {
+          instructions.push(text);
+          if (text.includes('Synthetic parked task'))
+            await input.tools
+              .find((tool) => tool.name === 'task')!
+              .execute({
+                action: 'update',
+                id: randomUUID(),
+                now: 'Waiting for the synthetic reply',
+              });
+          if (text.includes('Synthetic listing task') && !text.includes('without sending anything'))
+            await input.tools.find((tool) => tool.name === 'task')!.execute({ action: 'list' });
+          const answer = text.includes('without sending anything')
+            ? 'The synthetic result is ready.'
+            : '';
+          input.onEvent({ type: 'message_start' });
+          if (text.includes('Synthetic noted task') && !text.includes('without sending anything')) {
+            input.onEvent({ type: 'text_delta', text: 'Synthetic live note.' });
+            input.onEvent({ type: 'message_end', status: 'succeeded', beforeTool: 'apps' });
+            await input.tools
+              .find((tool) => tool.name === 'apps')!
+              .execute({ action: 'CALENDAR_LIST_EVENTS', args: {} });
+            input.onEvent({ type: 'message_start' });
+          }
+          input.onEvent({ type: 'final', text: answer });
+          input.onEvent({ type: 'message_end', status: 'succeeded' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  try {
+    for (const [prompt, automatic, scheduledRun, expected] of [
+      ['Synthetic silent task', false, false, ['The synthetic result is ready.']],
+      ['Synthetic parked task', false, false, []],
+      ['Synthetic listing task', false, false, ['The synthetic result is ready.']],
+      ['Synthetic planned check', true, false, []],
+      ['Synthetic scheduled task', false, true, []],
+      ['Synthetic noted task', false, false, ['Synthetic live note.']],
+    ] as const) {
+      instructions = [];
+      const posted: string[] = [];
+      const result = await runtime.runTurn({
+        ...context(directory),
+        turnId: randomUUID(),
+        prompt,
+        automatic,
+        ...(scheduledRun ? { scheduledRun: true } : {}),
+        task: async () => ({}),
+        reply: async (text) => {
+          posted.push(text);
+        },
+        background: true,
+        taskContext: {
+          id: randomUUID(),
+          title: prompt,
+          brief: 'Compare the synthetic figures.',
+          doneWhen: 'The comparison is delivered.',
+          revision: 1,
+        },
+      });
+      assert.equal(result.status, 'succeeded');
+      assert.equal(
+        instructions.filter((text) => text.includes('without sending anything')).length,
+        prompt === 'Synthetic silent task' || prompt === 'Synthetic listing task' ? 1 : 0,
+      );
+      assert.deepEqual(posted, expected);
+    }
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("a task checks the owner's latest language once before its final message", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-task-language-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let refusals: string[] = [];
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => ({
+        resumed: false,
+        abort() {},
+        dispose() {},
+        prompt: async () => {
+          const send = input.tools.find((tool) => tool.name === 'send_message')!;
+          for (const text of ['Synthetic Ergebnis.', 'Synthetic result.'])
+            try {
+              await send.execute({ text, intent: 'final' });
+              break;
+            } catch (error) {
+              refusals.push((error as Error).message);
+            }
+          input.onEvent({ type: 'message_start' });
+          input.onEvent({ type: 'final', text: '' });
+          input.onEvent({ type: 'message_end', status: 'succeeded' });
+        },
+      }),
+      dispose() {},
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  const started = { at: '2026-12-04T10:00:00.000Z', text: 'Synthetic Anfrage auf Deutsch' };
+  try {
+    for (const [latest, expected] of [
+      [
+        { at: '2026-12-04T10:00:01.000Z', text: 'Synthetic question in English' },
+        'Synthetic result.',
+      ],
+      [started, 'Synthetic Ergebnis.'],
+    ] as const) {
+      refusals = [];
+      const posted: string[] = [];
+      const result = await runtime.runTurn({
+        ...context(directory),
+        turnId: randomUUID(),
+        prompt: 'Synthetic language task',
+        background: true,
+        conversationLanguage: { owner: started },
+        currentLanguage: async () => ({ owner: latest }),
+        reply: async (text) => {
+          posted.push(text);
+        },
+        taskContext: {
+          id: randomUUID(),
+          title: 'Synthetic language task',
+          brief: 'Compare the synthetic prices.',
+          doneWhen: 'The comparison is delivered.',
+          revision: 1,
+        },
+      });
+      assert.equal(result.status, 'succeeded');
+      assert.deepEqual(posted, [expected]);
+      assert.equal(refusals.length, latest === started ? 0 : 1);
+      if (refusals.length) assert.match(refusals[0]!, /Synthetic question in English/);
+    }
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 test('sign-in and payment approvals wait until queued messages are read', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-read-first-sign-in-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -3423,6 +3699,14 @@ test('task handoff shows only the start message unless a steered request needs a
       expected: [],
     },
     {
+      name: 'chat work after the handoff',
+      earlyUpdate: false,
+      steer: false,
+      works: true,
+      final: 'I restarted the synthetic inbox review and will report back when it is done.',
+      expected: [],
+    },
+    {
       name: 'correction forwarded to a running task',
       earlyUpdate: false,
       steer: false,
@@ -3436,6 +3720,7 @@ test('task handoff shows only the start message unless a steered request needs a
       const posted: string[] = [];
       const incoming: string[] = [];
       const steeredId = randomUUID();
+      let refused = '';
       const runtime = createAgentRuntime({
         agent: {
           open: async (input) => ({
@@ -3470,6 +3755,19 @@ test('task handoff shows only the start message unless a steered request needs a
                     message: startMessage,
                     ...('startsSteered' in scenario ? { request: steeredId } : {}),
                   });
+              if ('works' in scenario)
+                refused = await input.tools
+                  .find((tool) => tool.name === 'manage_apps')!
+                  .execute({ action: 'list' })
+                  .then(
+                    () => '',
+                    (error: Error) => error.message,
+                  );
+              if ('works' in scenario)
+                await input.runTool('tool_search', { query: 'memory' }, async () => ({
+                  content: [],
+                  details: undefined,
+                }));
               if (!('steerBefore' in scenario && scenario.steerBefore))
                 incoming.push(...((await input.nextMessages?.()) ?? []).map((item) => item.text));
               input.onEvent({ type: 'message_start' });
@@ -3512,6 +3810,7 @@ test('task handoff shows only the start message unless a steered request needs a
         assert.equal(result.status, 'succeeded');
         assert.deepEqual(posted, scenario.expected);
         assert.equal(incoming.length, scenario.steer ? 1 : 0);
+        assert.equal(/already handed to a task/.test(refused), 'works' in scenario);
       } finally {
         await runtime.dispose();
       }
@@ -4343,28 +4642,46 @@ test('send_message validates structured visuals and delivers each distinct prese
           abort() {},
           dispose() {},
           prompt: async () => {
-            const send = input.tools.find((tool) => tool.name === 'send_message')!;
-            const pick = { question: 'Which one?' };
+            const ask = input.tools.find((tool) => tool.name === 'ask_user')!;
             await assert.rejects(
-              send.execute({
-                text: '',
-                presentation: { ...items, pick, items: [1, 2, 3, 4, 5, 6, 7].map(row) },
+              ask.execute({
+                question: 'Which one?',
+                presentation: { ...items, items: [1, 2, 3, 4, 5, 6, 7].map(row) },
               }),
+              /at most six/,
             );
             await assert.rejects(
-              send.execute({
-                text: '',
-                intent: 'final',
-                presentation: { ...items, pick, items: [1, 2].map(row) },
+              ask.execute({
+                question: 'Which one?',
+                presentation: {
+                  version: 1,
+                  type: 'facts',
+                  title: 'Synthetic fact',
+                  items: [{ label: 'Total', value: '€10' }],
+                },
               }),
-              /cannot use intent "final"/,
+              /ask_user presentation must be items, compare, or flights/,
+            );
+            await assert.rejects(
+              ask.execute({
+                question: 'Which one?',
+                presentation: { ...items, items: [row(1), row(2)] },
+                choices: [{ label: 'One' }, { label: 'Two' }],
+              }),
+              /Pass either presentation or choices/,
+            );
+            assert.ok(
+              presentationSchema.safeParse({
+                ...items,
+                items: [row(1), row(2)],
+                pick: { question: 'Which one?' },
+              }).success,
             );
             assert.equal(replies.length, 0);
-            await send.execute({
-              text: '',
+            await ask.execute({
+              question: 'Which one?',
               presentation: {
                 ...items,
-                pick,
                 items: [
                   { ...row(1), status: 'Overdue', url: 'http://127.0.0.1/private' },
                   { ...row(2), status: 'Paid', detail: 'd'.repeat(400) },
@@ -4392,16 +4709,16 @@ test('send_message validates structured visuals and delivers each distinct prese
         replies.push(args);
       },
     });
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0][3]?.type, 'items');
-    assert.equal(replies[0][3]?.note?.length, 220);
-    if (replies[0][3]?.type === 'items') {
-      assert.deepEqual(replies[0][3].items[0]?.status, { label: 'Overdue', tone: 'failed' });
-      assert.equal(replies[0][3].items[0]?.url, undefined);
-      assert.deepEqual(replies[0][3].items[1]?.status, { label: 'Paid', tone: 'done' });
-      assert.equal(replies[0][3].items[1]?.detail?.length, 360);
+    assert.equal(replies.length, 0);
+    assert.equal(result.presentation?.type, 'items');
+    assert.equal(result.presentation?.note?.length, 220);
+    if (result.presentation?.type === 'items') {
+      assert.deepEqual(result.presentation.items[0]?.status, { label: 'Overdue', tone: 'failed' });
+      assert.equal(result.presentation.items[0]?.url, undefined);
+      assert.deepEqual(result.presentation.items[1]?.status, { label: 'Paid', tone: 'done' });
+      assert.equal(result.presentation.items[1]?.detail?.length, 360);
     }
-    assert.deepEqual(replies[0][3]?.sources, [
+    assert.deepEqual(result.presentation?.sources, [
       { label: 'Public', url: 'https://news.ycombinator.com/item?id=1' },
     ]);
     assert.equal(result.status, 'waiting_user');
@@ -4414,52 +4731,6 @@ test('send_message validates structured visuals and delivers each distinct prese
       ],
     );
     assert.equal(result.answerChoices?.multiple, false);
-  });
-
-  await t.test('a card with pick waits after a sibling tool failure is retried', async (t) => {
-    const replies: Array<Parameters<RuntimeContext['reply']>> = [];
-    const row = (index: number) => ({ title: `Option ${index}`, value: `€${index}0` });
-    let continued = false;
-    let stopped = false;
-    const runtime = createAgentRuntime({
-      agent: {
-        open: async (input) => ({
-          resumed: false,
-          abort() {},
-          dispose() {},
-          prompt: async () => {
-            const send = input.tools.find((tool) => tool.name === 'send_message')!;
-            await send.execute({
-              text: '',
-              intent: 'update',
-              presentation: { ...items, pick: { question: 'Which one?' }, items: [1, 2].map(row) },
-            });
-            continued = !input.shouldStop([
-              { name: 'task', error: 'Invalid task input' },
-              { name: 'send_message' },
-            ]);
-            stopped = input.shouldStop([{ name: 'task' }]);
-          },
-        }),
-        dispose() {},
-      },
-      computer: fakeComputer(),
-      workspace: fakeWorkspace(),
-    });
-    t.after(() => runtime.dispose());
-    const result = await runtime.runTurn({
-      ...context(directory),
-      turnId: randomUUID(),
-      reply: async (...args) => {
-        replies.push(args);
-      },
-    });
-    assert.equal(continued, true);
-    assert.equal(stopped, true);
-    assert.equal(replies.length, 1);
-    assert.equal(result.status, 'waiting_user');
-    assert.equal(result.message, 'Which one?');
-    assert.equal(result.answerChoices?.options.length, 2);
   });
 
   await t.test('normalization keeps a draft status and coerces a facts status', async (t) => {
@@ -4613,18 +4884,16 @@ test('send_message validates structured visuals and delivers each distinct prese
             dispose() {},
             prompt: async () => {
               const browser = input.tools.find((tool) => tool.name === 'browser')!;
-              const send = input.tools.find((tool) => tool.name === 'send_message')!;
+              const ask = input.tools.find((tool) => tool.name === 'ask_user')!;
               await browser.execute({ action: 'open', url: 'https://example.com' });
-              await send.execute({
-                text: '',
-                intent: 'update',
+              await ask.execute({
+                question: 'Which option?',
                 presentation: {
                   ...items,
-                  pick: { question: 'Which option?' },
                   items: [{ title: 'Option 1' }, { title: 'Option 2' }],
                 },
               });
-              assert.equal(input.shouldStop([{ name: 'send_message' }]), true);
+              assert.equal(input.shouldStop([{ name: 'ask_user' }]), true);
             },
           }),
           dispose() {},
@@ -4657,16 +4926,16 @@ test('send_message validates structured visuals and delivers each distinct prese
       assert.equal(finished, false);
       releaseHold();
       const result = await running;
-      assert.equal(replies.length, 1);
+      assert.equal(replies.length, 0);
       assert.equal(result.status, 'waiting_user');
       assert.equal(result.message, 'Which option?');
+      assert.equal(result.presentation?.type, 'items');
       assert.equal(result.answerChoices?.options.length, 2);
     },
   );
 
-  await t.test('a delivered card with pick is not refused when messages are queued', async (t) => {
+  await t.test('ask_user with presentation waits to read queued messages first', async (t) => {
     const replies: Array<Parameters<RuntimeContext['reply']>> = [];
-    let sent = '';
     const runtime = createAgentRuntime({
       agent: {
         open: async (input) => ({
@@ -4674,16 +4943,16 @@ test('send_message validates structured visuals and delivers each distinct prese
           abort() {},
           dispose() {},
           prompt: async () => {
-            const send = input.tools.find((tool) => tool.name === 'send_message')!;
-            sent = JSON.stringify(
-              await send.execute({
-                text: 'Synthetic fares.',
+            const ask = input.tools.find((tool) => tool.name === 'ask_user')!;
+            await assert.rejects(
+              ask.execute({
+                question: 'Which one?',
                 presentation: {
                   ...items,
-                  pick: { question: 'Which one?' },
                   items: [{ title: 'Option 1' }, { title: 'Option 2' }],
                 },
               }),
+              /new messages you have not read yet/,
             );
           },
         }),
@@ -4703,9 +4972,7 @@ test('send_message validates structured visuals and delivers each distinct prese
         replies.push(args);
       },
     });
-    assert.equal(replies.length, 1);
-    assert.doesNotMatch(sent, /Not run/);
-    assert.match(sent, /without sending this card again/);
+    assert.equal(replies.length, 0);
     assert.equal(result.status, 'succeeded');
   });
 
@@ -4753,42 +5020,6 @@ test('send_message validates structured visuals and delivers each distinct prese
       assert.equal(burstResult.status, 'waiting_user');
       assert.equal(burstResult.message, 'Which synthetic slot?');
       assert.equal(burstResult.replyToMessageId, undefined);
-
-      const pickTarget = randomUUID();
-      const pickRuntime = createAgentRuntime({
-        agent: {
-          open: async (input) => ({
-            resumed: false,
-            abort() {},
-            dispose() {},
-            prompt: async () => {
-              const send = input.tools.find((tool) => tool.name === 'send_message')!;
-              await send.execute({
-                text: 'Synthetic options.',
-                intent: 'update',
-                replyToMessageId: pickTarget,
-                presentation: {
-                  ...items,
-                  pick: { question: 'Which one?' },
-                  items: [{ title: 'Option 1' }, { title: 'Option 2' }],
-                },
-              });
-              input.shouldStop([{ name: 'send_message' }]);
-            },
-          }),
-          dispose() {},
-        },
-        computer: fakeComputer(),
-        workspace: fakeWorkspace(),
-      });
-      t.after(() => pickRuntime.dispose());
-      const pickResult = await pickRuntime.runTurn({
-        ...context(directory),
-        turnId: randomUUID(),
-        reply: async () => {},
-      });
-      assert.equal(pickResult.status, 'waiting_user');
-      assert.equal(pickResult.replyToMessageId, pickTarget);
 
       const unrelatedTarget = randomUUID();
       const unrelatedRuntime = createAgentRuntime({
@@ -5476,6 +5707,11 @@ test('each model call yields one chat-format trace without image data', async ()
     ['"auto" tool choice requires --enable-auto-tool-choice (HTTP 400)', 'tools_unsupported', 400],
     [
       'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier (HTTP 429)',
+      'quota_exhausted',
+      429,
+    ],
+    [
+      'Quota exceeded: quotaId: GenerateContentInputTokensPerModelPerMinute-FreeTier, retryDelay: 57s (HTTP 429)',
       'quota_exhausted',
       429,
     ],
@@ -12590,6 +12826,33 @@ test('failed model requests keep unknown costs and remain separate from their re
     assert.equal(cached.cacheWriteTokens, 8);
     assert.equal(cached.cacheWrite1hTokens, expected);
   }
+  const billed = {
+    ...succeeded,
+    provider: 'openrouter',
+    model: 'fixture-routed',
+    usage: {
+      ...succeeded.usage,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+  calculateCost(
+    {
+      provider: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 0 },
+    } as never,
+    billed.usage,
+  );
+  applyOpenRouterReportedCost(billed.usage, { cost: 0.00041, is_byok: false, cost_details: null });
+  assert.equal(observe(billed)?.costUsd, 0.00041);
+  assert.equal(
+    observe({
+      ...billed,
+      model: 'fixture-unbilled',
+      usage: { ...billed.usage, cost: { ...billed.usage.cost, totalFromProvider: false } },
+    })?.costUsd,
+    null,
+  );
   const reports: Array<Partial<ProviderUsageEvent>> = [];
   let calls = 0;
   const runtime = {
@@ -14104,7 +14367,7 @@ test('compatible servers offer the effort levels they publish for each model', a
   );
 });
 
-test('Bifrost models take prices from the Bifrost price sheet for their own provider', async () => {
+test('Bifrost models take prices and long-input prices from the Bifrost price sheet under Bifrost names', async () => {
   const price = (provider: string, input: number) => ({
     provider,
     input_cost_per_token: input,
@@ -14114,20 +14377,53 @@ test('Bifrost models take prices from the Bifrost price sheet for their own prov
   });
   let sheet: unknown = {
     'claude-fable-5': price('anthropic', 1e-5),
+    'claude-haiku-5-5': {
+      ...price('anthropic', 5e-6),
+      cache_read_input_token_cost: 5e-7,
+      input_cost_per_token_above_100k_tokens: 1e-5,
+      output_cost_per_token_above_100k_tokens: 5e-5,
+    },
     'openrouter/anthropic/claude-fable-5': price('openrouter', 2e-5),
     'gpt-4o': price('openai', 3e-6),
+    'openai/gpt-6-luna': {
+      provider: 'openai',
+      mode: 'decisions',
+      input_cost_per_token: 5e-7,
+      output_cost_per_token: 0,
+    },
+    'gpt-6-luna': { ...price('openai', 5e-7), cache_read_input_token_cost: 2.5e-7, mode: 'chat' },
+    'vertex_ai/gemini-4-neon': price('vertex_ai', 4e-6),
+    'together_ai/meta/llama-4': price('together_ai', 1.5e-6),
+    'bedrock_mantle/anthropic.claude-sonnet-5-5': price('bedrock_mantle', 2.2e-6),
+    'anthropic.claude-sonnet-5-5': price('bedrock', 2e-6),
+    'us.anthropic.claude-fable-5': price('bedrock_mantle', 5e-6),
+    'Azure/GPT-6-Astra': {
+      ...price('Azure', 1e-5),
+      cache_read_input_token_cost: 1e-6,
+      input_cost_per_token_above_272k_tokens: 2e-5,
+      output_cost_per_token_above_272k_tokens: 7.5e-5,
+    },
   };
+  const listed = [
+    'anthropic/claude-fable-5',
+    'anthropic/claude-haiku-5-5',
+    'openrouter/anthropic/claude-fable-5',
+    'azure/gpt-4o',
+    'openai/gpt-6-luna',
+    'ollama/llama3',
+    'vertex/gemini-4-neon',
+    'together/meta/llama-4',
+    'bedrock/anthropic.claude-sonnet-5-5',
+    'bedrock_mantle/anthropic.claude-sonnet-5-5',
+    'bedrock/us.anthropic.claude-fable-5',
+    'azure/gpt-6-astra',
+  ];
   const fetch = async (input: string | URL | Request) => {
     const url = new URL(new Request(input).url);
     if (url.href === 'https://getbifrost.ai/datasheet') return Response.json(sheet);
     assert.equal(url.pathname, '/v1/models');
     return Response.json({
-      data: [
-        'anthropic/claude-fable-5',
-        'openrouter/anthropic/claude-fable-5',
-        'azure/gpt-4o',
-        'ollama/llama3',
-      ].map((id) => ({ id, context_window: 200000 })),
+      data: listed.map((id) => ({ id, context_window: 200000 })),
     });
   };
   const catalog = () =>
@@ -14136,6 +14432,30 @@ test('Bifrost models take prices from the Bifrost price sheet for their own prov
       'api_key',
       { type: 'endpoint', url: 'http://127.0.0.1:1/v1', key: 'sk-bf-synthetic' },
     );
+  const models = await catalog();
+  assert.deepEqual(models.find((entry) => entry.choice.id === 'azure/gpt-6-astra')?.spec.cost, {
+    input: 10,
+    output: 50,
+    cacheRead: 1,
+    cacheWrite: 0,
+    tiers: [{ input: 20, output: 75, cacheRead: 1, cacheWrite: 0, inputTokensAbove: 272_000 }],
+  });
+  assert.deepEqual(
+    models.find((entry) => entry.choice.id === 'anthropic/claude-haiku-5-5')?.spec.cost,
+    {
+      input: 5,
+      output: 25,
+      cacheRead: 0.5,
+      cacheWrite: 0,
+      tiers: [{ input: 10, output: 50, cacheRead: 0.5, cacheWrite: 0, inputTokensAbove: 100_000 }],
+    },
+  );
+  assert.deepEqual(models.find((entry) => entry.choice.id === 'openai/gpt-6-luna')?.spec.cost, {
+    input: 0.5,
+    output: 2.5,
+    cacheRead: 0.25,
+    cacheWrite: 0,
+  });
   const costs = async () =>
     Object.fromEntries(
       (await catalog()).map((entry) => [
@@ -14145,12 +14465,20 @@ test('Bifrost models take prices from the Bifrost price sheet for their own prov
     );
   assert.deepEqual(await costs(), {
     'anthropic/claude-fable-5': [10, true],
+    'anthropic/claude-haiku-5-5': [5, true],
     'openrouter/anthropic/claude-fable-5': [20, true],
     'azure/gpt-4o': [0, false],
+    'openai/gpt-6-luna': [0.5, true],
     'ollama/llama3': [0, false],
+    'vertex/gemini-4-neon': [4, true],
+    'together/meta/llama-4': [1.5, true],
+    'bedrock/anthropic.claude-sonnet-5-5': [2, true],
+    'bedrock_mantle/anthropic.claude-sonnet-5-5': [2.2, true],
+    'bedrock/us.anthropic.claude-fable-5': [5, true],
+    'azure/gpt-6-astra': [10, true],
   });
   sheet = '<html>';
-  assert.deepEqual(Object.values(await costs()), Array(4).fill([0, false]));
+  assert.deepEqual(Object.values(await costs()), Array(listed.length).fill([0, false]));
 });
 
 test('new and saved Ollama models keep the effort value the server reads', async (t) => {
@@ -14717,4 +15045,341 @@ test('Ollama discovery uses the loaded context for model registration and comple
   calls.length = 0;
   await backend.catalog('compatible', 'api_key', credential);
   assert.ok(!calls.includes('/api/ps'));
+});
+
+test('a model stream that stalls after its first event outlasts the first-event limit and times out on the longer silence limit', async (t) => {
+  const { setImmediate } = await import('node:timers/promises');
+  const { createPiModelBackend, createPiModelRuntime, modelFirstEventMs, modelStreamSilenceMs } =
+    await import('../src/providers/pi/models.ts');
+  const backend = createPiModelBackend({
+    fetch: async () => {
+      throw new Error('No live catalog request is allowed.');
+    },
+  });
+  const definition = (await backend.catalog('openai', 'api_key')).find(
+    ({ choice }) => choice.id === 'gpt-6.1-sol',
+  )!;
+  const { runtime, model } = await createPiModelRuntime({
+    provider: 'openai',
+    method: 'api_key',
+    definition,
+    effort: 'low',
+    read: async () => ({ type: 'api_key', key: 'fixture-key' }),
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let firstChunkDelivered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstChunkDelivered = resolve;
+  });
+  let streamAborted = false;
+  const encoder = new TextEncoder();
+  const completion = runtime.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: 'Synthetic mid-stream stall', timestamp: 1 }] },
+    {
+      fetch: async (_input, init) => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_stall","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]}}\n\n: keepalive\n\n',
+              ),
+            );
+            setImmediate().then(firstChunkDelivered);
+            const abort = () => {
+              streamAborted = true;
+              try {
+                controller.error(new DOMException('Stream aborted', 'AbortError'));
+              } catch {}
+            };
+            if (init?.signal?.aborted) abort();
+            else init?.signal?.addEventListener('abort', abort, { once: true });
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      },
+    },
+  );
+  await started;
+  await setImmediate();
+  t.mock.timers.tick(modelFirstEventMs);
+  await setImmediate();
+  assert.equal(streamAborted, false);
+  t.mock.timers.tick(modelStreamSilenceMs);
+  await setImmediate();
+  assert.equal(streamAborted, true);
+  const reply = await completion;
+  assert.equal(reply.stopReason, 'error');
+  assert.match(reply.errorMessage!, /stopped responding for 600 seconds, so the request timed out/);
+});
+
+test('a Gemini quota 429 fails the setup check while a busy 429 stays retryable', async (t) => {
+  const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+  const { createPiMemoryCurator } = await import('../src/providers/pi/memory-curator.ts');
+  const definitions = await createPiModelBackend().catalog('google', 'api_key');
+  const definition = definitions.find(({ choice }) => choice.id === 'gemini-4-argon')!;
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  for (const [message, retryable] of [
+    [
+      'You exceeded your current quota, please check your plan and billing details.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-argon\nPlease retry in 41.2s.',
+      false,
+    ],
+    ['Resource has been exhausted (e.g. check quota).', true],
+  ] as const) {
+    globalThis.fetch = async () =>
+      Response.json(
+        { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message } },
+        { status: 429 },
+      );
+    const curator = createPiMemoryCurator({
+      provider: 'google',
+      resolve: async () => ({
+        provider: 'google',
+        method: 'api_key',
+        definition,
+        effort: 'medium',
+        read: async () => ({ type: 'api_key', key: 'AIzaFixtureGeminiQuotaKey' }),
+      }),
+    });
+    await assert.rejects(
+      curator.curate({ task: 'check', instructions: 'Return only {"ok":true}.', input: {} }),
+      (error: unknown) => {
+        assert.equal(Object(error).providerStatus, 429);
+        assert.equal(Object(error).providerRetryable, retryable);
+        return true;
+      },
+    );
+  }
+});
+
+test('outgoing tool schemas replace const with single-value enum and infer missing types for strict providers', async (t) => {
+  const { createSkillLibrary } = await import('../src/providers/pi/skills.ts');
+  const { coreSkills } = await import('../src/runtime/prompt.ts');
+  const directory = await mkdtemp(join(tmpdir(), 'nod-strict-tool-schemas-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const access = smallContextAccess('compatible', 'moonshotai/Kimi-K3', 131_072);
+  const bodies: Array<{
+    tools?: Array<{ function: { name: string; parameters: Record<string, any> } }>;
+  }> = [];
+  let turn = 0;
+  const serve = async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    bodies.push(body);
+    if (turn++ === 0) {
+      const searchTool = body.tools.find((item: any) => item.function.name.includes('tool_search'))!
+        .function.name;
+      return reply(
+        {
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_load_files',
+              type: 'function',
+              function: {
+                name: searchTool,
+                arguments: JSON.stringify({ query: 'task', limit: 5 }),
+              },
+            },
+          ],
+        },
+        'tool_calls',
+      );
+    }
+    return reply({ role: 'assistant', content: 'Synthetic strict schema turn succeeded.' });
+  };
+  let fetchMocked = false;
+  const customTool: ToolDefinition = {
+    name: 'inspect_record',
+    label: 'Inspect record',
+    description: 'Inspect a synthetic record.',
+    parameters: {
+      properties: {
+        kind: { const: 'record' },
+        narrowed: { const: 'a', enum: ['a', 'b'] },
+        version: { const: 1 },
+        active: { const: true },
+        empty: { const: null },
+        mode: {
+          anyOf: [
+            { type: 'integer', const: 1 },
+            { type: 'integer', const: 2 },
+          ],
+        },
+        filter: { properties: { tag: { const: 'primary' } } },
+        rows: { items: { const: 'row' } },
+      },
+    } as unknown as ToolDefinition['parameters'],
+    execute: async () => ({ content: [], details: {} }),
+  };
+  const runtime = createAgentRuntime({
+    agent: createPiAgent({
+      provider: 'compatible',
+      resolve: async () => access,
+      sessionRoot: join(directory, 'sessions'),
+      createSession: async (options) => {
+        if (!fetchMocked) {
+          t.mock.method(globalThis, 'fetch', serve);
+          fetchMocked = true;
+        }
+        const result = await createAgentSession({
+          ...options,
+          customTools: [...(options?.customTools ?? []), customTool],
+        });
+        result.session.setActiveToolsByName([
+          ...result.session.getActiveToolNames(),
+          'inspect_record',
+        ]);
+        return result;
+      },
+    }),
+    skills: createSkillLibrary(join(process.cwd(), 'src/runtime/skills'), coreSkills),
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => runtime.dispose());
+  const delivered: string[] = [];
+  await runtime.runTurn({
+    ...context(directory),
+    turnId: randomUUID(),
+    prompt: 'Inspect the synthetic record.',
+    reply: async (text) => void delivered.push(text),
+  });
+  assert.deepEqual(delivered, ['Synthetic strict schema turn succeeded.']);
+  assert.equal(bodies.length, 2);
+  const schemaMaps = new Set([
+    'properties',
+    '$defs',
+    'definitions',
+    'dependentSchemas',
+    'patternProperties',
+  ]);
+  const subschemas = new Set([
+    'additionalProperties',
+    'unevaluatedProperties',
+    'propertyNames',
+    'items',
+    'prefixItems',
+    'additionalItems',
+    'unevaluatedItems',
+    'contains',
+    'allOf',
+    'anyOf',
+    'oneOf',
+    'not',
+    'if',
+    'then',
+    'else',
+    'contentSchema',
+  ]);
+  const assertStrictProviderSchema = (node: unknown, at: string, inMap = false) => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => assertStrictProviderSchema(item, `${at}[${index}]`, false));
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const record = node as Record<string, unknown>;
+    if (!inMap) {
+      assert.equal('const' in record, false, `${at} still contains const`);
+      if (
+        'enum' in record ||
+        'properties' in record ||
+        'required' in record ||
+        'items' in record ||
+        'prefixItems' in record
+      ) {
+        assert.equal(typeof record.type, 'string', `${at} is missing explicit type`);
+      }
+      if ('anyOf' in record || 'oneOf' in record) {
+        assert.equal('type' in record || 'enum' in record, false, `${at} overlaps union parent`);
+      }
+    }
+    for (const [key, value] of Object.entries(record)) {
+      if (schemaMaps.has(key)) assertStrictProviderSchema(value, `${at}.${key}`, true);
+      else if (inMap || subschemas.has(key))
+        assertStrictProviderSchema(value, `${at}.${key}`, false);
+    }
+  };
+  const allTools = new Map(
+    bodies.flatMap((body) => (body.tools ?? []).map((tool) => [tool.function.name, tool.function])),
+  );
+  const names = [...allTools.keys()].join(', ');
+  assert.ok(allTools.has('skills'), names);
+  assert.ok(allTools.has('send_message'), names);
+  assert.ok(allTools.has('task'), names);
+  assert.ok(allTools.has('nod'), names);
+  assert.ok(allTools.has('inspect_record'), names);
+  for (const [name, fn] of allTools) {
+    assertStrictProviderSchema(fn.parameters, name);
+  }
+  assert.deepEqual(allTools.get('skills')!.parameters.properties.action, {
+    type: 'string',
+    enum: ['list', 'read', 'save', 'patch'],
+  });
+  assert.deepEqual(
+    allTools.get('send_message')!.parameters.properties.presentation.oneOf[0].properties.version,
+    {
+      type: 'number',
+      enum: [1],
+    },
+  );
+  assert.deepEqual(allTools.get('inspect_record')!.parameters, {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: ['record'] },
+      narrowed: { type: 'string', enum: ['a'] },
+      version: { type: 'number', enum: [1] },
+      active: { type: 'boolean', enum: [true] },
+      empty: { type: 'null', enum: [null] },
+      mode: { type: 'integer', enum: [1, 2] },
+      filter: {
+        type: 'object',
+        properties: { tag: { type: 'string', enum: ['primary'] } },
+      },
+      rows: {
+        type: 'array',
+        items: { type: 'string', enum: ['row'] },
+      },
+    },
+  });
+  const { providerToolSchema } = await import('../src/shared/json-schema.ts');
+  assert.deepEqual(providerToolSchema({ const: 'a', enum: ['a', 'b'] }), {
+    type: 'string',
+    enum: ['a'],
+  });
+  assert.deepEqual(providerToolSchema({ const: 'c', enum: ['a', 'b'] }), { enum: [] });
+  assert.deepEqual(
+    providerToolSchema({
+      anyOf: [
+        { type: 'string', enum: [1] },
+        { type: 'string', enum: ['a'] },
+      ],
+    }),
+    {
+      anyOf: [
+        { type: 'string', enum: [1] },
+        { type: 'string', enum: ['a'] },
+      ],
+    },
+  );
+  assert.deepEqual(
+    providerToolSchema({
+      anyOf: [
+        { type: 'integer', enum: [1.5] },
+        { type: 'integer', enum: [2] },
+      ],
+    }),
+    {
+      anyOf: [
+        { type: 'integer', enum: [1.5] },
+        { type: 'integer', enum: [2] },
+      ],
+    },
+  );
 });

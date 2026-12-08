@@ -126,6 +126,7 @@ type Row = {
   answered: boolean;
   question: string | null;
   question_message_id: string | null;
+  finish_message_id: string | null;
   handoff: boolean;
   model: ModelSelection | null;
   work: WorkKind | null;
@@ -211,6 +212,7 @@ export function createTasks(options: {
            COALESCE(${activeHandoffSql},false) AS handoff,
            COALESCE(q.text,CASE WHEN u.status='cancelled' THEN continuation.text END) AS question,
            COALESCE(q.id,CASE WHEN u.status='cancelled' THEN continuation.id END) AS question_message_id,
+           t.finish_message_id,
            t.model,CASE WHEN t.session_id=t.id THEN ${workKindSql('t', 'NULL')} END AS work,
            work_schedule.model AS schedule_model
          FROM ranked t LEFT JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id
@@ -252,6 +254,7 @@ export function createTasks(options: {
         status: value,
         question: value === 'needs_you' ? row.question : null,
         questionMessageId: value === 'needs_you' ? row.question_message_id : null,
+        finishMessageId: value === 'done' ? row.finish_message_id : null,
         ...(value === 'needs_you' && row.handoff ? { browserHandoff: true } : {}),
         waitingFor: open ? row.waiting_for : [],
         nextCheck:
@@ -284,9 +287,9 @@ export function createTasks(options: {
     ).rows;
   }
 
-  async function modelTask(id: string) {
+  async function modelTask(id: string, connection: Pick<Pool, 'query'> = pool) {
     const task = (
-      await pool.query<{ title: string }>(
+      await connection.query<{ title: string }>(
         'SELECT title FROM tasks WHERE id=$1 AND owner_id=$2 AND session_id=id',
         [z.uuid().parse(id), ownerId],
       )
@@ -295,8 +298,8 @@ export function createTasks(options: {
     return task.title;
   }
 
-  async function workOf(id: string) {
-    const task = (await read(pool, { id, closed: true }))[0];
+  async function workOf(id: string, connection: Pick<Pool, 'query'> = pool) {
+    const task = (await read(connection, { id, closed: true }))[0];
     return task?.work ? { kind: task.work, schedule: task.scheduleModel ?? null } : undefined;
   }
 
@@ -364,7 +367,7 @@ export function createTasks(options: {
   async function recordInput(client: PoolClient, id: string, turnId: string) {
     const task = (
       await client.query(
-        "UPDATE tasks SET revision=revision+1,state='open',closed_at=NULL,turn_id=$3,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING revision,session_id",
+        "UPDATE tasks SET revision=revision+1,state='open',closed_at=NULL,finish_message_id=NULL,turn_id=$3,updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING revision,session_id",
         [id, ownerId, turnId],
       )
     ).rows[0];
@@ -400,14 +403,20 @@ export function createTasks(options: {
   ) {
     const task = (
       await client.query(
-        `SELECT t.*,u.thread_id,u.channel,u.channel_source_id FROM tasks t
-        JOIN turns u ON u.id=$3 AND u.owner_id=t.owner_id
-        JOIN turns first ON first.id=t.turn_id AND first.thread_id=u.thread_id AND first.owner_id=t.owner_id
+        `SELECT t.*,parent.thread_id,parent.channel,parent.channel_source_id,
+          COALESCE(${activeHandoffSql},false) AS handoff
+       FROM tasks t
+        JOIN turns parent ON parent.id=$3 AND parent.owner_id=t.owner_id
+        JOIN turns u ON u.id=t.turn_id AND u.thread_id=parent.thread_id AND u.owner_id=t.owner_id
        WHERE t.id=$1 AND t.owner_id=$2 FOR NO KEY UPDATE OF t`,
         [taskId, ownerId, parentTurnId],
       )
     ).rows[0];
     if (!task) throw failure('Task not found.', 404);
+    if (task.handoff)
+      throw failure(
+        'This task is waiting on an open browser handoff. Point the owner to the Browser panel or Open browser on the task card instead of sending a task reply.',
+      );
     const sourceId = `task-delivery:${task.session_id}:${sourceMessageId}`;
     const prior = (
       await client.query('SELECT id FROM turns WHERE owner_id=$1 AND source_id=$2', [
@@ -564,15 +573,8 @@ export function createTasks(options: {
       if (current.proactive) {
         if (!request.key)
           throw failure('Use a stable source record and change as the key for this work.');
-        if (
-          (
-            await client.query('SELECT proactive_paused FROM preferences WHERE owner_id=$1', [
-              ownerId,
-            ])
-          ).rows[0]?.proactive_paused
-        )
-          throw failure('Private preparation is paused.');
-        const prefs = await preferences.get();
+        const prefs = await preferences.get(client);
+        if (prefs.proactivePaused) throw failure('Private preparation is paused.');
         if (isQuietTime(prefs)) startAfter = deliveryTime(prefs, Date.now()) ?? undefined;
         const existing = (
           await client.query<{ id: string }>(
@@ -713,22 +715,35 @@ export function createTasks(options: {
               ],
             )
           : await client.query(
-              `UPDATE tasks SET state=$3,result=$4,verified_note=COALESCE($5,verified_note),wake_check=NULL,closed_at=now(),updated_at=now()
+              `UPDATE tasks SET state=$3,result=$4,verified_note=COALESCE($5,verified_note),
+           finish_message_id=CASE WHEN $3='done' AND $6::uuid IS DISTINCT FROM message_id THEN $6 ELSE finish_message_id END,
+           wake_check=NULL,closed_at=now(),updated_at=now()
            WHERE id=$1 AND owner_id=$2 AND state='open' AND applied_revision=revision`,
-              [id, ownerId, request.status, request.result, request.verified ?? null],
+              [
+                id,
+                ownerId,
+                request.status,
+                request.result,
+                request.verified ?? null,
+                priorMessageId ?? null,
+              ],
             );
       if (!updated.rowCount)
         throw failure(
           'The task is closed, its step index is out of range, or it has an owner update to read.',
         );
-      if (request.action === 'finish')
+      if (request.action === 'finish') {
+        const sessionId = current.session_id;
         afterCommit(client, () => {
           capture?.({
             event: 'task_finished',
             properties: { status: request.status, actor: 'agent' },
           });
           if (request.status === 'done') options.onTaskDone?.(id);
+          if (sessionId && sessionId !== turn.threadId)
+            void options.clearBrowser?.(sessionId).catch(() => {});
         });
+      }
     }
     const checkAt = 'nextCheck' in request ? request.nextCheck : undefined;
     if (checkAt) await wakeThreadAt(client, new Date(checkAt));
@@ -891,27 +906,41 @@ export function createTasks(options: {
     refresh();
   }
 
-  async function settle(turn: TurnRef, result: string) {
+  async function settle(turn: TurnRef, result: string, finishMessageId?: string) {
     const capture = snapshotAnalytics(options.analytics);
     await transaction(async (client) => {
       await lockThread(client);
       await withTurnLock(
         turn.turnId,
         async () => {
-          const settled = await client.query<{ id: string }>(
-            `UPDATE tasks t SET state='done',result=$3,closed_at=now(),updated_at=now()
-             FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND t.id=u.task_id AND t.owner_id=u.owner_id
-               AND t.state='open' AND t.applied_revision=t.revision AND (t.waiting_for='[]'::jsonb OR t.session_id IS DISTINCT FROM t.id)
-               AND (t.next_check IS NULL OR t.next_check<=now())
-             RETURNING t.id`,
-            [turn.turnId, ownerId, result],
-          );
+          const settled = result
+            ? await client.query<{ id: string; session_id: string }>(
+                `UPDATE tasks t SET state='done',result=$3,
+                 finish_message_id=CASE WHEN $4::uuid IS DISTINCT FROM t.message_id THEN COALESCE($4,t.finish_message_id) ELSE t.finish_message_id END,
+                 closed_at=now(),updated_at=now()
+                 FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND t.id=u.task_id AND t.owner_id=u.owner_id
+                   AND t.state='open' AND t.applied_revision=t.revision AND (t.waiting_for='[]'::jsonb OR t.session_id IS DISTINCT FROM t.id)
+                   AND (t.next_check IS NULL OR t.next_check<=now())
+                 RETURNING t.id,t.session_id`,
+                [turn.turnId, ownerId, result, finishMessageId ?? null],
+              )
+            : { rowCount: 0, rows: [] as Array<{ id: string; session_id: string }> };
           if (settled.rowCount) {
             const doneId = settled.rows[0]!.id;
+            const sessionId = settled.rows[0]!.session_id;
             afterCommit(client, () => {
               capture?.({ event: 'task_finished', properties: { status: 'done', actor: 'agent' } });
               options.onTaskDone?.(doneId);
+              if (sessionId && sessionId !== turn.threadId)
+                void options.clearBrowser?.(sessionId).catch(() => {});
             });
+          } else if (finishMessageId) {
+            await client.query(
+              `UPDATE tasks t SET finish_message_id=$3,updated_at=now()
+               FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND t.id=u.task_id AND t.owner_id=u.owner_id
+                 AND t.state='done' AND t.finish_message_id IS NULL AND t.message_id IS DISTINCT FROM $3`,
+              [turn.turnId, ownerId, finishMessageId],
+            );
           }
         },
         client,
@@ -951,6 +980,7 @@ export function createTasks(options: {
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS session_id uuid;
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS source_message_id uuid REFERENCES messages(id);
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS message_id uuid REFERENCES messages(id);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS finish_message_id uuid REFERENCES messages(id);
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS continuation_message_id uuid REFERENCES messages(id);
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS brief text NOT NULL DEFAULT '';
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS activity_key text;

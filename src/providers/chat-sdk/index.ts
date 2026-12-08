@@ -24,6 +24,7 @@ import {
 } from './telegram.ts';
 import { modelServiceError } from '../model-error.ts';
 import { errorCode } from '../../shared/error-code.ts';
+import { shorten } from '../../shared/text.ts';
 import {
   canDeliverWhatsAppLiteral,
   hasLiteralBlock,
@@ -93,25 +94,43 @@ class TelegramMarkdown extends TelegramFormatConverter {
   }
 }
 
+const defaultRequestTimeoutMs = 30_000;
+const defaultUploadTimeoutMs = 60_000;
+
 class Telegram extends TelegramAdapter {
   protected override readonly formatConverter = new TelegramMarkdown();
+  private readonly requestTimeoutMs: number;
+  private readonly uploadTimeoutMs: number;
 
-  constructor(...options: ConstructorParameters<typeof TelegramAdapter>) {
-    super(...options);
+  constructor(
+    options: ConstructorParameters<typeof TelegramAdapter>[0],
+    timeouts: { requestTimeoutMs: number; uploadTimeoutMs: number },
+  ) {
+    super(options);
     Reflect.set(this, 'richMessagesAvailable', false);
+    this.requestTimeoutMs = timeouts.requestTimeoutMs;
+    this.uploadTimeoutMs = timeouts.uploadTimeoutMs;
   }
 
   protected override telegramFetch<TResult>(
     method: string,
     payload?: Record<string, unknown> | FormData,
-    request?: { signal?: AbortSignal },
+    request?: { timeoutMs?: number; signal?: AbortSignal },
   ) {
+    const defaultTimeoutMs =
+      method === 'getUpdates'
+        ? undefined
+        : payload instanceof FormData
+          ? this.uploadTimeoutMs
+          : this.requestTimeoutMs;
     return super.telegramFetch<TResult>(
       method,
       payload && !(payload instanceof FormData) && 'text' in payload
         ? { ...payload, link_preview_options: { is_disabled: true } }
         : payload,
-      request,
+      defaultTimeoutMs === undefined || request?.timeoutMs !== undefined
+        ? request
+        : { ...request, timeoutMs: defaultTimeoutMs },
     );
   }
 
@@ -195,7 +214,7 @@ class Telegram extends TelegramAdapter {
       {
         inline_keyboard: interaction.options.slice(0, 6).map((opt, index) => [
           {
-            text: opt.label.slice(0, 60),
+            text: shorten(`${index + 1}. ${opt.label}`, 60),
             callback_data: `${interactionPrefix}${compactId}:${index}`,
           },
         ]),
@@ -266,6 +285,35 @@ class Telegram extends TelegramAdapter {
 class WhatsAppUploadError extends Error {}
 
 class WhatsApp extends WhatsAppAdapter {
+  constructor(
+    options: ConstructorParameters<typeof WhatsAppAdapter>[0],
+    timeouts: { requestTimeoutMs: number; uploadTimeoutMs: number },
+  ) {
+    super(options);
+    const originalFetchJson = Reflect.get(WhatsAppAdapter.prototype, 'graphFetchJson') as (
+      url: string,
+      init: RequestInit | undefined,
+      label: string,
+      context: Record<string, unknown>,
+    ) => Promise<unknown>;
+    Reflect.set(
+      this,
+      'graphFetchJson',
+      (
+        url: string,
+        init: RequestInit | undefined,
+        label: string,
+        context: Record<string, unknown>,
+      ) => {
+        const ms =
+          init?.body instanceof FormData ? timeouts.uploadTimeoutMs : timeouts.requestTimeoutMs;
+        const timeout = AbortSignal.timeout(ms);
+        const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+        return originalFetchJson.call(this, url, { ...init, signal }, label, context);
+      },
+    );
+  }
+
   protected override async uploadMedia(file: { data: Buffer; filename: string; mimeType: string }) {
     try {
       return await super.uploadMedia(file);
@@ -405,11 +453,15 @@ function channelConfiguration(env: Environment) {
 export function createChatSdkTransport(
   pool: Pool,
   environment: Environment,
-  options: { fetch?: typeof fetch } = {},
+  options: { fetch?: typeof fetch; requestTimeoutMs?: number; uploadTimeoutMs?: number } = {},
 ): MessagingTransport {
   const env = { ...environment };
   const request = options.fetch ?? fetch;
   const mediaRequest = request;
+  const timeouts = {
+    requestTimeoutMs: options.requestTimeoutMs ?? defaultRequestTimeoutMs,
+    uploadTimeoutMs: options.uploadTimeoutMs ?? defaultUploadTimeoutMs,
+  };
   const telegramAccountId = env.TELEGRAM_BOT_TOKEN?.split(':')[0];
   const configuration = channelConfiguration(env);
   const configured = (provider: string) =>
@@ -417,26 +469,32 @@ export function createChatSdkTransport(
       (channel) => channel.provider === provider && channel.status === 'configured',
     );
   const telegram = configured('telegram')
-    ? new Telegram({
-        botToken: env.TELEGRAM_BOT_TOKEN!,
-        secretToken: env.TELEGRAM_WEBHOOK_SECRET_TOKEN!,
-        allowedUserIds: [env.TELEGRAM_ALLOWED_USER_ID ?? ''],
-        mode: 'webhook',
-        allowUnverifiedWebhooks: false,
-        apiUrl: 'https://api.telegram.org',
-        logger,
-      })
+    ? new Telegram(
+        {
+          botToken: env.TELEGRAM_BOT_TOKEN!,
+          secretToken: env.TELEGRAM_WEBHOOK_SECRET_TOKEN!,
+          allowedUserIds: [env.TELEGRAM_ALLOWED_USER_ID ?? ''],
+          mode: 'webhook',
+          allowUnverifiedWebhooks: false,
+          apiUrl: 'https://api.telegram.org',
+          logger,
+        },
+        timeouts,
+      )
     : undefined;
   const whatsapp = configured('whatsapp')
-    ? new WhatsApp({
-        userName: 'nod',
-        accessToken: env.WHATSAPP_ACCESS_TOKEN!,
-        appSecret: env.WHATSAPP_APP_SECRET!,
-        phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID!,
-        verifyToken: env.WHATSAPP_VERIFY_TOKEN!,
-        apiUrl: 'https://graph.facebook.com',
-        logger,
-      })
+    ? new WhatsApp(
+        {
+          userName: 'nod',
+          accessToken: env.WHATSAPP_ACCESS_TOKEN!,
+          appSecret: env.WHATSAPP_APP_SECRET!,
+          phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID!,
+          verifyToken: env.WHATSAPP_VERIFY_TOKEN!,
+          apiUrl: 'https://graph.facebook.com',
+          logger,
+        },
+        timeouts,
+      )
     : undefined;
   const state = createPostgresState({ client: pool, keyPrefix: 'nod-channels', logger });
   const bot = new Chat({
@@ -1108,12 +1166,14 @@ export function createChatSdkTransport(
             file.size > whatsappImageBytes
           : !file.size || file.size > telegramFileBytes,
       );
+      const baseMime = (mimeType: string) => mimeType.split(';')[0]!.trim().toLowerCase();
+      const firstMime = attachments[0] ? baseMime(attachments[0].mimeType) : '';
       const caption =
         input.channelId === 'telegram' &&
         attachments.length === 1 &&
         !unsent.length &&
-        !attachments[0].mimeType.startsWith('audio/') &&
-        !/^(?:text\/(?:x-)?vcard)$/.test(attachments[0].mimeType) &&
+        !firstMime.startsWith('audio/') &&
+        !/^(?:text\/(?:x-)?vcard)$/.test(firstMime) &&
         attachments[0].name !== 'location.json' &&
         input.text.trim() &&
         telegram!.fits(input.text, 1024)
@@ -1154,7 +1214,11 @@ export function createChatSdkTransport(
       };
       for (const file of attachments) {
         if (unsent.includes(file)) continue;
-        if (input.channelId === 'telegram' && /^audio\/(ogg|mpeg|mp4)$/.test(file.mimeType)) {
+        const mime = baseMime(file.mimeType);
+        if (
+          input.channelId === 'telegram' &&
+          /^audio\/(?:ogg|opus|mpeg|mp3|mp4|m4a|x-m4a|aac)$/.test(mime)
+        ) {
           const decoded = telegram!.decodeThreadId(input.threadId);
           const body = new FormData();
           body.set('chat_id', decoded.chatId);
@@ -1169,9 +1233,22 @@ export function createChatSdkTransport(
             unsent.push(file);
             continue;
           }
-          body.set('voice', new Blob([Uint8Array.from(bytes)], { type: file.mimeType }), file.name);
+          const magic = Buffer.from(bytes.subarray(0, 4)).toString('latin1');
+          const opusOffset = 27 + (bytes[26] ?? 0);
+          const isOggOpus =
+            magic === 'OggS' &&
+            bytes.length >= opusOffset + 8 &&
+            Buffer.from(bytes.subarray(opusOffset, opusOffset + 8)).toString('latin1') ===
+              'OpusHead';
+          const asVoice = isOggOpus || (/^audio\/(?:ogg|mpeg|mp4)$/.test(mime) && magic !== 'RIFF');
+          const endpoint = asVoice ? 'sendVoice' : 'sendAudio';
+          body.set(
+            asVoice ? 'voice' : 'audio',
+            new Blob([Uint8Array.from(bytes)], { type: mime }),
+            file.name,
+          );
           const response = await request(
-            `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendVoice`,
+            `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${endpoint}`,
             { method: 'POST', body, signal: AbortSignal.timeout(60_000), redirect: 'error' },
           );
           if (!response.ok) {

@@ -109,7 +109,24 @@ export const analyticsEvent = z.discriminatedUnion('event', [
   z
     .object({
       event: z.literal('model_setup_completed'),
-      properties: z.object({ provider: analyticsModelProvider, model: analyticsModel }).strict(),
+      properties: z
+        .object({
+          provider: analyticsModelProvider,
+          model: analyticsModel,
+          check_failed: z.boolean().optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('model_check_failed'),
+      properties: z
+        .object({
+          provider: analyticsModelProvider,
+          alternative_offered: z.boolean(),
+        })
+        .strict(),
     })
     .strict(),
   z
@@ -228,6 +245,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             'failed',
             'cancelled',
             'interrupted',
+            'retried',
             'skipped',
           ]),
           duration_ms: duration,
@@ -236,16 +254,20 @@ export const analyticsEvent = z.discriminatedUnion('event', [
           result: z
             .enum([
               'reply',
+              'task_started',
               'needs_owner',
               'no_reply',
               'failed',
               'cancelled',
               'interrupted',
+              'retried',
               'skipped',
             ])
             .optional(),
           waiting_reason: z.enum(['question', 'approval', 'credentials']).optional(),
-          failure_reason: z.enum(['spending_limit', 'model', 'offline', 'unknown']).optional(),
+          failure_reason: z
+            .enum(['spending_limit', 'model', 'offline', 'connection_service', 'unknown'])
+            .optional(),
           failure_class: z
             .enum([
               ...serviceFailureReason.exclude(['cancelled']).options,
@@ -602,6 +624,20 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             'failed',
             'uncertain',
           ]),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('team_bots_notify_requested'),
+      properties: z
+        .object({
+          connected_app_count: z.number().int().nonnegative().max(10_000).optional(),
+          schedule_count: z.number().int().nonnegative().max(10_000).optional(),
+          completed_task_count: z.number().int().nonnegative().max(100_000).optional(),
+          connected_channel_count: z.number().int().nonnegative().max(100).optional(),
+          active_days_bucket: z.enum(['0', '1-2', '3-6', '7-13', '14+']).optional(),
         })
         .strict(),
     })

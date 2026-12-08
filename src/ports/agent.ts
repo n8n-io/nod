@@ -114,6 +114,7 @@ export interface RuntimeContext {
   prompt: string;
   audioCaption?: string;
   background?: boolean;
+  scheduledRun?: boolean;
   scheduleCache?: 'short' | 'long';
   model?: ModelSelection;
   modelChosen?: boolean;
@@ -190,6 +191,7 @@ export interface RuntimeContext {
     mimeType: string;
     workspaceFile?: string;
     source?: Artifact['source'];
+    version?: { id: string; version: number };
   }>;
   emit(type: string, summary: string, event?: ExecutionEvent): Promise<void>;
   reply(
@@ -199,6 +201,7 @@ export interface RuntimeContext {
     presentation?: Presentation,
     handoff?: boolean,
   ): Promise<void>;
+  validatePresentation?(presentation: Presentation): Promise<void>;
   reactToMessage?(
     messageId: string,
     reaction: MessageReaction | null,
@@ -222,7 +225,7 @@ export interface RuntimeContext {
     | { result: unknown }
   >;
   delta(text: string, streamId?: string, done?: boolean): void;
-  publish(path: string, name?: string): Promise<Artifact>;
+  publish(path: string, name?: string, artifact?: string): Promise<Artifact>;
   readAudio?(audio: AgentAudio, signal: AbortSignal): Promise<Uint8Array>;
   readAttachment?(
     file: { id: string; mimeType: string },
@@ -284,12 +287,15 @@ export interface RuntimeContext {
     }>
   >;
   hasQueuedMessages?(): Promise<boolean>;
+  currentLanguage?(): Promise<NonNullable<RuntimeContext['conversationLanguage']>>;
 }
 export interface RuntimeResult {
-  status: 'succeeded' | 'waiting_credentials' | 'waiting_user';
+  status: 'succeeded' | 'failed' | 'waiting_credentials' | 'waiting_user';
+  error?: string;
   waitingFor?: 'question' | 'approval' | 'credentials';
   message?: string;
   replyToMessageId?: string | null;
+  presentation?: Presentation;
   answerChoices?: AnswerChoices;
   handoffBrowserId?: string;
   result?: string;
@@ -394,7 +400,9 @@ export interface AgentSessionOptions extends ExecutionScope {
   onEvent(event: AgentEvent): void;
   shouldStop(results?: AgentToolOutcome[]): boolean;
   readAudio?(audio: AgentAudio, signal: AbortSignal): Promise<Uint8Array>;
-  nextMessages?(): Promise<Array<{ text: string; images: AgentImage[]; audio?: AgentAudioInput }>>;
+  nextMessages?(step?: {
+    ending: boolean;
+  }): Promise<Array<{ text: string; images: AgentImage[]; audio?: AgentAudioInput }>>;
 }
 export interface AgentSession {
   resumed: boolean;

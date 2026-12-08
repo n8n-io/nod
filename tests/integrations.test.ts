@@ -49,6 +49,10 @@ import {
   IntegrationConnectionError,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  awaitScheduledReadRetry,
+  randomScheduledReadRetryDelayMs,
+  scheduledReadRetryDelayMaxMs,
+  scheduledReadRetryDelayMinMs,
   type IntegrationFile,
   type IntegrationProvider,
   type IntegrationService,
@@ -2362,6 +2366,7 @@ test('managed integration requests bind SDK calls to a private persisted install
   let uploadResponse = 'nod-file.synthetic-owned-capability';
   let uploadName = 'synthetic.bin';
   let uploadRefusal: { error: string; status: number } | undefined;
+  let uploadBlock: Headers | undefined;
   let pairingStatus: unknown = { pairingConfirmed: false };
   let expectedToolkit = 'gmail';
   let expectedReconnectAccountId: string | undefined;
@@ -2496,6 +2501,11 @@ test('managed integration requests bind SDK calls to a private persisted install
         mimeType: 'application/octet-stream',
         data: 'AP/+CkGA',
       });
+      if (uploadBlock)
+        return new Response('<html>private-fixture-response-body</html>', {
+          status: 403,
+          headers: uploadBlock,
+        });
       if (uploadRefusal)
         return Response.json({ error: uploadRefusal.error }, { status: uploadRefusal.status });
       return Response.json({
@@ -2784,6 +2794,33 @@ test('managed integration requests bind SDK calls to a private persisted install
   await assert.rejects(
     session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
     (error: Error) => /HTTP 503\./.test(error.message) && !error.message.includes('synthetic'),
+  );
+  uploadRefusal = undefined;
+  for (const ray of ['230b030023ae2822-SJC', 'private-fixture-ray', undefined]) {
+    uploadBlock = new Headers({ 'content-type': 'text/html; charset=UTF-8' });
+    if (ray) uploadBlock.set('cf-ray', ray);
+    await assert.rejects(
+      session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+      (error: Error & { status?: number }) => {
+        assert.equal(error.status, 403);
+        assert.match(
+          error.message,
+          /^The file upload received HTTP 403 at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/,
+        );
+        assert.doesNotMatch(error.message, /private-fixture|connecting again/);
+        assert.equal(
+          error.message.includes('(Cloudflare Ray ID 0x230b030023ae2822-SJC)'),
+          ray === '230b030023ae2822-SJC',
+        );
+        return true;
+      },
+    );
+  }
+  uploadBlock = undefined;
+  uploadRefusal = { error: 'synthetic-private-detail', status: 403 };
+  await assert.rejects(
+    session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+    /HTTP 403\./,
   );
   uploadRefusal = undefined;
   const beforeInvalidUpload = calls.length;
@@ -10264,6 +10301,82 @@ test(
 );
 
 test(
+  'MCP OAuth sign-in start does not hold a database connection across remote authorization discovery',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const schema = `test_mcp_oauth_pool_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const { createPool } = await import('../src/server/db.ts');
+    const singlePool = createPool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+      max: 1,
+      connectionTimeoutMillis: 250,
+    });
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await singlePool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const ownerId = 'fixture-mcp-single-pool';
+    const key = randomBytes(32);
+    const keyStore = { id: 'fixture', configured: true, getKey: async () => key };
+    const grantVault = await createAppGrantVault(singlePool, { ownerId, keyStore });
+    const transport = createDiscoveredTransport(async () => {
+      throw new Error('Proposal creation must not call the remote server.');
+    });
+    let concurrentQuerySucceeded = false;
+    const discovered = await createDiscoveredConnections(singlePool, {
+      ownerId,
+      baseUrl: 'http://localhost:4310',
+      grantVault,
+      transport,
+      oauth: {
+        async begin(_endpoint, redirectUri, _state, _scope, clientId) {
+          const check = await singlePool.query<{ ok: number }>('SELECT 1 AS ok');
+          concurrentQuerySucceeded = check.rows[0]?.ok === 1;
+          return {
+            url: 'https://authorization.example.test/consent',
+            saved: {
+              redirectUri,
+              ...(clientId ? { clientInformation: { client_id: clientId } } : {}),
+            },
+          };
+        },
+        async finish() {
+          throw new Error('Unused');
+        },
+        async refresh() {
+          throw new Error('Unused');
+        },
+      },
+    });
+    discovered.registerRoutes(app);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/apps/mcp',
+      payload: {
+        name: 'Single Pool OAuth MCP',
+        endpoint: 'https://93.184.216.34/mcp',
+        auth: 'oauth',
+        clientIdRequired: true,
+      },
+    });
+    assert.equal(created.statusCode, 200, created.body);
+    const authorized = await app.inject({
+      method: 'POST',
+      url: `/api/apps/discovery/${created.json().id}/authorize`,
+      payload: { clientId: 'synthetic-client' },
+    });
+    assert.equal(authorized.statusCode, 200, authorized.body);
+    assert.equal(concurrentQuerySucceeded, true);
+  },
+);
+
+test(
   'renames a custom MCP server for the owner without changing its saved connection',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
@@ -13302,6 +13415,7 @@ const busyReply = (headers: Record<string, string> = {}) =>
   Response.json({ error: 'installation_busy' }, { status: 429, headers });
 
 test('connection service refusals pause the install from Retry-After or a growing wait, and writes are never retried', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const service = await connectionServiceFixture(t);
   const waited = () => {
     const wait = service.provider.connectionBackoff!();
@@ -13324,6 +13438,7 @@ test('connection service refusals pause the install from Retry-After or a growin
   service.reply(() => Response.json({ error: 'service_unavailable' }, { status: 503 }));
   const growth = [];
   for (let attempt = 0; attempt < 7; attempt++) {
+    if (attempt) t.mock.timers.tick(waited()! * 1000);
     await assert.rejects(service.send());
     growth.push(waited());
   }
@@ -13354,6 +13469,7 @@ test('connection service refusals pause the install from Retry-After or a growin
   const concurrent = await Promise.allSettled([1, 2, 3, 4].map(() => service.send()));
   assert.ok(concurrent.every((outcome) => outcome.status === 'rejected'));
   assert.equal(waited(), 60);
+  t.mock.timers.tick(60_000);
   service.reply(() => busyReply());
   await assert.rejects(service.send());
   assert.equal(waited(), 120);
@@ -13423,6 +13539,67 @@ test('connection service refusals pause the install from Retry-After or a growin
   assert.equal(waited(), 60);
 });
 
+test('a scheduled read retry delay is drawn uniformly within bounds and is not forced to one value', () => {
+  const draws = Array.from({ length: 200 }, () => randomScheduledReadRetryDelayMs());
+  for (const value of draws) {
+    assert.ok(value >= scheduledReadRetryDelayMinMs);
+    assert.ok(value <= scheduledReadRetryDelayMaxMs);
+  }
+  assert.ok(new Set(draws).size > 1);
+  assert.equal(
+    randomScheduledReadRetryDelayMs(() => 0),
+    scheduledReadRetryDelayMinMs,
+  );
+  assert.equal(
+    randomScheduledReadRetryDelayMs(() => 1),
+    scheduledReadRetryDelayMaxMs,
+  );
+});
+
+test('the scheduled read retry wait fires only after its delay and is cut short by an abort', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fired = false;
+  const waited = awaitScheduledReadRetry(10_000).then(() => {
+    fired = true;
+  });
+  t.mock.timers.tick(9_999);
+  await Promise.resolve();
+  assert.equal(fired, false);
+  t.mock.timers.tick(1);
+  await waited;
+  assert.equal(fired, true);
+  t.mock.timers.reset();
+  const controller = new AbortController();
+  const aborted = awaitScheduledReadRetry(10_000, controller.signal);
+  controller.abort(new Error('Synthetic stop.'));
+  await assert.rejects(aborted, /Synthetic stop\./);
+  const preAborted = new AbortController();
+  preAborted.abort(new Error('Already stopped.'));
+  await assert.rejects(awaitScheduledReadRetry(10_000, preAborted.signal), /Already stopped\./);
+});
+
+test('refusals of requests sent during a pause leave the pause as the first refusal set it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const service = await connectionServiceFixture(t);
+  const waited = () => {
+    const wait = service.provider.connectionBackoff!();
+    return wait && Math.round((wait.until - Date.now()) / 1000);
+  };
+  service.reply(() => Response.json({ error: 'security_service_unavailable' }, { status: 503 }));
+  const session = await service.provider.createSession('fixture-owner', {
+    gmail: 'ca_fixture_wait',
+  });
+  await assert.rejects(session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'));
+  assert.equal(waited(), 60);
+  await assert.rejects(service.provider.deleteSession(session.id));
+  for (let attempt = 0; attempt < 4; attempt++) await assert.rejects(service.send());
+  assert.equal(waited(), 60);
+  assert.equal(service.provider.connectionBackoff!()?.code, 'security_service_unavailable');
+  t.mock.timers.tick(60_000);
+  await assert.rejects(service.send());
+  assert.equal(waited(), 120);
+});
+
 test('a refused file upload keeps the connection service reason in the pause', async (t) => {
   const service = await connectionServiceFixture(t);
   service.reply(() => Response.json({ error: 'installation_busy' }, { status: 503 }));
@@ -13440,6 +13617,26 @@ test('a refused file upload keeps the connection service reason in the pause', a
   );
   assert.equal(service.provider.connectionBackoff!()?.status, 503);
   assert.equal(service.provider.connectionBackoff!()?.code, 'installation_busy');
+});
+
+test('a refused tool search or app request names the connection service reason and status', async (t) => {
+  const service = await connectionServiceFixture(t);
+  service.reply(() => Response.json({ error: 'security_service_unavailable' }, { status: 503 }));
+  const session = await service.provider.createSession('fixture-owner', {
+    gmail: 'ca_fixture_wait',
+  });
+  for (const request of [
+    () => session.search('GMAIL_FETCH_EMAILS'),
+    () => session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'),
+  ])
+    await assert.rejects(request(), (error: Error & { status?: number }) => {
+      assert.equal(error.status, 503);
+      assert.match(
+        error.message,
+        /refused this request: security_service_unavailable\. HTTP 503\./,
+      );
+      return true;
+    });
 });
 
 test(
@@ -13485,7 +13682,7 @@ test(
     ];
     await Promise.all(
       background().map((read) =>
-        assert.rejects(read, (error: Error & { status?: number }) => {
+        assert.rejects(read, (error: Error & { status?: number; code?: string }) => {
           assert.ok(
             error.message.includes(
               `rate limiting this install (installation_busy, HTTP 429), so Nod is not calling it until ${until}`,
@@ -13493,6 +13690,7 @@ test(
           );
           assert.match(error.message, /Do not retry this source now/);
           assert.equal(error.status, 429);
+          assert.equal(error.code, 'installation_busy');
           return true;
         }),
       ),
@@ -13582,9 +13780,10 @@ for (const [status, code] of [
           channel: 'C0SYNTHETIC',
           text: 'Synthetic update',
         }),
-        (error: Error & { notRun?: boolean; upstreamStatus?: number }) => {
+        (error: Error & { notRun?: boolean; upstreamStatus?: number; code?: string }) => {
           assert.match(error.message, new RegExp(`${code}. HTTP ${status}`));
           assert.equal(error.upstreamStatus, status);
+          assert.equal(error.code, code);
           assert.equal(error.notRun, true);
           return true;
         },

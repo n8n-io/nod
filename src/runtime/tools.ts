@@ -13,7 +13,7 @@ import { answerChoiceInputSchema, answerChoicesSchema } from '../shared/answer-c
 import {
   flightItems,
   presentationInputSchema,
-  presentationPick,
+  presentationPickChoices,
   presentationSchema,
   type Presentation,
 } from '../shared/presentation.ts';
@@ -286,7 +286,16 @@ export const normalizePresentationInput = (value: unknown) => {
       }));
   }
   if (typeof record.title === 'string') record.title = clip(record.title.trim(), 120);
-  if (typeof record.caption === 'string') record.caption = clip(record.caption.trim(), 600);
+  if (typeof record.caption === 'string') {
+    const trimmed = record.caption.trim();
+    if (trimmed) record.caption = clip(trimmed, 600);
+    else delete record.caption;
+  }
+  if (typeof record.asOf === 'string') {
+    const trimmed = record.asOf.trim();
+    if (trimmed) record.asOf = clip(trimmed, 120);
+    else delete record.asOf;
+  }
   if (typeof record.status === 'string' && record.type === 'facts') {
     const coerced = coerceStatus(record.status);
     if (coerced) record.status = coerced;
@@ -332,28 +341,67 @@ export const normalizePresentationInput = (value: unknown) => {
       if (kept.length) record[key] = kept;
       else delete record[key];
     }
-  if (typeof record.note === 'string') record.note = clip(record.note.trim(), 220);
-  if (typeof record.verdict === 'string') record.verdict = clip(record.verdict.trim(), 240);
+  if (typeof record.note === 'string') {
+    const trimmed = record.note.trim();
+    if (trimmed) record.note = clip(trimmed, 220);
+    else delete record.note;
+  }
+  if (typeof record.verdict === 'string') {
+    const trimmed = record.verdict.trim();
+    if (trimmed) record.verdict = clip(trimmed, 240);
+    else delete record.verdict;
+  }
+  if (Array.isArray(record.columns)) {
+    record.columns = record.columns.map((entry) => {
+      if (typeof entry === 'string') return clip(entry.trim(), 60);
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+      const column = { ...(entry as Record<string, unknown>) };
+      if (typeof column.label === 'string') column.label = clip(column.label.trim(), 60);
+      if (typeof column.sub === 'string') {
+        const trimmed = column.sub.trim();
+        if (trimmed) column.sub = clip(trimmed, 60);
+        else delete column.sub;
+      }
+      if ('url' in column && !safeHttpsUrl(column.url)) delete column.url;
+      if (typeof column.image === 'string' && !safeHttpsUrl(column.image)) delete column.image;
+      return column;
+    });
+  }
   if (Array.isArray(record.items)) {
     record.items = record.items.map((entry) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
       const item = { ...(entry as Record<string, unknown>) };
       if (typeof item.title === 'string') item.title = clip(item.title.trim(), 120);
-      if (typeof item.sub === 'string') item.sub = clip(item.sub.trim(), 160);
-      if (typeof item.badge === 'string') item.badge = clip(item.badge.trim(), 24);
-      if (Array.isArray(item.tags))
-        item.tags = item.tags
+      if (typeof item.sub === 'string') {
+        const trimmed = item.sub.trim();
+        if (trimmed) item.sub = clip(trimmed, 160);
+        else delete item.sub;
+      }
+      if (typeof item.badge === 'string') {
+        const trimmed = item.badge.trim();
+        if (trimmed) item.badge = clip(trimmed, 24);
+        else delete item.badge;
+      }
+      if (Array.isArray(item.tags)) {
+        const tags = item.tags
           .filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim()))
           .slice(0, 3)
           .map((tag) => clip(tag.trim(), 24));
-      if (typeof item.detail === 'string')
-        item.detail = clip(item.detail.trim(), record.type === 'schedule' ? 180 : 360);
+        if (tags.length) item.tags = tags;
+        else delete item.tags;
+      }
+      if (typeof item.detail === 'string') {
+        const trimmed = item.detail.trim();
+        if (trimmed) item.detail = clip(trimmed, record.type === 'schedule' ? 180 : 360);
+        else delete item.detail;
+      }
       if (typeof item.status === 'string') {
         const coerced = coerceStatus(item.status);
         if (coerced) item.status = coerced;
         else delete item.status;
       }
       if ('url' in item && !safeHttpsUrl(item.url)) delete item.url;
+      if (typeof item.image === 'string' && !safeHttpsUrl(item.image)) delete item.image;
       return item;
     });
     if (record.type === 'facts') {
@@ -395,6 +443,11 @@ TypeRegistry.Set(
     presentationInputSchema.safeParse(normalizePresentationInput(value)).success ||
     flightReferences.safeParse(value).success,
 );
+TypeRegistry.Set('NodPickPresentation', (_schema, value) => {
+  if (flightReferences.safeParse(value).success) return true;
+  const parsed = presentationInputSchema.safeParse(normalizePresentationInput(value));
+  return parsed.success && (parsed.data.type === 'items' || parsed.data.type === 'compare');
+});
 const { $schema, ...presentationJsonSchema } = z.toJSONSchema(presentationInputSchema, {
   target: 'draft-7',
   io: 'input',
@@ -420,11 +473,19 @@ const presentation = Type.Unsafe<Presentation>({
   ...(outline({ oneOf: [...presentationJsonSchema.oneOf!, flightCard] }) as object),
   [Kind]: 'NodPresentation',
 });
+const pickVariants = presentationJsonSchema.oneOf!.filter((variant) => {
+  const type = (variant as { properties?: { type?: { const?: unknown } } }).properties?.type?.const;
+  return type === 'items' || type === 'compare';
+});
+const pickPresentation = Type.Unsafe<Presentation>({
+  ...(outline({ oneOf: [...pickVariants, flightCard] }) as object),
+  [Kind]: 'NodPickPresentation',
+});
 
 export const toolDefinitions = {
   flights: defineTool(
     'flights',
-    'Search live Google Flights fares and schedules. Each search is one way, or a round trip with returnDate. Put nearby airports in one search, and list up to six searches to compare dates or routes in one call. For a multi-city trip or stopover, search each leg; those are separate tickets. Use IATA codes, the conversation language code and the owner\'s currency. Prices are totals for all travellers with taxes, before bags and seat fees. Show options with send_message presentation {version:1,type:"flights",title,options:[{id,recommended?,label?}],pick?:{question}}; Nod fills each id from these results with its source. Join legs of one trip with +, such as A3+B2, and Nod shows them as one itinerary with the total price.',
+    'Search live Google Flights fares and schedules. Each search is one way, or a round trip with returnDate. Put nearby airports in one search, and list up to six searches to compare dates or routes in one call. For a multi-city trip or stopover, search each leg; those are separate tickets. Use IATA codes, the conversation language code and the owner\'s currency. Prices are totals for all travellers with taxes, before bags and seat fees. Show options with send_message (or ask_user when blocked on a choice) presentation {version:1,type:"flights",title,options:[{id,recommended?,label?}]}; Nod fills each id from these results with its source. Join legs of one trip with +, such as A3+B2, and Nod shows them as one itinerary with the total price.',
     Type.Object(
       {
         searches: Type.Array(
@@ -490,12 +551,18 @@ export const toolDefinitions = {
   ),
   send_message: defineTool(
     'send_message',
-    'Deliver a checked result, decision or task handoff. A partial result must stand alone. intent "final" completes the request, ends the turn and settles a task without task finish; "handoff" acknowledges right before starting a task; omit or "update" continues. Default to plain text for explanations, 1–2 items, simple lists, or >4–5 simple choices (share_file for longer reports/guides); use presentation only when structured layout clearly helps scan or act. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?:"photo src or own site, not a map", location?}], ranked?, note?, pick?:{question,multiple?}}. compare {columns:[{label,sub?:price,url:own product page,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?, pick?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}], pick?}. draft for emails you write. Other types: skills read visual-replies. Add pick {question} only when blocked until the owner chooses (omit intent "final"; never on recommendations, comparisons, briefs, or after finishing the work, e.g. saving drafts); set pick.multiple true when several items can be picked (e.g. emails or tasks). Keep text to caveats, recommendation or links not in the card; empty if self-contained. No delivery recaps. Background final text stays private.',
+    'Deliver a checked result, decision or handoff. intent "final" ends the turn and settles a task; "handoff" acknowledges right before starting a task; omit/"update" continues. Use presentation for structured data to scan—3+ options/results/flights (items/flights), comparisons (compare), itineraries (schedule), metrics/receipts/statuses (facts), or drafts (draft)—instead of markdown tables or spec lists. Plain text for prose, explanations, or 1–2 simple items (share_file for long reports). Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. Keep text to 1–3 short sentences (verdict/caveat) or "" if self-contained. No recaps. Background final text stays private.',
     Type.Object({
       text: Type.String(),
       presentation: Type.Optional(presentation),
       replyToMessageId: Type.Optional(Type.String({ pattern: '^[0-9a-fA-F-]{36}$' })),
       intent: Type.Optional(literals(['update', 'final', 'handoff'])),
+      scheduleCompleted: Type.Optional(
+        Type.Literal(true, {
+          description:
+            'Use with final when a fallback fulfills a schedule after a connection refusal.',
+        }),
+      ),
     }),
     true,
   ),
@@ -526,9 +593,10 @@ export const toolDefinitions = {
   ),
   ask_user: defineTool(
     'ask_user',
-    'Ask one necessary question, ending with a question mark, and pause. Never use ask_user after finishing the requested work for an optional follow-up—use send_message instead. Supply choices only for concrete, bounded options (normally 2–4, up to 6 for combinations); omit choices for open-ended or vague questions. Set multiple: true when options can be combined, adding "Both" or "All of them" when helpful. Keep each label one short line with distinguishing detail; add "Decide for me" when a sensible default exists. The owner can type another answer. Put assumptions and answers to earlier messages first, ending with the question alone. Never use choices for action approvals or secrets.',
+    'Ask one necessary question (ending with ?) and pause. Never use after finishing work for an optional follow-up—use send_message. When options carry details to scan (prices, dates, roles, specs, statuses, links), pass presentation (items, compare, or flights, up to 6) so the owner picks directly on the card—including when multiple: true—and omit choices. Use choices only for 2–4 short label-only answers, or omit both for open-ended questions. Set multiple: true when options combine. Keep labels one short line; add "Decide for me" when a sensible default exists. Put assumptions first, ending with the question alone. Never use choices for approvals or secrets.',
     Type.Object({
       question: Type.String(),
+      presentation: Type.Optional(pickPresentation),
       choices: Type.Optional(
         Type.Array(
           Type.Object(
@@ -761,7 +829,7 @@ export const toolDefinitions = {
   ),
   memory: defineTool(
     'memory',
-    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
+    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. A folder or app the owner wants Nod kept out of is not a rule: add it with the files or computer tool, action keep_out, found with tool_search if needed. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
     Type.Object({
       action: literals(memoryActions),
       args: Type.Record(Type.String(), Type.Unknown()),
@@ -778,7 +846,7 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs); model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
+    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs), keep the owner\'s requested action as asked (a request to send, pay or book stays one; never add a hold or confirmation step they did not ask for, the server asks for approvals), and say when the work comes from a flagged item or notification; model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -862,10 +930,11 @@ export const toolDefinitions = {
   ),
   share_file: defineTool(
     'share_file',
-    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share once.',
+    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Artifacts, except contact cards (.vcf) and location.json. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives version {id,version,type}. To update an entry from a file at another path, such as a copy in workspaceAttachments, pass its version id as artifact.',
     Type.Object({
       path: Type.String(),
       name: Type.Optional(Type.String()),
+      artifact: Type.Optional(uuid),
     }),
     true,
   ),
@@ -1104,7 +1173,7 @@ export function nodTools(
         return result;
       }),
     );
-    const { sources: _sources, asOf: _asOf, pick, ...rest } = references.data;
+    const { sources: _sources, asOf: _asOf, ...rest } = references.data;
     const cited = parts.flat();
     const sources = [...new Map(cited.map((leg) => [leg.source.url, leg.source])).values()];
     if (sources.length > 8) throw new Error('One flight card can cite at most eight searches.');
@@ -1142,7 +1211,7 @@ export function nodTools(
       asOf: cited[0]!.asOf(cited.map((leg) => leg.searchedAt).sort()[0]!),
     });
     if (flights.type !== 'flights') throw new Error('Flight references must build a flights list.');
-    return { ...flightItems(flights), ...(pick === undefined ? {} : { pick }) };
+    return flightItems(flights);
   };
   const { browserId } = turn.execution;
   const { signal } = context;
@@ -1466,6 +1535,12 @@ export function nodTools(
           : [],
     },
     bind(toolDefinitions.send_message, async (p) => {
+      if (p.scheduleCompleted && !p.text.trim() && p.presentation === undefined)
+        return {
+          delivered: true,
+          presentation: 'none',
+          message: 'Recorded that the scheduled work is complete.',
+        };
       const visual =
         p.presentation === undefined
           ? undefined
@@ -1480,12 +1555,6 @@ export function nodTools(
               });
       if (!p.text.trim() && !visual)
         throw new MessageRejectedError('empty_message', 'A text answer or visual is required.');
-      const pick = visual && presentationPick(visual);
-      if (pick && p.intent === 'final')
-        throw new MessageRejectedError(
-          'pick_with_final',
-          'A presentation with pick pauses for the owner to choose and cannot use intent "final". Omit pick to finish, or omit intent "final" if you must wait for a choice.',
-        );
       const delivery =
         p.intent === 'handoff'
           ? await turn.reply(p.text, undefined, p.replyToMessageId, visual, true)
@@ -1501,27 +1570,6 @@ export function nodTools(
         none: 'The text answer is already visible to the owner.',
         original: 'The visual and accompanying text are already visible to the owner.',
       }[delivery.presentation];
-      if (pick) {
-        const waiting = await pause(
-          'question',
-          pick.question,
-          answerChoicesSchema.parse({
-            options: pick.choices.map((choice) => ({ ...choice, id: randomUUID() })),
-            multiple: pick.multiple ?? false,
-          }),
-          {
-            deferred: true,
-            answered: delivery.delivered,
-            ...(p.replyToMessageId ? { replyToMessageId: p.replyToMessageId } : {}),
-          },
-        );
-        return {
-          ...delivery,
-          message: waiting
-            ? `${outcome} Waiting for the user to choose.`
-            : `${outcome} The owner can still choose on it. They sent new messages before choosing, which follow this result: answer those without sending this card again.`,
-        };
-      }
       return {
         ...delivery,
         message: `${outcome} If this completes the request, finish with no additional text. Continue only for substantive new results, caveats or remaining work; do not announce or recap delivery.`,
@@ -1540,6 +1588,30 @@ export function nodTools(
             'Write {spent} exactly where the question states what this work has used, then call ask_user again.',
           );
         text = text.replaceAll('{spent}', cost.spent).replaceAll('{plan}', cost.plan);
+      }
+      if (p.presentation !== undefined && p.choices !== undefined)
+        throw new Error('Pass either presentation or choices to ask_user, not both.');
+      const visual =
+        p.presentation === undefined
+          ? undefined
+          : presentationInputSchema.parse(
+              normalizePresentationInput(await withFlights(p.presentation)),
+            );
+      if (visual) {
+        if (visual.type !== 'items' && visual.type !== 'compare')
+          throw new Error(
+            'ask_user presentation must be items, compare, or flights. Send other cards with send_message.',
+          );
+        const cardChoices = presentationPickChoices(visual);
+        if (cardChoices.length > 6)
+          throw new Error('A card to pick from holds at most six options. Show the best six.');
+        await context.validatePresentation?.(visual);
+        const choices = answerChoicesSchema.parse({
+          options: cardChoices.map((choice) => ({ ...choice, id: randomUUID() })),
+          multiple: p.multiple ?? false,
+        });
+        await pause('question', text, choices, { presentation: visual });
+        return 'Waiting for the user to choose.';
       }
       const choices = p.choices
         ? answerChoicesSchema.parse({
@@ -1806,7 +1878,7 @@ export function nodTools(
         };
       return result;
     }),
-    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name)),
+    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name, p.artifact)),
     bind(toolDefinitions.create_audio, async (p) => {
       if (!context.createAudio)
         throw new Error('Audio generation is not available in this runtime.');

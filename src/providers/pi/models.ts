@@ -69,6 +69,7 @@ const reconnectChatGpt = `Reconnect your ChatGPT account in ${appPages['/setting
 
 export const localModelSilenceMs = 30 * 60_000;
 export const modelFirstEventMs = 90_000;
+export const modelStreamSilenceMs = 10 * 60_000;
 
 function supportedModel(model: Model<Api>): Model<Api> {
   if (model.provider === 'groq' && model.id.startsWith('qwen/'))
@@ -98,21 +99,101 @@ const routers = {
 const issuer = 'https://auth.openai.com';
 const bifrostPrices = 'https://getbifrost.ai/datasheet';
 const bifrostPriceBytes = 20_000_000;
-const bifrostPriceSchema = z.object({
-  provider: z.string().nullish(),
-  input_cost_per_token: z.number().nonnegative(),
-  output_cost_per_token: z.number().nonnegative(),
-  cache_read_input_token_cost: z.number().nonnegative().nullish(),
-  cache_creation_input_token_cost: z.number().nonnegative().nullish(),
-  supports_vision: z.boolean().nullish(),
-});
+const bifrostTiers = [100_000, 128_000, 200_000, 272_000] as const;
+const bifrostChatModes = new Set(['chat', 'responses']);
+const bifrostRateFields = {
+  input: 'input_cost_per_token',
+  output: 'output_cost_per_token',
+  cacheRead: 'cache_read_input_token_cost',
+  cacheWrite: 'cache_creation_input_token_cost',
+} as const;
+const bifrostPriceSchema = z
+  .object({
+    provider: z.string().nullish(),
+    mode: z.string().nullish(),
+    input_cost_per_token: z.number().nonnegative(),
+    output_cost_per_token: z.number().nonnegative(),
+    supports_vision: z.boolean().nullish(),
+  })
+  .catchall(z.unknown());
 
-function bifrostPrice(sheet: Record<string, unknown>, id: string) {
-  const exact = bifrostPriceSchema.safeParse(sheet[id]).data;
-  if (exact) return exact;
+type BifrostPrice = z.infer<typeof bifrostPriceSchema>;
+
+const bifrostRate = (value: unknown) => z.number().nonnegative().safeParse(value).data;
+
+function bifrostCost(price: BifrostPrice | undefined) {
+  const rates = (suffix: string, base?: Record<string, number>) =>
+    Object.fromEntries(
+      Object.entries(bifrostRateFields).map(([name, field]) => {
+        const value = bifrostRate(price?.[`${field}${suffix}`]);
+        return [name, value === undefined ? (base?.[name] ?? 0) : value * 1_000_000];
+      }),
+    ) as Record<keyof typeof bifrostRateFields, number>;
+  const cost = rates('');
+  const tiers = bifrostTiers.flatMap((tokens) => {
+    const suffix = `_above_${tokens / 1000}k_tokens`;
+    return bifrostRate(price?.[`input_cost_per_token${suffix}`]) === undefined
+      ? []
+      : [{ ...rates(suffix, cost), inputTokensAbove: tokens }];
+  });
+  return tiers.length ? { ...cost, tiers } : cost;
+}
+
+function bifrostProvider(name: string) {
+  if (name.includes('together')) return 'together_ai';
+  if (name.includes('vertex_ai') || name === 'google-vertex') return 'vertex';
+  return (
+    (
+      [
+        ['bedrock', 'bedrock'],
+        ['cohere', 'cohere'],
+        ['runwayml', 'runway'],
+        ['fireworks_ai', 'fireworks'],
+        ['github_copilot', 'github-copilot'],
+      ] as const
+    ).find(([part]) => name.includes(part))?.[1] ?? name
+  );
+}
+
+function bifrostRank(price: BifrostPrice, source: number) {
+  const mode = price.mode?.toLowerCase();
+  const chat = !mode || bifrostChatModes.has(mode) ? 0 : 1;
+  const kind = mode === 'chat' ? 0 : mode === 'responses' ? 1 : !mode ? 2 : 3;
+  return chat * 16 + source * 4 + kind;
+}
+
+function bifrostPriceIndex(sheet: Record<string, unknown>) {
+  const index = new Map<string, BifrostPrice>();
+  const ranks = new Map<string, number>();
+  const set = (key: string, price: BifrostPrice, source: number) => {
+    const rank = bifrostRank(price, source);
+    if (rank >= (ranks.get(key) ?? Infinity)) return;
+    index.set(key, price);
+    ranks.set(key, rank);
+  };
+  for (const [rawKey, value] of Object.entries(sheet)) {
+    const price = bifrostPriceSchema.safeParse(value).data;
+    if (!price) continue;
+    const key = rawKey.toLowerCase();
+    set(key, price, 0);
+    const provider = price.provider?.toLowerCase();
+    if (!provider) continue;
+    const normalized = bifrostProvider(provider);
+    const name = key.startsWith(`${provider}/`) ? key.slice(provider.length + 1) : key;
+    set(`${normalized}/${name}`, price, normalized === provider ? 1 : 2);
+  }
+  return index;
+}
+
+function bifrostPrice(index: Map<string, BifrostPrice>, model: string) {
+  const id = model.toLowerCase();
   const slash = id.indexOf('/');
-  const bare = bifrostPriceSchema.safeParse(sheet[id.slice(slash + 1)]).data;
-  return slash > 0 && bare?.provider === id.slice(0, slash) ? bare : undefined;
+  return (
+    index.get(id) ??
+    (slash > 0
+      ? index.get(`${bifrostProvider(id.slice(0, slash))}/${id.slice(slash + 1)}`)
+      : undefined)
+  );
 }
 
 const registration = 'dynamic_agent_client';
@@ -305,17 +386,19 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       ? { Authorization: `Bearer ${credential.key}` }
       : {};
     const secrets = [credential.url, credential.key ?? ''];
-    const pendingPrices: Promise<Record<string, unknown>> =
+    const pendingPrices: Promise<Map<string, BifrostPrice>> =
       provider === 'bifrost'
         ? request(bifrostPrices, { redirect: 'error', signal: AbortSignal.timeout(30000) })
             .then(async (response) => {
               const text = response.ok ? await response.text() : '';
-              return text.length > bifrostPriceBytes
-                ? {}
-                : z.record(z.string(), z.unknown()).parse(JSON.parse(text));
+              return bifrostPriceIndex(
+                text.length > bifrostPriceBytes
+                  ? {}
+                  : z.record(z.string(), z.unknown()).parse(JSON.parse(text)),
+              );
             })
-            .catch(() => ({}))
-        : Promise.resolve({});
+            .catch(() => new Map())
+        : Promise.resolve(new Map());
     const failures: ModelCatalogFailure[] = [];
     let found: { url: string; data: unknown[] } | undefined;
     for (const url of credential.url.endsWith('/v1')
@@ -450,12 +533,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
               contextWindow,
               maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
-              cost: {
-                input: (price?.input_cost_per_token ?? 0) * 1_000_000,
-                output: (price?.output_cost_per_token ?? 0) * 1_000_000,
-                cacheRead: (price?.cache_read_input_token_cost ?? 0) * 1_000_000,
-                cacheWrite: (price?.cache_creation_input_token_cost ?? 0) * 1_000_000,
-              },
+              cost: bifrostCost(price),
             } as Model<Api>),
           ];
         }),
@@ -1297,8 +1375,21 @@ export async function createPiModelRuntime(
     let completeRequest: ((error?: string, status?: number) => Promise<void>) | undefined;
     let settleBudget: ((spentUsd: number | null) => Promise<void>) | undefined;
     const silence = new AbortController();
+    const quiet = { ms: 0, streaming: false };
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const heard = () => clearTimeout(silenceTimer);
+    const armSilence = (streaming: boolean) => {
+      heard();
+      quiet.streaming = streaming;
+      quiet.ms =
+        access.provider === 'compatible'
+          ? localModelSilenceMs
+          : streaming
+            ? modelStreamSilenceMs
+            : modelFirstEventMs;
+      silenceTimer = setTimeout(() => silence.abort(), quiet.ms);
+      silenceTimer.unref?.();
+    };
     const guardedFetch =
       usesServerAddress(access.provider) ||
       access.provider === 'radius' ||
@@ -1324,7 +1415,7 @@ export async function createPiModelRuntime(
         await options?.onResponse?.(response, model);
       },
       onProviderStreamEvent: async (event, model) => {
-        heard();
+        armSilence(true);
         phase = 'stream';
         if (model.api === 'openai-completions') textContentParts(event);
         await options?.onProviderStreamEvent?.(event, model);
@@ -1473,66 +1564,66 @@ export async function createPiModelRuntime(
             : null;
         });
         phase = 'payload';
-        if (access.provider !== 'compatible') {
-          heard();
-          silenceTimer = setTimeout(() => silence.abort(), modelFirstEventMs);
-          silenceTimer.unref?.();
-        }
+        armSilence(false);
         return prepared;
       },
     });
     const events = createAssistantMessageEventStream();
     void (async () => {
-      for await (const event of upstream) {
-        if (usage && (event.type === 'done' || event.type === 'error'))
-          usage.apply(event.type === 'done' ? event.message.usage : event.error.usage);
-        if (event.type === 'error')
-          Object.assign(
-            event.error,
-            JSON.parse(
-              JSON.stringify(event.error, (_key, value) => {
-                if (typeof value !== 'string') return value;
-                for (const secret of secrets) value = value.replaceAll(secret, '[redacted]');
-                return value;
-              }),
-            ),
-          );
-        if (event.type === 'done' || event.type === 'error') heard();
-        if (event.type === 'error' && silence.signal.aborted && !options?.signal?.aborted) {
-          event.error.stopReason = 'error';
-          event.error.errorMessage = `${modelProviderNames[access.provider]} sent no response for ${modelFirstEventMs / 1000} seconds, so the request timed out.`;
-        }
-        if (event.type === 'error') {
-          const error = event.error;
-          error.errorMessage = `${error.errorMessage || 'The provider gave no reason.'}${status ? ` (HTTP ${status})` : ''}${transportCause ? ` (transport cause: ${transportCause})` : ''} [request phase: ${phase}]`;
-        }
-        if ((event.type === 'done' || event.type === 'error') && phase !== 'prepare') {
-          const message = event.type === 'done' ? event.message : event.error;
-          if (
-            message.stopReason !== 'aborted' &&
-            !options?.signal?.aborted &&
-            (message.stopReason !== 'error' ||
-              !(
-                isRetryableAssistantError(message) ||
-                isContextOverflow(message, target.contextWindow)
-              ))
-          )
-            await completeRequest?.(
-              message.stopReason === 'error' ? message.errorMessage : undefined,
-              status,
+      try {
+        for await (const event of upstream) {
+          if (usage && (event.type === 'done' || event.type === 'error'))
+            usage.apply(event.type === 'done' ? event.message.usage : event.error.usage);
+          if (event.type === 'error')
+            Object.assign(
+              event.error,
+              JSON.parse(
+                JSON.stringify(event.error, (_key, value) => {
+                  if (typeof value !== 'string') return value;
+                  for (const secret of secrets) value = value.replaceAll(secret, '[redacted]');
+                  return value;
+                }),
+              ),
             );
+          if (event.type === 'done' || event.type === 'error') heard();
+          if (event.type === 'error' && silence.signal.aborted && !options?.signal?.aborted) {
+            event.error.stopReason = 'error';
+            event.error.errorMessage = `${modelProviderNames[access.provider]} ${quiet.streaming ? 'stopped responding' : 'sent no response'} for ${quiet.ms / 1000} seconds, so the request timed out.`;
+          }
+          if (event.type === 'error') {
+            const error = event.error;
+            error.errorMessage = `${error.errorMessage || 'The provider gave no reason.'}${status ? ` (HTTP ${status})` : ''}${transportCause ? ` (transport cause: ${transportCause})` : ''} [request phase: ${phase}]`;
+          }
+          if ((event.type === 'done' || event.type === 'error') && phase !== 'prepare') {
+            const message = event.type === 'done' ? event.message : event.error;
+            if (
+              message.stopReason !== 'aborted' &&
+              !options?.signal?.aborted &&
+              (message.stopReason !== 'error' ||
+                !(
+                  isRetryableAssistantError(message) ||
+                  isContextOverflow(message, target.contextWindow)
+                ))
+            )
+              await completeRequest?.(
+                message.stopReason === 'error' ? message.errorMessage : undefined,
+                status,
+              );
+          }
+          if (event.type === 'done' || event.type === 'error') {
+            const message = event.type === 'done' ? event.message : event.error;
+            await settleBudget?.(piUsageMetrics(message.usage).costUsd ?? null);
+            requestFacts.set(message, {
+              requestPhase: phase,
+              requestKind: cacheWarm ? 'cache_warm' : 'regular',
+            });
+          }
+          events.push(event);
         }
-        if (event.type === 'done' || event.type === 'error') {
-          const message = event.type === 'done' ? event.message : event.error;
-          await settleBudget?.(piUsageMetrics(message.usage).costUsd ?? null);
-          requestFacts.set(message, {
-            requestPhase: phase,
-            requestKind: cacheWarm ? 'cache_warm' : 'regular',
-          });
-        }
-        events.push(event);
+        events.end(await upstream.result());
+      } finally {
+        heard();
       }
-      events.end(await upstream.result());
     })();
     if (reportCacheUsage && options?.maxTokens === 1 && options.maxRetries === 0) {
       const id = randomUUID();

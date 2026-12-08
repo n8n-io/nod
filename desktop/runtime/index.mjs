@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, createReadStream, createWriteStream } from 'node:fs';
 import {
@@ -14,21 +13,22 @@ import {
   rmdir,
   writeFile,
 } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { cpus as hostCpus, homedir, totalmem } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pipeline } from 'node:stream/promises';
 import { moveDatabase } from './database.mjs';
-import { guestConfiguration, protectGuest, protectNetworks } from './guest-config.mjs';
+import { guestConfiguration, guestSwap, protectGuest, protectNetworks } from './guest-config.mjs';
 import {
   assetHash,
+  availablePort,
+  execute,
   findRuntimeAssets,
   openRuntimeAssets,
   removeUnusedRuntimes,
 } from './assets.mjs';
 
-export { installRuntimeArchive } from './assets.mjs';
+export { availablePort, execute, installRuntimeArchive } from './assets.mjs';
 
 const preparing = new Map();
 const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
@@ -103,120 +103,6 @@ export async function retainStopExecutable(lima, controlRoot) {
   }
 }
 
-function commandText(chunks) {
-  const bytes = Buffer.concat(chunks);
-  return bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').replaceAll('\uFEFF', '');
-}
-
-export function execute(command, args, { env, signal, timeout = 120_000, input } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, {
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: false,
-      windowsHide: true,
-    });
-    const stdout = [];
-    const tails = { stdout: { chunks: [], bytes: 0 }, stderr: { chunks: [], bytes: 0 } };
-    let stdoutBytes = 0;
-    let timedOut = false;
-    let spawnError;
-    let killTimer;
-    const stop = () => {
-      child.kill('SIGTERM');
-      killTimer ??= setTimeout(() => {
-        child.kill('SIGKILL');
-        child.stdin.destroy();
-        child.stdout.destroy();
-        child.stderr.destroy();
-      }, 5000);
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, timeout);
-    const keep = (tail, chunk) => {
-      tail.chunks.push(chunk);
-      tail.bytes += chunk.length;
-      while (tail.bytes - tail.chunks[0].length > 128 * 1024) {
-        const dropped = tail.chunks.shift().length;
-        tail.bytes -= dropped;
-        if (dropped % 2) {
-          tail.chunks[0] = tail.chunks[0].subarray(1);
-          tail.bytes -= 1;
-        }
-      }
-    };
-    child.stdout.on('data', (chunk) => {
-      stdoutBytes += chunk.length;
-      if (stdoutBytes <= 8 * 1024 * 1024) stdout.push(chunk);
-      keep(tails.stdout, chunk);
-    });
-    child.stderr.on('data', (chunk) => keep(tails.stderr, chunk));
-    child.on('error', (error) => {
-      spawnError = error;
-    });
-    signal?.addEventListener('abort', stop, { once: true });
-    child.stdin.on('error', () => {});
-    if (input?.pipe)
-      pipeline(input, child.stdin).catch((error) => {
-        spawnError = error;
-        stop();
-      });
-    else child.stdin.end(input);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      signal?.removeEventListener('abort', stop);
-      if (signal?.aborted) return reject(new Error('Nod setup was cancelled.'));
-      const output = [commandText(tails.stdout.chunks), commandText(tails.stderr.chunks)]
-        .map((text) => text.trim())
-        .filter(Boolean)
-        .join('\n');
-      const failure = (message, facts) =>
-        Object.assign(new Error(message), facts, {
-          details: [spawnError?.stack, output].filter(Boolean).join('\n'),
-        });
-      if (timedOut)
-        return reject(
-          failure('Nod runtime setup took too long. Please retry.', { name: 'TimeoutError' }),
-        );
-      if (spawnError)
-        return reject(
-          failure(`Nod could not launch its bundled runtime (${spawnError.code || 'unknown'}).`, {
-            errno: spawnError.code,
-          }),
-        );
-      if (code !== 0) {
-        const detail = output.replace(/\s+/g, ' ');
-        return reject(
-          failure(
-            `Nod runtime command failed (${code})${
-              detail ? `: ${detail.length > 300 ? '…' : ''}${detail.slice(-300)}` : '.'
-            }`,
-            { exitCode: code },
-          ),
-        );
-      }
-      if (stdoutBytes > 8 * 1024 * 1024)
-        return reject(failure('Nod runtime command produced too much output.'));
-      resolveRun(commandText(stdout).trim());
-    });
-  });
-}
-
-export async function availablePort() {
-  const server = createServer();
-  await new Promise((resolvePort, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolvePort);
-  });
-  const port = server.address().port;
-  await new Promise((resolveClose) => server.close(resolveClose));
-  return port;
-}
-
 export async function waitFor(operation, { signal, attempts = 240, interval = 250 } = {}) {
   let failure;
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -235,7 +121,7 @@ export async function waitFor(operation, { signal, attempts = 240, interval = 25
 async function prepare(options, onComputerStart, progress = {}) {
   if (process.platform === 'win32' && process.arch === 'x64') {
     const { prepareWindowsRuntime } = await import('./windows.mjs');
-    return prepareWindowsRuntime(options, onComputerStart);
+    return prepareWindowsRuntime({ ...options, finishRuntime }, onComputerStart);
   }
   if (!['darwin', 'linux'].includes(process.platform) || !['arm64', 'x64'].includes(process.arch))
     throw new Error('This Nod build requires a Mac or a 64-bit Linux computer.');
@@ -410,6 +296,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     else await rm(join(limaHome, vm), { recursive: true, force: true });
     exists = false;
   }
+  const lowMemory = totalmem() <= 8 * 1024 ** 3;
   if (!exists) {
     if (!saved.initializing) {
       const entries = await readdir(join(limaHome, vm)).catch((error) => {
@@ -430,7 +317,9 @@ async function prepare(options, onComputerStart, progress = {}) {
       assets,
       imageDigest: manifest.guest.sha256,
       port: saved.port,
-      memory: Math.max(3, Math.min(6, Math.floor(totalmem() / 1024 ** 3 / 2))),
+      memory: lowMemory
+        ? '2560MiB'
+        : Math.max(3, Math.min(6, Math.floor(totalmem() / 1024 ** 3 / 2))),
       cpus: Math.max(2, Math.min(4, hostCpus().length)),
     });
     const configFile = join(controlRoot, 'computer.yaml');
@@ -450,7 +339,8 @@ async function prepare(options, onComputerStart, progress = {}) {
       config.mounts[0].writable !== false
     )
       throw new Error('The Nod computer has unexpected folder access.');
-    if (config.mounts[0].location !== assets) {
+    const shrinkMemory = lowMemory && ['3GiB', '4GiB'].includes(config.memory);
+    if (config.mounts[0].location !== assets || shrinkMemory) {
       const currentStatus = await runLima(['list', '--format', '{{.Status}}', vm]);
       if (currentStatus.trim() !== 'Stopped') {
         progress.step = 'update';
@@ -469,14 +359,17 @@ async function prepare(options, onComputerStart, progress = {}) {
         );
       }
       signal?.throwIfAborted();
-      config.mounts[0].location = assets;
-      config.images = [
-        {
-          location: join(assets, 'guest.img'),
-          arch: process.arch === 'x64' ? 'x86_64' : 'aarch64',
-          digest: `sha256:${manifest.guest.sha256}`,
-        },
-      ];
+      if (shrinkMemory) config.memory = '2560MiB';
+      if (config.mounts[0].location !== assets) {
+        config.mounts[0].location = assets;
+        config.images = [
+          {
+            location: join(assets, 'guest.img'),
+            arch: process.arch === 'x64' ? 'x86_64' : 'aarch64',
+            digest: `sha256:${manifest.guest.sha256}`,
+          },
+        ];
+      }
       const temporary = `${vmConfigPath}.${randomBytes(6).toString('hex')}.tmp`;
       await writeFile(temporary, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
       await rename(temporary, vmConfigPath);
@@ -518,6 +411,21 @@ async function prepare(options, onComputerStart, progress = {}) {
       { code: 'NOD_COMPUTER_PROTECTION_FAILED', details: error.details || error.stack },
     );
   }
+  let swap = false;
+  if (lowMemory)
+    try {
+      swap = !(await runLima(['shell', vm, 'sudo', 'bash', '-s'], { input: guestSwap })).includes(
+        'zram-missing',
+      );
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw Object.assign(
+        new Error(
+          'Nod could not turn on compressed memory in its private computer. Keep your app data and retry.',
+        ),
+        { code: 'NOD_COMPUTER_SWAP_FAILED', details: error.details || error.stack },
+      );
+    }
   if (saved.initializing !== false) {
     signal?.throwIfAborted();
     saved.initializing = false;
@@ -569,6 +477,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     database: options.database,
     onMoved: options.onMoved,
     runtimeReady: runtimeAssets.done,
+    swap,
   });
 }
 
@@ -760,6 +669,7 @@ async function moveComputerDatabase({
   images,
   signal,
   status,
+  lowMemory,
 }) {
   status('starting', 'Opening your saved data…', 'storage');
   await images.postgres;
@@ -774,7 +684,7 @@ async function moveComputerDatabase({
       '--publish',
       `127.0.0.1:${process.platform === 'win32' ? port : 54329}:5432`,
       '--memory',
-      '512m',
+      lowMemory ? '256m' : '512m',
       '--cpus',
       '1',
       '--env',
@@ -879,7 +789,10 @@ export async function finishRuntime({
   database,
   onMoved,
   runtimeReady,
+  memoryBytes = totalmem(),
+  swap = false,
 }) {
+  const lowMemory = memoryBytes <= 8 * 1024 ** 3;
   status('starting', 'Preparing secure storage and tools…', 'storage');
   const images = {};
   const loadImage = (name) => {
@@ -917,6 +830,7 @@ export async function finishRuntime({
       images,
       signal,
       status,
+      lowMemory,
     });
     await onMoved?.();
   }
@@ -983,6 +897,8 @@ exec "$docker" "$@"
       names.workspace,
       image('workspace'),
       [
+        '--restart',
+        'unless-stopped',
         '--network',
         `nod-workspace-${identity}`,
         '--init',
@@ -993,7 +909,8 @@ exec "$docker" "$@"
         '--pids-limit',
         '1024',
         '--memory',
-        '2g',
+        lowMemory ? '1g' : '2g',
+        ...(lowMemory ? ['--memory-swap', '2g'] : []),
         '--cpus',
         '2',
         '--volume',
@@ -1008,6 +925,8 @@ exec "$docker" "$@"
     status('starting', 'Preparing your browser…', 'browser');
     await images.browser;
     await replaceContainer(runDocker, names.browser, image('browser'), [
+      '--restart',
+      'unless-stopped',
       '--network',
       `nod-browser-${identity}`,
       '--init',
@@ -1019,13 +938,14 @@ exec "$docker" "$@"
       '--pids-limit',
       '768',
       '--memory',
-      '2g',
+      lowMemory ? (swap ? '1536m' : '1g') : '2g',
+      ...(lowMemory && swap ? ['--memory-swap', '3g'] : []),
       '--cpus',
       '2',
       '--shm-size',
       '256m',
       '--tmpfs',
-      '/tmp:size=1g',
+      `/tmp:size=${lowMemory ? '256m' : '1g'}`,
       '--tmpfs',
       '/home/node:uid=1000,gid=1000,mode=700,size=256m',
       '--volume',

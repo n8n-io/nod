@@ -1,10 +1,10 @@
 {
-  "version": "0.10.7",
-  "previousTag": "nod-v0.10.6",
-  "source": "7539e1834292a3eed78fd952db2e0104aadc30f2",
-  "highlights": "## 💬 Chat apps that keep working\n\n- **WhatsApp:** Some accounts now ask you to confirm the new linked device on your phone and scan again. Nod handles that step.\n- **WhatsApp links last:** A working link is no longer removed when WhatsApp can't be reached for a few minutes.\n- **Messages follow you:** Schedule results and reminders go to a chat app as soon as you pair it.\n- **Telegram:** Approval buttons disappear once you answer them.\n\n## 😴 Schedules and sleeping computers\n\nA computer that wakes for a moment no longer starts a due run and then drops it. Nod waits until the computer has stayed awake. If a run still stops partway, you see why and can select **Run now**.\n\nNod also reminds you once that schedules need this computer awake, and offers to turn on **Open at login** and **Keep this computer awake when plugged in**.\n\n## Also in this release\n\n- **Bifrost:** Connect a Bifrost gateway in **Settings → Models**.",
+  "version": "0.10.10",
+  "previousTag": "nod-v0.10.9",
+  "source": "32d026a8ca4e6d6ea90a0110404a7c6e069a6a66",
+  "highlights": "## 🌐 Smoother browser sign-ins and touch controls\n\nOn a phone or tablet, you can now tap **Keyboard** to type and scroll inside a browser handoff. On desktop, pasting with Cmd+V or Ctrl+V works inside the browser panel.\n\nBrowser handoffs stay open if you reply in chat. Tasks keep their browser session between steps, and reconnecting to an idle browser recovers cleanly.\n\n## Also in this release\n\n- **Telegram voice replies:** Voice replies now arrive as playable voice messages instead of file attachments.\n- **WhatsApp:** Your first message sent right after pairing now gets a reply.\n- **8 GB computers:** Nod uses a lighter local computer and browser setup on Macs and Linux computers with 8 GB of memory or less.\n- **Model setup and limits:** Setup waits for the model check before continuing and offers a working smaller model if a check fails. Per-minute quota errors now show the limit and how long to wait.\n- **Schedules and tasks:** Open tasks that are not currently running appear on the **Scheduled** page again. Scheduled results that mention a `no_reply@` address now arrive instead of being skipped. A refused app check retries once before reporting an error.\n- **Windows setup:** Clearer errors and retry steps when installing WSL fails or needs a restart.\n- **Artifacts:** The download menu only offers formats Nod can convert to, and long or special-character page titles display properly.\n\n## Thank you 💛\n\nThank you to the contributors who helped with Nod 0.10.10!\n\n- @lofcgi for typing and scrolling in the browser handoff on touch screens.\n- @0204zll for accepting the first WhatsApp message after pairing.\n- @gabriel-theodoro for tool schema support on stricter model providers.",
   "video": {
-    "url": "https://github.com/user-attachments/assets/669e0034-27af-40c1-a27f-4b32c8fee6be",
-    "releaseSha256": "defeb7fbb90b201b1644c4c1fdb8bea673c579b787e61e270a2582ca4cdbbcc7"
+    "url": "https://github.com/user-attachments/assets/87d3e8ff-eedc-482d-b068-b111e76e338e",
+    "releaseSha256": "6b81018ae97ff010aab726322774c3199de4b25a4c830570341cdad58354ca7f"
   }
 }

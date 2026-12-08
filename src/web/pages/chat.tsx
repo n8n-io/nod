@@ -2,6 +2,10 @@ import { Tooltip } from '../components/tooltip';
 import { ResetChat } from '../components/reset-chat';
 import {
   Fragment,
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,8 +15,11 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ArrowDown, Check, CornerUpLeft, LoaderCircle, Repeat, Route } from '../components/icons';
-import { TraceDrawer } from '../components/trace-drawer';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
+
+const TraceDrawer = lazy(() =>
+  import('../components/trace-drawer').then((m) => ({ default: m.TraceDrawer })),
+);
 import type {
   Activity,
   AppState,
@@ -33,7 +40,7 @@ import { reconnectable } from '../../shared/onboarding';
 import { SignInActions, signInIssue } from '../components/connect-row';
 import { useAppSignIn } from '../hooks/use-app-sign-in';
 import { navigate } from '../lib/navigation';
-import { presentationChoices, presentationPick, presentationText } from '../../shared/presentation';
+import { presentationChoices, presentationText } from '../../shared/presentation';
 import { classifyVerificationReply, securityCodeIn } from '../../shared/verification-code';
 import { ChatTools } from '../components/chat-tools';
 import { ServiceLogo } from '../components/service-logo';
@@ -391,6 +398,123 @@ function TaskCards({
     </article>
   );
 }
+type MessageRowActions = {
+  stopTask(taskId: string): Promise<void>;
+  retry(message: Message): void;
+  choose(message: Message, value: string): Promise<boolean>;
+  answer(message: Message, value: string, answer: QuestionAnswer): Promise<boolean | 'unavailable'>;
+  dismiss(message: Message): Promise<boolean>;
+  approve(message: Message, approved: boolean, label: string): Promise<boolean | 'unavailable'>;
+  reply(message: Message, quote?: string): void;
+  openTask(taskId: string, messageId: string): void;
+};
+
+const MemoizedMessageRow = memo(function MemoizedMessageRow({
+  message,
+  workTitle,
+  workStatus,
+  workDone,
+  workLive,
+  workTaskId,
+  workTaskMessageId,
+  startedTask,
+  startedTaskRunning,
+  startedTaskAnswerId,
+  approvalTaskId,
+  taskStopped,
+  answersDisabled,
+  canRetry,
+  chosenText,
+  canChoose,
+  canReply,
+  codeRequest,
+  pendingAudio,
+  handoffPaused,
+  connectedAppIds,
+  arriving,
+  grouped,
+  handoff,
+  actionsRef,
+}: {
+  message: Message;
+  workTitle?: string;
+  workStatus?: MessageWork['status'];
+  workDone?: boolean;
+  workLive?: Activity;
+  workTaskId?: string;
+  workTaskMessageId?: string;
+  startedTask?: NonNullable<AppState['tasks']>[number];
+  startedTaskRunning: boolean;
+  startedTaskAnswerId?: string;
+  approvalTaskId?: string;
+  taskStopped: boolean;
+  answersDisabled: boolean;
+  canRetry: boolean;
+  chosenText?: string;
+  canChoose: boolean;
+  canReply: boolean;
+  codeRequest: boolean;
+  pendingAudio?: ImagePreview;
+  handoffPaused: boolean;
+  connectedAppIds?: ReadonlySet<string>;
+  arriving: boolean;
+  grouped: boolean;
+  handoff: boolean;
+  actionsRef: { current: MessageRowActions };
+}) {
+  const work: MessageWork | undefined =
+    workTitle && workStatus
+      ? {
+          title: workTitle,
+          status: workStatus,
+          ...(workDone ? { done: true } : {}),
+          live: workLive,
+          ...(workTaskId && workTaskMessageId
+            ? {
+                onOpen: () => actionsRef.current.openTask(workTaskId, workTaskMessageId),
+              }
+            : {}),
+        }
+      : undefined;
+  return (
+    <MessageBubble
+      message={message}
+      work={work}
+      task={
+        startedTask ? (
+          <TaskChip
+            task={startedTask}
+            running={startedTaskRunning}
+            answerId={startedTaskAnswerId}
+          />
+        ) : undefined
+      }
+      onStopTask={approvalTaskId ? () => actionsRef.current.stopTask(approvalTaskId) : undefined}
+      taskStopped={taskStopped}
+      answersDisabled={answersDisabled}
+      onRetry={canRetry ? () => actionsRef.current.retry(message) : undefined}
+      chosenText={chosenText}
+      onChoose={canChoose ? (value) => actionsRef.current.choose(message, value) : undefined}
+      onAnswer={(value, answer) => actionsRef.current.answer(message, value, answer)}
+      onDismiss={() => actionsRef.current.dismiss(message)}
+      onApprove={
+        message.approval
+          ? (approved, label) => actionsRef.current.approve(message, approved, label)
+          : undefined
+      }
+      codeRequest={codeRequest}
+      pendingAudio={pendingAudio}
+      handoffPaused={handoffPaused}
+      connectedAppIds={connectedAppIds}
+      streaming={false}
+      arriving={arriving}
+      grouped={grouped}
+      handoff={handoff}
+      onReply={canReply ? (quote) => actionsRef.current.reply(message, quote) : undefined}
+    />
+  );
+});
+
 function ChatComposer({
   ready,
   modelReady,
@@ -793,7 +917,10 @@ export function Chat({
     state.pendingAnswerChoiceMessageIds,
     unavailableQuestions,
   ]);
-  const persistedIds = new Set(persistedMessages.map((message) => message.id));
+  const persistedIds = useMemo(
+    () => new Set(persistedMessages.map((message) => message.id)),
+    [persistedMessages],
+  );
   const targetValidation = useRef({
     capped: hiddenCount > (state.hiddenMessageIds?.length ?? 0),
     persistedIds,
@@ -845,18 +972,31 @@ export function Chat({
     setUnreadHistory(null);
     setUnreadFailure(null);
   }, [threadId, historyEpoch]);
-  const allMessages = [
-    ...persistedMessages,
-    ...optimistic
-      .filter((item) => item.threadId === threadId && !persistedIds.has(item.message.id))
-      .map((item) =>
-        item.message.replyToMessageId &&
-        (hiddenMessageIds.current.has(item.message.replyToMessageId) ||
-          replyNeedsValidation(item.message.replyToMessageId))
-          ? { ...item.message, replyTo: undefined }
-          : item.message,
-      ),
-  ];
+  const allMessages = useMemo(
+    () => [
+      ...persistedMessages,
+      ...optimistic
+        .filter((item) => item.threadId === threadId && !persistedIds.has(item.message.id))
+        .map((item) =>
+          item.message.replyToMessageId &&
+          (hiddenMessageIds.current.has(item.message.replyToMessageId) ||
+            (hiddenCount > (state.hiddenMessageIds?.length ?? 0) &&
+              !persistedIds.has(item.message.replyToMessageId) &&
+              !confirmedTargetIds.has(item.message.replyToMessageId)))
+            ? { ...item.message, replyTo: undefined }
+            : item.message,
+        ),
+    ],
+    [
+      persistedMessages,
+      optimistic,
+      threadId,
+      persistedIds,
+      hiddenCount,
+      state.hiddenMessageIds,
+      confirmedTargetIds,
+    ],
+  );
   const live = state.activity ?? [];
   const working = live.some((item) => !item.background);
   const lastMessage = allMessages.at(-1);
@@ -896,23 +1036,6 @@ export function Chat({
           ),
       )
     : undefined;
-  const workOf = (message: Message): MessageWork | undefined => {
-    const work = message.role === 'assistant' ? message.work : undefined;
-    if (!work) return undefined;
-    const item = live.find((entry) =>
-      work.kind === 'task' ? entry.taskId === work.id : entry.runId === work.id,
-    );
-    const moved = work.kind === 'task' && routedItem?.taskId === work.id;
-    return labelOf(
-      work,
-      message.approval?.state === 'pending' || message.answerChoicesPending
-        ? 'needs_you'
-        : item && !moved
-          ? 'working'
-          : 'idle',
-      moved ? undefined : item,
-    );
-  };
   const startedTask = (message: Message) =>
     message.role === 'assistant'
       ? state.tasks?.find((task) => task.messageId === message.id)
@@ -921,20 +1044,6 @@ export function Chat({
     message.approval && message.work?.kind === 'task'
       ? state.tasks?.find((task) => task.id === message.work!.id)
       : undefined;
-  const chipOf = (message: Message) => {
-    const task = startedTask(message);
-    if (!task) return undefined;
-    const answer = allMessages.findLast(
-      (item) => item.role === 'assistant' && item.replyToMessageId === message.id,
-    );
-    return (
-      <TaskChip
-        task={task}
-        running={live.some((item) => item.taskId === task.id)}
-        answerId={answer?.id}
-      />
-    );
-  };
   const labelOf = (
     work: NonNullable<Message['work']>,
     status: MessageWork['status'],
@@ -1003,9 +1112,13 @@ export function Chat({
       .catch((cause) => setError(errorMessage(cause)))
       .finally(() => setWelcoming(false));
   }, []);
-  const persistedStreams = new Set(allMessages.map((message) => message.streamId).filter(Boolean));
-  const streamEntries = Object.entries(streams).filter(
-    ([id, value]) => value && !persistedStreams.has(id),
+  const persistedStreams = useMemo(
+    () => new Set(allMessages.map((message) => message.streamId).filter(Boolean)),
+    [allMessages],
+  );
+  const streamEntries = useMemo(
+    () => Object.entries(streams).filter(([id, value]) => value && !persistedStreams.has(id)),
+    [streams, persistedStreams],
   );
   const streamIds = new Set(streamEntries.map(([id]) => id));
   const arrivals = useRef({ threadId, keys: new Set<string>() });
@@ -1024,37 +1137,57 @@ export function Chat({
   };
   for (const id of streamTimes.current.keys())
     if (!streamIds.has(id)) streamTimes.current.delete(id);
-  const codeRequests = new Set(
-    (state.verificationRequests ?? []).flatMap((request) => {
-      const target = allMessages.findLast(
-        (message) => message.role === 'assistant' && message.turnId === request.turnId,
-      );
-      return target ? [target.id] : [];
-    }),
+  const codeRequests = useMemo(
+    () =>
+      new Set(
+        (state.verificationRequests ?? []).flatMap((request) => {
+          const target = allMessages.findLast(
+            (message) => message.role === 'assistant' && message.turnId === request.turnId,
+          );
+          return target ? [target.id] : [];
+        }),
+      ),
+    [state.verificationRequests, allMessages],
   );
-  const displayMessages: Message[] = [
-    ...allMessages.filter((message) => !message.cardAnswer),
-    ...streamEntries.map(([id, value]): Message => {
-      if (!streamTimes.current.has(id)) streamTimes.current.set(id, new Date().toISOString());
-      return {
-        id,
-        streamId: id,
-        role: 'assistant',
-        text: value,
-        turnId: null,
-        attachments: [],
-        createdAt: streamTimes.current.get(id)!,
-      };
-    }),
-  ];
-  const unreadIndex = displayMessages.findIndex((message) => message.id === unreadBoundary);
-  const visibleMessages =
-    unreadIndex > 0
+  const persistedDisplayMessages = useMemo(
+    () => allMessages.filter((message) => !message.cardAnswer),
+    [allMessages],
+  );
+  const streamingMessages = useMemo(
+    (): Message[] =>
+      streamEntries.map(([id, value]): Message => {
+        if (!streamTimes.current.has(id)) streamTimes.current.set(id, new Date().toISOString());
+        return {
+          id,
+          streamId: id,
+          role: 'assistant',
+          text: value,
+          turnId: null,
+          attachments: [],
+          createdAt: streamTimes.current.get(id)!,
+        };
+      }),
+    [streamEntries],
+  );
+  const hasActiveStreams = streamingMessages.length > 0;
+  const visiblePersistedMessages = useMemo(() => {
+    const persistedUnreadIndex = persistedDisplayMessages.findIndex(
+      (message) => message.id === unreadBoundary,
+    );
+    return persistedUnreadIndex > 0
       ? [
-          ...collapseScreenshotMessages(displayMessages.slice(0, unreadIndex)),
-          ...collapseScreenshotMessages(displayMessages.slice(unreadIndex)),
+          ...collapseScreenshotMessages(persistedDisplayMessages.slice(0, persistedUnreadIndex)),
+          ...collapseScreenshotMessages(persistedDisplayMessages.slice(persistedUnreadIndex)),
         ]
-      : collapseScreenshotMessages(displayMessages);
+      : collapseScreenshotMessages(persistedDisplayMessages);
+  }, [persistedDisplayMessages, unreadBoundary]);
+  const visibleMessages = useMemo(
+    () =>
+      streamingMessages.length
+        ? [...visiblePersistedMessages, ...streamingMessages]
+        : visiblePersistedMessages,
+    [visiblePersistedMessages, streamingMessages],
+  );
   const phoneOffer = state.phoneOffer;
   const phoneOfferTurn = phoneOffer?.turnId;
   const phoneOfferMessageId =
@@ -1067,61 +1200,39 @@ export function Chat({
           (message) => message.role === 'assistant' && message.turnId === phoneOfferTurn,
         )?.id
       : undefined);
-  const cardQuestions = new Map<string, Message>();
-  const questionsOnCard = new Set<string>();
-  visibleMessages.forEach((question, index) => {
-    const options = question.answerChoices?.options;
-    if (question.role !== 'assistant' || !options) return;
-    for (const card of visibleMessages.slice(Math.max(0, index - 3), index).reverse()) {
-      if (card.role !== 'assistant') return;
-      const pick = card.presentation && presentationPick(card.presentation);
-      if (!pick) continue;
-      if (
-        card.turnId === question.turnId &&
-        pick.choices.length === options.length &&
-        pick.choices.every((choice, at) => choice.label === options[at]!.label)
-      ) {
-        cardQuestions.set(card.id, question);
-        questionsOnCard.add(question.id);
-      }
-      return;
+  const cardChoices = useMemo(() => {
+    const optionTexts = new Map<string, Set<string>>();
+    for (const message of visiblePersistedMessages) {
+      if (message.role !== 'assistant' || !message.presentation || message.answerChoices) continue;
+      const choices = presentationChoices(message.presentation);
+      if (choices.length)
+        optionTexts.set(
+          message.id,
+          new Set(
+            choices.map((choice, index) => choiceAnswerText([{ ...choice, id: String(index) }])),
+          ),
+        );
     }
-  });
-  const cardOptionTexts = new Map<string, Set<string>>();
-  for (const message of visibleMessages) {
-    if (
-      message.role !== 'assistant' ||
-      !message.presentation ||
-      presentationPick(message.presentation)
-    )
-      continue;
-    const choices = presentationChoices(message.presentation);
-    if (choices.length)
-      cardOptionTexts.set(
-        message.id,
-        new Set(
-          choices.map((choice, index) => choiceAnswerText([{ ...choice, id: String(index) }])),
-        ),
-      );
-  }
-  const cardChoices = new Map<string, string>();
-  for (const message of visibleMessages)
-    if (
-      message.role === 'user' &&
-      message.replyTo?.role === 'assistant' &&
-      !cardChoices.has(message.replyTo.id) &&
-      cardOptionTexts.has(message.replyTo.id) &&
-      (message.cardChoice || cardOptionTexts.get(message.replyTo.id)!.has(message.text))
-    )
-      cardChoices.set(message.replyTo.id, message.text);
-  const lastOwnerIndex = visibleMessages.findLastIndex((message) => message.role === 'user');
-  const fileKey = visibleMessages
-    .map(
-      (message) =>
-        `${message.id}:${JSON.stringify(message.presentation ?? null)}:${message.attachments.map((file) => file.id).join(',')}`,
-    )
-    .join(';');
-  const files = useMemo(() => conversationFiles(visibleMessages), [fileKey]);
+    const chosen = new Map<string, string>();
+    for (const message of visiblePersistedMessages)
+      if (
+        message.role === 'user' &&
+        message.replyTo?.role === 'assistant' &&
+        !chosen.has(message.replyTo.id) &&
+        optionTexts.has(message.replyTo.id) &&
+        (message.cardChoice || optionTexts.get(message.replyTo.id)!.has(message.text))
+      )
+        chosen.set(message.replyTo.id, message.text);
+    return chosen;
+  }, [visiblePersistedMessages]);
+  const lastOwnerIndex = useMemo(
+    () => visiblePersistedMessages.findLastIndex((message) => message.role === 'user'),
+    [visiblePersistedMessages],
+  );
+  const files = useMemo(
+    () => conversationFiles(visiblePersistedMessages),
+    [visiblePersistedMessages],
+  );
   const planning =
     state.planningTasks === true && !allMessages.some((message) => message.suggestions);
   const unseen = away
@@ -1277,6 +1388,7 @@ export function Chat({
     retry.current = null;
     requestedSends.current = [];
     setReplyNotice('');
+    composer.current?.clearText();
     setSending(false);
     setError('');
     setStopping(false);
@@ -2284,7 +2396,7 @@ export function Chat({
       ).some((dialog) => dialog.getClientRects().length)
     )
       return;
-    if (element.scrollHeight - element.scrollTop - element.clientHeight <= 2)
+    if (element.scrollHeight - element.scrollTop - element.clientHeight <= 24)
       onReadLatest?.(threadId);
   }
   function updateAway() {
@@ -2301,11 +2413,11 @@ export function Chat({
       element.scrollTop = element.scrollHeight;
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    if (distance > 2 && returning.current) return;
+    if (distance > 24 && returning.current) return;
     returning.current = false;
-    stickToBottom.current = distance <= 2;
+    stickToBottom.current = distance <= 24;
     const since = Date.parse(allMessages.at(-1)?.createdAt ?? '') || Date.now();
-    setAway((current) => (distance <= 2 ? null : (current ?? { since })));
+    setAway((current) => (distance <= 24 ? null : (current ?? { since })));
     reportRead();
     loadHistoryNearTop();
   }
@@ -2323,7 +2435,6 @@ export function Chat({
   }, [
     state.messages,
     historyPage,
-    streams,
     optimistic,
     visible,
     onReadLatest,
@@ -2333,6 +2444,340 @@ export function Chat({
     hasEarlier,
     unreadPending,
   ]);
+  const updateAwayRef = useRef(updateAway);
+  updateAwayRef.current = updateAway;
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => updateAwayRef.current());
+    return () => cancelAnimationFrame(frame);
+  }, [streams, visible]);
+  const ensureNoReplyDraft = (messageId: string) => {
+    if (replyTo?.id === messageId && composer.current?.hasDraft()) {
+      composer.current.focus();
+      throw new Error('Send your answer from the composer to include your edits.');
+    }
+  };
+  const clearUneditedReply = (messageId: string) => {
+    if (replyTo?.id === messageId && !composer.current?.hasDraft())
+      setReplyTo((current) => (current?.id === messageId ? null : current));
+  };
+  const messageRowActionsRef = useRef<MessageRowActions>(null!);
+  messageRowActionsRef.current = {
+    async stopTask(taskId) {
+      captureAnalytics('task_action', { action: 'stop' });
+      await post(`/api/tasks/${taskId}/stop`);
+    },
+    retry(message) {
+      void send(
+        'Continue',
+        [],
+        { id: message.id, role: 'assistant', text: message.text },
+        'composer',
+      );
+    },
+    async choose(message, value) {
+      ensureNoReplyDraft(message.id);
+      const result = await send(
+        value,
+        [],
+        { id: message.id, role: 'assistant', text: message.text },
+        'answer_choice',
+      );
+      if (!result.sent && result.error) throw new Error(result.error);
+      if (result.sent) clearUneditedReply(message.id);
+      return result.sent;
+    },
+    async answer(message, value, answer) {
+      ensureNoReplyDraft(message.id);
+      if (
+        message.interaction?.id &&
+        message.interaction.status === 'open' &&
+        'choiceIds' in answer &&
+        !answer.custom
+      ) {
+        try {
+          await post(`/api/interactions/${message.interaction.id}/select`, {
+            optionIds: answer.choiceIds,
+          });
+          clearUneditedReply(message.id);
+          return true;
+        } catch (caught) {
+          const code = (caught as { code?: string })?.code;
+          if (code === 'interaction_closed' || code === 'interaction_expired') return 'unavailable';
+          throw caught;
+        }
+      }
+      const result = await send(
+        value,
+        [],
+        { id: message.id, role: 'assistant', text: message.text },
+        'answer_choice',
+        undefined,
+        answer,
+      );
+      if (result.questionUnavailable) return 'unavailable';
+      if (!result.sent && result.error) throw new Error(result.error);
+      if (result.sent) clearUneditedReply(message.id);
+      return result.sent;
+    },
+    async dismiss(message) {
+      const clearReply = () => {
+        setUnavailableQuestions((current) => new Set([...current, message.id]));
+        setReplyTo((current) => {
+          if (current?.id !== message.id) return current;
+          if (!composer.current?.hasDraft()) return null;
+          if (!current?.answerQuestion) return current;
+          const { answerQuestion: _, ...rest } = current;
+          return rest;
+        });
+      };
+      const interactionId = message.interaction?.id;
+      const endpoint = interactionId
+        ? message.interaction?.status === 'open'
+          ? `/api/interactions/${interactionId}/dismiss`
+          : null
+        : message.answerChoicesPending
+          ? `/api/messages/${message.id}/dismiss`
+          : null;
+      if (!endpoint) {
+        clearReply();
+        return true;
+      }
+      try {
+        await post(endpoint, {});
+        clearReply();
+        return true;
+      } catch (caught) {
+        const code = (caught as { code?: string })?.code;
+        if (
+          code === 'interaction_closed' ||
+          code === 'interaction_not_found' ||
+          code === 'question_not_found' ||
+          code === 'question_unavailable'
+        ) {
+          clearReply();
+          return true;
+        }
+        throw caught;
+      }
+    },
+    async approve(message, approved, label) {
+      const result = await send(
+        label,
+        [],
+        { id: message.id, role: 'assistant', text: message.text },
+        'approval_card',
+        undefined,
+        undefined,
+        undefined,
+        { approvalId: message.approval!.id, approved },
+      );
+      if (result.questionUnavailable) return 'unavailable';
+      if (!result.sent && result.error) throw new Error(result.error);
+      return result.sent;
+    },
+    reply(message, quote) {
+      taskReply.current = null;
+      const preview =
+        (message.role === 'user' ? message.displayText : undefined) ??
+        message.audioCaption ??
+        message.text;
+      const text =
+        preview.trim() || !message.presentation ? preview : presentationText(message.presentation);
+      setReplyTo({
+        ...message,
+        ...(message.answerChoicesPending ? { answerQuestion: true as const } : {}),
+        isQuote: Boolean(quote?.trim()),
+        text: quote?.trim() ? quote : text,
+      });
+      composer.current?.focus();
+    },
+    openTask(taskId, messageId) {
+      const opened = !window.dispatchEvent(
+        new CustomEvent('nod:open-task', { detail: { taskId }, cancelable: true }),
+      );
+      if (!opened)
+        window.dispatchEvent(
+          new CustomEvent('nod:focus-message', { detail: { messageId, taskId } }),
+        );
+    },
+  };
+  const persistedMessageElements = useMemo(
+    () =>
+      visiblePersistedMessages.map((message, index) => {
+        const started = startedTask(message);
+        const work = started ? undefined : message.role === 'assistant' ? message.work : undefined;
+        const workItem = work
+          ? live.find((entry) =>
+              work.kind === 'task' ? entry.taskId === work.id : entry.runId === work.id,
+            )
+          : undefined;
+        const workMoved = work?.kind === 'task' && routedItem?.taskId === work.id;
+        const workStatus: MessageWork['status'] | undefined = work
+          ? message.approval?.state === 'pending' || message.answerChoicesPending
+            ? 'needs_you'
+            : workItem && !workMoved
+              ? 'working'
+              : 'idle'
+          : undefined;
+        const workTask =
+          work?.kind === 'task' ? state.tasks?.find((entry) => entry.id === work.id) : undefined;
+        const startedAnswer = started
+          ? allMessages.findLast(
+              (item) => item.role === 'assistant' && item.replyToMessageId === message.id,
+            )
+          : undefined;
+        const approvedTask = approvalTask(message);
+        return (
+          <Fragment key={message.streamId ?? message.id}>
+            {(!index ||
+              !isSameDay(
+                visiblePersistedMessages[index - 1].createdAt,
+                message.createdAt,
+                dateFormat,
+              )) && (
+              <div
+                className="day-divider"
+                ref={
+                  !index && !hasEarlier && message.id === unreadBoundary ? unreadDivider : undefined
+                }
+              >
+                <span>{formatDayLabel(message.createdAt, dateFormat)}</span>
+              </div>
+            )}
+            {message.id === unreadBoundary && (index > 0 || hasEarlier) && (
+              <div
+                className="unread-divider"
+                ref={unreadDivider}
+                role="separator"
+                aria-label="New messages"
+              >
+                <span aria-hidden="true">New messages</span>
+              </div>
+            )}
+            {message.suggestions && !message.suggestions.offer ? (
+              <TaskCards
+                id={message.id}
+                grouped={
+                  message.id !== unreadBoundary &&
+                  messagesAreGrouped(visiblePersistedMessages[index - 1], message, dateFormat)
+                }
+                suggestions={message.suggestions}
+                connections={connections ?? []}
+                status={(task) =>
+                  suggestedTaskStatus(
+                    { messages: allMessages, tasks: state.tasks, turns: state.turns },
+                    task.title,
+                    allMessages.findIndex((item) => item.id === message.id),
+                    persistedIds,
+                  )
+                }
+                disabled={!state.configuration.llmReady || welcoming || spendingPaused}
+                onStart={(task, position) => {
+                  captureAnalytics('task_card_started', {
+                    ...(task.kind
+                      ? { kind: task.kind === 'ongoing' ? 'ongoing' : 'immediate' }
+                      : {}),
+                    origin: task.origin ?? 'learned',
+                    position,
+                  });
+                  void send(task.title, [], null, 'task_card');
+                }}
+              />
+            ) : (
+              <MemoizedMessageRow
+                key={message.streamId ?? message.id}
+                message={message}
+                workTitle={work?.title}
+                workStatus={workStatus}
+                workDone={workTask?.status === 'done'}
+                workLive={workMoved ? undefined : workItem}
+                workTaskId={workTask?.id}
+                workTaskMessageId={workTask?.messageId ?? undefined}
+                startedTask={started}
+                startedTaskRunning={
+                  started ? live.some((item) => item.taskId === started.id) : false
+                }
+                startedTaskAnswerId={startedAnswer?.id}
+                approvalTaskId={approvedTask?.id}
+                taskStopped={approvedTask?.status === 'cancelled'}
+                answersDisabled={sending || !state.configuration.llmReady || welcoming}
+                canRetry={
+                  message.role === 'assistant' &&
+                  Boolean(message.retryable) &&
+                  !hasActiveStreams &&
+                  index === visiblePersistedMessages.length - 1 &&
+                  !sending &&
+                  !state.turns.some(
+                    (turn) => turn.status === 'running' || turn.status === 'queued',
+                  ) &&
+                  state.configuration.llmReady
+                }
+                chosenText={cardChoices.get(message.id)}
+                canChoose={
+                  message.presentation?.type !== 'draft' ||
+                  index > lastOwnerIndex ||
+                  cardChoices.has(message.id)
+                }
+                canReply={Boolean(message.turnId || persistedIds.has(message.id))}
+                codeRequest={codeRequests.has(message.id)}
+                pendingAudio={optimistic.find((item) => item.message.id === message.id)?.audio}
+                handoffPaused={spendingPaused}
+                connectedAppIds={connectedAppIds}
+                arriving={arriving(message)}
+                grouped={
+                  message.id !== unreadBoundary &&
+                  messagesAreGrouped(visiblePersistedMessages[index - 1], message, dateFormat)
+                }
+                handoff={
+                  message.role === 'assistant' &&
+                  !sending &&
+                  state.turns.some((turn) => turn.handoffMessageId === message.id)
+                }
+                actionsRef={messageRowActionsRef}
+              />
+            )}
+            {message.suggestions?.offer && message.suggestions.apps?.length ? (
+              <SenderOffer apps={message.suggestions.apps} standalone />
+            ) : null}
+            {message.id === phoneOfferMessageId && phoneOffer && (
+              <PhoneOfferCard
+                offer={phoneOffer}
+                path="chat"
+                viewKey={message.id}
+                onAnswered={() => void refresh().catch(() => {})}
+              />
+            )}
+          </Fragment>
+        );
+      }),
+    [
+      visiblePersistedMessages,
+      allMessages,
+      persistedIds,
+      cardChoices,
+      lastOwnerIndex,
+      state.tasks,
+      state.turns,
+      state.configuration.llmReady,
+      live,
+      hasActiveStreams,
+      sending,
+      welcoming,
+      spendingPaused,
+      connectedAppIds,
+      unreadBoundary,
+      hasEarlier,
+      dateFormat,
+      connections,
+      phoneOffer,
+      phoneOfferMessageId,
+      optimistic,
+      finishing,
+      routedItem,
+      codeRequests,
+    ],
+  );
   async function stop() {
     if (stopping) return;
     const captureAnalytics = analyticsForCurrentSession();
@@ -2380,7 +2825,13 @@ export function Chat({
       <ArtifactWorkspace
         className="chat-page"
         files={files}
-        aside={tracing && <TraceDrawer changed={state.turns} onClose={() => toggleTrace(false)} />}
+        aside={
+          tracing && (
+            <Suspense fallback={null}>
+              <TraceDrawer changed={state.turns} onClose={() => toggleTrace(false)} />
+            </Suspense>
+          )
+        }
       >
         {toolbarActions || desktopSettingsAvailable() ? (
           <>
@@ -2493,299 +2944,37 @@ export function Chat({
               aria-live="polite"
               aria-relevant="additions"
             >
-              {visibleMessages.map((message, index) => (
-                <Fragment key={message.streamId ?? message.id}>
-                  {(!index ||
-                    !isSameDay(
-                      visibleMessages[index - 1].createdAt,
-                      message.createdAt,
-                      dateFormat,
-                    )) && (
-                    <div
-                      className="day-divider"
-                      ref={
-                        !index && !hasEarlier && message.id === unreadBoundary
-                          ? unreadDivider
-                          : undefined
-                      }
-                    >
-                      <span>{formatDayLabel(message.createdAt, dateFormat)}</span>
-                    </div>
-                  )}
-                  {message.id === unreadBoundary && (index > 0 || hasEarlier) && (
-                    <div
-                      className="unread-divider"
-                      ref={unreadDivider}
-                      role="separator"
-                      aria-label="New messages"
-                    >
-                      <span aria-hidden="true">New messages</span>
-                    </div>
-                  )}
-                  {message.suggestions && !message.suggestions.offer ? (
-                    <TaskCards
-                      id={message.id}
-                      grouped={
-                        message.id !== unreadBoundary &&
-                        messagesAreGrouped(visibleMessages[index - 1], message, dateFormat)
-                      }
-                      suggestions={message.suggestions}
-                      connections={connections ?? []}
-                      status={(task) =>
-                        suggestedTaskStatus(
-                          { messages: allMessages, tasks: state.tasks, turns: state.turns },
-                          task.title,
-                          allMessages.findIndex((item) => item.id === message.id),
-                          persistedIds,
-                        )
-                      }
-                      disabled={!state.configuration.llmReady || welcoming || spendingPaused}
-                      onStart={(task, position) => {
-                        captureAnalytics('task_card_started', {
-                          ...(task.kind
-                            ? { kind: task.kind === 'ongoing' ? 'ongoing' : 'immediate' }
-                            : {}),
-                          origin: task.origin ?? 'learned',
-                          position,
-                        });
-                        void send(task.title, [], null, 'task_card');
-                      }}
-                    />
-                  ) : (
-                    <MessageBubble
-                      message={message}
-                      work={startedTask(message) ? undefined : workOf(message)}
-                      task={chipOf(message)}
-                      onStopTask={
-                        approvalTask(message)
-                          ? async () => {
-                              captureAnalytics('task_action', { action: 'stop' });
-                              await post(`/api/tasks/${approvalTask(message)!.id}/stop`);
-                            }
-                          : undefined
-                      }
-                      taskStopped={approvalTask(message)?.status === 'cancelled'}
-                      answersDisabled={sending || !state.configuration.llmReady || welcoming}
-                      onRetry={
-                        message.role === 'assistant' &&
-                        message.retryable &&
-                        index === visibleMessages.length - 1 &&
-                        !sending &&
-                        !state.turns.some(
-                          (turn) => turn.status === 'running' || turn.status === 'queued',
-                        ) &&
-                        state.configuration.llmReady
-                          ? () => {
-                              void send(
-                                'Continue',
-                                [],
-                                { id: message.id, role: 'assistant', text: message.text },
-                                'composer',
-                              );
-                            }
-                          : undefined
-                      }
-                      pickQuestion={cardQuestions.get(message.id)}
-                      choicesOnCard={questionsOnCard.has(message.id)}
-                      chosenText={cardChoices.get(message.id)}
-                      onChoose={
-                        message.presentation?.type !== 'draft' ||
-                        index > lastOwnerIndex ||
-                        cardChoices.has(message.id)
-                          ? async (value) => {
-                              const replying = (id?: string) => id === message.id;
-                              if (replying(replyTo?.id) && composer.current?.hasDraft()) {
-                                composer.current.focus();
-                                throw new Error(
-                                  'Send your answer from the composer to include your edits.',
-                                );
-                              }
-                              const result = await send(
-                                value,
-                                [],
-                                { id: message.id, role: 'assistant', text: message.text },
-                                'answer_choice',
-                              );
-                              if (!result.sent && result.error) throw new Error(result.error);
-                              if (
-                                result.sent &&
-                                replying(replyTo?.id) &&
-                                !composer.current?.hasDraft()
-                              )
-                                setReplyTo((current) => (replying(current?.id) ? null : current));
-                              return result.sent;
-                            }
-                          : undefined
-                      }
-                      onAnswer={async (value, answer) => {
-                        const target = cardQuestions.get(message.id) ?? message;
-                        const replying = (id?: string) => id === message.id || id === target.id;
-                        if (replying(replyTo?.id) && composer.current?.hasDraft()) {
-                          composer.current.focus();
-                          throw new Error(
-                            'Send your answer from the composer to include your edits.',
-                          );
-                        }
-                        if (
-                          target.interaction?.id &&
-                          target.interaction.status === 'open' &&
-                          'choiceIds' in answer &&
-                          !answer.custom
-                        ) {
-                          try {
-                            await post(`/api/interactions/${target.interaction.id}/select`, {
-                              optionIds: answer.choiceIds,
-                            });
-                            if (replying(replyTo?.id) && !composer.current?.hasDraft())
-                              setReplyTo((current) => (replying(current?.id) ? null : current));
-                            return true;
-                          } catch (caught) {
-                            const code = (caught as { code?: string })?.code;
-                            if (code === 'interaction_closed' || code === 'interaction_expired')
-                              return 'unavailable';
-                            throw caught;
-                          }
-                        }
-                        const result = await send(
-                          value,
-                          [],
-                          { id: target.id, role: 'assistant', text: target.text },
-                          'answer_choice',
-                          undefined,
-                          answer,
-                        );
-                        if (result.questionUnavailable) return 'unavailable';
-                        if (!result.sent && result.error) throw new Error(result.error);
-                        if (result.sent && replying(replyTo?.id) && !composer.current?.hasDraft())
-                          setReplyTo((current) => (replying(current?.id) ? null : current));
-                        return result.sent;
-                      }}
-                      onDismiss={async () => {
-                        const target = cardQuestions.get(message.id) ?? message;
-                        const replying = (id?: string) => id === message.id || id === target.id;
-                        const clearReply = () => {
-                          setUnavailableQuestions(
-                            (current) => new Set([...current, message.id, target.id]),
-                          );
-                          setReplyTo((current) => {
-                            if (!replying(current?.id)) return current;
-                            if (!composer.current?.hasDraft()) return null;
-                            if (!current?.answerQuestion) return current;
-                            const { answerQuestion: _, ...rest } = current;
-                            return rest;
-                          });
-                        };
-                        const interactionId = target.interaction?.id;
-                        if (interactionId) {
-                          if (target.interaction?.status !== 'open') {
-                            clearReply();
-                            return true;
-                          }
-                          try {
-                            await post(`/api/interactions/${interactionId}/dismiss`, {});
-                            clearReply();
-                            return true;
-                          } catch (caught) {
-                            const code = (caught as { code?: string })?.code;
-                            if (code === 'interaction_closed' || code === 'interaction_not_found') {
-                              clearReply();
-                              return true;
-                            }
-                            throw caught;
-                          }
-                        }
-                        if (!target.answerChoicesPending) {
-                          clearReply();
-                          return true;
-                        }
-                        try {
-                          await post(`/api/messages/${target.id}/dismiss`, {});
-                          clearReply();
-                          return true;
-                        } catch (caught) {
-                          const code = (caught as { code?: string })?.code;
-                          if (code === 'question_not_found' || code === 'question_unavailable') {
-                            clearReply();
-                            return true;
-                          }
-                          throw caught;
-                        }
-                      }}
-                      onApprove={
-                        message.approval
-                          ? async (approved, label) => {
-                              const result = await send(
-                                label,
-                                [],
-                                { id: message.id, role: 'assistant', text: message.text },
-                                'approval_card',
-                                undefined,
-                                undefined,
-                                undefined,
-                                { approvalId: message.approval!.id, approved },
-                              );
-                              if (result.questionUnavailable) return 'unavailable';
-                              if (!result.sent && result.error) throw new Error(result.error);
-                              return result.sent;
-                            }
-                          : undefined
-                      }
-                      codeRequest={codeRequests.has(message.id)}
-                      pendingAudio={
-                        optimistic.find((item) => item.message.id === message.id)?.audio
-                      }
-                      handoffPaused={spendingPaused}
-                      connectedAppIds={connectedAppIds}
-                      streaming={streamIds.has(message.streamId ?? '')}
-                      arriving={arriving(message)}
-                      grouped={
-                        message.id !== unreadBoundary &&
-                        messagesAreGrouped(visibleMessages[index - 1], message, dateFormat)
-                      }
-                      handoff={
-                        message.role === 'assistant' &&
-                        !sending &&
-                        state.turns.some((turn) => turn.handoffMessageId === message.id)
-                      }
-                      onReply={
-                        message.turnId || persistedIds.has(message.id)
-                          ? (quote?: string) => {
-                              taskReply.current = null;
-                              const preview =
-                                (message.role === 'user' ? message.displayText : undefined) ??
-                                message.audioCaption ??
-                                message.text;
-                              const text =
-                                preview.trim() || !message.presentation
-                                  ? preview
-                                  : presentationText(message.presentation);
-                              setReplyTo({
-                                ...message,
-                                ...(message.answerChoicesPending
-                                  ? { answerQuestion: true as const }
-                                  : {}),
-                                isQuote: Boolean(quote?.trim()),
-                                text: quote?.trim() ? quote : text,
-                              });
-                              composer.current?.focus();
-                            }
-                          : undefined
-                      }
-                    />
-                  )}
-                  {message.suggestions?.offer && message.suggestions.apps?.length ? (
-                    <SenderOffer apps={message.suggestions.apps} standalone />
-                  ) : null}
-                  {message.id === phoneOfferMessageId && phoneOffer && (
-                    <PhoneOfferCard
-                      offer={phoneOffer}
-                      path="chat"
-                      viewKey={message.id}
-                      onAnswered={() => void refresh().catch(() => {})}
-                    />
-                  )}
-                </Fragment>
-              ))}
+              {[
+                ...persistedMessageElements,
+                ...streamingMessages.map((message, index) => {
+                  const previous =
+                    index === 0 ? visiblePersistedMessages.at(-1) : streamingMessages[index - 1];
+                  return (
+                    <Fragment key={message.streamId ?? message.id}>
+                      {(!previous ||
+                        !isSameDay(previous.createdAt, message.createdAt, dateFormat)) && (
+                        <div className="day-divider">
+                          <span>{formatDayLabel(message.createdAt, dateFormat)}</span>
+                        </div>
+                      )}
+                      {false}
+                      <MessageBubble
+                        key={message.streamId ?? message.id}
+                        message={message}
+                        answersDisabled={sending || !state.configuration.llmReady || welcoming}
+                        handoffPaused={spendingPaused}
+                        connectedAppIds={connectedAppIds}
+                        streaming
+                        arriving={arriving(message)}
+                        grouped={messagesAreGrouped(previous, message, dateFormat)}
+                        handoff={false}
+                      />
+                      {null}
+                      {false}
+                    </Fragment>
+                  );
+                }),
+              ]}
               {planning ? (
                 <Working
                   label={
@@ -2807,6 +2996,7 @@ export function Chat({
                 <TaskLine
                   tasks={state.tasks ?? []}
                   live={live}
+                  clearedAt={state.chatClearedAt}
                   card={(task, close, back) => {
                     const target =
                       allMessages.find((item) => item.id === task.questionMessageId) ??

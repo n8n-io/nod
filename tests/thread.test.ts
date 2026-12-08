@@ -40,6 +40,7 @@ import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/objec
 import { createAgentRuntime, webTarget } from '../src/runtime/index.ts';
 import { compactOwnerContext, firstInstruction, ownerContext } from '../src/runtime/prompt.ts';
 import { createPreferencesStore } from '../src/server/preferences.ts';
+import { createCommunication } from '../src/server/communication.ts';
 import type { ThreadDependencies } from '../src/server/thread.ts';
 import type {
   Artifact,
@@ -2938,6 +2939,94 @@ test(
         }
       });
 
+      await t.test('a running task reads the language of newer finished chat only', async (t) => {
+        await waitFor(settledThread);
+        const previousObserver = inspectObserver;
+        const prompt = 'Vergleiche bitte die synthetischen Preise für die Sprachprüfung.';
+        const later = 'Which synthetic newsletter name fits the language check?';
+        const pending = 'Synthetic pending request for the language check.';
+        const seen: Array<string | undefined> = [];
+        const written: Array<{
+          languageContext: {
+            conversationLanguage?: { owner?: { text: string } };
+            userMessages: Array<{ text: string }>;
+          };
+        }> = [];
+        const writer = createCommunication({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, input) => {
+            written.push(structuredClone(input) as (typeof written)[number]);
+            return { text: 'Synthetic notice.' };
+          },
+        });
+        let taskTurn = '';
+        let resume!: () => void;
+        const resumed = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        inspectObserver = async (context) => {
+          if (context.prompt !== prompt) return;
+          if (!context.taskContext) {
+            await context.task!({
+              action: 'start',
+              title: 'Synthetic language check',
+              message: 'Ich vergleiche die synthetischen Preise.',
+              doneWhen: 'Synthetic prices compared',
+              now: 'Comparing synthetic prices',
+            });
+            return { status: 'succeeded' };
+          }
+          taskTurn = context.turnId;
+          seen.push(context.conversationLanguage?.owner?.text);
+          await resumed;
+          seen.push((await context.currentLanguage!()).owner?.text);
+          await writer.present(
+            threadId,
+            { kind: 'media_failure', reason: 'text_too_long' },
+            undefined,
+            context.turnId,
+          );
+          await context.task!({
+            action: 'finish',
+            id: context.taskContext.id,
+            status: 'done',
+            result: 'Synthetic prices compared.',
+          });
+          return { status: 'succeeded' };
+        };
+        block(pending);
+        t.after(() => {
+          inspectObserver = previousObserver;
+          resume();
+          release(pending);
+        });
+        const request = await thread.submitUserMessage(prompt);
+        await waitFor(settled(request.turnId));
+        await waitFor(() => seen.length === 1);
+        const finished = await thread.submitUserMessage(later);
+        await waitFor(settled(finished.turnId));
+        const active = await thread.submitUserMessage(pending);
+        await waitFor(() => Boolean(ran(active.turnId)));
+        resume();
+        await waitFor(() => seen.length === 2);
+        release(pending);
+        await waitFor(settled(active.turnId));
+        await waitFor(settled(taskTurn));
+        await waitFor(
+          async () =>
+            !(
+              await db.pool.query(
+                `SELECT 1 FROM ${bossSchema}.job WHERE name='thread-drain' AND state<>'completed'`,
+              )
+            ).rowCount,
+        );
+        assert.deepEqual(seen, [prompt, later]);
+        assert.equal(written[0]?.languageContext.conversationLanguage?.owner?.text, later);
+        assert.equal(written[0]?.languageContext.userMessages.at(-1)?.text, later);
+        assert.ok(!written[0]?.languageContext.userMessages.some((m) => m.text === pending));
+      });
+
       await t.test('a failed task check enqueue keeps its planned time', async (t) => {
         await waitFor(settledThread);
         const previousChecks = dependencies.taskChecks;
@@ -3563,7 +3652,7 @@ test(
             }
           };
           const start = await thread.submitUserMessage('Synthetic owner task creation');
-          await completed(start.turnId, 'immediate', true, 'no_reply');
+          await completed(start.turnId, 'immediate', true, 'task_started');
           const taskTurn = async (messageId: string) =>
             (
               await db.pool.query<{ id: string }>(
@@ -4277,7 +4366,7 @@ test(
         );
         await recordRun(stranded);
         await db.pool.query(
-          "UPDATE turns SET lease_expires_at=now()-interval '1 second' WHERE id=ANY($1::uuid[])",
+          "UPDATE turns SET lease_expires_at=now()-interval '1 second',fence_token=fence_token+1 WHERE id=ANY($1::uuid[])",
           [[asleep, stranded]],
         );
         await thread.sweepExpiredTurns({ desktop: true });
@@ -4289,6 +4378,296 @@ test(
         assert.equal(restarted.link, undefined);
         assert.notEqual(paused.reason, restarted.reason);
       });
+
+      await t.test(
+        'scheduled runs deliver plain-text briefings, keep watch checks quiet, and survive transient retries and sleep lease expiry without interrupted telemetry',
+        async (t) => {
+          await waitFor(settledThread);
+          const created: string[] = [];
+          const previousObserver = inspectObserver;
+          const scheduleRuntime = createAgentRuntime({
+            agent: {
+              open: async (input) => ({
+                resumed: false,
+                abort() {},
+                dispose() {},
+                async prompt(instruction) {
+                  if (instruction.includes('plain-text-briefing-fixture')) {
+                    input.onEvent({ type: 'message_start' });
+                    input.onEvent({
+                      type: 'text_delta',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({
+                      type: 'final',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({ type: 'message_end', status: 'succeeded' });
+                    return;
+                  }
+                  if (instruction.includes('You ended this scheduled run with plain text')) {
+                    input.onEvent({ type: 'message_start' });
+                    input.onEvent({
+                      type: 'text_delta',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({
+                      type: 'final',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({ type: 'message_end', status: 'succeeded' });
+                    return;
+                  }
+                  input.onEvent({ type: 'message_start' });
+                  input.onEvent({ type: 'final', text: 'NO_REPLY' });
+                  input.onEvent({ type: 'message_end', status: 'succeeded' });
+                },
+              }),
+              dispose() {},
+            },
+            computer: fakeComputer(),
+            workspace: fakeWorkspace(),
+          });
+          t.after(async () => {
+            inspectObserver = previousObserver;
+            await scheduleRuntime.dispose();
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=ANY($1::uuid[])', [
+              created,
+            ]);
+            await db.pool.query('DELETE FROM schedules WHERE id=ANY($1::uuid[])', [created]);
+          });
+
+          const enqueueScheduled = async (title: string, prompt: string) =>
+            transaction(async (client) => {
+              const scheduleId = randomUUID();
+              const runId = randomUUID();
+              created.push(scheduleId);
+              await client.query(
+                `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+                 VALUES($1,$2,$3,$4,'0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+                [scheduleId, ownerId, title, prompt],
+              );
+              const turnId = await thread.enqueueTurn(prompt, {
+                source: 'schedule',
+                sourceId: `schedule:${scheduleId}:${randomUUID()}`,
+                background: true,
+                client,
+              });
+              await client.query(
+                `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+                 VALUES($1,$2,$3,0,$4,$5,$6,now(),'Europe/Lisbon')`,
+                [runId, ownerId, scheduleId, randomUUID(), title, turnId],
+              );
+              return { scheduleId, runId, turnId };
+            }, db.pool);
+
+          let transientAttempts = 0;
+          let sleepEntered!: () => void;
+          const enteredSleep = new Promise<void>((resolve) => {
+            sleepEntered = resolve;
+          });
+          let wakeSleep!: () => void;
+          const releaseSleep = new Promise<void>((resolve) => {
+            wakeSleep = resolve;
+          });
+
+          inspectObserver = async (context) => {
+            if (
+              context.prompt === 'plain-text-briefing-fixture' ||
+              context.prompt === 'quiet-watch-schedule-fixture'
+            ) {
+              assert.equal(context.scheduledRun, true);
+              return scheduleRuntime.runTurn(context);
+            }
+            if (context.prompt === 'transient-schedule-retry-fixture') {
+              transientAttempts++;
+              if (transientAttempts === 1)
+                throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                  failure: { kind: 'rate_limited', status: 429 },
+                });
+              await context.reply('Synthetic briefing after transient retry.');
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === 'quota-schedule-no-retry-fixture')
+              throw Object.assign(new ModelRequestError('Synthetic quota exhausted'), {
+                failure: { kind: 'quota_exhausted', status: 429 },
+              });
+            if (context.prompt === 'sleep-wake-schedule-fixture') {
+              sleepEntered();
+              await releaseSleep;
+              await context.reply('Synthetic briefing delivered after wake.');
+              return { status: 'succeeded' };
+            }
+            return undefined;
+          };
+
+          const briefing = await enqueueScheduled(
+            'Morning briefing',
+            'plain-text-briefing-fixture',
+          );
+          const watch = await enqueueScheduled('Quiet watch', 'quiet-watch-schedule-fixture');
+          await waitFor(settled(briefing.turnId));
+          await waitFor(settled(watch.turnId));
+          const historyResponse = await request('GET', '/api/schedule-runs?limit=20');
+          assert.equal(historyResponse.statusCode, 200, historyResponse.body);
+          const historyRuns = historyResponse.json<{
+            runs: Array<{
+              id: string;
+              status: string;
+              messageId: string | null;
+              messagePreview: string | null;
+              messageText: string | null;
+              quiet?: boolean;
+            }>;
+          }>().runs;
+          const briefingRun = historyRuns.find((entry) => entry.id === briefing.runId);
+          assert.equal(briefingRun?.status, 'succeeded');
+          assert.ok(briefingRun?.messageId);
+          assert.equal(briefingRun?.quiet, false);
+          assert.equal(
+            briefingRun?.messageText,
+            'Synthetic morning briefing: two items due today.',
+          );
+          const watchRun = historyRuns.find((entry) => entry.id === watch.runId);
+          assert.equal(watchRun?.status, 'succeeded');
+          assert.equal(watchRun?.messageId, null);
+          assert.equal(watchRun?.messageText, null);
+          assert.equal(watchRun?.quiet, true);
+          await db.pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [
+            briefingRun!.messageId,
+          ]);
+          const hiddenHistory = (await request('GET', '/api/schedule-runs?limit=20'))
+            .json<{ runs: Array<{ id: string; messageId: string | null; quiet?: boolean }> }>()
+            .runs.find((entry) => entry.id === briefing.runId);
+          assert.equal(hiddenHistory?.messageId, null);
+          assert.equal(hiddenHistory?.quiet, false);
+          const listed = (await request('GET', '/api/schedules')).json<
+            Array<{
+              id: string;
+              lastRun: { id: string; messageId: string | null; quiet?: boolean } | null;
+            }>
+          >();
+          assert.equal(
+            listed.find((entry) => entry.id === briefing.scheduleId)?.lastRun?.quiet,
+            false,
+          );
+          assert.equal(listed.find((entry) => entry.id === watch.scheduleId)?.lastRun?.quiet, true);
+          await db.pool.query('UPDATE messages SET hidden_at=NULL WHERE id=$1', [
+            briefingRun!.messageId,
+          ]);
+
+          const beforeAnalytics = analyticsEvents.length;
+          const retried = await enqueueScheduled(
+            'Transient retry briefing',
+            'transient-schedule-retry-fixture',
+          );
+          await waitFor(settled(retried.turnId));
+          assert.equal(transientAttempts, 2);
+          assert.equal(await turnStatus(retried.turnId), 'succeeded');
+          assert.equal(
+            (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [retried.turnId]))
+              .rows[0]?.retry_count,
+            1,
+          );
+          const retryWindowStarts = analyticsEvents
+            .slice(beforeAnalytics)
+            .filter(
+              (event) =>
+                event.event === 'turn_started' && event.properties.work_type === 'scheduled',
+            );
+          const retryWindowEvents = analyticsEvents
+            .slice(beforeAnalytics)
+            .filter(
+              (event) =>
+                event.event === 'turn_completed' && event.properties.work_type === 'scheduled',
+            );
+          assert.equal(retryWindowStarts.length, retryWindowEvents.length);
+          assert.equal(
+            retryWindowEvents.some((event) => event.properties.outcome === 'interrupted'),
+            false,
+          );
+          assert.deepEqual(
+            retryWindowEvents.map((event) => event.properties.outcome),
+            ['retried', 'succeeded'],
+          );
+          assert.equal(
+            retryWindowEvents.find(
+              (event) => event.properties.run_id === analyticsRuns.get(retried.turnId),
+            )?.properties.outcome,
+            'succeeded',
+          );
+
+          const quota = await enqueueScheduled(
+            'Quota exhausted schedule',
+            'quota-schedule-no-retry-fixture',
+          );
+          await waitFor(settled(quota.turnId));
+          assert.equal(await turnStatus(quota.turnId), 'failed');
+          assert.equal(
+            (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [quota.turnId]))
+              .rows[0]?.retry_count,
+            0,
+          );
+
+          const sleeping = await enqueueScheduled(
+            'Sleep wake schedule',
+            'sleep-wake-schedule-fixture',
+          );
+          await enteredSleep;
+          const beforeSleepAnalytics = analyticsEvents.length;
+          const orphanTurnId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,lease_expires_at,fence_token)
+             VALUES($1,$2,$3,$1,'schedule','orphan-crashed-turn','running',true,now()-interval '5 minutes',now()-interval '2 minutes',1)`,
+            [orphanTurnId, ownerId, threadId],
+          );
+          await db.pool.query(
+            "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
+            [sleeping.turnId],
+          );
+          const swept = await thread.sweepExpiredTurns({ present: presentInterruption });
+          assert.equal(swept, 1);
+          assert.equal(await turnStatus(orphanTurnId), 'failed');
+          assert.equal(await turnStatus(sleeping.turnId), 'running');
+          assert.equal(
+            (
+              await db.pool.query<{ renewed: boolean }>(
+                'SELECT lease_expires_at>now() AS renewed FROM turns WHERE id=$1',
+                [sleeping.turnId],
+              )
+            ).rows[0]?.renewed,
+            true,
+          );
+          await db.pool.query(
+            "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
+            [sleeping.turnId],
+          );
+          wakeSleep();
+          await waitFor(settled(sleeping.turnId));
+          assert.equal(await turnStatus(sleeping.turnId), 'succeeded');
+          assert.equal(
+            analyticsEvents
+              .slice(beforeSleepAnalytics)
+              .some(
+                (event) =>
+                  event.event === 'turn_completed' && event.properties.outcome === 'interrupted',
+              ),
+            false,
+          );
+          assert.deepEqual(
+            (
+              await db.pool.query(
+                "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'",
+                [sleeping.turnId],
+              )
+            ).rows.map((row) => row.text),
+            ['Synthetic briefing delivered after wake.'],
+          );
+          await db.pool.query('DELETE FROM turn_events WHERE turn_id=$1', [orphanTurnId]);
+          await db.pool.query('DELETE FROM messages WHERE turn_id=$1', [orphanTurnId]);
+          await db.pool.query('DELETE FROM turns WHERE id=$1', [orphanTurnId]);
+        },
+      );
 
       await t.test(
         'an uploaded attachment stays in the thread workspace for later turns',
@@ -5226,9 +5605,27 @@ test(
             const followUpMessages = await assistantMessages(followUp.turnId);
             assert.equal(followUpMessages.length, 3);
             assert.equal(followUpMessages[2].reply_to_message_id, followUpMessages[0].id);
+            const readsOutsideTurnLock: boolean[] = [];
             dependencies.readArtifact = async (workspace, path) => {
               assert.equal(workspace, threadId);
               assert.equal(path, 'spoken-update.txt');
+              const probe = await admin.connect();
+              try {
+                await probe.query('BEGIN');
+                readsOutsideTurnLock.push(
+                  await probe
+                    .query(
+                      `SELECT id FROM ${schema}.turns WHERE status='running' FOR NO KEY UPDATE NOWAIT`,
+                    )
+                    .then(
+                      (result) => result.rowCount! > 0,
+                      () => false,
+                    ),
+                );
+                await probe.query('ROLLBACK');
+              } finally {
+                probe.release();
+              }
               return readFile(join(root, 'workspaces', workspace, path));
             };
             for (const mode of ['voice', 'always'] as const) {
@@ -5257,6 +5654,8 @@ test(
                 Buffer.from('Synthetic generated audio'),
               );
             }
+            assert.ok(readsOutsideTurnLock.length >= 2);
+            assert.ok(readsOutsideTurnLock.every(Boolean));
             synthesisError = new Error('Synthetic unavailable voice');
             const failure = await thread.submitUserMessage('audio-failure-fixture');
             await waitFor(settled(failure.turnId));
@@ -5287,6 +5686,36 @@ test(
           }
         },
       );
+      await t.test('a queued turn with no drain job runs after the queued-turn sweep', async () => {
+        const stranded = randomUUID();
+        const active = await thread.activeThread();
+        await db.pool.query(
+          `DELETE FROM ${bossSchema}.job WHERE name='thread-drain' AND data->>'threadId'=$1`,
+          [active.id],
+        );
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status) VALUES($1,$2,$3,$3,'user','audio-text-fixture','queued')",
+          [stranded, ownerId, active.id],
+        );
+        await delay(50);
+        assert.equal(await turnStatus(stranded), 'queued');
+        assert.equal(
+          (
+            await db.pool.query(
+              `SELECT 1 FROM ${bossSchema}.job WHERE name='thread-drain' AND data->>'threadId'=$1`,
+              [active.id],
+            )
+          ).rowCount,
+          0,
+        );
+        await createTriage({
+          signal: async () => {},
+          due: async () => {},
+          sweep: () => thread.sweepTurns(),
+        }).heartbeat();
+        await waitFor(settled(stranded));
+        assert.equal(await turnStatus(stranded), 'succeeded');
+      });
 
       await t.test(
         'Auto leaves spoken delivery to the agent while preserving conversation, ownership and stop',
@@ -10576,6 +11005,7 @@ test(
                     0,
                   );
                   assert.notEqual(child!.sessionId, ran(observer)!.sessionId);
+                  assert.equal(child!.currentLanguage, undefined);
                   assert.equal(
                     await engine.context({ turnId: child!.turnId, threadId: currentThread }),
                     undefined,
@@ -12085,6 +12515,7 @@ test(
             await waitFor(settled(research));
             assert.equal(await turnStatus(research), 'waiting');
             assert.equal(ran(research)?.takeMessages, undefined);
+            assert.equal(ran(research)?.currentLanguage, undefined);
             const messages = (
               await db.pool.query('SELECT text,attachments FROM messages WHERE turn_id=$1', [
                 research,
@@ -12137,6 +12568,8 @@ test(
                 'Which account should I use?',
               ])
                 assert.ok(!history.some((message) => message.text === text), text);
+              assert.notEqual(ran(resumed.id)!.conversationLanguage?.owner?.text, pending);
+              assert.equal(ran(resumed.id)!.currentLanguage, undefined);
               assert.equal(
                 (await db.pool.query('SELECT id FROM messages WHERE turn_id=$1', [resumed.id]))
                   .rowCount,
@@ -12174,6 +12607,118 @@ test(
             dependencies.readArtifact = previousRead;
             release(pending);
             if (active) await waitFor(settled(active.turnId));
+          }
+        },
+      );
+      await t.test(
+        'background work does not see a chat request while the task it started is running',
+        async () => {
+          const request = `Handed-off request fixture ${randomUUID()}`;
+          const ack = 'Starting the handed-off fixture work.';
+          const resumed = `Handed-off resume fixture ${randomUUID()}`;
+          const retried = `Handed-off retry fixture ${randomUUID()}`;
+          const event = `handed-off-event-${randomUUID()}`;
+          const original = dependencies.runTurn;
+          let taskId = '';
+          block(request);
+          block(resumed);
+          block(retried);
+          dependencies.runTurn = async (context) => {
+            if (context.prompt === retried) {
+              runs.push(context);
+              if (context.sessionId !== context.threadId) await waiting.get(retried);
+              else await context.task!({ action: 'reply', ids: [taskId], retry: true });
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === request && context.sessionId === context.threadId) {
+              runs.push(context);
+              await context.task!({
+                action: 'start',
+                title: 'Synthetic handed-off work',
+                message: ack,
+                doneWhen: 'Synthetic handed-off work is done',
+                now: 'Working',
+              });
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === event) {
+              runs.push(context);
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === request) {
+              runs.push(context);
+              await waiting.get(request);
+              return { status: 'waiting_user', message: 'Which synthetic calendar should I use?' };
+            }
+            if (context.prompt.startsWith(resumed)) {
+              runs.push(context);
+              await waiting.get(resumed);
+              await context.reply('Synthetic handed-off work is done.');
+              return { status: 'succeeded' };
+            }
+            return original(context);
+          };
+          const eventContext = async () => {
+            const turnId = await thread.enqueueTurn(event, { source: 'event', background: true });
+            await waitFor(settled(turnId));
+            const context = ran(turnId)!;
+            return JSON.stringify([context.history, context.conversationLanguage]);
+          };
+          try {
+            const chat = await thread.submitUserMessage(request, [], { channel: 'web' });
+            await waitFor(settled(chat.turnId));
+            assert.equal(await turnStatus(chat.turnId), 'succeeded');
+            const task = (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE parent_turn_id=$1 AND source='task'",
+                [chat.turnId],
+              )
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(task)));
+            const during = await eventContext();
+            assert.equal(await turnStatus(task), 'running');
+            assert.ok(!during.includes(request));
+            assert.ok(!during.includes(ack));
+            release(request);
+            await waitFor(settled(task));
+            assert.equal(await turnStatus(task), 'waiting');
+            await thread.resumeAfterPayment(task, resumed);
+            const resume = (
+              await db.pool.query<{ id: string }>('SELECT id FROM turns WHERE source_id=$1', [
+                `credentials:${task}`,
+              ])
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(resume)));
+            assert.ok(!(await eventContext()).includes(request));
+            release(resumed);
+            await waitFor(settled(resume));
+            assert.ok((await eventContext()).includes(request));
+            taskId = (
+              await db.pool.query<{ task_id: string }>('SELECT task_id FROM turns WHERE id=$1', [
+                task,
+              ])
+            ).rows[0]!.task_id;
+            await db.pool.query("UPDATE tasks SET state='done',closed_at=now() WHERE id=$1", [
+              taskId,
+            ]);
+            const again = await thread.submitUserMessage(retried, [], { channel: 'web' });
+            await waitFor(settled(again.turnId));
+            const retry = (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE message_id=$1 AND source='task'",
+                [again.messageId],
+              )
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(retry)));
+            assert.ok(!(await eventContext()).includes(retried));
+            release(retried);
+            await waitFor(settled(retry));
+            assert.ok((await eventContext()).includes(retried));
+          } finally {
+            release(request);
+            release(resumed);
+            release(retried);
+            dependencies.runTurn = original;
           }
         },
       );
@@ -12534,6 +13079,28 @@ test(
               reason: /Quota exceeded\./,
               advice:
                 /retry delay is about 24 hours\. Check its daily limit or choose another model\./,
+            },
+            {
+              prompt: 'model-minute-quota-fixture',
+              error:
+                prefix +
+                JSON.stringify({
+                  error: {
+                    code: 429,
+                    status: 'RESOURCE_EXHAUSTED',
+                    message: 'You exceeded your current quota.',
+                    details: [
+                      {
+                        quotaId: 'GenerateContentInputTokensPerModelPerMinute-FreeTier',
+                        retryDelay: '57s',
+                      },
+                    ],
+                  },
+                }),
+              reason: /You exceeded your current quota\./,
+              code: /GenerateContentInputTokensPerModelPerMinute-FreeTier/,
+              advice:
+                /limit of input tokens per minute\. The provider's retry delay is about 57 seconds\. Wait and try again, shorten the conversation, or choose another model\./,
             },
             {
               prompt: 'model-daily-quota-message-fixture',
