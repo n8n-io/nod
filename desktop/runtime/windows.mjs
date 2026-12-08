@@ -97,6 +97,8 @@ const unrepairableWslCodes = new Set([
   'WSL_E_IMPORT_FAILED',
   '0x80072747',
   '0x800705b4',
+  'ERROR_TIMEOUT',
+  'WSAETIMEDOUT',
 ]);
 
 async function runWsl(wsl, args, options, source = 'host') {

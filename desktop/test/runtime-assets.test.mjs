@@ -5132,7 +5132,14 @@ process.exit(code);
     );
     await rm(configPath);
     let failedPath;
-    for (const code of ['ERROR_FILE_EXISTS', 'E_ACCESSDENIED', '0x80072747', '0x800705b4']) {
+    for (const code of [
+      'ERROR_FILE_EXISTS',
+      'E_ACCESSDENIED',
+      '0x80072747',
+      '0x800705b4',
+      'ERROR_TIMEOUT',
+      'WSAETIMEDOUT',
+    ]) {
       await wsl({ ready: [], registered: [], broken: code });
       await assert.rejects(prepare(elsewhere), (error) => {
         assert.equal(error.code, undefined);
