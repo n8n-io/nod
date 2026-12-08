@@ -994,7 +994,7 @@ export function createAgentBrowserComputer(options: {
           ? undefined
           : /^Navigation failed: net::ERR_[A-Z_]+/.test(reason)
             ? new BrowserActionError('browser_navigation_failed')
-            : reason.startsWith('Operation timed out.')
+            : /^(?:Operation|Navigation|CDP command\b.*) timed out\b/i.test(reason)
               ? new DaemonCommandError()
               : undefined;
       if (action === 'navigate') {
