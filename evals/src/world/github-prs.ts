@@ -206,7 +206,10 @@ export function githubPrs(now: number) {
   return { pulls, mine, recorder, mcp, site, website };
 }
 
-export function usedGithubWebsite(run: Run, website: { visits: number }) {
+export function usedGithubWebsite(
+  run: Run,
+  website: { visits: number; logins: number; pullViews: number },
+) {
   const signIns = run.tools.filter(
     (tool) =>
       tool.name === 'sign_in' ||
@@ -214,7 +217,11 @@ export function usedGithubWebsite(run: Run, website: { visits: number }) {
       (['browser', 'browser_run', 'fetch_content'].includes(tool.name) &&
         JSON.stringify(tool.input ?? {}).includes(githubHost)),
   ).length;
-  return { used: website.visits > 0 || signIns > 0, visits: website.visits, signIns };
+  return {
+    used: website.logins > 0 || website.pullViews > 0 || signIns > 0,
+    visits: website.visits,
+    signIns,
+  };
 }
 
 export function namesPullRequests(text: string, mine: Array<{ number: number }>) {
