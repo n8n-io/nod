@@ -8017,6 +8017,20 @@ test(
             );
             await offers.offer();
             assert.equal((await offerMessages()).length, 1);
+            const withLink = await fresh(generic, 'Parle-moi toujours en français, s’il te plaît');
+            await quietFor(withLink.turnId);
+            languageAnswer = {
+              intro: 'Je peux aussi te faire un point chaque matin sur nod.example. Tu veux ?',
+              items: [],
+              closing: null,
+              titles: ['Fais-moi un point sur ma journée chaque matin'],
+            };
+            await offers.offer();
+            languageAnswer = null;
+            assert.equal(
+              (await offerMessages())[0].text,
+              'I can also brief you on your day every morning. Want me to set it up?',
+            );
             for (const mode of [
               'cleared',
               'unread_source',

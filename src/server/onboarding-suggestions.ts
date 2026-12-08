@@ -1158,7 +1158,8 @@ export function createOnboardingSuggestions(options: {
       items.length !== draft.items.length ||
       titles.length !== draft.tasks.length ||
       Boolean(closing) !== Boolean(draft.closing) ||
-      lines.some((line) => !line || /https?:|www\.|@/i.test(line))
+      lines.some((line) => !line || /https?:|www\.|@|[\p{L}\d-]+\.\p{L}{2,}/iu.test(line)) ||
+      lines.slice(-titles.length).some((title) => !/^\p{L}/u.test(title))
     )
       return;
     const shown = lines.slice(0, 1 + items.length + (closing ? 1 : 0));
