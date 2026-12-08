@@ -108,6 +108,9 @@ finally:
  for fd in reversed(fds): os.close(fd)
 `;
 
+const daemonUnavailable =
+  /cannot connect to the docker daemon|is the docker daemon running|error during connect|write eof|connection refused/i;
+
 export function createDockerWorkspace(options: {
   container: string;
   workspaceRoot: string;
@@ -115,15 +118,33 @@ export function createDockerWorkspace(options: {
   ready?(signal?: AbortSignal): Promise<void>;
   available?(): boolean;
 }): Workspace {
-  const command = (threadId: string, args: string[], input: CommandInput) =>
-    runWorkspaceCommand({
-      container: options.container,
-      threadId,
-      args,
-      ...input,
-      spawn: options.spawn,
-    });
   const ready = options.ready;
+  const command = async (threadId: string, args: string[], input: CommandInput) => {
+    try {
+      return await runWorkspaceCommand({
+        container: options.container,
+        threadId,
+        args,
+        ...input,
+        spawn: options.spawn,
+      });
+    } catch (error) {
+      if (error instanceof WorkspaceCommandError && error.uncertain && error.stop && ready) {
+        const stop = error.stop;
+        error.stop = async () => {
+          try {
+            await stop();
+          } catch (cause) {
+            if (!daemonUnavailable.test(cause instanceof Error ? cause.message : String(cause)))
+              throw cause;
+            await ready();
+            await stop();
+          }
+        };
+      }
+      throw error;
+    }
+  };
   const run = ready
     ? async (threadId: string, args: string[], input: CommandInput) => {
         await ready(input.signal);
