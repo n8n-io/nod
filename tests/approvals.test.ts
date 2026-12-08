@@ -6192,3 +6192,39 @@ test('trust.answer bounds reply interpretation with a timeout and honors caller 
     releaseCurate();
   }
 });
+
+test('scheduled instructions cannot authorize replacing a schedule instruction', async () => {
+  const { validTrustSources, evaluateTrustBasis } = await import('../src/server/trust-basis.ts');
+  const words = {
+    action: {
+      name: 'manageSchedules',
+      arguments: { action: 'update', id: 's1', instruction: 'new prompt' },
+    },
+    userMessages: [
+      { id: 'm1', at: '2026-12-09T00:00:00Z', text: 'Update my schedule', canAuthorize: true },
+    ],
+    scheduledInstructions: [
+      {
+        id: 'sched1',
+        at: '2026-12-09T00:00:00Z',
+        text: 'Check email every morning',
+        canAuthorize: true,
+      },
+    ],
+    standingInstruction: 'Always be helpful',
+    userRules: 'Allow schedule updates',
+  };
+  assert.deepEqual(validTrustSources(words, { replacesInstruction: true }), ['message:0']);
+  assert.deepEqual(
+    evaluateTrustBasis({ run: true, source: 'schedule:0', rule: false }, words, {
+      replacesInstruction: true,
+    }),
+    { basis: undefined, reason: 'replacement_requires_message' },
+  );
+  assert.equal(
+    evaluateTrustBasis({ run: true, source: 'message:0', rule: false }, words, {
+      replacesInstruction: true,
+    }).basis?.kind,
+    'message',
+  );
+});
