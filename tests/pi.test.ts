@@ -5655,6 +5655,11 @@ test('each model call yields one chat-format trace without image data', async ()
       'quota_exhausted',
       429,
     ],
+    [
+      'Quota exceeded: quotaId: GenerateContentInputTokensPerModelPerMinute-FreeTier, retryDelay: 57s (HTTP 429)',
+      'quota_exhausted',
+      429,
+    ],
     ['Insufficient credits. (HTTP 402)', 'quota_exhausted', 402],
     ['Too many requests. (HTTP 429)', 'rate_limited', 429],
     [

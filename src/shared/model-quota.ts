@@ -1,5 +1,6 @@
 export interface ModelFailureSummary {
-  kind: 'credits_depleted' | 'zero_quota' | 'daily_quota' | 'tpm_limit' | 'rate_limit';
+  kind:
+    'credits_depleted' | 'zero_quota' | 'daily_quota' | 'minute_quota' | 'tpm_limit' | 'rate_limit';
   title: string;
   guidance: string;
   model?: string;
@@ -34,10 +35,16 @@ export function modelFailureAdvice(text: string) {
   );
   if (oversized && Number(oversized[1]) > 0 && Number(oversized[2]) > Number(oversized[1]))
     return 'Shorten the conversation or choose a model with a higher tokens-per-minute limit.';
+  if (quota?.kind === 'minute_quota') return minuteQuotaAdvice(quota);
   if (quota?.kind !== 'daily_quota') return '';
   const wait = formatRetryDelay(quota.retryAfterMs);
   if (!wait) return 'Check this connection’s daily limit or choose another model.';
   return `The provider's retry delay is ${wait}. Check its daily limit or choose another model.`;
+}
+
+function minuteQuotaAdvice(quota: { limit: string; retryAfterMs?: number }) {
+  const wait = formatRetryDelay(quota.retryAfterMs);
+  return `This connection reached its limit of ${quota.limit} per minute.${wait ? ` The provider's retry delay is ${wait}.` : ''} Wait and try again, shorten the conversation, or choose another model.`;
 }
 
 function cleanFailureDetails(text: string) {
@@ -115,6 +122,16 @@ export function describeModelFailure(text: string): ModelFailureSummary | undefi
       details,
     };
   }
+  if (quota?.kind === 'minute_quota') {
+    return {
+      kind: 'minute_quota',
+      title: 'Per-minute quota reached',
+      guidance: minuteQuotaAdvice(quota),
+      model,
+      status,
+      details,
+    };
+  }
   if (isTpm) {
     return {
       kind: 'tpm_limit',
@@ -136,6 +153,13 @@ export function describeModelFailure(text: string): ModelFailureSummary | undefi
   };
 }
 
+const minuteLimits: Record<string, string> = {
+  inputtokens: 'input tokens',
+  outputtokens: 'output tokens',
+  tokens: 'tokens',
+  requests: 'requests',
+};
+
 export function modelQuotaFailure(text: string) {
   const normalized = text.replace(/["']/g, '').replace(/\\n/g, ' ');
   if (/\bprepayment credits are depleted\b/i.test(normalized))
@@ -148,13 +172,22 @@ export function modelQuotaFailure(text: string) {
         )
       ? ('daily_quota' as const)
       : undefined;
-  if (!kind) return;
+  const minute = kind
+    ? undefined
+    : /\b(?:quotaId|quotaMetric):\s*[\w/.-]*?(InputTokens|OutputTokens|Tokens|Requests)\w*PerMinute/i.exec(
+        normalized,
+      )?.[1];
   const retry = /\bretryDelay:\s*(\d+(?:\.\d+)?)s\b/i.exec(normalized);
   const delay = retry ? Number(retry[1]) * 1000 : 0;
-  return {
-    kind,
-    retryAfterMs: delay > 0 && delay <= 7 * 86400_000 ? Math.ceil(delay) : undefined,
-  };
+  const retryAfterMs = delay > 0 && delay <= 7 * 86400_000 ? Math.ceil(delay) : undefined;
+  if (minute)
+    return {
+      kind: 'minute_quota' as const,
+      limit: minuteLimits[minute.toLowerCase()] ?? 'requests',
+      retryAfterMs,
+    };
+  if (!kind) return;
+  return { kind, retryAfterMs };
 }
 
 function readFailure(text: string) {
