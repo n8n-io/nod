@@ -3410,54 +3410,73 @@ test('sandbox file tools reject Windows host paths and direct callers to the loc
   assert.equal(execCalls, 0);
 });
 
-test('docker workspace recovers after transient daemon disconnect via ready without weakening process fencing', async (t) => {
-  let daemonUp = false;
-  let readyCalls = 0;
-  const fakeSpawn: WorkspaceCommandLauncher = () => {
-    const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
-    child.stdin = new PassThrough() as never;
-    child.stdout = new PassThrough() as never;
-    child.stderr = new PassThrough() as never;
-    child.kill = () => true;
-    setImmediate(() => {
-      if (!daemonUp) {
-        child.stderr!.emit(
-          'data',
-          'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
-        );
-        child.emit('close', 1);
-        return;
-      }
-      const ok = Buffer.from('recovered\n').toString('base64');
-      child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: ok })}\n`);
-      child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
-      child.emit('close', 0);
+test('docker workspace recovers after transient daemon disconnect or stopped container via ready without weakening process fencing', async (t) => {
+  for (const failure of [
+    {
+      initial:
+        'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+      stop: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+    },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: container nod-workspace-daemon-drop is not running\n',
+    },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: No such container: nod-workspace-daemon-drop\n',
+    },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: Container deadbeef is restarting, wait until the container is running\n',
+    },
+  ]) {
+    let daemonUp = false;
+    let readyCalls = 0;
+    let spawns = 0;
+    const fakeSpawn: WorkspaceCommandLauncher = () => {
+      const attempt = ++spawns;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (!daemonUp) {
+          child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
+          child.emit('close', 1);
+          return;
+        }
+        const ok = Buffer.from('recovered\n').toString('base64');
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: ok })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    };
+    const workspace = createDockerWorkspace({
+      container: 'nod-workspace-daemon-drop',
+      workspaceRoot: '/workspace',
+      spawn: fakeSpawn,
+      ready: async () => {
+        readyCalls++;
+        if (readyCalls >= 2) daemonUp = true;
+      },
     });
-    return child;
-  };
-  const workspace = createDockerWorkspace({
-    container: 'nod-workspace-daemon-drop',
-    workspaceRoot: '/workspace',
-    spawn: fakeSpawn,
-    ready: async () => {
-      readyCalls++;
-      if (readyCalls >= 2) daemonUp = true;
-    },
-  });
-  t.after(() => workspace.dispose());
-  const session = workspace.open({
-    threadId: 'thread-1',
-    workspacePath: '/workspace/thread-1',
-    signal: new AbortController().signal,
-  });
-  await assert.rejects(session.exec('echo hi'), /The workspace is available\./);
-  assert.equal(workspace.available?.(), true);
-  let out = '';
-  const result = await session.exec('echo recovered', {
-    onData: (chunk) => {
-      out += chunk.toString();
-    },
-  });
-  assert.equal(result.exitCode, 0);
-  assert.equal(out, 'recovered\n');
+    t.after(() => workspace.dispose());
+    const session = workspace.open({
+      threadId: 'thread-1',
+      workspacePath: '/workspace/thread-1',
+      signal: new AbortController().signal,
+    });
+    await assert.rejects(session.exec('echo hi'), /The workspace is available\./);
+    assert.equal(workspace.available?.(), true);
+    let out = '';
+    const result = await session.exec('echo recovered', {
+      onData: (chunk) => {
+        out += chunk.toString();
+      },
+    });
+    assert.equal(result.exitCode, 0);
+    assert.equal(out, 'recovered\n');
+  }
 });
