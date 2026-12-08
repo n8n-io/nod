@@ -1516,6 +1516,11 @@ async function initializeApplication(
     const notRun = () =>
       Object.assign(new BrowserActionError('browser_target_changed'), { notRun: true });
     if (!browserId) throw notRun();
+    if (command.action === 'open') {
+      if (provenance.signal?.aborted) throw notRun();
+      const page = await computer.act(browserId, command as BrowserAction, provenance.signal);
+      return { url: page.url, page: page.text };
+    }
     const current = await computer
       .currentPage(
         browserId,

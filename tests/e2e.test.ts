@@ -18,7 +18,7 @@ test(
       ],
       ['search', [['a refused tool search fails the run', false, false]]],
     ] as const) {
-      const nod = await startNod({ appOutage: outage, nodeEnv: 'development' });
+      const nod = await startNod({ appOutage: outage, nodeEnv: 'development', checker: true });
       t.after(() => nod.close());
       for (const [name, fallback, quiet] of cases)
         await t.test(name, async () => {

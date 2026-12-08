@@ -523,6 +523,7 @@ export function actionTarget(
             (item) => typeof item.name === 'string' && item.name.trim(),
           )?.name
         : undefined;
+      if (step === 'open' && typeof args.page === 'string') return `open ${args.page}`;
       const what =
         step === 'upload'
           ? String(args.file ?? '')

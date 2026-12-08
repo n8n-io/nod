@@ -1019,9 +1019,17 @@ const inputRoles = new Set([
 ]);
 
 const commits = (step: BrowserAction) =>
-  ['click', 'press', 'drag', 'accept_dialog', 'evaluate', 'select', 'check', 'uncheck'].includes(
-    step.action,
-  ) ||
+  [
+    'open',
+    'click',
+    'press',
+    'drag',
+    'accept_dialog',
+    'evaluate',
+    'select',
+    'check',
+    'uncheck',
+  ].includes(step.action) ||
   (step.action === 'type' && /[\r\n]/.test(step.text ?? ''));
 
 const mcpPart = (value: string) =>
@@ -1294,10 +1302,13 @@ export function nodTools(
   > => {
     if (!context.browserStep) return { binding: {} };
     checkSignal.throwIfAborted();
-    const page = await computer.currentPage(
-      browserId,
-      step.action === 'upload' ? { action: 'click', selector: step.selector } : step,
-    );
+    const opening = step.action === 'open';
+    const page = opening
+      ? { origin: URL.parse(step.url ?? '')?.origin ?? 'null', url: step.url ?? '' }
+      : await computer.currentPage(
+          browserId,
+          step.action === 'upload' ? { action: 'click', selector: step.selector } : step,
+        );
     checkSignal.throwIfAborted();
     const control = page.controls?.length === 1 ? page.controls[0]! : undefined;
     const choice =
@@ -1330,11 +1341,13 @@ export function nodTools(
     if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict))
       return {
         ...(verdict === 'run' ? {} : { record: verdict.record }),
-        binding: {
-          expectOrigin: page.origin,
-          expectUrl: page.url,
-          ...(page.target ? { expectTarget: page.target } : {}),
-        },
+        binding: opening
+          ? {}
+          : {
+              expectOrigin: page.origin,
+              expectUrl: page.url,
+              ...(page.target ? { expectTarget: page.target } : {}),
+            },
         ...(choice ? { choice } : {}),
       };
     if (verdict === 'refused')
@@ -1658,6 +1671,8 @@ export function nodTools(
       }
       if (action === 'download') {
         if (!context.publishBrowserFile) throw new Error('Browser file delivery is unavailable.');
+        const opened = rest.url ? await check({ action: 'open', url: rest.url }) : undefined;
+        if (opened && 'output' in opened) return opened.output;
         let file;
         try {
           file = await computer.download(
@@ -1665,6 +1680,7 @@ export function nodTools(
             { selector: rest.selector, url: rest.url, name },
             signal,
           );
+          await opened?.record?.();
         } catch (error) {
           if (!(error instanceof BrowserActionError && error.code === 'browser_download_control'))
             throw error;

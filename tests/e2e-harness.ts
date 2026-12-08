@@ -301,10 +301,12 @@ async function serve() {
     configured: true,
     async curate(request: { task: string; input: object }) {
       const input = request.input as {
-        action?: { name?: string };
+        action?: { name?: string; arguments?: { step?: string } };
         userMessages?: Array<{ text: string; canAuthorize?: boolean }>;
       };
       if (request.task !== 'review' || !input.action) return undefined;
+      if (input.action.name === 'NOD_browser' && input.action.arguments?.step === 'open')
+        return { run: true, source: 'read' };
       const said = input.userMessages ?? [];
       const index = said.findLastIndex(
         (message) => message.canAuthorize !== false && /^pause my synthetic/i.test(message.text),
