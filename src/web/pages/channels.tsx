@@ -141,11 +141,7 @@ function ChannelSetupStep({
           supported.
         </p>
         <label className="channel-policy">
-          <Checkbox
-            checked={policy}
-            required
-            onChange={(event) => onPolicy(event.target.checked)}
-          />
+          <Checkbox checked={policy} required onCheckedChange={onPolicy} />
           <span>
             I have checked that my use is allowed under the{' '}
             <ExternalLinkText href="https://www.whatsapp.com/legal/business-solution-terms">

@@ -96,19 +96,43 @@
   background: var(--switch-thumb);
   transition: transform 160ms ease;
 }
-.switch[aria-checked='true'] {
+.switch[data-checked] {
   background: var(--accent);
 }
-.switch[aria-checked='true'] > span {
+.switch[data-checked] > span {
   transform: translateX(16px);
 }
-.switch:disabled {
+.switch[data-disabled] {
   opacity: 0.45;
 }
 @media (prefers-reduced-motion: reduce) {
   .switch > span {
     transition: none;
   }
+}
+
+.checkbox {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--input);
+  border-radius: 5px;
+  background: var(--input-background);
+  color: var(--background);
+  cursor: pointer;
+}
+.checkbox > span {
+  display: flex;
+}
+.checkbox[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.checkbox[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
 }
 
 :root[data-focus-input='pointer']

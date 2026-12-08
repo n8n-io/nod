@@ -29,7 +29,7 @@ import {
   presentationText,
   scheduleRunText,
 } from '../../shared/presentation';
-import { Button, Checkbox, Loading, Notice } from './ui';
+import { Button, Loading, Notice } from './ui';
 import { ActionMenuItem, ActionMenuSurface, actionMenuTabTarget } from './action-menu';
 import { errorMessage, post } from '../lib/api';
 import {
@@ -314,7 +314,15 @@ export const MessageText = memo(function MessageText({
               ) : (
                 <span>{alt || 'Image'}</span>
               ),
-            input: ({ checked }) => <Checkbox checked={checked ?? false} readOnly disabled />,
+            input: ({ checked }) => (
+              <input
+                type="checkbox"
+                className="message-task-checkbox"
+                checked={checked ?? false}
+                readOnly
+                disabled
+              />
+            ),
           }}
         >
           {text}

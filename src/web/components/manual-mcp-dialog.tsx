@@ -111,7 +111,7 @@ export function ManualMcpDialog({
             <label className="app-discovery-client">
               <Checkbox
                 checked={clientIdRequired}
-                onChange={(event) => setClientIdRequired(event.target.checked)}
+                onCheckedChange={setClientIdRequired}
                 disabled={saving}
               />
               <span>This server requires a client ID</span>

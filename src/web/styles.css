@@ -310,7 +310,7 @@ a svg {
   opacity: 0.5;
   cursor: default;
 }
-.checkbox {
+.message-task-checkbox {
   flex-shrink: 0;
   width: 16px;
   height: 16px;

@@ -694,6 +694,7 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
   const { act, createElement } = await import('react');
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
     url: 'https://nod.example.test/onboarding',
+    pretendToBeVisual: true,
   });
   const globals = {
     window: dom.window,
@@ -703,6 +704,8 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
     Element: dom.window.Element,
     Node: dom.window.Node,
     Event: dom.window.Event,
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   };
   const originals = new Map(

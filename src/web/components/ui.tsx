@@ -1,9 +1,11 @@
 import * as React from 'react';
+import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
+import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { LoaderCircle, Search, X } from './icons';
+import { Check, LoaderCircle, Search, X } from './icons';
 import { cn } from '../lib/utils';
 import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
@@ -308,31 +310,34 @@ export function SearchField({
 }
 export function Switch({
   className,
-  checked,
-  onCheckedChange,
   ...props
-}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
+}: Omit<SwitchPrimitive.Root.Props, 'className' | 'render' | 'nativeButton' | 'checked'> & {
+  className?: string;
   checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
+  onCheckedChange(checked: boolean): void;
 }) {
   return (
-    <button
+    <SwitchPrimitive.Root
       {...props}
-      type="button"
-      role="switch"
-      aria-checked={checked}
+      nativeButton
+      render={<button />}
       className={cn('switch', className)}
-      onClick={(event) => {
-        props.onClick?.(event);
-        if (!event.defaultPrevented) onCheckedChange(!checked);
-      }}
     >
-      <span />
-    </button>
+      <SwitchPrimitive.Thumb />
+    </SwitchPrimitive.Root>
   );
 }
-export function Checkbox({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} type="checkbox" className={cn('checkbox', className)} />;
+export function Checkbox({
+  className,
+  ...props
+}: Omit<CheckboxPrimitive.Root.Props, 'className'> & { className?: string }) {
+  return (
+    <CheckboxPrimitive.Root {...props} className={cn('checkbox', className)}>
+      <CheckboxPrimitive.Indicator>
+        <Check size={12} />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  );
 }
 
 export function Notice({
