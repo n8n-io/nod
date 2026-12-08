@@ -5100,7 +5100,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     };
     const google = await f.create('fixture-google-default', backend);
     await google.addKey('google', 'fixture-google-key');
-    assert.equal(google.view().selection?.modelId, 'gemini-4-argon');
+    assert.equal(google.view().selection?.modelId, 'gemini-4-carbon');
     assert.equal(google.view().selection?.effort, 'medium');
     const chosen = google.view().selection!;
     await google.addKey('mistral', 'fixture-mistral-key');
