@@ -355,7 +355,13 @@ export const MessageText = memo(function MessageText({
 
 type MessagePanel =
   | { kind: 'menu'; anchor?: PointAnchor; compact: boolean }
-  | { kind: 'reactions'; expanded: boolean; fromMenu?: boolean; anchor?: PointAnchor };
+  | {
+      kind: 'reactions';
+      expanded: boolean;
+      keyboard: boolean;
+      fromMenu?: boolean;
+      anchor?: PointAnchor;
+    };
 type PointAnchor = ReturnType<typeof pointAnchor>;
 
 function pointAnchor(element: HTMLElement, point: { x: number; y: number }) {
@@ -789,7 +795,7 @@ export const MessageBubble = memo(function MessageBubble({
         getComputedStyle(body!).getPropertyValue('--compact-message-actions').trim() === '1',
     });
   }
-  function openReactions(fromMenu: boolean) {
+  function openReactions(fromMenu: boolean, keyboard: boolean) {
     const body = messageBody.current;
     const menuBox = menu.popup.ref.current?.getBoundingClientRect();
     switchingPanel.current = fromMenu;
@@ -797,6 +803,7 @@ export const MessageBubble = memo(function MessageBubble({
     setPanel({
       kind: 'reactions',
       expanded: false,
+      keyboard,
       fromMenu,
       anchor:
         fromMenu && body && menuBox
@@ -1160,7 +1167,11 @@ export const MessageBubble = memo(function MessageBubble({
                     <PopoverRoot
                       open={panel?.kind === 'reactions'}
                       onOpenChange={(next, details) => {
-                        if (next) openReactions(false);
+                        if (next)
+                          openReactions(
+                            false,
+                            !(details.event instanceof MouseEvent) || details.event.detail === 0,
+                          );
                         else {
                           if (details.reason === 'outside-press' || details.reason === 'focus-out')
                             reactionFocus.current = null;
@@ -1199,6 +1210,7 @@ export const MessageBubble = memo(function MessageBubble({
                             <Suspense fallback={<Loading label="Loading emoji…" />}>
                               <ReactionPicker
                                 expanded={panel?.kind === 'reactions' && panel.expanded}
+                                keyboard={panel?.kind === 'reactions' && panel.keyboard}
                                 selected={reaction}
                                 onExpand={() =>
                                   setPanel((current) =>
@@ -1353,7 +1365,10 @@ export const MessageBubble = memo(function MessageBubble({
               </ActionMenuItem>
             )}
             {message.role === 'assistant' && (
-              <ActionMenuItem disabled={reacting} onClick={() => openReactions(true)}>
+              <ActionMenuItem
+                disabled={reacting}
+                onClick={(event) => openReactions(true, event.detail === 0)}
+              >
                 <SmilePlus size={16} aria-hidden="true" />
                 React
               </ActionMenuItem>

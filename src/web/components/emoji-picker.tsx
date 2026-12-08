@@ -58,11 +58,13 @@ const EmojiCatalog = lazy(async () => {
 
 export default function ReactionPicker({
   expanded,
+  keyboard,
   selected,
   onExpand,
   onSelect,
 }: {
   expanded: boolean;
+  keyboard: boolean;
   selected: string | null;
   onExpand(): void;
   onSelect(emoji: string, name: string): void;
@@ -74,10 +76,10 @@ export default function ReactionPicker({
       (
         strip.current?.querySelector<HTMLButtonElement>('[data-pressed]') ??
         strip.current?.querySelector<HTMLButtonElement>('button')
-      )?.focus({ preventScroll: true }),
+      )?.focus({ preventScroll: true, focusVisible: keyboard }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [expanded]);
+  }, [expanded, keyboard]);
   if (expanded)
     return (
       <Suspense fallback={<Loading label="Loading emoji…" />}>

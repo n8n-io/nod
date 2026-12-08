@@ -4,7 +4,7 @@ import { LayoutGrid, Moon, Settings, Sun } from './icons';
 import { BrandMark } from './brand';
 import { SidebarTeamBots, TeamBotsCard } from './team-bots-card';
 import { Tooltip } from './tooltip';
-import { Dialog, DialogTrigger } from './ui';
+import { DialogTrigger } from './ui';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import type { AccountControls } from './account-menu';
 import { currentTheme, setTheme, subscribeTheme } from '../lib/theme';
@@ -301,7 +301,7 @@ export function Sidebar({
           </span>
         </a>
         <div className="mobile-toolbar-actions" ref={actionsRef} />
-        <Dialog
+        <DialogPrimitive.Root
           open={mobileMenuOpen}
           onOpenChange={(open) => {
             if (open) setMobileMenuOpen(true);
@@ -388,7 +388,7 @@ export function Sidebar({
               </div>
             </DialogPrimitive.Popup>
           </DialogPrimitive.Portal>
-        </Dialog>
+        </DialogPrimitive.Root>
       </div>
       <div className="sidebar-bottom">
         {!account && (
