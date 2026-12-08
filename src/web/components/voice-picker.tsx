@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
+import { Progress } from '@base-ui/react/progress';
 import type { SpeechVoice } from '../../shared/speech';
 import { Check, ChevronDown, Download, LoaderCircle, Play, RefreshCw, Square } from './icons';
 import { ActionMenuItem, ActionMenuPopup, useActionMenu } from './action-menu';
@@ -332,18 +333,15 @@ export function VoicePicker({
                 </ActionMenuItem>
               )}
             </div>
-            <div
+            <Progress.Root
               className="voice-download-progress"
               data-active={downloading}
-              role={downloading ? 'progressbar' : undefined}
-              aria-label={downloading ? 'Voice download' : undefined}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={downloading ? progress : undefined}
-              aria-valuetext={initializing ? 'Downloaded. Preparing voices.' : undefined}
+              aria-label="Voice download"
+              value={downloading ? progress : null}
+              getAriaValueText={initializing ? () => 'Downloaded. Preparing voices.' : undefined}
             >
-              <span style={{ width: `${progress}%` }} />
-            </div>
+              <Progress.Indicator className="voice-download-bar" />
+            </Progress.Root>
             {preparationError && (
               <p className="voice-picker-error" role="alert">
                 {preparationError}

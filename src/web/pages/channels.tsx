@@ -1,6 +1,7 @@
 import { PageTitle } from '../components/page-title';
 import { useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { Collapsible } from '@base-ui/react/collapsible';
 import {
   ArrowLeft,
   ArrowRight,
@@ -71,26 +72,20 @@ function ExternalLinkText({ href, children }: { href: string; children: React.Re
 }
 
 function TelegramChat({ url }: { url: string }) {
-  const [phone, setPhone] = useState(false);
   const id = useId();
   return (
-    <section className="channel-chat" aria-labelledby={`${id}-title`}>
+    <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
       <h3 id={`${id}-title`}>Chat from Telegram</h3>
       <div className="channel-chat-actions">
         <Button render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
           Open on this computer
           <ExternalLink size={16} aria-hidden="true" />
         </Button>
-        <Button
-          variant="outline"
-          aria-expanded={phone}
-          aria-controls={`${id}-phone`}
-          onClick={() => setPhone((value) => !value)}
-        >
+        <Collapsible.Trigger render={<Button variant="outline" />}>
           Scan on phone
-        </Button>
+        </Collapsible.Trigger>
       </div>
-      <div className="channel-chat-phone" id={`${id}-phone`} hidden={!phone}>
+      <Collapsible.Panel className="channel-chat-phone">
         <div className="channel-chat-qr" data-analytics-private>
           <QRCodeSVG
             value={url}
@@ -102,8 +97,8 @@ function TelegramChat({ url }: { url: string }) {
           />
         </div>
         <p>Scan with your phone camera to open this bot in Telegram.</p>
-      </div>
-    </section>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 

@@ -2,6 +2,8 @@ import { Tooltip } from './tooltip';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
+import { Meter } from '@base-ui/react/meter';
+import { Slider } from '@base-ui/react/slider';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './icons';
 import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from './ui';
@@ -347,24 +349,28 @@ function RecordingPreview({
           {recordingTime((current > 0 || playing ? current : Math.ceil(duration)) * 1000)}
         </span>
       </Tooltip>
-      <div className="recording-preview-position">
-        <RecordingWaveform levels={levels} progress={progress} />
-        <input
-          type="range"
-          min={0}
-          max={duration || 1}
-          step={0.05}
-          value={Math.min(current, duration)}
-          disabled={sending || !duration || failed}
-          aria-label="Seek recording"
-          aria-valuetext={`${recordingTime(current * 1000)} of ${recordingTime(Math.ceil(duration) * 1000)}`}
-          onChange={(event) => {
-            if (!audio.current) return;
-            audio.current.currentTime = Number(event.target.value);
-            setCurrent(audio.current.currentTime);
-          }}
-        />
-      </div>
+      <Slider.Root
+        className="recording-preview-position"
+        value={Math.min(current, duration)}
+        max={duration || 1}
+        step={0.05}
+        disabled={sending || !duration || failed}
+        onValueChange={(value) => {
+          if (!audio.current) return;
+          audio.current.currentTime = value;
+          setCurrent(audio.current.currentTime);
+        }}
+      >
+        <Slider.Control className="recording-preview-seek">
+          <RecordingWaveform levels={levels} progress={progress} />
+          <Slider.Thumb
+            aria-label="Seek recording"
+            getAriaValueText={() =>
+              `${recordingTime(current * 1000)} of ${recordingTime(Math.ceil(duration) * 1000)}`
+            }
+          />
+        </Slider.Control>
+      </Slider.Root>
       {failed && <p role="alert">Preview unavailable. You can still send this recording.</p>}
     </div>
   );
@@ -422,16 +428,13 @@ export function VoiceRecorder({
             <span className="voice-recorder-time" role="timer" aria-label="Recording duration">
               {recordingTime(elapsed)}
             </span>
-            <div
+            <Meter.Root
               className="voice-recorder-level"
-              role="meter"
               aria-label="Microphone input level"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(level * 100)}
+              value={Math.round(level * 100)}
             >
               <RecordingWaveform levels={[...Array<number>(64).fill(0), ...levels].slice(-64)} />
-            </div>
+            </Meter.Root>
           </div>
         ) : (
           <div className="voice-recorder-status" role="status">

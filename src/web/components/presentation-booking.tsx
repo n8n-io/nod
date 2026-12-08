@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Collapsible } from '@base-ui/react/collapsible';
 import { reviewCount, type Presentation } from '../../shared/presentation';
 import { useArtifactDrawer } from './artifact-context';
 import { ArrowUpRight, CalendarClock, ChevronDown, ExternalLink, Maximize2 } from './icons';
@@ -100,7 +101,6 @@ function VenuePhotos({
 }
 
 function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
-  const detailsId = useId();
   const [open, setOpen] = useState(false);
   const hasPhotos = Boolean(venue.photos?.length);
   const first = venue.facts.findIndex((fact) => priceLabel.test(fact.label));
@@ -116,7 +116,12 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
     cancelled: 'Cancelled',
   };
   return (
-    <section className="booking-summary" aria-label={venue.name}>
+    <Collapsible.Root
+      className="booking-summary"
+      render={<section aria-label={venue.name} />}
+      open={open}
+      onOpenChange={setOpen}
+    >
       <div className="booking-content">
         <div className="booking-name">
           <div className="booking-title">
@@ -149,7 +154,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
           )}
         </div>
         {more && (
-          <div className="booking-details" id={detailsId} hidden={!open}>
+          <Collapsible.Panel className="booking-details">
             {rest.length > 0 && (
               <dl className="booking-facts">
                 {rest.map((fact, index) => (
@@ -170,7 +175,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                 </ul>
               </div>
             )}
-          </div>
+          </Collapsible.Panel>
         )}
         {(venue.url || more) && (
           <div className="booking-actions">
@@ -192,23 +197,17 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                 </a>
               )}
               {more && (
-                <button
-                  type="button"
-                  className="booking-more"
-                  aria-expanded={open}
-                  aria-controls={detailsId}
-                  onClick={() => setOpen(!open)}
-                >
+                <Collapsible.Trigger className="booking-more">
                   {open ? 'Hide details' : 'See details'}
                   <ChevronDown size={14} aria-hidden="true" />
-                </button>
+                </Collapsible.Trigger>
               )}
             </div>
             {venue.url && action}
           </div>
         )}
       </div>
-    </section>
+    </Collapsible.Root>
   );
 }
 

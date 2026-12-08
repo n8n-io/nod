@@ -294,9 +294,6 @@
   background: var(--control-hover);
   color: var(--foreground);
 }
-.booking-details[hidden] {
-  display: none;
-}
 .booking-more[aria-expanded='true'] > svg {
   transform: rotate(180deg);
 }
