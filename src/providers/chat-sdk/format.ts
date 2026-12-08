@@ -15,6 +15,7 @@ interface Syntax {
   bullet: string;
   number(value: number): string;
   quote: string;
+  afterBold?: RegExp;
   literal: RegExp;
 }
 
@@ -30,6 +31,7 @@ const telegram: Syntax = {
   bullet: '•',
   number: (value) => `${value}\\.`,
   quote: '>',
+  afterBold: /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]/u,
   literal: /(?<![\w@:/.~-])[\w~./-]*[\w-]\.(?:md|py|sh|java|zip|mov)(?![\w-]|\.\w)/gi,
 };
 
@@ -69,13 +71,12 @@ function render(root: Root, syntax: Syntax, source?: string) {
   const mark = (marker: string, node: Parent, open: ReadonlySet<string>) => {
     const from = node.position?.start.offset;
     const to = node.position?.end.offset;
-    if (
-      source !== undefined &&
-      from !== undefined &&
-      to !== undefined &&
-      /[\p{L}\p{N}]/u.test(`${source[from - 1] ?? ''}${source[to] ?? ''}`)
-    )
-      return syntax.text(source.slice(from, to));
+    if (source !== undefined && from !== undefined && to !== undefined) {
+      const after = source[to] ?? '';
+      const joined = node.type === 'strong' && syntax.afterBold?.test(after);
+      if (/[\p{L}\p{N}]/u.test(`${source[from - 1] ?? ''}${joined ? '' : after}`))
+        return syntax.text(source.slice(from, to));
+    }
     const content = inline(node.children as Node[], new Set([...open, marker]));
     const core = content.trim();
     if (open.has(marker) || !core) return content;
