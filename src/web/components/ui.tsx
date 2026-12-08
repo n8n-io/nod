@@ -2,12 +2,13 @@ import * as React from 'react';
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
+import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
 import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
 import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Check, LoaderCircle, Search, X } from './icons';
+import { Check, ChevronDown, LoaderCircle, Search, X } from './icons';
 import { cn } from '../lib/utils';
 import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
@@ -257,7 +258,7 @@ export function Field({
   const controls = React.Children.map(children, (child) => {
     if (
       !React.isValidElement<React.AriaAttributes & { id?: string }>(child) ||
-      !['input', 'select', 'textarea'].includes(String(child.type))
+      !['input', 'textarea'].includes(String(child.type))
     )
       return child;
     const attributes = fieldAttributes(child.props, field);
@@ -278,6 +279,96 @@ export function Field({
         )}
       </div>
     </FieldLabelContext.Provider>
+  );
+}
+
+export interface SelectOption<Value extends string = string> {
+  value: Value;
+  label: string;
+}
+
+export function Select<Value extends string>({
+  options,
+  value,
+  onValueChange,
+  placeholder,
+  className,
+  title,
+  id,
+  'aria-label': ariaLabel,
+  ...props
+}: Omit<
+  SelectPrimitive.Root.Props<Value>,
+  'items' | 'value' | 'onValueChange' | 'multiple' | 'children' | 'open' | 'onOpenChange'
+> & {
+  options: readonly SelectOption<Value>[];
+  value: Value | '';
+  onValueChange(value: NoInfer<Value>): void;
+  placeholder?: string;
+  className?: string;
+  title?: string;
+  'aria-label'?: string;
+}) {
+  const field = React.useContext(FieldLabelContext);
+  const attributes = fieldAttributes({ id, 'aria-label': ariaLabel }, field);
+  React.useLayoutEffect(() => {
+    if (attributes.id) field?.setControlId(attributes.id);
+  }, [attributes.id, field?.setControlId]);
+  const [open, setOpen] = React.useState(false);
+  const actions = useUnmountOnClose(open);
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      items={options}
+      value={value === '' ? null : value}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next);
+      }}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) actions.current?.unmount();
+      }}
+      actionsRef={actions}
+    >
+      <Tooltip content={title}>
+        <SelectPrimitive.Trigger
+          className={cn('select-trigger', className)}
+          aria-label={ariaLabel}
+          {...attributes}
+        >
+          <SelectPrimitive.Value placeholder={placeholder} />
+          <ChevronDown size={12} aria-hidden="true" />
+        </SelectPrimitive.Trigger>
+      </Tooltip>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Positioner
+          className="action-menu-positioner"
+          alignItemWithTrigger={false}
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          collisionAvoidance={popoverCollisionAvoidance}
+        >
+          <SelectPrimitive.Popup className="menu action-menu-surface select-popup">
+            {options.map((option) => (
+              <SelectPrimitive.Item
+                key={option.value}
+                value={option.value}
+                className="menu-item action-menu-item select-option"
+              >
+                <SelectPrimitive.ItemText className="select-option-label">
+                  {option.label}
+                </SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator className="select-option-check">
+                  <Check size={16} aria-hidden="true" />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Popup>
+        </SelectPrimitive.Positioner>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
   );
 }
 

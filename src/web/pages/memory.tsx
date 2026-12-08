@@ -43,6 +43,7 @@ import {
   Loading,
   Notice,
   SearchField,
+  Select,
   Switch,
   Toggle,
   ToggleGroup,
@@ -971,17 +972,12 @@ function AddNote({
           />
           <div className="memory-dialog-row">
             <Field label="Kind">
-              <select
+              <Select
                 className="input"
+                options={memoryAreas.map((value) => ({ value, label: areaLabels[value] }))}
                 value={area}
-                onChange={(event) => setArea(event.target.value as MemoryArea)}
-              >
-                {memoryAreas.map((value) => (
-                  <option key={value} value={value}>
-                    {areaLabels[value]}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setArea}
+              />
             </Field>
             <Field label="Keep until">
               <input

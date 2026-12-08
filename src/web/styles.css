@@ -136,8 +136,7 @@ body {
 }
 button,
 input,
-textarea,
-select {
+textarea {
   font: inherit;
 }
 button,
@@ -237,6 +236,15 @@ a svg {
 .select-trigger > svg {
   flex: none;
   color: var(--muted-foreground);
+}
+.select-option-label {
+  flex: 1;
+  min-width: 0;
+}
+.select-option-check {
+  display: flex;
+  flex: none;
+  color: var(--accent);
 }
 .search-field {
   position: relative;
