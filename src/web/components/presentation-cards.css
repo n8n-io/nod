@@ -20,6 +20,7 @@
   font-variant-numeric: tabular-nums;
 }
 .card-status {
+  flex: none;
   margin-left: auto;
   max-width: 50%;
   overflow: hidden;
@@ -1187,6 +1188,13 @@ button.card-contender {
 }
 .card-draft-head strong {
   overflow-wrap: anywhere;
+}
+.card-draft-head .card-status {
+  flex: 0 1 auto;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
 }
 .card-band.card-draft-body {
   max-height: 360px;
