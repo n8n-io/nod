@@ -151,7 +151,7 @@ Nod versions before 0.7.0 on Windows can't install their own updates. Quit Nod f
 
 Nod needs WSL 2 only for its workspace and browser. Chat, apps, memory and schedules work without it. Nod says it could not start WSL 2 when WSL is missing, when Windows has not turned on its virtual machine feature, or when WSL needs an update. The message ends with the error from Windows, in your language.
 
-When WSL is missing, Nod starts installing it once after setup. Approve the administrator request, then restart the PC. If you declined or the install failed, select **Install WSL** in Nod's notice. This installs or updates WSL and turns on the features it needs. A device policy can block WSL installation. If the Windows error says virtualization is turned off, turn it on in your PC's firmware settings first.
+When WSL is missing, Nod starts installing it once after setup. Approve the administrator request, then restart the PC. If you declined the administrator request or the install failed, Nod's notice says so, shows the Windows exit code of a failed install, and offers **Install WSL** to try again. If it fails again, run `wsl.exe --install` in Windows, then restart the PC. This installs or updates WSL and turns on the features it needs. A device policy can block WSL installation. If the Windows error says virtualization is turned off, turn it on in your PC's firmware settings first.
 
 A recognized WSL location conflict, access error, or import error keeps its specific cause. These errors do not offer **Install WSL**.
 

@@ -533,7 +533,7 @@ async function readWslInstall() {
   return JSON.parse(await readFile(wslInstallMarker(), 'utf8'));
 }
 
-function showWslStep(message) {
+function showWslStep(message, needsWsl = false) {
   if (
     computerState?.error?.code === 'NOD_WSL_REQUIRED' &&
     computerState.error.message !== message
@@ -541,9 +541,25 @@ function showWslStep(message) {
     computerState = { error: { ...computerState.error, message } };
     sendComputerState();
   }
-  if (engineReady)
-    update({ runtime: { ...status.runtime, phase: 'error', message, needsWsl: false } });
-  else update({ phase: 'error', message, error: message, needsWsl: false });
+  if (engineReady) update({ runtime: { ...status.runtime, phase: 'error', message, needsWsl } });
+  else
+    update({
+      phase: 'error',
+      message,
+      error: message,
+      needsWsl,
+      runtime: { ...status.runtime, needsWsl },
+    });
+}
+
+function showWslInstallFailed(exitCode) {
+  const message =
+    exitCode === 1223
+      ? 'WSL wasn’t installed because the Windows administrator prompt was cancelled. Select Install WSL to try again.'
+      : `Windows couldn’t install WSL${Number.isInteger(exitCode) ? ` (exit code ${exitCode})` : ''}. Select Install WSL to try again. If it fails again, run wsl.exe --install in Windows, then restart your PC.`;
+  computerState = { error: { code: 'NOD_WSL_REQUIRED', message } };
+  sendComputerState();
+  showWslStep(message, true);
 }
 
 const showWslRestart = () =>
@@ -589,7 +605,8 @@ async function installWslWith(trigger) {
   const { installWsl } = await import(
     pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
   );
-  await lifecycle.install(
+  let failed;
+  const installing = lifecycle.install(
     async (installOptions) => {
       const requestedAt = new Date().toISOString();
       const mark = (fields) =>
@@ -603,6 +620,7 @@ async function installWslWith(trigger) {
       try {
         await installWsl(installOptions);
       } catch (error) {
+        failed = { exitCode: error.exitCode };
         captureWslInstall(
           error.exitCode === 1223
             ? { status: 'not_started', trigger }
@@ -620,6 +638,10 @@ async function installWslWith(trigger) {
     },
     { warmup: false },
   );
+  await installing.catch((error) => {
+    if (failed && !quitting) showWslInstallFailed(failed.exitCode);
+    throw error;
+  });
   showWslRestart();
 }
 

@@ -2153,6 +2153,75 @@ test('a WSL install still waiting for a restart shows the restart step instead o
   }
 });
 
+test('a failed WSL install names the Windows exit code and offers Install WSL again', async (t) => {
+  for (const exitCode of [1, 1223, undefined]) {
+    let installs = 0;
+    const f = await runningDesktop(
+      t,
+      async (resource, options) =>
+        new URL(resource).pathname === '/api/account' && options?.method === 'PATCH'
+          ? Response.json({ settings: { usageData: true } })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        platform: 'win32',
+        allowStart: true,
+        prompt: async () => ({ response: 0 }),
+        installWsl: async () => {
+          installs++;
+          throw Object.assign(new Error('Nod runtime command failed (synthetic).'), { exitCode });
+        },
+        prepareRuntime: async () => {
+          throw Object.assign(new Error('Synthetic WSL missing'), { code: 'NOD_WSL_REQUIRED' });
+        },
+      },
+    );
+    try {
+      await f.storage.store.save({ welcome: { usageData: true, continued: true } });
+      await f.launch();
+      await f.prepare();
+      await waitFor(
+        () => {
+          assert.equal(installs, 1);
+          const runtime = f.status().runtime;
+          assert.equal(runtime?.phase, 'error');
+          assert.equal(runtime?.needsWsl, true);
+          assert.match(
+            runtime?.message ?? '',
+            exitCode === 1223
+              ? /^WSL wasn’t installed because the Windows administrator prompt was cancelled\. Select Install WSL to try again\.$/
+              : exitCode === 1
+                ? /^Windows couldn’t install WSL \(exit code 1\)\. Select Install WSL to try again\./
+                : /^Windows couldn’t install WSL\. Select Install WSL to try again\./,
+          );
+          assert.deepEqual(
+            JSON.parse(
+              JSON.stringify(
+                f.children[0].sent.filter((message) => message.type === 'nod-runtime').at(-1)
+                  ?.error,
+              ),
+            ),
+            { code: 'NOD_WSL_REQUIRED', message: runtime.message },
+          );
+        },
+        { attempts: 80, interval: 10 },
+      );
+      const engine = f.windows.find((window) => window.url?.startsWith('http://'));
+      assert.ok(engine);
+      await assert.rejects(
+        f.handlers.get('nod:runtime:install-wsl')({
+          sender: engine.webContents,
+          senderFrame: engine.webContents.mainFrame,
+        }),
+        /synthetic/,
+      );
+      assert.equal(installs, 2);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test('a WSL install that still has no hypervisor after a restart stops offering Install WSL', async (t) => {
   for (const wslCode of ['HCS_E_HYPERV_NOT_INSTALLED', 'HCS_E_SERVICE_NOT_AVAILABLE']) {
     const blocked = wslCode === 'HCS_E_HYPERV_NOT_INSTALLED';
