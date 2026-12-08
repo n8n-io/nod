@@ -1555,6 +1555,27 @@ export async function resumeAfterHandoff(turnId: string) {
   return resumed;
 }
 
+export function stagedUploadName(id: string, fileName: string): string {
+  const rawBase = basename(Buffer.from(fileName, 'utf8').toString('utf8').replace(/\\/g, '/'))
+    .replace(/\0/g, '')
+    .trim();
+  const safeBase = !rawBase || rawBase === '.' || rawBase === '..' ? 'file' : rawBase;
+  const dot = safeBase.lastIndexOf('.');
+  const candidateExt = dot > 0 ? safeBase.slice(dot) : '';
+  const ext = candidateExt && Buffer.byteLength(candidateExt) <= 32 ? candidateExt : '';
+  const stem = ext ? safeBase.slice(0, dot) : safeBase;
+  const budget = Math.max(16, 200 - Buffer.byteLength(ext));
+  let trimmed = '';
+  let used = 0;
+  for (const ch of stem) {
+    const size = Buffer.byteLength(ch);
+    if (used + size > budget) break;
+    trimmed += ch;
+    used += size;
+  }
+  return `${id}-${trimmed || 'file'}${ext}`;
+}
+
 export function resumeAfterConnection(turnId: string, service: string) {
   return resumeTurn(
     turnId,
@@ -2687,15 +2708,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       operation?: AbortSignal,
     ) => {
       operation?.throwIfAborted();
-      const rawBase = basename(fileName.replace(/\\/g, '/')).replace(/\0/g, '').trim();
-      const safeBase = !rawBase || rawBase === '.' || rawBase === '..' ? 'file' : rawBase;
-      const dot = safeBase.lastIndexOf('.');
-      const ext = dot > 0 && safeBase.length - dot <= 16 ? safeBase.slice(dot) : '';
-      const stem = ext ? safeBase.slice(0, dot) : safeBase;
-      const budget = Math.max(16, 200 - Buffer.byteLength(ext));
-      let trimmed = stem;
-      while (Buffer.byteLength(trimmed) > budget) trimmed = trimmed.slice(0, -1);
-      const name = `${id}-${trimmed || 'file'}${ext}`;
+      const name = stagedUploadName(id, fileName);
       if (dependencies.writeArtifact)
         await dependencies.writeArtifact(threadId, name, bytes, operation);
       else

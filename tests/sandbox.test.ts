@@ -980,6 +980,19 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
       Buffer.from(await workspace.readArtifact('fixture', 'nested/file.bin', bytes.length)),
       bytes,
     );
+    const { stagedUploadName } = await import('../src/server/thread.ts');
+    const emojiName = stagedUploadName(
+      '00000000-0000-0000-0000-000000000001',
+      `a${'🔥'.repeat(60)}.pdf`,
+    );
+    assert.equal(Buffer.from(emojiName, 'utf8').toString('utf8'), emojiName);
+    assert.ok(Buffer.byteLength(emojiName) <= 255);
+    assert.ok(emojiName.endsWith('.pdf'));
+    await workspace.writeArtifact('fixture', emojiName, Buffer.from('emoji-ok'));
+    assert.equal(
+      Buffer.from(await workspace.readArtifact('fixture', emojiName, 32)).toString(),
+      'emoji-ok',
+    );
     await symlink(outside, join(f.directory, 'escape'));
     await assert.rejects(
       workspace.writeArtifact('fixture', 'escape/private.bin', bytes),
