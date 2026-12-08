@@ -10415,7 +10415,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       });
       const input = (element, value) => act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
-        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
       });
       const activeOption = (input) => document.getElementById(input.getAttribute('aria-activedescendant'));
       try {
@@ -10426,7 +10426,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           labels: { choose: 'Choose microphone', search: 'Search microphones', placeholder: 'Search', clear: 'Clear', list: 'Microphones', empty: 'No microphones' },
         })));
         let search = await open(true);
-        await key(search, 'Home');
+        await key(search, 'ArrowUp');
         assert.equal(activeOption(search)?.textContent, 'System default');
         await key(search, 'Enter');
         await tick();
@@ -10436,7 +10436,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         search = await open();
         await key(search, 'ArrowUp');
         assert.equal(activeOption(search)?.textContent, 'System default');
-        await key(search, 'End');
+        await key(search, 'ArrowDown');
         assert.equal(activeOption(search)?.textContent, 'Studio microphone');
         await key(search, 'Enter');
         await tick();

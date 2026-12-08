@@ -292,7 +292,7 @@ a svg {
 .menu > [role^='menuitem']:focus-visible,
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible,
-.menu-item[data-active='true'] {
+.menu-item[data-highlighted] {
   background: var(--hover);
   outline: none;
 }
