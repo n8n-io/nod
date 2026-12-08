@@ -20,7 +20,7 @@ export function actionMenuTabTarget(
   menu: HTMLElement | null | undefined,
 ) {
   if (!trigger) return null;
-  const scope = trigger.closest('[role="dialog"]') ?? document.body;
+  const scope = trigger.closest('[role="dialog"],[role="alertdialog"]') ?? document.body;
   const items = Array.from(
     scope.querySelectorAll<HTMLElement>('button,a[href],input,select,textarea,[tabindex]'),
   ).filter(

@@ -73,6 +73,7 @@ import { SearchPicker } from './search-picker';
 import { Tooltip } from './tooltip';
 import { useSettingsDraft } from './settings-drafts';
 import {
+  AlertDialog,
   Button,
   Dialog,
   DialogContent,
@@ -1174,7 +1175,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={discard} onOpenChange={setDiscard}>
+      <AlertDialog open={discard} onOpenChange={setDiscard}>
         <DialogContent aria-describedby={`${keyErrorId}-discard`} className="model-discard-dialog">
           <DialogTitle>Discard connection details?</DialogTitle>
           <p id={`${keyErrorId}-discard`} className="model-intro">
@@ -1189,7 +1190,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
     </div>
   );
 }

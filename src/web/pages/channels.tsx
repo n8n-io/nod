@@ -24,6 +24,7 @@ import { telegramState, useChannelSettings } from '../hooks/use-channel-settings
 import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
 import {
+  AlertDialog,
   Button,
   Checkbox,
   Dialog,
@@ -615,7 +616,7 @@ export function Channels() {
           )}
         </>
       )}
-      <Dialog
+      <AlertDialog
         open={Boolean(removing)}
         onOpenChange={(value) => {
           if (!value && !busy) setRemoving(null);
@@ -659,7 +660,7 @@ export function Channels() {
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
       <Dialog
         open={Boolean(editing) && !removing}
         onOpenChange={(value) => {

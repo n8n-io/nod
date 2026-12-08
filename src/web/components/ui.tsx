@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
@@ -105,34 +106,33 @@ export const Input = React.forwardRef<
 });
 Input.displayName = 'Input';
 
+function useClosingRoot<Details>(
+  open: boolean | undefined,
+  onOpenChange: ((open: boolean, details: Details) => void) | undefined,
+) {
+  const actions = useUnmountOnClose(open);
+  return {
+    actionsRef: actions,
+    onOpenChange(next: boolean, details: Details) {
+      onOpenChange?.(next, details);
+      if (!next) actions.current?.unmount();
+    },
+  };
+}
+
 export function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
-  const actions = useUnmountOnClose(props.open);
-  return (
-    <DialogPrimitive.Root
-      {...props}
-      actionsRef={actions}
-      onOpenChange={(open, details) => {
-        onOpenChange?.(open, details);
-        if (!open) actions.current?.unmount();
-      }}
-    />
-  );
+  return <DialogPrimitive.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;
+}
+
+export function AlertDialog({ onOpenChange, ...props }: AlertDialogPrimitive.Root.Props) {
+  return <AlertDialogPrimitive.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;
 }
 
 export function PopoverRoot({ onOpenChange, ...props }: Popover.Root.Props) {
-  const actions = useUnmountOnClose(props.open);
-  return (
-    <Popover.Root
-      {...props}
-      actionsRef={actions}
-      onOpenChange={(open, details) => {
-        onOpenChange?.(open, details);
-        if (!open) actions.current?.unmount();
-      }}
-    />
-  );
+  return <Popover.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;
 }
 
+export const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;

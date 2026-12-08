@@ -18,7 +18,16 @@ import {
   type ConnectedVoiceProvider,
   type LocalVoiceStatus,
 } from './voice-picker';
-import { Button, Dialog, DialogContent, DialogTitle, Notice, Toggle, ToggleGroup } from './ui';
+import {
+  AlertDialog,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Notice,
+  Toggle,
+  ToggleGroup,
+} from './ui';
 
 interface SpeechSettings {
   transcription: boolean;
@@ -527,7 +536,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={discardConnection} onOpenChange={setDiscardConnection}>
+      <AlertDialog open={discardConnection} onOpenChange={setDiscardConnection}>
         <DialogContent>
           <DialogTitle>Discard connection details?</DialogTitle>
           <p className="field-hint">These details haven’t been saved.</p>
@@ -546,7 +555,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
       <Dialog open={permissionHelp} onOpenChange={setPermissionHelp}>
         <DialogContent aria-describedby={`${id}-permission-help`}>
           <DialogTitle>Microphone access</DialogTitle>

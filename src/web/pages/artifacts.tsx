@@ -26,8 +26,8 @@ import {
 } from '../components/icons';
 import { PageTitle } from '../components/page-title';
 import {
+  AlertDialog,
   Button,
-  Dialog,
   DialogContent,
   DialogTitle,
   Loading,
@@ -394,7 +394,7 @@ export function Artifacts() {
           </div>
         </div>
       </div>
-      <Dialog
+      <AlertDialog
         open={deleting !== null}
         onOpenChange={(open) => {
           if (!open && !busy) setDeleting(null);
@@ -416,7 +416,7 @@ export function Artifacts() {
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
     </ArtifactWorkspace>
   );
 }

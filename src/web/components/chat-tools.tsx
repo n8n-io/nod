@@ -89,7 +89,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
         isEditingTarget(event.target)
       )
         return;
-      if (document.querySelector('[role="dialog"],dialog[open]')) return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"],dialog[open]')) return;
       if (
         event.key.toLowerCase() === 'k' ||
         (desktopSettingsAvailable() && event.key.toLowerCase() === 'f')

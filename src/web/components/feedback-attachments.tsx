@@ -36,7 +36,7 @@ import {
   type FeedbackMark as Mark,
   type FeedbackPoint as Point,
 } from '../lib/feedback-attachment';
-import { Button, Dialog, DialogContent, DialogTitle, Toggle, ToggleGroup } from './ui';
+import { AlertDialog, Button, Dialog, DialogContent, DialogTitle, Toggle, ToggleGroup } from './ui';
 import { isPrimaryModifier } from '../lib/navigation';
 
 type Bounds = { x: number; y: number; width: number; height: number };
@@ -1643,7 +1643,7 @@ function AttachmentEditor({
               {saving ? 'Saving…' : 'Save changes'}
             </Button>
           </footer>
-          <Dialog open={!!discard} onOpenChange={(open) => !open && setDiscard(undefined)}>
+          <AlertDialog open={!!discard} onOpenChange={(open) => !open && setDiscard(undefined)}>
             <DialogContent
               className="feedback-image-discard"
               aria-describedby={`${description}-discard`}
@@ -1680,7 +1680,7 @@ function AttachmentEditor({
                 </Button>
               </div>
             </DialogContent>
-          </Dialog>
+          </AlertDialog>
         </DialogContent>
       </Dialog>
     </>

@@ -112,7 +112,8 @@ function FormattingMenu({
     [editor],
   );
   const appendTo = useCallback(
-    () => editor.view.dom.closest<HTMLElement>('[role="dialog"]') ?? document.body,
+    () =>
+      editor.view.dom.closest<HTMLElement>('[role="dialog"],[role="alertdialog"]') ?? document.body,
     [editor],
   );
   const shouldShow = useCallback(

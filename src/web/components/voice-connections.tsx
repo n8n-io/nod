@@ -7,7 +7,7 @@ import { ModelKeyHelp } from './models';
 import { useSettingsDraft } from './settings-drafts';
 import { navigate } from '../lib/navigation';
 import type { ModelConnection } from '../../shared/models';
-import { Button, Dialog, DialogContent, DialogTitle, Field, Input, Notice } from './ui';
+import { AlertDialog, Button, DialogContent, DialogTitle, Field, Input, Notice } from './ui';
 
 export function VoiceConnections({
   voices,
@@ -432,7 +432,7 @@ export function VoiceConnections({
           )}
         </Notice>
       )}
-      <Dialog
+      <AlertDialog
         open={disconnecting !== null}
         onOpenChange={(open) => {
           if (!open && !models.busy) setDisconnecting(null);
@@ -473,7 +473,7 @@ export function VoiceConnections({
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
     </div>
   );
 }
