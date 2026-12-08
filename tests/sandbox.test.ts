@@ -957,6 +957,77 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
     },
   );
 
+if (process.env.NOD_TEST_WORKSPACE_IMAGE)
+  test(
+    'workspace command cancellation repeats SIGKILL to stop processes forking during teardown',
+    { timeout: 120_000 },
+    async (t) => {
+      const container = `nod-workspace-sigkill-${randomUUID().slice(0, 8)}`;
+      const docker = async (...args: string[]) =>
+        (await promisify(execFile)('docker', args, { timeout: 30_000 })).stdout.trim();
+      t.after(() => docker('rm', '-f', container).catch(() => {}));
+      await docker(
+        'run',
+        '-d',
+        '--init',
+        '--network',
+        'none',
+        '--name',
+        container,
+        '--entrypoint',
+        '/usr/bin/sleep',
+        process.env.NOD_TEST_WORKSPACE_IMAGE!,
+        'infinity',
+      );
+      const threadId = randomUUID();
+      await docker('exec', '--user', 'node', container, 'mkdir', `/workspace/${threadId}`);
+      const forkRace = [
+        'import os, signal, time',
+        'signal.signal(signal.SIGTERM, signal.SIG_IGN)',
+        'for _ in range(12):',
+        '  if os.fork() == 0:',
+        '    os.setsid()',
+        '    signal.signal(signal.SIGTERM, signal.SIG_IGN)',
+        '    end = time.monotonic() + 2.5',
+        '    while time.monotonic() < end:',
+        '      if os.fork() == 0:',
+        '        os.setsid()',
+        '        time.sleep(10)',
+        '        os._exit(0)',
+        '      time.sleep(0.015)',
+        '    os._exit(0)',
+        'time.sleep(10)',
+      ].join('\n');
+      for (let i = 0; i < 3; i++) {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 150);
+        await assert.rejects(
+          runWorkspaceCommand({
+            container,
+            threadId,
+            args: ['python3', '-c', forkRace],
+            signal: controller.signal,
+            timeoutMs: 15_000,
+          }),
+          (error: unknown) =>
+            error instanceof WorkspaceCommandError &&
+            !error.uncertain &&
+            error.message === 'Task cancelled.',
+        );
+      }
+      assert.equal(
+        (
+          await runWorkspaceCommand({
+            container,
+            threadId,
+            args: ['echo', 'available'],
+          })
+        ).stdout.toString(),
+        'available\n',
+      );
+    },
+  );
+
 test('workspace uploads transfer binary chunks atomically and reject symlink directories', async () => {
   const f = await local();
   const outside = await mkdtemp('/tmp/nod-upload-outside-');
