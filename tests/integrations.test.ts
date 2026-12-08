@@ -15506,6 +15506,65 @@ test('connected provider cancellation reaches session creation, search, schemas,
   assert.equal(requests.length, 4);
 });
 
+test('MCP sign-in follows the resource metadata address the server names in its 401', async () => {
+  const endpoint = 'https://cms.synthetic-nod.dev/mcp';
+  const metadataUrl = 'https://cms.synthetic-nod.dev/.well-known/vendor-protected-resource/mcp';
+  const requested: string[] = [];
+  const oauth = createDiscoveredOAuth(
+    async (input, init) => {
+      const request = new Request(input, init);
+      const url = request.url.split('?')[0];
+      requested.push(`${request.method} ${url}`);
+      if (url === endpoint) {
+        assert.equal(request.headers.get('authorization'), null);
+        return new Response(null, {
+          status: 401,
+          headers: {
+            'www-authenticate': `Bearer realm="OAuth", error="invalid_token", resource_metadata="${metadataUrl}"`,
+          },
+        });
+      }
+      if (url === metadataUrl)
+        return Response.json({
+          resource: endpoint,
+          authorization_servers: ['https://auth.synthetic-nod.dev'],
+        });
+      if (url === 'https://auth.synthetic-nod.dev/.well-known/oauth-authorization-server')
+        return Response.json({
+          issuer: 'https://auth.synthetic-nod.dev',
+          authorization_endpoint: 'https://auth.synthetic-nod.dev/authorize',
+          token_endpoint: 'https://auth.synthetic-nod.dev/token',
+          registration_endpoint: 'https://auth.synthetic-nod.dev/register',
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+        });
+      if (url === 'https://auth.synthetic-nod.dev/register')
+        return Response.json(
+          { client_id: 'synthetic-dynamic-client', ...(await request.json()) },
+          { status: 201 },
+        );
+      return new Response('<!DOCTYPE html><title>Not found</title>', {
+        status: 404,
+        headers: { 'content-type': 'text/html' },
+      });
+    },
+    async (link) => link,
+  );
+  const started = await oauth.begin(
+    endpoint,
+    'http://127.0.0.1:4310/api/apps/callback',
+    'synthetic-state',
+  );
+  const link = new URL(started.url);
+  assert.equal(link.origin, 'https://auth.synthetic-nod.dev');
+  assert.equal(link.searchParams.get('resource'), endpoint);
+  assert.equal(link.searchParams.get('client_id'), 'synthetic-dynamic-client');
+  assert.equal(started.saved.discovery?.resourceMetadataUrl, metadataUrl);
+  assert(
+    !requested.some((entry) => entry.startsWith('POST https://cms.synthetic-nod.dev/register')),
+  );
+});
+
 test('discovered requests identify Nod, follow redirects only to checked public addresses and drop credentials across origins', async () => {
   const { PassThrough } = await import('node:stream');
   const { EventEmitter } = await import('node:events');

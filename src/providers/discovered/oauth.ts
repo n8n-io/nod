@@ -1,5 +1,6 @@
 import {
   auth,
+  extractWWWAuthenticateParams,
   refreshAuthorization,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
@@ -10,6 +11,7 @@ import type {
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
 import {
   OAuthError,
   ServerError,
@@ -40,10 +42,34 @@ export function createDiscoveredOAuth(
           : {}),
       });
     };
+  async function challenge(endpoint: string, signal: AbortSignal) {
+    const response = await bound(signal)(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: 'Nod', version: '1' },
+        },
+      }),
+    }).catch(() => undefined);
+    if (!response) return undefined;
+    await response.body?.cancel().catch(() => {});
+    return response.status === 401
+      ? extractWWWAuthenticateParams(response).resourceMetadataUrl
+      : undefined;
+  }
   async function run(
     endpoint: string,
     saved: DiscoveredOAuthState,
-    options: { state?: string; code?: string },
+    options: { state?: string; code?: string; resourceMetadataUrl?: URL },
     signal?: AbortSignal,
   ) {
     signal?.throwIfAborted();
@@ -88,6 +114,7 @@ export function createDiscoveredOAuth(
       serverUrl: endpoint,
       ...(options.code ? { authorizationCode: options.code } : {}),
       ...(saved.scope ? { scope: saved.scope } : {}),
+      ...(options.resourceMetadataUrl ? { resourceMetadataUrl: options.resourceMetadataUrl } : {}),
       fetchFn: bound(signal),
     });
     return { result, url };
@@ -115,7 +142,9 @@ export function createDiscoveredOAuth(
             }
           : {}),
       };
-      const result = await run(endpoint, saved, { state }, AbortSignal.timeout(30_000));
+      const signal = AbortSignal.timeout(30_000);
+      const resourceMetadataUrl = metadata ? undefined : await challenge(endpoint, signal);
+      const result = await run(endpoint, saved, { state, resourceMetadataUrl }, signal);
       if (result.result !== 'REDIRECT' || !result.url)
         throw new Error('The service did not provide a sign-in link.');
       return { url: await signInLink(result.url), saved };
