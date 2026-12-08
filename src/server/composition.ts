@@ -1053,8 +1053,6 @@ async function initializeApplication(
     pool,
     ownerId,
     review,
-    canDeliverLiteral: (channel, text, literal) =>
-      channels?.canDeliverLiteral(channel, text, literal) ?? false,
     preferences: async () =>
       (await memory.load()).entries
         .filter(
