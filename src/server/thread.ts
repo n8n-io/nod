@@ -2687,7 +2687,15 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       operation?: AbortSignal,
     ) => {
       operation?.throwIfAborted();
-      const name = `${id}-${basename(fileName)}`;
+      const rawBase = basename(fileName.replace(/\\/g, '/')).replace(/\0/g, '').trim();
+      const safeBase = !rawBase || rawBase === '.' || rawBase === '..' ? 'file' : rawBase;
+      const dot = safeBase.lastIndexOf('.');
+      const ext = dot > 0 && safeBase.length - dot <= 16 ? safeBase.slice(dot) : '';
+      const stem = ext ? safeBase.slice(0, dot) : safeBase;
+      const budget = Math.max(16, 200 - Buffer.byteLength(ext));
+      let trimmed = stem;
+      while (Buffer.byteLength(trimmed) > budget) trimmed = trimmed.slice(0, -1);
+      const name = `${id}-${trimmed || 'file'}${ext}`;
       if (dependencies.writeArtifact)
         await dependencies.writeArtifact(threadId, name, bytes, operation);
       else

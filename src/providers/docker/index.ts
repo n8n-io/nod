@@ -24,6 +24,14 @@ const artifactReadFailures = new Map([
   ['missing', 'No file exists at that workspace path.'],
   ['not_file', 'That workspace path is not a regular file.'],
   ['too_large', 'The workspace file is larger than the allowed size.'],
+  ['no_space', 'The workspace file operation failed (out of disk space).'],
+  ['permission', 'The workspace file operation failed (permission denied).'],
+  ['read_only', 'The workspace file operation failed (read-only filesystem).'],
+  ['name_too_long', 'The workspace file operation failed (filename too long).'],
+  ['is_directory', 'The workspace file operation failed (path is a directory).'],
+  ['not_directory', 'The workspace file operation failed (parent path is not a directory).'],
+  ['symlink', 'The workspace file operation failed (symlink blocked).'],
+  ['missing_base', 'The workspace file operation failed (workspace directory missing).'],
 ]);
 
 export const artifactReadProgram = `import os,sys,json,stat
@@ -66,15 +74,19 @@ finally:
  for fd in reversed(fds): os.close(fd)
 `;
 
-export const artifactWriteProgram = `import os,sys,json,stat,base64
+export const artifactWriteProgram = `import os,sys,json,stat,base64,errno
 r=json.load(sys.stdin)
 fds=[]
+def fail(reason):
+ sys.stderr.write(reason)
+ sys.exit(1)
 try:
  parts=r['path'].split('/')
  if not parts or any(p in ['', '.', '..'] for p in parts): raise ValueError()
  temporary=r['temporary']
  if not temporary.startswith('.nod-upload-') or '/' in temporary: raise ValueError()
- fd=os.open(r['base'],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+ try: fd=os.open(r['base'],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+ except FileNotFoundError: fail('missing_base')
  fds.append(fd)
  for part in parts[:-1]:
   try: os.mkdir(part,mode=0o700,dir_fd=fd)
@@ -102,6 +114,11 @@ try:
    os.fsync(file)
    os.replace(temporary,parts[-1],src_dir_fd=fd,dst_dir_fd=fd)
    os.fsync(fd)
+except OSError as e:
+ codes={errno.ENOSPC:'no_space',errno.EDQUOT:'no_space',errno.EROFS:'read_only',errno.EACCES:'permission',errno.EPERM:'permission',errno.ENAMETOOLONG:'name_too_long',errno.EISDIR:'is_directory',errno.ENOTDIR:'not_directory',errno.ELOOP:'symlink'}
+ code=codes.get(e.errno)
+ if code: fail(code)
+ sys.exit(1)
 except Exception:
  sys.exit(1)
 finally:
