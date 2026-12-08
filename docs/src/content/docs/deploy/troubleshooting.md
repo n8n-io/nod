@@ -153,7 +153,7 @@ Nod needs WSL 2 only for its workspace and browser. Chat, apps, memory and sched
 
 When WSL is missing, Nod starts installing it once after setup. Approve the administrator request, then restart the PC. If you declined the administrator request or the install failed, Nod's notice says so, shows the Windows exit code of a failed install, and offers **Install WSL** to try again. If it fails again, run `wsl.exe --install` in Windows, then restart the PC. This installs or updates WSL and turns on the features it needs. A device policy can block WSL installation. If the Windows error says virtualization is turned off, turn it on in your PC's firmware settings first.
 
-A recognized WSL location conflict, access error, or import error keeps its specific cause. These errors do not offer **Install WSL**.
+A recognized WSL location conflict, access error, or import error keeps its specific cause. These errors do not offer **Install WSL**. If WSL reports `Wsl/CallMsi/E_ACCESSDENIED`, Windows denied access while WSL was installing or updating itself. A device policy or missing administrator rights can cause this. Run `wsl.exe --update` in a terminal opened as administrator, or ask whoever manages the PC. Then select **Try again**.
 
 If an install finished and the PC restarted, but Windows still reports `HCS_E_HYPERV_NOT_INSTALLED`, installing WSL again won't help. Nod stops offering **Install WSL** and asks you to turn on virtualization in your PC's firmware (BIOS or UEFI) settings and to check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for that machine. Then restart the PC.
 
