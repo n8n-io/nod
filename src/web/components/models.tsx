@@ -1154,7 +1154,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               <p>
                 {flow.signIn.url
                   ? 'Finish sign-in in your browser.'
-                  : 'Finish sign-in in the Claude Code window, then return here.'}
+                  : 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then return here.'}
               </p>
               <div className="model-service-actions">
                 {flow.signIn.url && (

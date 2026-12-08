@@ -15353,6 +15353,8 @@ if (args[0] === 'auth' && args[1] === 'login') {
 if (process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY leaked into the Claude Code child'); process.exit(3); }
 if (process.env.NOD_VAULT_KEY || process.env.DATABASE_URL || process.env.OPENAI_API_KEY) { console.error('Nod secrets leaked into the Claude Code child'); process.exit(3); }
 if (process.env.CLAUDE_CODE_ENTRYPOINT !== 'nod') { console.error('missing nod entrypoint'); process.exit(3); }
+const helper = JSON.parse(flag('--mcp-config') || '{}').mcpServers?.nod;
+if (helper && helper.env?.ELECTRON_RUN_AS_NODE !== '1') { console.error('the tool helper would not start as Node in the desktop app'); process.exit(3); }
 const settings = JSON.parse(fs.readFileSync(flag('--settings'), 'utf8'));
 const extra = JSON.parse(settings.env.CLAUDE_CODE_EXTRA_BODY || '{}');
 const system = fs.readFileSync(flag('--system-prompt-file'), 'utf8');
@@ -15686,7 +15688,7 @@ test(
     process.env.FAKE_CLAUDE_STATUS = '{"loggedIn":false}';
     process.env.FAKE_CLAUDE_MARKER = join(directory, 'login-marker');
     const login = await claudeSignIn({ signal: controller.signal });
-    assert.match(login.url!, /claude\.ai\/oauth\/authorize/);
+    assert.equal('url' in login, false);
     const signedIn = await login.result;
     assert.equal(signedIn.type === 'claude_cli' && signedIn.email, 'fixture@example.com');
     delete process.env.FAKE_CLAUDE_MARKER;
@@ -15701,6 +15703,11 @@ test(
     await assert.rejects(
       claudeCliRefresh({ type: 'claude_cli', accountId: 'fixture-account' }),
       /different account/,
+    );
+    process.env.FAKE_CLAUDE_STATUS = 'unreadable';
+    await assert.rejects(
+      claudeCliRefresh({ type: 'claude_cli', accountId: 'fixture-account' }),
+      (error: Error) => error instanceof ModelAuthError && !error.requiresReconnect,
     );
     process.env.NOD_CLAUDE_PATH = join(directory, 'missing');
     await assert.rejects(claudeSignIn({ signal: controller.signal }), /not installed/);
@@ -15826,30 +15833,69 @@ test(
   },
 );
 
+test(
+  'Claude plan replies keep characters that arrive split across network chunks',
+  { skip: process.platform === 'win32' ? 'fake CLI uses a POSIX shebang' : false },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'nod-claude-chunks-'));
+    const command = join(directory, 'claude');
+    await writeFile(command, fakeClaudeCli);
+    await chmod(command, 0o755);
+    const reply = 'Šta ima? 👋';
+    const bytes = Buffer.from(claudeTextResponse.replace('"Done"', JSON.stringify(reply)));
+    const cut = bytes.indexOf(Buffer.from('👋')) + 2;
+    const upstream = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(bytes.subarray(0, cut));
+        globalThis.setTimeout(() => res.end(bytes.subarray(cut)), 100);
+      });
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const port = (upstream.address() as import('node:net').AddressInfo).port;
+    t.after(async () => {
+      upstream.closeAllConnections();
+      await new Promise((resolve) => upstream.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    });
+    const transport = createClaudeCodeFetch({ command, upstream: `http://127.0.0.1:${port}` });
+    const response = await transport('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'claude-sonnet-5-5',
+        max_tokens: 64,
+        system: [{ type: 'text', text: 'You are Nod.' }],
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes(JSON.stringify(reply)));
+  },
+);
+
 test('Claude Code Windows shims resolve to the native binary or the node launcher', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-claude-win-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const shim = join(directory, 'claude.cmd');
-  const target = join(
-    directory,
-    'node_modules',
-    '@anthropic-ai',
-    'claude-code',
-    'bin',
-    'claude.exe',
-  );
-  await mkdir(path.dirname(target), { recursive: true });
-  await writeFile(target, Buffer.from([0x4d, 0x5a, 0x90, 0x00]));
+  const installed = join(directory, 'node_modules', '@anthropic-ai', 'claude-code');
+  const native = join(installed, 'bin', 'claude.exe');
+  const script = join(installed, 'cli.js');
+  await mkdir(path.dirname(native), { recursive: true });
+  await writeFile(native, Buffer.from([0x4d, 0x5a, 0x90, 0x00]));
+  await writeFile(script, '#!/usr/bin/env node\nconsole.log("claude")\n');
+  const npmShim =
+    '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n';
   await writeFile(
     shim,
-    '@ECHO off\r\n@"%~dp0node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" %*\r\n',
+    `${npmShim}"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n`,
   );
-  assert.deepEqual(claudeInvocation(shim, 'win32'), { file: target, args: [] });
-  await writeFile(target, '#!/usr/bin/env node\nconsole.log("claude")\n');
-  assert.deepEqual(claudeInvocation(shim, 'win32'), {
-    file: process.execPath,
-    args: [target],
-  });
+  assert.deepEqual(claudeInvocation(shim, 'win32'), { file: native, args: [] });
+  await writeFile(
+    shim,
+    `${npmShim}\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n`,
+  );
+  assert.deepEqual(claudeInvocation(shim, 'win32'), { file: process.execPath, args: [script] });
   assert.deepEqual(claudeInvocation(shim, 'linux'), { file: shim, args: [] });
 });
 

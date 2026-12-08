@@ -79,7 +79,7 @@ type AuthStatus = z.infer<typeof authStatusSchema>;
 
 const versionCache = new Map<string, number[] | undefined>();
 
-function cliVersion(command: string, env: NodeJS.ProcessEnv): number[] | undefined {
+function cliVersion(command: string): number[] | undefined {
   let key: string;
   try {
     const stat = statSync(command);
@@ -92,7 +92,7 @@ function cliVersion(command: string, env: NodeJS.ProcessEnv): number[] | undefin
     try {
       const invocation = claudeInvocation(command);
       const out = execFileSync(invocation.file, [...invocation.args, '--version'], {
-        env,
+        env: launchEnv(invocation, claudeChildEnv()),
         timeout: 8000,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
@@ -145,7 +145,9 @@ export function claudeInvocation(
   let target = command;
   if (/\.(cmd|bat)$/i.test(command)) {
     try {
-      const match = /"%~dp0([^"]+)"/.exec(readFileSync(command, 'utf8'));
+      const match = [...readFileSync(command, 'utf8').matchAll(/"%(?:~dp0|dp0%)\\?([^"]+)"/g)].at(
+        -1,
+      );
       if (match) target = join(dirname(command), match[1]!.replaceAll('\\', '/'));
     } catch {}
   }
@@ -153,9 +155,16 @@ export function claudeInvocation(
   return { file: target, args: [] };
 }
 
+function launchEnv(invocation: { file: string }, env: NodeJS.ProcessEnv = process.env) {
+  return invocation.file === process.execPath ? { ...env, ELECTRON_RUN_AS_NODE: '1' } : env;
+}
+
 function claudeSpawn(command: string, args: string[], options: Parameters<typeof spawn>[2]) {
   const invocation = claudeInvocation(command);
-  return spawn(invocation.file, [...invocation.args, ...args], options);
+  return spawn(invocation.file, [...invocation.args, ...args], {
+    ...options,
+    env: launchEnv(invocation, options.env),
+  });
 }
 
 export function resolveClaudeCli(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -173,7 +182,7 @@ export function resolveClaudeCli(env: NodeJS.ProcessEnv = process.env): string |
     for (const name of names) {
       const candidate = join(prefix, name);
       if (!executable(candidate)) continue;
-      const version = cliVersion(candidate, env);
+      const version = cliVersion(candidate);
       if (version && atLeast(version, minimumVersion)) return candidate;
       fallback ??= candidate;
     }
@@ -231,15 +240,6 @@ export function claudeChildEnv(configDir?: string): NodeJS.ProcessEnv {
     DISABLE_COMPACT: '1',
     ENABLE_TOOL_SEARCH: 'false',
   });
-  const config = env.CLAUDE_CONFIG_DIR ?? (home ? join(home, '.claude') : undefined);
-  if (config) {
-    const lock = join(config, '.oauth_refresh.lock');
-    try {
-      const stat = statSync(lock);
-      if (stat.isDirectory() && Date.now() - stat.mtimeMs > 60_000)
-        rmSync(lock, { recursive: false });
-    } catch {}
-  }
   return env;
 }
 
@@ -249,7 +249,13 @@ function runClaude(command: string, args: string[], env: NodeJS.ProcessEnv, time
     execFile(
       invocation.file,
       [...invocation.args, ...args],
-      { env, timeout, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+      {
+        env: launchEnv(invocation, env),
+        timeout,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
         if (error && (error as NodeJS.ErrnoException).code === 'ENOENT') return reject(error);
         resolve({ stdout: stdout ?? '', stderr: stderr ?? '', code: error ? 1 : 0 });
@@ -302,11 +308,11 @@ function planCredential(status: AuthStatus, configDir?: string): ClaudeCliCreden
 export async function claudeSignIn(input: {
   signal: AbortSignal;
   previous?: ModelCredential;
-}): Promise<{ url?: string; state: string; result: Promise<ModelCredential> }> {
+}): Promise<{ state: string; result: Promise<ModelCredential> }> {
   const command = resolveClaudeCli();
   if (!command)
     throw new ModelAuthError(installHint, false, { cause: { reason: 'claude_cli_missing' } });
-  const version = cliVersion(command, process.env);
+  const version = cliVersion(command);
   if (version && !atLeast(version, minimumVersion))
     throw new ModelAuthError(
       `Claude Code ${version.join('.')} is too old. Run \`claude update\`, then connect again.`,
@@ -322,10 +328,6 @@ export async function claudeSignIn(input: {
     (status.apiProvider ?? 'firstParty') === 'firstParty'
   )
     return { state, result: Promise.resolve(planCredential(status, configDir)) };
-  let foundUrl!: (url: string | undefined) => void;
-  const urlReady = new Promise<string | undefined>((resolve) => {
-    foundUrl = resolve;
-  });
   const result = new Promise<ModelCredential>((resolve, reject) => {
     const child = claudeSpawn(command, ['auth', 'login', '--claudeai'], {
       env: claudeChildEnv(configDir),
@@ -333,25 +335,11 @@ export async function claudeSignIn(input: {
       windowsHide: true,
     });
     let output = '';
-    let announced = false;
     const watch = (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-16_000);
-      if (announced) return;
-      const match = /https:\/\/[^\s"'<>]+/.exec(output);
-      if (match) {
-        announced = true;
-        foundUrl(match[0]);
-      }
     };
     child.stdout!.on('data', watch);
     child.stderr!.on('data', watch);
-    const timer = setTimeout(() => {
-      if (!announced) {
-        announced = true;
-        foundUrl(undefined);
-      }
-    }, 4000);
-    timer.unref();
     const abort = () => {
       child.kill('SIGKILL');
       reject(
@@ -360,9 +348,7 @@ export async function claudeSignIn(input: {
     };
     input.signal.addEventListener('abort', abort, { once: true });
     child.on('error', (error) => {
-      clearTimeout(timer);
       input.signal.removeEventListener('abort', abort);
-      foundUrl(undefined);
       reject(
         new ModelAuthError(`Claude Code could not start: ${error.message}`, false, {
           cause: error,
@@ -370,9 +356,7 @@ export async function claudeSignIn(input: {
       );
     });
     child.on('close', () => {
-      clearTimeout(timer);
       input.signal.removeEventListener('abort', abort);
-      if (!announced) foundUrl(undefined);
       if (input.signal.aborted) return;
       void readAuthStatus(command, configDir).then(
         (next) => {
@@ -395,8 +379,7 @@ export async function claudeSignIn(input: {
     });
   });
   result.catch(() => {});
-  const url = await urlReady;
-  return { ...(url ? { url } : {}), state, result };
+  return { state, result };
 }
 
 export async function claudeCliRefresh(
@@ -407,7 +390,7 @@ export async function claudeCliRefresh(
     throw new ModelAuthError(installHint, true, { cause: { reason: 'claude_cli_missing' } });
   const status = await readAuthStatus(command, credential.configDir);
   if (!status)
-    throw new ModelAuthError(reconnectClaude, true, {
+    throw new ModelAuthError('Claude Code did not report its sign-in status. Try again.', false, {
       cause: { reason: 'claude_status_unreadable' },
     });
   const next = planCredential(status, credential.configDir);
@@ -888,6 +871,7 @@ function startRelay(input: {
         }),
       );
       const reader = response.body.getReader();
+      const decoder = new TextDecoder();
       let pending = '';
       const rewrite = (line: string) => {
         if (!line.startsWith('data:')) return line;
@@ -914,7 +898,7 @@ function startRelay(input: {
           if (done) break;
           const chunk = Buffer.from(value);
           res.write(chunk);
-          pending += chunk.toString('utf8');
+          pending += decoder.decode(value, { stream: true });
           let index;
           while ((index = pending.indexOf('\n')) >= 0) {
             const line = pending.slice(0, index);
@@ -922,6 +906,7 @@ function startRelay(input: {
             toPi.write(`${rewrite(line)}\n`);
           }
         }
+        pending += decoder.decode();
         if (pending) toPi.write(rewrite(pending));
       } catch (error) {
         if (!signal.aborted) fail(error instanceof Error ? error : new Error(String(error)));
@@ -960,6 +945,7 @@ export function createClaudeCodeFetch(
     nativeModel?: (id: string) => string;
     concurrency?: number;
     startTimeoutMs?: number;
+    onRequest?: () => void;
   } = {},
 ): typeof fetch {
   const upstream = options.upstream ?? 'https://api.anthropic.com';
@@ -1070,6 +1056,7 @@ export function createClaudeCodeFetch(
             nod: {
               command: process.execPath,
               args: [join(directory, 'inert-mcp.cjs'), join(directory, 'tools.json')],
+              env: { ELECTRON_RUN_AS_NODE: '1' },
             },
           },
         };
@@ -1081,6 +1068,7 @@ export function createClaudeCodeFetch(
         signal,
         onNativeRequest: () => {
           nativeRequest = true;
+          options.onRequest?.();
         },
       });
       const env = claudeChildEnv(options.configDir);

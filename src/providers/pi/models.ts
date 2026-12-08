@@ -1407,15 +1407,6 @@ export async function createPiModelRuntime(
     ) as unknown as ProviderModelConfig[],
   });
   await runtime.refresh({ allowNetwork: false });
-  const claudeTransport = claudeCli
-    ? createClaudeCodeFetch({
-        configDir: claudeCli.configDir,
-        nativeModel: (id) => {
-          const known = runtime.getModel(provider, id);
-          return known && known.contextWindow >= 1_000_000 ? `${id}[1m]` : id;
-        },
-      })
-    : undefined;
   const textModel = access.textModel
     ? runtime.getModel(provider, access.textModel.definition.choice.id)
     : undefined;
@@ -1456,6 +1447,16 @@ export async function createPiModelRuntime(
       silenceTimer = setTimeout(() => silence.abort(), quiet.ms);
       silenceTimer.unref?.();
     };
+    const claudeTransport = claudeCli
+      ? createClaudeCodeFetch({
+          configDir: claudeCli.configDir,
+          nativeModel: (id) => {
+            const known = runtime.getModel(provider, id);
+            return known && known.contextWindow >= 1_000_000 ? `${id}[1m]` : id;
+          },
+          onRequest: () => armSilence(false),
+        })
+      : undefined;
     const guardedFetch =
       usesServerAddress(access.provider) ||
       access.provider === 'radius' ||
@@ -1630,7 +1631,7 @@ export async function createPiModelRuntime(
             : null;
         });
         phase = 'payload';
-        armSilence(false);
+        if (!claudeTransport) armSilence(false);
         return prepared;
       },
     });

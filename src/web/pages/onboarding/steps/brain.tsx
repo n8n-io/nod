@@ -276,7 +276,7 @@ function Waiting({ c }: { c: Connect }) {
       <Spinner />
       <p className="ob-brain-wait">
         {c.flow.signIn && !c.flow.signIn.url
-          ? 'Finish signing in in the Claude Code window, then come back here.'
+          ? 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then come back here.'
           : 'Finish signing in, then come back here.'}
       </p>
       <Button

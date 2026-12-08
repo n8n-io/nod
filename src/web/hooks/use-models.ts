@@ -258,7 +258,6 @@ export function useModelSignIn(
       if (url) {
         if (desktop) await openConnection(url);
         else if (popup) popup.location.replace(url);
-        else window.open(url, '_blank', 'noopener,noreferrer');
       }
     } catch (cause) {
       popup?.close();
