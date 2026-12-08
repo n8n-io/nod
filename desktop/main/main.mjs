@@ -533,9 +533,7 @@ async function readWslInstall() {
   return JSON.parse(await readFile(wslInstallMarker(), 'utf8'));
 }
 
-function showWslRestart() {
-  const message =
-    'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.';
+function showWslStep(message) {
   if (
     computerState?.error?.code === 'NOD_WSL_REQUIRED' &&
     computerState.error.message !== message
@@ -548,16 +546,37 @@ function showWslRestart() {
   else update({ phase: 'error', message, error: message, needsWsl: false });
 }
 
+const showWslRestart = () =>
+  showWslStep(
+    'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
+  );
+
+const wslHypervisorMissing = () =>
+  (status.runtime?.phase === 'error' ? status.runtime.failure : status.failure)?.wslCode ===
+  'HCS_E_HYPERV_NOT_INSTALLED';
+
+const showWslHypervisorMissing = () =>
+  showWslStep(
+    'WSL is installed, but Windows can’t start its virtual machine on this PC (HCS_E_HYPERV_NOT_INSTALLED), so installing WSL again won’t help. Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
+  );
+
+let wslInstalledBeforeBoot = false;
+
 async function installWslOnce() {
   if (process.platform !== 'win32' || remoteConnection || quitting) return;
   if (!welcomePassed && !onboardingCompleted) return;
   if (wslInstalled) return showWslRestart();
+  if (wslInstalledBeforeBoot && wslHypervisorMissing()) return showWslHypervisorMissing();
   if (wslInstall) return;
   wslInstall = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
     if (marker && !marker.readyAt && Date.parse(marker.installedAt) > bootedAt) {
       wslInstalled = true;
       return showWslRestart();
+    }
+    if (marker?.installedAt && !marker.readyAt) {
+      wslInstalledBeforeBoot = true;
+      if (wslHypervisorMissing()) return showWslHypervisorMissing();
     }
     if (marker) return;
     await installWslWith('automatic');

@@ -2153,6 +2153,73 @@ test('a WSL install still waiting for a restart shows the restart step instead o
   }
 });
 
+test('a WSL install that still has no hypervisor after a restart stops offering Install WSL', async (t) => {
+  for (const wslCode of ['HCS_E_HYPERV_NOT_INSTALLED', 'HCS_E_SERVICE_NOT_AVAILABLE']) {
+    const blocked = wslCode === 'HCS_E_HYPERV_NOT_INSTALLED';
+    let installs = 0;
+    let attempts = 0;
+    const f = await runningDesktop(
+      t,
+      async (resource, options) =>
+        new URL(resource).pathname === '/api/account' && options?.method === 'PATCH'
+          ? Response.json({ settings: { usageData: true } })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        platform: 'win32',
+        allowStart: true,
+        installWsl: async () => {
+          installs++;
+        },
+        prepareRuntime: async () => {
+          attempts++;
+          throw Object.assign(new Error('Synthetic WSL start failure'), {
+            code: 'NOD_WSL_REQUIRED',
+            wslCode,
+          });
+        },
+      },
+    );
+    const settled = (count) =>
+      waitFor(
+        () => {
+          assert.equal(attempts, count);
+          assert.equal(f.status().runtime?.phase, 'error');
+          assert.equal(f.status().runtime?.needsWsl, !blocked);
+          if (blocked) {
+            assert.match(f.status().runtime?.message ?? '', /^WSL is installed.*virtualization/);
+            assert.equal(
+              f.children[0].sent.filter((message) => message.type === 'nod-runtime').at(-1)?.error
+                ?.message,
+              f.status().runtime.message,
+            );
+          }
+        },
+        { attempts: 80, interval: 10 },
+      );
+    try {
+      await mkdir(f.profileRoot, { recursive: true });
+      await writeFile(
+        join(f.profileRoot, 'wsl-install.json'),
+        JSON.stringify({
+          requestedAt: '2020-01-01T10:00:00.000Z',
+          installedAt: '2020-01-01T10:05:00.000Z',
+          trigger: 'manual',
+        }),
+      );
+      await f.storage.store.save({ welcome: { usageData: true, continued: true } });
+      await f.launch();
+      await f.prepare();
+      await settled(1);
+      await f.prepare({ retry: true });
+      await settled(2);
+      assert.equal(installs, 0);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test('an install from before this version without WSL is asked once more when a chat window opens', async (t) => {
   const prompts = [];
   let wslWorks = false;
