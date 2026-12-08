@@ -232,6 +232,12 @@ function proxyRequestFailure(
 
 function connectionFailure(phase: IntegrationConnectionError['phase'], signal?: AbortSignal) {
   return (error: unknown): never => {
+    const cause =
+      !signal?.aborted && error instanceof Error && error.cause instanceof APIError
+        ? error.cause
+        : error;
+    const blocked = cause instanceof APIError ? blockedRequest(`app ${phase}`, cause) : undefined;
+    if (blocked) throw blocked;
     const failure = proxyRequestFailure(error, signal);
     if (failure)
       throw new IntegrationConnectionError(

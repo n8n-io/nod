@@ -43,13 +43,11 @@ export function blockedRequest(
   subject: string,
   response: { status: number; headers?: Headers | null },
 ) {
-  if (
-    response.status !== 403 ||
-    response.headers?.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'text/html'
-  )
-    return;
-  const ray = response.headers.get('cf-ray');
+  if (response.status !== 403) return;
+  const contentType = response.headers?.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  const ray = response.headers?.get('cf-ray');
   const rayId = ray && /^[0-9a-f]{16}-[A-Z]{3}$/i.test(ray) ? ray : undefined;
+  if (contentType !== 'text/html' && !rayId) return;
   return Object.assign(
     new Error(
       `The ${subject} received HTTP 403 at ${new Date().toISOString()}${rayId ? ` (Cloudflare Ray ID 0x${rayId})` : ''}.`,

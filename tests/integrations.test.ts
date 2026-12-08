@@ -2816,6 +2816,18 @@ test('managed integration requests bind SDK calls to a private persisted install
       },
     );
   }
+  uploadBlock = new Headers({
+    'content-type': 'text/plain; charset=UTF-8',
+    'cf-ray': '230b030023ae2822-SJC',
+  });
+  await assert.rejects(
+    session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+    (error: Error & { status?: number }) => {
+      assert.equal(error.status, 403);
+      assert.match(error.message, /\(Cloudflare Ray ID 0x230b030023ae2822-SJC\)/);
+      return true;
+    },
+  );
   uploadBlock = undefined;
   uploadRefusal = { error: 'synthetic-private-detail', status: 403 };
   await assert.rejects(
