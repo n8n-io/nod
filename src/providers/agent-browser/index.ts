@@ -629,6 +629,20 @@ export function createAgentBrowserComputer(options: {
     forgetTabs(state);
   }
 
+  async function killOwnerDaemon() {
+    if (!owner.socketDir) return;
+    const base = resolve(owner.socketDir, browserSessionId(ownerSession));
+    const socket = `${base}.sock`;
+    const pidFile = `${base}.pid`;
+    const daemon = Number(await readFile(pidFile, 'utf8').catch(() => ''));
+    await killGroups(
+      (await owned(daemon, 'environ', `AGENT_BROWSER_SESSION=${browserSessionId(ownerSession)}\0`))
+        ? [daemon]
+        : [],
+    );
+    await Promise.all([socket, pidFile].map((path) => rm(path, { force: true })));
+  }
+
   async function restartOwner(state: BrowserState, signal?: AbortSignal) {
     const stopped = new Promise<never>((_, reject) =>
       signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -658,6 +672,7 @@ export function createAgentBrowserComputer(options: {
         owner.watch?.close();
         delete owner.cdpUrl;
         await killGroups([browser]);
+        await killOwnerDaemon();
         return true;
       })().finally(() => delete owner.restart);
       return await Promise.race([owner.restart, stopped]);
@@ -2774,6 +2789,7 @@ export function createAgentBrowserComputer(options: {
       const results = await Promise.allSettled([...browsers.keys()].map((id) => closeBrowser(id)));
       owner.watch?.close();
       if (owner.cdpUrl) await ownerCommand(['close']).catch(() => {});
+      await killOwnerDaemon();
       await rm(cacheRoot, { recursive: true, force: true }).catch(() => {});
       await owner.proxy?.dispose();
       if (results.some((result) => result.status === 'rejected'))
