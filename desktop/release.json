@@ -3,5 +3,8 @@
   "previousTag": "nod-v0.10.10",
   "source": "3283c17b76a36da52036c60d7be18c108ca4a038",
   "highlights": "## 📅 Clearer schedule approvals and run costs\n\nWhen Nod suggests a schedule, the approval now reads in plain language instead of raw settings. Approving saves the schedule for reading and drafting. Actions like sending or booking still need your own instruction or standing rule.\n\nSchedule confirmations now appear as a short message instead of a card. Recurring schedules also show the expected cost of one run beside the monthly estimate.\n\n## 🛠️ Clearer error notices in chat\n\nWhen a schedule misses a run or a model request fails, Nod explains the cause in one sentence with a direct action button, such as **Add credits**, **Reconnect**, **Choose another model**, **Try again**, or **Send report**. Open **Details** if you want the full error.\n\n## Also in this release\n\n- **Connected apps first:** When you ask about one of your accounts, Nod now tries your connected app or offers to connect it before opening the website.\n- **Right-to-left languages and onboarding:** Messages in Arabic, Hebrew, and other right-to-left scripts align right to left. First-week starter ideas now try to match your chat language.\n- **Chat and info cards:** Opening a reply notification no longer shows **Return to previous position** when you are already at the bottom. Long values in info cards stack cleanly.\n- **Stability and Windows updates:** Better recovery after local engine or browser disconnects, accent-tolerant saved-login search, and Windows updates that roll back cleanly if an install is interrupted.",
-  "video": null
+  "video": {
+    "url": "https://github.com/user-attachments/assets/6b7d46b8-d4eb-48f1-be14-75f0b48a2385",
+    "releaseSha256": "9c7b0df44e2a1fc014008dd3670789725e9ba2ef8f3396dea5ee51bd3a586a63"
+  }
 }
