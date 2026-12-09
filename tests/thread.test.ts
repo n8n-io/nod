@@ -15727,9 +15727,9 @@ test(
       [randomUUID(), ownerId, mainTurnId, randomUUID(), bot1TurnId, bot1Id],
     );
     await f.pool.query(
-      `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,state,step_index,steps,revision,applied_revision) VALUES
-       ($1,$2,$3,$4,NULL,'open',0,'["a"]',1,1),
-       ($5,$2,$6,$4,$7,'done',1,'["a","b"]',2,2)`,
+      `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,state,step_index,steps,revision,applied_revision,updated_at) VALUES
+       ($1,$2,$3,$4,NULL,'open',0,'["a"]',1,1,now()-interval '2 minutes'),
+       ($5,$2,$6,$4,$7,'done',1,'["a","b"]',2,2,now()-interval '1 minute')`,
       [randomUUID(), ownerId, mainTurnId, sessionId, randomUUID(), bot1TurnId, bot1Id],
     );
     await f.pool.query(
