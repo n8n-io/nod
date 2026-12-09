@@ -16003,6 +16003,9 @@ test('a web search label keeps a known secret out even when operators or quotes 
     { detail: 'fernway [hidden]' },
   );
   assert.deepEqual(webTarget('skills', { action: 'list' }, String), {});
+  assert.deepEqual(webTarget('skills', { action: 'save', name: 'fernway-invoice' }, String), {
+    detail: 'fernway invoice',
+  });
   assert.deepEqual(
     webTarget('skills', { action: 'read', name: 'browser' }, String, (name) => name === 'browser'),
     {},
@@ -16153,15 +16156,20 @@ test(
         ),
       );
       await pool.query(
-        "INSERT INTO turn_events(turn_id,type,summary,detail) VALUES($1,'tool_complete','skills',NULL),($1,'tool_complete','skills','fernway invoice')",
+        "INSERT INTO turn_events(turn_id,type,summary,detail) VALUES($1,'tool_complete','skills',NULL),($1,'tool_complete','skills','fernway invoice'),($1,'tool_complete','skills save','fernway refund')",
         [chat],
       );
       const skillActions = (await live()).recent;
       assert.ok(
         skillActions?.some((entry) => entry.summary === 'Used your “fernway invoice” skill'),
       );
+      assert.ok(
+        skillActions?.some((entry) => entry.summary === 'Saved your “fernway refund” skill'),
+      );
       assert.ok(!skillActions?.some((entry) => entry.summary === 'Used a skill'));
-      await pool.query("DELETE FROM turn_events WHERE turn_id=$1 AND summary='skills'", [chat]);
+      await pool.query("DELETE FROM turn_events WHERE turn_id=$1 AND summary LIKE 'skills%'", [
+        chat,
+      ]);
       const mainRun = randomUUID();
       const helperRun = randomUUID();
       const recentCall = randomUUID();

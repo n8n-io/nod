@@ -429,6 +429,8 @@ const tools: Record<string, string> = {
   'manage apps': 'Checked connected apps',
   'manage personal context': 'Checked schedules or memory',
   skills: 'Used a skill',
+  'skills save': 'Saved a skill',
+  'skills patch': 'Updated a skill',
   'send message': 'Sent you a message',
   'follow up': 'Queued a follow-up',
   delegate: 'Started a helper',

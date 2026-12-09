@@ -5,6 +5,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   addedSkillChars,
+  addedSkillDescriptionChars,
   skillDescriptionChars,
   type AddedSkill,
   type AddedSkillPreview,
@@ -12,7 +13,7 @@ import {
 } from '../shared/memory.ts';
 import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
 import { hiddenOrder, skillSlug, visibleText } from './learned-skills.ts';
-import { addedSkillBody, skillDescription, skillName, unsafe } from './memory-tree.ts';
+import { addedSkillBody, addedSkillDescription, skillName, unsafe } from './memory-tree.ts';
 
 const maxAdded = 40;
 const pasted = 'Pasted in Settings';
@@ -173,9 +174,9 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
   const described = fields.get('description') ?? '';
   if (!described)
     fail('The skill needs a line that says when to use it. Add a description: line at the top.');
-  if (described.length > skillDescriptionChars)
+  if (described.length > addedSkillDescriptionChars)
     fail(
-      `Its description is ${described.length} characters. Nod keeps descriptions up to ${skillDescriptionChars}.`,
+      `Its description is ${described.length.toLocaleString('en')} characters. Nod keeps descriptions up to ${addedSkillDescriptionChars.toLocaleString('en')}.`,
     );
   const kept = leaveOut(rest);
   if (!kept.body) fail('The skill has no steps.');
@@ -183,7 +184,7 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
     fail(
       `The skill is ${kept.body.length.toLocaleString('en')} characters. Nod keeps skills up to ${addedSkillChars.toLocaleString('en')}.`,
     );
-  const description = skillDescription.safeParse(described);
+  const description = addedSkillDescription.safeParse(described);
   const body = addedSkillBody.safeParse(kept.body);
   if (!description.success || !body.success) fail('The skill holds characters Nod can’t keep.');
   if (unsafe(description.data, body.data))
@@ -206,8 +207,15 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
   };
 }
 
+function indexed(description: string) {
+  if (description.length <= skillDescriptionChars) return description;
+  const cut = description.slice(0, skillDescriptionChars - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > skillDescriptionChars / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 function keepable(skill: { name: string; description: string; body: string }) {
-  const description = skillDescription.safeParse(skill.description);
+  const description = addedSkillDescription.safeParse(skill.description);
   const body = addedSkillBody.safeParse(skill.body);
   if (
     !skillName.safeParse(skill.name).success ||
@@ -629,9 +637,10 @@ export async function createAddedSkills(
       "DELETE FROM added_skill_drafts WHERE owner_id=$1 AND created_at < now() - interval '1 day'",
       [owner],
     );
-    return (await rows())
-      .filter(inUse)
-      .map(({ name, description }) => ({ name, description: `${description} (added skill)` }));
+    return (await rows()).filter(inUse).map(({ name, description }) => ({
+      name,
+      description: `${indexed(description)} (added skill)`,
+    }));
   }
 
   async function read(name: string) {

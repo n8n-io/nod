@@ -1848,6 +1848,10 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     () => previewSkill(`${head}${'x'.repeat(20_001)}`, 'x'),
     /20,001 characters.*20,000/,
   );
+  assert.throws(
+    () => previewSkill(`---\nname: Flow\ndescription: ${'words '.repeat(180)}\n---\nSteps.`, 'x'),
+    /1,079 characters.*1,024/,
+  );
   assert.equal(
     previewSkill(`${head}Steps.\n\n\`\`\`sh\n${'echo x\n'.repeat(1000)}\`\`\``, 'x').body,
     'Steps.',
@@ -1856,10 +1860,6 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     () =>
       previewSkill(`${head}Sign in with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789.`, 'x'),
     /keys/,
-  );
-  assert.throws(
-    () => previewSkill(`---\nname: Flow\ndescription: ${'d'.repeat(201)}\n---\nSteps.`, 'x'),
-    /201 characters/,
   );
   assert.equal(
     skillFileUrl('https://github.com/fernway/skills/tree/main/invoice'),
@@ -1955,6 +1955,22 @@ test(
     await added.add({ text: text('Long flow', 'Step.\n'.repeat(3000)), hash: long.hash });
     assert.equal((await skills.read('long-flow')).body, long.body);
     await added.forget('long-flow');
+    const wordy = 'Use when I ask for a Fernway report ' + 'and its synthetic details '.repeat(30);
+    const described = await added.preview({
+      text: `---\nname: Wordy flow\ndescription: ${wordy}\n---\nSteps.`,
+    });
+    assert.equal(described.description, wordy.trim());
+    await added.add({
+      text: `---\nname: Wordy flow\ndescription: ${wordy}\n---\nSteps.`,
+      hash: described.hash,
+    });
+    const listed = (await skills.index()).find((skill) => skill.name === 'wordy-flow')!.description;
+    assert.ok(listed.length <= 200 + ' (added skill)'.length);
+    assert.match(
+      listed,
+      /^Use when I ask for a Fernway report and its synthetic.*\S… \(added skill\)$/,
+    );
+    await added.forget('wordy-flow');
     await assert.rejects(
       skills.learn(
         {
@@ -2097,6 +2113,8 @@ test(
       events.map(({ properties }) => [properties.operation, properties.actor]),
       [
         ['create', 'owner'],
+        ['create', 'owner'],
+        ['forget', 'owner'],
         ['create', 'owner'],
         ['forget', 'owner'],
         ['save', 'agent'],

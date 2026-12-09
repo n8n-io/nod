@@ -3,6 +3,7 @@ export const noteChars = 4000;
 export const skillDescriptionChars = 200;
 export const skillChars = 6000;
 export const addedSkillChars = 20_000;
+export const addedSkillDescriptionChars = 1024;
 
 export type MemoryArea = (typeof memoryAreas)[number];
 export const areaLabels: Record<MemoryArea, string> = {

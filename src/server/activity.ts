@@ -118,13 +118,20 @@ const toolLabels = new Map([
   ['share file', 'Preparing a file'],
 ]);
 
+const skillVerbs: Record<string, [string, string]> = {
+  skills: ['Reading', 'Used'],
+  'skills save': ['Saving', 'Saved'],
+  'skills patch': ['Updating', 'Updated'],
+};
+
 function labelTool(tool: string, site: string | null, detail: string | null, done: boolean) {
   if (tool === 'web search' && detail)
     return { tool: `${done ? 'Searched' : 'Searching'} “${detail}”`, site: null };
   if (tool === 'fetch content' && site)
     return { tool: `${done ? 'Read' : 'Reading'} ${site}`, site: null };
-  if (tool === 'skills' && detail)
-    return { tool: `${done ? 'Used' : 'Reading'} your “${detail}” skill`, site: null };
+  const skillVerb = skillVerbs[tool];
+  if (skillVerb && detail)
+    return { tool: `${skillVerb[done ? 1 : 0]} your “${detail}” skill`, site: null };
   const label = done ? toolTitle(tool) : !site ? toolLabels.get(tool) : undefined;
   return { ...(label ? { tool: label } : {}), site };
 }

@@ -232,10 +232,11 @@ export function webTarget(
     return text ? { detail: shorten(text, 40) } : {};
   }
   if (name === 'skills')
-    return input.action === 'read' &&
-      typeof input.name === 'string' &&
+    return typeof input.name === 'string' &&
       input.name.trim() &&
-      !guide(input.name.trim())
+      (input.action === 'save' ||
+        input.action === 'patch' ||
+        (input.action === 'read' && !guide(input.name.trim())))
       ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 40) }
       : {};
   if (name !== 'fetch_content') return {};
@@ -745,10 +746,11 @@ export function createAgentRuntime(dependencies: {
         }
         const id = randomUUID();
         const started = performance.now();
+        const action = (params as { action?: unknown } | null)?.action;
         const eventLabel =
-          (name === 'browser' || name === 'computer') &&
-          typeof (params as { action?: unknown })?.action === 'string'
-            ? `${label} ${(params as { action: string }).action}`
+          ((name === 'browser' || name === 'computer') && typeof action === 'string') ||
+          (name === 'skills' && (action === 'save' || action === 'patch'))
+            ? `${label} ${String(action)}`
             : label;
         const redactCommand = name === 'bash' ? dependencies.redactCommand : undefined;
         const commandLine = (params as { command?: unknown } | null)?.command;
@@ -808,7 +810,11 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await untilAborted(pendingReplies, signal);
           assertActive();
-          await context.emit('tool_start', label, event({ command }));
+          await context.emit(
+            'tool_start',
+            name === 'skills' ? eventLabel : label,
+            event({ command }),
+          );
           assertActive();
           const reply =
             name === 'send_message'

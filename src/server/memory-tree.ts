@@ -5,6 +5,7 @@ import {
   memoryAreas,
   noteChars,
   addedSkillChars,
+  addedSkillDescriptionChars,
   skillChars,
   skillDescriptionChars,
   type MemorySource,
@@ -71,6 +72,7 @@ export const skillName = z
 export const skillDescription = line(skillDescriptionChars);
 export const skillBody = lines(skillChars);
 export const addedSkillBody = lines(addedSkillChars);
+export const addedSkillDescription = line(addedSkillDescriptionChars);
 const skillVersionSchema = z.object({
   version: z.number().int().positive(),
   description: skillDescription,
