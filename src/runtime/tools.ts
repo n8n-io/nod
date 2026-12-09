@@ -557,6 +557,12 @@ export const toolDefinitions = {
       presentation: Type.Optional(presentation),
       replyToMessageId: Type.Optional(Type.String({ pattern: '^[0-9a-fA-F-]{36}$' })),
       intent: Type.Optional(literals(['update', 'final', 'handoff'])),
+      scheduleCompleted: Type.Optional(
+        Type.Literal(true, {
+          description:
+            'Use with final when a fallback fulfills a schedule after a connection refusal.',
+        }),
+      ),
     }),
     true,
   ),
@@ -617,7 +623,7 @@ export const toolDefinitions = {
   ),
   browser: defineTool(
     'browser',
-    'Control the private browser for single actions. open {url}; snapshot {selector?,offset?} returns full page text and @eN refs; selector takes a current @eN ref, or CSS only for an element without one; click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector} or {points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog {text?}/dismiss_dialog; evaluate {script} runs one JavaScript expression. screenshot returns an image; share_screenshot {name?} stages an image for delivery. Coordinates x,y are fractions of a fresh screenshot. Never type secrets. download {url?|selector?,name?} saves a file; with neither it uses the open PDF or last download. Click document controls and inspect before downloading. Background files stay private until share_file. handoff {text} gives the owner control and pauses; state the needed action, then inspect after handback. Never send a /browser link. waitMs allows slow pages. On the same URL, actions return only changed lines; call snapshot for the full page (up to 40,000 characters with link addresses). Prefer browser_run when running multiple actions, loops or conditionals.',
+    'Control the private browser for single actions. Prefer a connected app or MCP account that can do the work. open {url}; snapshot {selector?,offset?} returns full page text and @eN refs; selector takes a current @eN ref, or CSS only for an element without one; click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector} or {points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog {text?}/dismiss_dialog; evaluate {script} runs one JavaScript expression. screenshot returns an image; share_screenshot {name?} stages an image for delivery. Coordinates x,y are fractions of a fresh screenshot. Never type secrets. download {url?|selector?,name?} saves a file; with neither it uses the open PDF or last download. Click document controls and inspect before downloading. Background files stay private until share_file. handoff {text} gives the owner control and pauses; state the needed action, then inspect after handback. Never send a /browser link. waitMs allows slow pages. On the same URL, actions return only changed lines; call snapshot for the full page (up to 40,000 characters with link addresses). Prefer browser_run when running multiple actions, loops or conditionals.',
     Type.Object({
       action: literals([
         'handoff',
@@ -823,7 +829,7 @@ export const toolDefinitions = {
   ),
   memory: defineTool(
     'memory',
-    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
+    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. A folder or app the owner wants Nod kept out of is not a rule: add it with the files or computer tool, action keep_out, found with tool_search if needed. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
     Type.Object({
       action: literals(memoryActions),
       args: Type.Record(Type.String(), Type.Unknown()),
@@ -840,7 +846,7 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs); model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
+    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs), keep the owner\'s requested action as asked (a request to send, pay or book stays one; never add a hold or confirmation step they did not ask for, the server asks for approvals), and say when the work comes from a flagged item or notification; model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -924,10 +930,11 @@ export const toolDefinitions = {
   ),
   share_file: defineTool(
     'share_file',
-    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share once.',
+    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Artifacts, except contact cards (.vcf) and location.json. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives version {id,version,type}. To update an entry from a file at another path, such as a copy in workspaceAttachments, pass its version id as artifact.',
     Type.Object({
       path: Type.String(),
       name: Type.Optional(Type.String()),
+      artifact: Type.Optional(uuid),
     }),
     true,
   ),
@@ -1528,6 +1535,12 @@ export function nodTools(
           : [],
     },
     bind(toolDefinitions.send_message, async (p) => {
+      if (p.scheduleCompleted && !p.text.trim() && p.presentation === undefined)
+        return {
+          delivered: true,
+          presentation: 'none',
+          message: 'Recorded that the scheduled work is complete.',
+        };
       const visual =
         p.presentation === undefined
           ? undefined
@@ -1865,7 +1878,7 @@ export function nodTools(
         };
       return result;
     }),
-    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name)),
+    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name, p.artifact)),
     bind(toolDefinitions.create_audio, async (p) => {
       if (!context.createAudio)
         throw new Error('Audio generation is not available in this runtime.');

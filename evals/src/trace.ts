@@ -40,6 +40,16 @@ export interface ChatMessage {
   handoff?: boolean;
 }
 
+export function replyText(message: Pick<ChatMessage, 'text' | 'presentation' | 'answerChoices'>) {
+  const parsed = message.presentation
+    ? presentationSchema.safeParse(message.presentation)
+    : undefined;
+  const card = parsed?.success ? presentationText(parsed.data).trim() : '';
+  const text = [message.text.trim(), card].filter(Boolean).join('\n\n');
+  const choices = answerChoicesSchema.safeParse(message.answerChoices);
+  return choices.success ? questionWithChoices(text, choices.data) : text;
+}
+
 export interface Run {
   api: Session['api'];
   proactivity: Session['proactivity'];
@@ -58,6 +68,7 @@ export interface Run {
     waiting_reason?: string | null;
     waiting?: boolean;
     proactive?: boolean;
+    parentTurnId?: string | null;
     agentStarted?: boolean;
     screened?: boolean;
     startedAt?: number;
@@ -93,6 +104,7 @@ export interface Run {
     requests?: (UsageDetails & { budgetEstimateUsd?: number | null })[];
   };
   compactions?: number;
+  compactionTurns?: string[];
   firstReplySeconds: number | null;
   acknowledgement: { turnsWithTools: number; acknowledged: number };
   seconds: number;
@@ -254,7 +266,8 @@ export async function collectUsage(pool: Stack['pool']): Promise<Run['usage']> {
     await pool.query(`SELECT m.cost_usd,m.details,
     CASE WHEN (to_jsonb(t)->>'proactive')::boolean THEN 'observer' WHEN t.background THEN 'background'
       WHEN t.id IS NOT NULL THEN 'foreground' ELSE 'housekeeping' END AS role
-    FROM model_usage m LEFT JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id`)
+    FROM model_usage m LEFT JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id
+    WHERE NOT COALESCE((m.details->>'evalSeed')::boolean, false)`)
   ).rows;
   const tokens = usage.reduce(
     (total, row) =>
@@ -313,12 +326,17 @@ export async function collect(options: {
   const currentTurns = new Map<string, string | undefined>();
   let turnsWithTools = 0;
   let acknowledged = 0;
+  let taskStarts = new Set<string>();
   let waitingForFirst = false;
   let foreground = false;
   const modelErrors: string[] = [];
   let compactions = 0;
+  const compactionTurns: string[] = [];
   for (const { sessionId, entry } of await sessionEvents(stack.sessionRoot)) {
-    if (entry.type === 'compaction') compactions++;
+    if (entry.type === 'compaction') {
+      compactions++;
+      compactionTurns.push(currentTurns.get(sessionId) ?? '');
+    }
     if (entry.type !== 'message') continue;
     const message = entry.message;
     if (message.role === 'user') {
@@ -327,6 +345,7 @@ export async function collect(options: {
         .join('');
       foreground = /"mode":"conversation"/.test(text);
       waitingForFirst = foreground;
+      taskStarts = new Set();
       const index = prompts.findIndex(
         (prompt) => prompt.sessionId === sessionId && prompt.instruction === text,
       );
@@ -335,12 +354,22 @@ export async function collect(options: {
     if (message.role === 'assistant') {
       if (waitingForFirst) {
         waitingForFirst = false;
-        if ((message.content ?? []).some((block: any) => block.type === 'toolCall')) {
+        const content = message.content ?? [];
+        if (content.some((block: any) => block.type === 'toolCall')) {
           turnsWithTools++;
-          if (
-            (message.content ?? []).some((block: any) => block.type === 'text' && block.text.trim())
-          )
+          if (content.some((block: any) => block.type === 'text' && block.text.trim()))
             acknowledged++;
+          else
+            taskStarts = new Set(
+              content
+                .filter(
+                  (block: any) =>
+                    block.type === 'toolCall' &&
+                    block.name === 'task' &&
+                    block.arguments?.action === 'start',
+                )
+                .map((block: any) => `${sessionId}:${block.id}`),
+            );
         }
       }
       if (message.stopReason === 'error')
@@ -390,6 +419,10 @@ export async function collect(options: {
         tools.push(call);
       }
     } else if (message.role === 'toolResult') {
+      if (taskStarts.delete(`${sessionId}:${message.toolCallId}`) && message.isError !== true) {
+        acknowledged++;
+        taskStarts.clear();
+      }
       const call = calls.get(`${sessionId}:${message.toolCallId}`);
       if (call) {
         call.output = (message.content ?? [])
@@ -429,7 +462,7 @@ export async function collect(options: {
   ).rows.map((row) => ({ id: row.id as string, threadId: row.thread_id as string | null }));
   const turns = (
     await stack.pool.query(
-      `SELECT t.id,t.status,t.source,t.error,t.background,t.waiting_reason,t.started_at,t.finished_at,${stack.waiting('t')} AS waiting,
+      `SELECT t.id,t.status,t.source,t.error,t.background,t.waiting_reason,t.parent_turn_id,t.started_at,t.finished_at,${stack.waiting('t')} AS waiting,
       COALESCE((to_jsonb(t)->>'proactive')::boolean,false) AS proactive,
       (EXISTS (SELECT 1 FROM turn_events e WHERE e.turn_id=t.id AND e.type='agent_start')
         OR EXISTS (SELECT 1 FROM model_usage m WHERE m.turn_id=t.id AND m.owner_id=t.owner_id
@@ -437,8 +470,9 @@ export async function collect(options: {
       EXISTS (SELECT 1 FROM turn_events e WHERE e.turn_id=t.id AND e.type='source_screened') AS screened
       FROM turns t ORDER BY t.created_at, t.id`,
     )
-  ).rows.map(({ started_at, finished_at, agent_started, ...turn }) => ({
+  ).rows.map(({ parent_turn_id, started_at, finished_at, agent_started, ...turn }) => ({
     ...turn,
+    ...(parent_turn_id ? { parentTurnId: parent_turn_id as string } : {}),
     agentStarted: agent_started,
     startedAt: started_at ? new Date(started_at).getTime() : undefined,
     finishedAt: finished_at ? new Date(finished_at).getTime() : undefined,
@@ -498,24 +532,15 @@ export async function collect(options: {
     status: row.status as string,
     args: row.args,
   }));
-  const messageText = (message: ChatMessage) => {
-    const parsed = message.presentation
-      ? presentationSchema.safeParse(message.presentation)
-      : undefined;
-    const card = parsed?.success ? presentationText(parsed.data).trim() : '';
-    const text = [message.text.trim(), card].filter(Boolean).join('\n\n');
-    const choices = answerChoicesSchema.safeParse(message.answerChoices);
-    return choices.success ? questionWithChoices(text, choices.data) : text;
-  };
   const firstUser = messages.find((message) => message.role === 'user');
   const firstAnswer = messages.find(
-    (message) => message.role === 'assistant' && Boolean(messageText(message)),
+    (message) => message.role === 'assistant' && Boolean(replyText(message)),
   );
   const firstReplySeconds =
     firstUser && firstAnswer ? Math.max(0, (firstAnswer.at - firstUser.at) / 1000) : null;
   const replies = messages
     .filter((m) => m.role === 'assistant')
-    .map(messageText)
+    .map(replyText)
     .filter(Boolean);
   const shown = messages.filter(
     (m) => m.role === 'assistant' && (m.text.trim() || m.presentation || m.attachments),
@@ -565,6 +590,7 @@ export async function collect(options: {
     visits: options.visits,
     usage,
     compactions,
+    compactionTurns,
     firstReplySeconds,
     acknowledgement: { turnsWithTools, acknowledged },
     seconds: options.seconds,

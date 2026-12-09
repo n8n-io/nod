@@ -1,10 +1,10 @@
 {
-  "version": "0.10.7",
-  "previousTag": "nod-v0.10.6",
-  "source": "7539e1834292a3eed78fd952db2e0104aadc30f2",
-  "highlights": "## 💬 Chat apps that keep working\n\n- **WhatsApp:** Some accounts now ask you to confirm the new linked device on your phone and scan again. Nod handles that step.\n- **WhatsApp links last:** A working link is no longer removed when WhatsApp can't be reached for a few minutes.\n- **Messages follow you:** Schedule results and reminders go to a chat app as soon as you pair it.\n- **Telegram:** Approval buttons disappear once you answer them.\n\n## 😴 Schedules and sleeping computers\n\nA computer that wakes for a moment no longer starts a due run and then drops it. Nod waits until the computer has stayed awake. If a run still stops partway, you see why and can select **Run now**.\n\nNod also reminds you once that schedules need this computer awake, and offers to turn on **Open at login** and **Keep this computer awake when plugged in**.\n\n## Also in this release\n\n- **Bifrost:** Connect a Bifrost gateway in **Settings → Models**.",
+  "version": "0.10.11",
+  "previousTag": "nod-v0.10.10",
+  "source": "f0eb06fc2664d0a9e66c860c44c5997dbced0f98",
+  "highlights": "## 📅 Clearer schedule approvals and run costs\n\nWhen Nod suggests a schedule, the approval now reads in plain language instead of raw settings. Approving saves the schedule for reading and drafting. Actions like sending or booking still need your own instruction or standing rule.\n\nSchedule confirmations now appear as a short message instead of a card. Recurring schedules also show the expected cost of one run beside the monthly estimate.\n\n## 🛠️ Clearer error notices in chat\n\nWhen a schedule misses a run or a model request fails, Nod explains the cause in one sentence with a direct action button, such as **Add credits**, **Reconnect**, **Choose another model**, **Try again**, or **Send report**. Open **Details** if you want the full error.\n\n## Also in this release\n\n- **Connected apps first:** When you ask about one of your accounts, Nod now tries your connected app or offers to connect it before opening the website.\n- **Right-to-left languages and onboarding:** Messages in Arabic, Hebrew, and other right-to-left scripts align right to left. First-week starter ideas now try to match your chat language.\n- **Chat and info cards:** Opening a reply notification no longer shows **Return to previous position** when you are already at the bottom. Long values in info cards stack cleanly.\n- **Stability and Windows updates:** Better recovery after local engine or browser disconnects, accent-tolerant saved-login search, and Windows updates that roll back cleanly if an install is interrupted.",
   "video": {
-    "url": "https://github.com/user-attachments/assets/669e0034-27af-40c1-a27f-4b32c8fee6be",
-    "releaseSha256": "defeb7fbb90b201b1644c4c1fdb8bea673c579b787e61e270a2582ca4cdbbcc7"
+    "url": "https://github.com/user-attachments/assets/094c8404-ab60-4293-a420-9811178bdc70",
+    "releaseSha256": "c65d6f6bc55a74bdfad31cb9bd1282a6586de6dad33bee0f43d1513322ba3c4a"
   }
 }

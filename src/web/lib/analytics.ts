@@ -86,11 +86,15 @@ type AnalyticsEvents = {
   phone_offer_answered: { choice: 'telegram' | 'whatsapp' | 'not_now'; path: 'chat' | 'form' };
   sleep_notice_viewed: { settings: SleepNoticeSettings };
   sleep_notice_answered: { settings: SleepNoticeSettings; choice: 'turn_on' | 'not_now' | 'ok' };
+  team_bots_card_viewed: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
+  team_bots_notify_clicked: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
+  team_bots_card_dismissed: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
   artifact_viewed: { kind: AttachmentKind | 'file'; location: 'message' | 'drawer' };
   artifact_action: {
     kind: AttachmentKind | 'file';
     location: 'message' | 'drawer' | 'commands' | 'composer';
-    action: 'copy' | 'download' | 'download_requested' | 'open' | 'reveal' | 'reuse_requested';
+    action:
+      'copy' | 'download' | 'download_requested' | 'open' | 'print' | 'reveal' | 'reuse_requested';
   };
   settings_viewed: {
     tab: 'general' | 'notifications' | 'models' | 'voice' | 'memory' | 'computer' | 'privacy';
@@ -128,6 +132,7 @@ type AnalyticsEvents = {
     provider: ModelProvider | 'other';
     entry: 'settings' | 'onboarding';
     recommended: boolean;
+    source?: 'picker' | 'alternative';
   };
   attachment_added: {
     method: 'picker' | 'drop' | 'paste';
@@ -272,11 +277,22 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   phone_offer_answered: { choice: ['telegram', 'whatsapp', 'not_now'], path: ['chat', 'form'] },
   sleep_notice_viewed: { settings: sleepNoticeSettings },
   sleep_notice_answered: { settings: sleepNoticeSettings, choice: ['turn_on', 'not_now', 'ok'] },
+  team_bots_card_viewed: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
+  team_bots_notify_clicked: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
+  team_bots_card_dismissed: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
   artifact_viewed: { kind: artifactKinds, location: ['message', 'drawer'] },
   artifact_action: {
     kind: artifactKinds,
     location: ['message', 'drawer', 'commands', 'composer'],
-    action: ['copy', 'download', 'download_requested', 'open', 'reveal', 'reuse_requested'],
+    action: [
+      'copy',
+      'download',
+      'download_requested',
+      'open',
+      'print',
+      'reveal',
+      'reuse_requested',
+    ],
   },
   settings_viewed: {
     tab: ['general', 'notifications', 'models', 'voice', 'memory', 'computer', 'privacy'],
@@ -314,6 +330,7 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
     provider: [...modelProviders, 'other'],
     entry: ['settings', 'onboarding'],
     recommended: [true, false],
+    source: ['picker', 'alternative'],
   },
   attachment_added: {
     method: ['picker', 'drop', 'paste'],
@@ -350,6 +367,7 @@ const appOpenRoutes = new Set([
   '/prepared',
   '/usage',
   '/vault',
+  '/artifacts',
   '/settings',
 ]);
 
@@ -564,7 +582,10 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       event.event === 'login_item_observed' ||
       event.event === 'presentation_action' ||
       event.event === 'schedule_notice_viewed' ||
-      event.event === 'schedule_notice_action') &&
+      event.event === 'schedule_notice_action' ||
+      event.event === 'team_bots_card_viewed' ||
+      event.event === 'team_bots_notify_clicked' ||
+      event.event === 'team_bots_card_dismissed') &&
     Object.entries(allowed).some(([key, values]) => !values.includes(event.properties[key]))
   )
     return null;
@@ -1073,7 +1094,8 @@ export function observeAnalyticsView<
     | 'answer_choices_viewed'
     | 'phone_offer_viewed'
     | 'schedule_notice_viewed'
-    | 'sleep_notice_viewed',
+    | 'sleep_notice_viewed'
+    | 'team_bots_card_viewed',
 >(element: HTMLElement, key: string, event: Event, properties: AnalyticsEvents[Event]) {
   const account = requestAccountVersion();
   let intersecting = false;

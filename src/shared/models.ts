@@ -47,6 +47,7 @@ export type ModelProvider = (typeof apiKeyConnectionProviders)[number] | 'bifros
 export const usesServerAddress = (provider: ModelProvider) =>
   provider === 'compatible' || provider === 'bifrost';
 export type ModelMethod = 'api_key' | 'subscription' | 'oauth';
+export type SignInModelProvider = 'openai' | 'anthropic' | 'openrouter';
 export type ModelEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export const openAIRegions = {
@@ -284,6 +285,8 @@ export interface ModelsResponse {
   connections: ModelConnection[];
   selection: ModelSelection | null;
   selectionIssue?: ModelIssue;
+  selectionChecking?: boolean;
+  selectionAlternative?: ModelSelection;
   routes: ModelRoutes;
   backups: ModelSelection[];
   light: ModelSelection | null;
@@ -501,7 +504,9 @@ export const cloudflareGatewayPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export function modelSource(connection: Pick<ModelConnection, 'provider' | 'method'>) {
   return connection.method === 'subscription'
-    ? 'ChatGPT plan'
+    ? connection.provider === 'anthropic'
+      ? 'Claude plan'
+      : 'ChatGPT plan'
     : connection.provider === 'openai' || connection.provider === 'anthropic'
       ? `${modelProviderNames[connection.provider]} API`
       : modelProviderNames[connection.provider];

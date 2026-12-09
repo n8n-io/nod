@@ -13,6 +13,7 @@ import {
   IntegrationInboxCursorExpired,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  connectionCode,
   type ConnectedApp,
   type IntegrationProvider,
   type IntegrationSearch,
@@ -194,9 +195,12 @@ const serviceRefusal = z.object({ status: z.union([z.literal(429), z.literal(503
 const notRunMarker = z.object({ notRun: z.literal(true) });
 function requestFailure(prefix: string, error: unknown) {
   const status = z.object({ status: z.number().int().min(100).max(599) }).safeParse(error);
+  const code = connectionCode((error as { code?: unknown } | null)?.code);
   return Object.assign(
     new IntegrationError(failure(prefix, error), 502),
     status.success ? { upstreamStatus: status.data.status } : {},
+    code ? { code } : {},
+    notRunMarker.safeParse(error).success ? { notRun: true } : {},
   );
 }
 function messageIdentity(data: Record<string, unknown>, field: 'message' | 'thread') {
@@ -417,7 +421,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         }`,
         wait.status,
       ),
-      { status: wait.status, notRun: true },
+      { status: wait.status, notRun: true, ...(wait.code ? { code: wait.code } : {}) },
     );
   }
 
@@ -801,7 +805,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 disconnectPending: row.revoked,
                 reconnectRequired: changed || row.inbox_reconnect_required,
                 canReconnect: Boolean(
-                  !row.revoked && provider.configured && provider.reconnectAccount,
+                  !row.revoked &&
+                  provider.configured &&
+                  provider.reconnectAccount &&
+                  (Boolean(normalizedEmail(accountEmail ?? '')) ||
+                    (!changed &&
+                      (provider.supportsReconnect ? provider.supportsReconnect(slug) : true))),
                 ),
               }
             : {}),
@@ -3050,6 +3059,14 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           }) => connection,
         );
         const logins = connections.filter((connection) => connection.savedLogin);
+        const normalizeSearch = (value: string) =>
+          value
+            .normalize('NFD')
+            .replace(/\p{Diacritic}/gu, '')
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}]+/gu, ' ')
+            .trim();
+        const normalizedSite = normalizeSearch(site);
         const matching = site
           ? logins.filter((connection) => {
               const origin = connection.accessPaths?.[0]?.endpoint;
@@ -3060,20 +3077,22 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                   return false;
                 }
               }
-              return ` ${[connection.name, connection.accountName]
-                .join(' ')
-                .toLowerCase()
-                .replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${site} `);
+              if (!normalizedSite) return false;
+              return ` ${normalizeSearch([connection.name, connection.accountName].join(' '))} `.includes(
+                ` ${normalizedSite} `,
+              );
             })
           : logins.slice(0, 20);
         return [
           ...connections.filter((connection) => !connection.savedLogin),
           ...matching,
-          ...(matching.length < logins.length && !site
+          ...(matching.length < logins.length && (!site || matching.length === 0)
             ? [
                 {
                   savedLogins: logins.length,
-                  note: 'Call list with query set to the website or service to see its saved logins.',
+                  note: site
+                    ? 'No saved logins matched that query. Call list with no query or the exact website host to see saved logins.'
+                    : 'Call list with query set to the website or service to see its saved logins.',
                 },
               ]
             : []),

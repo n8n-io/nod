@@ -293,6 +293,7 @@ test(
         'one brief is planned the morning after the first app connects, and a yes to it is tagged',
         async () => {
           let connected = false;
+          let modelReady = true;
           const planner = createPersonalService({
             pool: db.pool,
             ownerId,
@@ -302,6 +303,7 @@ test(
             refresh() {},
             firstBrief: {
               connected: async () => connected,
+              modelReady: () => modelReady,
               timeZone: async () => 'Europe/Lisbon',
             },
           });
@@ -335,6 +337,10 @@ test(
           assert.deepEqual(await tagged(), []);
           await db.pool.query('DELETE FROM first_briefs WHERE owner_id=$1', [ownerId]);
 
+          modelReady = false;
+          await planner.planFirstBrief();
+          assert.deepEqual(await tagged(), []);
+          modelReady = true;
           await planner.planFirstBrief();
           await planner.planFirstBrief();
           const [brief, ...others] = await tagged();
@@ -1395,6 +1401,17 @@ test(
           const leapDay = await create({ cron: '0 0 29 2 *' });
           const yearly = await projection(leapDay.id);
           assert.ok(yearly !== null && yearly > 0 && yearly < dailyUsd / 100);
+          for (const cost of [0.1, 0.2, 3]) {
+            const turnId = (await runNow(await saved(daily.id))).json().turnId as string;
+            await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [turnId]);
+            await db.pool.query(
+              'INSERT INTO model_usage(id,owner_id,turn_id,cost_usd) VALUES($1,$2,$3,$4)',
+              [randomUUID(), ownerId, turnId, cost],
+            );
+          }
+          const own = (await priced.listSchedules()).find((item) => item.id === daily.id)!;
+          assert.equal(own.runUsd, 0.2);
+          assert.ok(Math.abs(own.monthlyUsd! / own.runUsd! - 30) < 0.01);
         },
       );
       await t.test(
@@ -2431,6 +2448,11 @@ test(
         try {
           assert.equal(await sleepNotice.pending(), false);
           created.push((await create({ ...daily, title: 'Notice reminder' })).id);
+          await db.pool.query(`UPDATE schedules SET default_key='first-brief' WHERE id=$1`, [
+            created[0],
+          ]);
+          assert.equal(await sleepNotice.pending(), false);
+          await db.pool.query('UPDATE schedules SET default_key=NULL WHERE id=$1', [created[0]]);
           assert.equal(await sleepNotice.pending(), true);
           assert.equal((await request('POST', '/api/sleep-notice')).statusCode, 200);
           assert.equal(await sleepNotice.pending(), false);
@@ -2953,6 +2975,8 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     CustomEvent: dom.window.CustomEvent,
     MutationObserver: dom.window.MutationObserver,
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   };
   const originals = new Map(
@@ -2985,6 +3009,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     watch: null,
     model: null,
     monthlyUsd: null,
+    runUsd: null,
   };
   let current: Schedule | null = schedule;
   const mutations: string[] = [];
@@ -3386,6 +3411,7 @@ test('waiting scheduled runs open their pending question without starting anothe
     baselineObservation: null,
     watch: null,
     monthlyUsd: null,
+    runUsd: null,
     model: null,
   };
   const historyPath = `/api/schedule-runs?scheduleId=${schedule.id}&limit=10`;

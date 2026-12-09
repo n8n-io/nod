@@ -7,7 +7,7 @@ import { composioToolkits } from './metadata.ts';
 import { integrationServices, type IntegrationServiceInfo } from '../../shared/integrations.ts';
 import { shorten } from '../../shared/text.ts';
 import { createComposioFiles } from './downloads.ts';
-import type { createComposioProxy } from './proxy.ts';
+import { blockedRequest, type createComposioProxy } from './proxy.ts';
 import { readInboxSnippets, readInboxThreads, readSentEmails } from './sent-email.ts';
 import {
   connectionCode,
@@ -225,6 +225,12 @@ function proxyRequestFailure(
 
 function connectionFailure(phase: IntegrationConnectionError['phase'], signal?: AbortSignal) {
   return (error: unknown): never => {
+    const cause =
+      !signal?.aborted && error instanceof Error && error.cause instanceof APIError
+        ? error.cause
+        : error;
+    const blocked = cause instanceof APIError ? blockedRequest(`app ${phase}`, cause) : undefined;
+    if (blocked) throw blocked;
     const failure = proxyRequestFailure(error, signal);
     if (failure)
       throw new IntegrationConnectionError(
@@ -235,6 +241,14 @@ function connectionFailure(phase: IntegrationConnectionError['phase'], signal?: 
       );
     throw error;
   };
+}
+
+function connectionRefusal(error: unknown, signal?: AbortSignal) {
+  const failure = proxyRequestFailure(error, signal);
+  const code = connectionCode(failure?.code);
+  return failure && code && (failure.status === 429 || failure.status === 503)
+    ? new IntegrationConnectionError(failure.reason, 'session', failure.status, code)
+    : undefined;
 }
 
 export function createComposioProvider(options: {
@@ -617,8 +631,14 @@ export function createComposioProvider(options: {
           };
         } catch (error) {
           signal?.throwIfAborted();
-          throw new Error(
-            `The app tool schemas could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+          const refusal = connectionRefusal(error, signal);
+          if (refusal) throw refusal;
+          const status = proxyRequestFailure(error, signal)?.status;
+          throw Object.assign(
+            new Error(
+              `The app tool schemas could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
+            ),
+            status === undefined ? {} : { status },
           );
         }
       },
@@ -670,21 +690,9 @@ export function createComposioProvider(options: {
               !signal?.aborted && wrapped instanceof Error && wrapped.cause instanceof APIError
                 ? wrapped.cause
                 : wrapped;
-            if (
-              error instanceof APIError &&
-              error.status === 403 &&
-              error.headers?.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ===
-                'text/html'
-            ) {
-              const ray = error.headers?.get('cf-ray');
-              const rayId = ray && /^[0-9a-f]{16}-[A-Z]{3}$/i.test(ray) ? ray : undefined;
-              throw Object.assign(
-                new Error(
-                  `The app request received HTTP 403 at ${new Date().toISOString()}${rayId ? ` (Cloudflare Ray ID 0x${rayId})` : ''}.`,
-                ),
-                { status: 403 },
-              );
-            }
+            const blocked =
+              error instanceof APIError ? blockedRequest('app request', error) : undefined;
+            if (blocked) throw blocked;
             if (error instanceof APIError && error.status === 404)
               throw Object.assign(
                 new Error(
@@ -692,6 +700,8 @@ export function createComposioProvider(options: {
                 ),
                 { status: 404 },
               );
+            const refusal = connectionRefusal(error, signal);
+            if (refusal) throw refusal;
             const kind = error instanceof Error ? error.constructor.name : '';
             const reason =
               kind === 'APIConnectionTimeoutError'
@@ -1144,6 +1154,17 @@ export function createComposioProvider(options: {
     },
     async deleteSession(id) {
       await client.sessions.delete(id, { signal: AbortSignal.timeout(5_000) });
+    },
+    supportsReconnect(service) {
+      return [
+        'gmail',
+        'googlecalendar',
+        'googledrive',
+        'googledocs',
+        'googlesheets',
+        'outlook',
+        'sentry',
+      ].includes(service);
     },
     async reconnectAccount(ownerId, service, accountId, callbackUrl) {
       const slug = schemaToolkit.parse(service);

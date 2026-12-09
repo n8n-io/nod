@@ -1,7 +1,10 @@
 import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { LayoutGrid, Moon, Settings, Sun } from './icons';
 import { BrandMark } from './brand';
+import { SidebarTeamBots, TeamBotsCard } from './team-bots-card';
 import { Tooltip } from './tooltip';
+import { DialogTrigger } from './ui';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import type { AccountControls } from './account-menu';
 import { currentTheme, setTheme, subscribeTheme } from '../lib/theme';
@@ -14,6 +17,7 @@ import {
 
 export function Sidebar({
   path,
+  collapsed = false,
   unreadCount = 0,
   unreadPending = false,
   presence,
@@ -23,6 +27,7 @@ export function Sidebar({
   actionsRef,
 }: {
   path: string;
+  collapsed?: boolean;
   unreadCount?: number;
   unreadPending?: boolean;
   presence?: 'working' | 'waiting';
@@ -64,7 +69,7 @@ export function Sidebar({
     <span className="chat-status-dot" data-state={presence} aria-hidden="true" />
   ) : null;
   const mobileTrigger = useRef<HTMLButtonElement>(null);
-  const mobileSheet = useRef<HTMLDialogElement>(null);
+  const mobileSheetBody = useRef<HTMLDivElement>(null);
   const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => 'light');
   const ThemeIcon = theme === 'dark' ? Sun : Moon;
   const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
@@ -82,15 +87,6 @@ export function Sidebar({
       : document.getElementById('workspace')
     )?.focus();
   };
-  useEffect(() => {
-    const sheet = mobileSheet.current;
-    if (!sheet) return;
-    if (mobileMenuOpen && !sheet.open) {
-      sheet.showModal();
-      sheet.querySelector<HTMLElement>('.mobile-sheet-body')?.focus();
-    }
-    if (!mobileMenuOpen && sheet.open) sheet.close();
-  }, [mobileMenuOpen]);
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [path]);
@@ -133,7 +129,9 @@ export function Sidebar({
         ((eventPath.some(isEditingTarget) || isEditingTarget(document.activeElement)) &&
           !composerNavigation) ||
         eventPath.some(
-          (target) => target instanceof Element && Boolean(target.closest('[role="dialog"]')),
+          (target) =>
+            target instanceof Element &&
+            Boolean(target.closest('[role="dialog"],[role="alertdialog"]')),
         )
       ) {
         clear();
@@ -303,78 +301,94 @@ export function Sidebar({
           </span>
         </a>
         <div className="mobile-toolbar-actions" ref={actionsRef} />
-        <button
-          type="button"
-          ref={mobileTrigger}
-          className="mobile-menu-trigger"
-          aria-label="Navigation menu"
-          aria-haspopup="dialog"
-          aria-expanded={mobileMenuOpen}
-          onClick={() => setMobileMenuOpen(true)}
-        >
-          <LayoutGrid size={24} aria-hidden="true" />
-        </button>
-        <dialog
-          ref={mobileSheet}
-          className="mobile-sheet"
-          aria-label="Navigation menu"
-          onClose={closeMobileMenu}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) closeMobileMenu();
+        <DialogPrimitive.Root
+          open={mobileMenuOpen}
+          onOpenChange={(open) => {
+            if (open) setMobileMenuOpen(true);
+            else closeMobileMenu();
           }}
         >
-          <div className="mobile-sheet-body" tabIndex={-1}>
-            <nav className="mobile-sections" aria-label="Sections">
-              {sidebarItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <a
-                    key={item.path}
-                    href={item.path}
-                    className="mobile-section"
-                    aria-label={item.path === '/' ? chatLabel : item.label}
-                    aria-current={path === item.path ? 'page' : undefined}
-                    onClick={(event) => {
-                      if (
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey ||
-                        event.button !== 0
-                      )
-                        return;
-                      event.preventDefault();
-                      closeMobileMenu();
-                      onNavigate(item.path);
-                    }}
-                  >
-                    <span className="nav-icon">
-                      <Icon size={20} solid={path === item.path} aria-hidden="true" />
-                    </span>
-                    <span>{item.label}</span>
-                    {item.path === '/' && unreadBadge}
-                  </a>
-                );
-              })}
-            </nav>
-            {account && (
-              <div className="mobile-sheet-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeMobileMenu();
-                    queueMicrotask(() =>
-                      account.onSettings('General', mobileTrigger.current ?? undefined),
+          <DialogTrigger
+            ref={mobileTrigger}
+            className="mobile-menu-trigger"
+            aria-label="Navigation menu"
+          >
+            <LayoutGrid size={24} aria-hidden="true" />
+          </DialogTrigger>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Backdrop className="mobile-sheet-backdrop" />
+            <DialogPrimitive.Popup
+              className="mobile-sheet"
+              aria-label="Navigation menu"
+              initialFocus={mobileSheetBody}
+              finalFocus={false}
+            >
+              <div ref={mobileSheetBody} className="mobile-sheet-body" tabIndex={-1}>
+                <nav className="mobile-sections" aria-label="Sections">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <a
+                        key={item.path}
+                        href={item.path}
+                        className="mobile-section"
+                        aria-label={item.path === '/' ? chatLabel : item.label}
+                        aria-current={path === item.path ? 'page' : undefined}
+                        onClick={(event) => {
+                          if (
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey ||
+                            event.button !== 0
+                          )
+                            return;
+                          event.preventDefault();
+                          closeMobileMenu();
+                          onNavigate(item.path);
+                        }}
+                      >
+                        <span className="nav-icon">
+                          <Icon size={20} solid={path === item.path} aria-hidden="true" />
+                        </span>
+                        <span>{item.label}</span>
+                        {item.path === '/' && unreadBadge}
+                      </a>
                     );
-                  }}
-                >
-                  <Settings size={20} aria-hidden="true" />
-                  <span>Settings</span>
-                </button>
+                  })}
+                </nav>
+                {account && (
+                  <>
+                    {!account.teamBotsDismissed && (
+                      <div className="mobile-sheet-team-bots">
+                        <TeamBotsCard
+                          notified={account.teamBotsNotified}
+                          location="mobile_menu"
+                          onNotify={account.onTeamBotsNotify}
+                          onDismiss={account.onTeamBotsDismiss}
+                        />
+                      </div>
+                    )}
+                    <div className="mobile-sheet-actions">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMobileMenu();
+                          queueMicrotask(() =>
+                            account.onSettings('General', mobileTrigger.current ?? undefined),
+                          );
+                        }}
+                      >
+                        <Settings size={20} aria-hidden="true" />
+                        <span>Settings</span>
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
-            )}
-          </div>
-        </dialog>
+            </DialogPrimitive.Popup>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
       </div>
       <div className="sidebar-bottom">
         {!account && (
@@ -391,24 +405,33 @@ export function Sidebar({
           </Tooltip>
         )}
         {account && (
-          <Tooltip
-            content="Settings"
-            shortcut={desktop ? shortcutLabel(',', mac) : undefined}
-            side="right"
-            forceOpen={hints}
-          >
-            <button
-              type="button"
-              className={`nav-link ${path.startsWith('/settings') ? 'nav-link-active' : ''}`}
-              aria-label="Settings"
-              aria-current={path.startsWith('/settings') ? 'page' : undefined}
-              aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+,` : undefined}
-              onClick={(event) => account.onSettings('General', event.currentTarget)}
+          <>
+            <SidebarTeamBots
+              collapsed={collapsed}
+              notified={account.teamBotsNotified}
+              dismissed={account.teamBotsDismissed}
+              onNotify={account.onTeamBotsNotify}
+              onDismiss={account.onTeamBotsDismiss}
+            />
+            <Tooltip
+              content="Settings"
+              shortcut={desktop ? shortcutLabel(',', mac) : undefined}
+              side="right"
+              forceOpen={hints}
             >
-              <Settings size={20} solid={path.startsWith('/settings')} aria-hidden="true" />
-              <span className="nav-label">Settings</span>
-            </button>
-          </Tooltip>
+              <button
+                type="button"
+                className={`nav-link ${path.startsWith('/settings') ? 'nav-link-active' : ''}`}
+                aria-label="Settings"
+                aria-current={path.startsWith('/settings') ? 'page' : undefined}
+                aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+,` : undefined}
+                onClick={(event) => account.onSettings('General', event.currentTarget)}
+              >
+                <Settings size={20} solid={path.startsWith('/settings')} aria-hidden="true" />
+                <span className="nav-label">Settings</span>
+              </button>
+            </Tooltip>
+          </>
         )}
       </div>
     </aside>

@@ -173,7 +173,12 @@ function presentStep(row: Record<string, any>): TrustStep {
       (Number(usage.cacheReadTokens) || 0) +
       (Number(usage.cacheWriteTokens) || 0);
     const output = Number(usage.outputTokens) || 0;
-    const plan = row.cost === null && Number(usage.estimateUsd) > 0 ? 'ChatGPT plan' : '';
+    const plan =
+      row.cost === null && Number(usage.estimateUsd) > 0
+        ? usage.provider === 'anthropic'
+          ? 'Claude plan'
+          : 'ChatGPT plan'
+        : '';
     return {
       at,
       kind: 'model',

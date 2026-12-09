@@ -9,6 +9,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { Progress } from '@base-ui/react/progress';
 import type { JSONContent } from '@tiptap/core';
 import {
   ArrowUp,
@@ -214,6 +215,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     extensions,
     content: parseComposerMarkdown(text),
     immediatelyRender: false,
+    textDirection: 'auto',
     editorProps: {
       attributes: {
         role: 'textbox',
@@ -1115,13 +1117,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                     </button>
                   </Tooltip>
                   {uploading && (
-                    <span
+                    <Progress.Root
+                      render={<span />}
                       className={`composer-file-progress${item.state === 'queued' ? ' is-queued' : ''}`}
-                      role="progressbar"
                       aria-label={`${item.state === 'queued' ? 'Waiting to upload' : 'Uploading'} ${item.name}`}
+                      value={null}
                     >
-                      <span />
-                    </span>
+                      <span className="composer-file-progress-bar" />
+                    </Progress.Root>
                   )}
                 </div>
               );
