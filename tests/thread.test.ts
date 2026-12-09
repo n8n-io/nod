@@ -15996,6 +15996,17 @@ test('a web search label keeps a known secret out even when operators or quotes 
   );
   assert.deepEqual(label, { detail: 'forecast' });
   assert.doesNotMatch(JSON.stringify(label), /alpha|beta/);
+  assert.deepEqual(
+    webTarget('skills', { action: 'read', name: 'fernway-synthetic-alpha-beta' }, (text) =>
+      text.replace('synthetic-alpha-beta', '[hidden]'),
+    ),
+    { detail: 'fernway [hidden]' },
+  );
+  assert.deepEqual(webTarget('skills', { action: 'list' }, String), {});
+  assert.deepEqual(
+    webTarget('skills', { action: 'read', name: 'browser' }, String, (name) => name === 'browser'),
+    {},
+  );
   for (const emoji of ['🎉', '👨‍👩‍👧', '🇵🇹'])
     assert.deepEqual(
       webTarget('web_search', { query: `${'x'.repeat(38)}${emoji} party` }, String),
@@ -16141,6 +16152,16 @@ test(
           (entry) => entry.summary === 'Handled local files' && entry.site === 'Local files',
         ),
       );
+      await pool.query(
+        "INSERT INTO turn_events(turn_id,type,summary,detail) VALUES($1,'tool_complete','skills',NULL),($1,'tool_complete','skills','fernway invoice')",
+        [chat],
+      );
+      const skillActions = (await live()).recent;
+      assert.ok(
+        skillActions?.some((entry) => entry.summary === 'Used your “fernway invoice” skill'),
+      );
+      assert.ok(!skillActions?.some((entry) => entry.summary === 'Used a skill'));
+      await pool.query("DELETE FROM turn_events WHERE turn_id=$1 AND summary='skills'", [chat]);
       const mainRun = randomUUID();
       const helperRun = randomUUID();
       const recentCall = randomUUID();

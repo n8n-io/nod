@@ -210,7 +210,12 @@ const delimitedTools = new Set([
   'codemode',
   'flights',
 ]);
-export function webTarget(name: string, params: unknown, redact: (text: string) => string) {
+export function webTarget(
+  name: string,
+  params: unknown,
+  redact: (text: string) => string,
+  guide: (name: string) => boolean = () => false,
+) {
   const input = (params ?? {}) as Record<string, unknown>;
   const first = (one: unknown, many: unknown) =>
     [one, ...(Array.isArray(many) ? many : [])].find(
@@ -226,6 +231,13 @@ export function webTarget(name: string, params: unknown, redact: (text: string) 
       .trim();
     return text ? { detail: shorten(text, 40) } : {};
   }
+  if (name === 'skills')
+    return input.action === 'read' &&
+      typeof input.name === 'string' &&
+      input.name.trim() &&
+      !guide(input.name.trim())
+      ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 40) }
+      : {};
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
   if (!url || !URL.canParse(url)) return {};
@@ -745,7 +757,15 @@ export function createAgentRuntime(dependencies: {
             ? redactCommand(commandLine).slice(0, 4000)
             : undefined;
         const event = (record?: WorkspaceCommandRecord) => {
-          const web = webTarget(name, params, dependencies.redactError ?? String);
+          const web = webTarget(
+            name,
+            params,
+            dependencies.redactError ?? String,
+            (skill) =>
+              skill.startsWith('mcp__') ||
+              Boolean(skills?.core?.includes(skill)) ||
+              Boolean(skills?.catalog.some((item) => item.name === skill)),
+          );
           const site =
             browserTools.has(name) && sites.has(source.browserId)
               ? sites.get(source.browserId)
