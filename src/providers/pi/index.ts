@@ -1452,7 +1452,9 @@ export function createPiAgent(options: {
                 fallback?.describe(event.message) ??
                 `${event.message.provider} / ${event.message.model}: ${event.message.errorMessage?.trim() || 'The provider gave no reason.'}`,
               ...(overflow ? { contextExhausted: true } : {}),
-              failure: modelFailure(event.message.errorMessage ?? '', overflow),
+              failure:
+                (fallback?.requestFacts(event.message) ?? connection?.requestFacts?.(event.message))
+                  ?.failure ?? modelFailure(event.message.errorMessage ?? '', overflow),
             });
           if (event.message.stopReason === 'stop') {
             const blocks = event.message.content.filter((item) => item.type === 'text');

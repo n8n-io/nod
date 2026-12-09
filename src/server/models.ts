@@ -858,12 +858,7 @@ export function createModelService(options: {
             error instanceof ModelAuthError
               ? error.message
               : 'The model service is temporarily unavailable. Try again.',
-            {
-              failure:
-                error instanceof ModelAuthError
-                  ? { kind: 'authentication' }
-                  : { kind: 'unavailable' },
-            },
+            { failure: { kind: 'unavailable' } },
           );
         row.status = 'reconnect';
         return { reconnect: row };

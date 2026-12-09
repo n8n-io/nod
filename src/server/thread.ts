@@ -3542,7 +3542,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         Number(turn.retry_count ?? 0) < maxReadOnlyRetries;
       if (
         retryableReadOnly &&
-        !(turn.source_id && (await dependencies.skipTurn?.(turn.source_id)))
+        !(
+          turn.source_id &&
+          (await Promise.resolve()
+            .then(() => dependencies.skipTurn?.(turn.source_id!))
+            .catch(() => true))
+        )
       ) {
         const requeued = await transaction(async (client) => {
           if ((await lockThread(client)).id !== threadId) return false;
