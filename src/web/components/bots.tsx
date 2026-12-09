@@ -1353,7 +1353,7 @@ export function BotPanel({
     >
       <div className="panel-head">
         <div className="panel-head-top">{close}</div>
-        <div className="panel-identity">
+        <div className="panel-identity" data-avatar-hover>
           {bot ? (
             <AvatarField
               key={bot.id}

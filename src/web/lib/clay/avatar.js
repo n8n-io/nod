@@ -144,9 +144,10 @@ export function createAvatar(host, config, opts = {}) {
   const onMove = (event) => {
     if (!hovered) return;
     const box = host.getBoundingClientRect();
-    const x = (event.clientX - box.left) / box.width - 0.5;
-    const y = (event.clientY - box.top) / box.height - 0.5;
-    rig.look = [Math.max(-0.7, Math.min(0.7, x * 1.4)), Math.max(-0.3, Math.min(0.3, y * 0.6))];
+    const reach = Math.max(box.width, 40) * 2;
+    const x = (event.clientX - box.left - box.width / 2) / reach;
+    const y = (event.clientY - box.top - box.height / 2) / reach;
+    rig.look = [Math.max(-0.7, Math.min(0.7, x * 1.4)), Math.max(-0.3, Math.min(0.3, y * 1.2))];
   };
   const onLeave = () => {
     if (!hovered) return;
@@ -154,10 +155,11 @@ export function createAvatar(host, config, opts = {}) {
     rig.look = null;
     if (!playing) wake(HOVER_LINGER);
   };
-  if (animated) {
-    host.addEventListener('pointerenter', onEnter);
-    host.addEventListener('pointermove', onMove);
-    host.addEventListener('pointerleave', onLeave);
+  const zone = animated ? host.closest('a, button, [data-avatar-hover]') || host : null;
+  if (zone) {
+    zone.addEventListener('pointerenter', onEnter);
+    zone.addEventListener('pointermove', onMove);
+    zone.addEventListener('pointerleave', onLeave);
   }
 
   const settle = () => {
@@ -232,9 +234,9 @@ export function createAvatar(host, config, opts = {}) {
     },
     destroy() {
       rest(false);
-      host.removeEventListener('pointerenter', onEnter);
-      host.removeEventListener('pointermove', onMove);
-      host.removeEventListener('pointerleave', onLeave);
+      zone?.removeEventListener('pointerenter', onEnter);
+      zone?.removeEventListener('pointermove', onMove);
+      zone?.removeEventListener('pointerleave', onLeave);
       unobserve();
       ticker.remove(api);
       renderer.destroy();
