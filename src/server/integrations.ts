@@ -809,7 +809,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                   provider.configured &&
                   provider.reconnectAccount &&
                   (Boolean(normalizedEmail(accountEmail ?? '')) ||
-                    (provider.supportsReconnect ? provider.supportsReconnect(slug) : true)),
+                    (!changed &&
+                      (provider.supportsReconnect ? provider.supportsReconnect(slug) : true))),
                 ),
               }
             : {}),

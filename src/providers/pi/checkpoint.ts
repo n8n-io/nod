@@ -4,7 +4,7 @@ import {
   estimateTokens,
   type FileEntry,
 } from '@earendil-works/pi-coding-agent';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import { getCurrentSystemMessage, type AssistantMessage } from '@earendil-works/pi-ai';
 import { existsSync, statSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -154,46 +154,16 @@ export function openLocalSession(directory: string, contextRestart?: string) {
   return session;
 }
 
-function foldPreCompactionSystem(source: SessionManager, compactionId: string) {
+function preCompactionSystemMessage(source: SessionManager, compactionId: string) {
   const branch = source.getBranch();
   const stopAt = branch.findIndex((entry) => entry.id === compactionId);
   if (stopAt <= 0) return undefined;
-  let content = '';
-  const sections: Record<string, string | null> = {};
-  const tools = new Map<string, unknown>();
-  let timestamp = 0;
-  let found = false;
-  for (const entry of branch.slice(0, stopAt)) {
-    if (entry.type !== 'message' || entry.message.role !== 'system') continue;
-    found = true;
-    const message = entry.message as {
-      content?: string;
-      sections?: Record<string, string | null>;
-      toolsAdded?: Array<{ name: string }>;
-      toolsRemoved?: Array<{ name: string } | string>;
-      timestamp?: number;
-    };
-    if (typeof message.content === 'string' && message.content.length > 0) {
-      content = content ? `${content}\n\n${message.content}` : message.content;
-    }
-    if (message.sections) Object.assign(sections, message.sections);
-    for (const tool of message.toolsAdded ?? []) tools.set(tool.name, tool);
-    for (const tool of message.toolsRemoved ?? []) {
-      tools.delete(typeof tool === 'string' ? tool : tool.name);
-    }
-    if (typeof message.timestamp === 'number') timestamp = message.timestamp;
-  }
-  if (!found) return undefined;
-  const activeSections = Object.fromEntries(
-    Object.entries(sections).filter(([, value]) => value !== null),
+  return getCurrentSystemMessage(
+    branch
+      .slice(0, stopAt)
+      .filter((entry) => entry.type === 'message')
+      .map((entry) => entry.message as Parameters<typeof getCurrentSystemMessage>[0][number]),
   );
-  return {
-    role: 'system' as const,
-    content,
-    ...(Object.keys(activeSections).length > 0 ? { sections: activeSections } : {}),
-    ...(tools.size > 0 ? { toolsAdded: [...tools.values()] } : {}),
-    timestamp: timestamp || Date.now(),
-  };
 }
 
 function rebaseSession(source: SessionManager, next: SessionManager) {
@@ -210,7 +180,9 @@ function rebaseSession(source: SessionManager, next: SessionManager) {
   const started = requestStart(source);
   if (started) next.appendCustomEntry(requestEntry, { at: started });
   const preCompactionSystem =
-    context[0]?.type === 'compaction' ? foldPreCompactionSystem(source, context[0].id) : undefined;
+    context[0]?.type === 'compaction'
+      ? (context[0].systemMessage ?? preCompactionSystemMessage(source, context[0].id))
+      : undefined;
   if (preCompactionSystem) {
     next.appendMessage(preCompactionSystem as Parameters<typeof next.appendMessage>[0]);
   }

@@ -15383,3 +15383,45 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
     },
   );
 });
+
+test('session rebase preserves pre-compaction tools including redefined tools', async (t) => {
+  const { getCurrentTools } = await import('@earendil-works/pi-ai');
+  const directory = await mkdtemp(join(tmpdir(), 'nod-rebase-tools-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = SessionManager.create(directory, directory);
+  source.appendMessage({
+    role: 'system',
+    content: 'Base instructions',
+    toolsAdded: [
+      { name: 'tool_a', description: 'v1', parameters: { type: 'object', properties: {} } },
+      { name: 'tool_b', description: 'removed', parameters: { type: 'object', properties: {} } },
+    ],
+    timestamp: 1,
+  } as Parameters<typeof source.appendMessage>[0]);
+  source.appendMessage({
+    role: 'system',
+    content: '',
+    toolsRemoved: [{ name: 'tool_a' }, { name: 'tool_b' }],
+    toolsAdded: [
+      { name: 'tool_a', description: 'v2', parameters: { type: 'object', properties: {} } },
+    ],
+    timestamp: 2,
+  } as Parameters<typeof source.appendMessage>[0]);
+  source.appendMessage({
+    role: 'user',
+    content: 'x'.repeat(9 * 1024 * 1024),
+    timestamp: 3,
+  });
+  source.appendCompaction('Compacted summary', null, 1000);
+  source.appendMessage({
+    role: 'user',
+    content: 'After compaction',
+    timestamp: 4,
+  });
+  const rebased = openLocalSession(directory);
+  const tools = getCurrentTools(rebased.buildSessionProjection().messages);
+  assert.deepEqual(
+    tools.map((tool) => ({ name: tool.name, description: tool.description })),
+    [{ name: 'tool_a', description: 'v2' }],
+  );
+});

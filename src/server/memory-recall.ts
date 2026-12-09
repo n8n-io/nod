@@ -109,6 +109,7 @@ export function createMemoryRecall(options: {
           )
         : undefined,
     );
+    const planTimedOut = planDeadline.aborted;
     const plan = parsed.success
       ? parsed.data
       : {
@@ -178,7 +179,7 @@ export function createMemoryRecall(options: {
     let candidates = [...messages.values()];
     const rankDeadline = AbortSignal.timeout(1_000);
     const ranked = rankSchema.safeParse(
-      !planDeadline.aborted &&
+      !planTimedOut &&
         options.curator.configured &&
         canContinue() &&
         (facts.length || candidates.length)
