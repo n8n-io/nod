@@ -58,13 +58,19 @@ export function SkillDescription({ text }: { text: string }) {
   );
 }
 
-export function AddedSkillReview({ preview }: { preview: AddedSkillPreview }) {
+export function AddedSkillReview({
+  preview,
+  source = true,
+}: {
+  preview: AddedSkillPreview;
+  source?: boolean;
+}) {
   const replaces = preview.replaces;
   return (
     <>
       <h4 className="memory-text">{skillTitle(preview.name)}</h4>
       <SkillDescription text={preview.description} />
-      <p className="memory-meta">{skillSource(preview.source)}</p>
+      {source && <p className="memory-meta">{skillSource(preview.source)}</p>}
       {replaces && (
         <div className="memory-skill-changes">
           <p className="memory-meta">
@@ -138,7 +144,7 @@ export function SkillApprovalCard({
           <Notice>{error}</Notice>
         ) : preview ? (
           <div className="memory-form" data-analytics-private>
-            <AddedSkillReview preview={preview} />
+            <AddedSkillReview preview={preview} source={false} />
           </div>
         ) : (
           <Loading />
