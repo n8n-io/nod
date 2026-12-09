@@ -1859,6 +1859,8 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     'x',
   ).description;
   assert.ok(words.length <= 1024 && words.endsWith('words…'), words);
+  const emoji = previewSkill(`---\nname: Flow\ndescription: ${'😀'.repeat(700)}\n---\nSteps.`, 'x');
+  assert.equal(emoji.description, `${'😀'.repeat(511)}…`);
   assert.equal(
     previewSkill(`${head}Steps.\n\n\`\`\`sh\n${'echo x\n'.repeat(1000)}\`\`\``, 'x').body,
     'Steps.',

@@ -165,10 +165,10 @@ function fitNotes(tools: string, body: string) {
 
 function shortened(text: string) {
   if (text.length <= addedSkillDescriptionChars) return text;
-  const cut = text.slice(0, addedSkillDescriptionChars);
+  const cut = text.slice(0, addedSkillDescriptionChars).replace(/[\uD800-\uDBFF]$/, '');
   const sentence = Math.max(...['. ', '! ', '? '].map((end) => cut.lastIndexOf(end)));
   if (sentence > addedSkillDescriptionChars / 2) return cut.slice(0, sentence + 1);
-  const word = cut.slice(0, -1);
+  const word = cut.slice(0, -1).replace(/[\uD800-\uDBFF]$/, '');
   const space = word.lastIndexOf(' ');
   return `${(space > addedSkillDescriptionChars / 2 ? word.slice(0, space) : word).trimEnd()}…`;
 }
@@ -222,7 +222,7 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
 
 function indexed(description: string) {
   if (description.length <= skillDescriptionChars) return description;
-  const cut = description.slice(0, skillDescriptionChars - 1);
+  const cut = description.slice(0, skillDescriptionChars - 1).replace(/[\uD800-\uDBFF]$/, '');
   const space = cut.lastIndexOf(' ');
   return `${(space > skillDescriptionChars / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
