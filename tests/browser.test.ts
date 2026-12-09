@@ -3481,14 +3481,17 @@ describe('native browser controls', { concurrency: 3 }, () => {
           await computer.control!('a', { type: 'mouse', event: 'up', x: 0.05, y: 0.05 });
           const popupOrigin = `http://localhost:${address.port}`;
           const { createCanvas, loadImage } = await import('@napi-rs/canvas');
-          await nextMatchingFrame(async (value) => {
-            if (value.origin !== popupOrigin) return false;
+          const popupPixel = async (value: BrowserViewFrame, x: number, y: number) => {
+            if (value.origin !== popupOrigin) return null;
             const popupImage = await loadImage(value.image);
-            if (popupImage.width !== 1440 || popupImage.height !== 900) return false;
+            if (popupImage.width !== 1440 || popupImage.height !== 900) return null;
             const probe = createCanvas(1, 1).getContext('2d');
-            probe.drawImage(popupImage, -720, -450);
-            const centerPixel = probe.getImageData(0, 0, 1, 1).data;
-            return centerPixel[1]! > 180 && centerPixel[0]! < 80;
+            probe.drawImage(popupImage, -x, -y);
+            return probe.getImageData(0, 0, 1, 1).data;
+          };
+          await nextMatchingFrame(async (value) => {
+            const centerPixel = await popupPixel(value, 720, 450);
+            return !!centerPixel && centerPixel[1]! > 180 && centerPixel[0]! < 80;
           });
           await computer.control!('a', {
             type: 'mouse',
@@ -3502,7 +3505,10 @@ describe('native browser controls', { concurrency: 3 }, () => {
           await computer.control!('a', { type: 'mouse', event: 'down', ...nextButton });
           await computer.control!('a', { type: 'mouse', event: 'up', ...nextButton });
           await waitFor(async () => oauthStep2User === 'synthetic-owner@example.test');
-          await nextMatchingFrame(() => true);
+          await nextMatchingFrame(async (value) => {
+            const finishPixel = await popupPixel(value, 1440 - 65, 900 - 42);
+            return !!finishPixel && finishPixel[2]! > 100 && finishPixel[1]! < 60;
+          });
           await computer.control!('a', { type: 'mouse', event: 'down', ...nextButton });
           await computer.control!('a', { type: 'mouse', event: 'up', ...nextButton });
           await waitFor(async () => oauthCompleted === 'synthetic-owner@example.test');
