@@ -15519,6 +15519,83 @@ test('connected provider cancellation reaches session creation, search, schemas,
   assert.equal(requests.length, 4);
 });
 
+test('read-only MCP sign-in asks only for the read permissions the server lists', async () => {
+  const endpoint = 'https://mcp.synthetic-nod.dev/mcp';
+  let scopes = [
+    'openid',
+    'dashboard:read',
+    'dashboard:write',
+    'insight:read',
+    'insight:write',
+    'project:admin',
+    'feature_flag.delete',
+  ];
+  const registered: string[] = [];
+  const oauth = createDiscoveredOAuth(
+    async (input, init) => {
+      const request = new Request(input, init);
+      const url = request.url.split('?')[0];
+      if (url === 'https://mcp.synthetic-nod.dev/.well-known/oauth-protected-resource/mcp')
+        return Response.json({
+          resource: endpoint,
+          authorization_servers: ['https://auth.synthetic-nod.dev'],
+          scopes_supported: scopes,
+        });
+      if (url === 'https://auth.synthetic-nod.dev/.well-known/oauth-authorization-server')
+        return Response.json({
+          issuer: 'https://auth.synthetic-nod.dev',
+          authorization_endpoint: 'https://auth.synthetic-nod.dev/authorize',
+          token_endpoint: 'https://auth.synthetic-nod.dev/token',
+          registration_endpoint: 'https://auth.synthetic-nod.dev/register',
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+        });
+      if (url === 'https://auth.synthetic-nod.dev/register') {
+        const body = await request.json();
+        registered.push(body.scope);
+        return Response.json({ client_id: 'synthetic-dynamic-client', ...body }, { status: 201 });
+      }
+      return new Response(null, { status: 404 });
+    },
+    async (link) => link,
+  );
+  const redirect = 'http://127.0.0.1:4310/api/apps/callback';
+  const full = await oauth.begin(endpoint, redirect, 'synthetic-state');
+  assert.equal(new URL(full.url).searchParams.get('scope'), scopes.join(' '));
+  const read = await oauth.begin(
+    endpoint,
+    redirect,
+    'synthetic-state',
+    undefined,
+    undefined,
+    undefined,
+    'read',
+  );
+  assert.equal(new URL(read.url).searchParams.get('scope'), 'openid dashboard:read insight:read');
+  assert.equal(read.saved.scope, 'openid dashboard:read insight:read');
+  assert.equal(registered.at(-1), 'openid dashboard:read insight:read');
+  const chosen = await oauth.begin(
+    endpoint,
+    redirect,
+    'synthetic-state',
+    'insight:write',
+    undefined,
+    undefined,
+    'read',
+  );
+  assert.equal(new URL(chosen.url).searchParams.get('scope'), 'insight:write');
+  scopes = ['repo', 'user'];
+  await assert.rejects(
+    oauth.begin(endpoint, redirect, 'synthetic-state', undefined, undefined, undefined, 'read'),
+    /does not separate read and write permissions/,
+  );
+  scopes = [];
+  await assert.rejects(
+    oauth.begin(endpoint, redirect, 'synthetic-state', undefined, undefined, undefined, 'read'),
+    /does not list its permissions/,
+  );
+});
+
 test('discovered requests identify Nod, follow redirects only to checked public addresses and drop credentials across origins', async () => {
   const { PassThrough } = await import('node:stream');
   const { EventEmitter } = await import('node:events');

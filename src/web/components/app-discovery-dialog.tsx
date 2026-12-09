@@ -9,6 +9,7 @@ import { appConnectionAnalytics, takeAppConnectionAnalytics } from '../lib/analy
 import { desktopLinksAvailable, desktopRuntimeAvailable, openConnection } from '../lib/desktop';
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -79,6 +80,7 @@ export function AppDiscoveryDialog({
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState(0);
   const [clientId, setClientId] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
   const [instanceUrl, setInstanceUrl] = useState('');
   const [signIn, setSignIn] = useState<DiscoverySignIn>();
   const [unavailable, setUnavailable] = useState(false);
@@ -349,6 +351,7 @@ export function AppDiscoveryDialog({
           method: 'POST',
           body: JSON.stringify({
             ...(enteredClientId ? { clientId: enteredClientId } : {}),
+            ...(readOnly && paths[0]?.kind === 'mcp' && !paths[0].scope ? { access: 'read' } : {}),
             returnTo: external ? 'desktop' : 'window',
             restart: true,
             restartAttempt,
@@ -599,6 +602,16 @@ export function AppDiscoveryDialog({
                     disabled={saving}
                   />
                 </Field>
+              )}
+              {paths[0]?.kind === 'mcp' && !paths[0].scope && (
+                <label className="app-discovery-client">
+                  <Checkbox
+                    checked={readOnly}
+                    onChange={(event) => setReadOnly(event.target.checked)}
+                    disabled={saving}
+                  />
+                  <span>Read-only access</span>
+                </label>
               )}
               {discovery.callbackUrl && <p>Set the app callback URL to {discovery.callbackUrl}.</p>}
               <Button type="submit" disabled={saving}>

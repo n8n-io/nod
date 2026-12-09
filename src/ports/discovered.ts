@@ -83,6 +83,7 @@ export interface DiscoveredOAuth {
     scope?: string,
     clientId?: string,
     metadata?: AppOAuthMetadata,
+    access?: 'read',
   ): Promise<{ url: string; saved: DiscoveredOAuthState }>;
   finish(
     endpoint: string,
