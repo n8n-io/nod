@@ -14,10 +14,11 @@
   },
   "input": {},
   "output": {
-    "success": true,
-    "email": "synthetic@example.com",
-    "plan": "Default",
-    "limit": 10,
-    "uploads_used": 0
+    "result": {
+      "success": true,
+      "message": "Token is valid",
+      "email": "synthetic@example.com",
+      "plan": "Default"
+    }
   }
 }
