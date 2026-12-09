@@ -1,0 +1,25 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Floo",
+  "icon": "./io.n8n.nod/icon.svg",
+  "categories": ["Developer Tools"],
+  "connection": {
+    "type": "mcp",
+    "server": "floo",
+    "authentication": ["bearer"],
+    "hints": {
+      "token": "Paste your Floo API key (FLOO_KEY) from your Floo account settings."
+    }
+  },
+  "prompts": [
+    "List my Floo apps and tell me which ones are live.",
+    "Build a small internal tool and deploy it on Floo.",
+    "Show the latest deploy status and recent logs for my app."
+  ],
+  "requirements": ["A Floo account and a Floo API key."],
+  "limitations": [
+    "Floo permissions limit the orgs and apps this connection can access.",
+    "Deploys, promotions and rollbacks change production apps, so they follow Nod's approval flow.",
+    "This app does not start automatic monitoring from its MCP connection alone."
+  ]
+}
