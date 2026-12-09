@@ -390,6 +390,16 @@
     display: none;
   }
 }
+.memory-skill-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.memory-skill-more {
+  justify-self: start;
+  margin-top: -8px;
+}
 .memory-skill-body {
   margin: 0;
   white-space: pre-wrap;

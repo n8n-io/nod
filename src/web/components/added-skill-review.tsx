@@ -1,8 +1,9 @@
 import { useEffect, useState, type ComponentProps } from 'react';
-import type { AddedSkillPreview } from '../../shared/memory';
+import { skillDescriptionChars, type AddedSkillPreview } from '../../shared/memory';
 import { api, errorMessage } from '../lib/api';
+import { cn } from '../lib/utils';
 import { ApprovalCard, ApprovalFields } from './action-card';
-import { Loading, Notice } from './ui';
+import { Button, Loading, Notice } from './ui';
 
 export const skillSource = (source: string) =>
   /^(~\/|https?:)/.test(source) ? `From ${source}` : source;
@@ -35,12 +36,34 @@ function changedLines(before: string, after: string) {
   return lines;
 }
 
+export function SkillDescription({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > skillDescriptionChars;
+  return (
+    <>
+      <p className={cn('memory-meta', long && !open && 'memory-skill-description')}>{text}</p>
+      {long && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="memory-skill-more"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? 'Show less' : 'Show more'}
+        </Button>
+      )}
+    </>
+  );
+}
+
 export function AddedSkillReview({ preview }: { preview: AddedSkillPreview }) {
   const replaces = preview.replaces;
   return (
     <>
       <h4 className="memory-text">{skillTitle(preview.name)}</h4>
-      <p className="memory-meta">{preview.description}</p>
+      <SkillDescription text={preview.description} />
       <p className="memory-meta">{skillSource(preview.source)}</p>
       {replaces && (
         <div className="memory-skill-changes">
