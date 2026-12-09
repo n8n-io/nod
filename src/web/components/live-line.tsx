@@ -2,29 +2,29 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Activity } from '../../shared/contracts';
 import { Check, ChevronDown } from './icons';
 
-const htmlEntities: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-};
+const htmlEntities = new Map<string, string>([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', ' '],
+]);
+
+function decodeCodePoint(code: number, fallback: string) {
+  return Number.isFinite(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+    ? String.fromCodePoint(code)
+    : fallback;
+}
 
 function decodeEntity(match: string, body: string) {
   if (body.startsWith('#x') || body.startsWith('#X')) {
-    const code = Number.parseInt(body.slice(2), 16);
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-      ? String.fromCodePoint(code)
-      : match;
+    return decodeCodePoint(Number.parseInt(body.slice(2), 16), match);
   }
   if (body.startsWith('#')) {
-    const code = Number(body.slice(1));
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-      ? String.fromCodePoint(code)
-      : match;
+    return decodeCodePoint(Number(body.slice(1)), match);
   }
-  return htmlEntities[body.toLowerCase()] ?? match;
+  return htmlEntities.get(body.toLowerCase()) ?? match;
 }
 
 function plainText(value: string) {
