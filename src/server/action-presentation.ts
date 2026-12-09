@@ -36,6 +36,7 @@ const nodActions: Array<[string, string]> = [
   ['NOD_browser', 'Continue in the browser'],
   ['NOD_vault_allow', 'Use a saved sign-in'],
   ['NOD_limits_update', 'Change spending limits'],
+  ['NOD_skill_add', 'Add a skill'],
   ['NOD_bug_report_send', 'Send a bug report to the Nod team'],
   ['NOD_model_select', 'Change the model'],
   ['NOD_notification_preferences_update', 'Change Nod settings'],
@@ -357,7 +358,11 @@ function plainText(html: string) {
 export function approvalContent(
   action: string,
   args: unknown,
-): { fields?: Array<{ label: string; value: string }>; body?: string; bodyCut?: true } {
+): {
+  fields?: Array<{ label: string; value: string }>;
+  body?: string;
+  bodyCut?: true;
+} {
   if (
     /^(NOD_|CONNECTED_|mcp__)/.test(action) ||
     !args ||
@@ -411,6 +416,8 @@ const tools: Record<string, string> = {
   'manage apps': 'Checked connected apps',
   'manage personal context': 'Checked schedules or memory',
   skills: 'Used a skill',
+  'skills save': 'Saved a skill',
+  'skills patch': 'Updated a skill',
   'send message': 'Sent you a message',
   'follow up': 'Queued a follow-up',
   delegate: 'Started a helper',

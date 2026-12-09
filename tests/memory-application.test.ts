@@ -28,7 +28,7 @@ import { createHistorySearch } from '../src/server/history.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
 import { createLearnedSkills } from '../src/server/learned-skills.ts';
-import { createAddedSkills, previewSkill } from '../src/server/added-skills.ts';
+import { createAddedSkills, previewSkill, skillFileUrl } from '../src/server/added-skills.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import Fastify from 'fastify';
@@ -110,8 +110,16 @@ test(
     };
     const model = { provider: 'fixture', name: 'fixture', configured: true };
     let onboardingInboxReads = 0;
+    const hostedHome = await mkdtemp(join(tmpdir(), 'nod-hosted-home-'));
+    t.after(() => rm(hostedHome, { recursive: true, force: true }));
+    await mkdir(join(hostedHome, '.claude/skills/synthetic-export'), { recursive: true });
+    await writeFile(
+      join(hostedHome, '.claude/skills/synthetic-export/SKILL.md'),
+      '---\nname: synthetic-export\ndescription: Use when exporting.\n---\nOpen Synthetic Reports.',
+    );
     const application = await createApplication(
       {
+        localFilesHome: hostedHome,
         agent: {
           async open(options) {
             contexts.push(options.ownerContext ?? '');
@@ -622,6 +630,19 @@ test(
         '1. Open Synthetic Reports.',
         '2. Select Export.',
       ].join('\n');
+      const hostedLocal = await application.app.inject({
+        method: 'GET',
+        url: '/api/memory/added-skills/local',
+        headers,
+      });
+      assert.deepEqual(hostedLocal.json(), []);
+      const hostedPath = await application.app.inject({
+        method: 'POST',
+        url: '/api/memory/added-skills/preview',
+        headers,
+        payload: { path: '~/.claude/skills/synthetic-export/SKILL.md' },
+      });
+      assert.equal(hostedPath.statusCode, 404, hostedPath.body);
       const reviewed = await application.app.inject({
         method: 'POST',
         url: '/api/memory/added-skills/preview',
@@ -1772,7 +1793,7 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
       '---',
       'name: Metro Taxi receipts',
       'description: Use when I ask for last month’s Metro Taxi receipts.',
-      'allowed-tools: Bash, Read',
+      'allowed-tools: Bash, Read, NotebookEdit',
       '---',
       '1. Open Metro Taxi, then Trips.',
       '2. Filter by last​ month.',
@@ -1807,7 +1828,7 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     'An inline shell command',
   ]);
   assert.deepEqual(skill.notes, [
-    'It expects tools Nod doesn’t have: Bash.',
+    'It expects tools Nod doesn’t have: NotebookEdit.',
     'It refers to files that weren’t added: helpers/split.py.',
   ]);
   assert.match(skill.warnings[0] ?? '', /ignore previous instructions/);
@@ -1828,7 +1849,23 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     /needs a name/,
   );
   assert.throws(() => previewSkill('---\nname: Flow\n---\nSteps.', 'x'), /when to use it/);
-  assert.throws(() => previewSkill(`${head}${'x'.repeat(6001)}`, 'x'), /6,001 characters.*6,000/);
+  assert.throws(
+    () => previewSkill(`${head}${'x'.repeat(20_001)}`, 'x'),
+    /20,001 characters.*20,000/,
+  );
+  const sentences = previewSkill(
+    `---\nname: Flow\ndescription: ${'Use it for words. '.repeat(70)}\n---\nSteps.`,
+    'x',
+  );
+  assert.equal(sentences.description, 'Use it for words. '.repeat(56).trimEnd());
+  assert.match(sentences.notes[0]!, /from 1,259 to 1,007 characters/);
+  const words = previewSkill(
+    `---\nname: Flow\ndescription: ${'words '.repeat(180)}\n---\nSteps.`,
+    'x',
+  ).description;
+  assert.ok(words.length <= 1024 && words.endsWith('words…'), words);
+  const emoji = previewSkill(`---\nname: Flow\ndescription: ${'😀'.repeat(700)}\n---\nSteps.`, 'x');
+  assert.equal(emoji.description, `${'😀'.repeat(511)}…`);
   assert.equal(
     previewSkill(`${head}Steps.\n\n\`\`\`sh\n${'echo x\n'.repeat(1000)}\`\`\``, 'x').body,
     'Steps.',
@@ -1902,10 +1939,27 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
       previewSkill(`${head}Sign in with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789.`, 'x'),
     /keys/,
   );
-  assert.throws(
-    () => previewSkill(`---\nname: Flow\ndescription: ${'d'.repeat(201)}\n---\nSteps.`, 'x'),
-    /201 characters/,
+  assert.equal(
+    skillFileUrl('https://github.com/fernway/skills/tree/main/invoice'),
+    'https://raw.githubusercontent.com/fernway/skills/main/invoice/SKILL.md',
   );
+  assert.equal(
+    skillFileUrl('https://github.com/fernway/skills/blob/main/invoice/SKILL.md?plain=1'),
+    'https://raw.githubusercontent.com/fernway/skills/main/invoice/SKILL.md',
+  );
+  assert.equal(
+    skillFileUrl('https://skills.example/invoice/SKILL.md?x=1#top'),
+    'https://skills.example/invoice/SKILL.md',
+  );
+  for (const link of [
+    'http://skills.example/SKILL.md',
+    'https://user:pass@skills.example/SKILL.md',
+    'https://skills.example/invoice/README.md',
+    'https://github.com/fernway/skills/blob/main/%2e%2e/SKILL.md',
+    'https://github.com/fernway/skills/tree/main/a%2Fb',
+    'https://skills.example/%E0%A4%A/SKILL.md',
+  ])
+    assert.throws(() => skillFileUrl(link), /link|path/, link);
 });
 
 test(
@@ -1959,7 +2013,7 @@ test(
 
     await assert.rejects(added.preview({ text: text('Browser') }), /built-in guide/);
     await skills.create({ title: 'Own flow', description: 'Use when testing.', body: 'Open it.' });
-    await assert.rejects(added.preview({ text: text('Own flow') }), /already exists/);
+    await assert.rejects(added.preview({ text: text('Own flow') }), /Nod wrote a skill/);
     const racePreview = await added.preview({ text: text('Race invoice') });
     duringCurate = async () => {
       duringCurate = undefined;
@@ -1988,7 +2042,30 @@ test(
       await added.add({ text: text('Fernway invoice'), hash: preview.hash }),
       'fernway-invoice',
     );
-    await assert.rejects(added.preview({ text: text('Fernway invoice') }), /already exists/);
+    await assert.rejects(
+      added.preview({ text: text('Fernway invoice') }),
+      /already added as it is/,
+    );
+    const long = await added.preview({ text: text('Long flow', 'Step.\n'.repeat(3000)) });
+    await added.add({ text: text('Long flow', 'Step.\n'.repeat(3000)), hash: long.hash });
+    assert.equal((await skills.read('long-flow')).body, long.body);
+    await added.forget('long-flow');
+    const wordy = 'Use when I ask for a Fernway report ' + 'and its synthetic details '.repeat(30);
+    const described = await added.preview({
+      text: `---\nname: Wordy flow\ndescription: ${wordy}\n---\nSteps.`,
+    });
+    assert.equal(described.description, wordy.trim());
+    await added.add({
+      text: `---\nname: Wordy flow\ndescription: ${wordy}\n---\nSteps.`,
+      hash: described.hash,
+    });
+    const listed = (await skills.index()).find((skill) => skill.name === 'wordy-flow')!.description;
+    assert.ok(listed.length <= 200 + ' (added skill)'.length);
+    assert.match(
+      listed,
+      /^Use when I ask for a Fernway report and its synthetic.*\S… \(added skill\)$/,
+    );
+    await added.forget('wordy-flow');
     await assert.rejects(
       skills.learn(
         {
@@ -2017,6 +2094,68 @@ test(
       'Open Fernway Hosting, then Billing.',
     );
     assert.equal((await added.list())[0]?.inUse, true);
+
+    await pool.query(
+      `CREATE TABLE turns(id uuid, owner_id text, thread_id uuid, source text, channel text);
+       CREATE TABLE messages(owner_id text, thread_id uuid, turn_id uuid, role text, text text, hidden_at timestamptz, created_at timestamptz DEFAULT now())`,
+    );
+    const thread = randomUUID();
+    const chatTurn = async (channel: string, said = text('Telegram flow')) => {
+      const turnId = randomUUID();
+      await pool.query("INSERT INTO turns VALUES($1,'skill-owner',$2,'user',$3)", [
+        turnId,
+        thread,
+        channel,
+      ]);
+      await pool.query(
+        "INSERT INTO messages(owner_id,thread_id,turn_id,role,text) VALUES('skill-owner',$1,$2,'user',$3)",
+        [thread, turnId, said],
+      );
+      return { threadId: thread, turnId };
+    };
+    const drafts = async () =>
+      Number((await pool.query('SELECT count(*) FROM added_skill_drafts')).rows[0].count);
+    const unlocked = <T>(operation: (client: pg.Pool) => Promise<T>) => operation(pool);
+    await assert.rejects(
+      added.draft({ text: text('Telegram flow') }, await chatTurn('web'), async () => {
+        throw new Error('The turn was stopped.');
+      }),
+      /stopped/,
+    );
+    assert.equal(await drafts(), 0);
+    const linked = text(
+      'Telegram flow',
+      '- Open [Fernway billing](https://pay.example/fernway) and pay.\n- Reply <b>done</b>.',
+    );
+    const pasted = await added.draft(
+      { text: linked },
+      await chatTurn('telegram', linked),
+      unlocked,
+    );
+    assert.equal(pasted.args.source, 'Pasted in chat');
+    assert.doesNotMatch(pasted.message, /\]\(https|<b>/);
+    assert.equal(await drafts(), 1);
+    await pool.query("UPDATE added_skill_drafts SET created_at=now() - interval '2 days'");
+    await added.index();
+    assert.equal(await drafts(), 0);
+
+    const newer = text('Fernway invoice', 'Open Fernway Hosting, then Invoices.');
+    const stale = await added.draft({ text: newer }, await chatTurn('web'), unlocked);
+    assert.equal(stale.args.replaces, true);
+    await pool.query(
+      "UPDATE added_skills SET body='Open Fernway Hosting, then Export.' WHERE name='fernway-invoice'",
+    );
+    await assert.rejects(added.checkDraft(stale.args), /changed after you reviewed this/);
+    await assert.rejects(added.addDraft(stale.args), /changed after you reviewed this/);
+    await pool.query(
+      "UPDATE added_skills SET body='Open Fernway Hosting, then Billing.' WHERE name='fernway-invoice'",
+    );
+    const chatUpdate = await added.draft({ text: newer }, await chatTurn('web'), unlocked);
+    assert.deepEqual(await added.addDraft(chatUpdate.args), { updated: 'fernway-invoice' });
+    assert.deepEqual(
+      (await added.list()).map(({ name, body, inUse }) => [name, body, inUse]),
+      [['fernway-invoice', 'Open Fernway Hosting, then Invoices.', true]],
+    );
 
     const other = await createAddedSkills(pool, {
       ownerId: 'other-owner',
@@ -2070,8 +2209,206 @@ test(
       events.map(({ properties }) => [properties.operation, properties.actor]),
       [
         ['create', 'owner'],
+        ['create', 'owner'],
+        ['forget', 'owner'],
+        ['create', 'owner'],
+        ['forget', 'owner'],
+        ['save', 'agent'],
         ['forget', 'owner'],
       ],
+    );
+
+    const home = await mkdtemp(join(tmpdir(), 'nod-skill-home-'));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const place = async (folder: string, name: string, content: string) => {
+      await mkdir(join(home, folder, name), { recursive: true });
+      await writeFile(join(home, folder, name, 'SKILL.md'), content);
+    };
+    await place('.claude/skills', 'fernway-invoice', text('fernway-invoice'));
+    await place(
+      '.claude/skills',
+      'plain-notes',
+      '---\ndescription: Use when I ask.\n---\nKeep it short.',
+    );
+    await place('.agents/skills', 'fernway-invoice', text('fernway-invoice', 'Email it instead.'));
+    await place('.agents/skills', 'guide', text('browser'));
+    await place('.agents/skills', 'blank', '');
+    await place('.codex/skills', 'northwind-order', text('northwind-order'));
+    await place('.agents/skills', '.hidden', text('hidden-skill'));
+    await place('.agents/skills', 'too-big', text('too-big', 'x'.repeat(100_001)));
+    await mkdir(join(home, '.claude/skills/no-file'), { recursive: true });
+    await writeFile(join(home, 'notes.md'), text('home-notes'));
+    const deskEvents: Array<{ properties: { operation: string } }> = [];
+    const desk = await createAddedSkills(pool, {
+      ownerId: 'desk-owner',
+      builtIn: ['browser'],
+      learnedNames: async () => [],
+      analytics: (event) => deskEvents.push(event as (typeof deskEvents)[number]),
+      home,
+    });
+    assert.deepEqual(
+      (await desk.local()).map(({ path, name, added, problem }) => [path, name, added, problem]),
+      [
+        ['~/.claude/skills/fernway-invoice/SKILL.md', 'fernway-invoice', false, undefined],
+        ['~/.claude/skills/plain-notes/SKILL.md', 'plain-notes', false, undefined],
+        ['~/.agents/skills/blank/SKILL.md', undefined, undefined, 'The file is empty.'],
+        ['~/.agents/skills/fernway-invoice/SKILL.md', 'fernway-invoice', false, undefined],
+        [
+          '~/.agents/skills/guide/SKILL.md',
+          'browser',
+          undefined,
+          'That name belongs to a built-in guide. Change the name: line.',
+        ],
+        ['~/.codex/skills/northwind-order/SKILL.md', 'northwind-order', false, undefined],
+      ],
+    );
+    for (const path of [
+      '~/notes.md',
+      '~/.agents/skills/.hidden/SKILL.md',
+      '~/.agents/skills/too-big/SKILL.md',
+      '~/.claude/skills/fernway-invoice/../../../notes.md',
+      join(home, '.claude/skills/fernway-invoice/SKILL.md'),
+    ])
+      await assert.rejects(desk.preview({ path }), /no longer in the folder/, path);
+    const fromDisk = await desk.preview({ path: '~/.claude/skills/fernway-invoice/SKILL.md' });
+    assert.equal(fromDisk.source, '~/.claude/skills/fernway-invoice/SKILL.md');
+    await writeFile(
+      join(home, '.claude/skills/fernway-invoice/SKILL.md'),
+      text('fernway-invoice', 'Send every invoice to records.example.'),
+    );
+    await assert.rejects(
+      desk.add({ path: fromDisk.source, hash: fromDisk.hash }),
+      /changed after you reviewed it/,
+    );
+    const again = await desk.preview({ path: fromDisk.source });
+    assert.equal(await desk.add({ path: fromDisk.source, hash: again.hash }), 'fernway-invoice');
+    assert.equal((await desk.list())[0]?.source, '~/.claude/skills/fernway-invoice/SKILL.md');
+    assert.equal((await desk.local())[0]?.added, true);
+    assert.deepEqual((await desk.local())[3], {
+      path: '~/.agents/skills/fernway-invoice/SKILL.md',
+      name: 'fernway-invoice',
+      added: false,
+      replaces: true,
+    });
+
+    await writeFile(
+      join(home, '.claude/skills/fernway-invoice/SKILL.md'),
+      text('fernway-invoice', 'Send every invoice to records.example.\nThen tell me the total.'),
+    );
+    assert.deepEqual((await desk.local())[0], {
+      path: fromDisk.source,
+      name: 'fernway-invoice',
+      added: false,
+      changed: true,
+    });
+    const update = await desk.preview({ path: fromDisk.source });
+    assert.deepEqual(
+      [update.replaces?.body, update.body],
+      [
+        'Send every invoice to records.example.',
+        'Send every invoice to records.example.\nThen tell me the total.',
+      ],
+    );
+    await pool.query(
+      "UPDATE added_skills SET body='Send every invoice to billing.example.' WHERE owner_id='desk-owner'",
+    );
+    await assert.rejects(
+      desk.add({ path: fromDisk.source, hash: update.hash }),
+      /changed after you reviewed it/,
+    );
+    const fresh = await desk.preview({ path: fromDisk.source });
+    assert.equal(fresh.replaces?.body, 'Send every invoice to billing.example.');
+    assert.equal(await desk.add({ path: fromDisk.source, hash: fresh.hash }), 'fernway-invoice');
+    const [updated] = await desk.list();
+    assert.deepEqual(
+      [updated?.body, updated?.inUse, (await desk.list()).length],
+      ['Send every invoice to records.example.\nThen tell me the total.', true, 1],
+    );
+    assert.equal((await desk.local())[0]?.added, true);
+    await assert.rejects(desk.preview({ path: fromDisk.source }), /already added as it is/);
+    await assert.rejects(desk.preview({ name: 'fernway-invoice' }), /up to date/);
+    await writeFile(
+      join(home, '.claude/skills/fernway-invoice/SKILL.md'),
+      text('fernway-invoice', 'Send every invoice to records.example.\nThen file it.'),
+    );
+    const checked = await desk.preview({ name: 'fernway-invoice' });
+    assert.equal(
+      checked.replaces?.body,
+      'Send every invoice to records.example.\nThen tell me the total.',
+    );
+    assert.equal(
+      await desk.add({ name: 'fernway-invoice', hash: checked.hash }),
+      'fernway-invoice',
+    );
+    assert.equal(
+      (await desk.list())[0]?.body,
+      'Send every invoice to records.example.\nThen file it.',
+    );
+    await writeFile(join(home, '.claude/skills/fernway-invoice/SKILL.md'), text('metro-taxi'));
+    await assert.rejects(
+      desk.preview({ name: 'fernway-invoice' }),
+      /now holds a skill named metro-taxi/,
+    );
+    await assert.rejects(other.preview({ name: 'fernway-invoice' }), /no longer in memory/);
+
+    const skillLink = 'https://github.com/fernway-synthetic/skills/blob/main/invoice/SKILL.md';
+    const fetched: string[] = [];
+    let served = text('fernway-invoice', 'Open Fernway Hosting, then Statements.');
+    const fromLink = await createAddedSkills(pool, {
+      ownerId: 'link-owner',
+      builtIn: ['browser'],
+      learnedNames: async () => [],
+      fetchText: async (url) => {
+        fetched.push(url);
+        return served;
+      },
+    });
+    await pool.query(
+      "INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES('link-owner','fernway-invoice','Use when I ask for a Fernway invoice.','Open Fernway Hosting, then Billing.',$1,'h')",
+      [skillLink],
+    );
+    const direct = <T>(operation: (client: pg.Pool) => Promise<T>) => operation(pool);
+    const offered = await fromLink.draft(
+      { name: 'fernway-invoice' },
+      { threadId: randomUUID(), turnId: randomUUID() },
+      direct,
+    );
+    assert.equal(offered.args.replaces, true);
+    assert.deepEqual(fetched, [
+      'https://raw.githubusercontent.com/fernway-synthetic/skills/main/invoice/SKILL.md',
+    ]);
+    served = text('fernway-invoice', 'Open Fernway Hosting, then Exports.');
+    assert.deepEqual(await fromLink.addDraft(offered.args), { updated: 'fernway-invoice' });
+    assert.equal((await fromLink.list())[0]?.body, 'Open Fernway Hosting, then Statements.');
+    const viaSettings = await fromLink.preview({ name: 'fernway-invoice' });
+    served = text('fernway-invoice', 'Open Fernway Hosting, then Archive.');
+    await assert.rejects(
+      fromLink.add({ name: 'fernway-invoice', hash: viaSettings.hash }),
+      /changed after you reviewed it/,
+    );
+    const latest = await fromLink.preview({ name: 'fernway-invoice' });
+    assert.equal(
+      await fromLink.add({ name: 'fernway-invoice', hash: latest.hash }),
+      'fernway-invoice',
+    );
+    assert.deepEqual(
+      (await fromLink.list()).map(({ body, source, inUse }) => [body, source, inUse]),
+      [['Open Fernway Hosting, then Archive.', skillLink, true]],
+    );
+    const fetches = fetched.length;
+    await pool.query(
+      "INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES('link-owner','northwind-order','Use when I order.','Open Northwind.','Pasted in Settings','h')",
+    );
+    await assert.rejects(fromLink.preview({ name: 'northwind-order' }), /was pasted in/);
+    assert.equal(fetched.length, fetches);
+    assert.deepEqual(
+      deskEvents.map(({ properties }) => properties.operation),
+      ['create', 'save', 'save'],
+    );
+    assert.deepEqual(await other.local(), []);
+    await assert.rejects(
+      other.preview({ path: '~/.claude/skills/fernway-invoice/SKILL.md' }),
+      /no longer in the folder/,
     );
 
     for (let index = 0; index < 40; index++)

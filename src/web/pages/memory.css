@@ -335,7 +335,8 @@
 .memory-import-actions > :last-child {
   flex: 1;
 }
-.memory-empty button {
+.memory-empty button,
+.memory-link {
   padding: 0;
   border: 0;
   background: none;
@@ -389,6 +390,16 @@
     display: none;
   }
 }
+.memory-skill-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.memory-skill-more {
+  justify-self: start;
+  margin-top: -8px;
+}
 .memory-skill-body {
   margin: 0;
   white-space: pre-wrap;
@@ -397,6 +408,63 @@
   font: inherit;
   font-size: var(--text-control);
   line-height: 1.6;
+}
+.action-card .memory-skill-body {
+  max-height: min(420px, 52dvh);
+  overflow-y: auto;
+}
+.memory-local-skills {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(240px, 30dvh);
+  overflow-y: auto;
+}
+.memory-local-skill {
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.memory-local-skill > span {
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.memory-local-skill > span:first-child {
+  flex-shrink: 1;
+}
+.memory-local-broken summary {
+  cursor: pointer;
+}
+.memory-local-broken ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(160px, 20dvh);
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.memory-local-broken li span {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.memory-skill-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.memory-skill-changes .memory-skill-body {
+  max-height: min(240px, 30dvh);
+  overflow-y: auto;
+}
+.memory-skill-added {
+  color: var(--foreground);
+}
+.memory-skill-removed {
+  text-decoration: line-through;
 }
 textarea.memory-skill-body {
   color: var(--foreground);

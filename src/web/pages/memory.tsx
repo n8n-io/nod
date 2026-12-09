@@ -12,6 +12,7 @@ import {
   MessageCircle,
   PenLine,
   Plus,
+  RefreshCw,
   Trash2,
   Undo2,
   X,
@@ -26,6 +27,7 @@ import {
   type AddedSkill,
   type AddedSkillPreview,
   type LearnedSkill,
+  type LocalSkill,
   type MemoryArchived,
   type MemoryArea,
   type MemoryImported,
@@ -34,6 +36,7 @@ import {
   type MemoryStatus,
   type MemoryUpdate,
   type MemoryView,
+  skillTitle,
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
 import {
@@ -52,9 +55,10 @@ import {
   ToggleGroup,
 } from '../components/ui';
 import { usePageData } from '../hooks/use-page-data';
-import { api, errorMessage } from '../lib/api';
+import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
 import { Tooltip } from '../components/tooltip';
+import { AddedSkillReview, SkillDescription, skillSource } from '../components/added-skill-review';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { useSettingsDraft } from '../components/settings-drafts';
 import {
@@ -125,8 +129,6 @@ const channels: Record<string, string> = {
 const archivedKey = (item: MemoryArchived) => `${item.path}@${item.archived}`;
 const archivedSkillKey = (item: ArchivedLearnedSkill) => `${item.name}@${item.archived}`;
 const noteCount = (count: number) => (count === 1 ? '1 note' : `${formatNumber(count)} notes`);
-const skillTitle = (name: string) =>
-  `${name[0]!.toUpperCase()}${name.slice(1).replaceAll('-', ' ')}`;
 function useCompact() {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
@@ -958,15 +960,24 @@ function AddedSkillDetail({
   onBack,
   onConfirm,
   onForget,
+  onUpdate,
 }: {
   skill: AddedSkill;
   onBack?: () => void;
   onConfirm(): Promise<void>;
   onForget(): Promise<void>;
+  onUpdate(hash: string): Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState('');
+  const [update, setUpdate] = useState<AddedSkillPreview | null>(null);
+  const checkable = /^(https:|~\/)/.test(skill.source);
+  const check = () =>
+    api<AddedSkillPreview>('/api/memory/added-skills/preview', {
+      method: 'POST',
+      body: JSON.stringify({ name: skill.name }),
+    });
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -985,18 +996,61 @@ function AddedSkillDetail({
         <MemoryMark stage="skills" />
         Added skill
       </p>
-      <h4 className="memory-text">{skillTitle(skill.name)}</h4>
-      <p className="memory-meta">
-        {skill.description} {skill.source}.
-      </p>
+      {!update && (
+        <>
+          <h4 className="memory-text">{skillTitle(skill.name)}</h4>
+          <SkillDescription text={skill.description} />
+          <p className="memory-meta">{skillSource(skill.source)}</p>
+        </>
+      )}
       {!skill.inUse && (
         <Notice>
           This skill changed outside Nod. Nod won’t use it until you read it and confirm.
         </Notice>
       )}
-      <pre className="memory-skill-body">{skill.body}</pre>
+      {update ? (
+        <div className="memory-form">
+          <AddedSkillReview preview={update} />
+        </div>
+      ) : (
+        <pre className="memory-skill-body">{skill.body}</pre>
+      )}
       {error && <Notice>{error}</Notice>}
-      {forgetting ? (
+      {update ? (
+        <div className="memory-actions">
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                try {
+                  await onUpdate(update.hash);
+                  setUpdate(null);
+                } catch (cause) {
+                  if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
+                  setUpdate(await check());
+                  throw new Error(
+                    'The skill changed since you opened it. This is the new version.',
+                  );
+                }
+              })
+            }
+          >
+            Update skill
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setUpdate(null);
+              setError('');
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : forgetting ? (
         <div className="memory-confirm">
           <p>Forget this skill?</p>
           <div className="memory-actions">
@@ -1021,6 +1075,17 @@ function AddedSkillDetail({
               Use this skill
             </Button>
           )}
+          {checkable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(async () => setUpdate(await check()))}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              Check for update
+            </Button>
+          )}
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(true)}>
             <Trash2 size={15} aria-hidden="true" />
             Forget skill
@@ -1036,12 +1101,27 @@ function ImportSkill({
   onAdd,
 }: {
   onClose(): void;
-  onAdd(body: { text: string; hash: string }): Promise<void>;
+  onAdd(body: ({ text: string } | { path: string }) & { hash: string }): Promise<void>;
 }) {
   const [text, setText] = useState('');
+  const [found, setFound] = useState<LocalSkill[]>([]);
+  const [input, setInput] = useState<{ text: string } | { path: string }>({ text: '' });
   const [preview, setPreview] = useState<AddedSkillPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const scrolled = useRef(0);
+  const usable = found.filter((skill) => !skill.problem);
+  const broken = found.filter((skill) => skill.problem);
+  const words = query.trim().toLowerCase();
+  const shown = words
+    ? usable.filter((skill) => `${skill.name ?? ''} ${skill.path}`.toLowerCase().includes(words))
+    : usable;
+  useEffect(() => {
+    api<LocalSkill[]>('/api/memory/added-skills/local')
+      .then(setFound)
+      .catch(() => setFound([]));
+  }, []);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -1053,45 +1133,59 @@ function ImportSkill({
       setBusy(false);
     }
   }
+  function review(next: { text: string } | { path: string }) {
+    void run(async () => {
+      const result = await api<AddedSkillPreview>('/api/memory/added-skills/preview', {
+        method: 'POST',
+        body: JSON.stringify(next),
+      });
+      setInput(next);
+      setPreview(result);
+    });
+  }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="memory-dialog" aria-describedby={undefined} data-analytics-private>
-        <DialogTitle>{preview ? 'Review skill' : 'Add a skill'}</DialogTitle>
+        <DialogTitle>
+          {preview?.replaces ? 'Review update' : preview ? 'Review skill' : 'Add a skill'}
+        </DialogTitle>
         {preview ? (
           <div className="memory-form">
-            <h4 className="memory-text">{skillTitle(preview.name)}</h4>
-            <p className="memory-meta">
-              {preview.description} {preview.source}.
-            </p>
-            {preview.warnings.map((warning) => (
-              <Notice key={warning}>{warning}</Notice>
-            ))}
-            {preview.leftOut.length > 0 && (
-              <p className="memory-meta">Left out: {preview.leftOut.join('; ')}.</p>
-            )}
-            {preview.notes.map((note) => (
-              <p key={note} className="memory-meta">
-                {note}
-              </p>
-            ))}
-            <pre className="memory-skill-body">{preview.body}</pre>
-            <p className="memory-meta">
-              Nod reads this skill before a matching task. It can’t act on it without your OK.
-            </p>
+            <AddedSkillReview preview={preview} />
             {error && <Notice>{error}</Notice>}
             <div className="memory-actions">
               <Button
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    await onAdd({ text, hash: preview.hash });
+                    try {
+                      await onAdd({ ...input, hash: preview.hash });
+                    } catch (cause) {
+                      if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
+                      setPreview(
+                        await api<AddedSkillPreview>('/api/memory/added-skills/preview', {
+                          method: 'POST',
+                          body: JSON.stringify(input),
+                        }),
+                      );
+                      throw new Error(
+                        'The skill changed since you opened it. This is the new version.',
+                      );
+                    }
                     onClose();
                   })
                 }
               >
-                Add skill
+                {preview.replaces ? 'Update skill' : 'Add skill'}
               </Button>
-              <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setPreview(null);
+                  setError('');
+                }}
+              >
                 Back
               </Button>
             </div>
@@ -1101,22 +1195,76 @@ function ImportSkill({
             className="memory-form"
             onSubmit={(event) => {
               event.preventDefault();
-              void run(async () =>
-                setPreview(
-                  await api<AddedSkillPreview>('/api/memory/added-skills/preview', {
-                    method: 'POST',
-                    body: JSON.stringify({ text }),
-                  }),
-                ),
-              );
+              review({ text });
             }}
           >
+            {usable.length > 0 && (
+              <Field label="Skills on this computer">
+                {usable.length > 8 && (
+                  <input
+                    className="input"
+                    type="search"
+                    placeholder="Search"
+                    aria-label="Search skills on this computer"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                )}
+                <div
+                  className="memory-local-skills"
+                  ref={(list) => {
+                    if (list) list.scrollTop = scrolled.current;
+                  }}
+                  onScroll={(event) => {
+                    scrolled.current = event.currentTarget.scrollTop;
+                  }}
+                >
+                  {shown.map((skill) => (
+                    <Button
+                      key={skill.path}
+                      type="button"
+                      variant="outline"
+                      className="memory-local-skill"
+                      disabled={busy || skill.added}
+                      onClick={() => review({ path: skill.path })}
+                    >
+                      <span>{skillTitle(skill.name!)}</span>
+                      <span className="memory-row-meta">
+                        {skill.added
+                          ? 'Added'
+                          : skill.changed
+                            ? 'Changed since you added it'
+                            : skill.replaces
+                              ? 'Same name as a skill you added'
+                              : skill.path.split('/').slice(0, 3).join('/')}
+                      </span>
+                    </Button>
+                  ))}
+                  {shown.length === 0 && <p className="memory-meta">No skill matches.</p>}
+                </div>
+              </Field>
+            )}
+            {broken.length > 0 && (
+              <details className="memory-local-broken">
+                <summary className="memory-meta">
+                  {broken.length === 1
+                    ? '1 file Nod can’t add'
+                    : `${broken.length} files Nod can’t add`}
+                </summary>
+                <ul>
+                  {broken.map((skill) => (
+                    <li key={skill.path} className="memory-meta">
+                      <span>{skill.path}</span> {skill.problem}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <Field label="Paste a SKILL.md or another agent’s skill">
               <textarea
                 className="input memory-skill-body"
                 value={text}
-                rows={12}
-                required
+                rows={usable.length ? 6 : 12}
                 autoFocus
                 onChange={(event) => setText(event.target.value)}
               />
@@ -1278,9 +1426,11 @@ function ImportNotes({
   onClose,
   onFinish,
   onImport,
+  onSkills,
 }: {
   onClose(): void;
   onFinish(): void;
+  onSkills?(): void;
   onImport(notes: ImportedNote[]): Promise<MemoryImported | undefined>;
 }) {
   const answer = useRef<HTMLTextAreaElement>(null);
@@ -1363,6 +1513,14 @@ function ImportNotes({
               ? 'Remove anything you don’t want Nod to keep.'
               : 'Copy this prompt into ChatGPT, Claude or Gemini, then paste its answer below.'}
         </DialogDescription>
+        {!result && !reviewing && onSkills && (
+          <p className="memory-meta">
+            Adding a skill from another agent?{' '}
+            <button type="button" className="memory-link" onClick={onSkills}>
+              Import a skill
+            </button>
+          </p>
+        )}
         {result ? (
           <div className="memory-form">
             <Button autoFocus onClick={onFinish}>
@@ -1725,7 +1883,7 @@ export function Memory({
         <p className="memory-empty">
           {search
             ? 'Nothing here.'
-            : 'Nothing yet. Nod writes one after a task worth repeating, or select New skill.'}
+            : 'Nothing yet. Nod writes one after a task worth repeating. Select New skill to write one, or Import to add one from another agent.'}
         </p>
       )
     ) : stage === 'archive' ? (
@@ -1882,6 +2040,9 @@ export function Memory({
         await send(`/api/memory/added-skills/${addedSkill.name}`, 'DELETE');
         setChosen(undefined);
         focusList();
+      }}
+      onUpdate={async (hash) => {
+        await send('/api/memory/added-skills', 'POST', { name: addedSkill.name, hash });
       }}
     />
   ) : archivedSkill ? (
@@ -2045,6 +2206,11 @@ export function Memory({
           onFinish={() => {
             setImporting(false);
             onDone();
+          }}
+          onSkills={() => {
+            setStage('skills');
+            setQuery('');
+            setChosen(undefined);
           }}
           onImport={async (notes) => {
             const next = await send('/api/memory/import', 'POST', { notes });

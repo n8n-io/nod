@@ -2,6 +2,8 @@ export const memoryAreas = ['about', 'preferences', 'people', 'routines', 'lesso
 export const noteChars = 4000;
 export const skillDescriptionChars = 200;
 export const skillChars = 6000;
+export const addedSkillChars = 20_000;
+export const addedSkillDescriptionChars = 1024;
 
 export type MemoryArea = (typeof memoryAreas)[number];
 export const areaLabels: Record<MemoryArea, string> = {
@@ -109,6 +111,16 @@ export interface AddedSkillPreview {
   notes: string[];
   warnings: string[];
   hash: string;
+  replaces?: { description: string; body: string; source: string; added: string };
+}
+
+export interface LocalSkill {
+  path: string;
+  name?: string;
+  added?: boolean;
+  changed?: boolean;
+  replaces?: boolean;
+  problem?: string;
 }
 
 export interface MemoryView {
@@ -130,4 +142,32 @@ export interface MemoryImported {
 export interface MemoryUpdate extends MemoryView {
   path?: string;
   imported?: MemoryImported;
+}
+
+export const skillTitle = (name: string) =>
+  `${name[0]!.toUpperCase()}${name.slice(1).replaceAll('-', ' ')}`;
+
+export function changedLines(before: string, after: string) {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  const common = a.map(() => new Array<number>(b.length + 1).fill(0));
+  common.push(new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      common[i]![j] =
+        a[i] === b[j]
+          ? common[i + 1]![j + 1]! + 1
+          : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
+  const lines: Array<{ kind: 'removed' | 'added'; text: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      i++;
+      j++;
+    } else if (j < b.length && (i === a.length || common[i]![j + 1]! > common[i + 1]![j]!))
+      lines.push({ kind: 'added', text: b[j++]! });
+    else lines.push({ kind: 'removed', text: a[i++]! });
+  }
+  return lines;
 }

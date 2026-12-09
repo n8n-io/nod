@@ -145,7 +145,7 @@ export function createLearnedSkills(options: {
   const addedName = async (name: string, client?: Pick<import('pg').Pool, 'query'>) =>
     (await options.added?.names(client))?.includes(name);
   const addedClashMessage =
-    'The owner added a skill with this name. Name yours after its site, app and flow.';
+    'The owner added a skill with this name, so you cannot save one. Read it with skills read and follow it. Do not save this flow under another name. If it was wrong or out of date, tell the owner in your reply which step and what worked instead.';
   const remembered = (operation: MemoryChange['operation'], actor: MemoryChange['actor']) =>
     options.analytics?.({
       event: 'memory_changed',
