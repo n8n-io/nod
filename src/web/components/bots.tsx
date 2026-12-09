@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Activity, Schedule } from '../../shared/contracts';
-import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots';
+import { botEmojis, botInstructionsLimit, botNameLimit, pickBotName } from '../../shared/bots';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
@@ -992,7 +992,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
         const choices = free.length ? free : botEmojis;
         setAvatar(choices[Math.floor(Math.random() * choices.length)]!);
       }
-      setName('');
+      setName(pickBotName(taken.current.map((bot) => bot.name)));
       setError('');
       createdBot.current = false;
       setOpen(true);
@@ -1026,7 +1026,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
       <ClayAvatarDialog
         open={open}
         mode="create"
-        initialName=""
+        initialName={name}
         avatar={avatar}
         fallbackAvatar={fallback}
         busy={busy}
@@ -1064,6 +1064,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
               aria-label="Name"
               placeholder="Name"
               value={name}
+              onFocus={(event) => event.currentTarget.select()}
               maxLength={botNameLimit}
               disabled={busy}
               onChange={(event) => {

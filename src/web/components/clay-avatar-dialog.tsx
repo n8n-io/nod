@@ -15,6 +15,7 @@ import {
 import { botNameLimit } from '../../shared/bots';
 import { clayColors, clayOptions, clayStyleOf, clayStyles } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
+import { Pencil } from './icons';
 import { Button, Dialog, DialogContent, DialogTitle, Notice } from './ui';
 
 const hiddenStyles = new Set(['discarded', 'voxel']);
@@ -74,6 +75,7 @@ export function ClayAvatarDialog({
   }>(bareAccessories);
 
   const wasOpen = useRef(false);
+  const nameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open && !wasOpen.current) {
@@ -82,6 +84,12 @@ export function ClayAvatarDialog({
     }
     wasOpen.current = open;
   }, [open, avatar, fallbackAvatar, initialName]);
+
+  useEffect(() => {
+    if (!open || mode !== 'create') return;
+    const frame = requestAnimationFrame(() => nameInput.current?.select());
+    return () => cancelAnimationFrame(frame);
+  }, [open, mode, initialName]);
 
   const activeStyle = clayStyleOf(draft.character);
   const offeredStyles = useMemo(
@@ -186,21 +194,33 @@ export function ClayAvatarDialog({
                 title="Click to poke"
               />
               {canEditName ? (
-                <input
-                  className="clay-dialog-name-input"
-                  type="text"
-                  value={name}
-                  placeholder="Name"
-                  spellCheck={false}
-                  maxLength={botNameLimit}
-                  disabled={busy}
-                  autoFocus={mode === 'create'}
-                  aria-label="Name"
-                  onChange={(event) => {
-                    setName(event.target.value);
-                    onClearError?.();
-                  }}
-                />
+                <div className="clay-dialog-name-field">
+                  <label className="clay-dialog-name-box">
+                    <input
+                      ref={nameInput}
+                      className="clay-dialog-name-input"
+                      type="text"
+                      value={name}
+                      placeholder="Give it a name"
+                      spellCheck={false}
+                      maxLength={botNameLimit}
+                      disabled={busy}
+                      autoFocus={mode === 'create'}
+                      aria-label="Name"
+                      aria-describedby={mode === 'create' ? 'clay-dialog-name-hint' : undefined}
+                      onChange={(event) => {
+                        setName(event.target.value);
+                        onClearError?.();
+                      }}
+                    />
+                    <Pencil className="clay-dialog-name-icon" size={16} aria-hidden="true" />
+                  </label>
+                  {mode === 'create' && (
+                    <span id="clay-dialog-name-hint" className="clay-dialog-name-hint">
+                      Type to rename. You can change it anytime.
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="clay-dialog-name">{initialName}</span>
               )}
