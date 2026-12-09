@@ -13,6 +13,7 @@ Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](ht
 
 ### Fixes
 
+- **evals:** Grade finance-sheet totals by the dates the sheet shows. [#1804](https://github.com/n8n-io/nod/pull/1804) (2e1f6ec)
 - **thread:** Stop retrying unclassified model errors and skipped turns. [#2059](https://github.com/n8n-io/nod/pull/2059) (6ee926d)
 - Connectors, browser & stability batch (14 bug fixes). [#1999](https://github.com/n8n-io/nod/pull/1999) (f919808)
 - **workspace,desktop:** Teardown SIGKILL race, Windows host paths, NSIS rollback, and Docker daemon recovery. [#1998](https://github.com/n8n-io/nod/pull/1998) (d2e1ee7)
@@ -24,19 +25,20 @@ Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](ht
 - **runtime:** Add keep-out requests to the keep-out list, not standing rules. [#1983](https://github.com/n8n-io/nod/pull/1983) (2705430)
 
 <details>
-<summary>Maintenance (2 changes)</summary>
+<summary>Maintenance (3 changes)</summary>
 
+- **web:** Build the remaining menus, pickers and controls on Base UI. [#2062](https://github.com/n8n-io/nod/pull/2062) (fd6cd2f)
 - **web:** Replace Radix with Base UI. [#1947](https://github.com/n8n-io/nod/pull/1947) (eaf1142)
 - **browser:** Wait for the step 2 frame before clicking its button. [#2061](https://github.com/n8n-io/nod/pull/2061) (6edc29c)
 
 </details>
 
-[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.10...5a03a50a3ded1b672b5b85cc34f20eb199622ad0)
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.10...f0eb06fc2664d0a9e66c860c44c5997dbced0f98)
 
 <details>
 <summary>Build details</summary>
 
-Source: `5a03a50a3ded1b672b5b85cc34f20eb199622ad0`
+Source: `f0eb06fc2664d0a9e66c860c44c5997dbced0f98`
 Previous release: `nod-v0.10.10`
 
 </details>
