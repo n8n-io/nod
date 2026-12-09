@@ -4508,6 +4508,14 @@ test(
                 failure: { kind: 'rate_limited', status: 429 },
               });
             }
+            if (context.prompt === 'skip-turn-error-event-fixture') {
+              shouldSkipTurn = async () => {
+                throw new Error('Synthetic skipTurn read failure');
+              };
+              throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                failure: { kind: 'rate_limited', status: 429 },
+              });
+            }
             if (context.prompt === 'sleep-wake-schedule-fixture') {
               sleepEntered();
               await releaseSleep;
@@ -4683,6 +4691,40 @@ test(
                   (event) =>
                     event.event === 'turn_completed' &&
                     event.properties.run_id === analyticsRuns.get(proactiveTurnId),
+                )
+                .map((event) => event.properties.outcome),
+              ['failed'],
+            );
+          } finally {
+            shouldSkipTurn = () => false;
+          }
+
+          try {
+            const skipErrorTurnId = await thread.enqueueTurn('skip-turn-error-event-fixture', {
+              source: 'event',
+              sourceId: `proactivity:${randomUUID()}`,
+              background: true,
+            });
+            await waitFor(settled(skipErrorTurnId));
+            await waitFor(() =>
+              analyticsEvents.some(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(skipErrorTurnId),
+              ),
+            );
+            assert.equal(await turnStatus(skipErrorTurnId), 'failed');
+            assert.equal(
+              (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [skipErrorTurnId]))
+                .rows[0]?.retry_count,
+              0,
+            );
+            assert.deepEqual(
+              analyticsEvents
+                .filter(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(skipErrorTurnId),
                 )
                 .map((event) => event.properties.outcome),
               ['failed'],
