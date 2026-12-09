@@ -5161,6 +5161,13 @@ test('feedback redaction checks original text and structure before masking', asy
       privateParts: ['false'],
     },
     {
+      id: 'single-character-literal',
+      input: 'The selected model is unavailable. Provider: nvidia',
+      secrets: ['v', '😀'],
+      privateParts: ['[redacted]'],
+      kept: ['unavailable', 'Provider: nvidia'],
+    },
+    {
       id: 'literal-overlap-unicode',
       input: '😀BridgeΩ',
       secrets: ['😀Bridge', 'BridgeΩ'],
@@ -5202,8 +5209,8 @@ test('feedback redaction checks original text and structure before masking', asy
     },
     {
       id: 'match-limit',
-      input: 'x'.repeat(5000) + opaque,
-      secrets: ['x'],
+      input: 'x'.repeat(10_000) + opaque,
+      secrets: ['xx'],
       privateParts: [opaque],
       omitted: true,
     },
