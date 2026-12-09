@@ -4010,7 +4010,7 @@ test(
         personal.manage(
           'schedule_update',
           { id: created.id, title: 'Synthetic Tuesday check' },
-          { sourceMessageId: msgId, turnId },
+          undefined,
           { client },
         ),
       singlePool,
@@ -4023,18 +4023,24 @@ test(
       "INSERT INTO turns(id,owner_id,thread_id,session_id,bot_id,source,prompt,status) VALUES($1,$2,$3,$1,$4,'user','Create bot schedule','running')",
       [botTurnId, ownerId, threadId, botId],
     );
+    const botArgs = {
+      title: 'Synthetic bot check',
+      prompt: 'Check synthetic bot inbox.',
+      kind: 'recurring',
+      cron: '0 10 * * 1',
+      timeZone: 'UTC',
+    };
+    const botChange = await personal.prepareScheduleChange('schedule_create', botArgs);
     const botSchedule = (await transaction(
       (client) =>
         personal.manage(
           'schedule_create',
+          botArgs,
           {
-            title: 'Synthetic bot check',
-            prompt: 'Check synthetic bot inbox.',
-            kind: 'recurring',
-            cron: '0 10 * * 1',
-            timeZone: 'UTC',
+            sourceMessageId: null,
+            turnId: botTurnId,
+            instructionChange: { ...botChange, evidence: { messages: [] } },
           },
-          { sourceMessageId: null, turnId: botTurnId },
           { client },
         ),
       singlePool,
