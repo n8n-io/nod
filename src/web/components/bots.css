@@ -1406,14 +1406,43 @@ button.panel-row-head {
   color: var(--foreground);
 }
 
-.clay-dialog-name-input {
+.clay-dialog-name-field {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   max-width: 300px;
+}
+
+.clay-dialog-name-box {
+  position: relative;
+  display: block;
+  width: 100%;
+  cursor: text;
+}
+
+.clay-dialog-name-icon {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  color: var(--muted-foreground);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.clay-dialog-name-hint {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.clay-dialog-name-input {
+  width: 100%;
   height: 48px;
-  padding: 0 16px;
-  border: 0;
+  padding: 0 40px;
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: transparent;
+  background: var(--surface);
   transition: background-color 140ms ease;
   color: var(--foreground);
   font: inherit;
@@ -1429,7 +1458,8 @@ button.panel-row-head {
 
 .clay-dialog-name-input:focus {
   outline: none;
-  background: var(--surface-inset);
+  border-color: var(--accent);
+  background: var(--surface);
 }
 
 @media (hover: hover) and (pointer: fine) {
