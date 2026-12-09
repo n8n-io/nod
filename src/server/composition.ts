@@ -1,7 +1,11 @@
 import { transaction } from './transaction.ts';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { composioEmailIdentity, composioToolkits } from '../providers/composio/metadata.ts';
+import {
+  composioEmailIdentity,
+  composioToolkits,
+  parseComposioProxyOrigin,
+} from '../providers/composio/metadata.ts';
 import { authorizeOpenRouter } from '../providers/pi/authorize.ts';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -445,6 +449,7 @@ function lazyChatSdkSetupVerifier(): ChannelSetupVerifier {
 function lazyComposio(
   proxyOptions: Parameters<typeof import('../providers/composio/proxy.ts').createComposioProxy>[0],
 ) {
+  parseComposioProxyOrigin(proxyOptions.url);
   let loaded:
     | {
         proxy: ReturnType<typeof import('../providers/composio/proxy.ts').createComposioProxy>;
