@@ -89,6 +89,7 @@ type AnalyticsEvents = {
   team_bots_card_viewed: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
   team_bots_notify_clicked: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
   team_bots_card_dismissed: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
+  bots_intro_answered: { choice: 'create' | 'later' | 'close' };
   artifact_viewed: { kind: AttachmentKind | 'file'; location: 'message' | 'drawer' };
   artifact_action: {
     kind: AttachmentKind | 'file';
@@ -280,6 +281,7 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   team_bots_card_viewed: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
   team_bots_notify_clicked: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
   team_bots_card_dismissed: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
+  bots_intro_answered: { choice: ['create', 'later', 'close'] },
   artifact_viewed: { kind: artifactKinds, location: ['message', 'drawer'] },
   artifact_action: {
     kind: artifactKinds,
@@ -585,7 +587,8 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       event.event === 'schedule_notice_action' ||
       event.event === 'team_bots_card_viewed' ||
       event.event === 'team_bots_notify_clicked' ||
-      event.event === 'team_bots_card_dismissed') &&
+      event.event === 'team_bots_card_dismissed' ||
+      event.event === 'bots_intro_answered') &&
     Object.entries(allowed).some(([key, values]) => !values.includes(event.properties[key]))
   )
     return null;

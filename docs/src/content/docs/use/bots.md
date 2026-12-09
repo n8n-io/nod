@@ -9,6 +9,8 @@ Nod is your main assistant. Bots are helpers you add for one job, such as bills 
 
 You don't need bots. If you never add one, Nod works exactly as before.
 
+If you finished setup before bots arrived, Nod shows a short **Meet your Nods** window once. **Create a new Nod** asks Nod in its chat to help you set one up. **Maybe later**, **Esc** or the close button hide it for good, on every device. People who finish setup after bots arrived don't see it.
+
 ## Add a bot
 
 Select **+** at the top of the sidebar, give the bot a name, pick an avatar and select **Create**. Its chat opens with a short hello from the bot, so you can tell it what to do. A new bot starts on the same model as Nod until you pick another in its settings.

@@ -58,6 +58,7 @@ const Onboarding = lazy(() =>
 const AccountSettings = lazy(() =>
   import('./components/account-settings').then((m) => ({ default: m.AccountSettings })),
 );
+const MeetNods = lazy(() => import('./components/meet-nods'));
 const SurveyCard = lazy(() =>
   import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
 );
@@ -206,6 +207,7 @@ function Workspace({
   const nodWorking = Boolean(
     connected && state?.activity?.some((item) => !item.background && !item.botId),
   );
+  const [introClosed, setIntroClosed] = useState(false);
   const askInChat = (text: string) => {
     setChatRequests((current) => [...current, { id: crypto.randomUUID(), text }]);
     navigate('/');
@@ -415,6 +417,17 @@ function Workspace({
         </div>
       </PanelProvider>
       <NewBotDialog bots={bots} onCreated={(bot) => navigate(botPath(bot.id))} />
+      {state && !account.botsIntroSeen && !introClosed && (
+        <Suspense fallback={null}>
+          <MeetNods
+            onDone={() => {
+              setIntroClosed(true);
+              void account.onBotsIntroSeen();
+            }}
+            onCreate={(text) => askInChat(text)}
+          />
+        </Suspense>
+      )}
       <Toasts />
     </div>
   );
@@ -655,6 +668,7 @@ function AuthenticatedApp({
     traces: session.capabilities.traces ? session.settings!.traces : undefined,
     teamBotsNotified: session.settings!.teamBotsNotified,
     teamBotsDismissed: session.settings!.teamBotsDismissed,
+    botsIntroSeen: session.settings!.botsIntroSeen,
     saving,
     onSettings: openSettings,
     onTheme: (theme) => onAccountUpdate({ theme }),
@@ -662,6 +676,7 @@ function AuthenticatedApp({
     onTraces: (traces) => onAccountUpdate({ traces }),
     onTeamBotsNotify: () => onAccountUpdate({ teamBotsNotified: true }),
     onTeamBotsDismiss: () => onAccountUpdate({ teamBotsDismissed: true }),
+    onBotsIntroSeen: () => onAccountUpdate({ botsIntroSeen: true }),
   };
   const allowed = path !== '/browser' || session.capabilities.developer;
   const payment = /^\/payments\/([^/]+)\/?$/.exec(path);

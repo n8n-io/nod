@@ -2041,6 +2041,7 @@ describe('account routes', () => {
       traces: false,
       teamBotsNotified: false,
       teamBotsDismissed: false,
+      botsIntroSeen: false,
     };
     let usageRevision = 0;
     const calls = { writes: 0, started: 0 };
@@ -2072,6 +2073,7 @@ describe('account routes', () => {
           traces: input.traces ?? saved.traces,
           teamBotsNotified: input.teamBotsNotified ?? saved.teamBotsNotified,
           teamBotsDismissed: input.teamBotsDismissed ?? saved.teamBotsDismissed,
+          botsIntroSeen: input.botsIntroSeen ?? saved.botsIntroSeen,
         };
         return {
           ...record,
@@ -8798,6 +8800,26 @@ describe('persisted setting analytics privacy', { skip: !process.env.TEST_DATABA
     await ledger.setLimits({ monthlyUsd: null });
     await accounts.update(f.owner, { onboardingCompleted: true });
     assert.equal((await ledger.limits()).limit, null);
+  });
+
+  test('the bots intro waits only for owners who finished setup before it existed', async (t) => {
+    const { createAccountStore } = await import('../src/server/account-store.ts');
+    const f = await fixture(t);
+    const accounts = createAccountStore(f.database);
+    await accounts.initialize();
+    const existing = `${f.owner}-existing`;
+    await f.database.query(
+      'INSERT INTO account_settings (owner_id,onboarding_completed) VALUES ($1,true)',
+      [existing],
+    );
+    assert.equal((await accounts.read(existing)).botsIntroSeen, false);
+    await accounts.update(existing, { onboardingCompleted: true });
+    assert.equal((await accounts.read(existing)).botsIntroSeen, false);
+    await accounts.update(existing, { botsIntroSeen: true });
+    assert.equal((await accounts.read(existing)).botsIntroSeen, true);
+    assert.equal((await accounts.read(f.owner)).botsIntroSeen, false);
+    await accounts.update(f.owner, { onboardingCompleted: true });
+    assert.equal((await accounts.read(f.owner)).botsIntroSeen, true);
   });
 
   test('account changes follow saved values and do not cross queued opt-out or failed writes', async (t) => {
