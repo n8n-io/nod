@@ -438,6 +438,8 @@ test(
     let planAnswer: (owner: string) => unknown = () => null;
     let followAnswer: unknown = { offer: null };
     const followInputs: object[] = [];
+    let languageAnswer: unknown = null;
+    const languageInputs: object[] = [];
     let planGate: Promise<void> | undefined;
     const suggestionApps = new Map<string, Connection[]>();
     const onboardingFor = (
@@ -455,6 +457,10 @@ test(
             return configured();
           },
           curate: async ({ task, input }) => {
+            if (task === 'ideas' && 'conversationLanguage' in input) {
+              languageInputs.push(structuredClone(input));
+              return languageAnswer;
+            }
             if (task === 'ideas') {
               followInputs.push(structuredClone(input));
               return followAnswer;
@@ -606,9 +612,11 @@ test(
     let beforeRuntimeFailure = async (_context: RuntimeContext) => {};
     let presentInterruption: NonNullable<ThreadDependencies['present']> = async () =>
       interruptedText;
+    let shouldSkipTurn: (sourceId: string) => Promise<boolean> | boolean = () => false;
     const dependencies: ThreadDependencies = {
       browserStep: async () => 'run',
       taskChecks: (threadId) => tasks.resumeDue(threadId),
+      skipTurn: async (sourceId) => Boolean(await shouldSkipTurn(sourceId)),
       analytics: captureAnalytics,
       currentModel: () => ({
         provider: 'compatible',
@@ -4492,6 +4500,22 @@ test(
               throw Object.assign(new ModelRequestError('Synthetic quota exhausted'), {
                 failure: { kind: 'quota_exhausted', status: 429 },
               });
+            if (context.prompt === 'unknown-schedule-no-retry-fixture')
+              throw new ModelRequestError('Automatic requests to this model are paused.');
+            if (context.prompt === 'skipped-event-no-retry-fixture') {
+              shouldSkipTurn = (sourceId) => sourceId.startsWith('proactivity:');
+              throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                failure: { kind: 'rate_limited', status: 429 },
+              });
+            }
+            if (context.prompt === 'skip-turn-error-event-fixture') {
+              shouldSkipTurn = async () => {
+                throw new Error('Synthetic skipTurn read failure');
+              };
+              throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                failure: { kind: 'rate_limited', status: 429 },
+              });
+            }
             if (context.prompt === 'sleep-wake-schedule-fixture') {
               sleepEntered();
               await releaseSleep;
@@ -4608,6 +4632,106 @@ test(
               .rows[0]?.retry_count,
             0,
           );
+
+          const unknownFailure = await enqueueScheduled(
+            'Unknown failure schedule',
+            'unknown-schedule-no-retry-fixture',
+          );
+          await waitFor(settled(unknownFailure.turnId));
+          await waitFor(() =>
+            analyticsEvents.some(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(unknownFailure.turnId),
+            ),
+          );
+          assert.equal(await turnStatus(unknownFailure.turnId), 'failed');
+          assert.equal(
+            (
+              await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [
+                unknownFailure.turnId,
+              ])
+            ).rows[0]?.retry_count,
+            0,
+          );
+          assert.deepEqual(
+            analyticsEvents
+              .filter(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(unknownFailure.turnId),
+              )
+              .map((event) => event.properties.outcome),
+            ['failed'],
+          );
+
+          try {
+            const proactiveTurnId = await thread.enqueueTurn('skipped-event-no-retry-fixture', {
+              source: 'event',
+              sourceId: `proactivity:${randomUUID()}`,
+              background: true,
+            });
+            await waitFor(settled(proactiveTurnId));
+            await waitFor(() =>
+              analyticsEvents.some(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(proactiveTurnId),
+              ),
+            );
+            assert.equal(await turnStatus(proactiveTurnId), 'failed');
+            assert.equal(
+              (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [proactiveTurnId]))
+                .rows[0]?.retry_count,
+              0,
+            );
+            assert.deepEqual(
+              analyticsEvents
+                .filter(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(proactiveTurnId),
+                )
+                .map((event) => event.properties.outcome),
+              ['failed'],
+            );
+          } finally {
+            shouldSkipTurn = () => false;
+          }
+
+          try {
+            const skipErrorTurnId = await thread.enqueueTurn('skip-turn-error-event-fixture', {
+              source: 'event',
+              sourceId: `proactivity:${randomUUID()}`,
+              background: true,
+            });
+            await waitFor(settled(skipErrorTurnId));
+            await waitFor(() =>
+              analyticsEvents.some(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(skipErrorTurnId),
+              ),
+            );
+            assert.equal(await turnStatus(skipErrorTurnId), 'failed');
+            assert.equal(
+              (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [skipErrorTurnId]))
+                .rows[0]?.retry_count,
+              0,
+            );
+            assert.deepEqual(
+              analyticsEvents
+                .filter(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(skipErrorTurnId),
+                )
+                .map((event) => event.properties.outcome),
+              ['failed'],
+            );
+          } finally {
+            shouldSkipTurn = () => false;
+          }
 
           const sleeping = await enqueueScheduled(
             'Sleep wake schedule',
@@ -7970,6 +8094,61 @@ test(
               );
               assert.equal(/Slack/.test(sent[0].text), mode !== 'nothing_prepared', mode);
             }
+            assert.equal(
+              (await offerMessages())[0].text,
+              'I can also brief you on your day every morning. Want me to set it up?',
+            );
+            const french = await fresh(generic, 'Parle-moi toujours en français, s’il te plaît');
+            await quietFor(french.turnId);
+            const pitchFr =
+              'Je peux aussi te faire un point sur ta journée chaque matin. Tu veux que je le mette en place ?';
+            languageAnswer = {
+              intro: pitchFr,
+              items: [],
+              closing: null,
+              titles: ['Fais-moi un point sur ma journée chaque matin'],
+            };
+            await offers.offer();
+            languageAnswer = null;
+            const [translated] = await offerMessages();
+            assert.equal(translated.text, pitchFr);
+            assert.equal(translated.suggestions.intro, pitchFr);
+            assert.deepEqual(
+              translated.suggestions.tasks.map((task: { title: string; request?: string }) => [
+                task.title,
+                task.request,
+              ]),
+              [
+                [
+                  'Fais-moi un point sur ma journée chaque matin',
+                  'Brief me on my day every morning',
+                ],
+              ],
+            );
+            assert.match(JSON.stringify(languageInputs.at(-1)), /Parle-moi toujours en français/);
+            const again = await thread.submitUserMessage('Merci, je regarde ça plus tard');
+            await waitFor(settled(again.turnId));
+            await quietFor(again.turnId);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET offered_at=now()-interval '2 days' WHERE owner_id=$1",
+              [ownerId],
+            );
+            await offers.offer();
+            assert.equal((await offerMessages()).length, 1);
+            const withLink = await fresh(generic, 'Parle-moi toujours en français, s’il te plaît');
+            await quietFor(withLink.turnId);
+            languageAnswer = {
+              intro: 'Je peux aussi te faire un point chaque matin sur nod.example. Tu veux ?',
+              items: [],
+              closing: null,
+              titles: ['Fais-moi un point sur ma journée chaque matin'],
+            };
+            await offers.offer();
+            languageAnswer = null;
+            assert.equal(
+              (await offerMessages())[0].text,
+              'I can also brief you on your day every morning. Want me to set it up?',
+            );
             for (const mode of [
               'cleared',
               'unread_source',

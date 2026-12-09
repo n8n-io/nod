@@ -246,7 +246,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
         ...(input.id ? { id: input.id } : {}),
         model: model ?? 'same',
         ...(projection ? { last30Days: projection } : {}),
-        ...(schedule ? { monthlyUsd: schedule.monthlyUsd } : {}),
+        ...(schedule ? { monthlyUsd: schedule.monthlyUsd, runUsd: schedule.runUsd } : {}),
       };
     }
     if (action === 'notification_preferences_update') {

@@ -232,6 +232,12 @@ function proxyRequestFailure(
 
 function connectionFailure(phase: IntegrationConnectionError['phase'], signal?: AbortSignal) {
   return (error: unknown): never => {
+    const cause =
+      !signal?.aborted && error instanceof Error && error.cause instanceof APIError
+        ? error.cause
+        : error;
+    const blocked = cause instanceof APIError ? blockedRequest(`app ${phase}`, cause) : undefined;
+    if (blocked) throw blocked;
     const failure = proxyRequestFailure(error, signal);
     if (failure)
       throw new IntegrationConnectionError(
@@ -1145,6 +1151,17 @@ export function createComposioProvider(options: {
     },
     async deleteSession(id) {
       await client.sessions.delete(id, { signal: AbortSignal.timeout(5_000) });
+    },
+    supportsReconnect(service) {
+      return [
+        'gmail',
+        'googlecalendar',
+        'googledrive',
+        'googledocs',
+        'googlesheets',
+        'outlook',
+        'sentry',
+      ].includes(service);
     },
     async reconnectAccount(ownerId, service, accountId, callbackUrl) {
       const slug = schemaToolkit.parse(service);

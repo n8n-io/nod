@@ -694,6 +694,7 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
   const { act, createElement } = await import('react');
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
     url: 'https://nod.example.test/onboarding',
+    pretendToBeVisual: true,
   });
   const globals = {
     window: dom.window,
@@ -703,6 +704,8 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
     Element: dom.window.Element,
     Node: dom.window.Node,
     Event: dom.window.Event,
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   };
   const originals = new Map(
@@ -4097,6 +4100,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       selectedBackend = backend,
       bootstrap?: Parameters<typeof createModelService>[0]['bootstrap'],
       changed?: () => void,
+      desktop?: boolean,
     ) => {
       const service = createModelService({
         database,
@@ -4106,6 +4110,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         origin: 'http://127.0.0.1:4310',
         bootstrap,
         changed,
+        desktop,
       });
       await service.initialize();
       services.push(service);
@@ -5575,6 +5580,72 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.deepEqual(owner.view().selection, selection);
   });
 
+  test('Claude sign-in stores a subscription connection and finishes without a callback', async (t) => {
+    const f = await fixture(t);
+    const definitions = (await f.backend.catalog('anthropic', 'api_key')).filter(
+      (model) => model.choice.id === 'claude-opus-5-5',
+    );
+    let finishSignIn!: (value: import('../src/ports/models.ts').ModelCredential) => void;
+    const owner = await f.create(
+      'fixture-claude-signin',
+      {
+        ...f.backend,
+        catalog: async () => definitions,
+        signIn: async () => ({
+          state: 'fixture-claude-state',
+          result: new Promise<import('../src/ports/models.ts').ModelCredential>((resolve) => {
+            finishSignIn = resolve;
+          }),
+        }),
+      },
+      undefined,
+      undefined,
+      true,
+    );
+    const app = Fastify();
+    owner.register(app);
+    t.after(() => app.close());
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/models/oauth',
+      payload: { provider: 'anthropic' },
+    });
+    assert.equal(started.statusCode, 200, started.body);
+    const signIn = started.json();
+    assert.equal(signIn.url, undefined);
+    assert.equal(owner.signInStatus(signIn.attempt).status, 'waiting');
+    await assert.rejects(
+      owner.complete(
+        new URL(`http://127.0.0.1:4310/api/models/oauth/callback?state=${signIn.attempt}`),
+      ),
+      /Claude Code window/,
+    );
+    finishSignIn({
+      type: 'claude_cli',
+      accountId: 'fixture-claude-account',
+      email: 'fixture-claude@example.com',
+      plan: 'max',
+      checkedAt: Date.now(),
+    });
+    for (
+      let attempt = 0;
+      attempt < 200 && owner.signInStatus(signIn.attempt).status !== 'connected';
+      attempt++
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(owner.signInStatus(signIn.attempt).status, 'connected');
+    const row = owner.view().connections.find((connection) => connection.provider === 'anthropic');
+    assert.equal(row?.method, 'subscription');
+    assert.equal(row?.label, 'fixture-claude@example.com');
+    assert.equal(row?.status, 'connected');
+  });
+
+  test('Claude sign-in is refused outside the desktop app', async (t) => {
+    const f = await fixture(t);
+    const owner = await f.create('fixture-claude-desktop-gate');
+    await assert.rejects(owner.start('anthropic'), /desktop app/);
+  });
+
   test('classification uses the same Anthropic workspace and refuses unsupported connection types', async (t) => {
     const f = await fixture(t);
     const definitions = (await f.backend.catalog('anthropic', 'api_key')).filter((model) =>
@@ -6675,7 +6746,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     owner.register(app);
     t.after(() => app.close());
     for (const payload of [
-      { provider: 'anthropic' },
+      { provider: 'google' },
       { provider: 'openrouter', connectionId: randomUUID() },
     ]) {
       const rejected = await app.inject({ method: 'POST', url: '/api/models/oauth', payload });
@@ -6731,7 +6802,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(refreshes, 1);
     const id = owner.view().connections[0].id;
     const reconnectSignIn = await owner.start('openai', id);
-    const reconnect = new URL(reconnectSignIn.url);
+    const reconnect = new URL(reconnectSignIn.url!);
     await restored.remove(id);
     await assert.rejects(
       owner.complete(
