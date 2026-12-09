@@ -1,0 +1,25 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "source": "https://cloudbrowser.tv/docs/api",
+  "output": {
+    "plan": "free",
+    "includedSeconds": 3600,
+    "usedSeconds": 600,
+    "remainingSeconds": 3000,
+    "dailyRemainingSeconds": 300,
+    "runningBrowsers": 0,
+    "activeBrowsers": 0,
+    "concurrencyLimit": 1,
+    "periodStartsAt": "2026-12-01T00:00:00Z",
+    "periodEndsAt": "2027-01-01T00:00:00Z",
+    "period": "2026-12"
+  },
+  "type": "http",
+  "request": {
+    "method": "GET",
+    "path": "usage"
+  },
+  "annotations": {
+    "readOnlyHint": true
+  }
+}
