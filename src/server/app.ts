@@ -61,7 +61,7 @@ import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.t
 import { fileBytes } from '../shared/files.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
 import { browserErrorMessage } from '../shared/browser-errors.ts';
-import { browserHandoffInputs } from '../shared/browser-handoff.ts';
+import { browserHandoffInputs, browserHandoffSize } from '../shared/browser-handoff.ts';
 import type {
   Activity,
   ApprovalState,
@@ -1254,11 +1254,22 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.get('/api/browser-handoff/stream', async (request, reply) => {
     const view = dependencies.computer?.view;
     if (!view) return reply.code(404).send({ error: 'The browser is unavailable.' });
-    const { turnId, view: viewId } = z
-      .object({ turnId: z.uuid(), view: z.string().min(1).max(120).optional() })
+    const {
+      turnId,
+      view: viewId,
+      ...size
+    } = z
+      .object({
+        turnId: z.uuid(),
+        view: z.string().min(1).max(120).optional(),
+        ...browserHandoffSize.partial().shape,
+      })
       .parse(request.query);
     const browserId = await handoffBrowser(turnId);
     if (!browserId) return reply.code(423).send({ error: handoffClosed });
+    const phone = browserHandoffSize.safeParse(size).data;
+    const resize = dependencies.computer?.control;
+    if (phone && resize) await resize(browserId, { type: 'viewport', size: phone });
     const controller = new AbortController();
     reply.raw.on('close', () => controller.abort());
     const open = () => view(browserId, controller.signal)[Symbol.asyncIterator]();
@@ -1375,6 +1386,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
       clearInterval(check);
       controller.abort();
       void frames.return?.().catch(() => {});
+      if (phone && resize)
+        void resize(browserId, { type: 'viewport' }).catch((error) =>
+          logFailure('browser_viewport_restore_failed', error),
+        );
       if (reply.raw.headersSent) reply.raw.end();
     }
   });

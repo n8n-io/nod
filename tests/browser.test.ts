@@ -295,6 +295,24 @@ test(
       assert.equal(copied.statusCode, 200);
       assert.deepEqual(copied.json(), { ok: true, copiedText: 'Synthetic selected text' });
       assert.deepEqual(controls.pop(), [next.id, { type: 'copy' }]);
+      const phone = new AbortController();
+      const phoneStream = await app.inject({
+        url: `/api/browser-handoff/stream?turnId=${nextTurnId}&width=500&height=850`,
+        headers,
+        payloadAsStream: true,
+        signal: phone.signal,
+      });
+      assert.equal(phoneStream.statusCode, 200);
+      assert.deepEqual(controls.pop(), [
+        next.id,
+        { type: 'viewport', size: { width: 500, height: 850 } },
+      ]);
+      const sized = controls.length;
+      phone.abort();
+      phoneStream.stream().destroy();
+      for (let wait = 0; wait < 100 && controls.length === sized; wait++)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(controls.pop(), [next.id, { type: 'viewport' }]);
       copyResponses = ['Synthetic selected text', undefined];
       const unselected = await post('/api/browser-handoff', {
         inputs: [{ type: 'copy' }, { type: 'copy' }],

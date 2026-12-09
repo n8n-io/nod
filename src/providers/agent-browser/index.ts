@@ -61,6 +61,7 @@ interface BrowserState {
   typed?: { value: string; origin: string; field: number; fresh: boolean; at: number };
   accounts?: { value: string; origin: string; at: number }[];
   pageSize?: [number, number];
+  sized?: boolean;
   views?: Set<() => void>;
   privateDocument?: string;
   sealedDocument?: string;
@@ -333,6 +334,10 @@ export function createAgentBrowserComputer(options: {
     );
   const sandbox = options.sandbox !== false;
   const viewport = options.viewport;
+  const streamLimit = {
+    AGENT_BROWSER_STREAM_MAX_WIDTH: '1440',
+    AGENT_BROWSER_STREAM_MAX_HEIGHT: '2000',
+  };
   const platform = options.platform ?? process.platform;
   const headed = options.headless === undefined ? platform === 'darwin' : !options.headless;
   const evictIdleMs = options.evictIdleMs ?? 5 * 60_000;
@@ -792,7 +797,7 @@ export function createAgentBrowserComputer(options: {
       ],
       {
         cwd: runtimeRoot,
-        env: { ...serviceEnvironment(), ...(timeZone && { TZ: timeZone }) },
+        env: { ...serviceEnvironment(), ...streamLimit, ...(timeZone && { TZ: timeZone }) },
         signal,
         timeoutMs: 90_000,
       },
@@ -974,7 +979,7 @@ export function createAgentBrowserComputer(options: {
     ];
     const environment = {
       cwd: runtimeRoot,
-      env: { ...serviceEnvironment(), ...(timeZone && { TZ: timeZone }) },
+      env: { ...serviceEnvironment(), ...streamLimit, ...(timeZone && { TZ: timeZone }) },
       signal: options.signal,
     };
     const window = action === 'close' ? undefined : await openWindow(state);
@@ -2487,6 +2492,18 @@ export function createAgentBrowserComputer(options: {
     return serialize(state, async () => {
       if (state.injecting) throw new BrowserLockedError();
       if (await privateDocumentOpen(state, signal)) throw new BrowserLockedError();
+      if (input.type === 'viewport') {
+        const size = input.size ? { ...input.size, deviceScaleFactor: 2 } : viewport;
+        if (!size || (!input.size && !state.sized)) return;
+        await requestDaemon(
+          await daemonSocket(state, signal),
+          { action: 'viewport', ...size },
+          signal,
+        );
+        state.sized = Boolean(input.size);
+        state.pageSize = undefined;
+        return;
+      }
       if (input.type === 'copy') {
         await followTabs(state, signal);
         const devtools = await inspector(state, signal);

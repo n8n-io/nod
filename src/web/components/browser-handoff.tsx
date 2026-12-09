@@ -9,6 +9,12 @@ import { isPrimaryModifier } from '../lib/navigation';
 import { BrandMark } from './brand';
 import { Button, Loading } from './ui';
 
+function phoneSize() {
+  if (!window.matchMedia('(pointer: coarse)').matches || window.innerWidth > 600) return '';
+  const width = Math.max(500, Math.round(window.innerWidth));
+  return `&width=${width}&height=${Math.round(width * 1.7)}`;
+}
+
 const namedKeys = new Set([
   'Enter',
   'Tab',
@@ -465,7 +471,7 @@ export function BrowserHandoff({
     setShown(false);
     setFrame('');
     void apiStream(
-      `/api/browser-handoff/stream?turnId=${encodeURIComponent(turnId)}&view=${viewId}`,
+      `/api/browser-handoff/stream?turnId=${encodeURIComponent(turnId)}&view=${viewId}${phoneSize()}`,
       { signal: controller.signal },
       (body, signal) => {
         activeSignal = signal;
