@@ -281,53 +281,7 @@ vec3 toLocal(vec3 p){
   return q;
 }
 
-Kit kitFor(int c){
-  Kit k = Kit(vec3(0.225, 0.13, 0.531), 0.38, vec2(0.72, 1.0), vec3(1.0, 0.0, 1.0), vec4(-0.10, 0.10, 0.62, 0.92), vec2(0.0, 0.545), vec3(0.40, 0.33, 0.2), vec2(0.615, 0.10), 0.0, vec2(0.0), 0.0);
-  if(c == 6){ k.eye = vec3(0.21, 0.07, 0.548); k.tilt = 0.0; k.slab.x = 1.0; k.flags.x = 1.0; }
-  else if(c == 11){ k.eye = vec3(0.21, 0.11, 0.125); k.tilt = 0.0; k.hat = vec2(0.68, 1.0); k.slab = vec2(1.0, 0.125); k.box = vec3(0.55, 0.07, 0.05); k.ear = vec2(0.60, 0.05); }
-  else if(c == 12){ k.eye = vec3(0.16, 0.165, 0.412); k.tilt = 0.3; k.dome = vec4(-0.08, 0.26, 0.54, 0.85); k.flags.x = 1.0; }
-  else if(c == 13){ k.eye = vec3(0.14, 0.394, 0.225); k.tilt = 0.0; k.slab = vec2(1.0, 0.222); k.flags.x = 1.0; }
-  else if(c == 14){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel invader
-  else if(c == 15){ k.eye = vec3(0.17, 0.06, 0.235); k.tilt = 0.0; k.hat = vec2(0.66, 0.6); k.slab = vec2(1.0, 0.23); k.box = vec3(0.26, 0.10, 0.13); k.ear = vec2(0.50, 0.17); }
-  else if(c == 17){ k.eye = vec3(0.26, 0.37, 0.40); k.tilt = 0.5; k.shape = vec3(1.28, 0.0, 1.2); k.dome = vec4(-0.30, 0.22, 0.57, 0.95); k.ear = vec2(0.50, 0.22); }
-  else if(c == 19){ k.eye = vec3(0.17, 0.06, 0.336); k.tilt = 0.46; k.hat = vec2(0.83, 0.6); k.dome = vec4(-0.40, 0.20, 0.375, 1.0); k.ear = vec2(0.34, 0.06); }
-  else if(c == 77){ k.eye = vec3(0.20, -0.07, 0.35); k.tilt = 0.07; k.hat = vec2(0.46, 0.68); k.slab = vec2(1.0, 0.35); k.box = vec3(0.50, 0.14, 0.22); k.ear = vec2(0.73, -0.09); k.headX = 0.04; }
-  else if(c == 60){ k.eye = vec3(0.225, 0.07, 0.531); k.hat = vec2(0.64, 1.0); k.dome = vec4(-0.30, 0.02, 0.62, 0.92); k.ear = vec2(0.615, 0.02); }  // Ghost
-  else if(c == 22){ k.eye = vec3(0.15, 0.07, 0.20); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.hat = vec2(0.81, 0.5); k.slab = vec2(1.0, 0.20); k.headX = 0.02; k.box = vec3(0.35, 0.11, 0.09); k.ear = vec2(0.44, 0.07); }
-  else if(c == 26){ k.eye = vec3(0.20, 0.06, 0.50); k.hat = vec2(0.76, 0.44); k.dome = vec4(-0.06, -0.06, 0.55, 1.0); k.ear = vec2(0.55, 0.12); }
-  else if(c == 28){ k.eye = vec3(0.20, -0.02, 0.56); k.tilt = 0.0; k.hat = vec2(0.664, 0.8); k.slab = vec2(1.0, 0.56); k.box = vec3(0.39, 0.39, 0.17); k.ear = vec2(0.585, 0.06); }
-  else if(c == 29){ k.eye = vec3(0.215, 0.06, 0.554); k.tilt = 0.37; k.hat = vec2(0.58, 0.97); k.dome = vec4(-0.02, -0.02, 0.60, 1.0); k.ear = vec2(0.595, 0.0); }
-  else if(c == 32){ k.eye = vec3(0.19, -0.04, 0.38); k.tilt = 0.0; k.slab = vec2(1.0, 0.38); k.flags.x = 1.0; }
-  else if(c == 33){ k.eye = vec3(0.20, 0.04, 0.519); k.tilt = 0.37; k.dome = vec4(-0.02, -0.02, 0.56, 1.0); k.flags.x = 1.0; }
-  else if(c == 35){ k.eye = vec3(0.15, 0.17, 0.36); k.tilt = 0.0; k.slab = vec2(1.0, 0.36); k.flags.x = 1.0; }
-  else if(c == 38){ k.eye = vec3(0.18, 0.18, 0.105); k.tilt = 0.0; k.slab = vec2(1.0, 0.10); k.flags.x = 1.0; }
-  else if(c == 40){ k.eye = vec3(0.16, 0.35, 0.225); k.tilt = 0.0; k.slab = vec2(1.0, 0.22); k.flags.x = 1.0; }
-  else if(c == 41){ k.eye = vec3(0.12, 0.24, 0.155); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.9); k.slab = vec2(1.0, 0.15); k.flags.x = 1.0; }
-  else if(c == 44){ k.eye = vec3(0.18, 0.16, 0.466); k.tilt = 0.37; k.dome = vec4(0.14, 0.14, 0.50, 1.0); k.flags.x = 1.0; k.taper = -0.30; }
-  else if(c == 45){ k.eye = vec3(0.16, 0.24, 0.315); k.tilt = 0.0; k.slab = vec2(1.0, 0.31); k.flags.x = 1.0; k.taper = -0.12; }
-  else if(c == 47){ k.shape = vec3(1.0, 0.0, 1.25); }
-  else if(c == 48){ k.eye = vec3(0.18, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.60, 0.62); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.60, 0.22); }
-  else if(c == 49){ k.eye = vec3(0.19, 0.0, 0.225); k.tilt = 0.0; k.hat = vec2(0.66, 0.6); k.slab = vec2(1.0, 0.22); k.box = vec3(0.48, 0.13, 0.09); k.ear = vec2(0.66, -0.03); }
-  else if(c == 62){ k.eye = vec3(0.16, 0.06, 0.27); k.tilt = 0.0; k.hat = vec2(0.62, 0.55); k.slab = vec2(1.0, 0.25); k.box = vec3(0.40, 0.13, 0.09); k.ear = vec2(0.58, 0.04); }
-  else if(c == 74){ k.eye = vec3(0.18, 0.06, 0.35); k.tilt = 0.25; k.hat = vec2(0.40, 0.55); k.slab = vec2(1.0, 0.35); k.box = vec3(0.26, 0.02, 0.33); k.ear = vec2(0.70, 0.02); }
-  else if(c == 50){ k.eye = vec3(0.18, 0.20, 0.225); k.tilt = 0.0; k.hat = vec2(0.636, 0.8); k.slab = vec2(1.0, 0.22); k.box = vec3(0.43, 0.13, 0.09); k.ear = vec2(0.52, 0.20); k.taper = -0.3; }
-  else if(c == 53){ k.eye = vec3(0.13, 0.31, 0.313); k.tilt = 0.39; k.shape = vec3(1.0, 0.0, 0.9); k.dome = vec4(-0.30, 0.28, 0.34, 1.0); k.ear = vec2(0.36, 0.28); k.taper = 0.33; }
-  else if(c == 63){ k.eye = vec3(0.19, -0.02, 0.606); k.tilt = 0.28; k.shape = vec3(1.0, 0.0, 0.9); k.dome = vec4(-0.02, -0.02, 0.70, 0.9); k.flags.x = 1.0; }  // UFO 2
-  else if(c == 64){ k.eye = vec3(0.246, 0.251, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel heart
-  else if(c == 65){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel skull
-  else if(c == 66){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel cat
-  else if(c == 67){ k.eye = vec3(0.246, 0.117, 0.328); k.tilt = 0.0; k.slab = vec2(1.0, 0.323); k.flags.y = 1.0; }  // Pixel slime
-  else if(c == 68){ k.eye = vec3(0.123, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel rocket
-  else if(c == 69){ k.eye = vec3(0.123, 0.251, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel cactus
-  else if(c == 70){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel potion
-  else if(c == 71){ k.eye = vec3(0.246, 0.117, 0.205); k.tilt = 0.0; k.slab = vec2(1.0, 0.200); k.flags.y = 1.0; }  // Pixel star
-  else if(c == 54){ k.eye = vec3(0.20, -0.17, 0.125); k.tilt = 0.0; k.slab = vec2(1.0, 0.125); k.flags.x = 1.0; }
-  else if(c == 55){ k.eye = vec3(0.243, 0.073, 0.461); k.tilt = 0.45; k.shape = vec3(1.0, 0.0, 0.9); k.dome = vec4(-0.152, 0.028, 0.558, 0.92); k.ear = vec2(0.56, 0.03); }
-  else if(c == 56){ k.eye = vec3(0.21, 0.06, 0.446); k.tilt = 0.42; k.dome = vec4(0.16, 0.16, 0.52, 0.96); k.ear = vec2(0.52, 0.14); }
-  else if(c == 24){ k.eye = vec3(0.150, 0.080, 0.320); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.95); k.hat = vec2(0.79, 0.60); k.slab = vec2(1.0, 0.320); k.box = vec3(0.36, 0.10, 0.22); k.ear = vec2(0.50, 0.12); k.headX = -0.040; }  // Kite
-  else if(c == 59){ k.eye = vec3(0.150, 0.080, 0.320); k.tilt = 0.0; k.shape = vec3(1.0, 0.0, 0.95); k.hat = vec2(0.79, 0.60); k.slab = vec2(1.0, 0.320); k.box = vec3(0.36, 0.10, 0.22); k.ear = vec2(0.50, 0.12); k.headX = -0.050; }  // Scoop
-  return k;
-}
+uniform Kit uKitA, uKitB;
 
 // The lightning bolt's outline: two spikes off a wide middle band, the same
 // shape turned half a turn about its centre, so it balances on its point.
@@ -1098,7 +1052,7 @@ void main(){
   uv = uv * uView.z + uView.xy;
   gPx = 1.35 * 1.07 * uView.z / uRes.y;
 
-  Kit A = kitFor(uCA), B = kitFor(uCB);
+  Kit A = uKitA, B = uKitB;
   float k = uMorph;
   gEye = mix(A.eye, B.eye, k); gEyeTilt = mix(A.tilt, B.tilt, k); gHat = mix(A.hat, B.hat, k); gEyeShape = mix(A.shape, B.shape, k);
   gDome = mix(A.dome, B.dome, k); gSlab = mix(A.slab, B.slab, k); gBox = mix(A.box, B.box, k); gEar = mix(A.ear, B.ear, k); gHeadX = mix(A.headX, B.headX, k);
@@ -1205,6 +1159,63 @@ function fail() {
   setState('failed');
 }
 
+const KIT_BASE = { eye: [0.225, 0.13, 0.531], tilt: 0.38, hat: [0.72, 1], shape: [1, 0, 1], dome: [-0.1, 0.1, 0.62, 0.92], slab: [0, 0.545], box: [0.4, 0.33, 0.2], ear: [0.615, 0.1], headX: 0, flags: [0, 0], taper: 0 };
+const KITS = {
+  6: { eye: [0.21, 0.07, 0.548], tilt: 0, slab: [1, 0.545], flags: [1, 0] },
+  11: { eye: [0.21, 0.11, 0.125], tilt: 0, hat: [0.68, 1], slab: [1, 0.125], box: [0.55, 0.07, 0.05], ear: [0.6, 0.05] },
+  12: { eye: [0.16, 0.165, 0.412], tilt: 0.3, dome: [-0.08, 0.26, 0.54, 0.85], flags: [1, 0] },
+  13: { eye: [0.14, 0.394, 0.225], tilt: 0, slab: [1, 0.222], flags: [1, 0] },
+  14: { eye: [0.246, 0.117, 0.328], tilt: 0, slab: [1, 0.323], flags: [0, 1] },
+  15: { eye: [0.17, 0.06, 0.235], tilt: 0, hat: [0.66, 0.6], slab: [1, 0.23], box: [0.26, 0.1, 0.13], ear: [0.5, 0.17] },
+  17: { eye: [0.26, 0.37, 0.4], tilt: 0.5, shape: [1.28, 0, 1.2], dome: [-0.3, 0.22, 0.57, 0.95], ear: [0.5, 0.22] },
+  19: { eye: [0.17, 0.06, 0.336], tilt: 0.46, hat: [0.83, 0.6], dome: [-0.4, 0.2, 0.375, 1], ear: [0.34, 0.06] },
+  77: { eye: [0.2, -0.07, 0.35], tilt: 0.07, hat: [0.46, 0.68], slab: [1, 0.35], box: [0.5, 0.14, 0.22], ear: [0.73, -0.09], headX: 0.04 },
+  60: { eye: [0.225, 0.07, 0.531], hat: [0.64, 1], dome: [-0.3, 0.02, 0.62, 0.92], ear: [0.615, 0.02] },
+  22: { eye: [0.15, 0.07, 0.2], tilt: 0, hat: [0.81, 0.5], shape: [1, 0, 0.9], slab: [1, 0.2], box: [0.35, 0.11, 0.09], ear: [0.44, 0.07], headX: 0.02 },
+  26: { eye: [0.2, 0.06, 0.5], hat: [0.76, 0.44], dome: [-0.06, -0.06, 0.55, 1], ear: [0.55, 0.12] },
+  28: { eye: [0.2, -0.02, 0.56], tilt: 0, hat: [0.664, 0.8], slab: [1, 0.56], box: [0.39, 0.39, 0.17], ear: [0.585, 0.06] },
+  29: { eye: [0.215, 0.06, 0.554], tilt: 0.37, hat: [0.58, 0.97], dome: [-0.02, -0.02, 0.6, 1], ear: [0.595, 0] },
+  32: { eye: [0.19, -0.04, 0.38], tilt: 0, slab: [1, 0.38], flags: [1, 0] },
+  33: { eye: [0.2, 0.04, 0.519], tilt: 0.37, dome: [-0.02, -0.02, 0.56, 1], flags: [1, 0] },
+  35: { eye: [0.15, 0.17, 0.36], tilt: 0, slab: [1, 0.36], flags: [1, 0] },
+  38: { eye: [0.18, 0.18, 0.105], tilt: 0, slab: [1, 0.1], flags: [1, 0] },
+  40: { eye: [0.16, 0.35, 0.225], tilt: 0, slab: [1, 0.22], flags: [1, 0] },
+  41: { eye: [0.12, 0.24, 0.155], tilt: 0, shape: [1, 0, 0.9], slab: [1, 0.15], flags: [1, 0] },
+  44: { eye: [0.18, 0.16, 0.466], tilt: 0.37, dome: [0.14, 0.14, 0.5, 1], flags: [1, 0], taper: -0.3 },
+  45: { eye: [0.16, 0.24, 0.315], tilt: 0, slab: [1, 0.31], flags: [1, 0], taper: -0.12 },
+  47: { shape: [1, 0, 1.25] },
+  48: { eye: [0.18, 0, 0.225], tilt: 0, hat: [0.6, 0.62], slab: [1, 0.22], box: [0.48, 0.13, 0.09], ear: [0.6, 0.22] },
+  49: { eye: [0.19, 0, 0.225], tilt: 0, hat: [0.66, 0.6], slab: [1, 0.22], box: [0.48, 0.13, 0.09], ear: [0.66, -0.03] },
+  62: { eye: [0.16, 0.06, 0.27], tilt: 0, hat: [0.62, 0.55], slab: [1, 0.25], box: [0.4, 0.13, 0.09], ear: [0.58, 0.04] },
+  74: { eye: [0.18, 0.06, 0.35], tilt: 0.25, hat: [0.4, 0.55], slab: [1, 0.35], box: [0.26, 0.02, 0.33], ear: [0.7, 0.02] },
+  50: { eye: [0.18, 0.2, 0.225], tilt: 0, hat: [0.636, 0.8], slab: [1, 0.22], box: [0.43, 0.13, 0.09], ear: [0.52, 0.2], taper: -0.3 },
+  53: { eye: [0.13, 0.31, 0.313], tilt: 0.39, shape: [1, 0, 0.9], dome: [-0.3, 0.28, 0.34, 1], ear: [0.36, 0.28], taper: 0.33 },
+  63: { eye: [0.19, -0.02, 0.606], tilt: 0.28, shape: [1, 0, 0.9], dome: [-0.02, -0.02, 0.7, 0.9], flags: [1, 0] },
+  64: { eye: [0.246, 0.251, 0.328], tilt: 0, slab: [1, 0.323], flags: [0, 1] },
+  65: { eye: [0.246, 0.117, 0.328], tilt: 0, slab: [1, 0.323], flags: [0, 1] },
+  66: { eye: [0.246, 0.117, 0.205], tilt: 0, slab: [1, 0.2], flags: [0, 1] },
+  67: { eye: [0.246, 0.117, 0.328], tilt: 0, slab: [1, 0.323], flags: [0, 1] },
+  68: { eye: [0.123, 0.117, 0.205], tilt: 0, slab: [1, 0.2], flags: [0, 1] },
+  69: { eye: [0.123, 0.251, 0.205], tilt: 0, slab: [1, 0.2], flags: [0, 1] },
+  70: { eye: [0.246, 0.117, 0.205], tilt: 0, slab: [1, 0.2], flags: [0, 1] },
+  71: { eye: [0.246, 0.117, 0.205], tilt: 0, slab: [1, 0.2], flags: [0, 1] },
+  54: { eye: [0.2, -0.17, 0.125], tilt: 0, slab: [1, 0.125], flags: [1, 0] },
+  55: { eye: [0.243, 0.073, 0.461], tilt: 0.45, shape: [1, 0, 0.9], dome: [-0.152, 0.028, 0.558, 0.92], ear: [0.56, 0.03] },
+  56: { eye: [0.21, 0.06, 0.446], tilt: 0.42, dome: [0.16, 0.16, 0.52, 0.96], ear: [0.52, 0.14] },
+  24: { eye: [0.15, 0.08, 0.32], tilt: 0, hat: [0.79, 0.6], shape: [1, 0, 0.95], slab: [1, 0.32], box: [0.36, 0.1, 0.22], ear: [0.5, 0.12], headX: -0.04 },
+  59: { eye: [0.15, 0.08, 0.32], tilt: 0, hat: [0.79, 0.6], shape: [1, 0, 0.95], slab: [1, 0.32], box: [0.36, 0.1, 0.22], ear: [0.5, 0.12], headX: -0.05 },
+};
+
+function setKit(name, c) {
+  const kit = { ...KIT_BASE, ...KITS[c] };
+  for (const [field, value] of Object.entries(kit)) {
+    const at = uni[`${name}.${field}`];
+    if (!at) continue;
+    if (typeof value === 'number') gl.uniform1f(at, value);
+    else gl[`uniform${value.length}fv`](at, value);
+  }
+}
+
 function setupProgram() {
   uni = {};
   const compile = (type, src) => {
@@ -1288,6 +1299,8 @@ function fitOf(c) {
   gl.uniform1i(uni.uCA, c);
   gl.uniform1i(uni.uCB, c);
   gl.uniform1f(uni.uMorph, 0);
+  setKit('uKitA', c);
+  setKit('uKitB', c);
   gl.uniform1i(uni.uHead, 0);
   gl.uniform1i(uni.uFace, 0);
   gl.uniform1i(uni.uBody, 0);
@@ -1338,6 +1351,8 @@ function draw(ctx, px, look, pose, opts) {
   gl.uniform1i(uni.uCA, look.a);
   gl.uniform1i(uni.uCB, look.b);
   gl.uniform1f(uni.uMorph, look.morph);
+  setKit('uKitA', look.a);
+  setKit('uKitB', look.b);
   gl.uniform1i(uni.uHead, HEAD[look.head] || 0);
   gl.uniform1i(uni.uFace, FACE[look.face] || 0);
   gl.uniform1i(uni.uBody, BODY[look.body] || 0);
