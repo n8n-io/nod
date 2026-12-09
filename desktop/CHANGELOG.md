@@ -2,6 +2,44 @@
 
 Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](https://github.com/n8n-io/nod/releases).
 
+## 0.10.11 - 2026-12-09
+
+### Features
+
+- **apps:** Use a connected app before the website for the owner's accounts. [#1996](https://github.com/n8n-io/nod/pull/1996) (3283c17)
+- **schedules:** Show the expected cost of one run. [#1995](https://github.com/n8n-io/nod/pull/1995) (1367e8c)
+- **schedules:** Plain schedule approvals that save the schedule only. [#1994](https://github.com/n8n-io/nod/pull/1994) (8a7aff8)
+- **chat:** Quieter schedule confirmations and clearer failure notices. [#1992](https://github.com/n8n-io/nod/pull/1992) (cb77d5f)
+
+### Fixes
+
+- **thread:** Stop retrying unclassified model errors and skipped turns. [#2059](https://github.com/n8n-io/nod/pull/2059) (6ee926d)
+- Connectors, browser & stability batch (14 bug fixes). [#1999](https://github.com/n8n-io/nod/pull/1999) (f919808)
+- **workspace,desktop:** Teardown SIGKILL race, Windows host paths, NSIS rollback, and Docker daemon recovery. [#1998](https://github.com/n8n-io/nod/pull/1998) (d2e1ee7)
+- **chat:** No return pill after opening a notification. [#2058](https://github.com/n8n-io/nod/pull/2058) (47fc36f)
+- **web:** Fix facts card overflow, multiline wrapping, failed status, and hover underline. [#1997](https://github.com/n8n-io/nod/pull/1997) (9c45a51)
+- **onboarding:** Write first-week ideas in the chat's language. [#1982](https://github.com/n8n-io/nod/pull/1982) (16ae0b3)
+- **web:** Show right-to-left text in the right direction. [#1984](https://github.com/n8n-io/nod/pull/1984) (7d6d79f)
+- **web:** Clean up facts presentation cards and visual-replies rules. [#1991](https://github.com/n8n-io/nod/pull/1991) (15c2536)
+- **runtime:** Add keep-out requests to the keep-out list, not standing rules. [#1983](https://github.com/n8n-io/nod/pull/1983) (2705430)
+
+<details>
+<summary>Maintenance (1 changes)</summary>
+
+- **browser:** Wait for the step 2 frame before clicking its button. [#2061](https://github.com/n8n-io/nod/pull/2061) (6edc29c)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.10...3283c17b76a36da52036c60d7be18c108ca4a038)
+
+<details>
+<summary>Build details</summary>
+
+Source: `3283c17b76a36da52036c60d7be18c108ca4a038`
+Previous release: `nod-v0.10.10`
+
+</details>
+
 ## 0.10.10 - 2026-12-08
 
 ### Features
