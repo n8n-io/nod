@@ -196,7 +196,10 @@ function BotScroll({ children }: { children: ReactNode }) {
     if (!scroller || !bar) return;
     let hide: number | undefined;
     update.current = (show) => {
-      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      const { scrollTop, clientHeight } = scroller;
+      const content = scroller.firstElementChild;
+      const scrollHeight =
+        content instanceof HTMLElement ? content.offsetHeight : scroller.scrollHeight;
       const range = scrollHeight - clientHeight;
       scroller.toggleAttribute('data-above', scrollTop > 1);
       scroller.toggleAttribute('data-below', scrollTop < range - 1);
