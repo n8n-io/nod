@@ -3410,28 +3410,30 @@ test('sandbox file tools reject Windows host paths and direct callers to the loc
   assert.equal(execCalls, 0);
 });
 
-test('docker workspace recovers after transient daemon disconnect or stopped container via ready without weakening process fencing', async (t) => {
+test('docker workspace polls through transient daemon or container restarts without weakening process fencing', async (t) => {
   for (const failure of [
     {
       initial:
         'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
       stop: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+      withReady: true,
     },
     {
       initial: 'write EOF\n',
       stop: 'Error response from daemon: container nod-workspace-daemon-drop is not running\n',
+      withReady: false,
     },
     {
       initial: 'write EOF\n',
       stop: 'Error response from daemon: No such container: nod-workspace-daemon-drop\n',
+      withReady: true,
     },
     {
       initial: 'write EOF\n',
       stop: 'Error response from daemon: Container deadbeef is restarting, wait until the container is running\n',
+      withReady: false,
     },
   ]) {
-    let daemonUp = false;
-    let readyCalls = 0;
     let spawns = 0;
     const fakeSpawn: WorkspaceCommandLauncher = () => {
       const attempt = ++spawns;
@@ -3441,7 +3443,7 @@ test('docker workspace recovers after transient daemon disconnect or stopped con
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
-        if (!daemonUp) {
+        if (attempt <= 3) {
           child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
           child.emit('close', 1);
           return;
@@ -3457,10 +3459,9 @@ test('docker workspace recovers after transient daemon disconnect or stopped con
       container: 'nod-workspace-daemon-drop',
       workspaceRoot: '/workspace',
       spawn: fakeSpawn,
-      ready: async () => {
-        readyCalls++;
-        if (readyCalls >= 2) daemonUp = true;
-      },
+      ready: failure.withReady ? async () => {} : undefined,
+      recoveryTimeoutMs: 500,
+      recoveryIntervalMs: 10,
     });
     t.after(() => workspace.dispose());
     const session = workspace.open({
@@ -3469,6 +3470,7 @@ test('docker workspace recovers after transient daemon disconnect or stopped con
       signal: new AbortController().signal,
     });
     await assert.rejects(session.exec('echo hi'), /The workspace is available\./);
+    assert.equal(spawns, 4);
     assert.equal(workspace.available?.(), true);
     let out = '';
     const result = await session.exec('echo recovered', {
@@ -3479,4 +3481,103 @@ test('docker workspace recovers after transient daemon disconnect or stopped con
     assert.equal(result.exitCode, 0);
     assert.equal(out, 'recovered\n');
   }
+
+  let fencedSpawns = 0;
+  const fencedWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-daemon-drop',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 500,
+    recoveryIntervalMs: 10,
+    spawn: () => {
+      const attempt = ++fencedSpawns;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (attempt === 1) {
+          child.stderr!.emit('data', 'write EOF\n');
+          child.emit('close', 1);
+          return;
+        }
+        const err = Buffer.from(
+          '1 workspace processes are still running after SIGKILL (states: D).\n',
+        ).toString('base64');
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'stderr', data: err })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 1, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    },
+  });
+  t.after(() => fencedWorkspace.dispose());
+  const fencedSession = fencedWorkspace.open({
+    threadId: 'thread-2',
+    workspacePath: '/workspace/thread-2',
+    signal: new AbortController().signal,
+  });
+  await assert.rejects(fencedSession.exec('echo hi'), /Restart Nod before continuing\./);
+  assert.equal(fencedSpawns, 2);
+  assert.equal(fencedWorkspace.available?.(), false);
+
+  const downWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-daemon-drop',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 40,
+    recoveryIntervalMs: 10,
+    spawn: () => {
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        child.stderr!.emit(
+          'data',
+          'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+        );
+        child.emit('close', 1);
+      });
+      return child;
+    },
+  });
+  t.after(() => downWorkspace.dispose());
+  const downSession = downWorkspace.open({
+    threadId: 'thread-3',
+    workspacePath: '/workspace/thread-3',
+    signal: new AbortController().signal,
+  });
+  await assert.rejects(downSession.exec('echo hi'), /Restart Nod before continuing\./);
+  assert.equal(downWorkspace.available?.(), false);
+
+  const abortWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-daemon-drop',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 10_000,
+    recoveryIntervalMs: 5_000,
+    spawn: () => {
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        child.stderr!.emit('data', 'write EOF\n');
+        child.emit('close', 1);
+      });
+      return child;
+    },
+  });
+  const abortSession = abortWorkspace.open({
+    threadId: 'thread-4',
+    workspacePath: '/workspace/thread-4',
+    signal: new AbortController().signal,
+  });
+  const started = Date.now();
+  const pending = abortSession.exec('echo hi').catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  await abortWorkspace.dispose();
+  await pending;
+  assert.ok(Date.now() - started < 1_000);
 });

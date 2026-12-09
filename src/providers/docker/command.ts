@@ -310,7 +310,7 @@ const byteSize = (bytes: number) =>
       : `${bytes}-byte`;
 
 export class WorkspaceCommandError extends Error {
-  stop?: () => Promise<void>;
+  stop?: (signal?: AbortSignal) => Promise<void>;
   constructor(
     readonly uncertain: boolean,
     message: string,
@@ -369,9 +369,10 @@ export async function runWorkspaceCommand(options: {
     });
   } catch (error) {
     if (error instanceof WorkspaceCommandError && error.uncertain)
-      error.stop = async () => {
+      error.stop = async (signal) => {
         const result = await runSupervisedCommand({
           args: ['/usr/bin/python3', '-I', '-c', commandStopProgram, '/proc'],
+          signal,
           timeoutMs: 30_000,
           maxBytes: 4096,
           launch: launch('/var/tmp'),
