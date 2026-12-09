@@ -139,6 +139,15 @@ function credentialExpression(variant: string) {
 
 type CredentialVariant = { value: string; expression: RegExp };
 
+function credentialValues(environment: Record<string, string>) {
+  return Object.entries(environment)
+    .filter(
+      ([name]) =>
+        /TOKEN|KEY|SECRET|PASSWORD/.test(name) || !/(?:_ID|_SID|USERNAME|USER|EMAIL)$/.test(name),
+    )
+    .map(([, value]) => value);
+}
+
 function redactText(value: string, variants: CredentialVariant[]) {
   return variants.reduce((text, variant) => text.replace(variant.expression, '[redacted]'), value);
 }
@@ -865,17 +874,23 @@ export async function createDiscoveredConnections(
           error: cause,
           path,
         });
-        const values = typeof entered === 'string' ? [entered] : Object.values(entered);
+        const settings =
+          typeof entered !== 'string'
+            ? entered
+            : names.length === 1
+              ? { [names[0]]: entered }
+              : undefined;
+        const values =
+          path.kind === 'cli' && settings
+            ? [...(names.length > 1 ? [token] : []), ...credentialValues(settings)]
+            : [token];
         const reason =
           cause instanceof Error && cause.message
             ? cause.message
             : status
               ? `The service answered ${status}.`
               : 'The service did not confirm access.';
-        const safe = [token, ...values].reduce(
-          (value, secret) => String(redact(value, secret)),
-          reason,
-        );
+        const safe = values.reduce((value, secret) => String(redact(value, secret)), reason);
         throw error(`The connection could not be verified: ${safe}`, 409);
       }
     }
@@ -1700,7 +1715,13 @@ export async function createDiscoveredConnections(
               : path.env.length > 1
                 ? z.record(envName, z.string()).parse(JSON.parse(token))
                 : { [path.env[0]]: token };
-          secrets.push(...Object.values(environment));
+          if (path.kind === 'cli' && path.env)
+            secrets.splice(
+              0,
+              secrets.length,
+              ...(path.env.length > 1 ? [token] : []),
+              ...credentialValues(environment),
+            );
           let result: unknown;
           if (call.kind === 'http')
             result = await via(call.path).transport.http(
