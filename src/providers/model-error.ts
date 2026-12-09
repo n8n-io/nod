@@ -52,15 +52,37 @@ export async function modelServiceError(
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        chunks.push(value.slice(0, 16_384 - size));
         size += value.length;
-        if (size > 16_384) break;
-        chunks.push(value);
+        if (size >= 16_384) break;
       }
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const error = body.error ?? body;
+      const text = Buffer.concat(chunks).toString('utf8');
+      let body;
+      try {
+        body = JSON.parse(text);
+      } catch (cause) {
+        const tokens = text.match(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/g) ?? [];
+        const at = tokens.findIndex(
+          (token, index) =>
+            (token === '"message"' || token === '"detail"') &&
+            (tokens[index - 1] === '{' || tokens[index - 1] === ',') &&
+            tokens[index + 1] === ':' &&
+            tokens[index + 2]?.startsWith('"'),
+        );
+        if (at < 0) throw cause;
+        body = { message: JSON.parse(tokens[at + 2]) };
+      }
+      const root = Array.isArray(body) ? body[0] : body;
+      const error = root?.error ?? root;
       if (typeof error === 'string') reason = serviceReason = error;
       else if (error && typeof error === 'object') {
-        const message = typeof error.message === 'string' ? error.message : error.detail;
+        const listed = Array.isArray(error.detail)
+          ? error.detail
+              .map((item: unknown) => Object(item).msg)
+              .filter((msg: unknown) => typeof msg === 'string')
+              .join('; ')
+          : undefined;
+        const message = typeof error.message === 'string' ? error.message : listed || error.detail;
         if (typeof message === 'string') serviceReason = message;
         else if (detailFields.includes('description') && typeof error.description === 'string')
           serviceReason = error.description;
