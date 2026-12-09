@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
-import { botEmojis, botInstructionsLimit, botNameLimit } from '../../shared/bots';
+import { botEmojis, botInstructionsLimit, botNameLimit, pickBotName } from '../../shared/bots';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
@@ -201,7 +201,10 @@ function BotScroll({ children }: { children: ReactNode }) {
     if (!scroller || !bar) return;
     let hide: number | undefined;
     update.current = (show) => {
-      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      const { scrollTop, clientHeight } = scroller;
+      const content = scroller.firstElementChild;
+      const scrollHeight =
+        content instanceof HTMLElement ? content.offsetHeight : scroller.scrollHeight;
       const range = scrollHeight - clientHeight;
       scroller.toggleAttribute('data-above', scrollTop > 1);
       scroller.toggleAttribute('data-below', scrollTop < range - 1);
@@ -1009,7 +1012,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
         const choices = free.length ? free : botEmojis;
         setAvatar(choices[Math.floor(Math.random() * choices.length)]!);
       }
-      setName('');
+      setName(pickBotName(taken.current.map((bot) => bot.name)));
       setError('');
       createdBot.current = false;
       setOpen(true);
@@ -1043,7 +1046,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
       <ClayAvatarDialog
         open={open}
         mode="create"
-        initialName=""
+        initialName={name}
         avatar={avatar}
         fallbackAvatar={fallback}
         busy={busy}
@@ -1081,6 +1084,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
               aria-label="Name"
               placeholder="Name"
               value={name}
+              onFocus={(event) => event.currentTarget.select()}
               maxLength={botNameLimit}
               disabled={busy}
               onChange={(event) => {

@@ -13,7 +13,7 @@ If you finished setup before bots arrived, Nod shows a short **Meet your Nods** 
 
 ## Add a bot
 
-Select **+** at the top of the sidebar, give the bot a name, pick an avatar and select **Create**. Its chat opens with a short hello from the bot, so you can tell it what to do. A new bot starts on the same model as Nod until you pick another in its settings.
+Select **+** at the top of the sidebar. Nod suggests a name, so keep it or type your own; you can rename the bot later. Pick an avatar and select **Create**. Its chat opens with a short hello from the bot, so you can tell it what to do. A new bot starts on the same model as Nod until you pick another in its settings.
 
 You can also ask Nod or any bot in chat, for example "Make me a bot called Penny that tracks my bills and sends a weekly Monday 9am summary." When created from chat, the bot opens with a tailored hello reflecting its job, and any schedule you asked for is activated right away in that bot's chat.
 
