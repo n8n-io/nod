@@ -40,7 +40,6 @@ const settings = new Set([
   'NOD_schedule_pause',
   'NOD_schedule_cancel',
   'NOD_limits_update',
-  'NOD_skill_add',
   'NOD_notification_preferences_update',
   'NOD_memory_forget',
   'NOD_memory_control',
@@ -294,7 +293,6 @@ export async function checkJevTrust(
     !(
       first.choice === 'rules' &&
       (action?.name === 'NOD_bug_report_send' ||
-        action?.name === 'NOD_skill_add' ||
         (action?.name === 'NOD_notification_preferences_update' &&
           ['rules', 'currentRules', 'notificationRule', 'currentNotificationRule'].some(
             (key) => key in (action.arguments ?? {}),

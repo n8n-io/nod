@@ -870,23 +870,32 @@ export function createAgentRuntime(dependencies: {
             ? output
             : textResult(output);
           result = toolResult;
-          if (!stopped)
+          const notSaved =
+            name === 'skills' &&
+            (action === 'save' || action === 'patch') &&
+            typeof output === 'object' &&
+            output !== null &&
+            (output as { status?: unknown }).status === 'not_saved';
+          if (!stopped) {
+            const completed = event(
+              redactCommand && {
+                ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
+                output: commandOutput(
+                  redactCommand,
+                  fullOutput ??
+                    result.content
+                      .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                      .join('\n'),
+                ),
+              },
+            );
+            const { detail: _detail, ...silentCompleted } = completed;
             await context.emit(
               'tool_complete',
-              eventLabel,
-              event(
-                redactCommand && {
-                  ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
-                  output: commandOutput(
-                    redactCommand,
-                    fullOutput ??
-                      result.content
-                        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-                        .join('\n'),
-                  ),
-                },
-              ),
+              notSaved ? label : eventLabel,
+              notSaved ? silentCompleted : completed,
             );
+          }
           const notice =
             output === confirmationNotice ||
             (name === 'browser_run' &&

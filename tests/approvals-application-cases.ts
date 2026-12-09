@@ -3776,13 +3776,21 @@ export const approvalCases = inParts(
         const [approval] = await approvalsFor(fetched);
         assert.equal(approval.status, 'pending');
         assert.equal(approval.action, 'NOD_skill_add');
+        assert.equal(
+          (await pool.query('SELECT outside_action_at FROM turns WHERE id=$1', [fetched])).rows[0]!
+            .outside_action_at,
+          null,
+        );
         assert.deepEqual(await kept(), []);
         assert.match(await confirmationFor(approval), /Open Fernway Hosting, then Billing/);
         assert.doesNotMatch(JSON.stringify(approval.args), new RegExp(marker));
-        assert.doesNotMatch(curatedInputs.slice(curatedBefore).join('\n'), new RegExp(marker));
+        assert.doesNotMatch(
+          curatedInputs.slice(curatedBefore).join('\n'),
+          new RegExp(`${marker}|NOD_skill_add`),
+        );
         assert.doesNotMatch(
           JSON.stringify(decisionInputs.slice(decisionsBefore)),
-          new RegExp(marker),
+          new RegExp(`${marker}|NOD_skill_add`),
         );
         const yes = async (id: string) => {
           const confirmed = await request('POST', '/api/messages', {

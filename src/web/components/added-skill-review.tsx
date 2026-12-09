@@ -41,6 +41,7 @@ export function AddedSkillReview({
   source?: boolean;
 }) {
   const replaces = preview.replaces;
+  const diff = replaces ? changedLines(replaces.body, preview.body) : null;
   return (
     <>
       <h4 className="memory-text">{skillTitle(preview.name)}</h4>
@@ -56,15 +57,24 @@ export function AddedSkillReview({
           {replaces.description !== preview.description && (
             <p className="memory-meta">When to use it was: {replaces.description}</p>
           )}
-          <pre className="memory-skill-body">
-            {changedLines(replaces.body, preview.body).map((line, index) => (
-              <span key={index} className={`memory-skill-${line.kind}`}>
-                {line.kind === 'added' ? '+ ' : '− '}
-                {line.text}
-                {'\n'}
-              </span>
+          {replaces.body !== preview.body &&
+            (diff === null ? (
+              <p className="memory-meta">
+                This skill is too long to list changed lines. Check the new version below.
+              </p>
+            ) : (
+              diff.length > 0 && (
+                <pre className="memory-skill-body">
+                  {diff.map((line, index) => (
+                    <span key={index} className={`memory-skill-${line.kind}`}>
+                      {line.kind === 'added' ? '+ ' : '− '}
+                      {line.text}
+                      {'\n'}
+                    </span>
+                  ))}
+                </pre>
+              )
             ))}
-          </pre>
         </div>
       )}
       {preview.warnings.map((warning) => (

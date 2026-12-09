@@ -150,6 +150,7 @@ export const skillTitle = (name: string) =>
 export function changedLines(before: string, after: string) {
   const a = before.split('\n');
   const b = after.split('\n');
+  if (a.length * b.length > 250_000) return null;
   const common = a.map(() => new Array<number>(b.length + 1).fill(0));
   common.push(new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--)

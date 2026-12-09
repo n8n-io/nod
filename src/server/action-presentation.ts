@@ -523,6 +523,7 @@ export function actionTarget(
   const target = (() => {
     if (action === 'NOD_bug_report_send')
       return args.includeReport === true ? 'with a diagnostic report' : 'summary only';
+    if (action === 'NOD_skill_add') return words(args.name)[0];
     if (action === 'NOD_browser') {
       const step = String(args.step ?? '');
       const control = Array.isArray(args.control)

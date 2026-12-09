@@ -233,7 +233,6 @@ export function createTurnManage(options: {
         (operation) => withTurnLock(turn.turnId, operation),
         signal,
       );
-      const verdict = await getTrust().check(turn, 'NOD_skill_add', draft, signal);
       return getApprovals().request(turn, 'NOD_skill_add', draft, {
         ...provenance,
         signal,
@@ -243,7 +242,6 @@ export function createTurnManage(options: {
           action: draft.replaces ? 'Update' : 'Add',
           decline: 'Cancel',
         },
-        details: verdict.confirm ? { reason: verdict.reason } : {},
       });
     }
     if (action === 'skill_read') {

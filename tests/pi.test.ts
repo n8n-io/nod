@@ -15328,7 +15328,7 @@ test('outgoing tool schemas replace const with single-value enum and infer missi
   }
   assert.deepEqual(allTools.get('skills')!.parameters.properties.action, {
     type: 'string',
-    enum: ['list', 'read', 'save', 'patch'],
+    enum: ['list', 'read', 'save', 'patch', 'add'],
   });
   assert.deepEqual(
     allTools.get('send_message')!.parameters.properties.presentation.oneOf[0].properties.version,

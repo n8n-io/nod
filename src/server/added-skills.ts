@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
+import { loopbackHost } from '../shared/loopback.ts';
 import {
   addedSkillChars,
   addedSkillDescriptionChars,
@@ -14,6 +15,7 @@ import {
   type LocalSkill,
 } from '../shared/memory.ts';
 import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
+import { channelText } from './channel-text.ts';
 import { plainMarkdown } from './communication.ts';
 import { hiddenOrder, skillSlug, visibleText } from './learned-skills.ts';
 import { addedSkillBody, addedSkillDescription, skillName, unsafe } from './memory-tree.ts';
@@ -92,7 +94,7 @@ export function skillFileUrl(raw: string) {
     fail('The link has a path Nod does not follow.');
   const github = url.hostname === 'github.com' && ['blob', 'tree'].includes(parts[2] ?? '');
   const path = github ? [parts[0], parts[1], ...parts.slice(3)] : parts;
-  if (github && parts[2] === 'tree') path.push('SKILL.md');
+  if (github && parts[2] === 'tree' && path.at(-1) !== 'SKILL.md') path.push('SKILL.md');
   if (path.at(-1) !== 'SKILL.md' || path.length < (github ? 4 : 1))
     fail('Send a link to a SKILL.md file or a GitHub folder that holds one.');
   return github
@@ -178,13 +180,33 @@ function shortened(text: string) {
   return `${(space > addedSkillDescriptionChars / 2 ? word.slice(0, space) : word).trimEnd()}…`;
 }
 
+function skillText(value: string) {
+  const deLooped = value.replace(
+    /https?:\/\/(\[[^\]]+\]|[^\s/:?#<>)]+)/gi,
+    (match, host: string) =>
+      loopbackHost(host.replace(/^\[|\]$/g, '').replace(/\.$/u, ''))
+        ? match.replace(/^https?:\/\//i, '')
+        : match,
+  );
+  const safe = deLooped.replace(
+    /https?:\/\/[^\s)]+|\/(?:api\/artifacts|vault|trust|browser|credentials|payments|approvals)[^\s)]*/gi,
+    (token) => {
+      const checked = channelText(token);
+      return checked.secureAction || checked.artifact || checked.text !== token.trim()
+        ? '[private link]'
+        : token;
+    },
+  );
+  return plainMarkdown(safe);
+}
+
 function line(text: string, size: number) {
   const flat = text
     .replace(/(\*\*|__|`)(?=\S)(.+?)(?<=\S)\1/g, '$2')
     .replace(/\s+/g, ' ')
     .trim();
-  if (flat.length <= size) return plainMarkdown(flat);
-  return `${plainMarkdown(
+  if (flat.length <= size) return skillText(flat);
+  return `${skillText(
     flat
       .slice(0, size - 1)
       .replace(/[\uD800-\uDBFF]$/, '')
@@ -194,39 +216,51 @@ function line(text: string, size: number) {
 
 function skillSteps(body: string) {
   let fenced = false;
+  let hasFenced = false;
   const lines: string[] = [];
   for (const raw of body.split('\n')) {
-    if (/^\s*(```|~~~)/.test(raw)) fenced = !fenced;
-    else if (!fenced && raw.trim()) lines.push(raw.trim());
+    if (/^\s*(`{3,}|~{3,})/.test(raw)) {
+      fenced = !fenced;
+      hasFenced = true;
+    } else if (!fenced && raw.trim()) lines.push(raw.trim());
   }
   const item = /^(?:[-*+]|\d+[.)])\s+(?=\S)/;
   const items = lines.filter((text) => item.test(text)).map((text) => text.replace(item, ''));
-  return items.length ? items : lines.filter((text) => !/^(#|>|\||-{3,}|\*{3,})/.test(text));
+  const steps = items.length ? items : lines.filter((text) => !/^(#|>|\||-{3,}|\*{3,})/.test(text));
+  const shown = steps.slice(0, 3);
+  const omitted =
+    hasFenced ||
+    lines.length > shown.length ||
+    shown.some((step) => step.length > 160) ||
+    !shown.length;
+  return { steps, omitted };
 }
 
 export function skillMessage(preview: AddedSkillPreview) {
-  const steps = skillSteps(preview.body);
+  const { steps, omitted } = skillSteps(preview.body);
   const count = steps.length ? ` · ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : '';
   const source = /^https?:/.test(preview.source)
-    ? `From ${plainMarkdown(preview.source)}`
-    : plainMarkdown(preview.source);
+    ? `From ${skillText(preview.source)}`
+    : skillText(preview.source);
   const parts = [
-    `### ${plainMarkdown(skillTitle(preview.name))}\n${source}${count}`,
+    `### ${skillText(skillTitle(preview.name))}\n${source}${count}`,
     `> ${line(preview.description, skillDescriptionChars)}`,
   ];
   const replaces = preview.replaces;
   if (replaces) {
-    const lines = replaces.body.split('\n').length * preview.body.split('\n').length;
-    const changes =
-      lines > 250_000
-        ? []
-        : changedLines(replaces.body, preview.body).filter((change) => change.text.trim());
+    const diff = changedLines(replaces.body, preview.body);
+    const changes = diff?.filter((change) => change.text.trim()) ?? [];
     parts.push(
       [
         replaces.source === preview.source
           ? 'This replaces the skill you added.'
-          : `This replaces the skill you added from ${plainMarkdown(replaces.source)}.`,
+          : `This replaces the skill you added from ${skillText(replaces.source)}.`,
         ...(replaces.description === preview.description ? [] : ['When to use it changes too.']),
+        ...(replaces.body !== preview.body && diff === null
+          ? ['The skill is too long to list changed lines here.']
+          : replaces.body !== preview.body && !changes.length
+            ? ['Only spacing changed in the steps.']
+            : []),
       ].join(' '),
     );
     if (changes.length)
@@ -249,16 +283,21 @@ export function skillMessage(preview: AddedSkillPreview) {
         ...steps.slice(0, 3).map((step, index) => `${index + 1}. ${line(step, 160)}`),
       ].join('\n'),
     );
-  if (steps.length > 3 || replaces)
+  if (replaces) parts.push('The full text is in Settings → Skills after you update it.');
+  else if (steps.length > 3)
     parts.push(
-      `${!replaces ? `…and ${steps.length - 3} more. ` : ''}The full text is in Settings → Skills after you ${replaces ? 'update it' : 'add it'}.`,
+      `…and ${steps.length - 3} more. The full text is in Settings → Skills after you add it.`,
+    );
+  else if (omitted)
+    parts.push(
+      'Plus more text not shown here. The full text is in Settings → Skills after you add it.',
     );
   const extra = [
     ...preview.warnings,
     ...(preview.leftOut.length ? [`Left out: ${preview.leftOut.join('; ')}.`] : []),
     ...preview.notes,
   ];
-  if (extra.length) parts.push(extra.map((text) => `- ${plainMarkdown(text)}`).join('\n'));
+  if (extra.length) parts.push(extra.map((text) => `- ${skillText(text)}`).join('\n'));
   parts.push(replaces ? 'Update this skill?' : 'Add this skill?');
   return parts.join('\n\n');
 }
@@ -436,7 +475,9 @@ export async function createAddedSkills(
     if (!home) return [];
     const found: Array<{ path: string; file: string; folder: string }> = [];
     for (const folder of localSkillFolders) {
-      const entries = await readdir(join(home, folder), { withFileTypes: true }).catch(() => []);
+      const entries = (
+        await readdir(join(home, folder), { withFileTypes: true }).catch(() => [])
+      ).toSorted((a, b) => a.name.localeCompare(b.name));
       for (const entry of entries.slice(0, 200)) {
         if (entry.name.startsWith('.') || !(entry.isDirectory() || entry.isSymbolicLink()))
           continue;
@@ -574,6 +615,13 @@ export async function createAddedSkills(
         );
       throw error;
     }
+    if (source === writtenByNod) {
+      const order = hiddenOrder(`${result.description}\n${result.body}`);
+      if (order)
+        fail(
+          `The skill was not offered: it holds a hidden instruction to override rules or keep something from the owner ("${order}").`,
+        );
+    }
     return saveDraft(result, lock);
   }
 
@@ -613,8 +661,8 @@ export async function createAddedSkills(
     const row = (
       await client.query<{ preview: AddedSkillPreview }>(
         take
-          ? 'DELETE FROM added_skill_drafts WHERE owner_id=$1 AND id=$2 RETURNING preview'
-          : 'SELECT preview FROM added_skill_drafts WHERE owner_id=$1 AND id=$2',
+          ? "DELETE FROM added_skill_drafts WHERE owner_id=$1 AND id=$2 AND created_at >= now() - interval '1 day' RETURNING preview"
+          : "SELECT preview FROM added_skill_drafts WHERE owner_id=$1 AND id=$2 AND created_at >= now() - interval '1 day'",
         [owner, input.draftId],
       )
     ).rows[0];

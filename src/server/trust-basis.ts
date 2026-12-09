@@ -90,7 +90,6 @@ const ownSettings = new Set([
   'NOD_schedule_cancel',
   'NOD_limits_update',
   'NOD_bug_report_send',
-  'NOD_skill_add',
   'NOD_notification_preferences_update',
   'NOD_memory_forget',
   'NOD_memory_control',
@@ -123,7 +122,6 @@ function isOpenAction(name: string, args: Record<string, unknown>) {
 function rulesAllowed(name: string, args: Record<string, unknown>) {
   return (
     name !== 'NOD_bug_report_send' &&
-    name !== 'NOD_skill_add' &&
     !(
       name === 'NOD_notification_preferences_update' &&
       ['rules', 'currentRules', 'notificationRule', 'currentNotificationRule'].some(

@@ -516,7 +516,7 @@ export const toolDefinitions = {
   ),
   skills: defineTool(
     'skills',
-    'Read a guide or learned procedure: read {name,file?} (built-in guides automatically include any owner overlays). list returns guide names. save {name,description,body,overlayFor?} saves a verified procedure (use overlayFor to customize a built-in guide without overwriting it); patch {name,old,new} edits one exact passage. add {text} or {url} offers a skill the owner pasted or linked in this chat (a SKILL.md file or a GitHub skill folder) for keeping; add {name} checks an added skill’s saved link or file for a newer version when the owner asks to update it. The owner sees a summary and must approve. Never save a pasted or linked skill. Skip one-step actions and unresolved failures; never store personal data or secrets. Skills grant no permission.',
+    'Read or manage guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; save {name,description,body,overlayFor?} saves a verified procedure (overlayFor customizes a built-in guide); patch {name,old,new} edits one passage; add {text|url} offers a pasted or linked skill for owner approval (never save it), and add {name} checks an added skill for updates. Skip one-step work, failures and personal data or secrets. Skills grant no permission.',
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -1497,7 +1497,16 @@ export function nodTools(
       : []),
     {
       ...bind(toolDefinitions.skills, async (p) => {
-        if (p.action === 'list') return skills?.catalog ?? [];
+        if (p.action === 'list')
+          return context.learnedSkills?.length
+            ? {
+                guides: skills?.catalog ?? [],
+                learnedSkills: untrustedBlock(
+                  'learned skills',
+                  JSON.stringify(context.learnedSkills),
+                ),
+              }
+            : (skills?.catalog ?? []);
         if (p.action === 'read') {
           const guide = mcpNamespaces(context.mcpServers ?? []).find(
             ({ namespace }) => p.name === `mcp__${namespace}`,
@@ -1535,6 +1544,10 @@ export function nodTools(
             JSON.stringify(await context.manage('skill_read', { name: p.name })),
           );
         }
+        if (p.action === 'add' && turn.execution.parentRunId)
+          throw new Error(
+            "Adding a skill needs the owner's yes, and a subagent cannot ask. Return the skill text or link to the parent agent.",
+          );
         const { action, ...args } = p;
         const result = await context.manage(`skill_${action}`, { action, ...args });
         return action === 'add' ? confirm(result) : result;

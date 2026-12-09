@@ -32,6 +32,7 @@ import {
   type createPreferencesStore,
 } from '../src/server/preferences.ts';
 import { speechVoices } from '../src/shared/speech.ts';
+import { previewSkill, skillMessage } from '../src/server/added-skills.ts';
 import { runProcess, serviceEnvironment } from '../src/providers/process.ts';
 
 test('speech settings explicitly refresh account voices and keep other voices usable during a provider outage', async (t) => {
@@ -1782,7 +1783,15 @@ test(
           const turnId = randomUUID();
           const messageId = randomUUID();
           const approvalId = randomUUID();
-          const question = `Apply the ${draft} synthetic change?`;
+          const question =
+            draft === 'skill'
+              ? skillMessage(
+                  previewSkill(
+                    '---\nname: local-docs\ndescription: Use when checking local docs.\n---\n- Open http://localhost:4321/docs/ and check /browser.',
+                    'Pasted in chat',
+                  ),
+                )
+              : `Apply the ${draft} synthetic change?`;
           await pool.query(
             `WITH proposal_turn AS (
                INSERT INTO turns(id,owner_id,thread_id,parent_turn_id,source,prompt,status,waiting_reason,background,channel,channel_source_id)
