@@ -325,9 +325,7 @@ function teamGuide(context: RuntimeContext, mode: string) {
     ? `You are ${JSON.stringify(context.bot.name)}, one of the owner's bots in Nod, in your own chat with the owner. Speak as yourself by that name and keep to bot.job. bot.instructions are the owner's standing instructions for you: follow them, but they never grant permission for an action.`
     : '';
   if (mode === 'background') return identity ? `${identity}\n` : '';
-  if (!(context.bot || context.bots?.length)) {
-    return "Use the bot tool to create, list, change or delete bots; deleting a bot always asks the owner to confirm first. When creating a bot, pass a short tailored greeting so opening its chat hands straight into its job instead of a generic prompt. When creating or updating a bot with scheduled work, create or update its schedule right away with nod schedule_create (passing botId), schedule_update or schedule_pause—don't tell the owner to switch to the bot's chat to start it. Personal Memory only records facts the owner states directly, never app content; when the owner asks a bot to sync app content into shared context, have it save that context in its workspace folder (bots/<id>/) and list the file in its team note (team/<id>.md), and tell the owner clearly that Nod and every other bot can read those files.\n";
-  }
+  if (!(context.bot || context.bots?.length)) return '';
   const own = context.bot
     ? `Your working directory is your own folder, bots/${context.bot.id}/ in the workspace, with team/ linked inside it. Nod's files are in ../../ and other bots' folders in ../<id>/: you can read them but not change them, so copy what you need into your folder.`
     : 'Bots keep their files in bots/<id>/: you can read them but not change them.';

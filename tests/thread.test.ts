@@ -14013,8 +14013,7 @@ test(
         [penny],
       );
       await pool.query(
-        `INSERT INTO bots(id,owner_id,name,job,instructions,avatar,model,uid,archived_at)
-         VALUES($1,$2,'Penny','Bills','','','{"connectionId":"c","modelId":"m","effort":"medium"}',100000,now())`,
+        "INSERT INTO bots(id,owner_id,name,archived_at) VALUES($1,$2,'Penny',now())",
         [penny, ownerId],
       );
       assert.equal(await memory.note(billPath, null), bill.text);
