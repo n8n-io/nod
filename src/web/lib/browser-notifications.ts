@@ -7,6 +7,58 @@ const invalidatedChoices = new Set<string>();
 const preferenceKey = (ownerId: string) => `nod.browser-notifications.${ownerId}`;
 const foregroundKey = (ownerId: string) => `nod.browser-notifications.foreground.${ownerId}`;
 
+export type BrowserNotification = { close(): void; onclose: (() => void) | null };
+
+async function show(tag: string, body: string, keep: () => boolean, click?: () => void) {
+  const options = {
+    silent: true,
+    body,
+    icon: new URL('/nod-logo.png', window.location.origin).href,
+    tag,
+  };
+  const shown: BrowserNotification = { close: () => {}, onclose: null };
+  let page;
+  try {
+    page = new window.Notification('Nod', options);
+  } catch (error) {
+    if (!window.navigator.serviceWorker) throw error;
+  }
+  if (page) {
+    const notification = page;
+    shown.close = () => notification.close();
+    notification.onclose = () => shown.onclose?.();
+    notification.onshow = () => {
+      if (!keep()) notification.close();
+    };
+    if (click)
+      notification.onclick = () => {
+        notification.close();
+        click();
+      };
+    return shown;
+  }
+  const workers = window.navigator.serviceWorker;
+  await workers.register('/notification-worker.js');
+  const registration = await workers.ready;
+  const clicked = (event: MessageEvent) => {
+    if (event.data?.type !== 'nod:notification-click' || event.data.tag !== tag) return;
+    workers.removeEventListener('message', clicked);
+    shown.onclose?.();
+    click?.();
+  };
+  shown.close = () => {
+    workers.removeEventListener('message', clicked);
+    void registration
+      .getNotifications({ tag })
+      .then((notifications) => notifications.forEach((notification) => notification.close()));
+    shown.onclose?.();
+  };
+  workers.addEventListener('message', clicked);
+  await registration.showNotification('Nod', { ...options, data: { url: window.location.href } });
+  if (!keep()) shown.close();
+  return shown;
+}
+
 export function browserNotificationStatus(ownerId: string) {
   const available =
     !desktopSettingsAvailable() &&
@@ -134,21 +186,17 @@ export async function setBrowserNotifications(
   window.localStorage.setItem(key, 'enabled');
   let notification;
   try {
-    notification = new window.Notification('Nod', {
-      silent: true,
-      body: 'Notifications are on.',
-      icon: new URL('/nod-logo.png', window.location.origin).href,
-      tag: key,
-    });
+    notification = await show(
+      key,
+      'Notifications are on.',
+      () => isCurrent() && browserNotificationStatus(ownerId).enabled,
+    );
   } catch {
     if (previous === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, previous === 'enabled' ? 'disabled' : previous);
     window.dispatchEvent(new Event(changed));
     throw new Error('This browser cannot show notifications here. Use Nod’s desktop app.');
   }
-  notification.onshow = () => {
-    if (!isCurrent() || !browserNotificationStatus(ownerId).enabled) notification.close();
-  };
   invalidatedChoices.delete(ownerId);
   window.dispatchEvent(new Event(changed));
   return notification;
@@ -202,25 +250,14 @@ export async function deliverBrowserNotification(
       key,
       JSON.stringify({ createdAt: message.createdAt, ids: [...ids, message.id] }),
     );
-    const notification = new window.Notification('Nod', {
-      silent: true,
-      body: 'Nod has a new reply for you.',
-      icon: new URL('/nod-logo.png', window.location.origin).href,
-      tag: key,
-    });
-    notification.onshow = () => {
-      if (!eligible()) notification.close();
-    };
-    notification.onclick = () => {
-      notification.close();
+    return show(key, 'Nod has a new reply for you.', eligible, () => {
       if (!isCurrent()) return;
       window.focus();
       captureAnalytics('notification_opened', { kind: 'reply' });
       window.dispatchEvent(
         new CustomEvent('nod:focus-message', { detail: { messageId: message.id } }),
       );
-    };
-    return notification;
+    });
   };
   const locks = window.navigator.locks;
   if (!locks) return null;

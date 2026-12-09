@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   browserNotificationStatus,
+  type BrowserNotification,
   dismissBrowserNotifications,
   setBrowserNotifications,
   subscribeBrowserNotifications,
@@ -22,7 +23,7 @@ export function useNotificationChoice(ownerId: string) {
       epoch: sessionStore.getSnapshot().epoch,
       consent: browserNotificationStatus(ownerId),
       consentGeneration: 0,
-      confirmations: new Set<Notification>(),
+      confirmations: new Set<BrowserNotification>(),
     }),
     [ownerId],
   );
