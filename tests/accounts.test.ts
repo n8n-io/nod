@@ -694,6 +694,7 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
   const { act, createElement } = await import('react');
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
     url: 'https://nod.example.test/onboarding',
+    pretendToBeVisual: true,
   });
   const globals = {
     window: dom.window,
@@ -703,6 +704,8 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
     Element: dom.window.Element,
     Node: dom.window.Node,
     Event: dom.window.Event,
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   };
   const originals = new Map(
@@ -1387,13 +1390,7 @@ test('trust decisions select only owner evidence and keep reply evidence separat
   );
   assert.deepEqual(validTrustSources(owner), ['read', 'message:0']);
   assert.deepEqual(validTrustSources({ ...owner, ...act('LOCAL_FILES_READ') }), ['message:0']);
-  assert.deepEqual(
-    validTrustSources({
-      ...scheduled,
-      scheduledApproval: { id: 'approval-1', definition: { instruction: 'Send the report.' } },
-    }),
-    ['read', 'schedule:0', 'schedule:1', 'scheduleApproval'],
-  );
+  assert.deepEqual(validTrustSources(scheduled), ['read', 'schedule:0', 'schedule:1']);
   assert.deepEqual(validTrustSources({ ...rules, ...act('NOD_schedule_pause') }), ['rules']);
   assert.deepEqual(
     validTrustSources({
@@ -1414,9 +1411,9 @@ test('trust decisions select only owner evidence and keep reply evidence separat
     basis: undefined,
     reason: 'invalid_source',
   });
-  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'scheduleApproval' }, owner), {
+  assert.deepEqual(evaluateTrustBasis({ run: true, source: 'scheduleApproval' }, scheduled), {
     basis: undefined,
-    reason: 'source_unavailable',
+    reason: 'invalid_source',
   });
   assert.deepEqual(evaluateTrustBasis({ run: true, source: 'rules' }, owner), {
     basis: undefined,

@@ -126,6 +126,15 @@ function restoreScrollPosition(element: HTMLElement, position: ReturnType<typeof
       anchor.getBoundingClientRect().top - element.getBoundingClientRect().top - position.offset;
   else element.scrollTop = position.top;
 }
+function positionInView(element: HTMLElement, position: ReturnType<typeof scrollPosition>) {
+  const anchor = Array.from(element.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+    (message) => message.dataset.messageId === position.id,
+  );
+  if (!anchor) return Math.abs(element.scrollTop - position.top) < element.clientHeight / 2;
+  const viewport = element.getBoundingClientRect();
+  const rect = anchor.getBoundingClientRect();
+  return rect.bottom > viewport.top && rect.top < viewport.bottom;
+}
 function atOrBefore(
   message: Pick<Message, 'id' | 'createdAt'>,
   boundary: Pick<Message, 'id' | 'createdAt'>,
@@ -401,6 +410,7 @@ function TaskCards({
 type MessageRowActions = {
   stopTask(taskId: string): Promise<void>;
   retry(message: Message): void;
+  recover(useAlternative: boolean): void;
   choose(message: Message, value: string): Promise<boolean>;
   answer(message: Message, value: string, answer: QuestionAnswer): Promise<boolean | 'unavailable'>;
   dismiss(message: Message): Promise<boolean>;
@@ -424,6 +434,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   taskStopped,
   answersDisabled,
   canRetry,
+  recovery,
   chosenText,
   canChoose,
   canReply,
@@ -450,6 +461,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   taskStopped: boolean;
   answersDisabled: boolean;
   canRetry: boolean;
+  recovery?: { tryAgain: boolean; alternative?: string; disabled: boolean };
   chosenText?: string;
   canChoose: boolean;
   canReply: boolean;
@@ -493,6 +505,22 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
       taskStopped={taskStopped}
       answersDisabled={answersDisabled}
       onRetry={canRetry ? () => actionsRef.current.retry(message) : undefined}
+      modelRecovery={
+        recovery
+          ? {
+              ...(recovery.tryAgain ? { tryAgain: () => actionsRef.current.recover(false) } : {}),
+              ...(recovery.alternative
+                ? {
+                    alternative: {
+                      label: recovery.alternative,
+                      use: () => actionsRef.current.recover(true),
+                    },
+                  }
+                : {}),
+              disabled: recovery.disabled,
+            }
+          : undefined
+      }
       chosenText={chosenText}
       onChoose={canChoose ? (value) => actionsRef.current.choose(message, value) : undefined}
       onAnswer={(value, answer) => actionsRef.current.answer(message, value, answer)}
@@ -596,8 +624,8 @@ export function Chat({
           ? 'Reconnect your model to keep chatting'
           : 'Choose a model to start chatting'}
       </h2>
-      <Button variant="outline" asChild>
-        <a href="/settings/models">Open {appPages['/settings/models']}</a>
+      <Button variant="outline" render={<a href="/settings/models" />}>
+        Open {appPages['/settings/models']}
       </Button>
     </div>
   );
@@ -1018,6 +1046,16 @@ export function Chat({
     !beforeLast.cardAnswer
       ? beforeLast.text
       : undefined;
+  const cardRecovery =
+    modelFailed && !state.configuration.modelIssue && describeModelFailure(lastMessage.text)
+      ? {
+          tryAgain: Boolean(failedRequest),
+          ...(modelAdvice && state.configuration.modelAlternative
+            ? { alternative: state.configuration.modelAlternative.label }
+            : {}),
+          disabled: recovering || working || sending,
+        }
+      : undefined;
   const chatWork = connected
     ? live.find((item) => !item.background && !item.taskId && !item.runId)
     : undefined;
@@ -1436,11 +1474,12 @@ export function Chat({
       const detail = (event as CustomEvent<{ messageId?: unknown; taskId?: unknown }>).detail;
       if (typeof detail?.messageId === 'string') {
         unreadPositioned.current = 'target';
-        returnPosition.current = scrollPosition(scroll.current);
+        const shown = Boolean(scroll.current?.getClientRects().length);
+        returnPosition.current = shown ? scrollPosition(scroll.current) : null;
         cancelHistory();
         setFocusTarget(null);
         focusLoading.current = true;
-        setCanReturn(true);
+        setCanReturn(shown);
         const expectedThread = threadRef.current;
         const expectedEpoch = hiddenHistory.current.epoch;
         const version = ++focusRequest.current;
@@ -1510,6 +1549,14 @@ export function Chat({
       requestAnimationFrame(() => {
         if (version !== focusRequest.current || !target.isConnected) return;
         target.scrollIntoView({ block: 'center', behavior: 'instant' });
+        if (
+          scroll.current &&
+          returnPosition.current &&
+          positionInView(scroll.current, returnPosition.current)
+        ) {
+          returnPosition.current = null;
+          setCanReturn(false);
+        }
         target.focus({ preventScroll: true });
         target.classList.add('message-focused');
         setTimeout(() => target.classList.remove('message-focused'), 1600);
@@ -2467,6 +2514,9 @@ export function Chat({
       captureAnalytics('task_action', { action: 'stop' });
       await post(`/api/tasks/${taskId}/stop`);
     },
+    recover(useAlternative) {
+      void recover(useAlternative ? state.configuration.modelAlternative : undefined);
+    },
     retry(message) {
       void send(
         'Continue',
@@ -2713,6 +2763,7 @@ export function Chat({
                   ) &&
                   state.configuration.llmReady
                 }
+                recovery={cardRecovery && message.id === lastMessage?.id ? cardRecovery : undefined}
                 chosenText={cardChoices.get(message.id)}
                 canChoose={
                   message.presentation?.type !== 'draft' ||
@@ -3147,6 +3198,7 @@ export function Chat({
             )}
           {state.configuration.llmReady &&
             !state.chatRecovery &&
+            !cardRecovery &&
             (state.configuration.modelIssue ||
               (modelFailed &&
                 (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) &&

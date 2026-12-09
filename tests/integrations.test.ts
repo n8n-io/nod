@@ -2366,6 +2366,7 @@ test('managed integration requests bind SDK calls to a private persisted install
   let uploadResponse = 'nod-file.synthetic-owned-capability';
   let uploadName = 'synthetic.bin';
   let uploadRefusal: { error: string; status: number } | undefined;
+  let uploadBlock: Headers | undefined;
   let pairingStatus: unknown = { pairingConfirmed: false };
   let expectedToolkit = 'gmail';
   let expectedReconnectAccountId: string | undefined;
@@ -2500,6 +2501,11 @@ test('managed integration requests bind SDK calls to a private persisted install
         mimeType: 'application/octet-stream',
         data: 'AP/+CkGA',
       });
+      if (uploadBlock)
+        return new Response('<html>private-fixture-response-body</html>', {
+          status: 403,
+          headers: uploadBlock,
+        });
       if (uploadRefusal)
         return Response.json({ error: uploadRefusal.error }, { status: uploadRefusal.status });
       return Response.json({
@@ -2788,6 +2794,46 @@ test('managed integration requests bind SDK calls to a private persisted install
   await assert.rejects(
     session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
     (error: Error) => /HTTP 503\./.test(error.message) && !error.message.includes('synthetic'),
+  );
+  uploadRefusal = undefined;
+  for (const ray of ['230b030023ae2822-SJC', 'private-fixture-ray', undefined]) {
+    uploadBlock = new Headers({ 'content-type': 'text/html; charset=UTF-8' });
+    if (ray) uploadBlock.set('cf-ray', ray);
+    await assert.rejects(
+      session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+      (error: Error & { status?: number }) => {
+        assert.equal(error.status, 403);
+        assert.match(
+          error.message,
+          /^The file upload received HTTP 403 at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/,
+        );
+        assert.doesNotMatch(error.message, /private-fixture|connecting again/);
+        assert.equal(
+          error.message.includes('(Cloudflare Ray ID 0x230b030023ae2822-SJC)'),
+          ray === '230b030023ae2822-SJC',
+        );
+        return true;
+      },
+    );
+  }
+  uploadBlock = new Headers({
+    'content-type': 'text/plain; charset=UTF-8',
+    'cf-mitigated': 'challenge',
+    'cf-ray': '230b030023ae2822-SJC',
+  });
+  await assert.rejects(
+    session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+    (error: Error & { status?: number }) => {
+      assert.equal(error.status, 403);
+      assert.match(error.message, /\(Cloudflare Ray ID 0x230b030023ae2822-SJC\)/);
+      return true;
+    },
+  );
+  uploadBlock = undefined;
+  uploadRefusal = { error: 'synthetic-private-detail', status: 403 };
+  await assert.rejects(
+    session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+    /HTTP 403\./,
   );
   uploadRefusal = undefined;
   const beforeInvalidUpload = calls.length;
@@ -6453,7 +6499,7 @@ test(
           payload: {},
         });
         rejection = undefined;
-        assert.equal(rejected.statusCode, 502, rejected.body);
+        assert.equal(rejected.statusCode, 422, rejected.body);
         assert.match(rejected.body, /Synthetic redirect address not approved\./);
         assert.doesNotMatch(rejected.body, /synthetic-provider-secret/);
         for (const [cause, expected] of [
@@ -6677,7 +6723,7 @@ test(
             returnTo,
           });
           rejection = undefined;
-          assert.equal(refused.statusCode, 502, refused.body);
+          assert.equal(refused.statusCode, 422, refused.body);
           assert.match(refused.body, /did not answer at .*Synthetic metadata not found\./);
           const instance = await post(`/api/apps/discovery/${proposalId}/instance`, {
             instanceUrl: `https://${returnTo}.n8n.example`,
@@ -7739,7 +7785,7 @@ test(
     );
     assert.equal((await setupStatus()).apps[0].error, undefined);
     beginFails = true;
-    assert.equal((await authorize({ restart: true })).statusCode, 502);
+    assert.equal((await authorize({ restart: true })).statusCode, 422);
     assert.equal((await status()).oauthError, undefined);
     beginFails = false;
     assert.equal((await rawStatus(authorizations.get(states[1])!.url)).apps[0].available, false);

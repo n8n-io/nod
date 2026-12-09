@@ -1,10 +1,7 @@
 {
-  "version": "0.10.9",
-  "previousTag": "nod-v0.10.8",
-  "source": "116133938f00d54f1c31665d6cf0918078749297",
-  "highlights": "## 🗂️ Everything Nod makes, in one place\n\nThe new **Artifacts** screen keeps every page, document, slide deck, spreadsheet and image Nod shares with you. Search, sort and filter by type. When Nod shares an updated file, it saves a new version. Download pages as PDF and spreadsheets as CSV or Excel.\n\nNod also makes better-designed pages, such as specs, runbooks, weekly updates and meeting notes, with light and dark themes.\n\n## Also in this release\n\n- **Memory:** Nod remembers facts and preferences you mention without being asked, and saves what it learns from multi-step work.\n- **Scheduled page:** Your schedules show first. Finished tasks stay collapsed below them.\n- **Sign-in:** \"Continue with Google\" and other sign-in popups now work in the browser handoff.\n- **Language:** A running task replies in the language of your latest message.\n- **Notification rules:** Nod tells you about new changes your rule asks for, instead of saving them silently.",
-  "video": {
-    "url": "https://github.com/user-attachments/assets/208d0f39-36b8-4d7f-af4a-c5e6d8247a2b",
-    "releaseSha256": "71bc4cb2d11863a2e9416d31cb7816d729b7657de813422f785afd6c37a07734"
-  }
+  "version": "0.10.11",
+  "previousTag": "nod-v0.10.10",
+  "source": "5a03a50a3ded1b672b5b85cc34f20eb199622ad0",
+  "highlights": "## 📅 Clearer schedule approvals and run costs\n\nWhen Nod suggests a schedule, the approval now reads in plain language instead of raw settings. Approving saves the schedule for reading and drafting. Actions like sending or booking still need your own instruction or standing rule.\n\nSchedule confirmations now appear as a short message instead of a card. Recurring schedules also show the expected cost of one run beside the monthly estimate.\n\n## 🛠️ Clearer error notices in chat\n\nWhen a schedule misses a run or a model request fails, Nod explains the cause in one sentence with a direct action button, such as **Add credits**, **Reconnect**, **Choose another model**, **Try again**, or **Send report**. Open **Details** if you want the full error.\n\n## Also in this release\n\n- **Connected apps first:** When you ask about one of your accounts, Nod now tries your connected app or offers to connect it before opening the website.\n- **Right-to-left languages and onboarding:** Messages in Arabic, Hebrew, and other right-to-left scripts align right to left. First-week starter ideas now try to match your chat language.\n- **Chat and info cards:** Opening a reply notification no longer shows **Return to previous position** when you are already at the bottom. Long values in info cards stack cleanly.\n- **Stability and Windows updates:** Better recovery after local engine or browser disconnects, accent-tolerant saved-login search, and Windows updates that roll back cleanly if an install is interrupted.",
+  "video": null
 }

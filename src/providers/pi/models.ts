@@ -47,7 +47,11 @@ import {
 } from '../../shared/models.ts';
 import { signInPage } from '../../shared/sign-in-page.ts';
 import type { PiModelCall, ModelRequestFacts } from './traces.ts';
-import type { AgentSessionOptions } from '../../ports/agent.ts';
+import {
+  ModelRequestError,
+  type AgentSessionOptions,
+  type ModelFailure,
+} from '../../ports/agent.ts';
 import type { ProviderUsageEvent } from '../../ports/provider-usage.ts';
 import { piUsageMetrics } from './usage.ts';
 import { audioUsage, nativeAudioRequest, readsNativeAudio } from './audio.ts';
@@ -1300,10 +1304,19 @@ export async function createPiModelRuntime(
       access.definition.spec.baseUrl === 'https://api.anthropic.com');
   if (subscription && !validSubscription) throw await reconnect();
   const secrets = new Set<string>();
+  let credentialFailure: { message: string; failure: ModelFailure } | undefined;
   const credentials: CredentialStore = {
     async read(providerId): ReturnType<CredentialStore['read']> {
       if (providerId !== provider) return undefined;
-      const credential = await access.read();
+      let credential: ModelCredential | undefined;
+      try {
+        credential = await access.read();
+        credentialFailure = undefined;
+      } catch (error) {
+        if (error instanceof ModelRequestError && error.failure)
+          credentialFailure = { message: error.message, failure: error.failure };
+        throw error;
+      }
       if (!credential) throw new Error('The selected model connection is unavailable.');
       if (subscription) {
         if (claudeCli) return { type: 'api_key', key: keyless };
@@ -1429,6 +1442,7 @@ export async function createPiModelRuntime(
     let phase: ModelRequestFacts['requestPhase'] = 'prepare';
     let status: number | undefined;
     let transportCause: string | undefined;
+    let requestFailure: ModelFailure | undefined;
     let completeRequest: ((error?: string, status?: number) => Promise<void>) | undefined;
     let settleBudget: ((spentUsd: number | null) => Promise<void>) | undefined;
     const silence = new AbortController();
@@ -1542,7 +1556,12 @@ export async function createPiModelRuntime(
           }
         : {}),
       onPayload: async (payload, target) => {
-        completeRequest = await access.prepareRequest?.(target.id, automatic || cacheWarm);
+        try {
+          completeRequest = await access.prepareRequest?.(target.id, automatic || cacheWarm);
+        } catch (error) {
+          if (error instanceof ModelRequestError && error.failure) requestFailure = error.failure;
+          throw error;
+        }
         const changed = await options?.onPayload?.(payload, target);
         const body = (changed ?? payload) as Record<string, unknown>;
         if (access.provider === 'openrouter')
@@ -1657,8 +1676,18 @@ export async function createPiModelRuntime(
             event.error.stopReason = 'error';
             event.error.errorMessage = `${modelProviderNames[access.provider]} ${quiet.streaming ? 'stopped responding' : 'sent no response'} for ${quiet.ms / 1000} seconds, so the request timed out.`;
           }
+          let failure = requestFailure;
           if (event.type === 'error') {
             const error = event.error;
+            if (
+              !failure &&
+              phase === 'prepare' &&
+              credentialFailure &&
+              error.errorMessage?.includes(credentialFailure.message)
+            ) {
+              failure = credentialFailure.failure;
+              credentialFailure = undefined;
+            }
             error.errorMessage = `${error.errorMessage || 'The provider gave no reason.'}${status ? ` (HTTP ${status})` : ''}${transportCause ? ` (transport cause: ${transportCause})` : ''} [request phase: ${phase}]`;
           }
           if ((event.type === 'done' || event.type === 'error') && phase !== 'prepare') {
@@ -1683,6 +1712,7 @@ export async function createPiModelRuntime(
             requestFacts.set(message, {
               requestPhase: phase,
               requestKind: cacheWarm ? 'cache_warm' : 'regular',
+              ...(event.type === 'error' && failure ? { failure } : {}),
             });
           }
           events.push(event);
