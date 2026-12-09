@@ -3502,7 +3502,7 @@ test('docker workspace polls through transient daemon or container restarts with
           return;
         }
         const err = Buffer.from(
-          '1 workspace processes are still running after SIGKILL (states: D).\n',
+          '1 workspace processes are still running after SIGKILL (states: D=1).\n',
         ).toString('base64');
         child.stdout!.emit('data', `${JSON.stringify({ type: 'stderr', data: err })}\n`);
         child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 1, reason: null })}\n`);
@@ -3524,7 +3524,7 @@ test('docker workspace polls through transient daemon or container restarts with
   const downWorkspace = createDockerWorkspace({
     container: 'nod-workspace-daemon-drop',
     workspaceRoot: '/workspace',
-    recoveryTimeoutMs: 40,
+    recoveryTimeoutMs: 60,
     recoveryIntervalMs: 10,
     spawn: () => {
       const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
@@ -3548,7 +3548,14 @@ test('docker workspace polls through transient daemon or container restarts with
     workspacePath: '/workspace/thread-3',
     signal: new AbortController().signal,
   });
-  await assert.rejects(downSession.exec('echo hi'), /Restart Nod before continuing\./);
+  const downStarted = Date.now();
+  const concurrentFailures = await Promise.all([
+    assert.rejects(downSession.exec('echo 1'), /Restart Nod before continuing\./),
+    assert.rejects(downSession.exec('echo 2'), /Restart Nod before continuing\./),
+    assert.rejects(downSession.exec('echo 3'), /Restart Nod before continuing\./),
+  ]);
+  assert.equal(concurrentFailures.length, 3);
+  assert.ok(Date.now() - downStarted < 160);
   assert.equal(downWorkspace.available?.(), false);
 
   const abortWorkspace = createDockerWorkspace({

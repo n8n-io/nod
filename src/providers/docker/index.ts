@@ -210,9 +210,11 @@ export function createCommandWorkspace(options: {
   let recovery: Promise<string | undefined> | undefined;
   const pending = new Set<Promise<unknown>>();
   function recover(error: WorkspaceCommandError) {
+    if (unavailable) return Promise.resolve(unavailable);
     const current = (async (previous) => {
       lifecycle.abort();
       await Promise.allSettled([previous, ...pending]);
+      if (unavailable) return unavailable;
       try {
         if (!error.stop) throw new Error('Its processes cannot be checked.');
         await error.stop(shutdown.signal);

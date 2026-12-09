@@ -293,7 +293,9 @@ while True:
  found=scan()
  if not found: sys.exit(0)
  if time.monotonic()>deadline:
-  states=','.join(sorted(found.values()))
+  counts={}
+  for state in found.values(): counts[state]=counts.get(state,0)+1
+  states=','.join('%s=%d'%(state,counts[state]) for state in sorted(counts))
   sys.exit('%d workspace processes are still running after SIGKILL (states: %s).'%(len(found),states))
  for pid in found:
   try: os.kill(pid,signal.SIGKILL)
