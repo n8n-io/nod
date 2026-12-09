@@ -1,7 +1,24 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import Markdown from 'react-markdown';
 import type { Activity } from '../../shared/contracts';
 import { Check, ChevronDown } from './icons';
+
+function plainText(value: string) {
+  const codeSpans: string[] = [];
+  const protectedCode = value.replace(/`([^`]+)`/g, (_match, inner: string) => {
+    const index = codeSpans.push(inner) - 1;
+    return `\u0000CODE${index}\u0000`;
+  });
+  return protectedCode
+    .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, '$1')
+    .replace(/\*\*([^*]+?)\*\*/g, '$1')
+    .replace(/__([^_]+?)__/g, '$1')
+    .replace(/~~([^~]+?)~~/g, '$1')
+    .replace(/(^|[\s(])\*([^\s*](?:[^*]*?[^\s*])?)\*(?=[\s).,!?:;]|$)/g, '$1$2')
+    .replace(/(^|[\s(])_([^\s_](?:[^_]*?[^\s_])?)_(?=[\s).,!?:;]|$)/g, '$1$2')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\u0000CODE(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? '')
+    .trim();
+}
 
 const quietMinutes = (since: string) => Math.floor((Date.now() - Date.parse(since)) / 60_000);
 
@@ -111,9 +128,7 @@ export function LiveLine({
   const current = (
     <span className="live-line-current" id={labelId} role="status" ref={label}>
       {described ? (
-        <Markdown allowedElements={[]} unwrapDisallowed>
-          {described}
-        </Markdown>
+        plainText(described)
       ) : queued ? (
         'Working…'
       ) : (
@@ -139,9 +154,7 @@ export function LiveLine({
             <li key={entry.id}>
               <Check size={12} aria-hidden="true" />
               <span>
-                <Markdown allowedElements={[]} unwrapDisallowed>
-                  {entry.summary}
-                </Markdown>
+                {plainText(entry.summary)}
                 {entry.site && <span className="live-line-site"> · {entry.site}</span>}
               </span>
             </li>

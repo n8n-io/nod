@@ -90,6 +90,18 @@ type UnreadVisit = {
   messageId?: string | null;
 };
 
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+function objectKey(value: unknown) {
+  if (!value || typeof value !== 'object') return String(value ?? '');
+  let id = objectIds.get(value);
+  if (!id) {
+    id = nextObjectId++;
+    objectIds.set(value, id);
+  }
+  return String(id);
+}
+
 function verificationFailure(
   status: SubmitMessageResponse['verificationStatus'],
   ambiguous: boolean,
@@ -1103,7 +1115,7 @@ export function Chat({
   const fileKey = visibleMessages
     .map(
       (message) =>
-        `${message.id}:${JSON.stringify(message.presentation ?? null)}:${message.attachments.map((file) => file.id).join(',')}`,
+        `${message.id}:${message.presentation ? objectKey(message.presentation) : ''}:${message.attachments.map((file) => file.id).join(',')}`,
     )
     .join(';');
   const files = useMemo(() => conversationFiles(visibleMessages), [fileKey]);
