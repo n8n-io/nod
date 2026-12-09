@@ -13,7 +13,7 @@ import {
   ModelCatalogError,
   ModelWorkspaceSelectionError,
 } from '../ports/models.ts';
-import { ModelRequestError } from '../ports/agent.ts';
+import { ModelRequestError, type ModelFailure } from '../ports/agent.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type {
   ModelLane,
@@ -81,7 +81,12 @@ export const modelSelectionInput = z
     effort: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
   })
   .strict();
-class ConnectionError extends ModelRequestError {}
+class ConnectionError extends ModelRequestError {
+  constructor(message: string, options?: ErrorOptions & { failure?: ModelFailure }) {
+    super(message, options);
+    if (options?.failure) this.failure = options.failure;
+  }
+}
 
 const rates = {
   input: z.number().finite(),
@@ -303,6 +308,7 @@ function attention(row: Pick<ModelRecord, 'provider' | 'method' | 'managed' | 's
         : row.method === 'api_key'
           ? `Remove ${name} and add it again in ${appPages['/settings/models']}.`
           : `Reconnect ${name} in ${appPages['/settings/models']}.`,
+    row.status === 'reconnect' ? { failure: { kind: 'authentication' } } : undefined,
   );
 }
 
@@ -852,6 +858,12 @@ export function createModelService(options: {
             error instanceof ModelAuthError
               ? error.message
               : 'The model service is temporarily unavailable. Try again.',
+            {
+              failure:
+                error instanceof ModelAuthError
+                  ? { kind: 'authentication' }
+                  : { kind: 'unavailable' },
+            },
           );
         row.status = 'reconnect';
         return { reconnect: row };
