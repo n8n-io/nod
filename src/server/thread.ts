@@ -1259,12 +1259,12 @@ export async function cancelTurns(
   const cancelledIds = candidates.rows.map(({ id }) => id);
   abortTurns(cancelledIds);
   afterCommit(client, () => abortTurns(cancelledIds));
-  const current = await client.query(
-    `UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND ${scoped('turns.')} AND status IN ('queued','running','waiting') RETURNING id,session_id`,
+  const current = await client.query<{ id: string; session_id: string; bot_id: string | null }>(
+    `UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND ${scoped('turns.')} AND status IN ('queued','running','waiting') RETURNING id,session_id,bot_id`,
     values,
   );
   if (actor === 'owner' && scope.withdrawRequest !== false) {
-    const stopped = new Set(current.rows.map((row) => row.id as string));
+    const stopped = new Set(current.rows.map((row) => row.id));
     await withdraw(
       client,
       candidates.rows.flatMap(({ id, live }) => (live && stopped.has(id) ? [id] : [])),
@@ -1280,14 +1280,15 @@ export async function cancelTurns(
       values,
     )
   ).rows.map((row) => row.id);
-  const tasks = taskIds.length
+  const cancelledTasks = taskIds.length
     ? (
-        await client.query(
-          "UPDATE tasks SET state='cancelled',closed_at=now(),updated_at=now() WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND state='open' RETURNING title,session_id",
+        await client.query<{ title: string; session_id: string; bot_id: string | null }>(
+          "UPDATE tasks SET state='cancelled',closed_at=now(),updated_at=now() WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND state='open' RETURNING title,session_id,bot_id",
           [taskIds, ownerId],
         )
-      ).rows.map((row) => ({ title: row.title as string, sessionId: row.session_id as string }))
+      ).rows
     : [];
+  const tasks = cancelledTasks.map((row) => ({ title: row.title, sessionId: row.session_id }));
   if (tasks.length)
     afterCommit(client, () => {
       for (const _task of tasks)
@@ -1295,14 +1296,16 @@ export async function cancelTurns(
     });
   return {
     tasks,
-    ids: current.rows.map((row) => row.id as string),
+    ids: current.rows.map((row) => row.id),
     browsers: [
-      ...new Set(
-        [
-          ...current.rows.map((row) => row.session_id as string),
-          ...tasks.map((task) => task.sessionId),
-        ].filter((id) => id !== threadId),
-      ),
+      ...new Set([
+        ...current.rows.flatMap((row) =>
+          row.session_id !== threadId && row.session_id !== row.bot_id ? [row.session_id] : [],
+        ),
+        ...cancelledTasks.flatMap((row) =>
+          row.session_id !== threadId && row.session_id !== row.bot_id ? [row.session_id] : [],
+        ),
+      ]),
     ],
   };
 }

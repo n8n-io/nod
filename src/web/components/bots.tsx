@@ -688,9 +688,15 @@ export function ChatTop({
           onClick={panel.toggle}
         >
           {bot ? (
-            <BotAvatar name={bot.name} avatar={bot.avatar} status={bot.status} size="sm" />
+            <BotAvatar
+              name={bot.name}
+              avatar={bot.avatar}
+              status={bot.status}
+              size="sm"
+              paused={bot.status === 'idle'}
+            />
           ) : (
-            <NodAvatar size="sm" />
+            <NodAvatar size="sm" paused />
           )}
           <span className="chat-pill-name">{bot?.name ?? 'Nod'}</span>
           {(panel.needs > 0 || panel.running > 0) && (
@@ -927,7 +933,13 @@ function AvatarField({
           setMenuOpen(true);
         }}
       >
-        <BotAvatar name={name} avatar={avatar} status={status} size={size} />
+        <BotAvatar
+          name={name}
+          avatar={avatar}
+          status={status}
+          size={size}
+          paused={!status || status === 'idle'}
+        />
         <span className="avatar-edit-badge" aria-hidden="true">
           <Pencil size={11} />
         </span>
@@ -1054,7 +1066,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
           if (createdBot.current) event.preventDefault();
         }}
       >
-        <DialogTitle>New nod</DialogTitle>
+        <DialogTitle>Style your Nod</DialogTitle>
         <form
           autoComplete="off"
           onSubmit={(event) => {
@@ -1437,7 +1449,7 @@ export function BotPanel({
               onPick={(avatar) => changeBot(bot.id, { avatar })}
             />
           ) : (
-            <NodAvatar size="hero" pokeable />
+            <NodAvatar size="hero" pokeable paused />
           )}
           <div className="panel-identity-text">
             {bot ? (

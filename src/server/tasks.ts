@@ -750,13 +750,14 @@ export function createTasks(options: {
         );
       if (request.action === 'finish') {
         const sessionId = current.session_id;
+        const botId = current.bot_id as string | null;
         afterCommit(client, () => {
           capture?.({
             event: 'task_finished',
             properties: { status: request.status, actor: 'agent' },
           });
           if (request.status === 'done') options.onTaskDone?.(id);
-          if (sessionId && sessionId !== turn.threadId)
+          if (sessionId && sessionId !== turn.threadId && sessionId !== botId)
             void options.clearBrowser?.(sessionId).catch(() => {});
         });
       }
@@ -930,24 +931,26 @@ export function createTasks(options: {
         turn.turnId,
         async () => {
           const settled = result
-            ? await client.query<{ id: string; session_id: string }>(
+            ? await client.query<{ id: string; session_id: string; bot_id: string | null }>(
                 `UPDATE tasks t SET state='done',result=$3,
                  finish_message_id=CASE WHEN $4::uuid IS DISTINCT FROM t.message_id THEN COALESCE($4,t.finish_message_id) ELSE t.finish_message_id END,
                  closed_at=now(),updated_at=now()
                  FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND t.id=u.task_id AND t.owner_id=u.owner_id
                    AND t.state='open' AND t.applied_revision=t.revision AND (t.waiting_for='[]'::jsonb OR t.session_id IS DISTINCT FROM t.id)
                    AND (t.next_check IS NULL OR t.next_check<=now())
-                 RETURNING t.id,t.session_id`,
+                 RETURNING t.id,t.session_id,t.bot_id`,
                 [turn.turnId, ownerId, result, finishMessageId ?? null],
               )
-            : { rowCount: 0, rows: [] as Array<{ id: string; session_id: string }> };
+            : {
+                rowCount: 0,
+                rows: [] as Array<{ id: string; session_id: string; bot_id: string | null }>,
+              };
           if (settled.rowCount) {
-            const doneId = settled.rows[0]!.id;
-            const sessionId = settled.rows[0]!.session_id;
+            const { id: doneId, session_id: sessionId, bot_id: botId } = settled.rows[0]!;
             afterCommit(client, () => {
               capture?.({ event: 'task_finished', properties: { status: 'done', actor: 'agent' } });
               options.onTaskDone?.(doneId);
-              if (sessionId && sessionId !== turn.threadId)
+              if (sessionId && sessionId !== turn.threadId && sessionId !== botId)
                 void options.clearBrowser?.(sessionId).catch(() => {});
             });
           } else if (finishMessageId) {

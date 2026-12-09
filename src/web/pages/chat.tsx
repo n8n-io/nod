@@ -148,7 +148,7 @@ function atOrBefore(
 function Welcome() {
   return (
     <div className="welcome">
-      <NodAvatar size="xl" ground pokeable />
+      <NodAvatar size="xl" ground pokeable paused />
       <h2>What’s on your mind?</h2>
     </div>
   );

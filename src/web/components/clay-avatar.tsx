@@ -87,6 +87,21 @@ export function ClayAvatar({
     else instance.play();
   }, [paused, animated]);
 
+  const settle = useRef(0);
+  useEffect(() => () => window.clearTimeout(settle.current), []);
+  const poke = () => {
+    const instance = avatarRef.current;
+    if (!instance) return;
+    if (paused) {
+      instance.play();
+      window.clearTimeout(settle.current);
+      settle.current = window.setTimeout(() => {
+        if (initialPaused.current) instance.pause();
+      }, 2500);
+    }
+    instance.poke();
+  };
+
   return (
     <span
       ref={hostRef}
@@ -97,7 +112,7 @@ export function ClayAvatar({
         margin: bleed === 1 ? undefined : (size * (1 - bleed)) / 2,
       }}
       title={title}
-      onPointerDown={pokeable ? () => avatarRef.current?.poke() : undefined}
+      onPointerDown={pokeable ? poke : undefined}
     />
   );
 }

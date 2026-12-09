@@ -381,28 +381,46 @@ export class Rig {
   }
 }
 
-// Shared frame loop. Hidden tabs stop requestAnimationFrame on their own.
 const live = new Set();
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const MIN_FRAME_MS = 30;
 let last = 0;
 let rafId = 0;
 
 function frame(now) {
   rafId = 0;
-  if (live.size === 0) return;
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-  last = now;
-  for (const item of live) item.tick(dt, motionQuery.matches);
-  if (live.size > 0) rafId = requestAnimationFrame(frame);
+  if (live.size === 0 || document.hidden) return;
+  const elapsed = now - last;
+  if (elapsed >= MIN_FRAME_MS) {
+    const dt = Math.min(0.05, Math.max(0, elapsed / 1000));
+    last = now;
+    for (const item of live) item.tick(dt, motionQuery.matches);
+  }
+  if (live.size > 0 && !document.hidden) rafId = requestAnimationFrame(frame);
 }
+
+function schedule() {
+  if (!rafId && live.size > 0 && !document.hidden) {
+    last = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  } else {
+    schedule();
+  }
+});
 
 export const ticker = {
   add(item) {
     live.add(item);
-    if (!rafId) {
-      last = performance.now();
-      rafId = requestAnimationFrame(frame);
-    }
+    schedule();
   },
   remove(item) {
     live.delete(item);

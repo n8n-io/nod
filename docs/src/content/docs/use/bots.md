@@ -9,6 +9,8 @@ Nod is your main assistant. Bots are helpers you add for one job, such as bills 
 
 You don't need bots. If you never add one, Nod works exactly as before.
 
+If you finished setup before bots arrived, Nod shows a short **Meet your Nods** window once. **Create a new Nod** asks Nod in its chat to help you set one up. **Maybe later**, **Esc** or the close button hide it for good, on every device. People who finish setup after bots arrived don't see it.
+
 ## Add a bot
 
 Select **+** at the top of the sidebar, give the bot a name, pick an avatar and select **Create**. Its chat opens with a short hello from the bot, so you can tell it what to do. A new bot starts on the same model as Nod until you pick another in its settings.
@@ -37,7 +39,7 @@ Your apps, Vault, rules and settings are shared: bots use them with the same [ap
 
 ## Change a bot
 
-Select the name at the top of a bot's chat to open its panel. Change its avatar or name at the top, and its model and instructions under **Settings**. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas", "Tell Penny to keep answers short", or "Pause Penny's Monday summary." Instructions guide a bot and never approve an action.
+Select the name at the top of a bot's chat to open its panel. Change its avatar or name at the top, and its model and instructions under **Settings**. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. A 3D avatar moves while its bot works and rests while it's idle, with a blink or a glance now and then. Point at it and it looks at your pointer; select it and it reacts. If your computer can't draw the 3D avatars, Nod shows each bot's first letter instead and tries again a week later. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas", "Tell Penny to keep answers short", or "Pause Penny's Monday summary." Instructions guide a bot and never approve an action.
 
 ## Remove a bot
 

@@ -14013,8 +14013,7 @@ test(
         [penny],
       );
       await pool.query(
-        `INSERT INTO bots(id,owner_id,name,job,instructions,avatar,model,uid,archived_at)
-         VALUES($1,$2,'Penny','Bills','','','{"connectionId":"c","modelId":"m","effort":"medium"}',100000,now())`,
+        "INSERT INTO bots(id,owner_id,name,archived_at) VALUES($1,$2,'Penny',now())",
         [penny, ownerId],
       );
       assert.equal(await memory.note(billPath, null), bill.text);
@@ -15728,9 +15727,9 @@ test(
       [randomUUID(), ownerId, mainTurnId, randomUUID(), bot1TurnId, bot1Id],
     );
     await f.pool.query(
-      `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,state,step_index,steps,revision,applied_revision) VALUES
-       ($1,$2,$3,$4,NULL,'open',0,'["a"]',1,1),
-       ($5,$2,$6,$4,$7,'done',1,'["a","b"]',2,2)`,
+      `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,state,step_index,steps,revision,applied_revision,updated_at) VALUES
+       ($1,$2,$3,$4,NULL,'open',0,'["a"]',1,1,now()-interval '2 minutes'),
+       ($5,$2,$6,$4,$7,'done',1,'["a","b"]',2,2,now()-interval '1 minute')`,
       [randomUUID(), ownerId, mainTurnId, sessionId, randomUUID(), bot1TurnId, bot1Id],
     );
     await f.pool.query(

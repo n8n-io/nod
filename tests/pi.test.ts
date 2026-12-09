@@ -3043,13 +3043,13 @@ test('a turn posts its opening line and final reply, shows the lines between as 
         prompt: async (text) => {
           for (const words of [
             'Reading the synthetic comments.',
-            ...(/quietly|directly/.test(text) ? [''] : []),
+            ...(/steers (?:quietly|directly)/.test(text) ? [''] : []),
             'Found three synthetic threads.\nAll of them mention pricing.',
           ]) {
             input.onEvent({ type: 'message_start' });
             if (words) input.onEvent({ type: 'text_delta', text: words });
             input.onEvent({ type: 'message_end', status: 'succeeded' });
-            if (!words && /directly/.test(text))
+            if (!words && /steers directly/.test(text))
               await input.tools
                 .find((item) => item.name === 'send_message')!
                 .execute({ text: 'There are three.' });
