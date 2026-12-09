@@ -69,7 +69,12 @@ import { isPrimaryModifier } from '../lib/navigation';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
 type Selection =
-  { note: string } | { archived: string } | { skill: string } | { archivedSkill: string } | null;
+  | { note: string }
+  | { archived: string }
+  | { skill: string }
+  | { addedSkill: string }
+  | { archivedSkill: string }
+  | null;
 
 export type MemoryNavigationState = {
   stage: Stage | null;
@@ -1606,7 +1611,10 @@ export function Memory({
           ...skillArchive.map((item) => ({ archivedSkill: archivedSkillKey(item) })),
         ]
       : stage === 'skills'
-        ? [...skills, ...added].map((item) => ({ skill: item.name }))
+        ? [
+            ...skills.map((item) => ({ skill: item.name })),
+            ...added.map((item) => ({ addedSkill: item.name })),
+          ]
         : memoryAreas.flatMap((area) =>
             notes.filter((note) => note.area === area).map((note) => ({ note: note.path })),
           );
@@ -1618,7 +1626,9 @@ export function Memory({
           ? 'archived' in item && item.archived === value.archived
           : 'archivedSkill' in value
             ? 'archivedSkill' in item && item.archivedSkill === value.archivedSkill
-            : 'skill' in item && item.skill === value.skill,
+            : 'addedSkill' in value
+              ? 'addedSkill' in item && item.addedSkill === value.addedSkill
+              : 'skill' in item && item.skill === value.skill,
     );
   const selection =
     chosen === undefined || (!locked && chosen && !listed(chosen))
@@ -1643,9 +1653,11 @@ export function Memory({
       ? view?.skillArchive.find((item) => archivedSkillKey(item) === selection.archivedSkill)
       : undefined;
   const addedSkill =
-    selection && 'skill' in selection && !skill
-      ? view?.addedSkills.find((item) => item.name === selection.skill)
-      : undefined;
+    selection && 'addedSkill' in selection
+      ? view?.addedSkills.find((item) => item.name === selection.addedSkill)
+      : selection && 'skill' in selection && !skill
+        ? view?.addedSkills.find((item) => item.name === selection.skill)
+        : undefined;
   const pageMode = compact && Boolean(note || archived || skill || archivedSkill || addedSkill);
   const back = compact ? () => setChosen(null) : undefined;
   const selectionRef = useRef(selection);
@@ -1696,12 +1708,12 @@ export function Memory({
           )),
           ...added.map((item) => (
             <button
-              key={item.name}
+              key={`added:${item.name}`}
               type="button"
               className="memory-row"
               disabled={locked}
               aria-current={!compact && addedSkill === item ? 'true' : undefined}
-              onClick={() => setChosen({ skill: item.name })}
+              onClick={() => setChosen({ addedSkill: item.name })}
             >
               <MemoryMark stage="skills" />
               <span className="memory-row-text">{skillTitle(item.name)}</span>
@@ -2020,7 +2032,7 @@ export function Memory({
           onAdd={async (body) => {
             const next = await send('/api/memory/added-skills', 'POST', body);
             setQuery('');
-            setChosen(next.path ? { skill: next.path } : undefined);
+            setChosen(next.path ? { addedSkill: next.path } : undefined);
           }}
         />
       )}

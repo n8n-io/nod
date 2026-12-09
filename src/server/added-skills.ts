@@ -87,11 +87,12 @@ function leaveOut(text: string) {
   const leftOut: string[] = [];
   const body = text
     .replace(
-      /^(```|~~~)[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^\1[ \t]*$/gm,
+      /^[ \t]*(`{3,}|~{3,})[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm,
       (block, _fence: string, language: string, code: string) => {
-        if (!shellLanguages.has(language.toLowerCase())) return block;
+        const kind = language.toLowerCase();
+        if (!shellLanguages.has(kind)) return block;
         const lines = code.split('\n').filter((line) => line.trim()).length;
-        leftOut.push(`A ${language} block of ${lines} line${lines === 1 ? '' : 's'}`);
+        leftOut.push(`A ${kind} block of ${lines} line${lines === 1 ? '' : 's'}`);
         return '';
       },
     )
@@ -183,9 +184,9 @@ export async function createAddedSkills(
       event: 'memory_changed',
       properties: { kind: 'skill', operation, actor: 'owner' },
     });
-  const rows = async () =>
+  const rows = async (client: Pick<Pool, 'query'> = pool) =>
     (
-      await pool.query<Row>(
+      await client.query<Row>(
         'SELECT name,description,body,source,hash,added_at FROM added_skills WHERE owner_id=$1 ORDER BY added_at DESC, name',
         [owner],
       )
@@ -211,8 +212,8 @@ export async function createAddedSkills(
     }));
   }
 
-  async function names() {
-    return (await rows()).map((skill) => skill.name);
+  async function names(client?: Pick<Pool, 'query'>) {
+    return (await rows(client)).map((skill) => skill.name);
   }
 
   async function preview(raw: unknown) {
