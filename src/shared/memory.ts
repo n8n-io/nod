@@ -2,6 +2,7 @@ export const memoryAreas = ['about', 'preferences', 'people', 'routines', 'lesso
 export const noteChars = 4000;
 export const skillDescriptionChars = 200;
 export const skillChars = 6000;
+export const addedSkillChars = 20_000;
 
 export type MemoryArea = (typeof memoryAreas)[number];
 export const areaLabels: Record<MemoryArea, string> = {
@@ -117,6 +118,8 @@ export interface LocalSkill {
   name?: string;
   added?: boolean;
   changed?: boolean;
+  replaces?: boolean;
+  problem?: string;
 }
 
 export interface MemoryView {

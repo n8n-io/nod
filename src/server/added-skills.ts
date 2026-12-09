@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
-  skillChars,
+  addedSkillChars,
   skillDescriptionChars,
   type AddedSkill,
   type AddedSkillPreview,
@@ -12,7 +12,7 @@ import {
 } from '../shared/memory.ts';
 import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
 import { hiddenOrder, skillSlug, visibleText } from './learned-skills.ts';
-import { skillBody, skillDescription, skillName, unsafe } from './memory-tree.ts';
+import { addedSkillBody, skillDescription, skillName, unsafe } from './memory-tree.ts';
 
 const maxAdded = 40;
 const pasted = 'Pasted in Settings';
@@ -162,12 +162,12 @@ function fitNotes(tools: string, body: string) {
   return notes;
 }
 
-export function previewSkill(raw: string, source: string): AddedSkillPreview {
+export function previewSkill(raw: string, source: string, folder = ''): AddedSkillPreview {
   const text = visibleText(raw.replace(/\r\n?/g, '\n')).trim();
   if (!text) fail('Paste the text of the skill.');
   const { fields, rest } = frontmatter(text);
   const name = skillName.safeParse(
-    skillSlug(fields.get('name') || /^#\s+(.+)$/m.exec(rest)?.[1] || ''),
+    skillSlug(fields.get('name') || /^#\s+(.+)$/m.exec(rest)?.[1] || folder),
   );
   if (!name.success) fail('The skill needs a name. Add a name: line at the top.');
   const described = fields.get('description') ?? '';
@@ -179,12 +179,12 @@ export function previewSkill(raw: string, source: string): AddedSkillPreview {
     );
   const kept = leaveOut(rest);
   if (!kept.body) fail('The skill has no steps.');
-  if (kept.body.length > skillChars)
+  if (kept.body.length > addedSkillChars)
     fail(
-      `The skill is ${kept.body.length.toLocaleString('en')} characters. Nod keeps skills up to ${skillChars.toLocaleString('en')}.`,
+      `The skill is ${kept.body.length.toLocaleString('en')} characters. Nod keeps skills up to ${addedSkillChars.toLocaleString('en')}.`,
     );
   const description = skillDescription.safeParse(described);
-  const body = skillBody.safeParse(kept.body);
+  const body = addedSkillBody.safeParse(kept.body);
   if (!description.success || !body.success) fail('The skill holds characters Nod can’t keep.');
   if (unsafe(description.data, body.data))
     fail('A skill can’t hold card numbers, keys or links with a login.');
@@ -208,7 +208,7 @@ export function previewSkill(raw: string, source: string): AddedSkillPreview {
 
 function keepable(skill: { name: string; description: string; body: string }) {
   const description = skillDescription.safeParse(skill.description);
-  const body = skillBody.safeParse(skill.body);
+  const body = addedSkillBody.safeParse(skill.body);
   if (
     !skillName.safeParse(skill.name).success ||
     !description.success ||
@@ -281,10 +281,16 @@ export async function createAddedSkills(
     return (await rows(client)).map((skill) => skill.name);
   }
 
+  function clash(name: string, learned: string[]) {
+    if (options.builtIn.includes(name)) return 'That name belongs to a built-in guide.';
+    if (learned.includes(name)) return 'Nod wrote a skill with this name.';
+    return undefined;
+  }
+
   async function available(result: AddedSkillPreview, client?: Pick<Pool, 'query'>) {
-    if (options.builtIn.includes(result.name))
-      fail('That name belongs to a built-in guide. Change the name: line.', 409);
-    if ([...(await options.learnedNames()), ...(await names(client))].includes(result.name))
+    const reason = clash(result.name, await options.learnedNames());
+    if (reason) fail(`${reason} Change the name: line.`, 409);
+    if ((await names(client)).includes(result.name))
       fail('A skill with this name already exists. Change the name: line.', 409);
     return result;
   }
@@ -293,6 +299,11 @@ export async function createAddedSkills(
     a: { description: string; body: string },
     b: { description: string; body: string },
   ) => a.description === b.description && a.body === b.body;
+
+  const replacing = (result: AddedSkillPreview, current: Row) =>
+    createHash('sha256')
+      .update(`${hashOf(result)}:${hashOf(current)}`)
+      .digest('hex');
 
   async function replaceable(result: AddedSkillPreview) {
     const current = await row(result.name);
@@ -306,16 +317,14 @@ export async function createAddedSkills(
         source: current.source,
         added: current.added_at.toISOString(),
       },
-      hash: createHash('sha256')
-        .update(`${result.hash}:${hashOf(current)}`)
-        .digest('hex'),
+      hash: replacing(result, current),
     };
   }
 
   async function localFiles() {
     const home = options.home;
     if (!home) return [];
-    const found: Array<{ path: string; file: string }> = [];
+    const found: Array<{ path: string; file: string; folder: string }> = [];
     for (const folder of localSkillFolders) {
       const entries = await readdir(join(home, folder), { withFileTypes: true }).catch(() => []);
       for (const entry of entries.slice(0, 200)) {
@@ -324,7 +333,7 @@ export async function createAddedSkills(
         const file = join(home, folder, entry.name, 'SKILL.md');
         const info = await stat(file).catch(() => undefined);
         if (info?.isFile() && info.size <= 100_000)
-          found.push({ path: `~/${folder}/${entry.name}/SKILL.md`, file });
+          found.push({ path: `~/${folder}/${entry.name}/SKILL.md`, file, folder: entry.name });
       }
     }
     return found;
@@ -332,38 +341,46 @@ export async function createAddedSkills(
 
   async function local(): Promise<LocalSkill[]> {
     const taken = new Map((await rows()).map((skill) => [skill.name, skill]));
+    const learned = await options.learnedNames();
     return Promise.all(
-      (await localFiles()).map(async ({ path, file }) => {
+      (await localFiles()).map(async ({ path, file, folder }): Promise<LocalSkill> => {
         const text = await readFile(file, 'utf8').catch(() => '');
-        let skill: AddedSkillPreview | undefined;
+        if (!text.trim()) return { path, problem: 'The file is empty.' };
+        let skill: AddedSkillPreview;
         try {
-          skill = previewSkill(text, path);
-        } catch {
-          skill = undefined;
+          skill = previewSkill(text, path, folder);
+        } catch (error) {
+          return {
+            path,
+            problem: error instanceof Error ? error.message : 'Nod can’t read this file.',
+          };
         }
-        if (!skill) return { path };
+        const reason = clash(skill.name, learned);
+        if (reason) return { path, name: skill.name, problem: `${reason} Change the name: line.` };
         const current = taken.get(skill.name);
+        if (!current) return { path, name: skill.name, added: false };
+        if (same(skill, current)) return { path, name: skill.name, added: true };
         return {
           path,
           name: skill.name,
-          added: Boolean(current && same(skill, current)),
-          ...(current && !same(skill, current) ? { changed: true } : {}),
+          added: false,
+          ...(current.source === path ? { changed: true } : { replaces: true }),
         };
       }),
     );
   }
 
   async function sourceText(input: z.infer<typeof previewInput>) {
-    if ('text' in input) return { text: input.text, source: pasted };
+    if ('text' in input) return { text: input.text, source: pasted, folder: '' };
     const match =
       (await localFiles()).find((item) => item.path === input.path) ??
       fail('That skill file is no longer in the folder.', 404);
-    return { text: await readFile(match.file, 'utf8'), source: match.path };
+    return { text: await readFile(match.file, 'utf8'), source: match.path, folder: match.folder };
   }
 
   async function preview(raw: unknown) {
-    const { text, source } = await sourceText(previewInput.parse(raw));
-    return replaceable(previewSkill(text, source));
+    const { text, source, folder } = await sourceText(previewInput.parse(raw));
+    return replaceable(previewSkill(text, source, folder));
   }
 
   async function draft(
@@ -417,7 +434,7 @@ export async function createAddedSkills(
     }
     let result: AddedSkillPreview;
     try {
-      result = await available(previewSkill(text, source));
+      result = await replaceable(previewSkill(text, source));
     } catch (error) {
       if (error instanceof Error && /Nod keeps skills up to/.test(error.message))
         fail(
@@ -437,7 +454,13 @@ export async function createAddedSkills(
         JSON.stringify(result),
       ]);
     });
-    return { draftId: id, name: result.name, source: result.source, hash: result.hash };
+    return {
+      draftId: id,
+      name: result.name,
+      source: result.source,
+      hash: result.hash,
+      ...(result.replaces ? { replaces: true } : {}),
+    };
   }
 
   async function draftView(id: string) {
@@ -475,9 +498,20 @@ export async function createAddedSkills(
         409,
       );
     const skill = row.preview;
+    keepable(skill);
+    if (skill.replaces) {
+      const current = (
+        await client.query<Row>(
+          'SELECT name,description,body,source,hash,added_at FROM added_skills WHERE owner_id=$1 AND name=$2',
+          [owner, skill.name],
+        )
+      ).rows[0];
+      if (!current || skill.hash !== input.hash || replacing(skill, current) !== input.hash)
+        fail('The skill you added changed after you reviewed this. Ask again.', 409);
+      return skill;
+    }
     if (hashOf(skill) !== input.hash || skill.hash !== input.hash)
       fail('The skill changed after you reviewed it.', 409);
-    keepable(skill);
     await available(skill, client);
     if ((await names(client)).length >= maxAdded)
       fail(`You have ${maxAdded} added skills. Forget one first.`);
@@ -486,9 +520,36 @@ export async function createAddedSkills(
 
   async function addDraft(raw: unknown, client: Pick<Pool, 'query'> = pool) {
     const skill = await checkDraft(raw, client, true);
+    const kept = {
+      name: skill.name,
+      description: skill.description,
+      body: skill.body,
+      source: skill.source,
+    };
+    if (skill.replaces) {
+      const updated = await client.query(
+        `UPDATE added_skills SET description=$3, body=$4, source=$5, hash=$6
+         WHERE owner_id=$1 AND name=$2 AND description=$7 AND body=$8 AND source=$9`,
+        [
+          owner,
+          kept.name,
+          kept.description,
+          kept.body,
+          kept.source,
+          hashOf(kept),
+          skill.replaces.description,
+          skill.replaces.body,
+          skill.replaces.source,
+        ],
+      );
+      if (!updated.rowCount)
+        fail('The skill you added changed after you reviewed this. Ask again.', 409);
+      remembered('save', 'agent');
+      return { updated: skill.name };
+    }
     await client.query(
       'INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES($1,$2,$3,$4,$5,$6)',
-      [owner, skill.name, skill.description, skill.body, skill.source, skill.hash],
+      [owner, kept.name, kept.description, kept.body, kept.source, hashOf(kept)],
     );
     remembered('create', 'agent');
     return { added: skill.name };

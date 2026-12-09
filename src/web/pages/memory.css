@@ -335,7 +335,8 @@
 .memory-import-actions > :last-child {
   flex: 1;
 }
-.memory-empty button {
+.memory-empty button,
+.memory-link {
   padding: 0;
   border: 0;
   background: none;
@@ -422,6 +423,23 @@
 }
 .memory-local-skill > span:first-child {
   flex-shrink: 1;
+}
+.memory-local-broken summary {
+  cursor: pointer;
+}
+.memory-local-broken ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(160px, 20dvh);
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.memory-local-broken li span {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
 }
 .memory-skill-changes {
   display: flex;

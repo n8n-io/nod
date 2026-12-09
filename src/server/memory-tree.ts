@@ -4,6 +4,7 @@ import { secretToken } from './redaction.ts';
 import {
   memoryAreas,
   noteChars,
+  addedSkillChars,
   skillChars,
   skillDescriptionChars,
   type MemorySource,
@@ -69,6 +70,7 @@ export const skillName = z
   .max(64);
 export const skillDescription = line(skillDescriptionChars);
 export const skillBody = lines(skillChars);
+export const addedSkillBody = lines(addedSkillChars);
 const skillVersionSchema = z.object({
   version: z.number().int().positive(),
   description: skillDescription,

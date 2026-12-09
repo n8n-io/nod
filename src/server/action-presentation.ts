@@ -365,10 +365,11 @@ export function approvalContent(
   skillDraft?: string;
 } {
   if (action === 'NOD_skill_add' && args && typeof args === 'object' && !Array.isArray(args)) {
-    const { draftId, name, source } = args as Record<string, unknown>;
+    const { draftId, name, source, replaces } = args as Record<string, unknown>;
     const fields = [
       ...words(name).map((value) => ({ label: 'Skill', value })),
       ...words(source).map((value) => ({ label: 'From', value: value.slice(0, 300) })),
+      ...(replaces === true ? [{ label: 'Replaces', value: 'The skill you added' }] : []),
     ];
     return {
       ...(fields.length ? { fields } : {}),

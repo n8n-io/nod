@@ -4,6 +4,9 @@ import { api, errorMessage } from '../lib/api';
 import { ApprovalCard, ApprovalFields } from './action-card';
 import { Loading, Notice } from './ui';
 
+export const skillSource = (source: string) =>
+  /^(~\/|https?:)/.test(source) ? `From ${source}` : source;
+
 export const skillTitle = (name: string) =>
   `${name[0]!.toUpperCase()}${name.slice(1).replaceAll('-', ' ')}`;
 
@@ -37,9 +40,8 @@ export function AddedSkillReview({ preview }: { preview: AddedSkillPreview }) {
   return (
     <>
       <h4 className="memory-text">{skillTitle(preview.name)}</h4>
-      <p className="memory-meta">
-        {preview.description} {preview.source}.
-      </p>
+      <p className="memory-meta">{preview.description}</p>
+      <p className="memory-meta">{skillSource(preview.source)}</p>
       {replaces && (
         <div className="memory-skill-changes">
           <p className="memory-meta">
@@ -72,6 +74,7 @@ export function AddedSkillReview({ preview }: { preview: AddedSkillPreview }) {
           {note}
         </p>
       ))}
+      {replaces && <p className="memory-meta">The new version:</p>}
       <pre className="memory-skill-body">{preview.body}</pre>
       <p className="memory-meta">
         Nod reads this skill before a matching task. It can’t act on it without your OK.
