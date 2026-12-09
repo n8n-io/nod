@@ -542,9 +542,9 @@ export function createAgentBrowserComputer(options: {
   }
 
   function closeTab(tab: string) {
-    return owner.watch?.open()
-      ? owner.watch.closeTab(tab)
-      : ownerCommand(['tab', 'close', tab]).then(() => ({}));
+    if (owner.watch?.open()) return owner.watch.closeTab(tab);
+    if (!owner.cdpUrl) return Promise.resolve({});
+    return ownerCommand(['tab', 'close', tab]).then(() => ({}));
   }
 
   function forgetTabs(state: BrowserState) {
@@ -1010,7 +1010,7 @@ export function createAgentBrowserComputer(options: {
           : /^Navigation failed: net::ERR_[A-Z_]+/.test(reason)
             ? new BrowserActionError('browser_navigation_failed')
             : /^(?:Operation|Navigation|CDP command\b.*) timed out\b/i.test(reason)
-              ? new DaemonCommandError()
+              ? new DaemonCommandError(reason)
               : undefined;
       if (action === 'navigate') {
         await drainInterruptedCommand(
