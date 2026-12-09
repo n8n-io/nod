@@ -1333,6 +1333,7 @@ export function PanelProvider({
     };
     const openSchedule = (event: Event) => {
       const id = (event as CustomEvent<{ scheduleId?: unknown }>).detail?.scheduleId;
+      event.preventDefault();
       setView(typeof id === 'string' ? { kind: 'schedule', id } : { kind: 'schedules' });
     };
     document.addEventListener('click', openSchedules, true);

@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from 'react';
 import { TaskMark } from './task-mark';
-import { ChatBot, focusMessage } from '../lib/bots';
+import { ChatBot, botIdOf, botPath, focusMessage } from '../lib/bots';
+import { navigate } from '../lib/navigation';
 import { createPortal } from 'react-dom';
 import { CalendarClock, Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from './icons';
 import Markdown from 'react-markdown';
@@ -235,6 +236,28 @@ function mentionsSchedules(text: string, origin: string) {
   return /\]\(\s*\/tasks\s*\)/.test(text) || text.includes(`${origin}/tasks)`);
 }
 
+function openSchedule(schedule?: Schedule) {
+  const open = () =>
+    !window.dispatchEvent(
+      new CustomEvent('nod:open-schedule', {
+        cancelable: true,
+        detail: { scheduleId: schedule?.id },
+      }),
+    );
+  const home = schedule?.botId ? botPath(schedule.botId) : '/';
+  if (!schedule || botIdOf(window.location.pathname) === (schedule.botId ?? undefined)) {
+    open();
+    return;
+  }
+  navigate(home);
+  let frames = 60;
+  const retry = () => {
+    if (window.location.pathname === home && open()) return;
+    if (--frames > 0) requestAnimationFrame(retry);
+  };
+  requestAnimationFrame(retry);
+}
+
 function ScheduleActions({ scheduleId }: { scheduleId?: string }) {
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const schedule = scheduleId ? schedules.data?.find((item) => item.id === scheduleId) : undefined;
@@ -243,11 +266,7 @@ function ScheduleActions({ scheduleId }: { scheduleId?: string }) {
       <button
         type="button"
         className="message-schedule-button"
-        onClick={() =>
-          window.dispatchEvent(
-            new CustomEvent('nod:open-schedule', { detail: { scheduleId: schedule?.id } }),
-          )
-        }
+        onClick={() => openSchedule(schedule)}
       >
         <CalendarClock size={16} aria-hidden="true" />
         {schedule ? 'See schedule' : 'See schedules'}
