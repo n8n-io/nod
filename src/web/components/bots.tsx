@@ -1034,7 +1034,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
           if (createdBot.current) event.preventDefault();
         }}
       >
-        <DialogTitle>New nod</DialogTitle>
+        <DialogTitle>Style your Nod</DialogTitle>
         <form
           autoComplete="off"
           onSubmit={(event) => {

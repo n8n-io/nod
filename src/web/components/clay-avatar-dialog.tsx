@@ -142,7 +142,7 @@ export function ClayAvatarDialog({
   const hasAccessory = draft.head !== 'none' || draft.face !== 'none' || draft.body !== 'none';
   const trimmedName = name.trim();
   const canSubmit = !busy && (!canEditName || trimmedName.length > 0);
-  const heading = title ?? (mode === 'create' ? 'New nod' : `Edit ${initialName}`);
+  const heading = title ?? (mode === 'create' ? 'Style your Nod' : `Edit ${initialName}`);
   const primaryLabel =
     submitLabel ??
     (busy ? (mode === 'create' ? 'Creating…' : 'Saving…') : mode === 'create' ? 'Create' : 'Save');
