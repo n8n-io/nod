@@ -47,6 +47,21 @@ const whatsapp: Syntax = {
   literal: /(?<![\p{L}\p{N}])([*_~])(?=\S)[^\n`]*?(?<=\S)\1(?![\p{L}\p{N}])/gu,
 };
 
+const feishu: Syntax = {
+  text: (value) => value,
+  code: (value) => `\`${value}\``,
+  block: (value, language) =>
+    `\`\`\`${language && /^[\w#+.-]+$/.test(language) ? language : ''}\n${value}\n\`\`\``,
+  link: (label, url) => `[${label}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})`,
+  bold: '**',
+  italic: '*',
+  strike: '~~',
+  bullet: '-',
+  number: (value) => `${value}.`,
+  quote: '> ',
+  literal: /(?<![\p{L}\p{N}])(\*|~~)(?=[^\s*~])[^\n`]*?(?<=[^\s*~])\1(?![\p{L}\p{N}])/gu,
+};
+
 function plain(node: Node): string {
   if ('value' in node) return String(node.value);
   return 'children' in node ? node.children.map((child) => plain(child as Node)).join('') : '';
@@ -200,4 +215,8 @@ export function telegramText(markdown: string | Root) {
 
 export function whatsappText(markdown: string) {
   return render(parseMarkdown(markdown), whatsapp, markdown);
+}
+
+export function feishuText(markdown: string) {
+  return render(parseMarkdown(markdown), feishu, markdown);
 }

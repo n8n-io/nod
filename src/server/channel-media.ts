@@ -11,6 +11,7 @@ export class ChannelMediaFailure extends Error {
       | 'too_large'
       | 'text_too_long'
       | 'unavailable'
+      | 'unsupported'
       | 'transcription_unavailable'
       | 'speech_setup_required',
     readonly fileLimitMb?: number,

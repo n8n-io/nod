@@ -937,6 +937,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       }
       if (hasMedia) {
         try {
+          if (!channels.find((channel) => channel.id === channelId)?.supportsAttachments)
+            throw new ChannelMediaFailure('unsupported');
           if (!options.media) throw new ChannelMediaFailure('unavailable');
           media = await options.media.prepare(
             parsed.data.attachments!,

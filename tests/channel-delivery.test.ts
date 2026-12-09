@@ -2,13 +2,17 @@ import type { Presentation } from '../src/shared/presentation.ts';
 import { choiceAnswerText, type AnswerChoices } from '../src/shared/answer-choices.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import Fastify from 'fastify';
 import pg from 'pg';
-import type { ChannelSetupConfiguration } from '../src/ports/channel-settings.ts';
+import type {
+  ChannelRegistration,
+  ChannelSetupConfiguration,
+} from '../src/ports/channel-settings.ts';
 import type {
   ChannelPairingRequest,
   InboundMessage,
@@ -17,6 +21,8 @@ import type {
 import { MessagingConnectionError } from '../src/ports/messaging.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
+import { createFeishuTransport, type FeishuChannel } from '../src/providers/feishu/index.ts';
+import { createFeishuSetupVerifier } from '../src/providers/feishu/setup.ts';
 import {
   channelConnectionObservations,
   createChannelSettings,
@@ -80,14 +86,17 @@ test('channel observations require pairing or a live link and omit private accou
   assert.deepEqual(channelConnectionObservations([...channels]), [
     { channel: 'telegram', state: 'setup_pending' },
     { channel: 'whatsapp', state: 'configured_unverified' },
+    { channel: 'feishu', state: 'disabled' },
   ]);
   const paired = channelConnectionObservations([
     { ...channels[0], pairingExpiresAt: undefined, allowedUserId: '123' },
     { ...channels[1], mode: 'linked', connectionState: 'connected' },
+    { provider: 'feishu', enabled: true },
   ]);
   assert.deepEqual(paired, [
     { channel: 'telegram', state: 'connected' },
     { channel: 'whatsapp', state: 'connected' },
+    { channel: 'feishu', state: 'connected' },
   ]);
   assert.equal(JSON.stringify(paired).includes('private'), false);
   assert.equal(JSON.stringify(paired).includes('123'), false);
@@ -125,6 +134,25 @@ test('managed connection observations require usable channel configuration', () 
       managedChannelEnvironment({ WHATSAPP_ENABLED: 'true' }),
     )[1],
     { channel: 'whatsapp', state: 'setup_pending' },
+  );
+  const feishu = { provider: 'feishu', enabled: true, managed: true } as const;
+  assert.deepEqual(
+    channelConnectionObservations(
+      [feishu],
+      managedChannelEnvironment({ FEISHU_APP_ID: 'cli_fixture', FEISHU_APP_SECRET: 'fixture' }),
+    )[2],
+    { channel: 'feishu', state: 'setup_pending' },
+  );
+  assert.deepEqual(
+    channelConnectionObservations(
+      [feishu],
+      managedChannelEnvironment({
+        FEISHU_APP_ID: 'cli_fixture',
+        FEISHU_APP_SECRET: 'fixture',
+        FEISHU_ALLOWED_OPEN_ID: 'ou_fixture',
+      }),
+    )[2],
+    { channel: 'feishu', state: 'configured_unverified' },
   );
 });
 
@@ -356,6 +384,180 @@ test('a newer unchanged channel status suppresses an older observation that fini
 });
 
 test(
+  'Feishu setup binds the scanning account only after Feishu delivers the confirmation',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_channel_feishu_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const apps: ReturnType<typeof Fastify>[] = [];
+    t.after(async () => {
+      await Promise.all(apps.map((app) => app.close()));
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const secret = 'fixture-feishu-secret';
+    const qr = 'https://accounts.feishu.cn/oauth/v1/device/verify?code=fixture-device-code';
+    const sent: { to: string; text: string }[] = [];
+    let refusal: Error | undefined;
+    const verifier = createFeishuSetupVerifier({
+      createChannel: () =>
+        ({
+          on: () => () => {},
+          connect: async () => {},
+          disconnect: async () => {},
+          send: async (to, input) => {
+            if (refusal) throw refusal;
+            sent.push({ to, text: 'text' in input ? input.text : '' });
+            return { messageId: 'om_confirmation' };
+          },
+        }) as FeishuChannel,
+    });
+    const signals: AbortSignal[] = [];
+    let finish: (configuration: ChannelSetupConfiguration) => void = () => {};
+    const registration: ChannelRegistration = {
+      async begin(signal) {
+        signals.push(signal);
+        return {
+          qr,
+          expiresAt: new Date(Date.now() + 600_000),
+          result: new Promise((resolve) => {
+            finish = resolve;
+          }),
+        };
+      },
+    };
+    const applied: Record<string, string>[] = [];
+    const key = randomBytes(32);
+    const options = {
+      ownerId: 'feishu-fixture',
+      keyStore: { id: 'fixture', configured: true, getKey: async () => key },
+      verifier,
+      registration,
+      apply: async (environment: Record<string, string>) => {
+        applied.push(environment);
+      },
+    };
+    const settings = await createChannelSettings(pool, options);
+    const app = Fastify();
+    apps.push(app);
+    settings.registerRoutes(app);
+    const scanned = (openId?: string): ChannelSetupConfiguration => ({
+      environment: {
+        FEISHU_ENABLED: 'true',
+        FEISHU_APP_ID: 'cli_fixture',
+        FEISHU_APP_SECRET: secret,
+        ...(openId ? { FEISHU_ALLOWED_OPEN_ID: openId } : {}),
+        FEISHU_DOMAIN: 'lark',
+      },
+      summary: { provider: 'feishu', enabled: true },
+    });
+    const start = async () => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/channel-settings/feishu/registration',
+      });
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.headers['cache-control'], 'no-store');
+      return response.json() as { pairingId: string; state: string; qr?: string };
+    };
+    const settled = async (state: string) => {
+      let current: { state: string; error?: string } = { state: '' };
+      await until(async () => {
+        current = (await app.inject('/api/channel-settings/feishu/registration')).json();
+        return current.state === state;
+      });
+      return current;
+    };
+    const saved = async () => (await pool.query('SELECT provider FROM channel_settings')).rowCount;
+
+    const cancelled = await start();
+    assert.equal(cancelled.state, 'awaiting_scan');
+    assert.equal(cancelled.qr, qr);
+    assert.doesNotMatch(
+      JSON.stringify((await app.inject('/api/channel-settings')).json()),
+      /fixture-device-code/,
+    );
+    await app.inject({
+      method: 'DELETE',
+      url: '/api/channel-settings/feishu/registration',
+      payload: { pairingId: cancelled.pairingId },
+    });
+    assert.equal(signals[0]!.aborted, true);
+
+    await start();
+    finish(scanned());
+    await settled('failed');
+    assert.equal(await saved(), 0);
+    assert.equal(sent.length, 0);
+
+    refusal = Object.assign(new Error('Request failed'), {
+      response: {
+        status: 400,
+        data: { code: 230013, msg: `Bot ${secret} has no availability to this user.` },
+      },
+    });
+    await start();
+    finish(scanned('ou_owner'));
+    const refused = await settled('failed');
+    assert.match(refused.error ?? '', /Feishu error code: 230013/);
+    assert.doesNotMatch(refused.error ?? '', /fixture-feishu-secret/);
+    assert.equal(await saved(), 0);
+    assert.equal(applied.length, 0);
+
+    refusal = undefined;
+    await start();
+    finish(scanned('ou_owner'));
+    await settled('connected');
+    assert.deepEqual(sent, [
+      { to: 'ou_owner', text: 'Nod is connected. You can chat with Nod here.' },
+    ]);
+    const environment = await settings.environment();
+    assert.equal(environment.FEISHU_ALLOWED_OPEN_ID, 'ou_owner');
+    assert.equal(environment.FEISHU_DOMAIN, 'lark');
+    assert.equal(applied.at(-1)?.FEISHU_APP_SECRET, secret);
+    const status = JSON.stringify((await app.inject('/api/channel-settings')).json());
+    assert.match(status, /"provider":"feishu","enabled":true/);
+    assert.doesNotMatch(status, /fixture-feishu-secret|fixture-device-code/);
+
+    assert.equal(
+      (await app.inject({ method: 'DELETE', url: '/api/channel-settings/feishu' })).statusCode,
+      200,
+    );
+    const removed = await settings.environment();
+    assert.equal(removed.FEISHU_ENABLED, 'false');
+    assert.equal(removed.FEISHU_APP_SECRET, undefined);
+
+    const managed = await createChannelSettings(pool, {
+      ...options,
+      managed: managedChannelEnvironment({
+        FEISHU_APP_ID: 'cli_server',
+        FEISHU_APP_SECRET: 'server-feishu-secret',
+        FEISHU_ALLOWED_OPEN_ID: 'ou_server',
+      }),
+    });
+    const managedApp = Fastify();
+    apps.push(managedApp);
+    managed.registerRoutes(managedApp);
+    assert.equal(
+      (
+        await managedApp.inject({
+          method: 'POST',
+          url: '/api/channel-settings/feishu/registration',
+        })
+      ).statusCode,
+      409,
+    );
+    assert.equal(signals.length, 4);
+  },
+);
+
+test(
   'managed channels shadow saved credentials, refuse changes and restore saved configuration when removed',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
@@ -471,6 +673,7 @@ test(
     assert.deepEqual(managedObservations.at(-1), [
       { channel: 'telegram', state: 'connected' },
       { channel: 'whatsapp', state: 'disabled' },
+      { channel: 'feishu', state: 'disabled' },
     ]);
     for (const secret of [serverToken, 'synthetic-server-meta-token'])
       assert.equal(JSON.stringify(status).includes(secret), false);
@@ -1680,6 +1883,184 @@ test(
       assert.equal(recovered.channels[0].error, undefined);
     } finally {
       await app.close();
+    }
+  },
+);
+
+function feishuFixture(
+  send: FeishuChannel['send'],
+  connect: FeishuChannel['connect'] = async () => {},
+) {
+  const events = new EventEmitter();
+  const transport = createFeishuTransport({
+    environment: {
+      FEISHU_ENABLED: 'true',
+      FEISHU_APP_ID: 'cli_fixture',
+      FEISHU_APP_SECRET: 'fixture-feishu-secret',
+      FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
+    },
+    createChannel: () =>
+      ({
+        on: (name: string, handler: Parameters<typeof events.on>[1]) => {
+          events.on(name, handler);
+          return () => events.off(name, handler);
+        },
+        connect,
+        disconnect: async () => {},
+        send,
+      }) as FeishuChannel,
+  });
+  const receive = (messageId: string, text: string, replyToMessageId?: string) =>
+    events.emit('message', {
+      messageId,
+      chatId: 'oc_private',
+      chatType: 'p2p',
+      senderId: 'ou_owner',
+      senderType: 'user',
+      content: text,
+      rawContentType: 'text',
+      resources: [],
+      mentions: [],
+      mentionAll: false,
+      mentionedBot: false,
+      createTime: Date.now() - 1000,
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+    });
+  return { transport, receive };
+}
+
+test('Feishu failures keep the service code and reason without the app secret or identifiers', async () => {
+  const failure = (status: number, code: number) =>
+    Object.assign(new Error('Request failed'), {
+      response: {
+        status,
+        data: {
+          code,
+          msg: 'app cli_fixture with secret fixture-feishu-secret cannot reach ou_owner in oc_private',
+        },
+      },
+    });
+  const sending = feishuFixture(async () => {
+    throw failure(400, 230002);
+  });
+  await sending.transport.poll!(async () => {});
+  await assert.rejects(
+    sending.transport.post({
+      channelId: 'feishu',
+      accountId: 'cli_fixture',
+      threadId: 'oc_private',
+      text: 'Hello',
+    }),
+    (error: Error) => {
+      assert.match(error.message, /^Feishu delivery failed with HTTP 400/);
+      assert.match(error.message, /Feishu error code: 230002/);
+      assert.match(error.message, /cannot reach \[id\] in \[id\]/);
+      assert.match(error.message, /\[redacted\]/);
+      assert.doesNotMatch(error.message, /fixture-feishu-secret|ou_owner|oc_private|cli_fixture/);
+      return true;
+    },
+  );
+  const connecting = feishuFixture(
+    async () => ({ messageId: 'om_unused' }),
+    async () => {
+      throw failure(403, 99991401);
+    },
+  );
+  await connecting.transport.poll!(async () => {});
+  const [channel] = connecting.transport.channels;
+  assert.equal(channel.available, false);
+  assert.match(channel.error ?? '', /^The Feishu connection failed with HTTP 403.*99991401/);
+  assert.doesNotMatch(channel.error ?? '', /fixture-feishu-secret|ou_owner|oc_private|cli_fixture/);
+});
+
+test(
+  'Feishu replies convert markdown, record every split message and link answers to the message they reply to',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { pool, threadId, reply, create } = await outboxFixture(t, undefined, 'feishu');
+    const sent: { to: string; markdown: string; replyTo?: string }[] = [];
+    const { transport, receive } = feishuFixture(async (to, input, options) => {
+      sent.push({ to, markdown: 'markdown' in input ? input.markdown : '', ...options });
+      return sent.length === 1
+        ? { messageId: 'om_first', chunkIds: ['om_first', 'om_second'] }
+        : { messageId: 'om_follow_up' };
+    });
+    const answered: (string | undefined)[] = [];
+    const channels = await create({
+      transport,
+      submit: async (_text, sourceId, client, channel, _messageId, _answer, replyToMessageId) => {
+        answered.push(replyToMessageId);
+        const turnId = randomUUID();
+        await client.query(
+          "INSERT INTO turns(id,owner_id,thread_id,source_id,channel) VALUES($1,'local-development',$2,$3,$4)",
+          [turnId, threadId, sourceId, channel],
+        );
+        return turnId;
+      },
+    });
+    try {
+      await channels.drain();
+      receive('om_request', 'Compare the two teas');
+      await channels.drain();
+      const { turn_id: turnId } = (
+        await pool.query('SELECT turn_id FROM channel_inbox WHERE source_id=$1', [
+          'channel:feishu:cli_fixture:om_request',
+        ])
+      ).rows[0];
+      const id = randomUUID();
+      await reply(
+        turnId,
+        '**Green** wins. See [notes](https://example.com/tea_(green)).\n\nTaster: ______\n\n| Tea | Price |\n| --- | --- |\n| Green | 3 |',
+        id,
+        0,
+      );
+      await channels.drain();
+      await until(() => sent.length === 1);
+      assert.equal(sent[0]!.to, 'oc_private');
+      assert.equal(sent[0]!.replyTo, undefined);
+      assert.match(sent[0]!.markdown, /\*\*Green\*\* wins/);
+      assert.match(sent[0]!.markdown, /\[notes\]\(https:\/\/example\.com\/tea_%28green%29\)/);
+      assert.match(sent[0]!.markdown, /- Price: 3/);
+      assert.match(sent[0]!.markdown, /Taster: ______\n/);
+      assert.deepEqual(
+        (
+          await pool.query(
+            'SELECT state,provider_message_ids FROM channel_outbox WHERE message_id=$1',
+            [id],
+          )
+        ).rows,
+        [{ state: 'sent', provider_message_ids: ['om_first', 'om_second'] }],
+      );
+      receive('om_answer', 'Yes, order the green one', 'om_second');
+      await channels.drain();
+      assert.deepEqual(answered, [undefined, id]);
+      await pool.query(
+        `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,reply_to_message_id,created_at)
+         VALUES($1,'local-development','assistant','The price changed.',$2,$3,$4,now()+interval '1 second')`,
+        [randomUUID(), threadId, turnId, id],
+      );
+      await channels.drain();
+      await until(() => sent.length === 2);
+      assert.equal(sent[1]!.replyTo, 'om_first');
+      const scheduled = randomUUID();
+      await pool.query(
+        `INSERT INTO turns(id,owner_id,thread_id,source_id,channel)
+         SELECT $1,'local-development',$2,$3,channel FROM channel_inbox WHERE source_id=$4`,
+        [scheduled, threadId, `schedule:${scheduled}`, 'channel:feishu:cli_fixture:om_request'],
+      );
+      await pool.query(
+        `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,created_at)
+         VALUES($1,'local-development','assistant','Your morning tea report is ready.',$2,$3,now()+interval '2 seconds')`,
+        [randomUUID(), threadId, scheduled],
+      );
+      await channels.drain();
+      await until(() => sent.length === 3);
+      assert.deepEqual(sent[2], {
+        to: 'oc_private',
+        markdown: 'Your morning tea report is ready.',
+      });
+    } finally {
+      await channels.close();
     }
   },
 );
@@ -3843,6 +4224,7 @@ test(
       assert.deepEqual(observedChannels.at(-1), [
         { channel: 'telegram', state: 'setup_pending' },
         { channel: 'whatsapp', state: 'disabled' },
+        { channel: 'feishu', state: 'disabled' },
       ]);
       const firstCode = new URL(saved.json().pairingUrl).searchParams.get('start')!;
       assert.equal(

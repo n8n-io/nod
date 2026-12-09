@@ -1196,6 +1196,27 @@ test(
       assert.equal(cloud.channels.find((item) => item.id === 'whatsapp')?.accountId, '555000');
       await cloud.close();
     }
+    assert.ok(defaults.messagingSetup!.registration);
+    const feishu = await defaults.messagingSetup!.create({
+      TELEGRAM_ENABLED: 'true',
+      TELEGRAM_BOT_TOKEN: '42:private-fixture',
+      TELEGRAM_ALLOWED_USER_ID: '123',
+      TELEGRAM_WEBHOOK_SECRET_TOKEN: 'synthetic-webhook-secret',
+      FEISHU_ENABLED: 'true',
+      FEISHU_APP_ID: 'cli_fixture',
+      FEISHU_APP_SECRET: 'fixture-feishu-secret',
+      FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
+    });
+    assert.deepEqual(
+      feishu.channels
+        .filter((item) => item.status === 'configured')
+        .map(({ id, accountId, allowedSenderIds }) => ({ id, accountId, allowedSenderIds })),
+      [
+        { id: 'telegram', accountId: '42', allowedSenderIds: ['123'] },
+        { id: 'feishu', accountId: 'cli_fixture', allowedSenderIds: ['ou_owner'] },
+      ],
+    );
+    await feishu.close();
     const channelVerifier = createChatSdkSetupVerifier();
     const verifier: ReturnType<typeof createChatSdkSetupVerifier> = {
       verify: async (provider, input) => {
@@ -1376,6 +1397,7 @@ test(
                 missing: [],
                 accountId: '42',
                 allowedSenderIds: ['123'],
+                supportsAttachments: true,
               },
             ],
             receive: async (request) => {
@@ -1611,6 +1633,26 @@ test(
           })
         ).statusCode,
         401,
+      );
+      for (const method of ['POST', 'GET'] as const)
+        assert.equal(
+          (
+            await application.app.inject({
+              method,
+              url: '/api/channel-settings/feishu/registration',
+              headers: { host: headers.host },
+            })
+          ).statusCode,
+          401,
+        );
+      assert.equal(
+        (
+          await application.app.inject({
+            url: '/api/channel-settings/feishu/registration',
+            headers,
+          })
+        ).statusCode,
+        400,
       );
       assert.equal(
         (

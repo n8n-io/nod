@@ -56,7 +56,12 @@ import {
 import type { SpeechService } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
-import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
+import type {
+  Artifact,
+  ChannelProvider,
+  MessageReaction,
+  SpeechReplyMode,
+} from '../shared/contracts.ts';
 import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
 import {
   appConfirmation,
@@ -2361,9 +2366,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     ...work,
     ...(dependencies.taskClassification ? { task_taxonomy_version: 1 as const } : {}),
     source: turn.source as TurnSource,
-    channel: (['web', 'telegram', 'whatsapp'].includes(providerChannel)
+    channel: (['web', 'telegram', 'whatsapp', 'feishu'].includes(providerChannel)
       ? providerChannel
-      : 'other') as 'web' | 'telegram' | 'whatsapp' | 'other',
+      : 'other') as 'web' | ChannelProvider | 'other',
     background: Boolean(turn.background),
     ...model,
   };

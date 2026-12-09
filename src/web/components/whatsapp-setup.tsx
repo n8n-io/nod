@@ -24,7 +24,7 @@ export const whatsappSetupHeading: Record<
   reconnect: { title: 'WhatsApp', description: 'Keep Nod running to receive messages.' },
 };
 
-function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) {
+export function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) {
   return (
     <div className="whatsapp-viewfinder" data-done={done || undefined}>
       <i data-corner="top-left" aria-hidden="true" />
@@ -44,7 +44,7 @@ function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) 
   );
 }
 
-function Waiting({ children }: { children: ReactNode }) {
+export function Waiting({ children }: { children: ReactNode }) {
   return (
     <p className="whatsapp-pill" role="status">
       <LoaderCircle className="whatsapp-spinner" size={16} aria-hidden="true" />

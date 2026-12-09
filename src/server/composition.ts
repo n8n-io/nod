@@ -75,7 +75,7 @@ import type { SpeechProvider, LocalSpeechControls } from '../ports/speech.ts';
 import { createSpeechRouter } from './speech-router.ts';
 import { createLocalSpeechProvider } from '../providers/local-speech/index.ts';
 import type { MessagingTransport } from '../ports/messaging.ts';
-import type { ChannelSetupVerifier } from '../ports/channel-settings.ts';
+import type { ChannelRegistration, ChannelSetupVerifier } from '../ports/channel-settings.ts';
 import type { LinkPreviewProvider } from '../ports/link-preview.ts';
 import type { FeedbackDelivery } from '../ports/feedback.ts';
 import { createFeedbackDelivery } from './feedback-delivery.ts';
@@ -87,6 +87,8 @@ import { createChatSdkTransport } from '../providers/chat-sdk/index.ts';
 import { createWhatsAppLinkedTransport } from '../providers/chat-sdk/whatsapp.ts';
 import { combineMessagingTransports } from '../providers/chat-sdk/combined.ts';
 import { createChatSdkSetupVerifier } from '../providers/chat-sdk/settings.ts';
+import { createFeishuTransport } from '../providers/feishu/index.ts';
+import { createFeishuRegistration, createFeishuSetupVerifier } from '../providers/feishu/setup.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
 import { createComposioProvider } from '../providers/composio/integrations.ts';
 import { createComposioProxy } from '../providers/composio/proxy.ts';
@@ -283,6 +285,7 @@ export interface ApplicationAdapters {
   telemetry?: UsageTelemetry;
   messagingSetup?: {
     verifier: ChannelSetupVerifier;
+    registration?: ChannelRegistration;
     managed?: ReturnType<typeof managedChannelEnvironment>;
     create(environment: Record<string, string>): MessagingTransport;
   };
@@ -621,7 +624,8 @@ export function createDefaultAdapters(
     trustModel,
     trustDecisions,
     messagingSetup: {
-      verifier: createChatSdkSetupVerifier(),
+      verifier: channelSetupVerifier(),
+      registration: createFeishuRegistration(),
       managed: managedChannelEnvironment(env),
       create: (environment) => {
         const configured = { ...env, ...environment };
@@ -630,20 +634,27 @@ export function createDefaultAdapters(
           (environment.WHATSAPP_ENABLED === 'true' && environment.WHATSAPP_ACCESS_TOKEN
             ? 'cloud'
             : configured.WHATSAPP_MODE);
-        if (
+        const chat =
           configured.WHATSAPP_ENABLED !== 'true' ||
           configured.WHATSAPP_POLICY_CONFIRMED !== 'true' ||
           !['linked', 'bot', 'self-chat'].includes(mode ?? '')
-        )
-          return createChatSdkTransport(pool, configured);
+            ? createChatSdkTransport(pool, configured)
+            : combineMessagingTransports(
+                createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
+                createWhatsAppLinkedTransport({
+                  allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
+                  allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
+                  store: createChannelSessionStore({ pool, ownerId, keyStore }),
+                  onDrop: (drop) =>
+                    logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
+                }),
+              );
         return combineMessagingTransports(
-          createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
-          createWhatsAppLinkedTransport({
-            allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
-            allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
-            store: createChannelSessionStore({ pool, ownerId, keyStore }),
+          chat,
+          createFeishuTransport({
+            environment: configured,
             onDrop: (drop) =>
-              logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
+              logFailure('channel_message_dropped', null, { provider: 'feishu', ...drop }),
           }),
         );
       },
@@ -660,6 +671,17 @@ export function createDefaultAdapters(
     get model() {
       return models.current;
     },
+  };
+}
+
+function channelSetupVerifier(): ChannelSetupVerifier {
+  const chat = createChatSdkSetupVerifier();
+  const feishu = createFeishuSetupVerifier();
+  return {
+    verify: (provider, input) => (provider === 'feishu' ? feishu : chat).verify(provider, input),
+    register: (provider, configuration) => chat.register!(provider, configuration),
+    unregister: (provider, environment) => chat.unregister!(provider, environment),
+    confirm: (provider, environment, text) => feishu.confirm!(provider, environment, text),
   };
 }
 
@@ -2147,7 +2169,12 @@ async function initializeApplication(
         event: 'owner_message_accepted',
         properties: {
           channel:
-            source === 'web' || source === 'telegram' || source === 'whatsapp' ? source : 'other',
+            source === 'web' ||
+            source === 'telegram' ||
+            source === 'whatsapp' ||
+            source === 'feishu'
+              ? source
+              : 'other',
         },
       });
     };
@@ -2940,6 +2967,7 @@ async function initializeApplication(
         ownerId,
         keyStore: adapters.keyStore,
         verifier: setup.verifier,
+        registration: setup.registration,
         managed: setup.managed,
         linkStatus: async () => {
           if (!channels) throw new Error('Messaging is not ready.');

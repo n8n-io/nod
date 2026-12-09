@@ -1,21 +1,21 @@
 ---
-title: Telegram and WhatsApp
-description: Chat with Nod from Telegram or WhatsApp, set up each channel, and finish private steps such as sign-in and payments in the Nod app.
+title: Telegram, WhatsApp and Feishu
+description: Chat with Nod from Telegram, WhatsApp or Feishu, set up each channel, and finish private steps such as sign-in and payments in the Nod app.
 sidebar:
   order: 7
 ---
 
 import { Steps, TabItem, Tabs } from '@astrojs/starlight/components';
 
-You can chat with Nod from Telegram or WhatsApp. It's the same conversation, memory and tasks as in the Nod app.
+You can chat with Nod from Telegram, WhatsApp or Feishu. It's the same conversation, memory and tasks as in the Nod app.
 
 With the desktop app's local assistant, channels reply only while Nod is on, on an awake computer with an internet connection and the channel connected. Closing the window keeps Nod on. While a channel is connected and the computer is plugged in, [Keep this computer awake when plugged in](/get-started/install-desktop/#keep-your-computer-awake) stops it from sleeping when it's left idle. Turning off Nod or sleeping the computer stops live replies. Messages sent while Nod is stopped may arrive after it restarts and reconnects, but Nod does not read old WhatsApp history. If no reply appears, send the message again.
 
 With a [self-hosted server](/deploy/self-host/), channels stay connected while the server runs. You can close the web or desktop app.
 
-If the desktop app runs Nod, quitting it stops Telegram and WhatsApp replies. The computer must stay awake. Reconnect cannot receive messages while Nod is stopped.
+If the desktop app runs Nod, quitting it stops replies in every chat app. The computer must stay awake. Reconnect cannot receive messages while Nod is stopped.
 
-Nod replies in the app you wrote from. Schedule results, nudges and other messages Nod starts on its own also go to the chat app you used last, Telegram or WhatsApp, if you've written from one. Pressing **Start** in Telegram, or sending the message that links another phone to WhatsApp, counts as writing from it. Everything also shows in the chat in the Nod app.
+Nod replies in the app you wrote from. Schedule results, nudges and other messages Nod starts on its own also go to the chat app you used last, Telegram, WhatsApp or Feishu, if you've written from one. Pressing **Start** in Telegram, or sending the message that links another phone to WhatsApp, counts as writing from it. Everything also shows in the chat in the Nod app.
 
 Until you connect a channel, Nod offers one when you save a new schedule: **Telegram** or **WhatsApp** opens its setup here, and **Not now** stops the offer for good. See [Get results on your phone](/use/schedules/#get-results-on-your-phone).
 
@@ -23,13 +23,13 @@ Nod uses your conversation language for pairing notices and private-step guidanc
 
 ## Before you start
 
-|                     | Telegram                                | WhatsApp with a QR code                            |
-| ------------------- | --------------------------------------- | -------------------------------------------------- |
-| You need            | A Telegram bot, made with BotFather     | A registered WhatsApp account                      |
-| Works on a laptop   | Yes                                     | Yes                                                |
-| Who can message Nod | The Telegram account that pressed Start | Message yourself, and a phone you link with a code |
-| Files from Nod      | Images, documents, video and audio      | Images, documents, video and audio                 |
-| When Nod can write  | While Nod runs                          | While Nod runs and WhatsApp is connected           |
+|                     | Telegram                                | WhatsApp with a QR code                            | Feishu                                                      |
+| ------------------- | --------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
+| You need            | A Telegram bot, made with BotFather     | A registered WhatsApp account                      | A personal Feishu or Lark account where you can create apps |
+| Works on a laptop   | Yes                                     | Yes                                                | Yes                                                         |
+| Who can message Nod | The Telegram account that pressed Start | Message yourself, and a phone you link with a code | The Feishu account that scanned the setup code              |
+| Files from Nod      | Images, documents, video and audio      | Images, documents, video and audio                 | Text only; open Nod for files                               |
+| When Nod can write  | While Nod runs                          | While Nod runs and WhatsApp is connected           | While Nod runs                                              |
 
 The QR connection does not need a Meta developer account, an API token, or a public callback address. It uses Baileys, an unofficial WhatsApp client, so there's a small risk of account restrictions, and a WhatsApp update can break the connection for a while. Nod only messages you. A separate bot number keeps your own chats safe. Check the WhatsApp terms before you connect.
 
@@ -37,7 +37,7 @@ Replies keep their bold text, lists, links, quotes, and code. A table arrives as
 
 ## Set up a channel
 
-Open **Channels** in the sidebar, then select **Connect** on Telegram or WhatsApp. Nod checks your details before it saves them, and keeps them encrypted, outside the chat.
+Open **Channels** in the sidebar, then select **Connect** on Telegram, WhatsApp or Feishu. Nod checks your details before it saves them, and keeps them encrypted, outside the chat.
 
 If Telegram or the WhatsApp Cloud API rejects setup, Nod shows the service's HTTP status and reason. If Nod can't reach the service, it says so, and names the network error when it recognizes one, such as `ECONNREFUSED` or a timeout after 15 seconds. Submitted tokens and secrets are replaced with `[redacted]`. If webhook registration fails after setup was saved, the error also states that message delivery is unconfirmed.
 
@@ -96,12 +96,35 @@ Cloud API mode needs a [self-hosted server](/deploy/self-host/) with public HTTP
 </details>
 
 </TabItem>
+<TabItem label="Feishu">
+
+Nod replies only in the private chat between your Feishu account and the Nod app. It ignores group chats, including mentions, and messages from anyone else in your Feishu organization. This setup is for a personal Feishu or Lark account where you can create apps. A company account that needs an administrator to approve apps may not finish setup.
+
+<Steps>
+
+1. Select **Connect** on Feishu. Nod shows a setup code.
+2. Open Feishu or Lark on your phone and scan the code. Approve creating the **Nod** app. On a computer with Feishu installed, you can select **Open in Feishu on this computer** instead.
+3. Nod sends you a message in Feishu. The panel shows **Connected** when Feishu delivers it. Reply in that chat to start talking to Nod.
+
+</Steps>
+
+The account that scans the code is the only one Nod answers. Nod doesn't need a pairing code or a public callback address; it keeps one connection open to Feishu while Nod runs. Nod finds out whether your account is on Feishu or Lark from the scan.
+
+Closing the panel before you scan cancels setup. The code works for up to an hour. If Feishu can't deliver the first message, the panel shows Feishu's error code and reason, and nothing is saved. Select **Start again** to scan a new code. Each scan creates a new app in Feishu, so delete the unused one in the [Feishu developer console](https://open.feishu.cn/app).
+
+Feishu lets only one connection receive an app's messages. Don't connect the same Feishu app to Nod on another computer or server, or messages split between them and some never reach this Nod.
+
+Select **Disconnect** in **Manage Feishu** to remove the connection; Nod asks you to confirm first. The Nod app stays in your Feishu account until you delete it in the developer console.
+
+For now, Feishu supports text messages only. Nod answers a photo, file, voice message or sticker by asking you to type the request or attach the file in Nod. Files in Nod's replies stay in Nod. Feishu has no approval buttons, reactions, typing status or live progress yet.
+
+</TabItem>
 </Tabs>
 
 <details>
 <summary>Configure channels in .env instead</summary>
 
-On a source install or self-hosted server, set the `TELEGRAM_*` or `WHATSAPP_*` values in [Configuration](/deploy/configuration/#channels), then [apply the configuration](/deploy/configuration/#apply-configuration-changes). Any nonempty value makes that channel server-managed. The **Channels** page cannot edit or remove its configuration, and Telegram pairing is unavailable. A managed WhatsApp QR connection still lets you scan or renew its QR code.
+On a source install or self-hosted server, set the `TELEGRAM_*`, `WHATSAPP_*` or `FEISHU_*` values in [Configuration](/deploy/configuration/#channels), then [apply the configuration](/deploy/configuration/#apply-configuration-changes). Any nonempty value makes that channel server-managed. The **Channels** page cannot edit or remove its configuration, and Telegram pairing and Feishu scan-to-create setup are unavailable. A managed WhatsApp QR connection still lets you scan or renew its QR code.
 
 To configure and pair the channel in the app, clear all its environment variables and apply the configuration again. This restores any configuration previously saved through **Channels**.
 
@@ -114,6 +137,8 @@ In Nod chat, audio has an inline player with a waveform, play and pause, seek, e
 A sticker is a conversation message, not a request to review a file. Static and animated WebP stickers, Telegram TGS animations and WebM video stickers play inline. Animations pause outside the visible chat or when the app is hidden. The reduced-motion setting stops automatic playback. TGS playback uses a local canvas in a sandbox with no network access. Invalid or oversized animations keep their original download. Telegram's thumbnail can still help the model read a sticker; it does not appear as a second message card. A sticker sent as a reply stays linked to that message.
 
 A file message sent before model setup gets a setup notice without a media download or transcription. If a chat model is connected but speech is not set up, Nod directs you to **Settings → Voice & audio** to connect a voice service or download free voices.
+
+Feishu accepts text only for now: Nod asks you to type the request or attach the file in Nod, and doesn't download what you sent.
 
 With Telegram or the WhatsApp QR connection, send an image, document, video or audio file with your message. Captions stay with the file. Reply directly to a task message or its file to continue that task. A reply to a pending question goes to the session that asked it.
 
@@ -155,7 +180,7 @@ Nod tells WhatsApp it's idle after each reply and when it connects, so it doesn'
 
 Each connected channel shows when your last message from it reached Nod, or that none has yet. If you write and that line doesn't change, Nod isn't receiving your messages: check that you write from the linked account or chat. Nod can read the same line when you ask whether a chat app works.
 
-If messages stop, open **Channels** and select **Reconnect** for Telegram or WhatsApp. Nod restarts message delivery with the saved settings. It keeps your paired Telegram account and saved WhatsApp device keys. A saved Telegram webhook is registered again. Telegram polling errors show the service's status and reason on this page.
+If messages stop, open **Channels** and select **Reconnect** for that chat app. Nod restarts message delivery with the saved settings. It keeps your paired Telegram account, saved WhatsApp device keys and linked Feishu account. A saved Telegram webhook is registered again. Telegram polling errors show the service's status and reason on this page.
 
 **Reconnect** also works for server-managed channels. Their settings still come from the server environment. For WhatsApp, the connection panel opens after reconnecting. If WhatsApp has signed out the device, select **Start again** and scan a new code.
 
@@ -165,7 +190,7 @@ The Channels page checks status every five seconds while visible. During Telegra
 
 ## Answer approval questions
 
-In Telegram, tap one of the two buttons below a new approval question: the action or the refusal, in the question's language. If the question appears without buttons, reply directly to it with yes or no. If it spans more than one message, reply to one of them, including the reply guidance. In WhatsApp, reply directly to the question. See [how approvals work](/trust/approvals/).
+In Telegram, tap one of the two buttons below a new approval question: the action or the refusal, in the question's language. If the question appears without buttons, reply directly to it with yes or no. If it spans more than one message, reply to one of them, including the reply guidance. In WhatsApp and Feishu, reply directly to the question. See [how approvals work](/trust/approvals/).
 
 The buttons disappear once your answer is recorded. The same happens to answer buttons under a question, which are numbered in the order of its choices, with a long choice shortened to fit. If you tap a button after the approval was answered elsewhere, Telegram says so and removes the buttons. If the approval expired, for example because a later scheduled run replaced the one that asked, Telegram says it expired and removes the buttons. The expired approval never runs. If you still want it, ask Nod again.
 
@@ -173,12 +198,12 @@ Approval buttons work automatically in Telegram polling mode. If you set up a Te
 
 ## Private steps happen in the Nod app
 
-Passwords, saved logins, app sign-ins and payment approvals never go through a chat app. When a task started on Telegram or WhatsApp needs one, Nod asks you to open Nod. Finish the step there, and the task carries on and replies in the chat app.
+Passwords, saved logins, app sign-ins and payment approvals never go through a chat app. When a task started in a chat app needs one, Nod asks you to open Nod. Finish the step there, and the task carries on and replies in the chat app.
 
 ```mermaid
 sequenceDiagram
   actor You
-  participant Chat as Telegram or WhatsApp
+  participant Chat as Chat app
   participant App as Nod app
   participant Nod
   You->>Chat: Book the table with my saved login
@@ -197,7 +222,8 @@ While Nod works on something you asked for in this chat, including a task it sta
 
 - **Telegram** adds a quoted progress section when a task's first message or chat's opening message arrives as one short text message. Named steps use your conversation language. Without a named step, a running labeled tool appears as **Using Gmail**, **Using Slack**, or **Using local files**. The same fallback applies to other apps, websites, and MCP servers. Known tools without a label, such as code and commands, appear by their kind of work, such as **Running code**. A web search appears as **Searching** and its first query, or **Searching the web** without one, and a page read as **Reading** and its site. These fallbacks, and the note shown while Nod retries a failed model request, are in English. The section updates quietly in place and disappears when work stops. The answer arrives separately. You can keep typing and sending messages, or reply to the first message to correct the task. Long or split messages, attachments, visual cards, files and private sign-in or payment links keep typing status only.
 - **WhatsApp** shows **typing…** while connected, except in **Message yourself**, where WhatsApp doesn't show it. The Meta Cloud API also marks your latest message as read and stops typing after its 24-hour reply window closes. The QR connection has no reply window.
-- **A message you send while Nod works** gets a 👀 reaction in both apps until Nod reads it, so you know it's queued. Nod leaves its own reaction to that message alone.
+- **Feishu** shows no typing status or progress yet. Nod's messages still arrive as usual.
+- **A message you send while Nod works** gets a 👀 reaction in Telegram and WhatsApp until Nod reads it, so you know it's queued. Nod leaves its own reaction to that message alone.
 
 Typing stays on through slow steps without extra messages. Work Nod starts on its own, such as a reply your notification rule asks for, shows no typing.
 
@@ -205,7 +231,7 @@ Nod still sends real messages for its opening line, useful milestones or partial
 
 ## Reactions
 
-Reactions work both ways, as they do in the [Nod app](/use/chat/#react-to-messages).
+In Telegram and WhatsApp, reactions work both ways, as they do in the [Nod app](/use/chat/#react-to-messages). Feishu doesn't support reactions yet.
 
 - **Nod's reactions.** Nod sometimes reacts to your message with an emoji, such as ❤️ when you thank it or 🎉 for good news. A reaction comes on top of Nod's reply, never instead of it. On Telegram, Nod uses only Telegram's standard reactions.
 - **Your reactions.** React to any Nod message, and Nod saves the reaction for Nod to interpret as a response to that message. A 👍 or 👎 on an action confirmation confirms or declines that exact action. Other reactions can answer questions; Nod asks for confirmation before acting outside chat. Your reactions also show on the original message in the Nod app, including reactions to later parts of a long reply, without adding another chat bubble. Removing a reaction does not undo a response or action already sent.
@@ -223,9 +249,9 @@ These commands prepare a report without starting a task. Your selected model wri
 | `/usage`  | This month's spending and app actions, with a PDF statement |
 | `/memory` | A short summary of what Nod remembers, with the full export |
 
-Telegram and the WhatsApp QR connection receive the PDF and export as documents. With the WhatsApp Cloud API, open Nod to get them.
+Telegram and the WhatsApp QR connection receive the PDF and export as documents. With Feishu or the WhatsApp Cloud API, open Nod to get them.
 
-Both channels have task controls. `/tasks` lists open tasks, with one message per task. Reply to a task message with `/status` to see its goal, steps and state, or `/stop` to stop only that task. `/stop` without a reply stops all active work and closes open tasks. Progress, questions and results stay linked to the same task. See [Track tasks](/use/tasks/#telegram-and-whatsapp-without-a-task-page).
+Every channel has task controls. `/tasks` lists open tasks, with one message per task. Reply to a task message with `/status` to see its goal, steps and state, or `/stop` to stop only that task. `/stop` without a reply stops all active work and closes open tasks. Progress, questions and results stay linked to the same task. See [Track tasks](/use/tasks/#telegram-and-whatsapp-without-a-task-page).
 
 ## Related resources
 

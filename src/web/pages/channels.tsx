@@ -12,6 +12,7 @@ import {
   UserRound,
 } from '../components/icons';
 import { IntegrationCard } from '../components/integration-card';
+import { FeishuSetup } from '../components/feishu-setup';
 import { TelegramLink, TelegramSetup } from '../components/telegram-setup';
 import {
   WhatsAppSetup,
@@ -46,6 +47,11 @@ const providers = [
     id: 'whatsapp' as const,
     name: 'WhatsApp',
     description: 'Chat with Nod in WhatsApp.',
+  },
+  {
+    id: 'feishu' as const,
+    name: 'Feishu',
+    description: 'Chat with Nod in a private Feishu or Lark chat.',
   },
 ];
 const channelStatus = {
@@ -654,9 +660,14 @@ export function Channels() {
               )?.focus({ preventScroll: true });
           }}
         >
-          <DialogTitle>Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?</DialogTitle>
+          <DialogTitle>
+            Disconnect {providers.find((provider) => provider.id === removing)?.name}?
+          </DialogTitle>
           <DialogDescription>
             Nod will stop receiving messages here. You can connect again later.
+            {removing === 'feishu'
+              ? ' The Nod app stays in Feishu. Delete it in the Feishu developer console if you no longer need it.'
+              : ''}
           </DialogDescription>
           {removeError && <Notice>{removeError}</Notice>}
           <div className="channel-remove-actions">
@@ -713,7 +724,7 @@ export function Channels() {
               </div>
               <div className="compact-account" data-analytics-private>
                 <span className="app-account-avatar" aria-hidden="true">
-                  {editing === 'telegram' ? <Bot size={18} /> : <UserRound size={18} />}
+                  {editing === 'whatsapp' ? <UserRound size={18} /> : <Bot size={18} />}
                 </span>
                 <div className="compact-account-details">
                   <span className="compact-account-name">
@@ -779,6 +790,12 @@ export function Channels() {
                     Link another account
                   </Button>
                 ))}
+              {editing === 'feishu' && (
+                <p className="channel-runtime-note">
+                  Nod answers only the Feishu account that scanned the setup code, in your private
+                  chat with the Nod app.
+                </p>
+              )}
               {editing === 'telegram' && telegramUrl ? (
                 <TelegramChat key={telegramUrl} url={telegramUrl} />
               ) : editing === 'whatsapp' ? (
@@ -839,6 +856,26 @@ export function Channels() {
                   </Button>
                 )}
               </div>
+            </>
+          ) : editing === 'feishu' ? (
+            <>
+              <DialogTitle className="channel-wizard-title">
+                <img src="/logos/feishu.svg" alt="" width={24} height={24} />
+                Connect Feishu
+              </DialogTitle>
+              <DialogDescription>
+                Nod creates a private app in your Feishu or Lark account and answers only you.
+              </DialogDescription>
+              {!settings?.ready && (
+                <Notice>The secure key store needs local setup before you can connect.</Notice>
+              )}
+              <FeishuSetup
+                ready={Boolean(settings?.ready)}
+                onConnected={() => {
+                  void load();
+                  close();
+                }}
+              />
             </>
           ) : !whatsappCloud ? (
             <>

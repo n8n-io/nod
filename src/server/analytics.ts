@@ -20,6 +20,7 @@ import {
   type AnalyticsEvent,
 } from './analytics-events.ts';
 import type { RuntimeObservation } from '../ports/agent.ts';
+import type { ChannelProvider } from '../shared/contracts.ts';
 
 export type { AnalyticsEvent } from './analytics-events.ts';
 type TraceIds = { thread_id: string; turn_id: string };
@@ -440,17 +441,13 @@ const settings = (section: SettingsSection, operation: SettingsOperation): Analy
   properties: { section, operation },
 });
 const channel =
-  (operation: SettingsOperation | ((provider: 'telegram' | 'whatsapp') => SettingsOperation)) =>
+  (operation: SettingsOperation | ((provider: ChannelProvider) => SettingsOperation)) =>
   (request: FastifyRequest): AnalyticsEvent | undefined => {
     const provider = z
-      .enum(['telegram', 'whatsapp'])
+      .enum(['telegram', 'whatsapp', 'feishu'])
       .safeParse(
         (request.params as { provider?: string }).provider ??
-          (request.routeOptions.url?.includes('/telegram/')
-            ? 'telegram'
-            : request.routeOptions.url?.includes('/whatsapp/')
-              ? 'whatsapp'
-              : undefined),
+          request.routeOptions.url?.match(/\/channel-settings\/(telegram|whatsapp|feishu)\//)?.[1],
       ).data;
     if (!provider) return;
     return {
@@ -476,6 +473,7 @@ export const analyticsRoutes = new Map<
     channel((provider) => (provider === 'telegram' ? 'connect_started' : 'update')),
   ],
   ['POST /api/channel-settings/telegram/pairing', channel('connect_started')],
+  ['POST /api/channel-settings/feishu/registration', channel('connect_started')],
   ['POST /api/channel-settings/whatsapp/phone', channel('connect_started')],
   ['POST /api/channel-settings/whatsapp/pairing', channel('connect_started')],
   ['POST /api/channel-settings/:provider/reconnect', channel('connect_started')],

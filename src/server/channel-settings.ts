@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -6,8 +6,12 @@ import { openVaultValue, sealVaultValue } from './vault-crypto.ts';
 import { transaction } from './transaction.ts';
 import {
   ChannelSetupFailure,
+  feishuAppId,
+  feishuDomains,
+  feishuOpenId,
   telegramSecret,
   telegramUserId,
+  type ChannelRegistration,
   type ChannelSetupConfiguration,
   type ChannelSetupVerifier,
 } from '../ports/channel-settings.ts';
@@ -19,7 +23,7 @@ import type {
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type { ChannelPairingRequest } from '../ports/messaging.ts';
 
-const providerSchema = z.enum(['telegram', 'whatsapp']);
+const providerSchema = z.enum(['telegram', 'whatsapp', 'feishu']);
 const linkedModes = new Set(['linked', 'bot', 'self-chat']);
 export type ChannelConnectionObservation = {
   channel: ChannelProvider;
@@ -27,6 +31,12 @@ export type ChannelConnectionObservation = {
 };
 
 function managedConfigurationReady(provider: ChannelProvider, values: Record<string, string>) {
+  if (provider === 'feishu')
+    return (
+      feishuAppId.test(values.FEISHU_APP_ID ?? '') &&
+      Boolean(values.FEISHU_APP_SECRET) &&
+      feishuOpenId.test(values.FEISHU_ALLOWED_OPEN_ID ?? '')
+    );
   if (provider === 'telegram')
     return (
       /^\d+:[A-Za-z0-9_-]+$/.test(values.TELEGRAM_BOT_TOKEN ?? '') &&
@@ -75,9 +85,18 @@ export function channelConnectionObservations(
         : whatsapp.mode === 'webhook'
           ? 'configured_unverified'
           : 'setup_pending';
+  const feishu = channels.find((channel) => channel.provider === 'feishu');
+  const feishuState: ChannelConnectionObservation['state'] = !feishu?.enabled
+    ? 'disabled'
+    : managed.feishu
+      ? managedConfigurationReady('feishu', managed.feishu)
+        ? 'configured_unverified'
+        : 'setup_pending'
+      : 'connected';
   return [
     { channel: 'telegram', state: telegramState },
     { channel: 'whatsapp', state: whatsappState },
+    { channel: 'feishu', state: feishuState },
   ];
 }
 
@@ -151,10 +170,17 @@ const fields: Record<ChannelProvider, Set<string>> = {
     'WHATSAPP_PAIRING_CODE_HASH',
     'WHATSAPP_PAIRING_EXPIRES_AT',
   ]),
+  feishu: new Set([
+    'FEISHU_ENABLED',
+    'FEISHU_APP_ID',
+    'FEISHU_APP_SECRET',
+    'FEISHU_ALLOWED_OPEN_ID',
+    'FEISHU_DOMAIN',
+  ]),
 };
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
   const managed: Partial<Record<ChannelProvider, Record<string, string>>> = {};
-  for (const provider of ['telegram', 'whatsapp'] as const) {
+  for (const provider of ['telegram', 'whatsapp', 'feishu'] as const) {
     const values = Object.fromEntries(
       [...fields[provider]]
         .filter((name) => !name.includes('_PAIRING_') && name !== 'WHATSAPP_ALLOWED_LID')
@@ -167,6 +193,17 @@ export function managedChannelEnvironment(environment: Record<string, string | u
       if (values[name] !== undefined && !['true', 'false'].includes(values[name]))
         throw new Error(`${name} must be true, false or empty.`);
     values[enabled] ??= 'true';
+    if (provider === 'feishu') {
+      values.FEISHU_DOMAIN ??= 'feishu';
+      if (!(feishuDomains as readonly string[]).includes(values.FEISHU_DOMAIN))
+        throw new Error('FEISHU_DOMAIN must be feishu, lark or empty.');
+      if (values.FEISHU_APP_ID && !feishuAppId.test(values.FEISHU_APP_ID))
+        throw new Error('FEISHU_APP_ID must be a Feishu app ID starting with cli_.');
+      if (values.FEISHU_ALLOWED_OPEN_ID && !feishuOpenId.test(values.FEISHU_ALLOWED_OPEN_ID))
+        throw new Error('FEISHU_ALLOWED_OPEN_ID must be a Feishu open_id starting with ou_.');
+      managed[provider] = values;
+      continue;
+    }
     const mode = `${provider.toUpperCase()}_MODE`;
     values[mode] ??= provider === 'telegram' ? 'polling' : 'cloud';
     if (
@@ -324,6 +361,28 @@ function openChannelSettings(key: Buffer, owner: string, row: ChannelSettingsRow
   return result;
 }
 
+const setupMessages = {
+  invalid_input:
+    'Check the account details and use a public HTTPS URL ending in the channel webhook path.',
+  verification_failed:
+    'The account could not be verified. Check the token, account and permissions.',
+  existing_webhook:
+    'This bot already uses a webhook. Remove it before connecting here, or configure webhook delivery on your server.',
+  webhook_failed:
+    'Telegram did not confirm the webhook registration. Check the public URL and try again.',
+  activation_pending:
+    'The setup was saved, but message delivery could not be confirmed. Retry the connection to continue.',
+  server_managed:
+    'This channel is managed by the server environment. Update it there and restart Nod.',
+  pairing_unavailable:
+    'This channel setup step is no longer available. Refresh Channels and try again.',
+  registration_expired: 'The setup code expired before it was scanned. Start again.',
+};
+const feishuConfirmation = {
+  zh: '已连接 Nod。现在可以在这里和 Nod 对话。',
+  en: 'Nod is connected. You can chat with Nod here.',
+};
+
 export async function createChannelSettings(
   pool: Pool,
   options: {
@@ -336,6 +395,7 @@ export async function createChannelSettings(
     cancelPairing?(pairingId: string, restart?: boolean): Promise<boolean>;
     unlink?(): Promise<void>;
     observed?(): (channels: ChannelConnectionObservation[]) => void;
+    registration?: ChannelRegistration;
   },
 ) {
   const owner = z.string().min(1).max(200).parse(options.ownerId);
@@ -376,7 +436,7 @@ export async function createChannelSettings(
       observed = options.observed?.();
     } catch {}
     const rows = (await store.read()).filter((row) => !managed[row.provider]);
-    for (const provider of ['telegram', 'whatsapp'] as const) {
+    for (const provider of ['telegram', 'whatsapp', 'feishu'] as const) {
       const values = managed[provider];
       if (!values) continue;
       const mode = values[`${provider.toUpperCase()}_MODE`];
@@ -385,7 +445,9 @@ export async function createChannelSettings(
         provider,
         enabled: values[`${provider.toUpperCase()}_ENABLED`] === 'true',
         managed: true,
-        mode: linked ? 'linked' : mode === 'polling' ? 'polling' : 'webhook',
+        ...(provider === 'feishu'
+          ? {}
+          : { mode: linked ? 'linked' : mode === 'polling' ? 'polling' : 'webhook' }),
         ...(provider === 'telegram' && telegramUserId.test(values.TELEGRAM_ALLOWED_USER_ID ?? '')
           ? { allowedUserId: values.TELEGRAM_ALLOWED_USER_ID }
           : {}),
@@ -576,7 +638,7 @@ export async function createChannelSettings(
     };
   }
   async function pair(request: ChannelPairingRequest, signal?: AbortSignal) {
-    const provider = providerSchema.safeParse(request.channelId);
+    const provider = providerSchema.exclude(['feishu']).safeParse(request.channelId);
     if (
       !provider.success ||
       !pairingRequestSchema.safeParse(request).success ||
@@ -662,25 +724,137 @@ export async function createChannelSettings(
       };
     });
   }
+  let registering:
+    { id: string; controller: AbortController; status: ChannelLinkStatus } | undefined;
+  function setupError(error: unknown) {
+    return error instanceof ChannelSetupFailure
+      ? error.reason === 'activation_pending' && error.details
+        ? `${setupMessages.activation_pending} ${error.details}`
+        : (error.details ?? setupMessages[error.reason])
+      : 'Channel settings could not be saved securely. Check the setup before retrying.';
+  }
+  async function ownerLocale() {
+    try {
+      return (
+        await pool.query<{ locale: string | null }>(
+          'SELECT locale FROM preferences WHERE owner_id=$1',
+          [owner],
+        )
+      ).rows[0]?.locale;
+    } catch (error) {
+      if ((error as { code?: string })?.code === '42P01') return undefined;
+      throw error;
+    }
+  }
+  function registrationStatus() {
+    if (!registering) throw new ChannelSetupFailure('pairing_unavailable');
+    return { ...registering.status, pairingId: registering.id };
+  }
+  async function completeRegistration(id: string, configuration: ChannelSetupConfiguration) {
+    if (registering?.id !== id) return;
+    registering.status = { state: 'connecting' };
+    let next: ChannelLinkStatus;
+    try {
+      await exclusive(async () => {
+        if (managed.feishu) throw new ChannelSetupFailure('server_managed');
+        const configured = z
+          .record(z.string(), z.string().max(8192))
+          .parse(configuration.environment);
+        if (
+          Object.keys(configured).some((key) => !fields.feishu.has(key)) ||
+          configured.FEISHU_ENABLED !== 'true' ||
+          !managedConfigurationReady('feishu', configured)
+        )
+          throw new ChannelSetupFailure('verification_failed');
+        if (!options.verifier.confirm) throw new ChannelSetupFailure('pairing_unavailable');
+        const encryption = await encryptionKey();
+        const locale = await ownerLocale();
+        await options.verifier.confirm(
+          'feishu',
+          configured,
+          /^zh(?:[-_]|$)/i.test(locale ?? '') ? feishuConfirmation.zh : feishuConfirmation.en,
+        );
+        const summary = summarySchema.parse({
+          ...configuration.summary,
+          provider: 'feishu',
+          enabled: true,
+        });
+        const oldEnvironment = await environment();
+        const nextEnvironment = {
+          ...Object.fromEntries(
+            Object.entries(oldEnvironment).filter(([key]) => !fields.feishu.has(key)),
+          ),
+          ...configured,
+        };
+        try {
+          await store.save(
+            {
+              provider: 'feishu',
+              enabled: true,
+              ciphertext: seal(encryption, owner, 'feishu', configured),
+              summary,
+            },
+            () => options.apply(nextEnvironment),
+          );
+        } catch (error) {
+          try {
+            await options.apply(oldEnvironment);
+          } catch {}
+          throw error;
+        }
+      });
+      next = { state: 'connected', linkedAt: new Date().toISOString() };
+    } catch (error) {
+      next = { state: 'failed', error: setupError(error) };
+    }
+    if (registering?.id === id) registering.status = next;
+  }
+  async function startRegistration() {
+    if (managed.feishu) throw new ChannelSetupFailure('server_managed');
+    if (!options.registration || !options.verifier.confirm)
+      throw new ChannelSetupFailure('pairing_unavailable');
+    if (!options.keyStore.configured) throw new Error('The secure key store is not configured.');
+    registering?.controller.abort();
+    const id = randomUUID();
+    const controller = new AbortController();
+    registering = { id, controller, status: { state: 'connecting' } };
+    try {
+      const started = await options.registration.begin(controller.signal);
+      if (registering?.id !== id) throw new ChannelSetupFailure('pairing_unavailable');
+      registering.status = {
+        state: 'awaiting_scan',
+        qr: started.qr,
+        expiresAt: started.expiresAt.toISOString(),
+      };
+      started.result.then(
+        (configuration) => completeRegistration(id, configuration),
+        (error: unknown) => {
+          if (registering?.id !== id || controller.signal.aborted) return;
+          registering.status =
+            error instanceof ChannelSetupFailure && error.reason === 'registration_expired'
+              ? { state: 'expired', error: setupError(error) }
+              : { state: 'failed', error: setupError(error) };
+        },
+      );
+      return registrationStatus();
+    } catch (error) {
+      controller.abort();
+      if (registering?.id === id) registering = undefined;
+      throw error;
+    }
+  }
+  function cancelRegistration(pairingId: string) {
+    if (registering?.id !== pairingId || registering.status.state === 'connecting') return;
+    registering.controller.abort();
+    registering = undefined;
+  }
+
   function registerRoutes(app: FastifyInstance) {
+    app.addHook('onClose', async () => {
+      registering?.controller.abort();
+    });
     app.register(async (scope) => {
       scope.setErrorHandler((error, _request, reply) => {
-        const messages = {
-          invalid_input:
-            'Check the account details and use a public HTTPS URL ending in the channel webhook path.',
-          verification_failed:
-            'The account could not be verified. Check the token, account and permissions.',
-          existing_webhook:
-            'This bot already uses a webhook. Remove it before connecting here, or configure webhook delivery on your server.',
-          webhook_failed:
-            'Telegram did not confirm the webhook registration. Check the public URL and try again.',
-          activation_pending:
-            'The setup was saved, but message delivery could not be confirmed. Retry the connection to continue.',
-          server_managed:
-            'This channel is managed by the server environment. Update it there and restart Nod.',
-          pairing_unavailable:
-            'This channel setup step is no longer available. Refresh Channels and try again.',
-        };
         reply
           .code(
             error instanceof ChannelSetupFailure && error.reason === 'server_managed'
@@ -691,16 +865,7 @@ export async function createChannelSettings(
                   ? 400
                   : 503,
           )
-          .send({
-            error:
-              error instanceof ChannelSetupFailure
-                ? error.details
-                  ? error.reason === 'activation_pending'
-                    ? `${messages.activation_pending} ${error.details}`
-                    : error.details
-                  : messages[error.reason]
-                : 'Channel settings could not be saved securely. Check the setup before retrying.',
-          });
+          .send({ error: setupError(error) });
       });
       scope.get('/api/channel-settings', status);
       scope.post<{ Params: { provider: string } }>(
@@ -744,6 +909,23 @@ export async function createChannelSettings(
       scope.post('/api/channel-settings/telegram/pairing', { bodyLimit: 1024 }, () =>
         restartPairing('telegram'),
       );
+      scope.post(
+        '/api/channel-settings/feishu/registration',
+        { bodyLimit: 1024 },
+        (_request, reply) => {
+          reply.header('Cache-Control', 'no-store');
+          return startRegistration();
+        },
+      );
+      scope.get('/api/channel-settings/feishu/registration', (_request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        return registrationStatus();
+      });
+      scope.delete('/api/channel-settings/feishu/registration', { bodyLimit: 1024 }, (request) => {
+        const { pairingId } = z.object({ pairingId: z.uuid() }).strict().parse(request.body);
+        cancelRegistration(pairingId);
+        return { ok: true };
+      });
       scope.post('/api/channel-settings/whatsapp/phone', { bodyLimit: 1024 }, () =>
         restartPairing('whatsapp'),
       );

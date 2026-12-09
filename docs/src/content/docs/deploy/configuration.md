@@ -134,7 +134,7 @@ Leave every variable for a channel blank or unset to manage it in **Channels**. 
 
 Setting any nonempty variable for a channel makes that entire channel server-managed. Its environment configuration takes precedence over saved settings. The app shows this state and prevents configuration edits or removal.
 
-Set `TELEGRAM_ENABLED=false` or `WHATSAPP_ENABLED=false` to disable a channel explicitly. Otherwise, supplying channel settings enables it. Remove or clear every variable for that channel to return to its previous saved setup. Credentials from the environment are never copied into the database.
+Set `TELEGRAM_ENABLED=false`, `WHATSAPP_ENABLED=false` or `FEISHU_ENABLED=false` to disable a channel explicitly. Otherwise, supplying channel settings enables it. Remove or clear every variable for that channel to return to its previous saved setup. Credentials from the environment are never copied into the database.
 
 | Variable                        | What it does                                                                                                                                                       | Default                                 |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
@@ -151,10 +151,17 @@ Set `TELEGRAM_ENABLED=false` or `WHATSAPP_ENABLED=false` to disable a channel ex
 | `WHATSAPP_PHONE_NUMBER_ID`      | The ID of the business sender number.                                                                                                                              | Empty                                   |
 | `WHATSAPP_VERIFY_TOKEN`         | The token Meta sends when it verifies the webhook.                                                                                                                 | Empty                                   |
 | `WHATSAPP_ALLOWED_NUMBER`       | Your personal number, with country code, 7 to 15 digits. Required for Cloud API. With `linked`, a second phone that can write to Nod besides **Message yourself**. | Empty                                   |
+| `FEISHU_ENABLED`                | `true` enables Feishu; `false` disables it. Either value makes the channel server-managed.                                                                         | Unset; follows supplied configuration   |
+| `FEISHU_APP_ID`                 | The app ID of your Feishu or Lark app, starting with `cli_`.                                                                                                       | Empty                                   |
+| `FEISHU_APP_SECRET`             | The app secret of that app.                                                                                                                                        | Empty                                   |
+| `FEISHU_ALLOWED_OPEN_ID`        | The only Feishu account Nod answers: its open_id in this app, starting with `ou_`.                                                                                 | Empty                                   |
+| `FEISHU_DOMAIN`                 | `feishu` for apps on open.feishu.cn, `lark` for apps on open.larksuite.com.                                                                                        | `feishu`                                |
 
 For QR setup, use **Channels** to scan the code. The `linked` mode does not use the Meta access token, app secret, business phone number ID or webhook token. The saved device keys stay encrypted in the database. See [WhatsApp setup](/use/channels/#set-up-a-channel).
 
 The smallest Telegram configuration needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USER_ID`; it uses polling.
+
+Feishu needs `FEISHU_APP_ID`, `FEISHU_APP_SECRET` and `FEISHU_ALLOWED_OPEN_ID`. Nod receives messages over Feishu's long connection, so no public address is needed. The app must have the bot capability, receive messages through the long connection and allow sending messages. A server-managed Feishu channel doesn't show the scan-to-create setup. Nod doesn't send a confirmation message for it; write to the bot to check that it answers. An app can have only one long connection that receives its messages, so don't connect the same app from another Nod installation. See [Feishu setup](/use/channels/#set-up-a-channel).
 
 ### Telegram webhooks
 

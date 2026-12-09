@@ -5,7 +5,9 @@ export function combineMessagingTransports(
 ): MessagingTransport {
   const forChannel = (id: string) =>
     transports.findLast((transport) => transport.channels.some((channel) => channel.id === id));
-  return {
+  const offers = (capability: keyof MessagingTransport) =>
+    transports.some((transport) => transport[capability]);
+  const combined: MessagingTransport = {
     get channels() {
       return [
         ...new Map(
@@ -41,28 +43,8 @@ export function combineMessagingTransports(
       if (!transport) throw new Error('Channel is not configured.');
       return transport.post(input);
     },
-    async react(input) {
-      return (await forChannel(input.channelId)?.react?.(input)) ?? 'unsupported';
-    },
-    async presence(input) {
-      await forChannel(input.channelId)?.presence?.(input);
-    },
-    async progress(input) {
-      const transport = forChannel(input.channelId);
-      if (!transport?.progress) throw new Error('Channel progress is unavailable.');
-      await transport.progress(input);
-    },
-    async pairing() {
-      const transport = transports.findLast((transport) => transport.pairing);
-      if (!transport?.pairing) throw new Error('QR pairing is unavailable.');
-      return transport.pairing();
-    },
     async unlink() {
       for (const transport of transports) await transport.unlink?.();
-    },
-    async cancelPairing(pairingId, restart) {
-      const transport = transports.findLast((transport) => transport.cancelPairing);
-      return (await transport?.cancelPairing?.(pairingId, restart)) ?? false;
     },
     async close() {
       const results = await Promise.allSettled(transports.map((transport) => transport.close()));
@@ -70,4 +52,28 @@ export function combineMessagingTransports(
         throw new Error('A channel could not close.');
     },
   };
+  if (offers('react'))
+    combined.react = async (input) =>
+      (await forChannel(input.channelId)?.react?.(input)) ?? 'unsupported';
+  if (offers('presence'))
+    combined.presence = async (input) => {
+      await forChannel(input.channelId)?.presence?.(input);
+    };
+  if (offers('progress'))
+    combined.progress = async (input) => {
+      const transport = forChannel(input.channelId);
+      if (!transport?.progress) throw new Error('Channel progress is unavailable.');
+      await transport.progress(input);
+    };
+  if (offers('pairing'))
+    combined.pairing = async () => {
+      const transport = transports.findLast((transport) => transport.pairing);
+      return transport!.pairing!();
+    };
+  if (offers('cancelPairing'))
+    combined.cancelPairing = async (pairingId, restart) => {
+      const transport = transports.findLast((transport) => transport.cancelPairing);
+      return (await transport!.cancelPairing!(pairingId, restart)) ?? false;
+    };
+  return combined;
 }
