@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Presentation } from '../../shared/presentation';
 import { shorten } from '../../shared/text.ts';
+import { formatNumber, useDateFormat } from '../lib/date-format';
 import { Toggle, ToggleGroup } from './ui';
 
 type ChartVisual = Extract<Presentation, { type: 'chart' }>;
@@ -12,13 +13,14 @@ const outlines = Array.from({ length: 3 }, (_, index) => `var(--chart-line-${ind
 const exact = (value: number) =>
   value !== 0 && (Math.abs(value) < 0.0001 || Math.abs(value) >= 1e15)
     ? String(value)
-    : new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 }).format(value);
+    : formatNumber(value, { maximumSignificantDigits: 21 });
+const spoken = (value: number | undefined) => (value === undefined ? 'not supplied' : exact(value));
 const tick = (value: number) =>
-  new Intl.NumberFormat(undefined, {
+  formatNumber(value, {
     notation:
       Math.abs(value) >= 1e15 || (value !== 0 && Math.abs(value) < 0.01) ? 'scientific' : 'compact',
     maximumFractionDigits: 1,
-  }).format(value);
+  });
 
 function nextPoint(event: KeyboardEvent, index: number, count: number) {
   const next = {
@@ -317,7 +319,7 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
                 className="chart-bar-row"
                 tabIndex={selected === index ? 0 : -1}
                 aria-pressed={active && selected === index}
-                aria-label={`${label}. ${visible.map((series) => `${series.label}: ${series.points.find((point) => point.label === label)?.value ?? 'not supplied'} ${visual.unit || ''}`).join('. ')}`}
+                aria-label={`${label}. ${visible.map((series) => `${series.label}: ${spoken(series.points.find((point) => point.label === label)?.value)} ${visual.unit || ''}`).join('. ')}`}
                 onFocus={(event) => {
                   setSelected(index);
                   setReadingTop(event.currentTarget.offsetTop);
@@ -460,10 +462,8 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
   const share = (value: number) => value / scale / sum;
   const percent = (value: number) =>
     value > 0 && share(value) < 0.001
-      ? '<0.1%'
-      : new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(
-          share(value),
-        );
+      ? `<${formatNumber(0.001, { style: 'percent', maximumFractionDigits: 1 })}`
+      : formatNumber(share(value), { style: 'percent', maximumFractionDigits: 1 });
   const current = selected === null ? undefined : points[selected];
   let angle = -Math.PI / 2;
   return (
@@ -505,7 +505,7 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
                     }}
                     onClick={() => setSelected(index)}
                   >
-                    <title>{`${point.label}: ${point.value} ${visual.unit || ''}${percentages ? '' : `, ${percent(point.value)}`}`}</title>
+                    <title>{`${point.label}: ${exact(point.value)} ${visual.unit || ''}${percentages ? '' : `, ${percent(point.value)}`}`}</title>
                   </path>
                 )
               );
@@ -563,6 +563,7 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
 }
 
 export function PresentationChart({ visual }: { visual: ChartVisual }) {
+  useDateFormat();
   return (
     <div className={`chart-content chart-${visual.chart}`}>
       {visual.chart === 'pie' || visual.chart === 'donut' ? (
