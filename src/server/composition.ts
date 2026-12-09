@@ -1140,7 +1140,7 @@ async function initializeApplication(
       const last30Usd = spent ? spent.agentUsd + spent.otherUsd : 0;
       if (!spent || last30Usd <= 0) return null;
       const origin =
-        scope === 'schedules' || scope === 'schedule'
+        scope === 'schedule'
           ? { kind: 'schedule' as const }
           : scope === 'task'
             ? ((await tasks.workOf(id!, client)) ?? { kind: 'chat' as const })

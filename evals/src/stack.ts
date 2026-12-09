@@ -446,11 +446,13 @@ export async function startStack(options: {
       const work = () => models.workModel({ kind: 'background' }).selection;
       if (
         JSON.stringify(work()) !== JSON.stringify(models.workModel({ kind: 'schedule' }).selection)
-      )
+      ) {
+        await models.setRoute('schedule', null);
         await (models.setRoute as (lane: string, value: typeof route) => Promise<void>)(
           'background',
           route,
         );
+      }
     }
     const computer = createContainerBrowserComputer({
       dataRoot: join(directory, '.local'),

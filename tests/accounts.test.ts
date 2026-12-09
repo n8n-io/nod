@@ -5344,6 +5344,9 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     listed = ['gpt-6.1-sol', 'gpt-6-luna'];
     await owner.refreshCatalog(connectionId);
 
+    await f.database.query(
+      `INSERT INTO model_settings(owner_id,routes) VALUES('foreign-work-model-owner','{"background":"light"}')`,
+    );
     const saved = async (routes: Record<string, unknown>) => {
       await f.database.query('UPDATE model_settings SET routes=$2 WHERE owner_id=$1', [
         'fixture-work-model-owner',
@@ -5363,6 +5366,14 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.deepEqual(carried.workModel({ kind: 'background' }).selection, light);
     }
     assert.deepEqual((await saved({ background: null })).view().routes, {});
+    assert.deepEqual(
+      (
+        await f.database.query<{ routes: unknown }>(
+          "SELECT routes FROM model_settings WHERE owner_id='foreign-work-model-owner'",
+        )
+      ).rows[0]?.routes,
+      { background: 'light' },
+    );
 
     const second = await owner.addKey('openai', 'fixture-work-model-second');
     assert.equal((await route('schedule', { ...main, connectionId: second })).statusCode, 200);
@@ -5373,6 +5384,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       { selection: main, follows: 'chat' },
     );
 
+    assert.equal((await route('schedule', 'light')).statusCode, 200);
     assert.equal((await route('schedule', null)).statusCode, 200);
     assert.deepEqual(owner.view().routes, { schedule: null });
     assert.deepEqual(owner.workModel({ kind: 'background' }).selection, main);
@@ -5384,6 +5396,8 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       { setting: 'model_route_schedule', actor: 'owner', state: 'light' },
       { setting: 'model_route_schedule', actor: 'owner', state: 'configured' },
       { setting: 'model_route_schedule', actor: 'owner', state: 'configured' },
+      { setting: 'model_route_schedule', actor: 'owner', state: 'light' },
+      { setting: 'model_route_schedule', actor: 'owner', state: 'default' },
     ]);
     assert.doesNotMatch(JSON.stringify(routeEvents), /gpt-|[0-9a-f]{8}-/);
   });
