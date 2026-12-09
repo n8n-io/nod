@@ -696,7 +696,7 @@ export function ChatTop({
               paused={bot.status === 'idle'}
             />
           ) : (
-            <NodAvatar size="sm" paused />
+            <NodAvatar size="sm" paused={!panel.running && !panel.needs} />
           )}
           <span className="chat-pill-name">{bot?.name ?? 'Nod'}</span>
           {(panel.needs > 0 || panel.running > 0) && (
