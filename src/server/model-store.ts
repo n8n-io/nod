@@ -99,7 +99,11 @@ export function createDatabaseModelStore(options: {
         CREATE TABLE IF NOT EXISTS model_settings(owner_id text PRIMARY KEY,selection jsonb,selection_set boolean NOT NULL DEFAULT false);
         ALTER TABLE model_settings ADD COLUMN IF NOT EXISTS host_id uuid NOT NULL DEFAULT gen_random_uuid();
         ALTER TABLE model_settings ADD COLUMN IF NOT EXISTS routes jsonb NOT NULL DEFAULT '{}';
-        ALTER TABLE model_settings ADD COLUMN IF NOT EXISTS backups jsonb NOT NULL DEFAULT '[]';`);
+        ALTER TABLE model_settings ADD COLUMN IF NOT EXISTS backups jsonb NOT NULL DEFAULT '[]';
+        UPDATE model_settings SET routes=(routes - 'background') || CASE
+          WHEN coalesce(routes->'schedule','null'::jsonb)='null'::jsonb AND routes->'background'<>'null'::jsonb
+          THEN jsonb_build_object('schedule',routes->'background') ELSE '{}'::jsonb END
+          WHERE routes ? 'background';`);
       await database.query(
         'INSERT INTO model_settings(owner_id) VALUES($1) ON CONFLICT DO NOTHING',
         [ownerId],

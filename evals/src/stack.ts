@@ -435,7 +435,7 @@ export async function startStack(options: {
           `${model.provider} has no light model that costs no more than ${model.name}, so --background-model light would run ${model.name}.`,
         );
       await models.setRoute(
-        'background',
+        'schedule',
         options.backgroundModel === 'light'
           ? 'light'
           : {

@@ -1347,7 +1347,7 @@ export const approvalCases = inParts(
               {
                 tool: 'nod',
                 action: 'model_select',
-                args: { args: { scope: 'background', use: 'light' } },
+                args: { args: { scope: 'schedules', use: 'light' } },
               },
               {
                 tool: 'task',
@@ -1368,7 +1368,7 @@ export const approvalCases = inParts(
           assert.deepEqual(batchErrors.slice(errors), []);
           assert.deepEqual(models.view().selection, before);
           assert.equal((await approvalsFor(direct.json().turnId)).length, 0);
-          assert.deepEqual(models.view().routes, { background: 'light' });
+          assert.deepEqual(models.view().routes, { schedule: 'light' });
           assert.equal(models.view().light?.modelId, 'gpt-6-luna');
           assert.ok(
             fallbackChecks.some((input) =>
@@ -1454,6 +1454,9 @@ export const approvalCases = inParts(
             await waitFor(response.json().turnId, 'succeeded');
             return response.json().turnId as string;
           };
+          assert.deepEqual(modelsOf(await run()), ['gpt-6-luna']);
+          const unrouted = await put('/api/models/routes', { lane: 'schedule', route: null });
+          assert.equal(unrouted.statusCode, 200, unrouted.body);
           assert.deepEqual(modelsOf(await run()), ['gpt-6.1-sol']);
           const lightChoice = models.view().light!;
           const retired = await put(`/api/schedules/${schedule.id}/model`, {
@@ -1603,7 +1606,7 @@ export const approvalCases = inParts(
           await pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [task.id]);
           await pool.query('DELETE FROM tasks WHERE id=$1', [task.id]);
           await request('DELETE', `/api/schedules/${schedule.id}`);
-          const reset = await put('/api/models/routes', { lane: 'background', route: null });
+          const reset = await put('/api/models/routes', { lane: 'schedule', route: null });
           assert.equal(reset.statusCode, 200, reset.body);
           await assert.rejects(
             application.personal.manage('model_select', {
