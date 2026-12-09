@@ -2130,6 +2130,7 @@ test('scenario API calls use authenticated local transport and refuse outside ta
     traces: false,
     teamBotsNotified: false,
     teamBotsDismissed: false,
+    botsIntroSeen: false,
   };
   let writes = 0;
   let started = 0;
