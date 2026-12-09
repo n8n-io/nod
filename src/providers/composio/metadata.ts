@@ -11,6 +11,16 @@ export const composioToolkits = [
   'outlook',
 ];
 
+export const composioReconnectableServices = [
+  'gmail',
+  'googlecalendar',
+  'googledrive',
+  'googledocs',
+  'googlesheets',
+  'outlook',
+  'sentry',
+];
+
 export const composioEmailIdentity = (accountId: string, email: string | null) =>
   email && z.email().safeParse(email).success ? email.trim().toLowerCase() : accountId;
 

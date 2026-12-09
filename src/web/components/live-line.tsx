@@ -2,6 +2,31 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Activity } from '../../shared/contracts';
 import { Check, ChevronDown } from './icons';
 
+const htmlEntities: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+function decodeEntity(match: string, body: string) {
+  if (body.startsWith('#x') || body.startsWith('#X')) {
+    const code = Number.parseInt(body.slice(2), 16);
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+      ? String.fromCodePoint(code)
+      : match;
+  }
+  if (body.startsWith('#')) {
+    const code = Number(body.slice(1));
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+      ? String.fromCodePoint(code)
+      : match;
+  }
+  return htmlEntities[body.toLowerCase()] ?? match;
+}
+
 function plainText(value: string) {
   const codeSpans: string[] = [];
   const protectedCode = value.replace(/`([^`]+)`/g, (_match, inner: string) => {
@@ -10,12 +35,16 @@ function plainText(value: string) {
   });
   return protectedCode
     .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, '$1')
+    .replace(/^\s{0,3}(?:>\s?)+/gm, '')
+    .replace(/^\s{0,3}(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/\*\*([^*]+?)\*\*/g, '$1')
     .replace(/__([^_]+?)__/g, '$1')
     .replace(/~~([^~]+?)~~/g, '$1')
     .replace(/(^|[\s(])\*([^\s*](?:[^*]*?[^\s*])?)\*(?=[\s).,!?:;]|$)/g, '$1$2')
     .replace(/(^|[\s(])_([^\s_](?:[^_]*?[^\s_])?)_(?=[\s).,!?:;]|$)/g, '$1$2')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\\([\\`*_{}[\]()#+\-.!~|&<>])/g, '$1')
+    .replace(/&([a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);/g, decodeEntity)
     .replace(/\u0000CODE(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? '')
     .trim();
 }

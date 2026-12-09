@@ -3,7 +3,7 @@ import { APIError } from '@composio/client';
 import type { Composio, ToolRouterSession } from '@composio/core';
 import { z } from 'zod';
 import { composioActivity } from './activity.ts';
-import { composioToolkits } from './metadata.ts';
+import { composioReconnectableServices, composioToolkits } from './metadata.ts';
 import { integrationServices, type IntegrationServiceInfo } from '../../shared/integrations.ts';
 import { shorten } from '../../shared/text.ts';
 import { createComposioFiles } from './downloads.ts';
@@ -1156,15 +1156,7 @@ export function createComposioProvider(options: {
       await client.sessions.delete(id, { signal: AbortSignal.timeout(5_000) });
     },
     supportsReconnect(service) {
-      return [
-        'gmail',
-        'googlecalendar',
-        'googledrive',
-        'googledocs',
-        'googlesheets',
-        'outlook',
-        'sentry',
-      ].includes(service);
+      return composioReconnectableServices.includes(service);
     },
     async reconnectAccount(ownerId, service, accountId, callbackUrl) {
       const slug = schemaToolkit.parse(service);

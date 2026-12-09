@@ -3,6 +3,7 @@ import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   composioEmailIdentity,
+  composioReconnectableServices,
   composioToolkits,
   parseComposioProxyOrigin,
 } from '../providers/composio/metadata.ts';
@@ -510,6 +511,7 @@ function lazyComposio(
     createSession: (owner, accounts, signal) =>
       load().then(({ provider }) => provider.createSession(owner, accounts, signal)),
     deleteSession: (id) => load().then(({ provider }) => provider.deleteSession(id)),
+    supportsReconnect: (service) => composioReconnectableServices.includes(service),
     reconnectAccount: (owner, service, accountId, callbackUrl) =>
       load().then(({ provider }) =>
         provider.reconnectAccount!(owner, service, accountId, callbackUrl),

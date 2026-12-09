@@ -786,7 +786,7 @@ export function createAgentBrowserComputer(options: {
           (sandbox ? '' : ',--no-sandbox') +
           (headed && platform === 'darwin' ? ',--start-minimized' : ''),
         '--idle-timeout',
-        '900s',
+        '86400s',
         'open',
         'about:blank',
       ],
@@ -970,7 +970,7 @@ export function createAgentBrowserComputer(options: {
       initScript,
       '--json',
       '--idle-timeout',
-      '900s',
+      '2400s',
     ];
     const environment = {
       cwd: runtimeRoot,
