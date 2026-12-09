@@ -5493,7 +5493,7 @@ test('rich feedback redaction handles embedded JSON, identifying addresses, enco
     'HTTP 414',
     'HTTP 415',
     'HTTP 416',
-    'Book a slot at [url] please',
+    'Book a slot at [url]',
     'Connection to [host] failed with HTTP 503.',
   ])
     assert.ok(encoded.includes(useful), useful);
@@ -5507,7 +5507,23 @@ test('rich feedback redaction handles embedded JSON, identifying addresses, enco
   const chained = createFeedbackRedactor({ secrets: [], profile: { names: [] } }).text(
     `${'a.zz/'.repeat(6000)} then example.com:8443 and example.com./synthetic-chained?q=1 at example.com.`,
   );
-  assert.ok(chained.endsWith(' then [host] and [url] at [host].'), chained.slice(-60));
+  assert.ok(chained.endsWith(' then [host] and [url]'), chained.slice(-60));
+  const links = createFeedbackRedactor({ secrets: [], profile: { names: [] } });
+  for (const [input, expected] of [
+    ['Open example.com/Private Records/Tax Return.pdf failed', 'Open [url]'],
+    ['See example.com/Private Record', 'See [url]'],
+    ['fetch 10.1.2.3:8080/private-path failed', 'fetch [url]'],
+    ['fetch [::1]:5678/private-path', 'fetch [url]'],
+    ['fetch [fe80::1%25eth0]:5678/private-path', 'fetch [url]'],
+    ['fetch [::ffff:10.1.2.3]:5678/private-path', 'fetch [url]'],
+    ['fetch localhost:5678/private-path failed with status 502', 'fetch [url] (HTTP 502)'],
+    [
+      'request to http://localhost:5678/mcp failed, reason: connect ECONNREFUSED 127.0.0.1:5678',
+      'request to [url] (ECONNREFUSED)',
+    ],
+    ['GET https://example.com/private returned status 503', 'GET [url] (HTTP 503)'],
+  ])
+    assert.equal(links.text(input), expected);
   const concealedType = createFeedbackRedactor({ secrets: ['image'], profile: { names: [] } });
   assert.ok(
     !JSON.stringify(concealedType.value({ type: 'image', data: 'c3ludGhldGljIGltYWdl' })).includes(
