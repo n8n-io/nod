@@ -1137,7 +1137,7 @@ function setState(next) {
   for (const listener of availabilityListeners) listener();
 }
 
-const FAILED_KEY = 'nod.clay.failed';
+const FAILED_KEY = `nod.clay.failed.${FRAG.length}`;
 const FAILED_FOR = 7 * 86_400_000;
 let drawn = false;
 let settling = false;
