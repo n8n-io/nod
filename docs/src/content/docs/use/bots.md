@@ -37,7 +37,7 @@ Your apps, Vault, rules and settings are shared: bots use them with the same [ap
 
 ## Change a bot
 
-Select the name at the top of a bot's chat to open its settings: avatar, name, model and instructions. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas", "Tell Penny to keep answers short", or "Pause Penny's Monday summary." Instructions guide a bot and never approve an action.
+Select the name at the top of a bot's chat to open its settings: avatar, name, model and instructions. Select **Instructions** to read and edit them in full. To change only its name and avatar, right-click it in the sidebar and select **Edit nod**. An avatar is an emoji, or an image you upload or generate. If your computer can't draw the 3D avatars, Nod shows each bot's first letter instead and tries again a week later. You can also ask Nod or any bot in chat, for example "Rename Scout to Atlas", "Tell Penny to keep answers short", or "Pause Penny's Monday summary." Instructions guide a bot and never approve an action.
 
 ## Remove a bot
 

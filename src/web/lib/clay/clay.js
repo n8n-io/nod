@@ -1183,6 +1183,28 @@ function setState(next) {
   for (const listener of availabilityListeners) listener();
 }
 
+const FAILED_KEY = 'nod.clay.failed';
+const FAILED_FOR = 7 * 86_400_000;
+let drawn = false;
+let settling = false;
+
+function failedRecently() {
+  try {
+    return Date.now() - Number(window.localStorage.getItem(FAILED_KEY)) < FAILED_FOR;
+  } catch {
+    return false;
+  }
+}
+
+function fail() {
+  if (!drawn) {
+    try {
+      window.localStorage.setItem(FAILED_KEY, String(Date.now()));
+    } catch {}
+  }
+  setState('failed');
+}
+
 function setupProgram() {
   uni = {};
   const compile = (type, src) => {
@@ -1210,29 +1232,18 @@ function setupProgram() {
 function init() {
   if (state !== 'untried') return isAvailable();
   state = 'failed';
+  if (failedRecently()) return false;
   try {
     glCanvas = document.createElement('canvas');
     glCanvas.width = glCanvas.height = MAX;
     gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) return false;
-    glCanvas.addEventListener('webglcontextlost', (event) => {
-      event.preventDefault();
-      setState('lost');
-    });
-    glCanvas.addEventListener('webglcontextrestored', () => {
-      try {
-        setupProgram();
-        setState('ok');
-        for (const redraw of active) redraw();
-      } catch (err) {
-        setState('failed');
-        console.error('Clay renderer restore failed:', err);
-      }
-    });
+    glCanvas.addEventListener('webglcontextlost', fail);
     setupProgram();
     state = 'ok';
   } catch (err) {
     console.error('Clay renderer unavailable:', err);
+    fail();
   }
   return isAvailable();
 }
@@ -1306,13 +1317,13 @@ function fitOf(c) {
 
 function draw(ctx, px, look, pose, opts) {
   if (state !== 'ok' || !gl || gl.isContextLost()) {
-    if (state === 'ok') setState('lost');
+    if (state === 'ok') fail();
     return;
   }
   const p = pose || REST;
   const fit = fitOf(look.a);
   if (!fit || gl.isContextLost()) {
-    setState('lost');
+    fail();
     return;
   }
   gl.viewport(0, 0, px, px);
@@ -1362,8 +1373,15 @@ function draw(ctx, px, look, pose, opts) {
   gl.uniform1f(uni.uGhost, opts.ghost ? 0.8 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (gl.isContextLost()) {
-    setState('lost');
+    fail();
     return;
+  }
+  if (!drawn && !settling) {
+    settling = true;
+    window.setTimeout(() => {
+      drawn = state === 'ok' && !gl.isContextLost();
+      settling = false;
+    }, 1000);
   }
 
   ctx.clearRect(0, 0, px, px);
