@@ -163,7 +163,9 @@ function Workspace({
     messageId: string;
     botId?: string;
   } | null>();
-  const [chatRequests, setChatRequests] = useState<Array<{ id: string; text: string }>>([]);
+  const [chatRequests, setChatRequests] = useState<
+    Array<{ id: string; text: string; botId?: string }>
+  >([]);
   const ownerId = session.user!.id;
   const openBotId = botIdOf(path);
   const [chatCursors, setChatCursors] = useState<Record<string, string>>(() =>
@@ -208,10 +210,12 @@ function Workspace({
     connected && state?.activity?.some((item) => !item.background && !item.botId),
   );
   const [introClosed, setIntroClosed] = useState(false);
-  const askInChat = (text: string) => {
-    setChatRequests((current) => [...current, { id: crypto.randomUUID(), text }]);
-    navigate('/');
+  const askInChat = (text: string, botId?: string) => {
+    setChatRequests((current) => [...current, { id: crypto.randomUUID(), text, botId }]);
+    navigate(botId ? botPath(botId) : '/');
   };
+  const handleRequest = (id: string) =>
+    setChatRequests((current) => current.filter((request) => request.id !== id));
   useEffect(() => subscribeDesktopFocusMessage(setNotificationTarget), []);
   useEffect(() => {
     if (notificationTarget === undefined || (notificationTarget && !state)) return;
@@ -284,7 +288,11 @@ function Workspace({
         path={path}
         bot={path === '/' ? undefined : openBot}
         available={path === '/' || Boolean(openBot)}
-        onNavigate={navigate}
+        ready={Boolean(state)}
+        threadId={state?.threadId}
+        tasks={state?.tasks ?? []}
+        activity={connected ? (state?.activity ?? []) : []}
+        onAsk={(text) => askInChat(text, path === '/' ? undefined : openBot?.id)}
       >
         <a href="#workspace" className="skip-link">
           Skip to content
@@ -344,10 +352,8 @@ function Workspace({
                     onReadLatest={unread.markRead}
                     onFeedback={onFeedback}
                     onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
-                    requestedMessage={chatRequests[0]}
-                    onRequestHandled={(id) =>
-                      setChatRequests((current) => current.filter((request) => request.id !== id))
-                    }
+                    requestedMessage={chatRequests.find((request) => !request.botId)}
+                    onRequestHandled={handleRequest}
                   />
                 ) : error ? (
                   <div className="initial-loading">
@@ -375,6 +381,8 @@ function Workspace({
                   onNavigate={navigate}
                   onRead={(chatId, at) => setChatCursors(writeChatCursor(ownerId, chatId, at))}
                   onFeedback={onFeedback}
+                  requestedMessage={chatRequests.find((request) => request.botId === openBot.id)}
+                  onRequestHandled={handleRequest}
                 />
               )}
               <Suspense fallback={null}>

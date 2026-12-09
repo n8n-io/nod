@@ -11,15 +11,18 @@ import {
   type ReactNode,
 } from 'react';
 import { TaskMark } from './task-mark';
-import { ChatBot, focusMessage } from '../lib/bots';
+import { ChatBot, botIdOf, botPath, focusMessage } from '../lib/bots';
+import { navigate } from '../lib/navigation';
 import { createPortal } from 'react-dom';
-import { Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from './icons';
+import { CalendarClock, Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from './icons';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { choiceAnswerText, splitQuestion } from '../../shared/answer-choices';
-import type { Activity, Message } from '../../shared/contracts';
+import type { Activity, Message, Schedule } from '../../shared/contracts';
+import { usePageData } from '../hooks/use-page-data';
+import { schedulesPath } from '../lib/schedule-reconciliation';
 import { describeModelFailure, modelFailureAlternative } from '../../shared/model-quota';
 import { ModelFailureCard, type ModelRecovery } from './model-failure';
 import { LiveLine } from './live-line';
@@ -229,18 +232,63 @@ export const MessageQuote = memo(function MessageQuote({
   );
 });
 
+function mentionsSchedules(text: string, origin: string) {
+  return /\]\(\s*\/tasks\s*\)/.test(text) || text.includes(`${origin}/tasks)`);
+}
+
+function openSchedule(schedule?: Schedule) {
+  const open = () =>
+    !window.dispatchEvent(
+      new CustomEvent('nod:open-schedule', {
+        cancelable: true,
+        detail: { scheduleId: schedule?.id },
+      }),
+    );
+  const home = schedule?.botId ? botPath(schedule.botId) : '/';
+  if (!schedule || botIdOf(window.location.pathname) === (schedule.botId ?? undefined)) {
+    open();
+    return;
+  }
+  navigate(home);
+  let frames = 60;
+  const retry = () => {
+    if (window.location.pathname === home && open()) return;
+    if (--frames > 0) requestAnimationFrame(retry);
+  };
+  requestAnimationFrame(retry);
+}
+
+function ScheduleActions({ scheduleId }: { scheduleId?: string }) {
+  const schedules = usePageData<Schedule[]>(schedulesPath);
+  const schedule = scheduleId ? schedules.data?.find((item) => item.id === scheduleId) : undefined;
+  return (
+    <div className="message-schedule">
+      <button
+        type="button"
+        className="message-schedule-button"
+        onClick={() => openSchedule(schedule)}
+      >
+        <CalendarClock size={16} aria-hidden="true" />
+        {schedule ? 'See schedule' : 'See schedules'}
+      </button>
+    </div>
+  );
+}
+
 export const MessageText = memo(function MessageText({
   text,
   connectedAppIds,
   handoff,
   handoffPaused,
   handoffTurnId,
+  scheduleId,
 }: {
   text: string;
   connectedAppIds?: ReadonlySet<string>;
   handoff?: boolean;
   handoffPaused?: boolean;
   handoffTurnId?: string;
+  scheduleId?: string;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [kept, setKept] = useState(false);
@@ -286,6 +334,8 @@ export const MessageText = memo(function MessageText({
                 if (!connected(setup.href) && (bare || phrase === setup.label)) return null;
                 return <strong className="setup-phrase">{bare ? setup.label : children}</strong>;
               }
+              if (link.kind === 'navigation' && link.href === '/tasks')
+                return scheduleId ? null : <span>{children}</span>;
               return (
                 <a
                   href={link.kind === 'external' ? href : link.href}
@@ -319,6 +369,9 @@ export const MessageText = memo(function MessageText({
           {text}
         </Markdown>
         <SetupActions actions={actions.filter((action) => !connected(action.href))} />
+        {(scheduleId || mentionsSchedules(text, origin)) && (
+          <ScheduleActions scheduleId={scheduleId} />
+        )}
         {(handoff || kept) && handoffTurnId && (
           <Suspense fallback={null}>
             <BrowserHandoff
@@ -1126,6 +1179,7 @@ export const MessageBubble = memo(function MessageBubble({
                     handoff={!streaming && handoff}
                     handoffPaused={handoffPaused}
                     handoffTurnId={message.turnId ?? undefined}
+                    scheduleId={streaming ? undefined : message.scheduleId}
                   />
                 )
               )}

@@ -3922,6 +3922,10 @@ test(
       );
       CREATE UNIQUE INDEX turns_owner_source ON turns(owner_id,source_id) WHERE source_id IS NOT NULL;
       CREATE UNIQUE INDEX turns_proactive_queued ON turns(owner_id,thread_id) WHERE proactive AND source='event' AND status='queued';
+      CREATE TABLE turn_events (
+        id uuid PRIMARY KEY, turn_id uuid NOT NULL REFERENCES turns(id), type text NOT NULL,
+        summary text NOT NULL, detail text, created_at timestamptz NOT NULL DEFAULT now()
+      );
       CREATE TABLE messages (
         id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),
         turn_id uuid REFERENCES turns(id), reply_to_message_id uuid REFERENCES messages(id),

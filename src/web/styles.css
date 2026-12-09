@@ -496,6 +496,20 @@ input[type='range']:disabled {
   gap: 24px;
   padding: 12px 0 24px;
 }
+.conversation-scroll > .conversation-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.conversation-scroll > .conversation-column > .messages {
+  flex: 1 0 auto;
+}
+.messages > .thinking:not([hidden]) {
+  margin-top: auto;
+}
+.messages > .thinking:not([hidden]):last-child {
+  margin-bottom: -24px;
+}
 .message {
   display: flex;
   gap: 12px;
@@ -1170,6 +1184,9 @@ input[type='range']:disabled {
   );
   pointer-events: none;
   z-index: 2;
+}
+.chat-page:has(.messages > .thinking:not([hidden]):last-child) .chat-bottom-fade:not([data-away]) {
+  height: 16px;
 }
 .chat-bottom-fade[data-away] {
   height: 88px;
