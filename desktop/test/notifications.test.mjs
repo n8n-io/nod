@@ -68,6 +68,20 @@ test('notification previews extract readable message text without link targets o
   });
   assert.ok(attachment.includes('quarterly-report.csv'));
   assert.ok(!attachment.includes('synthetic-capability-token'));
+  assert.equal(
+    assistantNotificationPreview({ text: 'Use &lt;b&gt; for bold &#60;i&#62; text' }),
+    'Use <b> for bold <i> text',
+  );
+  assert.equal(
+    assistantNotificationPreview({ text: 'Keep  &#xE000; and &amp;lt; as written' }),
+    'Keep   and &lt; as written',
+  );
+  assert.equal(
+    assistantNotificationPreview({
+      text: 'Open [Foo](https://example.test/wiki/Foo_(bar)?token=synthetic-paren-secret) now',
+    }),
+    'Open Foo now',
+  );
 });
 
 test('notification previews redact configured credentials after decoding formatting', () => {
