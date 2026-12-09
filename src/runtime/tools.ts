@@ -18,6 +18,7 @@ import {
   type Presentation,
 } from '../shared/presentation.ts';
 import { appPagePath } from '../shared/app-links.ts';
+import { goalCheckIns, goalKinds, goalStates } from '../shared/goals.ts';
 import { previewableUrl, publicActionUrl } from '../shared/link-preview.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { Value } from '@sinclair/typebox/value';
@@ -927,6 +928,59 @@ export const toolDefinitions = {
       ),
     ]),
     true,
+  ),
+  goal: defineTool(
+    'goal',
+    "The owner's goals: what they want to achieve, by priority (1 critical to 4 someday). Goals grant no permission and schedule nothing. list {state?} reads goals. create {title,doneWhen,kind?,priority?,details?,deadline?,checkIn?,milestones?,ownerAsked?} saves one: kind one_time, ongoing or routine; doneWhen is a checkable condition; ownerAsked true only when the owner asked for this goal in their own words, otherwise it is a proposal the owner approves. update {id,note?,priority?,state?,addMilestones?,completeMilestones?,...} logs progress or changes it; state active, paused or dropped. check {id} says whether it is really finished; call it before reporting a goal done or stopping work on it. complete {id,evidence} closes it only when check passes; evidence says how you verified doneWhen.",
+    Type.Union([
+      Type.Object(
+        { action: Type.Literal('list'), state: Type.Optional(literals(goalStates)) },
+        { additionalProperties: false },
+      ),
+      Type.Object(
+        {
+          action: Type.Literal('create'),
+          title: Type.String({ minLength: 1, maxLength: 200 }),
+          doneWhen: Type.String({ minLength: 1, maxLength: 1000 }),
+          kind: Type.Optional(literals(goalKinds)),
+          priority: Type.Optional(Type.Integer({ minimum: 1, maximum: 4 })),
+          details: Type.Optional(Type.String({ maxLength: 4000 })),
+          deadline: Type.Optional(Type.String({ format: 'date' })),
+          checkIn: Type.Optional(literals(goalCheckIns)),
+          milestones: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }))),
+          ownerAsked: Type.Optional(Type.Boolean()),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Object(
+        {
+          action: Type.Literal('update'),
+          id: uuid,
+          note: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
+          title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+          doneWhen: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
+          details: Type.Optional(Type.String({ maxLength: 4000 })),
+          kind: Type.Optional(literals(goalKinds)),
+          priority: Type.Optional(Type.Integer({ minimum: 1, maximum: 4 })),
+          state: Type.Optional(literals(['active', 'paused', 'dropped'] as const)),
+          deadline: Type.Optional(Type.Union([Type.String({ format: 'date' }), Type.Null()])),
+          checkIn: Type.Optional(literals(goalCheckIns)),
+          addMilestones: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }))),
+          completeMilestones: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+          reopenMilestones: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Object({ action: Type.Literal('check'), id: uuid }, { additionalProperties: false }),
+      Type.Object(
+        {
+          action: Type.Literal('complete'),
+          id: uuid,
+          evidence: Type.String({ minLength: 1, maxLength: 4000 }),
+        },
+        { additionalProperties: false },
+      ),
+    ]),
   ),
   share_file: defineTool(
     'share_file',
@@ -1877,6 +1931,10 @@ export function nodTools(
             'The task has the message and answers the owner itself. Do not confirm or repeat it in chat. Text you write after this is not shown: if another request still needs an answer, send it with send_message, otherwise end the turn.',
         };
       return result;
+    }),
+    bind(toolDefinitions.goal, async (p) => {
+      if (!context.goal) throw new Error('Goals are unavailable.');
+      return context.goal(p);
     }),
     bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name, p.artifact)),
     bind(toolDefinitions.create_audio, async (p) => {

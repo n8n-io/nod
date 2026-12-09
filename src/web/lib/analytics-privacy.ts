@@ -8,6 +8,7 @@ const routes = new Set([
   '/apps',
   '/channels',
   '/tasks',
+  '/goals',
   '/prepared',
   '/usage',
   '/vault',

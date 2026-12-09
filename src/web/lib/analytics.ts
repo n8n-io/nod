@@ -364,6 +364,7 @@ const appOpenRoutes = new Set([
   '/apps',
   '/channels',
   '/tasks',
+  '/goals',
   '/prepared',
   '/usage',
   '/vault',

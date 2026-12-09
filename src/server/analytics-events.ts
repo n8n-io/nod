@@ -49,6 +49,7 @@ export const analyticsTool = z.enum([
   'delegate',
   'files',
   'flights',
+  'goal',
   'manage_apps',
   'memory',
   'nod',

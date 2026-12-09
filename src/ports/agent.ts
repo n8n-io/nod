@@ -182,6 +182,7 @@ export interface RuntimeContext {
     messageId?: string | null;
   };
   tasks?: import('../shared/contracts.ts').Task[];
+  goals?: import('../shared/goals.ts').GoalLedger;
   workspacePath: string;
   signal: AbortSignal;
   attachments: Array<{
@@ -277,6 +278,7 @@ export interface RuntimeContext {
     ids: string[],
   ): Promise<Map<string, { payload: unknown; expired: boolean }>>;
   task?(input: unknown): Promise<unknown>;
+  goal?(input: unknown): Promise<unknown>;
   takeMessages?(): Promise<
     Array<{
       id: string;
