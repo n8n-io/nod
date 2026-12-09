@@ -163,6 +163,16 @@ function fitNotes(tools: string, body: string) {
   return notes;
 }
 
+function shortened(text: string) {
+  if (text.length <= addedSkillDescriptionChars) return text;
+  const cut = text.slice(0, addedSkillDescriptionChars);
+  const sentence = Math.max(...['. ', '! ', '? '].map((end) => cut.lastIndexOf(end)));
+  if (sentence > addedSkillDescriptionChars / 2) return cut.slice(0, sentence + 1);
+  const word = cut.slice(0, -1);
+  const space = word.lastIndexOf(' ');
+  return `${(space > addedSkillDescriptionChars / 2 ? word.slice(0, space) : word).trimEnd()}…`;
+}
+
 export function previewSkill(raw: string, source: string, folder = ''): AddedSkillPreview {
   const text = visibleText(raw.replace(/\r\n?/g, '\n')).trim();
   if (!text) fail('Paste the text of the skill.');
@@ -174,17 +184,13 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
   const described = fields.get('description') ?? '';
   if (!described)
     fail('The skill needs a line that says when to use it. Add a description: line at the top.');
-  if (described.length > addedSkillDescriptionChars)
-    fail(
-      `Its description is ${described.length.toLocaleString('en')} characters. Nod keeps descriptions up to ${addedSkillDescriptionChars.toLocaleString('en')}.`,
-    );
   const kept = leaveOut(rest);
   if (!kept.body) fail('The skill has no steps.');
   if (kept.body.length > addedSkillChars)
     fail(
       `The skill is ${kept.body.length.toLocaleString('en')} characters. Nod keeps skills up to ${addedSkillChars.toLocaleString('en')}.`,
     );
-  const description = addedSkillDescription.safeParse(described);
+  const description = addedSkillDescription.safeParse(shortened(described));
   const body = addedSkillBody.safeParse(kept.body);
   if (!description.success || !body.success) fail('The skill holds characters Nod can’t keep.');
   if (unsafe(description.data, body.data))
@@ -199,7 +205,14 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
         .map((key) => `The ${key} setting`),
       ...kept.leftOut,
     ],
-    notes: fitNotes(fields.get('allowed-tools') ?? '', body.data),
+    notes: [
+      ...(described.length > addedSkillDescriptionChars
+        ? [
+            `Nod shortened its description from ${described.length.toLocaleString('en')} to ${description.data.length.toLocaleString('en')} characters to fit.`,
+          ]
+        : []),
+      ...fitNotes(fields.get('allowed-tools') ?? '', body.data),
+    ],
     warnings: order
       ? [`It holds what reads like a hidden instruction: “${order}”. Read it before you add it.`]
       : [],

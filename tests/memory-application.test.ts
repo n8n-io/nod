@@ -1848,10 +1848,17 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     () => previewSkill(`${head}${'x'.repeat(20_001)}`, 'x'),
     /20,001 characters.*20,000/,
   );
-  assert.throws(
-    () => previewSkill(`---\nname: Flow\ndescription: ${'words '.repeat(180)}\n---\nSteps.`, 'x'),
-    /1,079 characters.*1,024/,
+  const sentences = previewSkill(
+    `---\nname: Flow\ndescription: ${'Use it for words. '.repeat(70)}\n---\nSteps.`,
+    'x',
   );
+  assert.equal(sentences.description, 'Use it for words. '.repeat(56).trimEnd());
+  assert.match(sentences.notes[0]!, /from 1,259 to 1,007 characters/);
+  const words = previewSkill(
+    `---\nname: Flow\ndescription: ${'words '.repeat(180)}\n---\nSteps.`,
+    'x',
+  ).description;
+  assert.ok(words.length <= 1024 && words.endsWith('words…'), words);
   assert.equal(
     previewSkill(`${head}Steps.\n\n\`\`\`sh\n${'echo x\n'.repeat(1000)}\`\`\``, 'x').body,
     'Steps.',
