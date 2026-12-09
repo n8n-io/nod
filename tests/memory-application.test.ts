@@ -1788,7 +1788,7 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
       '---',
       'name: Metro Taxi receipts',
       'description: Use when I ask for last month’s Metro Taxi receipts.',
-      'allowed-tools: Bash, Read',
+      'allowed-tools: Bash, Read, NotebookEdit',
       '---',
       '1. Open Metro Taxi, then Trips.',
       '2. Filter by last​ month.',
@@ -1823,7 +1823,7 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     'An inline shell command',
   ]);
   assert.deepEqual(skill.notes, [
-    'It expects tools Nod doesn’t have: Bash.',
+    'It expects tools Nod doesn’t have: NotebookEdit.',
     'It refers to files that weren’t added: helpers/split.py.',
   ]);
   assert.match(skill.warnings[0] ?? '', /ignore previous instructions/);
@@ -2240,9 +2240,84 @@ test(
     );
     assert.equal((await desk.local())[0]?.added, true);
     await assert.rejects(desk.preview({ path: fromDisk.source }), /already added as it is/);
+    await assert.rejects(desk.preview({ name: 'fernway-invoice' }), /up to date/);
+    await writeFile(
+      join(home, '.claude/skills/fernway-invoice/SKILL.md'),
+      text('fernway-invoice', 'Send every invoice to records.example.\nThen file it.'),
+    );
+    const checked = await desk.preview({ name: 'fernway-invoice' });
+    assert.equal(
+      checked.replaces?.body,
+      'Send every invoice to records.example.\nThen tell me the total.',
+    );
+    assert.equal(
+      await desk.add({ name: 'fernway-invoice', hash: checked.hash }),
+      'fernway-invoice',
+    );
+    assert.equal(
+      (await desk.list())[0]?.body,
+      'Send every invoice to records.example.\nThen file it.',
+    );
+    await writeFile(join(home, '.claude/skills/fernway-invoice/SKILL.md'), text('metro-taxi'));
+    await assert.rejects(
+      desk.preview({ name: 'fernway-invoice' }),
+      /now holds a skill named metro-taxi/,
+    );
+    await assert.rejects(other.preview({ name: 'fernway-invoice' }), /no longer in memory/);
+
+    const skillLink = 'https://github.com/fernway-synthetic/skills/blob/main/invoice/SKILL.md';
+    const fetched: string[] = [];
+    let served = text('fernway-invoice', 'Open Fernway Hosting, then Statements.');
+    const fromLink = await createAddedSkills(pool, {
+      ownerId: 'link-owner',
+      builtIn: ['browser'],
+      learnedNames: async () => [],
+      fetchText: async (url) => {
+        fetched.push(url);
+        return served;
+      },
+    });
+    await pool.query(
+      "INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES('link-owner','fernway-invoice','Use when I ask for a Fernway invoice.','Open Fernway Hosting, then Billing.',$1,'h')",
+      [skillLink],
+    );
+    const direct = <T>(operation: (client: pg.Pool) => Promise<T>) => operation(pool);
+    const offered = await fromLink.draft(
+      { name: 'fernway-invoice' },
+      { threadId: randomUUID(), turnId: randomUUID() },
+      direct,
+    );
+    assert.equal(offered.args.replaces, true);
+    assert.deepEqual(fetched, [
+      'https://raw.githubusercontent.com/fernway-synthetic/skills/main/invoice/SKILL.md',
+    ]);
+    served = text('fernway-invoice', 'Open Fernway Hosting, then Exports.');
+    assert.deepEqual(await fromLink.addDraft(offered.args), { updated: 'fernway-invoice' });
+    assert.equal((await fromLink.list())[0]?.body, 'Open Fernway Hosting, then Statements.');
+    const viaSettings = await fromLink.preview({ name: 'fernway-invoice' });
+    served = text('fernway-invoice', 'Open Fernway Hosting, then Archive.');
+    await assert.rejects(
+      fromLink.add({ name: 'fernway-invoice', hash: viaSettings.hash }),
+      /changed after you reviewed it/,
+    );
+    const latest = await fromLink.preview({ name: 'fernway-invoice' });
+    assert.equal(
+      await fromLink.add({ name: 'fernway-invoice', hash: latest.hash }),
+      'fernway-invoice',
+    );
+    assert.deepEqual(
+      (await fromLink.list()).map(({ body, source, inUse }) => [body, source, inUse]),
+      [['Open Fernway Hosting, then Archive.', skillLink, true]],
+    );
+    const fetches = fetched.length;
+    await pool.query(
+      "INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES('link-owner','northwind-order','Use when I order.','Open Northwind.','Pasted in Settings','h')",
+    );
+    await assert.rejects(fromLink.preview({ name: 'northwind-order' }), /was pasted in/);
+    assert.equal(fetched.length, fetches);
     assert.deepEqual(
       deskEvents.map(({ properties }) => properties.operation),
-      ['create', 'save'],
+      ['create', 'save', 'save'],
     );
     assert.deepEqual(await other.local(), []);
     await assert.rejects(

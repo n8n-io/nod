@@ -25,6 +25,7 @@ const writtenByNod = 'Written by Nod in chat';
 const draftInput = z.union([
   z.object({ text: z.string().min(1).max(100_000) }).strict(),
   z.object({ url: z.string().min(1).max(2048) }).strict(),
+  z.object({ name: z.string().min(1).max(64) }).strict(),
 ]);
 const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
 const shellLanguages = new Set([
@@ -41,25 +42,18 @@ const shellLanguages = new Set([
   'cmd',
   'bat',
 ]);
-const missingTools = [
-  'Bash',
-  'Edit',
-  'MultiEdit',
-  'Write',
-  'Glob',
-  'Grep',
-  'NotebookEdit',
-  'TodoWrite',
-];
+const missingTools = ['NotebookEdit', 'TodoWrite'];
 const fileReference =
   /(?:^|[\s(`'"])((?:\.{0,2}\/)?[\w-]+(?:\/[\w.-]+)*\.(?:py|sh|bash|js|mjs|cjs|ts|rb|pl|ps1))(?=$|[\s)`'".,;:])/gm;
 const previewInput = z.union([
   z.object({ text: z.string().max(100_000) }).strict(),
   z.object({ path: z.string().max(1000) }).strict(),
+  z.object({ name: z.string().min(1).max(64) }).strict(),
 ]);
 const addInput = z.union([
   z.object({ text: z.string().max(100_000), hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
   z.object({ path: z.string().max(1000), hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+  z.object({ name: z.string().min(1).max(64), hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
 ]);
 export const localSkillFolders = ['.claude/skills', '.agents/skills', '.codex/skills'];
 const confirmInput = z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
@@ -478,7 +472,43 @@ export async function createAddedSkills(
     );
   }
 
-  async function sourceText(input: z.infer<typeof previewInput>) {
+  async function linkText(url: string, signal?: AbortSignal) {
+    if (!options.fetchText) fail('Nod cannot fetch links here.');
+    return options
+      .fetchText(skillFileUrl(url), signal)
+      .catch((error: unknown) =>
+        fail(
+          `The link could not be read: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+  }
+
+  async function refresh(name: string, signal?: AbortSignal) {
+    const current = (await row(name)) ?? fail('This skill is no longer in memory.', 404);
+    let result: AddedSkillPreview;
+    if (/^https:/.test(current.source))
+      result = previewSkill(await linkText(current.source, signal), current.source);
+    else {
+      const file = (await localFiles()).find((item) => item.path === current.source);
+      if (!file)
+        fail(
+          current.source.startsWith('~/')
+            ? 'That skill file is no longer in the folder.'
+            : 'This skill was pasted in, so it has no link or file to check. Paste the new version under Import.',
+          404,
+        );
+      result = previewSkill(await readFile(file.file, 'utf8'), file.path, file.folder);
+    }
+    if (result.name !== current.name)
+      fail(
+        `Its source now holds a skill named ${result.name}. Add that one under Import instead.`,
+        409,
+      );
+    if (same(result, current)) fail('This skill is up to date.', 409);
+    return replaceable(result);
+  }
+
+  async function sourceText(input: { text: string } | { path: string }) {
     if ('text' in input) return { text: input.text, source: pasted, folder: '' };
     const match =
       (await localFiles()).find((item) => item.path === input.path) ??
@@ -487,7 +517,9 @@ export async function createAddedSkills(
   }
 
   async function preview(raw: unknown) {
-    const { text, source, folder } = await sourceText(previewInput.parse(raw));
+    const input = previewInput.parse(raw);
+    if ('name' in input) return refresh(input.name);
+    const { text, source, folder } = await sourceText(input);
     return replaceable(previewSkill(text, source, folder));
   }
 
@@ -498,6 +530,7 @@ export async function createAddedSkills(
     signal?: AbortSignal,
   ) {
     const input = draftInput.parse(raw);
+    if ('name' in input) return saveDraft(await refresh(input.name, signal), lock);
     const said = (
       await pool.query<{ text: string }>(
         `SELECT m.text FROM messages m JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id AND t.source='user'
@@ -514,15 +547,7 @@ export async function createAddedSkills(
       );
       if (!said.some((message) => link.test(message)))
         fail('Nod fetches a skill only from a link the owner sent in this chat.');
-      if (!options.fetchText) fail('Nod cannot fetch links here.');
-      const address = skillFileUrl(input.url);
-      text = await options
-        .fetchText(address, signal)
-        .catch((error: unknown) =>
-          fail(
-            `The link could not be read: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        );
+      text = await linkText(input.url, signal);
       source = input.url;
     } else {
       text = input.text;
@@ -541,6 +566,13 @@ export async function createAddedSkills(
         );
       throw error;
     }
+    return saveDraft(result, lock);
+  }
+
+  async function saveDraft(
+    result: AddedSkillPreview,
+    lock: <T>(operation: (client: Pick<Pool, 'query'>) => Promise<T>) => Promise<T>,
+  ) {
     const id = randomUUID();
     await lock(async (client) => {
       await client.query(

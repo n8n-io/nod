@@ -12,6 +12,7 @@ import {
   MessageCircle,
   PenLine,
   Plus,
+  RefreshCw,
   Trash2,
   Undo2,
   X,
@@ -957,15 +958,24 @@ function AddedSkillDetail({
   onBack,
   onConfirm,
   onForget,
+  onUpdate,
 }: {
   skill: AddedSkill;
   onBack?: () => void;
   onConfirm(): Promise<void>;
   onForget(): Promise<void>;
+  onUpdate(hash: string): Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState('');
+  const [update, setUpdate] = useState<AddedSkillPreview | null>(null);
+  const checkable = /^(https:|~\/)/.test(skill.source);
+  const check = () =>
+    api<AddedSkillPreview>('/api/memory/added-skills/preview', {
+      method: 'POST',
+      body: JSON.stringify({ name: skill.name }),
+    });
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -984,17 +994,61 @@ function AddedSkillDetail({
         <MemoryMark stage="skills" />
         Added skill
       </p>
-      <h4 className="memory-text">{skillTitle(skill.name)}</h4>
-      <SkillDescription text={skill.description} />
-      <p className="memory-meta">{skillSource(skill.source)}</p>
+      {!update && (
+        <>
+          <h4 className="memory-text">{skillTitle(skill.name)}</h4>
+          <SkillDescription text={skill.description} />
+          <p className="memory-meta">{skillSource(skill.source)}</p>
+        </>
+      )}
       {!skill.inUse && (
         <Notice>
           This skill changed outside Nod. Nod won’t use it until you read it and confirm.
         </Notice>
       )}
-      <pre className="memory-skill-body">{skill.body}</pre>
+      {update ? (
+        <div className="memory-form">
+          <AddedSkillReview preview={update} />
+        </div>
+      ) : (
+        <pre className="memory-skill-body">{skill.body}</pre>
+      )}
       {error && <Notice>{error}</Notice>}
-      {forgetting ? (
+      {update ? (
+        <div className="memory-actions">
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                try {
+                  await onUpdate(update.hash);
+                  setUpdate(null);
+                } catch (cause) {
+                  if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
+                  setUpdate(await check());
+                  throw new Error(
+                    'The skill changed since you opened it. This is the new version.',
+                  );
+                }
+              })
+            }
+          >
+            Update skill
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setUpdate(null);
+              setError('');
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : forgetting ? (
         <div className="memory-confirm">
           <p>Forget this skill?</p>
           <div className="memory-actions">
@@ -1017,6 +1071,17 @@ function AddedSkillDetail({
             <Button size="sm" disabled={busy} onClick={() => void run(onConfirm)}>
               <Check size={15} aria-hidden="true" />
               Use this skill
+            </Button>
+          )}
+          {checkable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(async () => setUpdate(await check()))}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              Check for update
             </Button>
           )}
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(true)}>
@@ -1974,6 +2039,9 @@ export function Memory({
         await send(`/api/memory/added-skills/${addedSkill.name}`, 'DELETE');
         setChosen(undefined);
         focusList();
+      }}
+      onUpdate={async (hash) => {
+        await send('/api/memory/added-skills', 'POST', { name: addedSkill.name, hash });
       }}
     />
   ) : archivedSkill ? (
