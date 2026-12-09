@@ -115,7 +115,7 @@ const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='
  CASE WHEN m.role='assistant' AND m.turn_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages n
      WHERE n.owner_id=m.owner_id AND n.turn_id=m.turn_id AND n.role='assistant' AND (n.created_at,n.id)>(m.created_at,m.id))
    THEN (SELECT s.id FROM turn_events e JOIN turns t ON t.id=e.turn_id AND t.owner_id=m.owner_id
-     JOIN schedules s ON s.owner_id=m.owner_id AND s.id::text=e.detail AND s.bot_id IS NOT DISTINCT FROM m.bot_id
+     JOIN schedules s ON s.owner_id=m.owner_id AND s.id::text=e.detail
      WHERE e.turn_id=m.turn_id AND e.type='schedule_saved' ORDER BY e.created_at DESC LIMIT 1) END AS "scheduleId",
  CASE WHEN target.id IS NULL OR ${reactionReplySql('target')} THEN NULL ELSE COALESCE(
    CASE WHEN m.role='assistant' AND target.role='assistant' THEN (SELECT json_build_object('id',o.id,'role','user','text','','isQuote',false)
