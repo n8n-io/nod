@@ -4,6 +4,7 @@ import type { AppState, Message } from '../../shared/contracts';
 import {
   browserNotificationQuietTime,
   browserNotificationStatus,
+  type BrowserNotification,
   deliverBrowserNotification,
   subscribeBrowserNotifications,
   watchBrowserNotificationFocus,
@@ -25,7 +26,7 @@ export function useBrowserNotifications(ownerId: string, state: AppState | null)
       consentGeneration: 0,
       pending: undefined as Message | undefined,
       seen: new Set<string>(),
-      displayed: new Set<Notification>(),
+      displayed: new Set<BrowserNotification>(),
     }),
     [ownerId, state?.threadId],
   );
