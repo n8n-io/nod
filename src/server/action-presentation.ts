@@ -362,20 +362,7 @@ export function approvalContent(
   fields?: Array<{ label: string; value: string }>;
   body?: string;
   bodyCut?: true;
-  skillDraft?: string;
 } {
-  if (action === 'NOD_skill_add' && args && typeof args === 'object' && !Array.isArray(args)) {
-    const { draftId, name, source, replaces } = args as Record<string, unknown>;
-    const fields = [
-      ...words(name).map((value) => ({ label: 'Skill', value })),
-      ...words(source).map((value) => ({ label: 'From', value: value.slice(0, 300) })),
-      ...(replaces === true ? [{ label: 'Replaces', value: 'The skill you added' }] : []),
-    ];
-    return {
-      ...(fields.length ? { fields } : {}),
-      ...(typeof draftId === 'string' ? { skillDraft: draftId } : {}),
-    };
-  }
   if (
     /^(NOD_|CONNECTED_|mcp__)/.test(action) ||
     !args ||

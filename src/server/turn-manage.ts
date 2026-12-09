@@ -227,7 +227,7 @@ export function createTurnManage(options: {
         throw new Error('Only a chat message from the owner can add a skill.');
       if (!addedSkills) throw new Error('Adding skills is unavailable.');
       const { action: _action, ...input } = args;
-      const draft = await addedSkills.draft(
+      const { args: draft, message } = await addedSkills.draft(
         input,
         turn,
         (operation) => withTurnLock(turn.turnId, operation),
@@ -238,6 +238,11 @@ export function createTurnManage(options: {
         ...provenance,
         signal,
         admit,
+        presentation: {
+          question: message,
+          action: draft.replaces ? 'Update' : 'Add',
+          decline: 'Cancel',
+        },
         details: verdict.confirm ? { reason: verdict.reason } : {},
       });
     }

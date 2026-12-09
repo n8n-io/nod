@@ -2014,7 +2014,7 @@ test(
        CREATE TABLE messages(owner_id text, thread_id uuid, turn_id uuid, role text, text text, hidden_at timestamptz, created_at timestamptz DEFAULT now())`,
     );
     const thread = randomUUID();
-    const chatTurn = async (channel: string) => {
+    const chatTurn = async (channel: string, said = text('Telegram flow')) => {
       const turnId = randomUUID();
       await pool.query("INSERT INTO turns VALUES($1,'skill-owner',$2,'user',$3)", [
         turnId,
@@ -2023,7 +2023,7 @@ test(
       ]);
       await pool.query(
         "INSERT INTO messages(owner_id,thread_id,turn_id,role,text) VALUES('skill-owner',$1,$2,'user',$3)",
-        [thread, turnId, text('Telegram flow')],
+        [thread, turnId, said],
       );
       return { threadId: thread, turnId };
     };
@@ -2031,20 +2031,23 @@ test(
       Number((await pool.query('SELECT count(*) FROM added_skill_drafts')).rows[0].count);
     const unlocked = <T>(operation: (client: pg.Pool) => Promise<T>) => operation(pool);
     await assert.rejects(
-      added.draft({ text: text('Telegram flow') }, await chatTurn('telegram'), unlocked),
-      /only in the Nod app/,
-    );
-    await assert.rejects(
       added.draft({ text: text('Telegram flow') }, await chatTurn('web'), async () => {
         throw new Error('The turn was stopped.');
       }),
       /stopped/,
     );
     assert.equal(await drafts(), 0);
-    assert.equal(
-      (await added.draft({ text: text('Telegram flow') }, await chatTurn('web'), unlocked)).source,
-      'Pasted in chat',
+    const linked = text(
+      'Telegram flow',
+      '- Open [Fernway billing](https://pay.example/fernway) and pay.\n- Reply <b>done</b>.',
     );
+    const pasted = await added.draft(
+      { text: linked },
+      await chatTurn('telegram', linked),
+      unlocked,
+    );
+    assert.equal(pasted.args.source, 'Pasted in chat');
+    assert.doesNotMatch(pasted.message, /\]\(https|<b>/);
     assert.equal(await drafts(), 1);
     await pool.query("UPDATE added_skill_drafts SET created_at=now() - interval '2 days'");
     await added.index();
@@ -2052,19 +2055,17 @@ test(
 
     const newer = text('Fernway invoice', 'Open Fernway Hosting, then Invoices.');
     const stale = await added.draft({ text: newer }, await chatTurn('web'), unlocked);
-    assert.equal(stale.replaces, true);
-    await added.draftView(stale.draftId);
+    assert.equal(stale.args.replaces, true);
     await pool.query(
       "UPDATE added_skills SET body='Open Fernway Hosting, then Export.' WHERE name='fernway-invoice'",
     );
-    await assert.rejects(added.checkDraft(stale), /changed after you reviewed this/);
-    await assert.rejects(added.addDraft(stale), /changed after you reviewed this/);
+    await assert.rejects(added.checkDraft(stale.args), /changed after you reviewed this/);
+    await assert.rejects(added.addDraft(stale.args), /changed after you reviewed this/);
     await pool.query(
       "UPDATE added_skills SET body='Open Fernway Hosting, then Billing.' WHERE name='fernway-invoice'",
     );
     const chatUpdate = await added.draft({ text: newer }, await chatTurn('web'), unlocked);
-    await added.draftView(chatUpdate.draftId);
-    assert.deepEqual(await added.addDraft(chatUpdate), { updated: 'fernway-invoice' });
+    assert.deepEqual(await added.addDraft(chatUpdate.args), { updated: 'fernway-invoice' });
     assert.deepEqual(
       (await added.list()).map(({ name, body, inUse }) => [name, body, inUse]),
       [['fernway-invoice', 'Open Fernway Hosting, then Invoices.', true]],

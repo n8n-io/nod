@@ -1882,7 +1882,7 @@ test(
           [{ status: 'pending', resumed: false }],
         );
         await tap(approvalMessages.get(skill.question)!, true);
-        assert.equal(
+        assert.notEqual(
           (await pool.query('SELECT status FROM approvals WHERE id=$1', [skill.approvalId])).rows[0]
             .status,
           'pending',

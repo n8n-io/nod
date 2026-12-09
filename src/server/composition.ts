@@ -1762,7 +1762,7 @@ async function initializeApplication(
         );
       return result;
     },
-    async (action, args, expectedRevision, client, answered) => {
+    async (action, args, expectedRevision, client) => {
       if (
         ['NOD_browser', 'NOD_vault_allow', 'NOD_bug_report_send', 'NOD_workspace_command'].includes(
           action,
@@ -1771,8 +1771,7 @@ async function initializeApplication(
       )
         return;
       if (action === 'NOD_limits_update') limitsInput.parse(args);
-      else if (action === 'NOD_skill_add')
-        await addedSkills.checkDraft(args, client, false, answered);
+      else if (action === 'NOD_skill_add') await addedSkills.checkDraft(args, client);
       else if (action.startsWith('NOD_')) {
         if (
           ['NOD_schedule_update', 'NOD_schedule_pause', 'NOD_schedule_cancel'].includes(action) &&

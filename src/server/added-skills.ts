@@ -6,12 +6,15 @@ import { z } from 'zod';
 import {
   addedSkillChars,
   addedSkillDescriptionChars,
+  changedLines,
   skillDescriptionChars,
+  skillTitle,
   type AddedSkill,
   type AddedSkillPreview,
   type LocalSkill,
 } from '../shared/memory.ts';
 import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
+import { plainMarkdown } from './communication.ts';
 import { hiddenOrder, skillSlug, visibleText } from './learned-skills.ts';
 import { addedSkillBody, addedSkillDescription, skillName, unsafe } from './memory-tree.ts';
 
@@ -173,6 +176,91 @@ function shortened(text: string) {
   return `${(space > addedSkillDescriptionChars / 2 ? word.slice(0, space) : word).trimEnd()}…`;
 }
 
+function line(text: string, size: number) {
+  const flat = text
+    .replace(/(\*\*|__|`)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (flat.length <= size) return plainMarkdown(flat);
+  return `${plainMarkdown(
+    flat
+      .slice(0, size - 1)
+      .replace(/[\uD800-\uDBFF]$/, '')
+      .trimEnd(),
+  )}…`;
+}
+
+function skillSteps(body: string) {
+  let fenced = false;
+  const lines: string[] = [];
+  for (const raw of body.split('\n')) {
+    if (/^\s*(```|~~~)/.test(raw)) fenced = !fenced;
+    else if (!fenced && raw.trim()) lines.push(raw.trim());
+  }
+  const item = /^(?:[-*+]|\d+[.)])\s+(?=\S)/;
+  const items = lines.filter((text) => item.test(text)).map((text) => text.replace(item, ''));
+  return items.length ? items : lines.filter((text) => !/^(#|>|\||-{3,}|\*{3,})/.test(text));
+}
+
+export function skillMessage(preview: AddedSkillPreview) {
+  const steps = skillSteps(preview.body);
+  const count = steps.length ? ` · ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : '';
+  const source = /^https?:/.test(preview.source)
+    ? `From ${plainMarkdown(preview.source)}`
+    : plainMarkdown(preview.source);
+  const parts = [
+    `### ${plainMarkdown(skillTitle(preview.name))}\n${source}${count}`,
+    `> ${line(preview.description, skillDescriptionChars)}`,
+  ];
+  const replaces = preview.replaces;
+  if (replaces) {
+    const lines = replaces.body.split('\n').length * preview.body.split('\n').length;
+    const changes =
+      lines > 250_000
+        ? []
+        : changedLines(replaces.body, preview.body).filter((change) => change.text.trim());
+    parts.push(
+      [
+        replaces.source === preview.source
+          ? 'This replaces the skill you added.'
+          : `This replaces the skill you added from ${plainMarkdown(replaces.source)}.`,
+        ...(replaces.description === preview.description ? [] : ['When to use it changes too.']),
+      ].join(' '),
+    );
+    if (changes.length)
+      parts.push(
+        [
+          '**What changes**',
+          ...changes
+            .slice(0, 5)
+            .map(
+              (change) =>
+                `- ${change.kind === 'added' ? 'Adds' : 'Removes'}: ${line(change.text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''), 160)}`,
+            ),
+          ...(changes.length > 5 ? [`…and ${changes.length - 5} more changed lines.`] : []),
+        ].join('\n'),
+      );
+  } else if (steps.length)
+    parts.push(
+      [
+        '**First steps**',
+        ...steps.slice(0, 3).map((step, index) => `${index + 1}. ${line(step, 160)}`),
+      ].join('\n'),
+    );
+  if (steps.length > 3 || replaces)
+    parts.push(
+      `${!replaces ? `…and ${steps.length - 3} more. ` : ''}The full text is in Settings → Skills after you ${replaces ? 'update it' : 'add it'}.`,
+    );
+  const extra = [
+    ...preview.warnings,
+    ...(preview.leftOut.length ? [`Left out: ${preview.leftOut.join('; ')}.`] : []),
+    ...preview.notes,
+  ];
+  if (extra.length) parts.push(extra.map((text) => `- ${plainMarkdown(text)}`).join('\n'));
+  parts.push(replaces ? 'Update this skill?' : 'Add this skill?');
+  return parts.join('\n\n');
+}
+
 export function previewSkill(raw: string, source: string, folder = ''): AddedSkillPreview {
   const text = visibleText(raw.replace(/\r\n?/g, '\n')).trim();
   if (!text) fail('Paste the text of the skill.');
@@ -262,7 +350,6 @@ export async function createAddedSkills(
       owner_id text NOT NULL, id uuid NOT NULL, preview jsonb NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (owner_id, id)
     );
-    ALTER TABLE added_skill_drafts ADD COLUMN IF NOT EXISTS shown_at timestamptz;
   `);
   const owner = options.ownerId;
   const remembered = (operation: MemoryChange['operation'], actor: 'owner' | 'agent' = 'owner') =>
@@ -411,15 +498,6 @@ export async function createAddedSkills(
     signal?: AbortSignal,
   ) {
     const input = draftInput.parse(raw);
-    const turnRow = (
-      await pool.query<{ channel: string | null }>(
-        'SELECT channel FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3',
-        [turn.turnId, owner, turn.threadId],
-      )
-    ).rows[0];
-    if (!turnRow) fail('This turn is no longer running.');
-    if (turnRow.channel && turnRow.channel !== 'web')
-      fail('Nod can show the whole skill only in the Nod app. Ask there to add it.');
     const said = (
       await pool.query<{ text: string }>(
         `SELECT m.text FROM messages m JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id AND t.source='user'
@@ -476,48 +554,31 @@ export async function createAddedSkills(
       ]);
     });
     return {
-      draftId: id,
-      name: result.name,
-      source: result.source,
-      hash: result.hash,
-      ...(result.replaces ? { replaces: true } : {}),
+      args: {
+        draftId: id,
+        name: result.name,
+        source: result.source,
+        hash: result.hash,
+        ...(result.replaces ? { replaces: true } : {}),
+      },
+      message: skillMessage(result),
     };
   }
 
-  async function draftView(id: string) {
-    const row = (
-      await pool.query<{ preview: AddedSkillPreview }>(
-        'UPDATE added_skill_drafts SET shown_at=COALESCE(shown_at,now()) WHERE owner_id=$1 AND id=$2 RETURNING preview',
-        [owner, z.uuid().parse(id)],
-      )
-    ).rows[0];
-    return row?.preview ?? fail('This skill is no longer waiting to be added.', 404);
-  }
-
-  async function checkDraft(
-    raw: unknown,
-    client: Pick<Pool, 'query'> = pool,
-    take = false,
-    answered = take,
-  ) {
+  async function checkDraft(raw: unknown, client: Pick<Pool, 'query'> = pool, take = false) {
     const input = z
       .object({ draftId: z.uuid(), hash: z.string().regex(/^[0-9a-f]{64}$/) })
       .passthrough()
       .parse(raw);
     const row = (
-      await client.query<{ preview: AddedSkillPreview; shown: boolean }>(
+      await client.query<{ preview: AddedSkillPreview }>(
         take
-          ? 'DELETE FROM added_skill_drafts WHERE owner_id=$1 AND id=$2 RETURNING preview,shown_at IS NOT NULL AS shown'
-          : 'SELECT preview,shown_at IS NOT NULL AS shown FROM added_skill_drafts WHERE owner_id=$1 AND id=$2',
+          ? 'DELETE FROM added_skill_drafts WHERE owner_id=$1 AND id=$2 RETURNING preview'
+          : 'SELECT preview FROM added_skill_drafts WHERE owner_id=$1 AND id=$2',
         [owner, input.draftId],
       )
     ).rows[0];
     if (!row) fail('This skill is no longer waiting to be added.', 404);
-    if (answered && !row.shown)
-      fail(
-        'The owner has not seen this skill yet. They can open the card in the Nod app to see it.',
-        409,
-      );
     const skill = row.preview;
     keepable(skill);
     if (skill.replaces) {
@@ -682,7 +743,6 @@ export async function createAddedSkills(
     local,
     preview,
     draft,
-    draftView,
     checkDraft,
     addDraft,
     add,

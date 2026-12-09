@@ -166,6 +166,10 @@ function confirmationQuestion(value: string, data: unknown, bold = false) {
   return result + plain(text.slice(at));
 }
 
+export function plainMarkdown(value: string) {
+  return confirmationQuestion(value, undefined);
+}
+
 function scheduleConfirmation(data: unknown) {
   const definition = (data as { details?: { scheduleDefinition?: Record<string, unknown> } })
     .details?.scheduleDefinition;

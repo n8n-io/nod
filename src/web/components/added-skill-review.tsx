@@ -1,40 +1,15 @@
-import { useEffect, useState, type ComponentProps } from 'react';
-import { skillDescriptionChars, type AddedSkillPreview } from '../../shared/memory';
-import { api, errorMessage } from '../lib/api';
+import { useState } from 'react';
+import {
+  changedLines,
+  skillDescriptionChars,
+  skillTitle,
+  type AddedSkillPreview,
+} from '../../shared/memory';
 import { cn } from '../lib/utils';
-import { ApprovalCard, ApprovalFields } from './action-card';
-import { Button, Loading, Notice } from './ui';
+import { Button, Notice } from './ui';
 
 export const skillSource = (source: string) =>
   /^(~\/|https?:)/.test(source) ? `From ${source}` : source;
-
-export const skillTitle = (name: string) =>
-  `${name[0]!.toUpperCase()}${name.slice(1).replaceAll('-', ' ')}`;
-
-function changedLines(before: string, after: string) {
-  const a = before.split('\n');
-  const b = after.split('\n');
-  const common = a.map(() => new Array<number>(b.length + 1).fill(0));
-  common.push(new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      common[i]![j] =
-        a[i] === b[j]
-          ? common[i + 1]![j + 1]! + 1
-          : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
-  const lines: Array<{ kind: 'removed' | 'added'; text: string }> = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      i++;
-      j++;
-    } else if (j < b.length && (i === a.length || common[i]![j + 1]! > common[i + 1]![j]!))
-      lines.push({ kind: 'added', text: b[j++]! });
-    else lines.push({ kind: 'removed', text: a[i++]! });
-  }
-  return lines;
-}
 
 export function SkillDescription({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
@@ -109,46 +84,5 @@ export function AddedSkillReview({
         Nod reads this skill before a matching task. It can’t act on it without your OK.
       </p>
     </>
-  );
-}
-
-export function SkillApprovalCard({
-  approval,
-  disabled = false,
-  onAnswer,
-}: Omit<ComponentProps<typeof ApprovalCard>, 'children'>) {
-  const draftId = approval.state === 'pending' ? approval.skillDraft : undefined;
-  const [preview, setPreview] = useState<AddedSkillPreview | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!draftId) return;
-    const controller = new AbortController();
-    api<AddedSkillPreview>(`/api/memory/added-skills/drafts/${draftId}`, {
-      signal: controller.signal,
-    })
-      .then(setPreview)
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(errorMessage(cause));
-      });
-    return () => controller.abort();
-  }, [draftId]);
-  return (
-    <ApprovalCard
-      approval={approval}
-      disabled={disabled || Boolean(draftId && !preview)}
-      onAnswer={onAnswer}
-    >
-      {approval.fields && <ApprovalFields fields={approval.fields} />}
-      {draftId &&
-        (error ? (
-          <Notice>{error}</Notice>
-        ) : preview ? (
-          <div className="memory-form" data-analytics-private>
-            <AddedSkillReview preview={preview} source={false} />
-          </div>
-        ) : (
-          <Loading />
-        ))}
-    </ApprovalCard>
   );
 }

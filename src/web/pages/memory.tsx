@@ -35,6 +35,7 @@ import {
   type MemoryStatus,
   type MemoryUpdate,
   type MemoryView,
+  skillTitle,
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
 import {
@@ -53,12 +54,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
 import { Tooltip } from '../components/tooltip';
-import {
-  AddedSkillReview,
-  SkillDescription,
-  skillSource,
-  skillTitle,
-} from '../components/added-skill-review';
+import { AddedSkillReview, SkillDescription, skillSource } from '../components/added-skill-review';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { useSettingsDraft } from '../components/settings-drafts';
 import {
