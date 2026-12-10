@@ -44,7 +44,10 @@ import {
   Loading,
   Notice,
   SearchField,
+  Select,
   Switch,
+  Toggle,
+  ToggleGroup,
 } from '../components/ui';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
@@ -150,35 +153,29 @@ function Stages({
   disabled?: boolean;
 }) {
   return (
-    <div className="memory-stages" role="group" aria-label="Filter by status">
-      <button
-        type="button"
-        className="memory-stage"
-        disabled={disabled}
-        aria-pressed={!selected}
-        onClick={() => onSelect(null)}
-      >
+    <ToggleGroup
+      className="memory-stages"
+      aria-label="Filter by status"
+      value={[selected ?? 'all']}
+      disabled={disabled}
+      onValueChange={([value]) => onSelect(value && value !== 'all' ? value : null)}
+    >
+      <Toggle value="all" className="memory-stage">
         All
         <span className="memory-stage-count">
           {counts.tentative + counts.observed + counts.stated}
         </span>
-      </button>
+      </Toggle>
       {stages.map((stage) => (
         <Tooltip key={stage.id} content={stage.hint}>
-          <button
-            type="button"
-            className="memory-stage"
-            disabled={disabled}
-            aria-pressed={selected === stage.id}
-            onClick={() => onSelect(selected === stage.id ? null : stage.id)}
-          >
+          <Toggle value={stage.id} className="memory-stage">
             <MemoryMark stage={stage.id} />
             {stage.label}
             <span className="memory-stage-count">{counts[stage.id]}</span>
-          </button>
+          </Toggle>
         </Tooltip>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 
@@ -961,7 +958,7 @@ function AddNote({
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="memory-dialog" aria-describedby={undefined} data-analytics-private>
+      <DialogContent className="memory-dialog" data-analytics-private>
         <DialogTitle>Add a note</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
           <textarea
@@ -976,17 +973,12 @@ function AddNote({
           />
           <div className="memory-dialog-row">
             <Field label="Kind">
-              <select
+              <Select
                 className="input"
+                options={memoryAreas.map((value) => ({ value, label: areaLabels[value] }))}
                 value={area}
-                onChange={(event) => setArea(event.target.value as MemoryArea)}
-              >
-                {memoryAreas.map((value) => (
-                  <option key={value} value={value}>
-                    {areaLabels[value]}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setArea}
+              />
             </Field>
             <Field label="Keep until">
               <input
@@ -1073,10 +1065,7 @@ function ImportNotes({
       <DialogContent
         className="memory-dialog memory-import"
         data-analytics-private
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          copyButton.current?.focus();
-        }}
+        initialFocus={copyButton}
       >
         <DialogTitle>
           {!result ? 'Import memory' : result.added ? 'Memory imported' : 'Nothing new to add'}

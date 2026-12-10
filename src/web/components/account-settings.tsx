@@ -153,7 +153,7 @@ export function AccountSettings({
         [...overlays].some(
           (overlay) =>
             !overlay.closest('[hidden], [inert]') &&
-            overlay.dataset.state !== 'closed' &&
+            !overlay.hasAttribute('data-closed') &&
             overlay.getClientRects().length &&
             getComputedStyle(overlay).visibility !== 'hidden',
         )
@@ -542,13 +542,7 @@ export function AccountSettings({
           }
         }}
       >
-        <DialogContent
-          className="settings-review-dialog"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            reviewTitle.current?.focus();
-          }}
-        >
+        <DialogContent className="settings-review-dialog" initialFocus={reviewTitle}>
           <DialogTitle ref={reviewTitle} tabIndex={-1}>
             {exitAction.current ? 'Save your changes?' : 'Unsaved changes'}
           </DialogTitle>

@@ -849,8 +849,8 @@ function AvatarMenu({
                 if (file) save(resizedImage(file).then(uploadAvatar), 'Avatar updated');
               }}
             />
-            <Button asChild variant="secondary" size="sm">
-              <span>Choose image…</span>
+            <Button render={<span />} variant="secondary" size="sm">
+              Choose image…
             </Button>
           </label>
           <span className="avatar-hint">PNG or JPG, square works best.</span>
@@ -1053,9 +1053,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
         error={error}
         onClearError={() => setError('')}
         onOpenChange={setOpen}
-        onCloseAutoFocus={(event) => {
-          if (createdBot.current) event.preventDefault();
-        }}
+        finalFocus={() => !createdBot.current}
         onSubmit={({ name: nextName, avatar: nextAvatar }) => create(nextName, nextAvatar)}
       />
     );
@@ -1065,9 +1063,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
       <DialogContent
         className="new-bot-dialog"
         aria-describedby={undefined}
-        onCloseAutoFocus={(event) => {
-          if (createdBot.current) event.preventDefault();
-        }}
+        finalFocus={() => !createdBot.current}
       >
         <DialogTitle>Style your Nod</DialogTitle>
         <form

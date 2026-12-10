@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   clayCanWear,
   clayCanWearItem,
@@ -48,7 +48,7 @@ export function ClayAvatarDialog({
   onClearError,
   onSubmit,
   onOpenChange,
-  onCloseAutoFocus,
+  finalFocus,
 }: {
   open: boolean;
   mode: 'create' | 'edit';
@@ -63,7 +63,7 @@ export function ClayAvatarDialog({
   onClearError?(): void;
   onSubmit(next: { name: string; avatar: string }): Promise<void> | void;
   onOpenChange(open: boolean): void;
-  onCloseAutoFocus?(event: Event): void;
+  finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
 }) {
   const [draft, setDraft] = useState<ClayAvatarConfig>(() => toClayDraft(avatar, fallbackAvatar));
   const [name, setName] = useState(initialName);
@@ -160,12 +160,12 @@ export function ClayAvatarDialog({
       <DialogContent
         className="clay-dialog"
         aria-describedby={undefined}
-        onCloseAutoFocus={onCloseAutoFocus}
-        onOpenAutoFocus={(event) => {
-          if (mode === 'create') return;
-          event.preventDefault();
-          (event.currentTarget as HTMLElement).focus();
-        }}
+        finalFocus={finalFocus}
+        initialFocus={
+          mode === 'create'
+            ? undefined
+            : () => document.querySelector<HTMLElement>('.dialog-content.clay-dialog')
+        }
       >
         <form
           className="clay-dialog-form"

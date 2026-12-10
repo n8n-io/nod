@@ -89,7 +89,11 @@ export function Sidebar({
       if (
         event
           .composedPath()
-          .some((target) => target instanceof Element && Boolean(target.closest('[role="dialog"]')))
+          .some(
+            (target) =>
+              target instanceof Element &&
+              Boolean(target.closest('[role="dialog"],[role="alertdialog"]')),
+          )
       )
         return;
       event.preventDefault();

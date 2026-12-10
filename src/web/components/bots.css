@@ -1210,10 +1210,10 @@ button.panel-row-head {
 .dialog-overlay:has(+ .new-bot-dialog) {
   animation: bot-fade 200ms ease;
 }
-.new-bot-dialog[data-state='open'] {
+.new-bot-dialog[data-open] {
   animation: new-bot-in 240ms var(--ease-enter);
 }
-.new-bot-dialog[data-state='closed'] {
+.new-bot-dialog[data-closed] {
   animation: new-bot-out 150ms var(--ease-enter);
 }
 .new-bot-dialog .notice {
@@ -1245,10 +1245,10 @@ button.panel-row-head {
   .new-bot-dialog .notice {
     animation: none;
   }
-  .new-bot-dialog[data-state='open'] {
+  .new-bot-dialog[data-open] {
     animation-name: bot-fade;
   }
-  .new-bot-dialog[data-state='closed'] {
+  .new-bot-dialog[data-closed] {
     animation-name: new-bot-fade-out;
   }
   .new-bot-dialog form > .button:active:not(:disabled) {

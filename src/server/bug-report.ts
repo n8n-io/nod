@@ -631,7 +631,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
         return {
           selection: selectedModel(row.selection),
           schedule: selectedModel(routes.schedule),
-          background: selectedModel(routes.background),
         };
       },
       [options.ownerId],
