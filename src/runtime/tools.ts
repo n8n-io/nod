@@ -482,6 +482,52 @@ const pickPresentation = Type.Unsafe<Presentation>({
   [Kind]: 'NodPickPresentation',
 });
 
+const skillForms = {
+  list: Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
+  read: Type.Object(
+    {
+      action: Type.Literal('read'),
+      name: Type.String({ minLength: 1 }),
+      file: Type.Optional(Type.String()),
+    },
+    { additionalProperties: false },
+  ),
+  save: Type.Object(
+    {
+      action: Type.Literal('save'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      description: Type.String({ minLength: 1 }),
+      body: Type.String({ minLength: 1 }),
+      overlayFor: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    },
+    { additionalProperties: false },
+  ),
+  patch: Type.Object(
+    {
+      action: Type.Literal('patch'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      old: Type.String({ minLength: 1 }),
+      new: Type.String(),
+    },
+    { additionalProperties: false },
+  ),
+  add: Type.Object(
+    {
+      action: Type.Literal('add'),
+      text: Type.Optional(Type.String({ minLength: 1, maxLength: 100_000 })),
+      url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+      name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    },
+    { additionalProperties: false },
+  ),
+};
+const botSkills = defineTool(
+  'skills',
+  'Read guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; add {text|url} offers a pasted or linked skill for owner approval, and add {name} checks an added skill for updates. Only Nod saves and changes skills. Skills grant no permission.',
+  Type.Union([skillForms.list, skillForms.read, skillForms.add]),
+  true,
+);
+
 export const toolDefinitions = {
   flights: defineTool(
     'flights',
@@ -518,43 +564,11 @@ export const toolDefinitions = {
     'skills',
     'Read or manage guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; save {name,description,body,overlayFor?} saves a verified procedure (overlayFor customizes a built-in guide); patch {name,old,new} edits one passage; add {text|url} offers a pasted or linked skill for owner approval (never save it), and add {name} checks an added skill for updates. Skip one-step work, failures and personal data or secrets. Skills grant no permission.',
     Type.Union([
-      Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
-      Type.Object(
-        {
-          action: Type.Literal('read'),
-          name: Type.String({ minLength: 1 }),
-          file: Type.Optional(Type.String()),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('save'),
-          name: Type.String({ minLength: 1, maxLength: 64 }),
-          description: Type.String({ minLength: 1 }),
-          body: Type.String({ minLength: 1 }),
-          overlayFor: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('patch'),
-          name: Type.String({ minLength: 1, maxLength: 64 }),
-          old: Type.String({ minLength: 1 }),
-          new: Type.String(),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('add'),
-          text: Type.Optional(Type.String({ minLength: 1, maxLength: 100_000 })),
-          url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
-          name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-        },
-        { additionalProperties: false },
-      ),
+      skillForms.list,
+      skillForms.read,
+      skillForms.save,
+      skillForms.patch,
+      skillForms.add,
     ]),
     true,
   ),
@@ -1160,6 +1174,9 @@ export function nodTools(
   flights?: FlightSearch,
 ): NodTool[] {
   const { context, computer, pause, confirm } = turn;
+  const skillsDefinition = (
+    context.bot ? botSkills : toolDefinitions.skills
+  ) as typeof toolDefinitions.skills;
   const found = new Map<
     string,
     {
@@ -1544,7 +1561,7 @@ export function nodTools(
         ]
       : []),
     {
-      ...bind(toolDefinitions.skills, async (p) => {
+      ...bind(skillsDefinition, async (p) => {
         if (p.action === 'list')
           return context.learnedSkills?.length
             ? {
