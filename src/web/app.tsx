@@ -32,6 +32,7 @@ import { FeedbackDialog } from './components/feedback';
 import { createFeedbackCapture } from './lib/feedback-capture';
 import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
 import { appPagePath, preparedWorkId } from '../shared/app-links';
+import { parseClayAvatar } from '../shared/clay-avatar';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, AccountUpdate, SessionResponse } from '../shared/account';
 import type { useSession } from './hooks/use-session';
@@ -174,6 +175,7 @@ function Workspace({
   const bots = state?.bots ?? [];
   const openBot = bots.find((bot) => bot.id === openBotId);
   const inSettings = path.startsWith('/settings') || path === '/usage' || path === '/vault';
+  const chatTone = openBot ? parseClayAvatar(openBot.avatar)?.color : undefined;
   useEffect(() => {
     const changed = () => void refresh();
     window.addEventListener('nod:bots-changed', changed);
@@ -282,6 +284,7 @@ function Workspace({
   return (
     <div
       ref={shell}
+      data-tone={chatTone}
       className={`app-shell${entering ? ' shell-entering' : ''}${inSettings ? ' settings-open' : ''}`}
     >
       <PanelProvider

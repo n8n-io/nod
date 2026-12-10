@@ -202,3 +202,70 @@ body {
   color: var(--foreground);
   background: var(--canvas);
 }
+
+.app-shell[data-tone='tangerine'] {
+  --tone-l: 0.79;
+  --tone-c: 0.14;
+  --tone-h: 55;
+}
+.app-shell[data-tone='butter'] {
+  --tone-l: 0.88;
+  --tone-c: 0.14;
+  --tone-h: 96;
+}
+.app-shell[data-tone='leaf'] {
+  --tone-l: 0.81;
+  --tone-c: 0.15;
+  --tone-h: 142;
+}
+.app-shell[data-tone='mint'] {
+  --tone-l: 0.82;
+  --tone-c: 0.1;
+  --tone-h: 183;
+}
+.app-shell[data-tone='sky'] {
+  --tone-l: 0.79;
+  --tone-c: 0.11;
+  --tone-h: 238;
+}
+.app-shell[data-tone='iris'] {
+  --tone-l: 0.75;
+  --tone-c: 0.13;
+  --tone-h: 292;
+}
+.app-shell[data-tone='ink'] {
+  --tone-l: 0.75;
+  --tone-c: 0;
+  --tone-h: 0;
+}
+
+.app-shell[data-tone]:not([data-tone='pink']) {
+  --accent: oklch(0.44 calc(var(--tone-c) * 0.85) var(--tone-h));
+  --accent-soft: oklch(0.95 calc(var(--tone-c) * 0.25) var(--tone-h));
+  --accent-border: oklch(0.86 calc(var(--tone-c) * 0.5) var(--tone-h));
+  --link: var(--accent);
+  --link-hover: oklch(0.34 calc(var(--tone-c) * 0.8) var(--tone-h));
+  --ring: var(--accent);
+  --primary: oklch(var(--tone-l) var(--tone-c) var(--tone-h));
+  --primary-hover: oklch(0.9 calc(var(--tone-c) * 0.5) var(--tone-h));
+  --primary-pressed: oklch(0.86 calc(var(--tone-c) * 0.6) var(--tone-h));
+  --chat-sent: oklch(0.9 calc(var(--tone-c) * 0.45) var(--tone-h));
+  --focus-border: color-mix(in srgb, var(--primary) 55%, var(--border));
+  --focus-halo: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+  --selection: var(--chat-sent);
+  --chart-1: var(--primary);
+  --chart-3: var(--accent);
+  --chart-5: var(--accent-border);
+  --chart-7: var(--link-hover);
+  --chart-9: var(--chat-sent);
+  --chart-line-1: var(--accent);
+  --chart-line-3: color-mix(in srgb, var(--accent) 30%, var(--primary));
+}
+
+:root[data-theme='dark'] .app-shell[data-tone]:not([data-tone='pink']) {
+  --accent: oklch(0.83 calc(var(--tone-c) * 0.85) var(--tone-h));
+  --accent-soft: oklch(0.32 calc(var(--tone-c) * 0.45) var(--tone-h));
+  --accent-border: oklch(0.42 calc(var(--tone-c) * 0.6) var(--tone-h));
+  --link-hover: oklch(0.92 calc(var(--tone-c) * 0.45) var(--tone-h));
+  --chat-sent: oklch(0.34 calc(var(--tone-c) * 0.55) var(--tone-h));
+}
