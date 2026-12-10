@@ -76,7 +76,7 @@ import {
 } from './updates.mjs';
 import { connectFlatpakPortal, createFlatpakUpdater } from './flatpak-update.mjs';
 import { clearInstalledWindowsUpdates, startWindowsInstall } from './windows-update.mjs';
-import { appOpenPath } from './app-links.mjs';
+import { appOpenPath, appWindowPath } from './app-links.mjs';
 import { trustSystemCertificates } from './system-certificates.mjs';
 import {
   launchedInBackground,
@@ -1280,16 +1280,7 @@ function saveEngineDownload(event, item, sender, frame) {
 function trustedAppURL(value) {
   try {
     const url = new URL(value);
-    return (
-      url.origin === engineOrigin &&
-      (appOpenPath(`nod://open${url.pathname}`, appPages) !== null ||
-        ['/onboarding', '/you', '/memory', '/trust', '/browser', '/privacy', '/privacy/'].includes(
-          url.pathname,
-        ) ||
-        /^\/(vault|credentials|payments|approvals|browser-connect)\/[A-Za-z0-9_-]+\/?$/.test(
-          url.pathname,
-        ))
-    );
+    return url.origin === engineOrigin && appWindowPath(url.pathname, appPages);
   } catch {
     return false;
   }
