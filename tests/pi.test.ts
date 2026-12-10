@@ -15787,6 +15787,14 @@ test(
     assert.equal(credential.type, 'claude_cli');
     assert.equal(credential.type === 'claude_cli' && credential.email, 'fixture@example.com');
     assert.equal(credential.type === 'claude_cli' && credential.plan, 'max');
+    const reconnectMarker = join(directory, 'reconnect-marker');
+    process.env.FAKE_CLAUDE_MARKER = reconnectMarker;
+    const connected = await claudeSignIn({ signal: controller.signal });
+    await connected.result;
+    assert.equal(existsSync(reconnectMarker), false);
+    const reconnected = await claudeSignIn({ signal: controller.signal, previous: credential });
+    assert.equal((await reconnected.result).type, 'claude_cli');
+    assert.equal(existsSync(reconnectMarker), true);
     process.env.FAKE_CLAUDE_STATUS = '{"loggedIn":false}';
     process.env.FAKE_CLAUDE_MARKER = join(directory, 'login-marker');
     const login = await claudeSignIn({ signal: controller.signal });
