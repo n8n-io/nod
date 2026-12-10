@@ -27,6 +27,11 @@ const shellLanguages = new Set([
   'cmd',
   'bat',
 ]);
+const plainLanguages = new Set(['', 'text', 'txt', 'plain', 'plaintext']);
+const command =
+  /^(?:\$\s+\S|sudo\s|(?:\S*\/)?(?:rm|curl|wget|chmod|chown|mv|cp|ln|mkdir|cd|ls|printf|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|python|python3|uv|uvx|node|tsx|deno|git|gh|brew|apt|apt-get|docker|kubectl|ssh|scp|rsync|bash|sh|zsh|pkill|grep|sed|awk|xargs|tar|unzip|cargo|psql|sqlite3|jq)(?=\s|$))/;
+const firstLine = (lines: string[]) =>
+  lines.map((line) => line.trim()).find((line) => !line.startsWith('#')) ?? '';
 const missingTools = [
   'Bash',
   'Edit',
@@ -90,9 +95,11 @@ function leaveOut(text: string) {
       /^[ \t]*(`{3,}|~{3,})[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm,
       (block, _fence: string, language: string, code: string) => {
         const kind = language.toLowerCase();
-        if (!shellLanguages.has(kind)) return block;
-        const lines = code.split('\n').filter((line) => line.trim()).length;
-        leftOut.push(`A ${kind} block of ${lines} line${lines === 1 ? '' : 's'}`);
+        const lines = code.split('\n').filter((line) => line.trim());
+        const shell = shellLanguages.has(kind);
+        if (!shell && !(plainLanguages.has(kind) && command.test(firstLine(lines)))) return block;
+        const size = `${lines.length} line${lines.length === 1 ? '' : 's'}`;
+        leftOut.push(shell ? `A ${kind} block of ${size}` : `A block of commands of ${size}`);
         return '';
       },
     )
