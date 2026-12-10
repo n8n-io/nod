@@ -175,6 +175,32 @@ TEST_DATABASE_URL=postgres://nod:nod@127.0.0.1:55432/nod pnpm exec tsx --test te
 
 CI runs it with the other tests whenever a change reaches the code it imports. Capability evals grade related outcomes with a real model every night, such as `two-requests-flight-then-tickets` for two requests in a row and `send-it-after-a-draft` for a send that needs no second question. See [evals](/contribute/evals/).
 
+## Web UI journeys
+
+Run the Playwright tests against the built web app:
+
+```sh title="Terminal"
+pnpm test:ui
+```
+
+The command installs Chromium, builds the web app, and starts PostgreSQL in a temporary directory. It stops PostgreSQL and removes the directory after the suite finishes. Set `TEST_DATABASE_URL` to use an existing disposable database instead.
+
+Each test starts its own server with a scripted model and a fresh database schema. The journeys cover onboarding and the first reply, live chat and reload, stopping a turn or an individual task, approval decisions across reloads, and scheduled run history. Failure screenshots are saved under `.local/playwright/`. On relevant changes, CI runs the same suite and attaches any failure screenshots to the workflow run as `ui-failure-screenshots` for seven days. To run one spec, pass its path to the same command:
+
+```sh title="Terminal"
+pnpm test:ui tests/ui/tasks.spec.ts
+```
+
+### Extend the UI suite
+
+- **Choose a user journey.** Use Playwright when a regression spans the rendered UI and the server, such as a confirmed action becoming available again after reload. Group specs under `tests/ui/` by the behavior they cover. Tasks and schedules have separate specs even though both use the Scheduled screen.
+- **Name the test for the user outcome.** Give distinct actions and outcomes their own tests. Approving a pause and skipping it share the setup for a pending card, but each test describes its own decision and checks its effect.
+- **Use named steps when they explain a failure.** In a longer journey, group an action and its immediate assertions in `await test.step(...)`. For example, “Stopping the parcel task leaves the train task working” covers clicking Stop and checking both cards. Keep short journeys direct. The title, actions, and assertions should tell the story once.
+- **Give each test its own state.** Import `test` from `./fixtures/index.ts`. Fixtures own setup and teardown. Share expensive infrastructure such as PostgreSQL at worker scope. Keep the browser context, Nod server, and schema isolated per test. Use the scripted model and synthetic data throughout.
+- **Arrange through the harness and act through the UI.** For example, start two gated tasks through `nod.send()`, then click the Stop control on one task. Use role and label locators first. When controls repeat, identify the intended card before selecting its button.
+- **Give selectors a home.** Page objects in `tests/ui/pages/` own navigation and screen-level actions. Keep a component object in its owning page’s file and scope its actions to a root locator. Extract it to a shared module when a second page uses the same component. For example, `scheduled.task(title)` returns a `TaskCard` with `stop()` and a `status` locator. Keep expected outcomes in the spec.
+- **Wait for the outcome.** Use Playwright assertions such as `await expect(card.status).toHaveText('Stopped')`. Use harness gates to control concurrent work and release it explicitly. For a property the screen cannot prove, such as an approval committing once, check the matching record by ID and revision. Avoid fixed sleeps.
+
 ## Manual acceptance harness
 
 [`scripts/e2e-nod.ts`](https://github.com/n8n-io/nod/blob/main/scripts/e2e-nod.ts) runs manual scenarios with a configured model key, disposable local database schema, and isolated browser and workspace containers. The harness supplies memory and classification curators. Its onboarding and trust reviews use the selected model at `medium`, as production does, or the model's first advertised level if it doesn't support `medium`. You can check typed approval, decline, and expiry through the configured application path. Without a `nod-workspace` container, set `NOD_E2E_NETWORK` to a Docker network you created for the harness and `NOD_E2E_WORKSPACE_IMAGE` to a workspace image, such as `nod-eval-workspace:latest`. Automated tests use synthetic curators and actions. They never call a live model or connected account.
