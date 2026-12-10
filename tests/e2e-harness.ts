@@ -56,6 +56,7 @@ const requestData = (text: string) => {
 
 function scriptedReply(messages: Entry[]): {
   hold?: string;
+  partial?: string;
   call?: { name: string; arguments: Parameters<typeof fauxToolCall>[1] };
   text?: string;
 } {
@@ -94,6 +95,26 @@ function scriptedReply(messages: Entry[]): {
   });
   const said = pending.map((request) => request.text).join(' / ');
   const usedBotTool = calls.some((call) => call.includes('tools.bot('));
+  if (!task && !background) {
+    if (said.startsWith('Help me create a schedule.'))
+      return { text: 'What would you like to schedule?' };
+    const schedule = /^schedule: (.+)$/.exec(said);
+    if (schedule)
+      return calls.some((call) => call.includes('schedule_create'))
+        ? { text: `Scheduled ${schedule[1]}` }
+        : {
+            call: tool('nod', {
+              action: 'schedule_create',
+              args: {
+                title: schedule[1],
+                prompt: schedule[1],
+                kind: 'once',
+                runAt: new Date(Date.now() + 2_000).toISOString(),
+                timeZone: 'UTC',
+              },
+            }),
+          };
+  }
   if (bot && !task && !background && !said.startsWith('task:')) {
     const steer = /^steer: ([0-9a-f-]{36})$/.exec(said);
     if (steer)
@@ -125,22 +146,6 @@ function scriptedReply(messages: Entry[]): {
     const rename = /^rename yourself: (.+)$/.exec(said);
     if (rename && !usedBotTool)
       return { call: tool('bot', { action: 'update', id: bot.id, name: rename[1] }) };
-    const schedule = /^schedule: (.+)$/.exec(said);
-    if (schedule)
-      return calls.some((call) => call.includes('schedule_create'))
-        ? { text: `Scheduled ${schedule[1]}` }
-        : {
-            call: tool('nod', {
-              action: 'schedule_create',
-              args: {
-                title: schedule[1],
-                prompt: schedule[1],
-                kind: 'once',
-                runAt: new Date(Date.now() + 2_000).toISOString(),
-                timeZone: 'UTC',
-              },
-            }),
-          };
     return {
       hold: said.startsWith('hold:') ? said : undefined,
       text: `${bot.name}: ${said} | note ${note} | bots ${bots.map(({ name }) => name).join(',')}`,
@@ -269,6 +274,12 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
             intent: 'final',
           }),
         };
+  if (said === 'Plan the week')
+    return {
+      partial: 'Start with Monday.',
+      hold: said,
+      text: 'Start with Monday. Then plan Tuesday.',
+    };
   const unacknowledged = pending.find(
     (request) =>
       request.id &&
@@ -441,6 +452,12 @@ async function serve() {
             void (async () => {
               const next = scriptedReply(request.messages as Entry[]);
               const signal = (streamOptions as { signal?: AbortSignal } | undefined)?.signal;
+              if (next.partial) {
+                const partial = fauxAssistantMessage(next.partial);
+                stream.push({ type: 'start', partial });
+                stream.push({ type: 'text_start', contentIndex: 0, partial });
+                stream.push({ type: 'text_delta', contentIndex: 0, delta: next.partial, partial });
+              }
               if (next.hold && !(await waitForGate(gate(directory, next.hold), signal))) {
                 const aborted = fauxAssistantMessage('', { stopReason: 'aborted' });
                 stream.push({ type: 'error', reason: 'aborted', error: aborted });
@@ -456,7 +473,20 @@ async function serve() {
                 { model, context: request, message, startedAt },
                 { source: 'agent' },
               );
-              stream.push({ type: 'start', partial: message });
+              if (next.partial) {
+                stream.push({
+                  type: 'text_delta',
+                  contentIndex: 0,
+                  delta: next.text!.slice(next.partial.length),
+                  partial: message,
+                });
+                stream.push({
+                  type: 'text_end',
+                  contentIndex: 0,
+                  content: next.text!,
+                  partial: message,
+                });
+              } else stream.push({ type: 'start', partial: message });
               stream.push({
                 type: 'done',
                 reason: next.call ? 'toolUse' : 'stop',

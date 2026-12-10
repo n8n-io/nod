@@ -21,6 +21,10 @@ export class ChatPage {
     };
   }
 
+  get streamingReply() {
+    return this.page.getByRole('article', { name: 'Nod is responding', exact: true });
+  }
+
   assistantMessage(text: string) {
     return this.page.getByRole('article', { name: 'Nod', exact: true }).filter({ hasText: text });
   }

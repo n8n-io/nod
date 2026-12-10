@@ -7,6 +7,10 @@ export class ScheduledPage {
     await this.page.goto('/tasks');
   }
 
+  async newSchedule() {
+    await this.page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  }
+
   async openPastRun(title: string) {
     await this.page.getByRole('group').getByRole('button', { name: title, exact: true }).click();
   }
