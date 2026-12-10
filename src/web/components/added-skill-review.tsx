@@ -7,29 +7,52 @@ import {
 } from '../../shared/memory';
 import { cn } from '../lib/utils';
 import { ChevronDown, FileCode } from './icons';
-import { Button, Notice } from './ui';
+import { Notice } from './ui';
 
-export const skillSource = (source: string) =>
-  /^(~\/|https?:)/.test(source) ? `From ${source}` : source;
+const skillSource = (source: string) => (/^(~\/|https?:)/.test(source) ? `From ${source}` : source);
 
-export function SkillDescription({ text }: { text: string }) {
+function SkillDescription({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.length > skillDescriptionChars;
   return (
-    <>
-      <p className={cn('memory-meta', long && !open && 'memory-skill-description')}>{text}</p>
+    <div className="memory-skill-quote">
+      <p className={cn(long && !open && 'memory-skill-description')}>{text}</p>
       {long && (
-        <Button
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
           className="memory-skill-more"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           {open ? 'Show less' : 'Show more'}
-        </Button>
+        </button>
       )}
+    </div>
+  );
+}
+
+export function SkillHeader({
+  name,
+  description,
+  source,
+  leftOut = [],
+}: {
+  name: string;
+  description: string;
+  source?: string;
+  leftOut?: string[];
+}) {
+  const meta = [
+    ...(source ? [skillSource(source)] : []),
+    ...(leftOut.length ? [`Left out: ${leftOut.join(', ')}`] : []),
+  ];
+  return (
+    <>
+      <div className="memory-skill-head">
+        <h4 className="memory-text">{skillTitle(name)}</h4>
+        {meta.length > 0 && <p className="memory-skill-meta">{meta.join(' · ')}</p>}
+      </div>
+      <SkillDescription text={description} />
     </>
   );
 }
@@ -40,7 +63,8 @@ export function SkillBody({ text, label = 'SKILL.md' }: { text: string; label?: 
       <summary>
         <span className="memory-skill-file-name">
           <FileCode size={14} aria-hidden="true" />
-          {label} · {text.length.toLocaleString('en-US')} characters
+          <span translate="no">{label}</span> · {text.length.toLocaleString()}
+          {'\u00a0'}characters
         </span>
         <span className="memory-skill-file-toggle">
           <span className="memory-skill-file-view">View</span>
@@ -48,7 +72,9 @@ export function SkillBody({ text, label = 'SKILL.md' }: { text: string; label?: 
           <ChevronDown size={14} aria-hidden="true" />
         </span>
       </summary>
-      <pre className="memory-skill-code">{text}</pre>
+      <pre className="memory-skill-code" translate="no">
+        {text}
+      </pre>
     </details>
   );
 }
@@ -64,9 +90,12 @@ export function AddedSkillReview({
   const diff = replaces ? changedLines(replaces.body, preview.body) : null;
   return (
     <>
-      <h4 className="memory-text">{skillTitle(preview.name)}</h4>
-      <SkillDescription text={preview.description} />
-      {source && <p className="memory-meta">{skillSource(preview.source)}</p>}
+      <SkillHeader
+        name={preview.name}
+        description={preview.description}
+        source={source ? preview.source : undefined}
+        leftOut={preview.leftOut}
+      />
       {replaces && (
         <div className="memory-skill-changes">
           <p className="memory-meta">
@@ -100,17 +129,14 @@ export function AddedSkillReview({
       {preview.warnings.map((warning) => (
         <Notice key={warning}>{warning}</Notice>
       ))}
-      {preview.leftOut.length > 0 && (
-        <p className="memory-meta">Left out: {preview.leftOut.join('; ')}.</p>
-      )}
       {preview.notes.map((note) => (
-        <p key={note} className="memory-meta">
+        <p key={note} className="memory-skill-meta">
           {note}
         </p>
       ))}
       <SkillBody text={preview.body} label={replaces ? 'New SKILL.md' : 'SKILL.md'} />
-      <p className="memory-meta">
-        Nod reads this skill before a matching task. It can’t act on it without your OK.
+      <p className="memory-skill-meta">
+        Nod reads it before a matching task and can’t act on it without your OK.
       </p>
     </>
   );

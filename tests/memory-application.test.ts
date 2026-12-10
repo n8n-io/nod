@@ -1848,9 +1848,9 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
     ].join('\n'),
   );
   assert.deepEqual(skill.leftOut, [
-    'The allowed-tools setting',
-    'A bash block of 2 lines',
-    'An inline shell command',
+    'the allowed-tools setting',
+    '1 bash block',
+    '1 inline shell command',
   ]);
   assert.deepEqual(skill.notes, [
     'It expects tools Nod doesn’t have: NotebookEdit.',
@@ -1952,13 +1952,7 @@ test('a pasted skill keeps its words, leaves out what runs and notes what does n
       '```',
     ].join('\n'),
   );
-  assert.deepEqual(nested.leftOut, [
-    'A bash block of 1 line',
-    'A sh block of 1 line',
-    'A block of commands of 1 line',
-    'A block of commands of 3 lines',
-    'A block of commands of 1 line',
-  ]);
+  assert.deepEqual(nested.leftOut, ['1 bash block', '1 sh block', '3 blocks of commands']);
   assert.throws(
     () =>
       previewSkill(`${head}Sign in with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789.`, 'x'),

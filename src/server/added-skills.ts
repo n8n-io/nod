@@ -134,7 +134,9 @@ function frontmatter(text: string) {
 }
 
 function leaveOut(text: string) {
-  const leftOut: string[] = [];
+  const counts = new Map<string, { many: string; count: number }>();
+  const note = (one: string, many: string) =>
+    counts.set(one, { many, count: (counts.get(one)?.count ?? 0) + 1 });
   const body = text
     .replace(
       /^[ \t]*(`{3,}|~{3,})[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm,
@@ -143,17 +145,20 @@ function leaveOut(text: string) {
         const lines = code.split('\n').filter((line) => line.trim());
         const shell = shellLanguages.has(kind);
         if (!shell && !(plainLanguages.has(kind) && command.test(firstLine(lines)))) return block;
-        const size = `${lines.length} line${lines.length === 1 ? '' : 's'}`;
-        leftOut.push(shell ? `A ${kind} block of ${size}` : `A block of commands of ${size}`);
+        if (shell) note(`${kind} block`, `${kind} blocks`);
+        else note('block of commands', 'blocks of commands');
         return '';
       },
     )
     .replace(/!`[^`\n]+`/g, () => {
-      leftOut.push('An inline shell command');
+      note('inline shell command', 'inline shell commands');
       return '';
     })
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  const leftOut = [...counts].map(
+    ([one, { many, count }]) => `${count} ${count === 1 ? one : many}`,
+  );
   return { body, leftOut };
 }
 
@@ -331,7 +336,7 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
     leftOut: [
       ...[...fields.keys()]
         .filter((key) => key !== 'name' && key !== 'description')
-        .map((key) => `The ${key} setting`),
+        .map((key) => `the ${key} setting`),
       ...kept.leftOut,
     ],
     notes: [

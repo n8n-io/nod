@@ -58,12 +58,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
 import { Tooltip } from '../components/tooltip';
-import {
-  AddedSkillReview,
-  SkillBody,
-  SkillDescription,
-  skillSource,
-} from '../components/added-skill-review';
+import { AddedSkillReview, SkillBody, SkillHeader } from '../components/added-skill-review';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { useSettingsDraft } from '../components/settings-drafts';
 import {
@@ -897,8 +892,7 @@ function SkillDetail({
         </form>
       ) : (
         <>
-          <h4 className="memory-text">{skillTitle(skill.name)}</h4>
-          <p className="memory-meta">{skill.description}</p>
+          <SkillHeader name={skill.name} description={skill.description} />
           <SkillBody text={skill.body} />
         </>
       )}
@@ -1003,9 +997,7 @@ function AddedSkillDetail({
       </p>
       {!update && (
         <>
-          <h4 className="memory-text">{skillTitle(skill.name)}</h4>
-          <SkillDescription text={skill.description} />
-          <p className="memory-meta">{skillSource(skill.source)}</p>
+          <SkillHeader name={skill.name} description={skill.description} source={skill.source} />
         </>
       )}
       {!skill.inUse && (

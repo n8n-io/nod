@@ -641,3 +641,65 @@ textarea.memory-skill-body {
 .memory-skill-file[open] .memory-skill-file-hide {
   display: inline;
 }
+.memory-skill-head {
+  display: grid;
+  gap: 2px;
+}
+.memory-skill-head .memory-text {
+  font-size: 18px;
+  line-height: 1.4;
+}
+.memory-skill-meta {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  font-variant-numeric: tabular-nums;
+}
+.memory-skill-quote {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border);
+  color: var(--foreground);
+  font-size: var(--text-control);
+  line-height: 1.55;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.memory-skill-quote .memory-skill-more {
+  margin: 0;
+  padding: 2px 0;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.memory-skill-quote .memory-skill-more:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.memory-skill-quote .memory-skill-more:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.memory-skill-file > summary:hover {
+  background: var(--nav-hover);
+}
+.memory-skill-file-name {
+  font-variant-numeric: tabular-nums;
+}
+.memory-skill-code {
+  overscroll-behavior: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-skill-file-toggle svg {
+    transition: none;
+  }
+}
