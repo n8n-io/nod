@@ -31,6 +31,7 @@ import {
   modelSource,
   canReuseWorkCost,
   repriceUsd,
+  sumWorkUsage,
   type ModelIssue,
   type ModelSelection,
 } from '../shared/models.ts';
@@ -1324,19 +1325,17 @@ async function initializeApplication(
           ? usage.schedules[id!]
           : scope === 'task'
             ? usage.tasks[id!]
-            : usage.lanes[
-                scope === 'schedules' ? 'schedule' : scope === 'background' ? 'background' : 'chat'
-              ];
+            : scope === 'schedules'
+              ? sumWorkUsage(usage.lanes.schedule, usage.lanes.background)
+              : usage.lanes.chat;
       const last30Usd = spent ? spent.agentUsd + spent.otherUsd : 0;
       if (!spent || last30Usd <= 0) return null;
       const origin =
-        scope === 'schedules' || scope === 'schedule'
+        scope === 'schedule'
           ? { kind: 'schedule' as const }
-          : scope === 'background'
-            ? { kind: 'background' as const }
-            : scope === 'task'
-              ? ((await tasks.workOf(id!, client)) ?? { kind: 'chat' as const })
-              : { kind: 'chat' as const };
+          : scope === 'task'
+            ? ((await tasks.workOf(id!, client)) ?? { kind: 'chat' as const })
+            : { kind: 'chat' as const };
       const target = models.priceOf(
         model === 'light'
           ? (models.light() ?? models.view().selection)
@@ -1450,7 +1449,6 @@ async function initializeApplication(
     const view = models.view();
     const scope = String(input.scope ?? 'chat');
     const id = typeof input.id === 'string' ? input.id : undefined;
-    const lane = scope === 'schedules' || scope === 'schedule' ? 'schedule' : 'background';
     const choice =
       input.use === 'light'
         ? (view.light ?? view.selection)
@@ -1459,7 +1457,7 @@ async function initializeApplication(
             ? models.workModel(
                 scope === 'task' && id
                   ? ((await tasks.workOf(id)) ?? { kind: 'chat' })
-                  : { kind: lane },
+                  : { kind: 'schedule' },
               ).selection
             : view.selection
           : { connectionId: String(input.connectionId), modelId: String(input.modelId) };
@@ -1477,8 +1475,7 @@ async function initializeApplication(
             : 'the task being started'
           : {
               chat: 'when the owner talks to Nod',
-              schedules: 'schedules without their own model',
-              background: 'work Nod starts on its own',
+              schedules: 'schedules without their own model and work Nod starts on its own',
             }[scope];
     return {
       service: modelSource(connection),
