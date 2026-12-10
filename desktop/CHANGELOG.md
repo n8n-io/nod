@@ -2,6 +2,22 @@
 
 Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](https://github.com/n8n-io/nod/releases).
 
+## 0.10.13 - 2026-12-10
+
+### Fixes
+
+- Keep the desktop session on helper chats and offer Claude sign-in when adding a connection. [#2117](https://github.com/n8n-io/nod/pull/2117) (ff5e631)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.12...ff5e631e101d03e9cff9b2111fd3a91cb2080c7c)
+
+<details>
+<summary>Build details</summary>
+
+Source: `ff5e631e101d03e9cff9b2111fd3a91cb2080c7c`
+Previous release: `nod-v0.10.12`
+
+</details>
+
 ## 0.10.12 - 2026-12-10
 
 ### Features

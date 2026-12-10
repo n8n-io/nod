@@ -1,10 +1,7 @@
 {
-  "version": "0.10.12",
-  "previousTag": "nod-v0.10.11",
-  "source": "09fd4f19d1b644c4dd9183b0fdf90340c3394ae8",
-  "highlights": "## 🤖 Bots for separate jobs\n\nYou can now add bots: helpers that each handle one job, such as paying bills or planning a trip. Select **+** in the sidebar, or ask Nod in chat. Each bot has its own chat, name, avatar, model and instructions. Its questions, approvals, tasks and schedules stay in its own chat. The sidebar shows what each bot is doing, so several can work at the same time. Nod stays your main bot. If you add no bots, Nod works as before.\n\nWhile Nod works, the live line now shows what it is thinking instead of rotating phrases.\n\n## 🧠 Add and manage skills yourself\n\nSkills are the steps Nod keeps for jobs it has done before. Open **Settings → Skills** to write a new skill, or paste one written for another assistant. Nod shows you the skill as it will keep it before it saves anything. Nod can't change skills you write or edit.\n\nWhen Nod has 40 skills, it moves the one it used least recently to **Let go** instead of deleting it. Skills you wrote or edited never move. Select **Bring back** to use it again. Try telling Nod: \"Remember how you did this.\"\n\n## Also in this release\n\n- **One model for background work:** **Settings → Models** now has one choice for schedules and the work Nod starts on its own. If you only set a background model before, your schedules now use it too.\n- **What Nod can do:** Ask \"What can you do?\" to get a short list that matches the apps you've connected.\n- **Lighter app:** Nod loads less when it starts and uses less memory while it waits.\n- **Voice replies:** If no voice speaks your reply's language, Nod sends the reply as text instead of reading it in the wrong voice.\n- **Chat apps:** Messages that contain file paths no longer lose words.",
-  "video": {
-    "url": "https://github.com/user-attachments/assets/db018710-9d05-4a46-b52a-d9dd777d8d17",
-    "releaseSha256": "525104d54f53d694e5a57504a8b28c3af04a4e3c80df4e6dbde2166596090f2e"
-  }
+  "version": "0.10.13",
+  "previousTag": "nod-v0.10.12",
+  "source": "ff5e631e101d03e9cff9b2111fd3a91cb2080c7c",
+  "highlights": "## Fixed in this release\n\n- **Bot chats and Skills in the desktop app:** In 0.10.12, opening a bot's chat or **Settings → Skills** showed \"This page needs an updated desktop app or a fresh connection.\" Both pages now open.",
+  "video": null
 }
