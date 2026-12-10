@@ -11,7 +11,13 @@ export interface Artifact {
   mimeType: string;
   size: number;
   url: string;
-  source?: 'browser_screenshot' | 'sticker' | 'sticker-preview' | 'location' | 'contact';
+  source?:
+    | 'browser_screenshot'
+    | 'sticker'
+    | 'sticker-preview'
+    | 'location'
+    | 'contact'
+    | 'spoken-question';
   version?: { id: string; version: number; title: string; type: ArtifactType };
 }
 export interface ArtifactVersion {

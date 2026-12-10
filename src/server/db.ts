@@ -86,6 +86,7 @@ export async function initializeDatabase() {
     );
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS channel_source_id text;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS parent_turn_id uuid;
+    ALTER TABLE turns ADD COLUMN IF NOT EXISTS explicit_new boolean NOT NULL DEFAULT false;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS proactive boolean NOT NULL DEFAULT false;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS start_after timestamptz;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS withdrawn boolean NOT NULL DEFAULT false;

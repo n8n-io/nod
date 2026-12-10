@@ -139,6 +139,7 @@ export interface ScheduleDependencies {
   stopConsumer?: (id: string) => Promise<void>;
   enqueueTurn: typeof enqueueTurn;
   ownerChannel?(client: PoolClient): Promise<string>;
+  proactiveDestination?(client: PoolClient): Promise<{ channel: string; channelSourceId?: string }>;
   refresh(): void;
   clearBrowser?(id: string): Promise<void>;
   retireScheduleConfirmations?(client: PoolClient, id: string, waitForSend: boolean): Promise<void>;
@@ -473,7 +474,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       {
         sourceId: `schedule:${row.id}:${jobId}`,
         source: 'schedule',
-        channel: (await dependencies.ownerChannel?.(client)) ?? 'web',
+        ...((await dependencies.proactiveDestination?.(client)) ?? {
+          channel: (await dependencies.ownerChannel?.(client)) ?? 'web',
+        }),
         background: true,
         client,
       },

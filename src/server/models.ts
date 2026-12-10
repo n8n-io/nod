@@ -61,6 +61,8 @@ import { logFailure } from './failure-log.ts';
 import { modelFailureReason } from '../shared/model-quota.ts';
 import { createTextRedactor, redactSecretText } from './redaction.ts';
 import { afterCommit } from './transaction.ts';
+import { createCedarModelProjection } from './cedar-models.ts';
+import type { CedarModelUpdate } from '../shared/cedar-channel.ts';
 
 const keySchema = z
   .object({
@@ -88,6 +90,7 @@ class ConnectionError extends ModelRequestError {
     if (options?.failure) this.failure = options.failure;
   }
 }
+class CedarModelConflict extends Error {}
 
 const rates = {
   input: z.number().finite(),
@@ -590,6 +593,7 @@ export function createModelService(options: {
     if (value) remember(value);
     return value;
   }
+  const cedarModelProjection = createCedarModelProjection(credential);
   function requestAccess(
     row: ModelRecord,
   ): Pick<ModelAccess, 'read' | 'prepareRequest' | 'reserve'> {
@@ -772,6 +776,56 @@ export function createModelService(options: {
       options.changed?.();
       void reload().catch((error: unknown) => logFailure('model_settings_reload_failed', error));
     });
+  }
+  async function writeSelection(
+    choose: (state: ModelState) => ModelSelection,
+    actor: SettingActor,
+    client?: PoolClient,
+    signal?: AbortSignal,
+  ) {
+    const capture = snapshotAnalytics(analytics);
+    const saved = await store.change(
+      (state) => {
+        const value = choose(state);
+        const row = state.connections.find((item) => item.id === value.connectionId);
+        const model =
+          row?.status === 'connected' &&
+          row.models.find((item) => item.choice.id === value.modelId);
+        if (!row || !model || !model.choice.efforts.includes(value.effort))
+          throw new ConnectionError('Choose an available model and effort.');
+        if (model.choice.audio && !textCompanion(row)) throw missingTextCompanion();
+        const changed = {
+          model:
+            state.selection?.connectionId !== value.connectionId ||
+            state.selection?.modelId !== value.modelId,
+          effort: state.selection?.effort !== value.effort,
+        };
+        state.selection = value;
+        state.selectionSet = true;
+        return { value, changed, state };
+      },
+      signal,
+      client,
+    );
+    checked = undefined;
+    const reportChanges = () => {
+      if (saved.changed.model)
+        capture?.({
+          event: 'setting_changed',
+          properties: { setting: 'model_selection', actor, state: 'configured' },
+        });
+      if (saved.changed.effort)
+        capture?.({
+          event: 'setting_changed',
+          properties: { setting: 'model_effort', actor, state: saved.value.effort },
+        });
+    };
+    if (client) afterCommit(client, reportChanges);
+    else reportChanges();
+    await settle(client, () => {
+      selection = saved.value;
+    });
+    return saved.state;
   }
   function chosen(auxiliary: boolean, choice: ModelSelection | null) {
     const selected = auxiliary ? selection && { ...selection } : choice && { ...choice };
@@ -1642,44 +1696,53 @@ export function createModelService(options: {
     },
     async select(input: ModelSelection, actor: SettingActor = 'owner', client?: PoolClient) {
       const value = modelSelectionInput.parse(input);
-      checked = undefined;
-      const capture = snapshotAnalytics(analytics);
-      const changed = await store.change(
-        (state) => {
-          const row = state.connections.find((item) => item.id === value.connectionId);
-          const model =
-            row?.status === 'connected' &&
-            row.models.find((item) => item.choice.id === value.modelId);
-          if (!row || !model || !model.choice.efforts.includes(value.effort))
-            throw new ConnectionError('Choose an available model and effort.');
-          if (model.choice.audio && !textCompanion(row)) throw missingTextCompanion();
-          const changed = {
-            model:
-              state.selection?.connectionId !== value.connectionId ||
-              state.selection?.modelId !== value.modelId,
-            effort: state.selection?.effort !== value.effort,
-          };
-          state.selection = value;
-          state.selectionSet = true;
-          return changed;
-        },
-        undefined,
-        client,
-      );
-      const apply = () => {
-        selection = value;
-      };
-      if (changed.model)
-        capture?.({
-          event: 'setting_changed',
-          properties: { setting: 'model_selection', actor, state: 'configured' },
-        });
-      if (changed.effort)
-        capture?.({
-          event: 'setting_changed',
-          properties: { setting: 'model_effort', actor, state: value.effort },
-        });
-      await settle(client, apply);
+      await writeSelection(() => value, actor, client);
+    },
+    async cedarModels() {
+      if (!initialized || closed) return;
+      return cedarModelProjection(await store.read())?.snapshot;
+    },
+    async selectCedarModel(input: CedarModelUpdate, active: () => boolean, signal: AbortSignal) {
+      if (!initialized || closed || signal.aborted || !active()) return;
+      try {
+        const saved = await writeSelection(
+          (state) => {
+            signal.throwIfAborted();
+            if (closed || !active()) throw new Error('Cedar model selection is unavailable.');
+            const projection = cedarModelProjection(state);
+            if (!projection) throw new CedarModelConflict();
+            const { snapshot, visible } = projection;
+            const current = snapshot.selection;
+            const expected = input.expected;
+            if (
+              current?.connectionId !== expected?.connectionId ||
+              current?.modelId !== expected?.modelId ||
+              current?.effort !== expected?.effort
+            )
+              throw new CedarModelConflict();
+            const requested = input.selection;
+            const entry = visible.find(
+              ({ choice }) =>
+                choice.connectionId === requested.connectionId &&
+                choice.modelId === requested.modelId &&
+                choice.efforts.includes(requested.effort),
+            );
+            if (!entry) throw new CedarModelConflict();
+            return {
+              connectionId: requested.connectionId,
+              modelId: entry.rawId,
+              effort: requested.effort,
+            };
+          },
+          'owner',
+          undefined,
+          signal,
+        );
+        return cedarModelProjection(saved)?.snapshot;
+      } catch (error) {
+        if (error instanceof CedarModelConflict) return 'conflict' as const;
+        throw error;
+      }
     },
     async remove(id: string) {
       const capture = snapshotAnalytics(analytics);

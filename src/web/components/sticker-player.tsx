@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiBytes, requestAccountVersion } from '../lib/api';
-import { decodeSticker, stickerBytes } from '../lib/sticker';
+import { decodeSticker, stickerBytes } from '../../shared/sticker';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import type { ImagePreview } from './attachment-images';
 

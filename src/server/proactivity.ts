@@ -189,6 +189,7 @@ export function createProactivity(options: {
   read(turn: TurnRef, input: SourceQuery, signal: AbortSignal): Promise<unknown>;
   modelAvailable?(): Promise<boolean>;
   ownerChannel?(client: PoolClient): Promise<string>;
+  proactiveDestination?(client: PoolClient): Promise<{ channel: string; channelSourceId?: string }>;
   curator?: MemoryCurator;
 }) {
   const { pool, ownerId } = options;
@@ -1529,7 +1530,9 @@ export function createProactivity(options: {
           );
       const turnId = await enqueueTurn(prompt, {
         source: 'event',
-        channel: (await options.ownerChannel?.(client)) ?? 'web',
+        ...((await options.proactiveDestination?.(client)) ?? {
+          channel: (await options.ownerChannel?.(client)) ?? 'web',
+        }),
         sourceId: `proactivity:${randomUUID()}`,
         background: true,
         proactive: true,

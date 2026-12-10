@@ -1,4 +1,4 @@
-import { textPreviewBytes } from './attachment-kind';
+import { textPreviewBytes } from './attachment-kind.ts';
 
 export const stickerBytes = 64 * 1024;
 

@@ -37,6 +37,112 @@ flowchart TD
 
 Messages and schedule fires become turns in PostgreSQL with a `thread-drain` job. App events and source checks feed one observer through a saved source queue. The worker picks up the job and asks the runtime to run a turn. The runtime opens a Pi agent session, and Pi calls tools that act in the workspace, the browser and your connected apps.
 
+Trusted source code that calls `createDefaultAdapters` can supply a polling
+transport factory for an additional channel. The factory runs again when Nod
+applies channel settings. The additional channel has its own ID and is outside
+the built-in webhook and QR pairing paths. Transports declare whether they can
+deliver approval buttons, choice buttons, and editable progress. Nod checks
+the displayed message's delivery and owner before a button tap takes effect.
+
+New messages from a registered transport carry the conversation ID and clear
+marker. Nod receives them through a distinct polling callback and queues them
+separately from text that can answer an approval or run a command. Registered
+transports wait for a receiver that supports that callback. Conversation-wide
+Stop discards these queued messages for the active owner and conversation.
+Nod checks the exact clear marker again under the thread lock before
+submitting. A new request shares the visible conversation and workspace and
+gets its own execution session and browser. It does not answer or close other
+pending controls. An approval or choice continues the request that created
+it. Fresh channel text is chat input and cannot itself be cited as consent
+for an action. Existing owner rules and Nod's approval controls still apply.
+Tasks started from the channel run separately and survive a chat clear.
+The channel can also relay owner updates and stop requests to those tasks.
+An override of the default task model still requires Nod's Trust check.
+Numbers in ordinary chat are allowed. When Nod recognizes a verification
+reply, it asks the owner to continue in Nod and omits the input from chat.
+Self-hosted source builds can enable Cedar chat relay with
+`NOD_CEDAR_CHANNEL_ENABLED=true` and an existing `NOD_AUTH_TOKEN`. The relay
+uses the server bearer and reads the same conversation as Nod. A send returns
+a receipt after the inbox records it. Paired Cedar clients can read the last
+time the relay submitted a message from this channel. The channel status carries
+only that timestamp, including after the owner clears the conversation.
+Cedar reads reply and turn progress from
+the conversation. The state snapshot provides fixed progress categories for
+running owner-started Cedar turns with a visible, delivered opening message. A paired
+client can also show a checked current step from the applied task plan, a known
+app or tool category, or retry status. With a visible request on the same active turn, a paired client can opt into
+the generated search phrase, public site domain, or connected service name.
+Clients using the older protocol only receive labels echoed by that request.
+Private handoffs and credential-shaped labels retain the generic tool status. New sends use
+the submitted message ID in that conversation, so Cedar can confirm delivery after a lost receipt. A retry uses
+the same ID and contents while that conversation is current. A task reply uses
+the task ID and a message delivered to Cedar. Nod continues its saved session
+and reopens a finished or stopped task. Pending approval, question and
+private-input controls stay on their own paths.
+Cedar plays supported audio replies from the delivered files route. Nod uses
+the current voice and speech provider. The OpenAI speech provider returns MP3
+for Cedar turns and Opus for its other requests.
+
+In a paired Cedar chat, you can review and send a voice recording, a selected
+phone number or email address, or the coordinates of a pin you enter. Cedar
+leaves the contact's name and other fields out of each contact attachment.
+Choose **Attach Sticker** to send a static WebP, animated TGS or video WebM with its sticker identity. An ordinary file attachment keeps its original role. These attachments use the same private relay as other files. Nod refuses a
+recording before transcription while a private verification request is active.
+Otherwise, Nod's configured speech service receives the original WAV before Nod
+can check the recognized words. Nod checks the transcript and caption for
+verification codes before submitting the request to the model. The written
+caption stays on the message. Pending approvals and private-input requests
+keep their own controls. Enter verification codes in Nod.
+
+A delivered Cedar reply can show how many files exceeded 50 MB and how many
+were unavailable. Nod records which files could be prepared independently, so
+one unavailable file leaves the other files downloadable. The paired notice
+contains counts and fixed reasons. It omits file names, links, and provider
+errors. Private handoffs stay in Nod.
+A spoken question keeps its answer controls after the channel receives both
+the question and its generated audio.
+Self-hosted owners can set `NOD_CEDAR_PROACTIVE_ENABLED=true` to include Cedar
+when Nod chooses the last-used messaging channel for a schedule or nudge.
+A paired phone can explicitly link the current conversation through Companion before its first message. When no existing messaging channel is eligible, a schedule or nudge can use this link. Companion holds it while the phone is offline. Revoking the phone, disabling sharing, clearing the conversation, or restarting either service retires the link. Only delivered results gain a channel label. New arrivals are
+announced inside Cedar's open conversation. Existing Telegram and WhatsApp
+routing applies unless Cedar is explicitly enabled and is the latest eligible
+channel.
+Cedar can review the pause of an enabled schedule, including its identity, revision and the effect on future and waiting runs. Nod validates the saved instructions and target revision.
+The paired Cedar approval route offers complete Gmail draft and send reviews
+and verified permanent email and draft deletions. Deletion reviews include
+the connected mailbox, verified headers and the exact item ID. Cedar can also
+review Trash, read status, Inbox, stars, and importance on a single Gmail
+message. Each label review covers one change to `UNREAD`, `INBOX`,
+`STARRED`, or `IMPORTANT`. Nod reads the verified
+mailbox metadata and checks the current label state again before dispatch.
+Label reviews show the account and exact message ID. The cards omit the
+subject, message headers, body, and mailbox labels. Nod's own confirmation identifies the mailbox and
+the exact message even when it withholds a private header. Cedar also offers
+primary-calendar RSVPs, deletions, title-only edits, and time-only edits for a Google Calendar
+event or single recurring occurrence. Reviews include the guest notification
+setting. Renames show the current and proposed title. Reschedules show the
+current and proposed start and end. An all-day end date is exclusive. Both
+formats require explicit support from the caller. A caller can also opt in to
+one-off Calendar creation. The review shows the account, destination calendar,
+timing, description, location, guest addresses, notification choices, and
+applicable sharing settings. Nod rechecks the reviewed account and owner
+rules before submitting the event. Recurring creation, specialized event
+types, and fields that require private review stay in Nod. Whole recurring series,
+mixed edits, and titles with links or private paths stay in Nod. These cards
+use the same bound approval and pre-write
+checks as the Nod app. A Cedar approval
+or decline marks the original message with a thumb reaction. Later conversation
+reads can identify a recorded Cedar decision from its bound answer and delivery.
+The marker carries the message ID and approval or decline, so the paired client
+can show a fixed receipt without revealing the action's details. A paired client with the read-only receipt for a reviewed card can also check whether it expired or was already answered. An emoji submitted
+as a reviewed answer is tied to that question and appears on its message. It
+adds no visible reply bubble and cannot authorize another action. Reply, answer,
+decision and reaction feedback have separate submission paths.
+Eligible bug-report drafts delivered to Cedar can be reviewed there. Nod
+binds the saved summary and configured recipient to the reviewed card and
+rechecks both before submitting. The mobile send includes the summary.
+Diagnostics, device and app details, and attachments stay out of that send.
+
 The web client reads saved chat state after a server update. A new update during a read queues one more read. It does not cancel the active read, so frequent updates cannot keep saved replies or approval cards from appearing. A read stops after 15 seconds and shows a timeout error. A queued read can then run. A conversation reset or account change still blocks old replies.
 
 ## Main ideas

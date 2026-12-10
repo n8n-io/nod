@@ -99,6 +99,49 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
 
 This option compiles the application and its browser tools on the server. Use a prebuilt bundle to avoid that first build. Neither option needs a separately installed database.
 
+### Connect Cedar Companion on the same Mac
+
+The Cedar channel preview requires a compatible Nod source build, macOS Cedar Companion, and a paired Cedar iPhone. The proxy runs on the Mac that hosts Nod and Companion. It accepts Companion's pinned HTTPS requests on loopback and forwards only the state and Cedar channel routes to the Nod container. The regular web, Telegram, and WhatsApp paths keep their existing setup.
+
+1. Complete normal self-hosted setup and onboarding in a disposable Compose project before upgrading an existing installation.
+2. Make a private certificate directory outside the source checkout. Create a single self-signed server leaf and matching key, with IP SAN `127.0.0.1`, `CA:FALSE`, and `serverAuth`. Save the files as `cert.pem` and `key.pem`. Keep the key on the Mac. For a new installation, create a fresh private directory under your home folder. Keep its path for the lifetime of the installation:
+
+   ```sh title="On the Companion Mac"
+   umask 077
+   NOD_COMPANION_TLS_DIR="$(mktemp -d "$HOME/.nod-cedar-tls.XXXXXXXX")" || exit 1
+   export NOD_COMPANION_TLS_DIR
+   cat > "$NOD_COMPANION_TLS_DIR/cert.cnf" <<'EOF'
+   [req]
+   distinguished_name = subject
+   x509_extensions = server
+   prompt = no
+   [subject]
+   CN = 127.0.0.1
+   [server]
+   basicConstraints = critical,CA:FALSE
+   keyUsage = critical,digitalSignature
+   extendedKeyUsage = serverAuth
+   subjectAltName = IP:127.0.0.1
+   EOF
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 \
+     -config "$NOD_COMPANION_TLS_DIR/cert.cnf" \
+     -out "$NOD_COMPANION_TLS_DIR/cert.pem" -keyout "$NOD_COMPANION_TLS_DIR/key.pem"
+   ```
+
+3. From `deployment/self-host`, export `NOD_COMPANION_AUTHORITY` or set it in the Compose project’s environment file to the hostname in `NOD_PUBLIC_URL` plus its port if it uses a non-default port. For `http://localhost:4310`, use `localhost:4310`. Omit port 443 for HTTPS and port 80 for HTTP, even if the public URL spells it out. Keep the existing `NOD_AUTH_TOKEN`. Start the source build and the loopback-only proxy.
+
+   ```sh title="On the Companion Mac"
+   NOD_COMPANION_UID="$(id -u)" NOD_COMPANION_GID="$(id -g)" \
+     NOD_CEDAR_CHANNEL_ENABLED=true \
+     docker compose -f compose.yaml -f compose.cedar.yaml --profile cedar up -d --build --wait
+   ```
+
+4. In Companion's **Settings > Nod**, enter port `4443`, the contents of `cert.pem`, and the existing Nod bearer. Test and save, then turn on Nod sharing. Open **Tools > Agents > Nod** in Cedar. The Mac owner can give access to all current and future paired phones. A phone can use eligible review cards and change the shared model, which can trigger a check with its connected provider.
+
+Set `NOD_COMPANION_PORT` if the host port is in use. Keep the proxy port on loopback and use the same Compose files and project name for subsequent starts. Save the values of `NOD_COMPANION_TLS_DIR`, `NOD_COMPANION_UID`, `NOD_COMPANION_GID`, `NOD_COMPANION_AUTHORITY`, and `NOD_CEDAR_CHANNEL_ENABLED=true` in the Compose project's environment file, or supply them every time you run `up`. For scheduled results and nudges, enable `NOD_CEDAR_PROACTIVE_ENABLED=true` in the same way. Keep it off if Cedar should only receive replies to its own requests. Docker publishes the proxy port on loopback through a bridge used only by the proxy. The proxy forwards requests to Nod on a separate internal network. Companion must pin the replacement certificate after renewal.
+
+To end phone access, turn Nod sharing off in Companion. To remove the proxy, stop the `cedar-proxy` service with the same Compose files and profile. Keep the existing server volumes and configuration. Turning sharing off may leave an already accepted request running in Nod.
+
 ### Open a remote server without a domain
 
 On your own computer, open a tunnel to the server:

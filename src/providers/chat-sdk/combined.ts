@@ -1,4 +1,4 @@
-import type { MessagingTransport } from '../../ports/messaging.ts';
+import type { MessagingChannel, MessagingTransport } from '../../ports/messaging.ts';
 
 export function combineMessagingTransports(
   ...transports: MessagingTransport[]
@@ -21,9 +21,23 @@ export function combineMessagingTransports(
     link(request) {
       forChannel(request.channelId)?.link?.(request);
     },
-    async poll(accept, pair, react, approve, interact) {
+    async poll(accept, pair, react, approve, interact, acceptNew) {
       const results = await Promise.allSettled(
-        transports.map((transport) => transport.poll?.(accept, pair, react, approve, interact)),
+        transports.map((transport) => {
+          const scoped =
+            <T extends { channelId: string }>(handler: (value: T) => Promise<void>) =>
+            async (value: T) => {
+              if (forChannel(value.channelId) === transport) await handler(value);
+            };
+          return transport.poll?.(
+            scoped(accept),
+            pair && scoped(pair),
+            react && scoped(react),
+            approve && scoped(approve),
+            interact && scoped(interact),
+            acceptNew && scoped(acceptNew),
+          );
+        }),
       );
       const failed = results.find((result) => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
@@ -69,5 +83,64 @@ export function combineMessagingTransports(
       if (results.some((result) => result.status === 'rejected'))
         throw new Error('A channel could not close.');
     },
+  };
+}
+
+export function createRegisteredMessagingTransport(
+  id: string,
+  source: Omit<MessagingTransport, 'receive'>,
+): MessagingTransport {
+  const channel = () => {
+    const [current, extra] = source.channels;
+    return !extra && current?.id === id ? current : undefined;
+  };
+  if (
+    !/^[a-z][a-z0-9_-]{0,46}$/.test(id) ||
+    ['telegram', 'whatsapp', 'web'].includes(id) ||
+    !channel()
+  ) {
+    void source.close().catch(() => {});
+    throw new Error('The additional transport did not provide a unique registered channel.');
+  }
+  let pollError: string | undefined;
+  return {
+    get channels(): MessagingChannel[] {
+      const current = channel();
+      if (!current) return [{ id, status: 'disabled', missing: [], allowedSenderIds: [] }];
+      return [
+        {
+          ...current,
+          requiresExplicitMessages: true,
+          ...(pollError ? { available: false, error: pollError } : {}),
+        },
+      ];
+    },
+    onInput(listener) {
+      source.onInput?.(listener);
+    },
+    async poll(_accept, _pair, react, approve, interact, acceptNew) {
+      if (!channel()) return;
+      if (!acceptNew) {
+        pollError = 'The receiver does not support explicit channel messages.';
+        return;
+      }
+      try {
+        await source.poll?.(async () => {}, undefined, react, approve, interact, acceptNew);
+        pollError = undefined;
+      } catch {
+        pollError = 'The registered channel could not poll.';
+      }
+    },
+    async receive() {
+      return { status: 404, body: { error: 'This channel does not accept webhooks.' } };
+    },
+    async post(input) {
+      if (input.channelId !== id || !channel()) throw new Error('Channel is not configured.');
+      return source.post(input);
+    },
+    ...(source.react && { react: (input) => source.react!(input) }),
+    ...(source.presence && { presence: (input) => source.presence!(input) }),
+    ...(source.progress && { progress: (input) => source.progress!(input) }),
+    close: () => source.close(),
   };
 }

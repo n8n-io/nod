@@ -6558,6 +6558,20 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       key: 'fixture-rotated-key',
     });
     const settingEvents = () => captured.filter(({ event }) => event === 'setting_changed');
+    const { transaction } = await import('../src/server/transaction.ts');
+    await assert.rejects(
+      transaction(async (client) => {
+        await owner.select(
+          { connectionId: id, modelId: 'fixture-alternate', effort: 'off' },
+          'owner',
+          client,
+        );
+        assert.equal(settingEvents().length, 0);
+        throw new Error('synthetic rollback');
+      }, f.database),
+      /synthetic rollback/,
+    );
+    assert.equal(settingEvents().length, 0);
     await owner.select({ connectionId: id, modelId: 'fixture-alternate', effort: 'off' });
     assert.equal(settingEvents().length, 1);
     assert.deepEqual(

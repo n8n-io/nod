@@ -1,3 +1,5 @@
+export const textPreviewBytes = 4_000_000;
+
 export type AttachmentKind =
   | 'image'
   | 'sticker'

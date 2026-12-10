@@ -38,6 +38,7 @@ import {
   activeHandoffSql,
   activeThread,
   cancelTurns,
+  chatClearMarkerSql,
   chatRecovery,
   lockThread,
   ownerStarted,
@@ -63,7 +64,6 @@ import { BrowserActionError, type BrowserViewFrame, type Computer } from '../por
 import { browserErrorMessage } from '../shared/browser-errors.ts';
 import { browserHandoffInputs } from '../shared/browser-handoff.ts';
 import type {
-  Activity,
   ApprovalState,
   Configuration,
   Message,
@@ -72,6 +72,7 @@ import type {
   PhoneOffer,
   Turn,
 } from '../shared/contracts.ts';
+import type { ActivitySnapshot } from './activity.ts';
 import type { createChatVerification } from './chat-verification.ts';
 import { registerWorkAdmission, type WorkAdmission } from './work-admission.ts';
 import { registerAnalyticsRoutes, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
@@ -261,6 +262,11 @@ function messageView(row: MessageRow): Message {
 }
 
 export interface AppDependencies {
+  cedarProactiveResults?: (
+    threadId: string,
+    clearMarker: string | null,
+    messageIds: string[],
+  ) => Promise<import('./channels.ts').CedarProactiveResult[]>;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
   admission?: WorkAdmission;
@@ -289,7 +295,26 @@ export interface AppDependencies {
   onboard?: (timeZone?: string, threadId?: string) => Promise<unknown>;
   forgetLearned?: () => Promise<void>;
   taskLedger?: (threadId?: string) => Promise<import('../shared/contracts.ts').Task[]>;
-  activity?: () => Promise<Activity[]>;
+  cedarApprovalDecisions?: (
+    threadId: string,
+    clearMarker: string | null,
+    messageIds: string[],
+  ) => Promise<import('./cedar-approvals.ts').CedarApprovalDecision[]>;
+  cedarFileNotices?: (
+    threadId: string,
+    clearMarker: string | null,
+    messageIds: string[],
+  ) => Promise<import('./channels.ts').CedarFileNotice[]>;
+  cedarUploadCounts?: (
+    threadId: string,
+    clearMarker: string | null,
+    messageIds: string[],
+  ) => Promise<{ messageId: string; count: number }[]>;
+  cedarTaskReplies?: (
+    threadId: string,
+    messageIds: string[],
+  ) => Promise<{ messageId: string; taskId: string }[]>;
+  activity?: () => Promise<ActivitySnapshot>;
   planningTasks?: () => string | undefined;
   phoneOffer?: () => Promise<PhoneOffer | undefined>;
   sleepNotice?: () => Promise<boolean>;
@@ -535,10 +560,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return result.rows;
   }
   app.get('/api/configuration', async () => publicConfiguration());
-  app.get('/api/state', async () => {
+  type CedarStateQuery = { cedarFileNoticeNames?: string; cedarGeneratedProgress?: string };
+  app.get<{ Querystring: CedarStateQuery }>('/api/state', async (request) => {
     const existingThread = (
       await pool.query<{ id: string; at: string | null }>(
-        `SELECT id,to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+        `SELECT id,${chatClearMarkerSql} AS at
          FROM threads WHERE owner_id=$1 AND archived_at IS NULL`,
         [ownerId],
       )
@@ -567,7 +593,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       turns,
       pendingChoices,
       verificationRequests,
-      activity,
+      activitySnapshot,
       recovery,
       phoneOffer,
       sleepNotice,
@@ -590,7 +616,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         [ownerId, thread.id],
       ),
       dependencies.verification?.pending() ?? [],
-      dependencies.activity?.() ?? [],
+      dependencies.activity?.() ?? { activity: [], cedarProgress: undefined },
       chatRecovery(thread.id),
       dependencies.phoneOffer?.(),
       dependencies.sleepNotice?.(),
@@ -609,8 +635,61 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ),
       messageViews(visibleMessages),
     ]);
+    const allTurns = [...turns.rows, ...olderTurns];
+    const running = new Set(
+      allTurns.filter((turn) => turn.status === 'running').map(({ id }) => id),
+    );
+    const visibleAssistantMessages = new Set(
+      visibleMessages.filter((message) => message.role === 'assistant').map(({ id }) => id),
+    );
+    const visibleUserMessages = new Set(
+      visibleMessages.filter((message) => message.role === 'user').map(({ id }) => id),
+    );
+    const cedarProgress = activitySnapshot.cedarProgress?.filter(
+      (item) => running.has(item.turnId) && visibleAssistantMessages.has(item.messageId),
+    );
+    const cedarProgressContexts = request.headers.authorization
+      ? cedarProgress?.flatMap(({ turnId, messageId, context }) =>
+          context &&
+          (!context.generated ||
+            (request.query.cedarGeneratedProgress === '1' &&
+              visibleMessages.some(
+                (message) => message.id === messageId && message.turnId === turnId,
+              ))) &&
+          visibleUserMessages.has(context.userMessageId)
+            ? [{ turnId, messageId, context }]
+            : [],
+        )
+      : undefined;
+    const [
+      cedarTaskReplies,
+      cedarApprovalDecisions,
+      cedarProactiveResults,
+      cedarFileNotices,
+      cedarUploadCounts,
+    ] = await Promise.all([
+      dependencies.cedarTaskReplies?.(thread.id, [...visibleAssistantMessages]),
+      request.headers.authorization
+        ? dependencies.cedarApprovalDecisions?.(
+            thread.id,
+            cleared ?? null,
+            visibleMessages.filter((message) => message.approval).map((message) => message.id),
+          )
+        : undefined,
+      request.headers.authorization
+        ? dependencies.cedarProactiveResults?.(thread.id, cleared ?? null, [
+            ...visibleAssistantMessages,
+          ])
+        : undefined,
+      request.headers.authorization
+        ? dependencies.cedarFileNotices?.(thread.id, cleared ?? null, [...visibleAssistantMessages])
+        : undefined,
+      request.headers.authorization
+        ? dependencies.cedarUploadCounts?.(thread.id, cleared ?? null, [...visibleUserMessages])
+        : undefined,
+    ]);
     const planning = dependencies.planningTasks?.();
-    return {
+    const state = {
       threadId: thread.id,
       ...(cleared ? { chatClearedAt: cleared } : {}),
       ...(recovery ? { chatRecovery: recovery } : {}),
@@ -620,8 +699,40 @@ export async function createApp(dependencies: AppDependencies = {}) {
       hiddenMessageIds: hiddenMessages.rows[0]!.ids,
       pendingAnswerChoiceMessageIds: pendingChoices.rows.map(({ id }) => id),
       messages: renderedMessages,
-      turns: [...turns.rows, ...olderTurns],
-      activity,
+      turns: allTurns,
+      activity: activitySnapshot.activity,
+      ...(cedarProgress?.length
+        ? {
+            cedarProgress: cedarProgress.map(({ turnId, messageId, kind }) => ({
+              turnId,
+              messageId,
+              kind,
+            })),
+          }
+        : {}),
+      ...(request.headers.authorization && cedarProgress?.some(({ detail }) => detail)
+        ? {
+            cedarProgressDetails: cedarProgress.flatMap(({ turnId, messageId, detail }) =>
+              detail ? [{ turnId, messageId, detail }] : [],
+            ),
+          }
+        : {}),
+      ...(cedarProgressContexts?.length ? { cedarProgressContexts } : {}),
+      ...(cedarTaskReplies?.length ? { cedarTaskReplies } : {}),
+      ...(cedarApprovalDecisions?.length ? { cedarApprovalDecisions } : {}),
+      ...(cedarProactiveResults?.length ? { cedarProactiveResults } : {}),
+      ...(cedarFileNotices?.length
+        ? {
+            cedarFileNotices: cedarFileNotices.map(({ messageId, kind }) => ({
+              messageId,
+              kind,
+            })),
+            cedarFileNoticeDetails: cedarFileNotices.flatMap(({ messageId, details }) =>
+              details ? [{ messageId, ...details }] : [],
+            ),
+          }
+        : {}),
+      ...(cedarUploadCounts?.length ? { cedarUploadCounts } : {}),
       verificationRequests,
       planningTasks: planning !== undefined,
       ...(planning ? { planningStep: planning } : {}),
@@ -629,6 +740,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ...(sleepNotice ? { sleepNotice: true as const } : {}),
       configuration: publicConfiguration(),
     };
+    if (!request.headers.authorization || request.query.cedarFileNoticeNames !== '1') return state;
+    const cedarFileNoticeItems = cedarFileNotices?.flatMap(({ messageId, items }) =>
+      items?.length ? [{ messageId, items }] : [],
+    );
+    if (!cedarFileNoticeItems?.length) return state;
+    const namedState = { ...state, cedarFileNoticeItems };
+    return Buffer.byteLength(JSON.stringify(namedState)) <= 2 * 1024 * 1024 ? namedState : state;
   });
   app.get('/api/messages/search', async (request) => {
     const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(request.query);
@@ -968,7 +1086,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
         throw Object.assign(new Error('Send /clear as a text message without attachments.'), {
           statusCode: 400,
         });
-      return clearChatContext(input.threadId, clientMessageId);
+      return clearChatContext(input.threadId, clientMessageId, {
+        clearBrowser: (id) => dependencies.computer?.clear(id),
+      });
     }
     const signal = await messageIntakeSignal(arrival, input);
     const verification =

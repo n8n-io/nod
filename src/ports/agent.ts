@@ -293,6 +293,7 @@ export interface RuntimeContext {
 export interface RuntimeResult {
   status: 'succeeded' | 'failed' | 'waiting_credentials' | 'waiting_user';
   error?: string;
+  privateHandoff?: boolean;
   waitingFor?: 'question' | 'approval' | 'credentials';
   message?: string;
   replyToMessageId?: string | null;

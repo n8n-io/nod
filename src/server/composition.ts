@@ -91,6 +91,7 @@ import { createN8nTraces } from '../providers/n8n/traces.ts';
 import { createOtlpTelemetry } from '../providers/otlp/telemetry.ts';
 import type { UsageTelemetry } from '../ports/provider-usage.ts';
 import { agentModels, defaultEffort, defaultModel } from '../shared/model-defaults.ts';
+import { cedarChannel } from '../shared/cedar-channel.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
 import {
   createDiscoveredTransport,
@@ -141,6 +142,7 @@ import { createApprovals, turnOrigin, turnStartedSideEffect } from './approvals.
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
+import { foregroundChatSql } from './turn-chain.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { createProactivity } from './proactivity.ts';
 import {
@@ -159,13 +161,25 @@ import {
 } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
-import { createChannels } from './channels.ts';
 import { channelConnected, createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
+import {
+  cedarRelayConversation,
+  createChannels,
+  readCedarFileNotices,
+  readCedarProactiveResults,
+} from './channels.ts';
+import {
+  cedarCalendarCreateAction,
+  cedarCalendarCreateProposal,
+  readCedarApprovalDecisions,
+} from './cedar-approvals.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
 import { createChannelMedia } from './channel-media.ts';
+import { readCedarUploadCounts } from './cedar-incoming-files.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
+  authToken,
   configuration,
   dataRoot,
   desktopMode,
@@ -224,6 +238,8 @@ import {
   startThreadWorkers,
   stopSignal,
   stopThreadWorkers,
+  submitNewChannelMessage,
+  canReplyToCedarMessage,
   sweepTurns,
   withTurnLock,
   workOrigin,
@@ -283,6 +299,8 @@ export interface ApplicationAdapters {
   messagingSetup?: {
     verifier: ChannelSetupVerifier;
     managed?: ReturnType<typeof managedChannelEnvironment>;
+    cedarRelay?: boolean;
+    cedarProactive?: boolean;
     create(environment: Record<string, string>): MessagingTransport | Promise<MessagingTransport>;
   };
   model: {
@@ -548,7 +566,13 @@ function lazyComposio(
 export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
   computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
+  messaging?: { id: string; create(): Omit<MessagingTransport, 'receive'> },
 ): ApplicationAdapters {
+  const cedarRelay =
+    !messaging &&
+    !desktopMode &&
+    env.NOD_CEDAR_CHANNEL_ENABLED === 'true' &&
+    Boolean(env.NOD_AUTH_TOKEN);
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
   const model = bootstrap.model || agentModels[provider];
@@ -809,6 +833,8 @@ export function createDefaultAdapters(
     messagingSetup: {
       verifier: lazyChatSdkSetupVerifier(),
       managed: managedChannelEnvironment(env),
+      cedarRelay,
+      cedarProactive: cedarRelay && env.NOD_CEDAR_PROACTIVE_ENABLED === 'true',
       create: async (environment) => {
         const configured = { ...env, ...environment };
         const mode =
@@ -817,27 +843,37 @@ export function createDefaultAdapters(
             ? 'cloud'
             : configured.WHATSAPP_MODE);
         const { createChatSdkTransport } = await import('../providers/chat-sdk/index.ts');
-        if (
-          configured.WHATSAPP_ENABLED !== 'true' ||
-          configured.WHATSAPP_POLICY_CONFIRMED !== 'true' ||
-          !['linked', 'bot', 'self-chat'].includes(mode ?? '')
-        )
-          return createChatSdkTransport(pool, configured);
-        const [{ combineMessagingTransports }, { createWhatsAppLinkedTransport }] =
-          await Promise.all([
-            import('../providers/chat-sdk/combined.ts'),
-            import('../providers/chat-sdk/whatsapp.ts'),
-          ]);
-        return combineMessagingTransports(
-          createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
-          createWhatsAppLinkedTransport({
-            allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
-            allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
-            store: createChannelSessionStore({ pool, ownerId, keyStore }),
-            onDrop: (drop) =>
-              logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
-          }),
-        );
+        const linked =
+          configured.WHATSAPP_ENABLED === 'true' &&
+          configured.WHATSAPP_POLICY_CONFIRMED === 'true' &&
+          ['linked', 'bot', 'self-chat'].includes(mode ?? '');
+        if (!linked && !messaging && !cedarRelay) return createChatSdkTransport(pool, configured);
+        const { combineMessagingTransports, createRegisteredMessagingTransport } =
+          await import('../providers/chat-sdk/combined.ts');
+        const linkedWhatsApp = linked
+          ? await import('../providers/chat-sdk/whatsapp.ts')
+          : undefined;
+        const additional = messaging
+          ? createRegisteredMessagingTransport(messaging.id, messaging.create())
+          : cedarRelay
+            ? createRegisteredMessagingTransport(
+                cedarChannel.id,
+                (await import('../providers/chat-sdk/cedar.ts')).createCedarTransport(),
+              )
+            : undefined;
+        const builtIn = linkedWhatsApp
+          ? combineMessagingTransports(
+              createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
+              linkedWhatsApp.createWhatsAppLinkedTransport({
+                allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
+                allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
+                store: createChannelSessionStore({ pool, ownerId, keyStore }),
+                onDrop: (drop) =>
+                  logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
+              }),
+            )
+          : createChatSdkTransport(pool, configured);
+        return additional ? combineMessagingTransports(builtIn, additional) : builtIn;
       },
     },
     linkPreviews: createPublicLinkPreviewProvider(),
@@ -1169,7 +1205,12 @@ async function initializeApplication(
         options?.voice ??
         (await speechPreferences.get()).speechVoice ??
         (await automaticSpeechVoice(speechProvider, text, review, signal));
-      return speechProvider.synthesize(text, signal, report, voice ? { voice } : undefined);
+      return speechProvider.synthesize(
+        text,
+        signal,
+        report,
+        voice ? { ...options, voice } : options,
+      );
     },
   });
   const memoryStore = createPostgresObjectStore({ database: pool, ownerId });
@@ -1292,7 +1333,8 @@ async function initializeApplication(
     scheduler: boss,
     enqueueTurn,
     refresh,
-    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    proactiveDestination: (client) =>
+      channels?.proactiveDestination(client) ?? Promise.resolve({ channel: 'web' }),
     firstBrief: {
       connected: async () =>
         (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
@@ -1491,6 +1533,7 @@ async function initializeApplication(
     ownerId,
     model: () => adapters.models?.current.label,
     keepAwake: adapters.keepAwake,
+    redactProgress: createTextRedactor(secrets),
   });
   const observedSource = (catalog: ObservationSource[], id: string) =>
     catalog.find((source) => source.id === id) ??
@@ -1878,7 +1921,7 @@ async function initializeApplication(
                     : (async () => {
                         integrations.serviceWait('action', action);
                         const turn = { threadId: provenance.threadId, turnId: provenance.turnId };
-                        const { verifiedBinding, validateCalendar } =
+                        const { verifiedBinding, validateCalendar, verifiedGmailLabel } =
                           await approvalTargets.verifyConfirmedTarget(action, args, provenance);
                         const ready = hasWorkspaceFiles(args)
                           ? await integrations
@@ -1890,22 +1933,29 @@ async function initializeApplication(
                                 );
                               })
                           : args;
-                        const result = await integrations.executeApproved(
-                          ownerId,
-                          action,
-                          ready,
-                          turn,
-                          provenance.signal,
-                          verifiedBinding,
-                          validateCalendar,
-                        );
+                        const result = await integrations
+                          .executeApproved(
+                            ownerId,
+                            action,
+                            ready,
+                            turn,
+                            provenance.signal,
+                            verifiedBinding,
+                            validateCalendar,
+                          )
+                          .catch((error: unknown) => {
+                            throw verifiedGmailLabel
+                              ? approvalTargets.gmailLabelFailure('write', error)
+                              : error;
+                          });
                         await ledger.action(
                           provenance.turnId,
                           action,
                           provenance.basis ?? { kind: 'approved' },
                           actionTarget(action, args, provenance.details),
-                          objectIds(result),
+                          verifiedGmailLabel ? [] : objectIds(result),
                         );
+                        if (verifiedGmailLabel) return { status: 'completed' };
                         return privateEmailResult(
                           (
                             await saveIntegrationFiles(result, async (file) => {
@@ -2260,7 +2310,8 @@ async function initializeApplication(
         ? await adapters.models.automaticRequestsAllowed({ kind: 'background' }, true)
         : adapters.model.configured),
     redact: createTextRedactor(secrets),
-    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    proactiveDestination: (client) =>
+      channels?.proactiveDestination(client) ?? Promise.resolve({ channel: 'web' }),
     sources: (client) => observations.sources(client),
     read: async (turn, input, signal) => {
       const source = (await observations.sources()).find(
@@ -2531,8 +2582,9 @@ async function initializeApplication(
         if (request?.action === 'start' && request.model) {
           const current = (
             await pool.query<{ proactive: boolean; chat: boolean }>(
-              'SELECT proactive,session_id=thread_id AS chat FROM turns WHERE id=$1 AND owner_id=$2',
-              [turn.turnId, ownerId],
+              `SELECT u.proactive,${foregroundChatSql('u')} AS chat FROM turns u
+               WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3`,
+              [turn.turnId, ownerId, turn.threadId],
             )
           ).rows[0];
           if (!current?.chat || current.proactive)
@@ -2917,14 +2969,26 @@ async function initializeApplication(
             ? integrations.prepare(ownerId, action, args, turn, options.signal)
             : integrations.prepare(ownerId, action, args);
         };
+        const cedarOrigin =
+          origin?.channel === cedarRelayConversation ||
+          origin?.rootChannel === cedarRelayConversation;
+        const cedarCalendarCreate = action === cedarCalendarCreateAction && cedarOrigin;
         const resolved =
-          isLocalFilesAction(action) || action === 'CONNECTED_HTTP' ? await prepare() : undefined;
+          isLocalFilesAction(action) || action === 'CONNECTED_HTTP' || cedarCalendarCreate
+            ? await prepare()
+            : undefined;
+        const calendarProposal = cedarCalendarCreate
+          ? cedarCalendarCreateProposal(resolved)
+          : undefined;
         const http =
           action === 'CONNECTED_HTTP'
             ? await discovered.approvalDetails(action, resolved!, options.signal)
             : undefined;
-        const verdict = await trust.check(turn, action, resolved ?? args, options.signal);
-        const prepared = resolved ?? (await prepare());
+        const checked =
+          calendarProposal?.input ?? (cedarCalendarCreate ? args : (resolved ?? args));
+        const verdict = await trust.check(turn, action, checked, options.signal);
+        const prepared: Record<string, unknown> =
+          calendarProposal?.input ?? resolved ?? (await prepare());
         const confirmationSession = approvalTargets.createConfirmationSession({
           turn,
           action,
@@ -2932,6 +2996,9 @@ async function initializeApplication(
           verdict,
           readWork,
           signal: options.signal,
+          cedarOrigin,
+          directCedarOrigin: origin?.channel === cedarRelayConversation,
+          calendarProposal,
           httpDetails: http,
         });
         const result = await approvals.request(turn, action, prepared, {
@@ -2985,6 +3052,13 @@ async function initializeApplication(
       await onboardingSuggestions.complete((await ownerNames().catch(() => []))[0]);
     }
   };
+  const cedarRelayEnabled =
+    options.channels !== false &&
+    adapters.messagingSetup?.cedarRelay === true &&
+    !desktopMode &&
+    Boolean(authToken);
+  const cedarProactiveEnabled =
+    cedarRelayEnabled && adapters.messagingSetup?.cedarProactive === true;
   const app = await createApp({
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
@@ -2997,8 +3071,39 @@ async function initializeApplication(
     attributeAudioUsage: ledger.attributeMediaUsage,
     verification: chatVerification,
     taskLedger: tasks.read,
+    cedarTaskReplies: cedarRelayEnabled ? tasks.cedarTaskReplies : undefined,
+    cedarFileNotices: cedarRelayEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarFileNotices(pool, ownerId, threadId, clearMarker, messageIds)
+      : undefined,
+    cedarUploadCounts: cedarRelayEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarUploadCounts(pool, ownerId, threadId, clearMarker, messageIds)
+      : undefined,
+    cedarProactiveResults: cedarProactiveEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarProactiveResults(
+            pool,
+            ownerId,
+            threadId,
+            clearMarker,
+            messageIds,
+            channels?.activeProactiveLinks(),
+          )
+      : undefined,
+    cedarApprovalDecisions: cedarRelayEnabled
+      ? (threadId, clearMarker, messageIds) =>
+          readCedarApprovalDecisions(
+            pool,
+            ownerId,
+            threadId,
+            clearMarker,
+            messageIds,
+            cedarRelayConversation,
+          )
+      : undefined,
     forgetLearned: devTools ? async () => void (await memory.control({ clear: true })) : undefined,
-    activity: activity.current,
+    activity: () => activity.snapshot(cedarRelayEnabled ? cedarRelayConversation : undefined),
     planningTasks: onboardingSuggestions.planning,
     phoneOffer: phoneOffer.pending,
     sleepNotice: sleepNotice?.pending,
@@ -3179,7 +3284,14 @@ async function initializeApplication(
       resolveAttachments: artifacts.readThreadArtifacts,
       media: createChannelMedia({ artifacts, speech }),
       modelConfigured: () => adapters.model.configured,
-      verificationPending: async (channel) => (await chatVerification.pending(channel)).length > 0,
+      cedarRelay: cedarRelayEnabled,
+      cedarProactive: cedarProactiveEnabled,
+      cedarModels: adapters.models,
+      cedarApprovalBinding: integrations.binding,
+      cedarFeedback: feedbackDrafts,
+      verificationPending: async (channel, client) =>
+        (await chatVerification.pending(channel, client)).length > 0,
+      privateInputPendingInThread: chatVerification.pendingInThread,
       attributeMediaUsage: ledger.attributeMediaUsage,
       ...(channelSettings ? { pair: channelSettings.pair } : {}),
       transport: messaging,
@@ -3265,6 +3377,9 @@ async function initializeApplication(
             stopSignal,
           })
         ).turnId,
+      submitNewMessage: (client, input) =>
+        submitNewChannelMessage(client, input, tasks.resolveCedarReply),
+      canReply: canReplyToCedarMessage,
       stopSignal,
       messageAccepted: ownerMessageAccepted,
       answer: (text, channel, replyToMessageId) =>
@@ -3280,6 +3395,20 @@ async function initializeApplication(
           stopSignal,
         });
       },
+      acceptQuestion: async (client, input) =>
+        (
+          await userMessages.submit(input.text, [], {
+            client,
+            threadId: input.threadId,
+            channel: input.channel,
+            sourceId: input.sourceId,
+            clientMessageId: input.messageId,
+            replyToMessageId: input.replyToMessageId,
+            requiredQuestionTurn: input.turnId,
+            questionAnswer: input.questionAnswer,
+            stopSignal: input.stopSignal,
+          })
+        ).turnId,
       acceptInteraction: async (client, input) =>
         (
           await userMessages.submit(input.text, [], {

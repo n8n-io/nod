@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { withdrawnSql } from './turn-chain.ts';
+import { cedarQuestionReactionPrefix, withdrawnSql } from './turn-chain.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
 import type { TrustWords } from './trust-basis.ts';
@@ -28,7 +28,7 @@ export interface InstructionChange {
   previousEvidence?: OwnerInstructions;
   replaceInstruction?: boolean;
   task?: { id: string; revision: number };
-  chat?: { threadId: string; id: string };
+  chat?: { threadId: string; id: string; sessionId?: string };
   rules?: string;
 }
 
@@ -182,12 +182,14 @@ export async function recentOwnerWords(
   threadId: string,
   requestIds: string[],
   taskId: string | null = null,
+  requestScoped = false,
 ) {
   const { rows } = await pool.query<{
     id: string;
     text: string;
     created_at: Date;
     answer: boolean;
+    isolated_request: boolean;
     reply_id: string | null;
     reply_text: string | null;
     reply_presentation: unknown;
@@ -226,7 +228,14 @@ export async function recentOwnerWords(
                : ''
            })
      SELECT m.id,m.text,m.created_at,r.id AS reply_id,r.text AS reply_text,r.presentation AS reply_presentation,
-       r.withdrawn AS reply_withdrawn,EXISTS (SELECT 1 FROM approvals p
+       r.withdrawn AS reply_withdrawn,
+       (COALESCE(to_jsonb(u)->>'explicit_new'='true',false) OR m.id IN (
+         SELECT authored.message_id FROM turns authored WHERE authored.owner_id=$1 AND authored.thread_id=$2
+           AND authored.message_id IS NOT NULL AND (to_jsonb(authored)->>'explicit_new'='true'
+             OR starts_with(authored.source_id,'${cedarQuestionReactionPrefix}'))
+       ) OR EXISTS (SELECT 1 FROM turns root WHERE root.owner_id=m.owner_id AND root.thread_id=m.thread_id
+         AND root.id=u.session_id AND to_jsonb(root)->>'explicit_new'='true')) AS isolated_request,
+       EXISTS (SELECT 1 FROM approvals p
          JOIN turns e ON e.id=p.execution_turn_id AND e.owner_id=p.owner_id
          WHERE p.owner_id=$1 AND e.message_id=m.id) AS answer
      FROM (SELECT id FROM recent UNION SELECT unnest($3::uuid[])) ids
@@ -237,7 +246,8 @@ export async function recentOwnerWords(
            AND a.hidden_at IS NULL AND (a.text<>'' OR a.presentation IS NOT NULL)) explicit ON TRUE
      LEFT JOIN LATERAL (SELECT * FROM (SELECT a.id,a.turn_id,a.text,a.presentation,${withdrawnSql('a')} AS withdrawn FROM messages a
          LEFT JOIN turns t ON t.id=a.turn_id AND t.owner_id=a.owner_id
-         WHERE m.reply_to_message_id IS NULL AND a.owner_id=$1 AND a.thread_id=$2 AND a.role='assistant'
+         WHERE m.reply_to_message_id IS NULL AND to_jsonb(u)->>'explicit_new' IS DISTINCT FROM 'true'
+           AND a.owner_id=$1 AND a.thread_id=$2 AND a.role='assistant'
            AND a.hidden_at IS NULL AND (a.text<>'' OR a.presentation IS NOT NULL)
            AND (a.created_at,a.id)<(m.created_at,m.id) AND a.created_at>m.created_at-interval '24 hours'
            AND a.created_at>=CASE WHEN m.created_at>=cleared.at THEN cleared.at ELSE '-infinity'::timestamptz END
@@ -266,21 +276,22 @@ export async function recentOwnerWords(
       id: row.id,
       at: row.created_at.toISOString(),
       text: row.text,
-      answer: row.answer,
+      canAuthorize:
+        !row.answer && !row.isolated_request && (!requestScoped || requestIds.includes(row.id)),
       ...(row.reply_id && reply ? { replyTo: { id: row.reply_id, text: reply } } : {}),
     };
   });
   return {
     words: {
-      userMessages: messages.map(({ replyTo, answer, ...message }) => ({
+      userMessages: messages.map(({ replyTo, canAuthorize, ...message }) => ({
         ...message,
-        ...(answer ? { canAuthorize: false } : {}),
+        ...(!canAuthorize ? { canAuthorize: false } : {}),
         ...(replyTo ? { replyTo: excerpt(replyTo.text, 2000) } : {}),
       })),
     } satisfies TrustWords,
     evidence: (messageId?: string): OwnerInstructions => ({
       messages: messages
-        .filter((message) => !message.answer && message.id === messageId)
+        .filter((message) => message.canAuthorize && message.id === messageId)
         .map(({ id, at, text, replyTo }) => ({ id, at, text, ...(replyTo ? { replyTo } : {}) })),
     }),
   };
@@ -303,7 +314,8 @@ export async function validateInstructionRevision(
 ) {
   if (
     change.chat &&
-    (await ownerChatRevision(pool, ownerId, change.chat.threadId)) !== change.chat.id
+    (await ownerChatRevision(pool, ownerId, change.chat.threadId, change.chat.sessionId)) !==
+      change.chat.id
   )
     throw Object.assign(
       new Error(
@@ -364,14 +376,19 @@ export async function ownerChatRevision(
   pool: Pick<Pool, 'query'>,
   ownerId: string,
   threadId: string,
+  sessionId?: string,
 ) {
   return (
     await pool.query<{ id: string }>(
       `SELECT m.id FROM messages m WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.hidden_at IS NULL
-    AND EXISTS (SELECT 1 FROM turns s WHERE s.owner_id=$1 AND s.thread_id=m.thread_id AND s.source='user' AND (s.message_id=m.id OR s.id=m.turn_id))
+    AND EXISTS (SELECT 1 FROM turns s WHERE s.owner_id=$1 AND s.thread_id=m.thread_id AND s.source='user'
+      AND (s.message_id=m.id OR s.id=m.turn_id)
+      AND (CASE WHEN $3::uuid IS NOT NULL THEN s.session_id=$3 ELSE NOT EXISTS (
+        SELECT 1 FROM turns root WHERE root.owner_id=$1 AND root.thread_id=s.thread_id
+          AND root.id=s.session_id AND to_jsonb(root)->>'explicit_new'='true') END))
     AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=$1 AND (u.message_id=m.id OR u.id=m.turn_id) AND to_jsonb(u)->>'task_id' IS NOT NULL)
     ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,
-      [ownerId, threadId],
+      [ownerId, threadId, sessionId ?? null],
     )
   ).rows[0]?.id;
 }

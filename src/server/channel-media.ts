@@ -64,8 +64,8 @@ export function createChannelMedia(options: {
           if (!attachment.mimeType.startsWith('audio/'))
             throw new ChannelMediaFailure('unavailable');
           if (bytes.length > 25 * 1024 * 1024) throw new ChannelMediaFailure('too_large');
+          await beforeTranscribe?.();
           try {
-            await beforeTranscribe?.();
             transcripts.push(
               await options.speech.transcribe({ ...attachment, bytes }, signal, (usage) => {
                 usageIds.add(usage.id);

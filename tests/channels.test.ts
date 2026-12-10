@@ -21,7 +21,10 @@ import {
   createWhatsAppLinkedTransport,
   type WhatsAppDrop,
 } from '../src/providers/chat-sdk/whatsapp.ts';
-import { combineMessagingTransports } from '../src/providers/chat-sdk/combined.ts';
+import {
+  combineMessagingTransports,
+  createRegisteredMessagingTransport,
+} from '../src/providers/chat-sdk/combined.ts';
 import { createChannelSessionStore } from '../src/server/channel-session.ts';
 import { createChannelMedia } from '../src/server/channel-media.ts';
 import { automaticSpeechVoice, createSpeech } from '../src/server/speech.ts';
@@ -49,7 +52,7 @@ import { loadAudioWaveform } from '../src/web/lib/audio-waveform.ts';
 import { contactCards } from '../src/shared/channel-content.ts';
 import { contactAttachment } from '../src/providers/chat-sdk/content.ts';
 import { gzipSync } from 'node:zlib';
-import { decodeSticker } from '../src/web/lib/sticker.ts';
+import { decodeSticker } from '../src/shared/sticker.ts';
 import { runProcess } from '../src/providers/process.ts';
 
 test('TGS previews decode vector animation and refuse expansion, expression and external asset input', async () => {
@@ -670,6 +673,106 @@ const fixtureEnv = {
   WHATSAPP_ALLOWED_NUMBER: '351910000000',
   WHATSAPP_POLICY_CONFIRMED: 'true',
 };
+
+test('a registered channel cannot claim another channel input, webhook or pairing lifecycle', async () => {
+  const message = (channelId: string): InboundMessage => ({
+    channelId,
+    accountId: 'fixture-account',
+    senderId: 'fixture-owner',
+    threadId: 'fixture-thread',
+    messageId: channelId,
+    text: 'Synthetic input',
+    sentAt: new Date(),
+  });
+  const transport = (id: string): MessagingTransport => ({
+    channels: [
+      {
+        id,
+        status: 'configured',
+        missing: [],
+        allowedSenderIds: ['fixture-owner'],
+      },
+    ],
+    async post() {
+      return { id: 'synthetic-outbound' };
+    },
+    async receive() {
+      return { status: 200, body: {} };
+    },
+    async close() {},
+  });
+  const telegram = transport('telegram');
+  telegram.poll = async (accept) => accept(message('telegram'));
+  const source = transport('cedar');
+  let rejectPoll = true;
+  let registeredPolls = 0;
+  let sourceUnlinked = false;
+  source.unlink = async () => {
+    sourceUnlinked = true;
+  };
+  const context = { threadId: randomUUID(), chatClearedAt: null };
+  source.poll = async (accept, _pair, _react, _approve, _interact, acceptNew) => {
+    registeredPolls++;
+    await accept({ ...message('cedar'), ...{ newMessage: context } });
+    if (rejectPoll) throw new Error('Synthetic transient failure');
+    await acceptNew!({ ...message('telegram'), newMessage: context });
+    await acceptNew!({ ...message('cedar'), newMessage: context });
+  };
+  assert.throws(
+    () => createRegisteredMessagingTransport('telegram', transport('telegram')),
+    /registered channel/,
+  );
+  const longestId = 'a'.repeat(47);
+  await createRegisteredMessagingTransport(longestId, transport(longestId)).close();
+  const tooLong = longestId + 'a';
+  assert.throws(
+    () => createRegisteredMessagingTransport(tooLong, transport(tooLong)),
+    /registered channel/,
+  );
+  const cedar = createRegisteredMessagingTransport('cedar', source);
+  const combined = combineMessagingTransports(telegram, cedar);
+  const accepted: string[] = [];
+  const accept = async (item: InboundMessage) => {
+    accepted.push(item.channelId);
+  };
+  try {
+    await combined.poll!(accept);
+    assert.equal(registeredPolls, 0);
+    assert.deepEqual(accepted, ['telegram']);
+    assert.match(cedar.channels[0]?.error ?? '', /does not support explicit/);
+    const pollCurrent = () =>
+      combined.poll!(accept, undefined, undefined, undefined, undefined, accept);
+    await pollCurrent();
+    assert.equal(registeredPolls, 1);
+    assert.deepEqual(accepted, ['telegram', 'telegram']);
+    assert.equal(cedar.channels[0]?.available, false);
+    assert.equal(telegram.channels[0]?.available, undefined);
+    rejectPoll = false;
+    await pollCurrent();
+    assert.deepEqual(accepted, ['telegram', 'telegram', 'telegram', 'cedar']);
+    assert.equal(cedar.channels[0]?.error, undefined);
+    assert.equal(
+      (
+        await combined.receive({
+          channelId: 'cedar',
+          method: 'POST',
+          headers: {},
+          query: null,
+          body: new Uint8Array(),
+        })
+      ).status,
+      404,
+    );
+    await combined.unlink!();
+    assert.equal(sourceUnlinked, false);
+    source.channels = telegram.channels;
+    await pollCurrent();
+    assert.deepEqual(accepted, ['telegram', 'telegram', 'telegram', 'cedar', 'telegram']);
+    assert.equal(cedar.channels[0]?.status, 'disabled');
+  } finally {
+    await combined.close();
+  }
+});
 
 test(
   'WhatsApp links privately, admits its own chat and linked phone, fences echoes across restart, and reconnects without repeating sends',
@@ -4585,7 +4688,7 @@ async function createFixtureTables(pool: pg.Pool, owner: string) {
   await pool.query(`${locksTable};
     CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL,status text NOT NULL DEFAULT 'idle',created_at timestamptz NOT NULL DEFAULT now(),archived_at timestamptz);
     CREATE TABLE turns(id uuid PRIMARY KEY,parent_turn_id uuid,owner_id text NOT NULL,thread_id uuid NOT NULL REFERENCES threads(id),message_id uuid,source text NOT NULL DEFAULT 'user',source_id text UNIQUE,channel text NOT NULL DEFAULT 'web',channel_source_id text,status text NOT NULL DEFAULT 'queued',waiting_reason text,handoff_browser_id text,background boolean NOT NULL DEFAULT false,withdrawn boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(),started_at timestamptz,finished_at timestamptz,session_id uuid GENERATED ALWAYS AS (CASE WHEN background THEN id ELSE thread_id END) STORED);
-    CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,role text NOT NULL,text text NOT NULL,thread_id uuid REFERENCES threads(id),turn_id uuid REFERENCES turns(id),attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,reply_to_message_id uuid,delivered_channel text,approval_answer boolean,assistant_reaction text,assistant_reacted_at timestamptz,hidden_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())`);
+    CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,role text NOT NULL,text text NOT NULL,thread_id uuid REFERENCES threads(id),turn_id uuid REFERENCES turns(id),attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,reply_to_message_id uuid,delivered_channel text,approval_answer boolean,assistant_reaction text,assistant_reacted_at timestamptz,stream_id text,hidden_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())`);
   const threadId = randomUUID();
   await pool.query('INSERT INTO threads(id,owner_id) VALUES($1,$2)', [threadId, owner]);
   return threadId;
@@ -6172,3 +6275,26 @@ test(
     assert.deepEqual(seenSignals, [true, true]);
   },
 );
+
+test('Cedar keeps app handoffs out of questions and their choices at prose boundaries', async () => {
+  const { cedarQuestion } = await import('../src/server/cedar-questions.ts');
+  const safe = 'Which destination should Nod use?';
+  const choices = (label: string, description?: string) => ({
+    multiple: false,
+    options: [{ id: '11111111-1111-4111-8111-111111111111', label, description }],
+  });
+  assert.ok(cedarQuestion(safe, choices('Elsewhere', 'Read the public documentation.')));
+  for (const handoff of [
+    'Open /api/apps/connect to continue.',
+    'Open https://nod.example.test/api/apps/callback\nThen continue.',
+    'Go to (/api/apps/setup), then continue.',
+    'Use /api/apps/setup-return.',
+    'See /api/apps/connect?state=fixture.',
+    'Visit /api/apps/callback#return.',
+  ]) {
+    assert.equal(cedarQuestion(handoff, null), undefined);
+    assert.equal(cedarQuestion(safe, choices(handoff)), undefined);
+    assert.equal(cedarQuestion(safe, choices('Continue', handoff)), undefined);
+  }
+  assert.ok(cedarQuestion('Read the /api/apps/connections documentation first?', null));
+});

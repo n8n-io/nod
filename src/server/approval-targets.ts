@@ -4,12 +4,27 @@ import { z } from 'zod';
 import {
   calendarEventTarget,
   gmailDraftTarget,
+  gmailLabelChange,
+  gmailLabelTarget,
+  gmailMessageArgs,
+  gmailTrashTarget,
   gmailMessageTarget,
   isCalendarEventChange,
   objectIds,
   recordedTitle,
 } from './action-presentation.ts';
 import { turnOrigin, type ApprovalExecutionContext } from './approvals.ts';
+import {
+  cedarCalendarCreateAction,
+  cedarCalendarCreateProposal,
+  cedarCalendarCurrentDetail,
+  cedarCalendarDetailField,
+  cedarCalendarSavedDetail,
+  cedarGmailLabelAction,
+  cedarGmailRestoreAction,
+  isCedarEmailAction,
+  isCedarGmailTrashAction,
+} from './cedar-approvals.ts';
 import type { createDiscoveredConnections } from './discovered-connections.ts';
 import type { createIntegrations } from './integrations.ts';
 import type { createLedger } from './ledger.ts';
@@ -31,7 +46,10 @@ const verifiedInstructionSchema = z
   .object({
     rules: z.string(),
     standingInstruction: z.string().optional(),
-    chat: z.object({ threadId: z.uuid(), id: z.uuid() }).strict().optional(),
+    chat: z
+      .object({ threadId: z.uuid(), id: z.uuid(), sessionId: z.uuid().optional() })
+      .strict()
+      .optional(),
     task: z.object({ id: z.uuid(), revision: z.number().int().nonnegative() }).strict().optional(),
   })
   .strict();
@@ -48,12 +66,64 @@ export function createApprovalTargetVerifier(options: {
   const { pool, ownerId, getTrust, integrations, discovered, ledger, safeIntegrationFailure } =
     options;
 
+  async function readGmailMessageMetadata(
+    turn: TurnRef,
+    args: ReturnType<typeof gmailMessageArgs.parse>,
+    binding: string,
+    signal: AbortSignal | undefined,
+    work: 'read' | 'background',
+  ) {
+    const action = 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
+    const { connectionId, message_id, user_id } = args;
+    const readArgs = {
+      connectionId,
+      message_id,
+      ...(user_id ? { user_id } : {}),
+      format: 'metadata',
+    };
+    const verdict = await getTrust().check(turn, action, readArgs, signal);
+    if (verdict.confirm) return;
+    let observed: unknown;
+    try {
+      observed = await integrations.execute(ownerId, action, readArgs, turn, signal, binding, work);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw new Error(`Nod could not verify the Gmail message: ${safeIntegrationFailure(error)}`, {
+        cause: error,
+      });
+    }
+    await ledger.action(turn.turnId, action, verdict.basis);
+    signal?.throwIfAborted();
+    return observed;
+  }
+
+  function gmailLabelFailure(stage: 'recheck' | 'write', error: unknown) {
+    const source = stage === 'recheck' && error instanceof Error ? (error.cause ?? error) : error;
+    const httpStatus = z.number().int().min(400).max(599).optional().catch(undefined);
+    const response = z
+      .object({
+        upstreamStatus: httpStatus,
+        statusCode: httpStatus,
+        status: httpStatus,
+      })
+      .safeParse(source);
+    const code =
+      response.data?.upstreamStatus ?? response.data?.statusCode ?? response.data?.status;
+    const status = code === undefined ? '' : ` (HTTP ${code})`;
+    const operation = stage === 'recheck' ? 'recheck the message' : 'confirm the label change';
+    const failure = new Error(`Gmail could not ${operation}${status}.`);
+    const didNotRun =
+      stage === 'recheck' || (error instanceof Error && 'notRun' in error && error.notRun === true);
+    return didNotRun ? Object.assign(failure, { notRun: true }) : failure;
+  }
+
   async function readCalendarTarget(
     turn: TurnRef,
     args: Record<string, unknown>,
     binding: string,
     signal: AbortSignal | undefined,
     work: 'read' | 'background',
+    detailField?: ReturnType<typeof cedarCalendarDetailField>,
   ) {
     const eventId = args.event_id;
     const calendarId = args.calendar_id ?? 'primary';
@@ -105,9 +175,14 @@ export function createApprovalTargetVerifier(options: {
       );
     await ledger.action(turn.turnId, readAction, verdict.basis);
     signal?.throwIfAborted();
-    return target;
+    return {
+      ...target,
+      detail:
+        detailField && target.target.scope !== 'series'
+          ? cedarCalendarCurrentDetail(observed, detailField)
+          : undefined,
+    };
   }
-
   async function verifyConfirmedTarget(
     action: string,
     args: Record<string, unknown>,
@@ -115,6 +190,7 @@ export function createApprovalTargetVerifier(options: {
   ): Promise<{
     verifiedBinding?: string;
     validateCalendar?: () => Promise<void>;
+    verifiedGmailLabel: boolean;
   }> {
     const turnLock = provenance.signal
       ? { turnId: provenance.turnId, signal: provenance.signal }
@@ -226,30 +302,101 @@ export function createApprovalTargetVerifier(options: {
       }
     }
     const turn = { threadId: provenance.threadId, turnId: provenance.turnId };
+    if (isCedarGmailTrashAction(action) && provenance.details?.verifiedGmailTrash === true) {
+      try {
+        const parsed = gmailMessageArgs.safeParse(args);
+        if (!parsed.success || !verifiedBinding)
+          throw new Error('This Gmail confirmation has no verified message.');
+        const observed = await readGmailMessageMetadata(
+          turn,
+          parsed.data,
+          verifiedBinding,
+          provenance.signal,
+          'read',
+        );
+        const current = gmailTrashTarget(observed, parsed.data.message_id);
+        if (
+          !current ||
+          current.inTrash !== (action === cedarGmailRestoreAction) ||
+          !isDeepStrictEqual(current, provenance.details.target)
+        )
+          throw new Error(
+            'The Gmail message or its Trash status changed after confirmation. Ask again before changing it.',
+          );
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+          notRun: true,
+        });
+      }
+    }
+    const verifiedGmailLabel =
+      action === cedarGmailLabelAction && provenance.details?.verifiedGmailLabel === true;
+    if (verifiedGmailLabel) {
+      try {
+        const change = gmailLabelChange(args);
+        if (!change || !verifiedBinding)
+          throw new Error('This Gmail confirmation has no verified label change.');
+        const { input, label, hadLabel } = change;
+        const observed = await readGmailMessageMetadata(
+          turn,
+          input,
+          verifiedBinding,
+          provenance.signal,
+          'read',
+        ).catch((error: unknown) => {
+          throw gmailLabelFailure('recheck', error);
+        });
+        const current = gmailLabelTarget(observed, input.message_id, label);
+        if (
+          !current ||
+          current.hadLabel !== hadLabel ||
+          !isDeepStrictEqual(current, provenance.details?.target)
+        )
+          throw new Error(
+            'The Gmail message or its label status changed after confirmation. Ask again before changing it.',
+          );
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+          notRun: true,
+        });
+      }
+    }
     let validateCalendar: (() => Promise<void>) | undefined;
-    if (isCalendarEventChange(action)) {
+    const calendarCreation =
+      action === cedarCalendarCreateAction && provenance.details?.verifiedCalendarCreation === true;
+    if (isCalendarEventChange(action) || calendarCreation) {
       const origin = await turnOrigin(provenance.turnId);
       const saved = provenance.details?.target;
       const revision = provenance.details?.verifiedCalendarRevision;
+      const offeredDetail = provenance.details?.verifiedCalendarDetail;
+      const savedDetail =
+        offeredDetail === undefined
+          ? undefined
+          : cedarCalendarSavedDetail(action, args, offeredDetail);
       const instruction = verifiedInstructionSchema.safeParse(
         provenance.details?.verifiedInstructionRevision,
       );
       if (
         !origin ||
         !verifiedBinding ||
-        typeof revision !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(revision) ||
         !instruction.success ||
+        (offeredDetail !== undefined && !savedDetail) ||
         (origin.source === 'event' && instruction.data.standingInstruction === undefined) ||
         (origin.source === 'schedule' && !origin.scheduleInstruction) ||
-        !saved ||
-        typeof saved !== 'object' ||
-        Array.isArray(saved) ||
-        (saved as Record<string, unknown>).eventId !== args.event_id
+        (calendarCreation
+          ? !isDeepStrictEqual(cedarCalendarCreateProposal(args)?.input, args)
+          : typeof revision !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(revision) ||
+            !saved ||
+            typeof saved !== 'object' ||
+            Array.isArray(saved) ||
+            (saved as Record<string, unknown>).eventId !== args.event_id)
       )
         throw Object.assign(
           new Error(
-            'This Calendar confirmation has no verified event. Ask again before changing it.',
+            calendarCreation
+              ? 'This Calendar confirmation has no verified event details. Ask again before creating it.'
+              : 'This Calendar confirmation has no verified event. Ask again before changing it.',
           ),
           { notRun: true },
         );
@@ -283,20 +430,25 @@ export function createApprovalTargetVerifier(options: {
             provenance.signal,
           );
         await validateCalendar();
-        const readWork =
-          (await turnOrigin(provenance.turnId))?.source === 'user' ? 'read' : 'background';
-        const current = await readCalendarTarget(
-          turn,
-          args,
-          verifiedBinding,
-          provenance.signal,
-          readWork,
-        );
-        if (current.revision !== revision || !isDeepStrictEqual(current.target, saved))
-          throw new Error(
-            'The Calendar event changed after confirmation. Ask again before changing it.',
+        if (!calendarCreation) {
+          const current = await readCalendarTarget(
+            turn,
+            args,
+            verifiedBinding,
+            provenance.signal,
+            origin.source === 'user' ? 'read' : 'background',
+            savedDetail?.field,
           );
-        await validateCalendar();
+          if (
+            current.revision !== revision ||
+            !isDeepStrictEqual(current.target, saved) ||
+            !isDeepStrictEqual(current.detail, savedDetail)
+          )
+            throw new Error(
+              'The Calendar event changed after confirmation. Ask again before changing it.',
+            );
+          await validateCalendar();
+        }
       } catch (error) {
         const failed = provenance.signal?.aborted ? provenance.signal.reason : error;
         throw Object.assign(failed instanceof Error ? failed : new Error(String(failed)), {
@@ -310,10 +462,15 @@ export function createApprovalTargetVerifier(options: {
         action === 'GMAIL_DELETE_DRAFT' ||
         action === 'CONNECTED_MCP_CALL' ||
         action === 'CONNECTED_HTTP' ||
+        isCedarEmailAction(action) ||
+        isCedarGmailTrashAction(action) ||
+        verifiedGmailLabel ||
+        calendarCreation ||
         isCalendarEventChange(action)
           ? verifiedBinding
           : undefined,
       validateCalendar,
+      verifiedGmailLabel,
     };
   }
 
@@ -324,6 +481,9 @@ export function createApprovalTargetVerifier(options: {
     verdict: Awaited<ReturnType<TrustService['check']>>;
     readWork: 'read' | 'background';
     signal?: AbortSignal;
+    cedarOrigin: boolean;
+    directCedarOrigin: boolean;
+    calendarProposal: ReturnType<typeof cedarCalendarCreateProposal>;
     httpDetails?: Awaited<ReturnType<DiscoveredService['approvalDetails']>>;
   }) {
     let connected = params.httpDetails;
@@ -332,7 +492,8 @@ export function createApprovalTargetVerifier(options: {
     let verifiedInstructionRevision: InstructionRevision | undefined;
 
     const prepareConfirmation = async () => {
-      const { turn, action, prepared, verdict, readWork, signal } = params;
+      const { turn, action, prepared, verdict, readWork, signal, cedarOrigin, calendarProposal } =
+        params;
       connected ??=
         action === 'CONNECTED_MCP_CALL'
           ? await discovered.approvalDetails(action, prepared, signal)
@@ -346,6 +507,8 @@ export function createApprovalTargetVerifier(options: {
       const path = account?.accessPaths?.find((item) => item.id === prepared.pathId);
       let target:
         | ReturnType<typeof gmailMessageTarget>
+        | ReturnType<typeof gmailTrashTarget>
+        | ReturnType<typeof gmailLabelTarget>
         | NonNullable<ReturnType<typeof calendarEventTarget>>['target']
         | {
             draftId: string;
@@ -356,6 +519,10 @@ export function createApprovalTargetVerifier(options: {
             bcc?: string;
           };
       let verifiedDraftMessageId: string | undefined;
+      let verifiedGmailTrash = false;
+      let verifiedGmailLabel = false;
+      let verifiedCalendarCreation = false;
+      let verifiedCalendarDetail: ReturnType<typeof cedarCalendarCurrentDetail>;
       const deletingDraft = action === 'GMAIL_DELETE_DRAFT';
       if (action === 'GMAIL_DELETE_MESSAGE' || deletingDraft) {
         const itemId = deletingDraft ? prepared.draft_id : prepared.message_id;
@@ -419,6 +586,72 @@ export function createApprovalTargetVerifier(options: {
             `Nod cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
           );
       }
+      if (
+        isCedarEmailAction(action) &&
+        params.directCedarOrigin &&
+        typeof prepared.connectionId === 'string' &&
+        account?.accountEmail &&
+        account.accountId
+      ) {
+        const binding = await integrations.binding(prepared.connectionId);
+        if (binding && JSON.parse(binding)[0] === account.accountId) targetBinding = binding;
+      }
+      if (
+        isCedarGmailTrashAction(action) &&
+        params.directCedarOrigin &&
+        account?.accountEmail &&
+        account.accountId
+      ) {
+        const parsed = gmailMessageArgs.safeParse(prepared);
+        if (parsed.success) {
+          const binding = await integrations.binding(parsed.data.connectionId);
+          if (binding && JSON.parse(binding)[0] === account.accountId) {
+            const observed = await readGmailMessageMetadata(
+              turn,
+              parsed.data,
+              binding,
+              signal,
+              readWork,
+            );
+            const current = gmailTrashTarget(observed, parsed.data.message_id);
+            if (current && current.inTrash === (action === cedarGmailRestoreAction)) {
+              target = current;
+              targetBinding = binding;
+              verifiedGmailTrash = true;
+            }
+          }
+        }
+      }
+      if (
+        action === cedarGmailLabelAction &&
+        params.directCedarOrigin &&
+        account?.accountEmail &&
+        account.accountId
+      ) {
+        const change = gmailLabelChange(prepared);
+        if (change) {
+          const { input, label, hadLabel } = change;
+          const binding = await integrations.binding(input.connectionId);
+          if (binding && JSON.parse(binding)[0] === account.accountId) {
+            const observed = await readGmailMessageMetadata(
+              turn,
+              input,
+              binding,
+              signal,
+              readWork,
+            ).catch(() => {
+              signal?.throwIfAborted();
+              return undefined;
+            });
+            const current = gmailLabelTarget(observed, input.message_id, label);
+            if (current?.hadLabel === hadLabel) {
+              target = current;
+              targetBinding = binding;
+              verifiedGmailLabel = true;
+            }
+          }
+        }
+      }
       if (isCalendarEventChange(action)) {
         const connectionId = prepared.connectionId;
         if (typeof connectionId !== 'string')
@@ -430,10 +663,27 @@ export function createApprovalTargetVerifier(options: {
         } catch {}
         if (!targetBinding || !account?.accountId || account.accountId !== boundAccountId)
           throw new Error('The selected Calendar account changed before the change was proposed.');
-        const current = await readCalendarTarget(turn, prepared, targetBinding, signal, readWork);
+        const current = await readCalendarTarget(
+          turn,
+          prepared,
+          targetBinding,
+          signal,
+          readWork,
+          cedarOrigin ? cedarCalendarDetailField(action, prepared) : undefined,
+        );
         target = current.target;
         verifiedCalendarRevision = current.revision;
         verifiedInstructionRevision = verdict.instructionRevision;
+        if (current.detail && prepared[current.detail.field] !== current.detail.current)
+          verifiedCalendarDetail = current.detail;
+      }
+      if (calendarProposal && account?.accountEmail && account.accountId) {
+        const binding = await integrations.binding(calendarProposal.input.connectionId);
+        if (binding && JSON.parse(binding)[0] === account.accountId) {
+          targetBinding = binding;
+          verifiedInstructionRevision = verdict.instructionRevision;
+          verifiedCalendarCreation = true;
+        }
       }
       const earlierActions = await ledger.earlierActions(turn.threadId, objectIds(prepared, ''));
       return {
@@ -459,11 +709,14 @@ export function createApprovalTargetVerifier(options: {
         ...(target ? { target } : {}),
         ...(targetBinding ? { verifiedBinding: targetBinding } : {}),
         ...(verifiedCalendarRevision ? { verifiedCalendarRevision } : {}),
+        ...(verifiedCalendarDetail ? { verifiedCalendarDetail } : {}),
+        ...(verifiedCalendarCreation ? { verifiedCalendarCreation } : {}),
         ...(verifiedInstructionRevision ? { verifiedInstructionRevision } : {}),
         ...(verifiedDraftMessageId ? { verifiedDraftMessageId } : {}),
+        ...(verifiedGmailTrash ? { verifiedGmailTrash } : {}),
+        ...(verifiedGmailLabel ? { verifiedGmailLabel } : {}),
       };
     };
-
     return {
       prepareConfirmation,
       get executionBinding() {
@@ -479,6 +732,7 @@ export function createApprovalTargetVerifier(options: {
   }
 
   return {
+    gmailLabelFailure,
     verifyConfirmedTarget,
     createConfirmationSession,
   };

@@ -25,7 +25,7 @@ export interface Turn {
     reason: 'question' | 'approval' | 'credentials' | 'browser',
     message?: string,
     answerChoices?: AnswerChoices,
-    options?: { presentation?: Presentation; replyToMessageId?: string },
+    options?: { presentation?: Presentation; replyToMessageId?: string; privateHandoff?: boolean },
   ): Promise<boolean>;
   checkInCost?(): { spent: string; plan: string } | undefined;
   confirm(result: unknown): Promise<unknown>;

@@ -1,20 +1,41 @@
-import { laterSupersedingTurnSql } from './turn-chain.ts';
+import { validateInstructionChange } from './owner-instructions.ts';
+import {
+  CedarProactiveLinks,
+  currentCedarLinkSql,
+  registerCedarLink,
+} from './cedar-proactive-link.ts';
+import {
+  cedarQuestionReactionPrefix,
+  chatClearMarkerSql,
+  laterSupersedingTurnSql,
+} from './turn-chain.ts';
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
   questionWithChoices,
+  type QuestionAnswer,
 } from '../shared/answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Artifact, SubmitMessageResponse } from '../shared/contracts.ts';
+import type { Artifact, SubmitMessageResponse, Task } from '../shared/contracts.ts';
 import type { FastifyInstance } from 'fastify';
 import pg, { type Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
-import { classifyVerificationReply, securityCodeIn } from '../shared/verification-code.ts';
+import {
+  classifyVerificationReply,
+  codeBearingPaymentReply,
+  labeledVerificationCode,
+  securityCodeIn,
+} from '../shared/verification-code.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { transaction } from './transaction.ts';
 import { logFailure, logRepeatedFailure } from './failure-log.ts';
-import { languageText } from './communication.ts';
+import {
+  confirmationText,
+  languageText,
+  publicText,
+  safePlainApprovalField,
+} from './communication.ts';
 import { ChannelMediaFailure, type ChannelMedia } from './channel-media.ts';
 import type { WorkAdmission } from './work-admission.ts';
 import type { LiveWork } from './activity.ts';
@@ -24,16 +45,55 @@ import type {
   InboundApproval,
   InboundInteraction,
   InboundMessage,
+  InboundNewMessage,
   InboundReaction,
   MessagingAttachment,
   MessagingChannel,
   MessagingTransport,
   TapResult,
+  NewMessageContext,
 } from '../ports/messaging.ts';
 import { createCardInteractions } from './card-interactions.ts';
 import type { ChatConfirmationInput } from './approvals.ts';
 import { channelText } from './channel-text.ts';
-import { appPages } from '../shared/app-links.ts';
+import { appPages, preparedWorkId } from '../shared/app-links.ts';
+import {
+  cedarChannel,
+  cedarBugReportDecisionBody,
+  cedarMessageBody,
+  cedarDecisionBody,
+  cedarQuestionAnswerBody,
+  cedarCommandBody,
+  cedarModelUpdate,
+  type CedarCommand,
+  type CedarQuestionAnswer,
+  type CedarDecision,
+} from '../shared/cedar-channel.ts';
+import type { registerFeedback } from './feedback.ts';
+import type { createModelService } from './models.ts';
+import {
+  cedarApprovalReview,
+  cedarSchedulePauseReview,
+  cedarSchedulePauseActions,
+  cedarCalendarCreateAction,
+  cedarCalendarDeleteAction,
+  cedarCalendarPatchAction,
+  cedarDraftAction,
+  cedarDeleteDraftAction,
+  cedarDeleteMessageAction,
+  cedarGmailLabelAction,
+  cedarGmailRestoreAction,
+  cedarGmailTrashAction,
+  cedarSendAction,
+  type CedarApprovalRow,
+} from './cedar-approvals.ts';
+import { gmailPriorityLabels } from './action-presentation.ts';
+import { cedarHandoffLink, cedarQuestion } from './cedar-questions.ts';
+import {
+  CedarUploadFailure,
+  checkCedarUploadRequest,
+  readCedarUpload,
+} from './cedar-incoming-files.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 
 const replyCommand = /^\/(memory|context|usage)(?:@[A-Za-z0-9_]+)?$/i;
@@ -65,6 +125,14 @@ export type ChannelPresentation =
 interface ChannelOptions {
   present?: (threadId: string | null, input: ChannelPresentation) => Promise<string>;
   admission?: WorkAdmission;
+  cedarRelay?: boolean;
+  cedarProactive?: boolean;
+  cedarModels?: Pick<ReturnType<typeof createModelService>, 'cedarModels' | 'selectCedarModel'>;
+  cedarApprovalBinding?: (connectionId: string, client?: PoolClient) => Promise<string | undefined>;
+  cedarFeedback?: Pick<
+    Awaited<ReturnType<typeof registerFeedback>>,
+    'reviewCedarDrafts' | 'sendReviewedCedarDraft'
+  >;
   ownerId: string;
   transport: MessagingTransport;
   acceptVerification?: (
@@ -98,6 +166,19 @@ interface ChannelOptions {
     onInserted?: () => void,
     stopSignal?: AbortSignal,
   ) => Promise<string>;
+  submitNewMessage?: (
+    client: PoolClient,
+    input: NewMessageContext & {
+      text: string;
+      prompt?: string;
+      attachments?: Artifact[];
+      sourceId: string;
+      channel: string;
+      messageId: string;
+      signal: AbortSignal;
+    },
+  ) => Promise<string | null>;
+  canReply?: (client: PoolClient, threadId: string, messageId: string) => Promise<boolean>;
   stopSignal?: () => AbortSignal;
   messageAccepted?: () => (channel: string) => void;
   answer?: (
@@ -117,6 +198,20 @@ interface ChannelOptions {
       stopSignal?: AbortSignal;
     },
   ) => Promise<void>;
+  acceptQuestion?: (
+    client: PoolClient,
+    input: {
+      threadId: string;
+      turnId: string;
+      sourceId: string;
+      channel: string;
+      messageId: string;
+      replyToMessageId: string;
+      text: string;
+      questionAnswer?: QuestionAnswer;
+      stopSignal?: AbortSignal;
+    },
+  ) => Promise<string>;
   acceptInteraction?: (
     client: PoolClient,
     input: {
@@ -134,10 +229,15 @@ interface ChannelOptions {
   subscribe: (listener: () => void) => () => void;
   refresh?: () => void;
   intervalMs?: number;
-  resolveAttachments?: (threadId: string, ids: string[]) => Promise<MessagingAttachment[]>;
+  resolveAttachments?: (
+    threadId: string,
+    ids: string[],
+    options?: { verifyFiles: boolean },
+  ) => Promise<MessagingAttachment[]>;
   media?: ChannelMedia;
   modelConfigured?: () => boolean;
-  verificationPending?: (channel: string) => Promise<boolean>;
+  verificationPending?: (channel: string, client?: PoolClient) => Promise<boolean>;
+  privateInputPendingInThread?: (threadId: string, client: PoolClient) => Promise<boolean>;
   isRetirableScheduleConfirmation?: (messageId: string) => Promise<boolean>;
   classifyRetiredReply?: (
     text: string,
@@ -181,13 +281,17 @@ interface InboxRow extends ChannelIdentity {
   attachments: Artifact[];
   conversation_thread_id: string | null;
   media_usage_ids: string[];
+  new_message: unknown;
+  state: string;
 }
 interface OutboxRow extends ChannelIdentity {
   message_id: string;
+  source_id: string;
   owner_id: string;
   message_thread_id: string | null;
   thread_id: string;
   text: string;
+  stream_id: string | null;
   attachments: unknown[];
   reply_to_message_id: string | null;
   presentation: ChannelPresentation | null;
@@ -195,7 +299,17 @@ interface OutboxRow extends ChannelIdentity {
   answer_choices: unknown;
   answer_choices_pending: boolean;
   browser_handoff: boolean;
+  cedar_background: boolean;
 }
+const newMessageSchema = z
+  .object({
+    threadId: z.uuid(),
+    replyToMessageId: z.uuid().optional(),
+    taskReplyId: z.uuid().optional(),
+    chatClearedAt: z.string().min(1).max(128).nullable(),
+  })
+  .strict()
+  .refine(({ taskReplyId, replyToMessageId }) => !taskReplyId || Boolean(replyToMessageId));
 const messageSchema = z
   .object({
     channelId: z.string().regex(/^[a-z][a-z0-9_-]{0,50}$/),
@@ -218,6 +332,7 @@ const messageSchema = z
       .max(10)
       .optional(),
     sentAt: z.date(),
+    newMessage: newMessageSchema.optional(),
     replyToMessageId: z.string().min(1).optional(),
   })
   .refine((message) => Boolean(message.text || message.attachments?.length));
@@ -235,6 +350,237 @@ function conversationChannel(row: ChannelIdentity) {
     .digest('hex')
     .slice(0, 32);
   return `${row.provider}:${identity}`;
+}
+
+const cedarRelayIdentity: ChannelIdentity = {
+  provider: cedarChannel.id,
+  account_id: cedarChannel.accountId,
+  sender_id: cedarChannel.senderId,
+};
+export const cedarRelayConversation = conversationChannel(cedarRelayIdentity);
+
+const cedarFileLimit = 50 * 1024 * 1024;
+const cedarFileNoticeCountLimit = 99;
+const cedarFileNoticeNameLimit = 10;
+const cedarUnavailableAttachment = 'cedar_attachment_unavailable';
+const cedarFileSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1).max(180),
+  size: z.number().int().min(0),
+  source: z.string().optional(),
+});
+
+function visibleCedarFile(value: unknown) {
+  const file = cedarFileSchema.safeParse(value);
+  if (!file.success) return;
+  const { name, source } = file.data;
+  if (
+    source === 'browser_screenshot' ||
+    name.startsWith('.') ||
+    name.trim() !== name ||
+    /[/\\:\p{Cc}]/u.test(name) ||
+    confirmationText(name) !== name ||
+    channelText(name).text !== name
+  )
+    return;
+  return file.data;
+}
+
+const cedarOmissionKind = z.enum(['tooLarge', 'unavailable']);
+const cedarOmission = z.strictObject({
+  id: z.uuid(),
+  kind: cedarOmissionKind,
+  name: z.string().optional(),
+});
+type CedarOmission = z.infer<typeof cedarOmission>;
+type CedarFileNoticeItem = { name: string; kind: CedarOmission['kind'] };
+export type CedarFileNotice = {
+  messageId: string;
+  kind: CedarOmission['kind'];
+  details?: { tooLarge: number; unavailable: number };
+  items?: CedarFileNoticeItem[];
+};
+
+function ordinaryCedarOmissionName(name: string) {
+  return Buffer.byteLength(name) <= 180 && safePlainApprovalField(name) ? name : undefined;
+}
+
+function cedarNoticeTextIsSafe(text: string, attachmentIds: Set<string>) {
+  const withoutKnownArtifacts = text.replace(
+    /\[((?:\\.|[^\]\\])*)\]\(\/api\/artifacts\/([a-f0-9-]{36})\)/gu,
+    (match, label: string, id: string) => (attachmentIds.has(id) ? label : match),
+  );
+  const safe = channelText(withoutKnownArtifacts);
+  return (
+    !safe.secureAction &&
+    !safe.artifact &&
+    publicText(withoutKnownArtifacts) === withoutKnownArtifacts
+  );
+}
+
+export async function readCedarFileNotices(
+  pool: Pick<Pool, 'query'>,
+  ownerId: string,
+  threadId: string,
+  clearMarker: string | null,
+  messageIds: string[],
+): Promise<CedarFileNotice[]> {
+  if (!messageIds.length) return [];
+  const { rows } = await pool.query<{
+    messageId: string;
+    text: string;
+    reason: string | null;
+    attachments: unknown[];
+    delivered: string[];
+    omissions: unknown;
+  }>(
+    `SELECT m.id AS "messageId",m.text,m.attachments,o.reason,o.attachment_delivery AS delivered,
+       o.attachment_omissions AS omissions
+     FROM messages m
+     JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+     JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent' AND o.provider_message_ids=ARRAY[m.id::text]
+     JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id AND i.thread_id=m.thread_id::text
+     LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id AND u.thread_id=m.thread_id
+     WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.id=ANY($3::uuid[])
+       AND th.archived_at IS NULL AND ${chatClearMarkerSql} IS NOT DISTINCT FROM $4::text
+       AND m.role='assistant' AND m.hidden_at IS NULL AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+       AND jsonb_typeof(m.attachments)='array'
+       AND NOT starts_with(COALESCE(m.stream_id,''),'failure:')
+       AND NOT starts_with(COALESCE(m.stream_id,''),'private-handoff:')
+       AND (m.turn_id IS NULL OR u.id IS NOT NULL)
+       AND u.handoff_browser_id IS NULL AND u.waiting_reason IS DISTINCT FROM 'credentials'
+       AND o.approval_delivery IS NULL AND NOT EXISTS (
+         SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.confirmation_message_id=m.id)
+       AND i.provider=$5 AND i.account_id=$6 AND i.sender_id=$7
+       AND (o.attachment_omissions<>'[]'::jsonb OR (o.attachment_omissions IS NULL AND (o.reason=$8 OR EXISTS (
+         SELECT 1 FROM jsonb_array_elements(
+           CASE WHEN jsonb_typeof(m.attachments)='array' THEN m.attachments ELSE '[]'::jsonb END) f
+         WHERE f->>'id'=ANY(o.attachment_delivery::text[])
+           AND jsonb_typeof(f->'size')='number' AND f->'size'>to_jsonb($9::int)))))
+     ORDER BY m.created_at DESC,m.id DESC LIMIT 50`,
+    [
+      ownerId,
+      threadId,
+      messageIds,
+      clearMarker,
+      cedarChannel.id,
+      cedarChannel.accountId,
+      cedarChannel.senderId,
+      cedarUnavailableAttachment,
+      cedarFileLimit,
+    ],
+  );
+  return rows.flatMap(
+    ({ messageId, text, reason, attachments, delivered, omissions }): CedarFileNotice[] => {
+      const files = attachments.flatMap((attachment) => {
+        const file = visibleCedarFile(attachment);
+        return file ? [file] : [];
+      });
+      if (!files.length) return [];
+      if (omissions !== null) {
+        const recorded = z.array(cedarOmission).min(1).safeParse(omissions);
+        if (!recorded.success) return [];
+        const ids = new Set([...delivered, ...recorded.data.map(({ id }) => id)]);
+        const deliveredIds = new Set(delivered);
+        const visible = new Map(files.map(({ id, name }) => [id, name]));
+        if (!cedarNoticeTextIsSafe(text, ids)) return [];
+        const details = { tooLarge: 0, unavailable: 0 };
+        const items: CedarFileNoticeItem[] = [];
+        for (const { id, kind, name } of recorded.data) {
+          const currentName = visible.get(id);
+          if (
+            !deliveredIds.has(id) &&
+            visible.delete(id) &&
+            details[kind] < cedarFileNoticeCountLimit
+          ) {
+            details[kind]++;
+            if (
+              name &&
+              name === currentName &&
+              ordinaryCedarOmissionName(name) &&
+              items.length < cedarFileNoticeNameLimit
+            )
+              items.push({ name, kind });
+          }
+        }
+        if (!details.tooLarge && !details.unavailable) return [];
+        return [{ messageId, kind: details.tooLarge ? 'tooLarge' : 'unavailable', details, items }];
+      }
+      const unavailable = reason === cedarUnavailableAttachment && delivered.length === 0;
+      const visible = files.filter((file) => unavailable || delivered.includes(file.id));
+      if (!visible.length || !cedarNoticeTextIsSafe(text, new Set(visible.map(({ id }) => id))))
+        return [];
+      if (unavailable) return [{ messageId, kind: 'unavailable' }];
+      const overflow = visible.some((file) => file.size > cedarFileLimit);
+      return overflow ? [{ messageId, kind: 'tooLarge' }] : [];
+    },
+  );
+}
+
+function cedarRoutingAnchor(channelParam: '$2' | '$3' | '$6') {
+  return `EXISTS (SELECT 1 FROM threads th JOIN messages source
+    ON source.thread_id=th.id AND source.owner_id=th.owner_id
+    JOIN turns root ON root.id=source.turn_id AND root.owner_id=source.owner_id AND root.thread_id=source.thread_id
+    WHERE th.id=i.conversation_thread_id AND th.owner_id=i.owner_id AND th.archived_at IS NULL
+      AND source.id=i.message_id AND source.role='user' AND source.hidden_at IS NULL
+      AND source.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+      AND root.channel=${channelParam} AND root.source='user' AND root.explicit_new)`;
+}
+
+export type CedarProactiveResult = { messageId: string; kind: 'schedule' | 'nudge' };
+
+export async function readCedarProactiveResults(
+  pool: Pick<Pool, 'query'>,
+  ownerId: string,
+  threadId: string,
+  clearMarker: string | null,
+  messageIds: string[],
+  links: string[] = [],
+): Promise<CedarProactiveResult[]> {
+  if (!messageIds.length) return [];
+  const { rows } = await pool.query<
+    CedarProactiveResult & { text: string; streamId: string | null }
+  >(
+    `SELECT m.id AS "messageId", m.text, m.stream_id AS "streamId",
+       CASE u.source WHEN 'schedule' THEN 'schedule' ELSE 'nudge' END AS kind
+     FROM messages m JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id AND u.thread_id=m.thread_id
+     JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+     JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent' AND o.provider_message_ids=ARRAY[m.id::text]
+     JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id AND i.conversation_thread_id=m.thread_id
+     WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.id=ANY($3::uuid[])
+       AND th.archived_at IS NULL AND ${chatClearMarkerSql} IS NOT DISTINCT FROM $4::text
+       AND m.role='assistant' AND m.hidden_at IS NULL AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+       AND octet_length(m.text)<=8192 AND NOT starts_with(COALESCE(m.stream_id,''),'failure:')
+       AND (m.text<>'' OR cardinality(o.attachment_delivery)>0)
+       AND o.approval_delivery IS NULL AND NOT EXISTS (
+         SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.confirmation_message_id=m.id)
+       AND u.background AND u.status='succeeded' AND u.channel=$5 AND u.handoff_browser_id IS NULL
+       AND (u.source='schedule' OR (u.source='event' AND u.proactive AND u.source_id LIKE 'proactivity:%'))
+       AND (i.state='submitted' OR (u.channel_source_id=i.source_id AND ${currentCedarLinkSql('$9')})) AND i.channel=$5 AND i.provider=$6 AND i.account_id=$7 AND i.sender_id=$8
+     ORDER BY m.created_at DESC,m.id DESC LIMIT 50`,
+    [
+      ownerId,
+      threadId,
+      messageIds,
+      clearMarker,
+      cedarRelayConversation,
+      cedarChannel.id,
+      cedarChannel.accountId,
+      cedarChannel.senderId,
+      links,
+    ],
+  );
+  return rows.flatMap(({ messageId, kind, text, streamId }) => {
+    const safe = channelText(text);
+    if (safe.secureAction || safe.artifact || publicText(text) !== text) return [];
+    if (kind === 'nudge') {
+      const match = /\n\n\[(?:\\.|[^\]\\])*\]\((\/prepared\/[a-f0-9-]+)\)$/u.exec(text.trim());
+      const issue = match && preparedWorkId(match[1]!);
+      const stamp = streamId && /^proactive:([a-f0-9-]+):[a-f0-9]{64}$/u.exec(streamId);
+      if (!issue || stamp?.[1] !== issue) return [];
+    }
+    return [{ messageId, kind }];
+  });
 }
 
 function inboundMessageId(ownerId: string, sourceId: string) {
@@ -298,7 +644,9 @@ export async function channelReply(
 }
 
 export async function createChannels(pool: Pool, options: ChannelOptions) {
+  const cedarProactiveEnabled = options.cedarRelay === true && options.cedarProactive === true;
   const { ownerId } = options;
+  const proactiveLinks = new CedarProactiveLinks();
   let sendFencePool: Pool | undefined;
   const fencePool = () => {
     if (!sendFencePool) {
@@ -366,10 +714,14 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS provider_reply_id text;
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS attachments jsonb NOT NULL DEFAULT '[]';
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS conversation_thread_id uuid;
+  ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS new_message jsonb;
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS media_usage_ids text[] NOT NULL DEFAULT '{}';
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS provider_message_ids text[] NOT NULL DEFAULT '{}';
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS approval_delivery text
     CHECK (approval_delivery IN ('buttons','written'));
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS question_delivery text;
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS attachment_delivery uuid[] NOT NULL DEFAULT '{}';
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS attachment_omissions jsonb;
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS presentation jsonb;
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS claim_id uuid;
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS live_status text;
@@ -531,6 +883,25 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     );
   }
 
+  function permitsMessage(row: ChannelIdentity, explicit: boolean) {
+    return (
+      permitted(row) &&
+      (channels.find((channel) => channel.id === row.provider)?.requiresExplicitMessages ===
+        true) ===
+        explicit
+    );
+  }
+
+  function supportsButton(
+    provider: string,
+    capability: 'supportsApprovalButtons' | 'supportsChoiceButtons',
+  ) {
+    return channels.some(
+      (channel) =>
+        channel.id === provider && channel.status === 'configured' && channel[capability] === true,
+    );
+  }
+
   function owned(row: ChannelIdentity) {
     updateConfiguration();
     const channel = channels.find((item) => item.id === row.provider);
@@ -542,10 +913,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function recentOwners(client: Pool | PoolClient, handled: boolean) {
     const rows = await client.query<ChannelIdentity & { channel: string; at: Date }>(
-      `SELECT provider,account_id,sender_id,channel,max(created_at) AS at FROM channel_inbox
-       WHERE owner_id=$1 AND channel IS NOT NULL ${handled ? "AND state<>'pending'" : ''}
-       GROUP BY provider,account_id,sender_id,channel ORDER BY max(created_at) DESC LIMIT 20`,
-      [ownerId],
+      `SELECT i.provider,i.account_id,i.sender_id,i.channel,max(i.created_at) AS at FROM channel_inbox i
+       WHERE i.owner_id=$1 AND i.channel IS NOT NULL AND i.state<>'proactive_link' ${handled ? "AND (i.state='submitted' OR (i.provider IN ('telegram','whatsapp') AND i.state<>'pending'))" : ''}
+         AND (NOT $2::boolean OR i.channel<>$3
+           ${cedarProactiveEnabled ? `OR ${cedarRoutingAnchor('$3')}` : ''})
+       GROUP BY i.provider,i.account_id,i.sender_id,i.channel ORDER BY max(i.created_at) DESC LIMIT 20`,
+      [ownerId, handled, cedarRelayConversation],
     );
     return rows.rows.filter(owned);
   }
@@ -564,6 +937,25 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function ownerChannel(client: Pool | PoolClient = pool) {
     return (await recentOwners(client, true))[0]?.channel ?? 'web';
+  }
+
+  async function proactiveDestination(client: PoolClient) {
+    const channel = await ownerChannel(client);
+    if (
+      channel !== 'web' ||
+      !cedarProactiveEnabled ||
+      closed ||
+      replacing ||
+      options.admission?.paused ||
+      options.admission?.closed ||
+      !permitsMessage(cedarRelayIdentity, true)
+    )
+      return { channel };
+    if (!proactiveLinks.ids().length || !options.activeThread) return { channel };
+    await options.activeThread(client);
+    return (
+      (await proactiveLinks.destination(client, ownerId, cedarRelayConversation)) ?? { channel }
+    );
   }
 
   async function accept(message: InboundMessage, channelId: string) {
@@ -586,9 +978,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     identity: { provider: string; account_id: string; sender_id: string },
     threadId: string,
     providerId: string,
+    database: Pool | PoolClient = pool,
   ): Promise<string | undefined> {
     return (
-      await pool.query(
+      await database.query(
         `SELECT o.message_id FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
          JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id
          WHERE i.owner_id=$1 AND i.provider=$2 AND i.account_id=$3 AND i.sender_id=$4
@@ -610,7 +1003,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     ).rows[0]?.message_id;
   }
 
-  async function pendingTelegramApproval(database: Pool | PoolClient, messageId: string) {
+  async function pendingChannelApproval(database: Pool | PoolClient, messageId: string) {
     const { rows } = await database.query<{
       approval_id: string;
       thread_id: string;
@@ -632,14 +1025,19 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     if (approval && channelText(approval.text).text === approval.text.trim()) return approval;
   }
 
-  async function settledTelegramApproval(database: Pool | PoolClient, messageId: string) {
+  async function settledTelegramApproval(
+    database: Pool | PoolClient,
+    messageId: string,
+    threadId?: string,
+  ) {
     const row = (
       await database.query<{ status: string; active: boolean }>(
         `SELECT a.status,u.status IN ('running','waiting') AS active FROM approvals a
          JOIN turns u ON u.id=a.turn_id AND u.owner_id=a.owner_id
          WHERE a.confirmation_message_id=$1 AND a.owner_id=$2
+           AND ($3::uuid IS NULL OR a.thread_id=$3)
          ORDER BY (a.status='pending' AND u.status IN ('running','waiting')) DESC,a.id LIMIT 1`,
-        [messageId, ownerId],
+        [messageId, ownerId, threadId ?? null],
       )
     ).rows[0];
     if (!row || (row.status === 'pending' && row.active)) return undefined;
@@ -648,7 +1046,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       : ('answered' as const);
   }
 
-  async function pendingTelegramInteraction(database: Pool | PoolClient, messageId: string) {
+  async function pendingChannelInteraction(database: Pool | PoolClient, messageId: string) {
     try {
       const { rows } = await database.query<{ id: string; options: Array<{ label: string }> }>(
         `SELECT id,options FROM card_interactions
@@ -669,7 +1067,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   const cardInteractions = createCardInteractions(pool, ownerId);
 
   async function acceptInteraction(input: InboundInteraction, channelId: string) {
-    if (channelId !== 'telegram' || input.channelId !== channelId) return;
+    if (input.channelId !== channelId || !Number.isSafeInteger(input.optionIndex)) return;
     const identity = {
       provider: channelId,
       account_id: input.accountId,
@@ -682,7 +1080,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       !signal.aborted &&
       !options.admission?.paused &&
       !options.admission?.closed &&
-      permitted(identity);
+      permitted(identity) &&
+      supportsButton(channelId, 'supportsChoiceButtons');
     let result: Parameters<InboundInteraction['acknowledge']>[0] = 'unavailable';
     if (active()) {
       result = await transaction<Parameters<InboundInteraction['acknowledge']>[0]>(
@@ -692,12 +1091,19 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             await client.query<{
               options: Array<{ id: string; label: string }>;
               thread_id: string;
+              message_id: string;
             }>(
-              "SELECT options,thread_id FROM card_interactions WHERE id=$1 AND owner_id=$2 AND status='open' FOR UPDATE",
+              `SELECT ci.options,ci.thread_id,ci.message_id
+               FROM card_interactions ci JOIN messages m ON m.id=ci.message_id AND m.owner_id=ci.owner_id
+               WHERE ci.id=$1 AND ci.owner_id=$2 AND ci.status='open' AND NOT ci.multiple
+                 AND m.hidden_at IS NULL AND m.role='assistant' AND m.thread_id=ci.thread_id
+               FOR UPDATE OF ci`,
               [input.interactionId, ownerId],
             )
           ).rows[0];
-          if (!row || (current && current.id !== row.thread_id) || !active()) return 'unavailable';
+          if (!row || (current && current.id !== row.thread_id)) return 'unavailable';
+          const target = await nativeReply(identity, input.threadId, input.messageId, client);
+          if (target !== row.message_id || !active()) return 'unavailable';
           const option = row.options?.[input.optionIndex];
           if (!option) return 'unavailable';
           const outcome = await cardInteractions.selectInteraction(client, input.interactionId, [
@@ -766,8 +1172,476 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     });
   }
 
-  async function acceptApproval(input: InboundApproval, channelId: string) {
-    if (channelId !== 'telegram' || input.channelId !== channelId) return;
+  const legacyCedarFileLimit = 16 * 1024 * 1024;
+  const cedarDownloadLimit = (requested?: string) =>
+    requested === String(cedarFileLimit) ? cedarFileLimit : legacyCedarFileLimit;
+  const spokenQuestionFile = z.object({ id: z.uuid(), source: z.literal('spoken-question') });
+
+  async function cedarFiles(
+    client: PoolClient,
+    threadId: string,
+    limit: number,
+    fileId: string | null = null,
+  ) {
+    const { rows } = await client.query<{ message_id: string; attachment: unknown }>(
+      `SELECT m.id AS message_id, a.attachment FROM channel_outbox o
+       JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=$1
+       JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id
+       JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+       LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+       CROSS JOIN LATERAL jsonb_array_elements(m.attachments) AS a(attachment)
+       WHERE i.provider=$2 AND i.account_id=$3 AND i.sender_id=$4 AND i.thread_id=$5::text
+         AND m.thread_id=$5::text::uuid AND th.archived_at IS NULL AND m.hidden_at IS NULL
+         AND m.role='assistant' AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+         AND NOT starts_with(COALESCE(m.stream_id,''),'failure:')
+         AND NOT starts_with(COALESCE(m.stream_id,''),'private-handoff:')
+         AND u.handoff_browser_id IS NULL AND u.waiting_reason IS DISTINCT FROM 'credentials'
+         AND NOT EXISTS (SELECT 1 FROM approvals ap WHERE ap.owner_id=m.owner_id AND ap.confirmation_message_id=m.id)
+         AND o.state='sent' AND o.provider_message_ids=ARRAY[m.id::text]
+         AND a.attachment->>'id'=ANY(o.attachment_delivery::text[])
+         AND ($6::text IS NULL OR a.attachment->>'id'=$6::text)
+         AND a.attachment->'size' BETWEEN '0'::jsonb AND to_jsonb($7::int)
+       ORDER BY m.created_at DESC,m.id DESC,a.attachment->>'id' LIMIT 100`,
+      [
+        ownerId,
+        cedarChannel.id,
+        cedarChannel.accountId,
+        cedarChannel.senderId,
+        threadId,
+        fileId,
+        limit,
+      ],
+    );
+    const files = new Map<string, { id: string; messageId: string; name: string; size: number }>();
+    for (const row of rows) {
+      const file = visibleCedarFile(row.attachment);
+      if (!file || files.has(file.id)) continue;
+      const { id, name, size } = file;
+      files.set(id, { id, messageId: row.message_id, name, size });
+    }
+    return [...files.values()];
+  }
+
+  function cedarTaskReply(reply: { text: string; presentation?: ChannelPresentation }) {
+    if (reply.text) return reply.text;
+    const presentation = reply.presentation;
+    if (presentation?.kind !== 'command') return 'Nod recorded the command.';
+    const data = presentation.data as {
+      task?: Pick<Task, 'title' | 'status' | 'now' | 'browserHandoff' | 'steps' | 'stepIndex'> &
+        Partial<Pick<Task, 'doneWhen'>>;
+      stopped?: string;
+      repliedTo?: string;
+      tasks?: unknown[];
+    };
+    if (data.stopped) return 'Nod stopped active work and open tasks.';
+    if (data.repliedTo) return 'That message is not linked to a Nod task.';
+    if (data.tasks?.length === 0) return 'Nod has no open tasks.';
+    if (!data.task?.title) return 'Nod recorded the command.';
+    const { title, status, now, browserHandoff, doneWhen, steps, stepIndex } = data.task;
+    const safe = (value: string) => channelText(confirmationText(value)).text;
+    const heading = safe([title, status.replaceAll('_', ' ')].join(' · '));
+    if (browserHandoff) return [heading, 'Continue privately in Nod.'].join('\n\n');
+    const goal = doneWhen ? safe(doneWhen) : '';
+    const plan = steps
+      ?.map((step, index) => {
+        const label = safe(step).replace(/\s+/gu, ' ');
+        return label && `- [${index < (stepIndex ?? 0) ? 'x' : ' '}] ${label}`;
+      })
+      .filter(Boolean)
+      .join('\n');
+    return [heading, safe(now), goal && `**Goal**\n\n${goal}`, plan && `**Plan**\n\n${plan}`]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  async function setCedarReaction(
+    client: PoolClient,
+    threadId: string,
+    messageId: string,
+    reaction: string | null,
+  ) {
+    await client.query(
+      `UPDATE messages SET reaction=$2,reaction_revision=reaction_revision+1
+       WHERE id=$1 AND owner_id=$3 AND thread_id=$4 AND role='assistant' AND hidden_at IS NULL
+       AND reaction IS DISTINCT FROM $2`,
+      [messageId, reaction, ownerId, threadId],
+    );
+  }
+
+  async function recordCedarCommand(
+    client: PoolClient,
+    input: CedarCommand,
+    compose?: Awaited<ReturnType<NonNullable<typeof options.commandReply>>>,
+  ) {
+    const task = options.taskCommand;
+    if (!task) return;
+    const sourceId = `cedar-command:${input.requestId}`;
+    const existing = await client.query(
+      `SELECT thread_id,text,new_message FROM channel_inbox
+       WHERE source_id=$1 AND owner_id=$2 AND provider=$3 AND account_id=$4 AND sender_id=$5`,
+      [sourceId, ownerId, cedarChannel.id, cedarChannel.accountId, cedarChannel.senderId],
+    );
+    const request = {
+      chatClearedAt: input.chatClearedAt,
+      target: input.target ?? null,
+      reaction: input.reaction ?? null,
+    };
+    const previous = existing.rows[0];
+    if (previous) {
+      return previous.thread_id === input.threadId &&
+        previous.text === input.command &&
+        previous.new_message?.chatClearedAt === request.chatClearedAt &&
+        previous.new_message?.target === request.target &&
+        (previous.new_message?.reaction ?? null) === request.reaction
+        ? { replay: true as const }
+        : undefined;
+    }
+    const current = await client.query(
+      `SELECT 1 FROM threads WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL
+       AND ${chatClearMarkerSql} IS NOT DISTINCT FROM $3::text`,
+      [input.threadId, ownerId, input.chatClearedAt],
+    );
+    if (!current.rowCount) return;
+    if (input.target) {
+      const visible = await client.query(
+        `SELECT 1 FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
+         JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id
+         JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+         WHERE m.id=$6 AND m.thread_id=$5::text::uuid AND m.role='assistant' AND m.hidden_at IS NULL
+           AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+           AND i.owner_id=$1 AND i.provider=$2 AND i.account_id=$3 AND i.sender_id=$4 AND i.thread_id=$5::text
+           AND o.state='sent' AND o.provider_message_ids=ARRAY[m.id::text]`,
+        [
+          ownerId,
+          cedarChannel.id,
+          cedarChannel.accountId,
+          cedarChannel.senderId,
+          input.threadId,
+          input.target,
+        ],
+      );
+      if (!visible.rowCount) return;
+    }
+
+    await client.query(
+      `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,
+         state,owner_id,channel,conversation_thread_id,new_message)
+       VALUES($1,$2,$3,$4,$5::text,$6,now(),'discarded',$7,$8,$5::text::uuid,$9)`,
+      [
+        sourceId,
+        cedarChannel.id,
+        cedarChannel.accountId,
+        cedarChannel.senderId,
+        input.threadId,
+        input.command,
+        ownerId,
+        cedarRelayConversation,
+        request,
+      ],
+    );
+    if (input.command === 'react') {
+      if (!input.target || input.reaction === undefined) return;
+      await setCedarReaction(client, input.threadId, input.target, input.reaction);
+      return { afterCommit: async () => options.refresh?.() };
+    }
+    if (input.command === 'memory' || input.command === 'usage') {
+      if (!compose) throw new Error('Channel reports unavailable.');
+      const report = await compose(client, input.threadId);
+      await saveReply(client, sourceId, input.threadId, {
+        text: input.command === 'memory' ? 'Memory report' : 'Usage report',
+        attachments: report.attachments,
+      });
+      return { afterCommit: undefined };
+    }
+    const reply = await task(
+      client,
+      input.command,
+      input.target,
+      Boolean(input.target),
+      cedarRelayConversation,
+    );
+    for (const message of reply.replies) {
+      await saveReply(client, sourceId, reply.threadId, {
+        text: cedarTaskReply(message),
+        replyToMessageId: message.replyToMessageId,
+      });
+    }
+    return { afterCommit: reply.afterCommit };
+  }
+
+  async function cedarQuestions(
+    client: PoolClient,
+    threadId: string,
+    messageId: string | null = null,
+  ) {
+    const { rows } = await client.query<{
+      message_id: string;
+      turn_id: string;
+      chat_cleared_at: string | null;
+      text: string;
+      answer_choices: unknown;
+      question_delivery: string;
+    }>(
+      `SELECT m.id AS message_id,u.id AS turn_id,${chatClearMarkerSql} AS chat_cleared_at,
+         m.text,m.answer_choices,o.question_delivery
+       FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=$1
+       JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id AND m.thread_id=i.conversation_thread_id
+       JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id AND u.thread_id=m.thread_id
+       WHERE i.provider=$2 AND i.account_id=$3 AND i.sender_id=$4 AND i.thread_id=$5
+         AND i.state='submitted' AND u.channel=$6 AND m.thread_id=$5::uuid AND th.archived_at IS NULL
+         AND o.state='sent' AND o.question_delivery IS NOT NULL AND o.provider_message_ids=ARRAY[m.id::text]
+         AND m.role='assistant' AND m.hidden_at IS NULL
+         AND NOT starts_with(COALESCE(m.stream_id,''),'private-handoff:')
+         AND (m.attachments='[]'::jsonb OR (jsonb_array_length(m.attachments)=1
+           AND m.attachments->0->>'source'='spoken-question'
+           AND m.attachments->0->>'id'=ANY(o.attachment_delivery::text[])))
+         AND m.presentation IS NULL AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity')
+         AND u.status='waiting' AND u.waiting_reason='question' AND u.handoff_browser_id IS NULL
+         AND m.id=(SELECT q.id FROM messages q WHERE q.turn_id=u.id AND q.owner_id=u.owner_id
+           AND q.role='assistant' ORDER BY q.created_at DESC,q.id DESC LIMIT 1)
+         AND NOT ${laterSupersedingTurnSql}
+         AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=$1 AND a.confirmation_message_id=m.id)
+         AND NOT EXISTS (SELECT 1 FROM card_interactions ci LEFT JOIN tasks task
+           ON task.id=ci.task_id AND task.owner_id=ci.owner_id
+           WHERE ci.owner_id=$1 AND ci.message_id=m.id
+             AND (ci.status<>'open' OR ci.valid_until<=now() OR ci.task_revision<>task.revision))
+         AND ($7::uuid IS NULL OR m.id=$7)
+       ORDER BY m.created_at DESC,m.id DESC LIMIT 4`,
+      [
+        ownerId,
+        cedarChannel.id,
+        cedarChannel.accountId,
+        cedarChannel.senderId,
+        threadId,
+        cedarRelayConversation,
+        messageId,
+      ],
+    );
+    return rows.flatMap((row) => {
+      const question = cedarQuestion(row.text, row.answer_choices);
+      if (!question || question.digest !== row.question_delivery) return [];
+      return [
+        {
+          card: {
+            messageId: row.message_id,
+            threadId,
+            chatClearedAt: row.chat_cleared_at,
+            ...question,
+          },
+          turnId: row.turn_id,
+        },
+      ];
+    });
+  }
+
+  async function recordCedarAnswer(
+    client: PoolClient,
+    threadId: string,
+    submitted: CedarQuestionAnswer,
+    signal: AbortSignal,
+  ) {
+    const accept = options.acceptQuestion;
+    const [offered] = await cedarQuestions(client, threadId, submitted.messageId);
+    if (
+      !accept ||
+      !offered ||
+      offered.card.chatClearedAt !== submitted.chatClearedAt ||
+      offered.card.digest !== submitted.digest ||
+      !permitsMessage(cedarRelayIdentity, true)
+    )
+      return false;
+    const choices = offered.card.choices;
+    const { answer } = submitted;
+    let text: string;
+    let questionAnswer: QuestionAnswer | undefined;
+    if ('choiceIds' in answer) {
+      const ids = new Set(answer.choiceIds);
+      const selected = choices?.options.filter(({ id }) => ids.has(id));
+      if (
+        !choices ||
+        !selected ||
+        ids.size !== answer.choiceIds.length ||
+        selected.length !== ids.size ||
+        (!choices.multiple && ids.size !== 1)
+      )
+        return false;
+      text = choiceAnswerText(selected);
+      questionAnswer = { choiceIds: selected.map(({ id }) => id) };
+    } else {
+      text = answer.text;
+      if (
+        labeledVerificationCode(text) ||
+        codeBearingPaymentReply(text) ||
+        ((securityCodeIn(text) || classifyVerificationReply(text).kind !== 'ordinary') &&
+          ((await options.privateInputPendingInThread?.(threadId, client)) ?? true))
+      )
+        return 'private_answer' as const;
+      if (choices) questionAnswer = { custom: true };
+    }
+    const reaction = 'text' in answer && isMessageReaction(text) ? text : undefined;
+    const sourceId = `${reaction ? cedarQuestionReactionPrefix : 'cedar-question:'}${submitted.messageId}`;
+    const messageId = randomUUID();
+    signal.throwIfAborted();
+    const turnId = await accept(client, {
+      threadId,
+      turnId: offered.turnId,
+      sourceId,
+      channel: cedarRelayConversation,
+      messageId,
+      replyToMessageId: submitted.messageId,
+      text,
+      questionAnswer,
+      stopSignal: signal,
+    });
+    await client.query(
+      `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,
+         message_id,state,turn_id,owner_id,channel,conversation_thread_id)
+       VALUES($1,$2,$3,$4,$5::text,$6,now(),$7,'submitted',$8,$9,$10,$5::text::uuid)`,
+      [
+        sourceId,
+        cedarChannel.id,
+        cedarChannel.accountId,
+        cedarChannel.senderId,
+        threadId,
+        text,
+        messageId,
+        turnId,
+        ownerId,
+        cedarRelayConversation,
+      ],
+    );
+    if (reaction) await setCedarReaction(client, threadId, submitted.messageId, reaction);
+    return true;
+  }
+
+  async function cedarReviewCards(
+    client: PoolClient,
+    threadId: string,
+    messageId: string | null,
+    {
+      send,
+      deletes,
+      calendar,
+      calendarRename,
+      gmailTrash,
+      gmailLabels,
+      gmailPriority,
+      calendarReschedule,
+      calendarCreate,
+      calendarDetails,
+      schedulePause,
+    }: {
+      send: boolean;
+      deletes: boolean;
+      calendar: boolean;
+      calendarRename: boolean;
+      gmailTrash: boolean;
+      gmailLabels: boolean;
+      gmailPriority: boolean;
+      calendarReschedule: boolean;
+      calendarCreate: boolean;
+      calendarDetails: boolean;
+      schedulePause: boolean;
+    },
+  ) {
+    const { rows } = await client.query<CedarApprovalRow>(
+      `SELECT a.id AS approval_id,m.id AS message_id,m.thread_id,${chatClearMarkerSql} AS chat_cleared_at,
+         a.action,a.args,a.details,a.expected_revision,a.instruction_change FROM channel_outbox o
+       JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=$1
+       JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id AND m.thread_id=i.conversation_thread_id
+       JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+       JOIN approvals a ON a.confirmation_message_id=m.id AND a.owner_id=m.owner_id
+         AND a.thread_id=m.thread_id AND a.turn_id=m.turn_id
+       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id AND u.thread_id=m.thread_id
+       WHERE i.provider=$2 AND i.account_id=$3 AND i.sender_id=$4 AND i.thread_id=$5
+         AND i.state='submitted' AND u.channel=$6 AND m.thread_id=$5::uuid AND th.archived_at IS NULL
+         AND o.state='sent' AND o.approval_delivery='buttons' AND o.provider_message_ids=ARRAY[m.id::text]
+         AND m.role='assistant' AND m.hidden_at IS NULL AND m.attachments='[]'::jsonb
+         AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity') AND a.status='pending'
+         AND u.status IN ('running','waiting') AND u.handoff_browser_id IS NULL
+         AND ($7::uuid IS NULL OR m.id=$7)
+         AND a.action=ANY($8::text[])
+         AND (a.action<>$9 OR a.args ? 'rsvp_response' OR $10::boolean)
+         AND (a.action<>$11 OR $12::boolean OR NOT (
+           COALESCE(a.args->'add_label_ids','[]'::jsonb) ?| $13::text[]
+           OR COALESCE(a.args->'remove_label_ids','[]'::jsonb) ?| $13::text[]
+         ))
+         AND (a.action<>$9 OR $14::boolean OR NOT (
+           a.args ?| ARRAY['start_time','end_time','timezone']
+         ))
+         AND (a.action<>$15 OR a.details @> '{"verifiedCalendarCreation":true}'::jsonb)
+         AND (a.action<>$9 OR NOT (a.args ?| ARRAY['description','location'])
+           OR ($16::boolean AND a.details ? 'verifiedCalendarDetail'))
+       ORDER BY m.created_at DESC,m.id DESC LIMIT 20`,
+      [
+        ownerId,
+        cedarChannel.id,
+        cedarChannel.accountId,
+        cedarChannel.senderId,
+        threadId,
+        cedarRelayConversation,
+        messageId,
+        [
+          cedarDraftAction,
+          ...(schedulePause ? cedarSchedulePauseActions : []),
+          ...(send ? [cedarSendAction] : []),
+          ...(deletes ? [cedarDeleteMessageAction, cedarDeleteDraftAction] : []),
+          ...(calendar ? [cedarCalendarDeleteAction, cedarCalendarPatchAction] : []),
+          ...(gmailTrash ? [cedarGmailTrashAction, cedarGmailRestoreAction] : []),
+          ...(gmailLabels ? [cedarGmailLabelAction] : []),
+          ...(calendarCreate ? [cedarCalendarCreateAction] : []),
+        ],
+        cedarCalendarPatchAction,
+        calendarRename,
+        cedarGmailLabelAction,
+        gmailPriority,
+        gmailPriorityLabels,
+        calendarReschedule,
+        cedarCalendarCreateAction,
+        calendarDetails,
+      ],
+    );
+    const cards = [];
+    for (const row of rows) {
+      const schedule = cedarSchedulePauseReview(row);
+      if (schedule) {
+        const target = schedule.scheduleTarget;
+        const current = await client.query(
+          'SELECT 1 FROM schedules WHERE id=$1 AND owner_id=$2 AND enabled AND revision=$3 AND title=$4 FOR SHARE SKIP LOCKED',
+          [target.id, ownerId, target.revision, schedule.subject],
+        );
+        if (current.rowCount && row.instruction_change) {
+          try {
+            await validateInstructionChange(client, ownerId, row.instruction_change);
+            cards.push(schedule);
+          } catch (error) {
+            if (!(error instanceof Error && 'notRun' in error && error.notRun === true))
+              throw error;
+          }
+        }
+        if (cards.length === 4) break;
+        continue;
+      }
+      const review = cedarApprovalReview(row);
+      if (
+        !review ||
+        !options.cedarApprovalBinding ||
+        (await options.cedarApprovalBinding(review.connectionId, client)) !== review.verifiedBinding
+      )
+        continue;
+      cards.push(review.card);
+      if (cards.length === 4) break;
+    }
+    return cards;
+  }
+
+  async function acceptApproval(
+    input: InboundApproval,
+    channelId: string,
+    decision?: CedarDecision,
+  ) {
+    if (input.channelId !== channelId || typeof input.approved !== 'boolean') return;
     const identity = {
       provider: channelId,
       account_id: input.accountId,
@@ -781,8 +1655,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       !signal.aborted &&
       !options.admission?.paused &&
       !options.admission?.closed &&
-      permitted(identity);
-    const record = options.acceptApproval;
+      permitted(identity) &&
+      supportsButton(channelId, 'supportsApprovalButtons');
+    const relay = conversationChannel(identity) === cedarRelayConversation;
+    const record = relay && !decision ? undefined : options.acceptApproval;
     let result: TapResult = 'unavailable';
     if (record && active()) {
       result = await transaction<TapResult>(
@@ -790,26 +1666,57 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           const route = [ownerId, input.accountId, input.senderId, input.threadId];
           const { rows } = await client.query<{ message_id: string; state: 'sent' | 'sending' }>(
             `SELECT o.message_id,o.state FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
-           WHERE i.owner_id=$1 AND i.provider='telegram' AND i.account_id=$2
+           WHERE i.owner_id=$1 AND i.provider=$6 AND i.account_id=$2
              AND i.sender_id=$3 AND i.thread_id=$4
              AND ((o.state='sent' AND o.approval_delivery='buttons' AND o.provider_message_ids=ARRAY[$5::text])
                OR (o.state='sending' AND EXISTS (SELECT 1 FROM approvals a
                  WHERE a.confirmation_message_id=o.message_id AND a.owner_id=$1 AND a.status='pending')))
            ORDER BY (o.state='sent') DESC LIMIT 1`,
-            [...route, input.messageId],
+            [...route, input.messageId, channelId],
           );
           const target = rows[0];
           if (!target) return 'unavailable';
           if (target.state === 'sending') return 'retry';
           const current = await options.activeThread?.(client);
-          const approval = await pendingTelegramApproval(client, target.message_id);
-          if (!approval)
-            return (await settledTelegramApproval(client, target.message_id)) ?? 'unavailable';
-          if ((current && current.id !== approval.thread_id) || !active()) return 'unavailable';
+          const approval = await pendingChannelApproval(client, target.message_id);
+          if (!active()) return 'unavailable';
+          if (!approval) {
+            if (channelId !== 'telegram') return 'unavailable';
+            return (
+              (await settledTelegramApproval(client, target.message_id, current?.id)) ??
+              'unavailable'
+            );
+          }
+          if (current && current.id !== approval.thread_id) return 'unavailable';
+          if (relay && decision) {
+            if (!current || current.id !== decision.threadId) return 'unavailable';
+            const [card] = await cedarReviewCards(client, current.id, target.message_id, {
+              send: true,
+              deletes: true,
+              calendar: true,
+              calendarRename: true,
+              gmailTrash: true,
+              gmailLabels: true,
+              gmailPriority: true,
+              calendarReschedule: true,
+              calendarCreate: true,
+              calendarDetails: true,
+              schedulePause: true,
+            });
+            if (
+              !card ||
+              card.approvalId !== decision.approvalId ||
+              approval.approval_id !== decision.approvalId ||
+              card.chatClearedAt !== decision.chatClearedAt ||
+              card.digest !== decision.digest ||
+              !active()
+            )
+              return 'unavailable';
+          }
           const earlier = await client.query(
-            `SELECT 1 FROM channel_inbox WHERE owner_id=$1 AND provider='telegram' AND account_id=$2
-           AND sender_id=$3 AND thread_id=$4 AND state='pending' LIMIT 1`,
-            route,
+            `SELECT 1 FROM channel_inbox WHERE owner_id=$1 AND provider=$5 AND account_id=$2
+           AND sender_id=$3 AND thread_id=$4 AND state IN ('pending','pending_explicit') LIMIT 1`,
+            [...route, channelId],
           );
           if (earlier.rowCount) return 'retry';
           await record(client, {
@@ -826,6 +1733,13 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
                 : undefined,
             stopSignal: stop,
           });
+          if (relay && decision)
+            await setCedarReaction(
+              client,
+              approval.thread_id,
+              target.message_id,
+              input.approved ? '👍' : '👎',
+            );
           return 'recorded';
         },
         pool,
@@ -861,8 +1775,15 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     return result.rows[0];
   }
 
-  async function acceptMessage(message: InboundMessage, channelId: string) {
+  async function acceptMessage(
+    message: InboundMessage | InboundNewMessage,
+    channelId: string,
+    explicit = false,
+    relayRequest = false,
+  ) {
     const receiveSignal = receiving.signal;
+    const stop = explicit ? options.stopSignal?.() : undefined;
+    const intakeSignal = stop ? AbortSignal.any([receiveSignal, stop]) : receiveSignal;
     const parsed = messageSchema.safeParse(message);
     const dropped = (reason: string) =>
       logRepeatedFailure('channel_inbound_dropped', `${channelId}:${reason}`, undefined, {
@@ -870,14 +1791,124 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         reason,
       });
     if (!parsed.success || parsed.data.channelId !== channelId) return dropped('invalid_message');
-    const { accountId, senderId, messageId, threadId, sentAt, replyToMessageId } = parsed.data;
+    const { accountId, senderId, messageId, threadId, sentAt, replyToMessageId, newMessage } =
+      parsed.data;
     let { text } = parsed.data;
     const identity = { provider: channelId, account_id: accountId, sender_id: senderId };
     if (closed || replacing) return;
     if (!permitted(identity)) return dropped('not_linked');
+    if (Boolean(newMessage) !== explicit || !permitsMessage(identity, explicit))
+      return dropped('message_not_permitted');
     let media: Awaited<ReturnType<ChannelMedia['prepare']>> | undefined;
     try {
       const sourceId = `channel:${channelId}:${accountId}:${messageId}`;
+      if (newMessage) {
+        if (!options.submitNewMessage || !options.activeThread)
+          return dropped('explicit_submission_unavailable');
+        if (
+          !text ||
+          sourceId.length > 500 ||
+          replyToMessageId ||
+          parsed.data.attachments?.length ||
+          ((newMessage.replyToMessageId || newMessage.taskReplyId) && !relayRequest)
+        )
+          return dropped('invalid_explicit_message');
+        const channel = conversationChannel(identity);
+        const verification = classifyVerificationReply(text).kind;
+        const taskAccepted = newMessage.taskReplyId ? options.messageAccepted?.() : undefined;
+        const outcome = await transaction(
+          async (client) => {
+            const current = await options.activeThread!(client);
+            if (current.id !== newMessage.threadId || !permitsMessage(identity, true)) return;
+            if (
+              relayRequest &&
+              !(
+                await client.query(
+                  `SELECT 1 FROM threads WHERE id=$1 AND owner_id=$2
+                   AND ${chatClearMarkerSql} IS NOT DISTINCT FROM $3::text
+                   AND NOT EXISTS (
+                     SELECT 1 FROM messages m WHERE m.id=$4 AND NOT EXISTS (
+                       SELECT 1 FROM channel_inbox i
+                       WHERE i.owner_id=$2 AND i.source_id=$5 AND i.message_id=m.id
+                     )
+                   )`,
+                  [current.id, ownerId, newMessage.chatClearedAt, messageId, sourceId],
+                )
+              ).rowCount
+            )
+              return;
+            if (
+              !newMessage.taskReplyId &&
+              newMessage.replyToMessageId &&
+              !(await options.canReply?.(client, current.id, newMessage.replyToMessageId))
+            )
+              return;
+            intakeSignal.throwIfAborted();
+            const privateInput =
+              verification === 'code' ||
+              securityCodeIn(text) ||
+              labeledVerificationCode(text) ||
+              ((verification !== 'ordinary' || codeBearingPaymentReply(text)) &&
+                (relayRequest
+                  ? ((await options.privateInputPendingInThread?.(current.id, client)) ?? true)
+                  : await options.verificationPending?.(channel, client)));
+            if (privateInput) {
+              await replyWithoutTurn(
+                client,
+                { ...identity, sourceId, threadId, sentAt, text: '' },
+                () => ({ text: 'Enter verification codes in Nod to continue securely.' }),
+              );
+              return 'private';
+            }
+            const inserted = await client.query(
+              `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,
+                 received_at,message_id,state,owner_id,channel,conversation_thread_id,new_message)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending_explicit',$9,$10,$11,$12)
+             ON CONFLICT(source_id) DO NOTHING RETURNING message_id`,
+              [
+                sourceId,
+                channelId,
+                accountId,
+                senderId,
+                threadId,
+                text,
+                sentAt,
+                relayRequest ? messageId : inboundMessageId(ownerId, sourceId),
+                ownerId,
+                channel,
+                newMessage.threadId,
+                JSON.stringify(newMessage),
+              ],
+            );
+            intakeSignal.throwIfAborted();
+            if (newMessage.taskReplyId && inserted.rowCount) {
+              const turnId = await options.submitNewMessage!(client, {
+                ...newMessage,
+                text,
+                sourceId,
+                channel,
+                messageId,
+                signal: intakeSignal,
+              });
+              intakeSignal.throwIfAborted();
+              if (!permitsMessage(identity, true))
+                throw new Error('Channel configuration changed.');
+              await client.query(
+                'UPDATE channel_inbox SET state=$3,turn_id=$4 WHERE owner_id=$1 AND source_id=$2',
+                [ownerId, sourceId, turnId ? 'submitted' : 'discarded', turnId],
+              );
+              if (turnId) return 'task';
+            }
+          },
+          pool,
+          intakeSignal,
+        ).catch((cause: unknown) => {
+          if (!intakeSignal.aborted) throw cause;
+        });
+        if (outcome) options.refresh?.();
+        if (outcome === 'task') taskAccepted?.(channelId);
+        return;
+      }
       const recorded = (
         await pool.query('SELECT state FROM channel_inbox WHERE source_id=$1 AND owner_id=$2', [
           sourceId,
@@ -1180,20 +2211,86 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     void drain();
   }
 
+  async function submitExplicitInbox(pending: InboxRow) {
+    const cycle = receiving.signal;
+    const stop = options.stopSignal?.();
+    const signal = stop ? AbortSignal.any([cycle, stop]) : cycle;
+    const submit = options.submitNewMessage;
+    const activeThread = options.activeThread;
+    const messageAccepted = options.messageAccepted?.();
+    const accepted = await transaction(
+      async (client) => {
+        const current = await activeThread?.(client);
+        const { rows } = await client.query<InboxRow>(
+          `SELECT * FROM channel_inbox WHERE owner_id=$1 AND source_id=$2
+         AND state='pending_explicit' FOR UPDATE SKIP LOCKED`,
+          [ownerId, pending.source_id],
+        );
+        const row = rows[0];
+        if (!row) return undefined;
+        const context = newMessageSchema.safeParse(row.new_message);
+        if (
+          !submit ||
+          !context.success ||
+          current?.id !== context.data.threadId ||
+          !row.message_id ||
+          !permitsMessage(row, true) ||
+          signal.aborted
+        ) {
+          await client.query(
+            "UPDATE channel_inbox SET state='discarded' WHERE owner_id=$1 AND source_id=$2",
+            [ownerId, row.source_id],
+          );
+          return false;
+        }
+        const turnId = await submit(client, {
+          ...context.data,
+          text: row.text,
+          sourceId: row.source_id,
+          channel: conversationChannel(row),
+          messageId: row.message_id,
+          signal,
+        });
+        signal.throwIfAborted();
+        if (!permitsMessage(row, true)) throw new Error('Channel configuration changed.');
+        await client.query(
+          'UPDATE channel_inbox SET state=$3,turn_id=$4 WHERE owner_id=$1 AND source_id=$2',
+          [ownerId, row.source_id, turnId ? 'submitted' : 'discarded', turnId],
+        );
+        return Boolean(turnId);
+      },
+      pool,
+      signal,
+    ).catch(async (cause: unknown) => {
+      if (!stop?.aborted) throw cause;
+      await pool.query(
+        "UPDATE channel_inbox SET state='discarded' WHERE owner_id=$1 AND source_id=$2 AND state='pending_explicit'",
+        [ownerId, pending.source_id],
+      );
+      return false;
+    });
+    if (accepted) {
+      options.refresh?.();
+      messageAccepted?.(pending.provider);
+    }
+    return accepted !== undefined;
+  }
+
   async function inboxStep() {
     if (closed || replacing) return false;
     const pending = (
       await pool.query<InboxRow>(
-        "SELECT * FROM channel_inbox WHERE state='pending' AND owner_id=$1 ORDER BY created_at LIMIT 1",
+        "SELECT * FROM channel_inbox WHERE state IN ('pending','pending_explicit') AND owner_id=$1 ORDER BY created_at LIMIT 1",
         [ownerId],
       )
     ).rows[0];
     if (!pending) return false;
+    if (pending.state === 'pending_explicit') return submitExplicitInbox(pending);
     const stopSignal = options.stopSignal?.();
     const messageAccepted = options.messageAccepted?.();
     const channel = conversationChannel(pending);
     if (closed || replacing) return false;
-    const permittedBeforeAnswer = permitted(pending);
+    const permittedBeforeAnswer = permitsMessage(pending, false);
     const replyToMessageId = pending.provider_reply_id
       ? await nativeReply(pending, pending.thread_id, pending.provider_reply_id)
       : undefined;
@@ -1236,7 +2333,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         ? await options.activeThread?.(client)
         : undefined;
       if (
-        !permitted(row) ||
+        !permitsMessage(row, false) ||
         (row.conversation_thread_id && currentThread?.id !== row.conversation_thread_id)
       ) {
         await client.query(
@@ -1353,11 +2450,25 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
       JOIN channel_inbox i ON i.channel=u.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
         AND (u.channel_source_id IS NULL OR i.source_id=u.channel_source_id)
-      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND u.channel<>'web'
+      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND u.channel<>'web'
+        AND (i.state='submitted' OR (i.provider IN ('telegram','whatsapp') AND i.state<>'pending')
+           ${
+             cedarProactiveEnabled
+               ? `OR (u.channel=$2 AND u.channel_source_id=i.source_id AND u.background AND u.source IN ('schedule','event')
+             AND ${currentCedarLinkSql('$3')})`
+               : ''
+           })
+        AND (u.channel<>$2 OR u.source NOT IN ('schedule','event')
+          ${
+            cedarProactiveEnabled
+              ? `OR (i.conversation_thread_id=m.thread_id
+            AND i.created_at<=u.created_at AND (${cedarRoutingAnchor('$2')} OR (u.channel_source_id=i.source_id AND ${currentCedarLinkSql('$3')})))`
+              : ''
+          })
         AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,(i.turn_id IS NOT DISTINCT FROM m.turn_id) DESC,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,
-      [ownerId],
+      [ownerId, cedarRelayConversation, ...(cedarProactiveEnabled ? [proactiveLinks.ids()] : [])],
     );
     const approvals = Boolean(
       (await pool.query("SELECT to_regclass('approvals') AS name")).rows[0]?.name,
@@ -1370,6 +2481,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           JOIN turns lu ON lu.id=lm.turn_id AND lu.owner_id=lm.owner_id
           WHERE lm.owner_id=m.owner_id AND lm.thread_id=m.thread_id AND lm.role='user'
             AND lm.created_at<=m.created_at
+            AND lu.channel<>$2
           ORDER BY lm.created_at DESC,lm.id DESC LIMIT 1) owner
       JOIN channel_inbox i ON i.channel=owner.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
       WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state='submitted'
@@ -1389,7 +2501,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,
-      [ownerId],
+      [ownerId, cedarRelayConversation],
     );
   }
 
@@ -1401,12 +2513,21 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   ) {
     const result = await database.query(
       `SELECT 1 FROM messages m JOIN channel_outbox o ON o.message_id=m.id
+       ${row.cedar_background ? 'JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id' : ''}
        WHERE m.id=$1 AND m.owner_id=$2 AND m.hidden_at IS NULL AND o.claim_id=$4 AND o.state=$5
        AND m.thread_id IS NOT DISTINCT FROM $3::uuid
        AND (m.answer_choices IS NULL OR ${pendingAnswerChoicesSql})
+       ${row.cedar_background ? `AND i.conversation_thread_id=m.thread_id AND (${cedarRoutingAnchor('$6')} OR ${currentCedarLinkSql('$7')})` : ''}
        AND (m.thread_id IS NULL OR EXISTS (
          SELECT 1 FROM threads th WHERE th.id=m.thread_id AND th.owner_id=$2 AND th.archived_at IS NULL FOR SHARE))`,
-      [row.message_id, ownerId, row.message_thread_id, claimId, state],
+      [
+        row.message_id,
+        ownerId,
+        row.message_thread_id,
+        claimId,
+        state,
+        ...(row.cedar_background ? [cedarRelayConversation, proactiveLinks.ids()] : []),
+      ],
     );
     return Boolean(result.rowCount);
   }
@@ -1421,13 +2542,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const result = await pool.query<OutboxRow>(
       `WITH claimed AS (
       UPDATE channel_outbox SET state='preparing',claim_id=$2,updated_at=now() WHERE message_id=(
-        SELECT o.message_id FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id JOIN messages m ON m.id=o.message_id WHERE o.state='pending' AND i.owner_id=$1 AND m.owner_id=$1 AND NOT(i.provider=ANY($3::text[])) ORDER BY m.created_at,m.id FOR UPDATE OF o SKIP LOCKED LIMIT 1
+        SELECT o.message_id FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id JOIN messages m ON m.id=o.message_id WHERE o.state='pending' AND i.owner_id=$1 AND m.owner_id=$1 AND NOT(i.provider=ANY($3::text[]))
+          AND (i.state<>'proactive_link' OR i.source_id=ANY($5::text[])) ORDER BY m.created_at,m.id FOR UPDATE OF o SKIP LOCKED LIMIT 1
       ) RETURNING message_id,source_id,presentation
-    ) SELECT c.message_id,m.owner_id,m.thread_id AS message_thread_id,i.provider,i.account_id,i.sender_id,i.thread_id,m.text,m.attachments,m.reply_to_message_id,c.presentation,m.presentation AS message_presentation,m.answer_choices,(${pendingAnswerChoicesSql}) AS answer_choices_pending,
+    ) SELECT c.message_id,c.source_id,m.owner_id,m.thread_id AS message_thread_id,i.provider,i.account_id,i.sender_id,i.thread_id,m.text,m.stream_id,m.attachments,m.reply_to_message_id,c.presentation,m.presentation AS message_presentation,m.answer_choices,(${pendingAnswerChoicesSql}) AS answer_choices_pending,
       EXISTS (SELECT 1 FROM turns u WHERE u.id=m.turn_id AND u.owner_id=m.owner_id AND u.handoff_browser_id IS NOT NULL
-        AND m.id=(SELECT id FROM messages WHERE turn_id=u.id AND owner_id=u.owner_id AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1)) AS browser_handoff
+        AND m.id=(SELECT id FROM messages WHERE turn_id=u.id AND owner_id=u.owner_id AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1)) AS browser_handoff,
+      EXISTS (SELECT 1 FROM turns u WHERE u.id=m.turn_id AND u.owner_id=m.owner_id AND u.thread_id=m.thread_id
+        AND u.channel=$4 AND u.source IN ('schedule','event')) AS cedar_background
       FROM claimed c JOIN channel_inbox i ON i.source_id=c.source_id JOIN messages m ON m.id=c.message_id`,
-      [ownerId, claimId, unavailable],
+      [ownerId, claimId, unavailable, cedarRelayConversation, proactiveLinks.ids()],
     );
     const row = result.rows[0];
     if (!row) return false;
@@ -1436,19 +2560,29 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       state: 'preparing' | 'sending' = 'preparing',
       database: Pool | PoolClient = pool,
     ) =>
-      database.query(
-        `UPDATE channel_outbox SET state='blocked',reason=$2,claim_id=NULL,updated_at=now()
+      !proactiveLinks.has(row.source_id) && row.source_id.startsWith('cedar-link:')
+        ? database.query(
+            `UPDATE channel_outbox SET state='pending',reason=NULL,claim_id=NULL,updated_at=now()
+          WHERE message_id=$1 AND claim_id=$2 AND state=$3`,
+            [row.message_id, claimId, state],
+          )
+        : database.query(
+            `UPDATE channel_outbox SET state='blocked',reason=$2,claim_id=NULL,updated_at=now()
          WHERE message_id=$1 AND claim_id=$3 AND state=$4`,
-        [row.message_id, reason, claimId, state],
-      );
+            [row.message_id, reason, claimId, state],
+          );
     let reason: string | null =
       row.owner_id !== ownerId
         ? 'message_owner_changed'
-        : row.answer_choices && !row.answer_choices_pending
-          ? 'question_closed'
-          : permitted(row)
-            ? null
-            : 'channel_access_changed';
+        : row.provider === cedarChannel.id && row.stream_id?.startsWith('private-handoff:')
+          ? 'private_handoff'
+          : row.cedar_background && !cedarProactiveEnabled
+            ? 'channel_access_changed'
+            : row.answer_choices && !row.answer_choices_pending
+              ? 'question_closed'
+              : permitted(row)
+                ? null
+                : 'channel_access_changed';
     const replyWindowMs = channels.find((channel) => channel.id === row.provider)?.replyWindowMs;
     if (!reason && replyWindowMs !== undefined) {
       const latest = await pool.query(
@@ -1471,10 +2605,42 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       return true;
     }
     let attachments: MessagingAttachment[] | undefined;
+    let attachmentIds: string[] = [];
+    let cedarOmissions: CedarOmission[] = [];
     const canDeliverAttachments = channels.find(
       (channel) => channel.id === row.provider,
     )?.supportsAttachments;
-    if (row.attachments?.length) {
+    if (row.provider === cedarChannel.id && row.attachments?.length) {
+      const files = new Map<string, NonNullable<ReturnType<typeof visibleCedarFile>>>();
+      for (const attachment of row.attachments) {
+        const file = visibleCedarFile(attachment);
+        if (file) files.set(file.id, file);
+      }
+      const available: MessagingAttachment[] = [];
+      for (const { id, size, name } of files.values()) {
+        const noticeName = ordinaryCedarOmissionName(name);
+        if (size > cedarFileLimit) {
+          cedarOmissions.push({ id, kind: 'tooLarge', name: noticeName });
+          continue;
+        }
+        try {
+          if (canDeliverAttachments && options.resolveAttachments && row.message_thread_id) {
+            const [attachment] = await options.resolveAttachments(row.message_thread_id, [id], {
+              verifyFiles: true,
+            });
+            if (attachment?.size === size && attachment.name === name) {
+              available.push(attachment);
+              attachmentIds.push(id);
+              continue;
+            }
+          }
+        } catch (cause) {
+          logFailure('channel_attachment_unavailable', cause);
+        }
+        cedarOmissions.push({ id, kind: 'unavailable', name: noticeName });
+      }
+      if (available.length) attachments = available;
+    } else if (row.attachments?.length) {
       try {
         const requested = z
           .array(z.object({ id: z.uuid() }))
@@ -1489,14 +2655,19 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         );
         if (resolved.length !== unique.length)
           throw new Error('Attachment delivery is unavailable.');
-        if (canDeliverAttachments) attachments = resolved;
+        if (canDeliverAttachments) {
+          attachments = resolved;
+          attachmentIds = unique.map(({ id }) => id);
+        }
       } catch (cause) {
         logFailure('channel_attachment_unavailable', cause);
         attachments = undefined;
       }
     }
     let text: string;
+    let formattedQuestion: string;
     let generated: string | undefined;
+    let cedarAttachmentDelivery = false;
     try {
       if (row.presentation && !row.text.trim()) {
         const input =
@@ -1513,20 +2684,40 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         generated = await presentChannelText(row.message_thread_id, input, options.present);
       }
       const visual = presentationSchema.safeParse(row.message_presentation);
-      const fallback = visual.success ? channelText(presentationText(visual.data)).text : '';
+      const visualText = visual.success ? channelText(presentationText(visual.data)) : undefined;
+      let fallback = visualText?.text ?? '';
       const choices = answerChoicesSchema.safeParse(row.answer_choices);
       const question = generated ?? row.text;
-      text = await channelReply(
-        choices.success ? questionWithChoices(question, choices.data) : question,
-        {
+      formattedQuestion = choices.success ? questionWithChoices(question, choices.data) : question;
+      const safe = channelText(formattedQuestion);
+      if (row.provider === cedarChannel.id && row.attachments?.length) {
+        const requiresPrivateReview =
+          row.browser_handoff ||
+          safe.secureAction ||
+          visualText?.secureAction ||
+          publicText(safe.text) !== safe.text ||
+          publicText(fallback) !== fallback;
+        if (requiresPrivateReview) {
+          attachments = undefined;
+          cedarOmissions = [];
+          fallback = '';
+          text = 'Continue in Nod to review this reply.';
+        } else {
+          cedarAttachmentDelivery = Boolean(attachments);
+          text = attachments
+            ? safe.text || 'Nod attached a file.'
+            : [safe.text, 'Open Nod to check the attachment.'].filter(Boolean).join('\n\n');
+        }
+      } else {
+        text = await channelReply(formattedQuestion, {
           threadId: row.message_thread_id,
           hasAttachments: !row.presentation && Boolean(row.attachments?.length),
           deliversAttachments: !row.presentation && Boolean(attachments),
           browserHandoff: row.browser_handoff,
           present: options.present,
           fallbackText: fallback,
-        },
-      );
+        });
+      }
       if (fallback && text !== fallback) text = [text, fallback].filter(Boolean).join('\n\n');
     } catch (cause) {
       logFailure('channel_presentation_failed', cause);
@@ -1608,15 +2799,23 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           ).rows[0] as { provider_message_id: string; text: string } | undefined)
         : undefined;
       const approval =
-        row.provider === 'telegram' &&
+        supportsButton(row.provider, 'supportsApprovalButtons') &&
         options.acceptApproval &&
         text === row.text.trim() &&
-        (await pendingTelegramApproval(pool, row.message_id));
+        (await pendingChannelApproval(pool, row.message_id));
       const interaction =
-        row.provider === 'telegram' && !approval
-          ? await pendingTelegramInteraction(pool, row.message_id)
+        supportsButton(row.provider, 'supportsChoiceButtons') &&
+        !approval &&
+        !row.browser_handoff &&
+        (text === formattedQuestion.trim() ||
+          (row.provider === 'telegram' &&
+            !cedarHandoffLink(formattedQuestion) &&
+            !channelText(formattedQuestion).artifact))
+          ? await pendingChannelInteraction(pool, row.message_id)
           : undefined;
       const post = (database: Pool | PoolClient) => {
+        if (row.source_id.startsWith('cedar-link:') && !proactiveLinks.has(row.source_id))
+          return undefined;
         const input = {
           ...(target
             ? {
@@ -1626,6 +2825,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
                   : {}),
               }
             : {}),
+          ...(row.provider === cedarChannel.id && { deliveryId: row.message_id }),
           channelId: row.provider,
           accountId: row.account_id,
           threadId: row.thread_id,
@@ -1697,8 +2897,30 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         await block('message_changed', 'sending');
         return true;
       }
+      const cedarDelivery =
+        row.provider === cedarChannel.id &&
+        sent.id === row.message_id &&
+        (sent.ids?.length ?? 1) === 1;
+      const spoken = spokenQuestionFile.safeParse(row.attachments?.[0]);
+      const deliveredQuestionFile =
+        row.attachments?.length === 1 &&
+        cedarAttachmentDelivery &&
+        spoken.success &&
+        attachmentIds.includes(spoken.data.id);
+      const questionDelivery =
+        cedarDelivery &&
+        !approval &&
+        !row.browser_handoff &&
+        !row.presentation &&
+        !row.message_presentation &&
+        (!row.attachments?.length || deliveredQuestionFile) &&
+        text === formattedQuestion.trim()
+          ? (cedarQuestion(row.text, row.answer_choices)?.digest ?? null)
+          : null;
       await pool.query(
-        `WITH sent AS (UPDATE channel_outbox SET state='sent',provider_message_id=$2,provider_message_ids=$3,approval_delivery=$5,claim_id=NULL,updated_at=now()
+        `WITH sent AS (UPDATE channel_outbox SET state='sent',provider_message_id=$2,provider_message_ids=$3,approval_delivery=$5,question_delivery=$8,attachment_delivery=$9,
+           reason=CASE WHEN $10::jsonb IS NOT NULL THEN NULL ELSE reason END,
+           attachment_omissions=$10::jsonb,claim_id=NULL,updated_at=now()
            WHERE message_id=$1 AND claim_id=$4 AND state='sending' RETURNING message_id)
          UPDATE messages m SET delivered_channel=$6 FROM sent WHERE m.id=sent.message_id AND m.owner_id=$7 AND m.turn_id IS NULL`,
         [
@@ -1709,6 +2931,9 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           approval ? (sent.approvalButtons ? 'buttons' : 'written') : null,
           conversationChannel(row),
           ownerId,
+          questionDelivery,
+          cedarDelivery && cedarAttachmentDelivery ? attachmentIds : [],
+          cedarDelivery ? JSON.stringify(cedarOmissions) : null,
         ],
       );
     } catch (cause) {
@@ -1747,9 +2972,15 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function progressStep(work: LiveWork[]) {
     if (!transport.progress || presenceUnavailable()) return;
+    updateConfiguration();
+    const providers = new Set(
+      channels
+        .filter((channel) => channel.status === 'configured' && channel.supportsProgress === true)
+        .map((channel) => channel.id),
+    );
     const targets = new Map(
       work
-        .filter((item) => item.messageId && item.channel.startsWith('telegram:'))
+        .filter((item) => item.messageId && providers.has(item.channel.split(':', 1)[0]!))
         .map((item) => [item.messageId!, item]),
     );
     for (const id of confirmedProgress.keys()) if (!targets.has(id)) confirmedProgress.delete(id);
@@ -1766,12 +2997,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
        FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
        JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id
        JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
-       WHERE m.owner_id=$1 AND i.provider='telegram' AND o.state='sent'
+       WHERE m.owner_id=$1 AND i.provider=ANY($3::text[]) AND o.state='sent'
          AND (th.archived_at IS NULL OR o.live_status IS NOT NULL)
          AND cardinality(o.provider_message_ids)=1 AND m.attachments='[]'::jsonb
          AND m.presentation IS NULL AND o.presentation IS NULL AND o.approval_delivery IS NULL
          AND (o.live_status IS NOT NULL OR o.message_id=ANY($2::uuid[]))`,
-      [ownerId, [...targets.keys()]],
+      [ownerId, [...targets.keys()], [...providers]],
     );
     for (const row of rows) {
       if (presenceUnavailable()) return;
@@ -2009,6 +3240,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
               (reaction) => acceptReaction(reaction, reaction.channelId),
               (approval) => acceptApproval(approval, approval.channelId),
               (interaction) => acceptInteraction(interaction, interaction.channelId),
+              (message) => acceptMessage(message, message.channelId, true),
             );
             pollingError = null;
           } catch (cause) {
@@ -2111,6 +3343,816 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   function registerRoutes(app: FastifyInstance) {
     app.addHook('onClose', close);
+    if (options.cedarRelay) {
+      const ready = () =>
+        !closed &&
+        !replacing &&
+        !options.admission?.paused &&
+        !options.admission?.closed &&
+        permitsMessage(cedarRelayIdentity, true);
+      if (cedarProactiveEnabled)
+        registerCedarLink(app, pool, ownerId, proactiveLinks, ready, () => receiving.signal);
+      const uploadsReady = () =>
+        Boolean(
+          ready() &&
+          options.modelConfigured?.() !== false &&
+          options.media &&
+          options.activeThread &&
+          options.submitNewMessage,
+        );
+      if (options.cedarModels) {
+        const models = options.cedarModels;
+        app.get(cedarChannel.modelsPath, async (request, reply) => {
+          reply.header('cache-control', 'no-store');
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'authorization_required' });
+          if (!ready()) return reply.code(503).send({ error: 'cedar_models_unavailable' });
+          const snapshot = await models.cedarModels().catch(() => undefined);
+          if (!snapshot || !ready())
+            return reply.code(503).send({ error: 'cedar_models_unavailable' });
+          return snapshot;
+        });
+        app.put(
+          cedarChannel.modelsPath,
+          {
+            bodyLimit: 2048,
+            config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+            errorHandler(error, _request, reply) {
+              if (error.statusCode === 429)
+                return reply.code(429).send({ error: 'cedar_models_busy' });
+              const status = error.statusCode === 413 ? 413 : error.statusCode === 400 ? 400 : 503;
+              return reply.code(status).send({
+                error: status === 503 ? 'cedar_models_unavailable' : 'invalid_model_selection',
+              });
+            },
+          },
+          async (request, reply) => {
+            reply.header('cache-control', 'no-store');
+            if (!request.headers.authorization)
+              return reply.code(401).send({ error: 'authorization_required' });
+            if (!ready()) return reply.code(503).send({ error: 'cedar_models_unavailable' });
+            const input = cedarModelUpdate.safeParse(request.body);
+            if (!input.success) return reply.code(400).send({ error: 'invalid_model_selection' });
+            const release = options.admission?.enter();
+            if (options.admission && !release)
+              return reply.code(503).send({ error: 'cedar_models_unavailable' });
+            const disconnect = new AbortController();
+            const abort = () => disconnect.abort();
+            request.raw.once('aborted', abort);
+            reply.raw.once('close', abort);
+            if (request.raw.aborted || reply.raw.destroyed) abort();
+            const signal = AbortSignal.any([receiving.signal, disconnect.signal]);
+            const active = () =>
+              !signal.aborted && !request.raw.aborted && !reply.raw.destroyed && ready();
+            try {
+              if (!active()) return reply.code(503).send({ error: 'cedar_models_unavailable' });
+              const saved = await models.selectCedarModel(input.data, active, signal);
+              if (!saved || !active())
+                return reply.code(503).send({ error: 'cedar_models_unavailable' });
+              if (saved === 'conflict')
+                return reply.code(409).send({ error: 'model_selection_conflict' });
+              return saved;
+            } finally {
+              request.raw.off('aborted', abort);
+              reply.raw.off('close', abort);
+              release?.();
+            }
+          },
+        );
+      }
+      if (options.cedarFeedback) {
+        const feedback = options.cedarFeedback;
+        app.get(cedarChannel.bugReportsPath, async (request, reply) => {
+          reply.header('cache-control', 'no-store');
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'authorization_required' });
+          const lock = options.activeThread;
+          if (!ready() || !lock)
+            return reply.code(503).send({ error: 'cedar_channel_unavailable' });
+          const scope = await transaction(
+            async (client) => {
+              const { id: threadId } = await lock(client);
+              const { rows } = await client.query<{ chatClearedAt: string | null }>(
+                `SELECT ${chatClearMarkerSql} AS "chatClearedAt" FROM threads
+                 WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL`,
+                [threadId, ownerId],
+              );
+              return { threadId, chatClearedAt: rows[0]!.chatClearedAt };
+            },
+            pool,
+            receiving.signal,
+          );
+          const cards = await feedback.reviewCedarDrafts(scope);
+          if (!ready()) return reply.code(503).send({ error: 'cedar_channel_unavailable' });
+          return { cards };
+        });
+        app.post(
+          cedarChannel.bugReportsPath,
+          {
+            bodyLimit: 2048,
+            config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+          },
+          async (request, reply) => {
+            reply.header('cache-control', 'no-store');
+            if (!request.headers.authorization)
+              return reply.code(401).send({ error: 'authorization_required' });
+            if (!ready()) return reply.code(503).send({ error: 'cedar_channel_unavailable' });
+            const parsed = cedarBugReportDecisionBody.safeParse(request.body);
+            if (!parsed.success) return reply.code(400).send({ error: 'invalid_cedar_bug_report' });
+            const release = options.admission?.enter();
+            if (options.admission && !release)
+              return reply.code(503).send({ error: 'cedar_channel_unavailable' });
+            const generation = receiving.signal;
+            const abandoned = () =>
+              generation.aborted || !ready() || request.raw.aborted || reply.raw.destroyed;
+            try {
+              const { digest, attempt, ...scope } = parsed.data;
+              const status = await feedback.sendReviewedCedarDraft(
+                scope,
+                digest,
+                abandoned,
+                attempt,
+              );
+              if (status === 'unavailable')
+                return reply.code(409).send({ error: 'cedar_bug_report_unavailable' });
+              return { status };
+            } finally {
+              release?.();
+            }
+          },
+        );
+      }
+      app.get<{ Querystring: { media?: string; stickers?: string } }>(
+        cedarChannel.attachmentsPath,
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'authorization_required' });
+          return {
+            version: 1,
+            attachments: uploadsReady(),
+            ...(request.query.media === '1' ? { reviewedMedia: true } : {}),
+            ...(request.query.stickers === '1' ? { stickers: true } : {}),
+          };
+        },
+      );
+      let uploading = false;
+      app.post(
+        cedarChannel.attachmentsPath,
+        {
+          config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+        },
+        async (request, reply) => {
+          reply.header('cache-control', 'no-store');
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'authorization_required' });
+          if (uploading || !uploadsReady())
+            return reply.code(503).send({ error: 'attachment_upload_unavailable' });
+          const release = options.admission?.enter();
+          if (options.admission && !release)
+            return reply.code(503).send({ error: 'attachment_upload_unavailable' });
+          uploading = true;
+          const disconnect = new AbortController();
+          const abort = () => disconnect.abort();
+          request.raw.once('aborted', abort);
+          reply.raw.once('close', abort);
+          const stop = options.stopSignal?.();
+          const signal = AbortSignal.any([
+            receiving.signal,
+            disconnect.signal,
+            AbortSignal.timeout(120_000),
+            ...(stop ? [stop] : []),
+          ]);
+          const abortBody = () => {
+            if (!request.raw.complete) request.raw.destroy();
+          };
+          signal.addEventListener('abort', abortBody, { once: true });
+          let media: Awaited<ReturnType<ChannelMedia['prepare']>> | undefined;
+          try {
+            checkCedarUploadRequest(request);
+            const { message, attachments, digest } = await readCedarUpload(request, signal);
+            const hasVoice = attachments.some((attachment) => attachment.voice);
+            const { messageId, text, ...context } = message;
+            const sourceId = `channel:${cedarChannel.id}:${cedarChannel.accountId}:${messageId}`;
+            const channel = conversationChannel(cedarRelayIdentity);
+            const conflict = () => new CedarUploadFailure(409, 'attachment_message_unavailable');
+            const checkPrivateInput = async (client: PoolClient, value: string, code: string) => {
+              const verification = classifyVerificationReply(value).kind;
+              if (
+                verification === 'code' ||
+                securityCodeIn(value) ||
+                labeledVerificationCode(value) ||
+                ((verification !== 'ordinary' || codeBearingPaymentReply(value)) &&
+                  ((await options.privateInputPendingInThread?.(context.threadId, client)) ?? true))
+              )
+                throw new CedarUploadFailure(422, code);
+            };
+            const check = async (client: PoolClient) => {
+              signal.throwIfAborted();
+              const current = await options.activeThread!(client);
+              if (
+                !uploadsReady() ||
+                current.id !== context.threadId ||
+                !(
+                  await client.query(
+                    `SELECT 1 FROM threads WHERE id=$1 AND owner_id=$2
+                 AND ${chatClearMarkerSql} IS NOT DISTINCT FROM $3::text`,
+                    [current.id, ownerId, context.chatClearedAt],
+                  )
+                ).rowCount
+              )
+                throw conflict();
+              const previous = (
+                await client.query<{
+                  message_id: string;
+                  turn_id: string | null;
+                  digest: string | null;
+                }>(
+                  `SELECT i.message_id, i.turn_id, i.new_message->>'attachmentDigest' AS digest
+               FROM channel_inbox i WHERE i.source_id=$1 AND i.owner_id=$2 AND i.conversation_thread_id=$3
+                 AND i.state='submitted'`,
+                  [sourceId, ownerId, current.id],
+                )
+              ).rows[0];
+              if (previous) {
+                if (
+                  previous.message_id !== messageId ||
+                  previous.digest !== digest ||
+                  !previous.turn_id
+                )
+                  throw conflict();
+                return { messageId, turnId: previous.turn_id };
+              }
+              if (
+                (
+                  await client.query(
+                    `SELECT 1 FROM channel_inbox WHERE source_id=$1
+               UNION ALL SELECT 1 FROM messages WHERE id=$2`,
+                    [sourceId, messageId],
+                  )
+                ).rowCount ||
+                (context.replyToMessageId &&
+                  !(await options.canReply?.(client, current.id, context.replyToMessageId)))
+              )
+                throw conflict();
+              if (
+                hasVoice &&
+                ((await options.privateInputPendingInThread?.(current.id, client)) ?? true)
+              )
+                throw new CedarUploadFailure(422, 'private_attachment_transcript');
+              await checkPrivateInput(client, text, 'private_attachment_caption');
+              return undefined;
+            };
+            const prior = await transaction(check, pool, signal);
+            if (prior) return reply.code(202).send(prior);
+            media = await options.media!.prepare(attachments, signal, async () => {
+              if (await transaction(check, pool, signal)) throw conflict();
+            });
+            const transcript = media.text;
+            const prompt = transcript ? [text, transcript].filter(Boolean).join('\n\n') : undefined;
+            if (prompt && prompt.length > 100_000)
+              throw new CedarUploadFailure(422, 'attachment_transcript_too_long');
+            const onAccepted = options.messageAccepted?.();
+            const saved = await transaction(
+              async (client) => {
+                const replay = await check(client);
+                if (replay) return { receipt: replay, accepted: false };
+                if (transcript)
+                  await checkPrivateInput(client, transcript, 'private_attachment_transcript');
+                if (text && prompt)
+                  await checkPrivateInput(client, prompt, 'private_attachment_transcript');
+                const artifacts = await media!.save(client, context.threadId);
+                const turnId = await options.submitNewMessage!(client, {
+                  ...context,
+                  text,
+                  ...(prompt ? { prompt } : {}),
+                  attachments: artifacts,
+                  sourceId,
+                  channel,
+                  messageId,
+                  signal,
+                });
+                signal.throwIfAborted();
+                if (!turnId || !uploadsReady()) throw conflict();
+                if (media!.usageIds.length)
+                  await options.attributeMediaUsage?.(client, media!.usageIds, turnId);
+                await client.query(
+                  `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,
+                 received_at,message_id,state,turn_id,owner_id,channel,conversation_thread_id,new_message,attachments)
+               VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp(),$7,'submitted',$8,$9,$10,$5::text::uuid,$11,$12)`,
+                  [
+                    sourceId,
+                    cedarChannel.id,
+                    cedarChannel.accountId,
+                    cedarChannel.senderId,
+                    context.threadId,
+                    text,
+                    messageId,
+                    turnId,
+                    ownerId,
+                    channel,
+                    JSON.stringify({ ...context, attachmentDigest: digest }),
+                    JSON.stringify(artifacts),
+                  ],
+                );
+                return { receipt: { messageId, turnId }, accepted: true };
+              },
+              pool,
+              signal,
+            );
+            if (saved.accepted) {
+              onAccepted?.(cedarChannel.id);
+              options.refresh?.();
+              void drain();
+            }
+            return reply.code(202).send(saved.receipt);
+          } catch (error) {
+            await media?.dispose().catch(() => {});
+            if (error instanceof CedarUploadFailure)
+              return reply.code(error.status).send({ error: error.code });
+            if (error instanceof ChannelMediaFailure) {
+              if (error.reason === 'speech_setup_required')
+                return reply.code(412).send({ error: 'nod_speech_setup_required' });
+              if (error.reason === 'text_too_long')
+                return reply.code(422).send({ error: 'attachment_transcript_too_long' });
+              if (error.reason === 'transcription_unavailable')
+                return reply.code(422).send({ error: 'attachment_transcription_unavailable' });
+            }
+            return reply.code(503).send({ error: 'attachment_upload_unavailable' });
+          } finally {
+            uploading = false;
+            request.raw.off('aborted', abort);
+            reply.raw.off('close', abort);
+            signal.removeEventListener('abort', abortBody);
+            release?.();
+          }
+        },
+      );
+      app.get<{ Querystring: { maxBytes?: string } }>(
+        cedarChannel.filesPath,
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          const lock = options.activeThread;
+          if (!ready() || !lock || !options.resolveAttachments)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          const files = await transaction(
+            async (client) => {
+              const thread = await lock(client);
+              return cedarFiles(client, thread.id, cedarDownloadLimit(request.query.maxBytes));
+            },
+            pool,
+            receiving.signal,
+          );
+          if (!ready()) return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          return { files };
+        },
+      );
+      app.get<{ Params: { id: string }; Querystring: { maxBytes?: string } }>(
+        cedarChannel.filesPath + '/:id',
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          const lock = options.activeThread;
+          if (!ready() || !lock || !options.resolveAttachments)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          const id = z.uuid().safeParse(request.params.id);
+          if (!id.success) return reply.code(400).send({ error: 'Choose a delivered Nod file.' });
+          const signal = receiving.signal;
+          const limit = cedarDownloadLimit(request.query.maxBytes);
+          const target = await transaction(
+            async (client) => {
+              const thread = await lock(client);
+              const [file] = await cedarFiles(client, thread.id, limit, id.data.toLowerCase());
+              return file && { threadId: thread.id, file };
+            },
+            pool,
+            signal,
+          );
+          if (!target) return reply.code(404).send({ error: 'Nod file unavailable.' });
+          try {
+            const [file] = await options.resolveAttachments(target.threadId, [target.file.id]);
+            if (!file || file.size !== target.file.size)
+              return reply.code(404).send({ error: 'Nod file unavailable.' });
+            const bytes = await file.read(signal);
+            const stillVisible = await transaction(
+              async (client) => {
+                const current = await lock(client);
+                return (
+                  current.id === target.threadId &&
+                  (await cedarFiles(client, current.id, limit, target.file.id)).length > 0
+                );
+              },
+              pool,
+              signal,
+            );
+            if (
+              !ready() ||
+              signal.aborted ||
+              !stillVisible ||
+              bytes.byteLength !== target.file.size
+            )
+              return reply.code(404).send({ error: 'Nod file unavailable.' });
+            return reply
+              .type('application/octet-stream')
+              .header('cache-control', 'no-store')
+              .send(Buffer.from(bytes));
+          } catch {
+            return reply.code(404).send({ error: 'Nod file unavailable.' });
+          }
+        },
+      );
+      app.get(cedarChannel.commandsPath, async (request, reply) => {
+        if (!request.headers.authorization)
+          return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+        return { available: ready() && Boolean(options.taskCommand) };
+      });
+      app.post(
+        cedarChannel.commandsPath,
+        { bodyLimit: 4096, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          const lock = options.activeThread;
+          if (!ready() || !lock || !options.taskCommand)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          const parsed = cedarCommandBody.safeParse(request.body);
+          if (!parsed.success)
+            return reply.code(400).send({ error: 'Choose a supported Nod command.' });
+          const release = options.admission?.enter();
+          if (options.admission && !release)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          try {
+            const command = parsed.data.command;
+            const compose =
+              command === 'usage' || command === 'memory'
+                ? await options.commandReply?.(command)
+                : undefined;
+            const recorded = await transaction(
+              async (client) => {
+                const thread = await lock(client);
+                if (!ready() || thread.id !== parsed.data.threadId) return;
+                return recordCedarCommand(client, parsed.data, compose);
+              },
+              pool,
+              receiving.signal,
+            );
+            if (!recorded)
+              return reply.code(409).send({ error: 'This Nod command is no longer available.' });
+            if ('afterCommit' in recorded) await recorded.afterCommit?.();
+            void drain();
+            return { recorded: true };
+          } finally {
+            release?.();
+          }
+        },
+      );
+      app.get(cedarChannel.questionsPath, async (request, reply) => {
+        if (!request.headers.authorization)
+          return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+        const lock = options.activeThread;
+        if (!ready() || !lock || !options.acceptQuestion)
+          return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+        const questions = await transaction(
+          async (client) => {
+            const thread = await lock(client);
+            return cedarQuestions(client, thread.id);
+          },
+          pool,
+          receiving.signal,
+        );
+        if (!ready()) return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+        return { cards: questions.map(({ card }) => card) };
+      });
+      app.post(
+        cedarChannel.answersPath,
+        { bodyLimit: 32 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          const lock = options.activeThread;
+          if (!ready() || !lock || !options.acceptQuestion)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          const parsed = cedarQuestionAnswerBody.safeParse(request.body);
+          if (!parsed.success)
+            return reply.code(400).send({ error: 'Answer a current Nod question.' });
+          const stop = options.stopSignal?.();
+          const signal = stop ? AbortSignal.any([receiving.signal, stop]) : receiving.signal;
+          const release = options.admission?.enter();
+          if (options.admission && !release)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          try {
+            const recorded = await transaction(
+              async (client) => {
+                const thread = await lock(client);
+                if (!ready() || thread.id !== parsed.data.threadId) return false;
+                return recordCedarAnswer(client, thread.id, parsed.data, signal);
+              },
+              pool,
+              signal,
+            );
+            if (recorded === 'private_answer')
+              return reply.code(422).send({ error: 'Enter private codes in Nod.' });
+            if (recorded) {
+              options.refresh?.();
+              return { recorded: true };
+            }
+            return reply
+              .code(409)
+              .send({ error: 'This Nod question is not available for that answer.' });
+          } finally {
+            release?.();
+          }
+        },
+      );
+      app.get<{
+        Querystring: {
+          include?: string;
+          deletes?: string;
+          calendar?: string;
+          calendarRename?: string;
+          gmailTrash?: string;
+          gmailLabels?: string;
+          gmailPriority?: string;
+          calendarReschedule?: string;
+          calendarCreate?: string;
+          calendarDetails?: string;
+          schedulePause?: string;
+        };
+      }>(cedarChannel.approvalsPath, async (request, reply) => {
+        if (!request.headers.authorization)
+          return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+        const activeThread = options.activeThread;
+        if (!ready() || !activeThread)
+          return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+        const cards = await transaction(
+          async (client) => {
+            const thread = await activeThread(client);
+            const send = request.query.include === 'send';
+            const deletes = send && request.query.deletes === '1';
+            const calendar = deletes && request.query.calendar === '1';
+            const calendarRename = calendar && request.query.calendarRename === '1';
+            const gmailTrash = calendarRename && request.query.gmailTrash === '1';
+            const gmailLabels = gmailTrash && request.query.gmailLabels === '1';
+            const gmailPriority = gmailLabels && request.query.gmailPriority === '1';
+            const calendarReschedule = gmailPriority && request.query.calendarReschedule === '1';
+            const calendarCreate = calendarReschedule && request.query.calendarCreate === '1';
+            return cedarReviewCards(client, thread.id, null, {
+              send,
+              deletes,
+              calendar,
+              calendarRename,
+              gmailTrash,
+              gmailLabels,
+              gmailPriority,
+              calendarReschedule,
+              calendarCreate,
+              calendarDetails: calendarCreate && request.query.calendarDetails === '1',
+              schedulePause: request.query.schedulePause === '1',
+            });
+          },
+          pool,
+          receiving.signal,
+        );
+        if (!ready()) return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+        return { cards };
+      });
+      app.post(
+        cedarChannel.settlementPath,
+        { bodyLimit: 4096, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          const activeThread = options.activeThread;
+          const binding = options.cedarApprovalBinding;
+          if (!ready() || !activeThread || !binding) return reply.code(503).send();
+          const parsed = cedarDecisionBody
+            .omit({ approved: true })
+            .strict()
+            .safeParse(request.body);
+          if (!parsed.success) return reply.code(400).send();
+          const { threadId, chatClearedAt, messageId, approvalId, digest } = parsed.data;
+          const status = await transaction(
+            async (client) => {
+              if ((await activeThread(client)).id !== threadId) return;
+              const {
+                rows: [row],
+              } = await client.query<CedarApprovalRow & { settlement: string | null }>(
+                `SELECT m.id AS message_id,a.id AS approval_id,m.thread_id,${chatClearMarkerSql} AS chat_cleared_at,
+                 a.action,a.args,a.details,a.expected_revision,a.instruction_change,
+                 CASE WHEN e.id IS NOT NULL AND e.source='resume' AND e.parent_turn_id=a.turn_id
+                   AND (answer.reply_to_message_id=m.id OR e.source_id IN
+                     ('confirmation:'||a.id::text||':accepted','confirmation:'||a.id::text||':declined'))
+                   THEN 'answered'
+                   WHEN a.execution_turn_id IS NULL AND (a.status='expired' OR
+                     (a.status='pending' AND u.status NOT IN ('running','waiting'))) THEN 'expired' END AS settlement
+               FROM approvals a JOIN messages m ON m.id=a.confirmation_message_id AND m.owner_id=a.owner_id
+                 AND m.thread_id=a.thread_id AND m.turn_id=a.turn_id
+               JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
+               JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id AND u.thread_id=m.thread_id
+               LEFT JOIN turns e ON e.id=a.execution_turn_id AND e.thread_id=a.thread_id AND e.owner_id=a.owner_id
+               LEFT JOIN messages answer ON answer.id=e.message_id AND answer.turn_id=e.id AND answer.role='user'
+                 AND answer.thread_id=a.thread_id AND answer.owner_id=a.owner_id
+               JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent' AND o.approval_delivery='buttons'
+                 AND o.provider_message_ids=ARRAY[m.id::text]
+               JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id
+                 AND i.conversation_thread_id=m.thread_id AND i.state='submitted'
+               WHERE a.owner_id=$1 AND a.id=$2 AND m.id=$3 AND th.id=$4::uuid AND th.archived_at IS NULL
+                 AND i.provider=$5 AND i.account_id=$6 AND i.sender_id=$7 AND i.thread_id=$4::text
+                 AND u.channel=$8 AND m.hidden_at IS NULL AND m.role='assistant' AND m.attachments='[]'::jsonb
+                 AND m.created_at>=COALESCE(th.chat_cleared_at,'-infinity') AND u.handoff_browser_id IS NULL
+                 AND ${chatClearMarkerSql} IS NOT DISTINCT FROM $9::text`,
+                [
+                  ownerId,
+                  approvalId,
+                  messageId,
+                  threadId,
+                  cedarChannel.id,
+                  cedarChannel.accountId,
+                  cedarChannel.senderId,
+                  cedarRelayConversation,
+                  chatClearedAt,
+                ],
+              );
+              if (!row?.settlement) return;
+              const schedule = cedarSchedulePauseReview(row);
+              if (schedule) return schedule.digest === digest ? row.settlement : undefined;
+              const review = cedarApprovalReview(row);
+              if (
+                !review ||
+                review.card.digest !== digest ||
+                (await binding(review.connectionId, client)) !== review.verifiedBinding
+              )
+                return;
+              return row.settlement;
+            },
+            pool,
+            receiving.signal,
+          );
+          if (!ready()) return reply.code(503).send();
+          return status ? { status } : reply.code(409).send();
+        },
+      );
+      app.post(
+        cedarChannel.decisionsPath,
+        {
+          bodyLimit: 4096,
+          config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+        },
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          if (!ready()) return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          const parsed = cedarDecisionBody.safeParse(request.body);
+          if (!parsed.success)
+            return reply
+              .code(400)
+              .send({ error: 'Send a decision for a current Nod approval card.' });
+          const decision = parsed.data;
+          let outcome: TapResult | undefined;
+          const release = options.admission?.enter();
+          if (options.admission && !release)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          try {
+            await acceptApproval(
+              {
+                channelId: cedarChannel.id,
+                accountId: cedarChannel.accountId,
+                senderId: cedarChannel.senderId,
+                threadId: decision.threadId,
+                messageId: decision.messageId,
+                approved: decision.approved,
+                async acknowledge(result) {
+                  outcome = result;
+                },
+              },
+              cedarChannel.id,
+              decision,
+            );
+            if (outcome === 'recorded') return { recorded: true };
+            return reply
+              .code(outcome === 'retry' ? 503 : 409)
+              .send({ error: 'This Nod approval is not available for that decision.' });
+          } finally {
+            release?.();
+          }
+        },
+      );
+      app.get<{ Querystring: { activity?: string; queueing?: string } }>(
+        cedarChannel.statusPath,
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          const relayReady = ready();
+          const features = {
+            version: 1,
+            messages: relayReady && options.modelConfigured?.() !== false,
+            ...(request.query.queueing === '1' && { stableMessageIds: true }),
+          };
+          if (!relayReady || request.query.activity !== '1') return features;
+          const last = (
+            await pool.query<{ received_at: Date }>(
+              `SELECT received_at FROM channel_inbox
+               WHERE owner_id=$1 AND channel=$2 AND state='submitted'
+                 AND provider=$3 AND account_id=$4 AND sender_id=$5
+               ORDER BY received_at DESC LIMIT 1`,
+              [
+                ownerId,
+                cedarRelayConversation,
+                cedarChannel.id,
+                cedarChannel.accountId,
+                cedarChannel.senderId,
+              ],
+            )
+          ).rows[0];
+          if (!ready()) return { version: 1, messages: false };
+          reply.header('Cache-Control', 'no-store');
+          return {
+            ...features,
+            activity: { lastMessageAtMs: last?.received_at.getTime() ?? null },
+          };
+        },
+      );
+      app.post(
+        cedarChannel.messagesPath,
+        { bodyLimit: 32 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+        async (request, reply) => {
+          if (!request.headers.authorization)
+            return reply.code(401).send({ error: 'Cedar requires the Nod server bearer.' });
+          if (!ready()) return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          if (options.modelConfigured?.() === false)
+            return reply
+              .code(409)
+              .send({ error: 'Choose a model in Nod before sending a message.' });
+          const parsed = cedarMessageBody
+            .extend({ queuedOffline: z.literal(true).optional() })
+            .safeParse(request.body);
+          if (
+            !parsed.success ||
+            (parsed.data.taskReplyId && !parsed.data.replyToMessageId) ||
+            (parsed.data.queuedOffline && parsed.data.replyToMessageId)
+          )
+            return reply
+              .code(400)
+              .send({ error: 'Send a message with the current Nod conversation.' });
+          const { messageId, text, queuedOffline: _queuedOffline, ...newMessage } = parsed.data;
+          const sourceId = `channel:${cedarChannel.id}:${cedarChannel.accountId}:${messageId}`;
+          const release = options.admission?.enter();
+          if (options.admission && !release)
+            return reply.code(503).send({ error: 'Cedar channel is unavailable.' });
+          try {
+            await acceptMessage(
+              {
+                channelId: cedarChannel.id,
+                accountId: cedarChannel.accountId,
+                senderId: cedarChannel.senderId,
+                threadId: newMessage.threadId,
+                messageId,
+                text,
+                newMessage,
+                sentAt: new Date(),
+              },
+              cedarChannel.id,
+              true,
+              true,
+            );
+            const row = (
+              await pool.query<{
+                state: string;
+                message_id: string;
+                turn_id: string | null;
+                text: string;
+                new_message: NewMessageContext | null;
+              }>(
+                `SELECT i.state,i.message_id,i.turn_id,i.text,i.new_message FROM channel_inbox i
+               JOIN threads th ON th.id=i.conversation_thread_id AND th.owner_id=i.owner_id AND th.archived_at IS NULL
+               WHERE i.source_id=$1 AND i.owner_id=$2 AND i.provider=$3 AND i.account_id=$4 AND i.sender_id=$5
+                 AND i.new_message->>'attachmentDigest' IS NULL
+                 AND ${chatClearMarkerSql} IS NOT DISTINCT FROM i.new_message->>'chatClearedAt'`,
+                [sourceId, ownerId, cedarChannel.id, cedarChannel.accountId, cedarChannel.senderId],
+              )
+            ).rows[0];
+            if (!row || row.state === 'discarded')
+              return reply.code(409).send({
+                error: 'The Cedar message was unavailable. Refresh Nod before sending again.',
+              });
+            if (
+              row.text !== text ||
+              row.new_message?.threadId !== newMessage.threadId ||
+              row.new_message.chatClearedAt !== newMessage.chatClearedAt ||
+              row.new_message.replyToMessageId !== newMessage.replyToMessageId ||
+              row.new_message.taskReplyId !== newMessage.taskReplyId
+            )
+              return reply.code(409).send({ error: 'The Cedar message ID is already in use.' });
+            if (row.state !== 'pending_explicit' && row.state !== 'submitted')
+              return reply.code(409).send({ error: 'The Cedar message was unavailable.' });
+            void drain();
+            return reply.code(202).send({ messageId: row.message_id, turnId: row.turn_id });
+          } finally {
+            release?.();
+          }
+        },
+      );
+    }
     app.get('/api/channels', async () => {
       return {
         channels: await status(),
@@ -2181,6 +4223,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     close,
     replaceTransport,
     ownerChannel,
+    proactiveDestination,
+    activeProactiveLinks: () => proactiveLinks.ids(),
     status,
     react,
     async pairing() {

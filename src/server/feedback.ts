@@ -8,6 +8,11 @@ import { parseFeedbackActivity, type FeedbackActivity } from '../shared/feedback
 import { feedbackTechnicalContext } from './feedback-context.ts';
 import type { FeedbackClientError, FeedbackClientState } from './bug-report.ts';
 import {
+  cedarBugReportReview,
+  readCedarBugReports,
+  type CedarBugReportScope,
+} from './cedar-bug-report.ts';
+import {
   feedbackAttachmentMimeTypes,
   feedbackLimits,
   type FeedbackContext,
@@ -218,8 +223,11 @@ export async function registerFeedback(
     input: z.infer<typeof submission>,
     abandoned: () => boolean = () => false,
     retry = false,
+    stillCurrent?: () => Promise<boolean>,
+    trackDelivery = true,
+    reviewedAttempt?: number | null,
   ): Promise<FeedbackReceipt> => {
-    const capture = snapshotAnalytics(options.analytics);
+    const capture = trackDelivery ? snapshotAnalytics(options.analytics) : undefined;
     if (!options.delivery.configured) throw fail('Feedback sending is not configured yet.', 503);
     const requestHash = hash(JSON.stringify(input));
     const previous = await options.pool.query(
@@ -271,16 +279,31 @@ export async function registerFeedback(
            ? `DO UPDATE SET request_hash=EXCLUDED.request_hash,payload_hash=EXCLUDED.payload_hash,
               status='unknown',issue_url=NULL,attempt=feedback_submissions.attempt+1,
               created_at=now(),updated_at=now()
-              WHERE feedback_submissions.status='rejected'`
+              WHERE feedback_submissions.status='rejected'${
+                reviewedAttempt === undefined
+                  ? ''
+                  : `
+                AND (($5::integer IS NOT NULL AND feedback_submissions.attempt=$5)
+                  OR ($5::integer IS NULL AND feedback_submissions.request_hash=''
+                    AND feedback_submissions.payload_hash=''))`
+              }`
            : 'DO NOTHING'
        } RETURNING attempt`,
-      [options.ownerId, input.submissionId, requestHash, envelope.payloadHash],
+      [
+        options.ownerId,
+        input.submissionId,
+        requestHash,
+        envelope.payloadHash,
+        ...(reviewedAttempt === undefined ? [] : [reviewedAttempt]),
+      ],
     );
     if (!inserted.rowCount) {
       const winner = await options.pool.query(
         'SELECT * FROM feedback_submissions WHERE owner_id=$1 AND id=$2',
         [options.ownerId, input.submissionId],
       );
+      if (reviewedAttempt !== undefined && winner.rows[0].status === 'rejected')
+        throw fail('This feedback attempt is no longer current.', 409);
       if (winner.rows[0].request_hash !== requestHash && !rejectionClaim(winner.rows[0]))
         throw fail('This submission already has different content.', 409);
       return receipt(winner.rows[0]);
@@ -290,7 +313,7 @@ export async function registerFeedback(
     if (repairs.size >= 5) repairs.delete(repairs.keys().next().value!);
     repairs.set(input.submissionId, { envelope, expiresAt: Date.now() + 3_600_000 });
     try {
-      if (abandoned())
+      if ((stillCurrent && !(await stillCurrent())) || abandoned())
         return await save({ submissionId: input.submissionId, status: 'rejected' }, attempt);
       const delivered = await save(await options.delivery.submit(envelope), attempt);
       if (delivered.status === 'submitted' || delivered.status === 'partial')
@@ -324,36 +347,124 @@ export async function registerFeedback(
         [options.ownerId, id],
       )
     ).rows[0];
-  const sentReceipt = async (id: string) => {
-    const row = (
-      await options.pool.query('SELECT * FROM feedback_submissions WHERE owner_id=$1 AND id=$2', [
-        options.ownerId,
-        id,
-      ])
+  const submissionRow = async (id: string) =>
+    (
+      await options.pool.query<{
+        id: string;
+        issue_url: string | null;
+        status: FeedbackReceipt['status'];
+        attempt: number;
+        request_hash: string;
+        payload_hash: string;
+      }>('SELECT * FROM feedback_submissions WHERE owner_id=$1 AND id=$2', [options.ownerId, id])
     ).rows[0];
+  const sentReceipt = async (id: string) => {
+    const row = await submissionRow(id);
     return row && row.status !== 'rejected' ? receipt(row) : null;
   };
-  const sendDraft = async (
+  const sendStoredDraft = async (
     id: string,
+    summary: string,
     reportId: string | null,
-    abandoned: () => boolean = () => false,
+    abandoned: () => boolean,
+    stillCurrent?: () => Promise<boolean>,
+    reviewedAttempt?: number | null,
   ) => {
-    const draft = await draftRow(id);
-    if (!draft) throw fail('This bug report is no longer available.', 404);
+    const summaryOnly = reviewedAttempt !== undefined;
     const sent = await sentReceipt(id);
     if (sent) return sent;
     return deliver(
       {
         submissionId: id,
         category: 'bug',
-        feedback: draft.summary,
-        ...technical,
+        feedback: summary,
+        ...(summaryOnly
+          ? {
+              appVersion: null,
+              appRelease: null,
+              platform: null,
+              development: false,
+              source: 'local-web' as const,
+              appModified: null,
+            }
+          : technical),
         reportId,
         attachments: [],
       },
       abandoned,
       true,
+      stillCurrent,
+      !summaryOnly,
+      reviewedAttempt,
     );
+  };
+  const sendDraft = async (id: string, reportId: string | null, abandoned = () => false) => {
+    const draft = await draftRow(id);
+    if (!draft) throw fail('This bug report is no longer available.', 404);
+    return sendStoredDraft(id, draft.summary, reportId, abandoned);
+  };
+  const cedarGeneration = randomUUID();
+  const cedarDraftOffer = async (scope: CedarBugReportScope) => {
+    if (!options.delivery.configured) return;
+    const [draft] = await readCedarBugReports(options.pool, options.ownerId, scope);
+    if (!draft) return;
+    const card = cedarBugReportReview(cedarGeneration, scope, draft, options.delivery.recipient);
+    if (card) return { card, draftId: draft.id };
+  };
+  const reviewCedarDrafts = async (
+    scope: Omit<CedarBugReportScope, 'messageId'> & { messageId?: string },
+  ) => {
+    if (!options.delivery.configured) return [];
+    const drafts = await readCedarBugReports(options.pool, options.ownerId, scope);
+    const cards = [];
+    for (const draft of drafts) {
+      const card = cedarBugReportReview(
+        cedarGeneration,
+        { ...scope, messageId: draft.messageId },
+        draft,
+        options.delivery.recipient,
+      );
+      if (!card) continue;
+      const row = await submissionRow(draft.id);
+      const attempt = row && !rejectionClaim(row) ? row.attempt : null;
+      const status =
+        attempt === null
+          ? 'ready'
+          : row.status === 'unknown'
+            ? 'uncertain'
+            : row.status === 'rejected'
+              ? 'rejected'
+              : 'sent';
+      cards.push({ ...card, status, attempt });
+      if (cards.length === 4) break;
+    }
+    return cards;
+  };
+  const reviewCedarDraft = async (scope: CedarBugReportScope) =>
+    (await reviewCedarDrafts(scope))[0];
+  const sendReviewedCedarDraft = async (
+    scope: CedarBugReportScope,
+    digest: string,
+    abandoned: () => boolean,
+    reviewedAttempt: number | null = null,
+  ) => {
+    const offer = await cedarDraftOffer(scope);
+    if (!offer || offer.card.digest !== digest || abandoned()) return 'unavailable';
+    const row = await submissionRow(offer.draftId);
+    const attempt = row && !rejectionClaim(row) ? row.attempt : null;
+    if (attempt !== reviewedAttempt || (attempt !== null && row.status !== 'rejected'))
+      return 'unavailable';
+    const stillCurrent = async () => (await cedarDraftOffer(scope))?.card.digest === digest;
+    const { status } = await sendStoredDraft(
+      offer.draftId,
+      offer.card.summary,
+      null,
+      abandoned,
+      stillCurrent,
+      reviewedAttempt,
+    );
+    if (status === 'unknown') return 'uncertain';
+    return status === 'partial' || status === 'submitted' ? 'sent' : status;
   };
   const draftFor = async (threadId: string, sourceMessageId?: string | null) => {
     const replied = sourceMessageId
@@ -471,5 +582,12 @@ export async function registerFeedback(
       pending.delete(id);
     }
   });
-  return { sendDraft, draftFor, configured: options.delivery.configured };
+  return {
+    sendDraft,
+    draftFor,
+    reviewCedarDraft,
+    reviewCedarDrafts,
+    sendReviewedCedarDraft,
+    configured: options.delivery.configured,
+  };
 }

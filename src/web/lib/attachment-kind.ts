@@ -34,4 +34,4 @@ export function fileType(name: string) {
   return /\.([a-z0-9]{1,10})$/i.exec(name)?.[1].toUpperCase() ?? 'File';
 }
 
-export const textPreviewBytes = 4_000_000;
+export { textPreviewBytes } from '../../shared/attachment-kind';

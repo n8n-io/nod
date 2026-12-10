@@ -124,6 +124,7 @@ export function createDatabaseModelStore(options: {
       signal?.throwIfAborted();
       const write = async (client: PoolClient) => {
         await lockKey(client, `models:${ownerId}`);
+        signal?.throwIfAborted();
         const state = await read(client);
         const previous = structuredClone(state);
         const result = await run(state);
@@ -184,7 +185,7 @@ export function createDatabaseModelStore(options: {
         signal?.throwIfAborted();
         return result;
       };
-      return outer ? write(outer) : transaction(write, database);
+      return outer ? write(outer) : transaction(write, database, signal);
     },
   } satisfies ModelStore;
 }
