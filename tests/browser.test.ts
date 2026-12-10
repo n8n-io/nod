@@ -9912,9 +9912,226 @@ ${body}
           window.dispatchEvent(new Event('focus'));
         });
         await flushFrames();
+        await settle(() => latestCursor?.messageIds.includes(arriving.at(-1).id));
+        assert.equal(document.querySelector('.unread-divider'), null);
         assert.ok(
           distanceFromBottom() <= 24,
           'Expected refocusing an active chat at the bottom to stay at the latest message, got distance ' + distanceFromBottom(),
+        );
+      `);
+          },
+        ),
+        t.test(
+          'marks replies read after closing a dialog at the bottom so leaving and returning to chat stays at the bottom',
+          async () => {
+            await runCase(String.raw`
+        globalThis.fetch = async path => {
+          if (path === '/api/apps') return Response.json([]);
+          if (path === '/api/trust') return Response.json({});
+          if (path === '/api/speech') return Response.json({ transcription: false });
+          throw new Error('Unexpected request: ' + path);
+        };
+        const ownerId = 'synthetic-owner';
+        const threadId = '00000000-0000-4000-8000-000000000956';
+        const initial = Array.from({ length: 160 }, (_, index) => makeMessage(index));
+        const arrivingWhileDialog = Array.from({ length: 15 }, (_, index) => makeMessage(160 + index));
+        const arrivingWhileAway = Array.from({ length: 15 }, (_, index) => makeMessage(175 + index));
+        let state = {
+          threadId, turns: [], activity: [], tasks: [], verificationRequests: [],
+          configuration: { llmReady: true }, messages: initial, hasEarlierMessages: true,
+        };
+        let chatVisible = true;
+        let latestUnread = null;
+        function Screen() {
+          const unread = useChatUnread(ownerId, state);
+          latestUnread = unread;
+          return createElement(Chat, {
+            ownerId, state, streams: {}, visible: chatVisible, refresh: async () => {},
+            readCursor: unread.cursor, readUnavailable: unread.unavailable, onReadLatest: unread.markRead,
+          });
+        }
+        const render = () => act(async () => root.render(createElement(Screen)));
+        await render();
+        await settle(() => latestUnread?.cursor?.messageIds.includes(initial.at(-1).id));
+        await flushFrames();
+        assert.ok(distanceFromBottom() <= 24, 'Expected chat to start pinned at the bottom');
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        document.body.append(dialog);
+        state = { ...state, messages: [...initial, ...arrivingWhileDialog] };
+        await render();
+        await flushFrames();
+        assert.equal(latestUnread.count, arrivingWhileDialog.length);
+        assert.ok(distanceFromBottom() <= 24, 'Expected chat to stay at the bottom while dialog is open');
+        await act(async () => {
+          dialog.remove();
+        });
+        await settle(() => latestUnread.count === 0 && latestUnread.cursor?.messageIds.includes(arrivingWhileDialog.at(-1).id));
+        chatVisible = false;
+        await render();
+        scroller().scrollTop = 0;
+        chatVisible = true;
+        await render();
+        await flushFrames();
+        assert.equal(document.querySelector('.unread-divider'), null);
+        assert.ok(
+          distanceFromBottom() <= 24,
+          'Expected returning to chat after closing a dialog at the bottom to stay at the latest message, got distance ' + distanceFromBottom(),
+        );
+        chatVisible = false;
+        await render();
+        scroller().scrollTop = 0;
+        state = { ...state, messages: [...initial, ...arrivingWhileDialog, ...arrivingWhileAway] };
+        await render();
+        assert.equal(latestUnread.count, arrivingWhileAway.length);
+        chatVisible = true;
+        await render();
+        await flushFrames();
+        const divider = document.querySelector('.unread-divider');
+        assert.ok(divider, 'Expected New messages divider for replies arriving while away from chat');
+        assert.equal(divider.nextElementSibling?.getAttribute('data-message-id'), arrivingWhileAway[0].id);
+        assert.ok(
+          distanceFromBottom() > 24,
+          'Expected returning to chat with unread replies to open at the New messages divider',
+        );
+      `);
+          },
+        ),
+        t.test(
+          'keeps ResizeObserver stable across message updates, defers away updates and preserves upward scroll after new replies',
+          async () => {
+            await runCase(String.raw`
+        const observers = [];
+        let created = 0;
+        let disconnected = 0;
+        globalThis.ResizeObserver = class {
+          constructor(callback) {
+            this.callback = callback;
+            this.targets = new Set();
+            this.active = true;
+            created++;
+            observers.push(this);
+          }
+          observe(target) {
+            this.targets.add(target);
+          }
+          unobserve(target) {
+            this.targets.delete(target);
+          }
+          disconnect() {
+            if (!this.active) return;
+            this.active = false;
+            this.targets.clear();
+            disconnected++;
+          }
+        };
+        globalThis.fetch = async path => {
+          if (path === '/api/apps') return Response.json([]);
+          if (path === '/api/trust') return Response.json({});
+          if (path === '/api/speech') return Response.json({ transcription: false });
+          throw new Error('Unexpected request: ' + path);
+        };
+        const ownerId = 'synthetic-owner';
+        const threadId = '00000000-0000-4000-8000-000000000957';
+        const initial = Array.from({ length: 150 }, (_, index) => makeMessage(index));
+        const runningTask = {
+          id: '00000000-0000-4000-8000-000000009957',
+          title: 'Synthetic background task',
+          doneWhen: 'Done',
+          now: 'Checking',
+          result: '',
+          status: 'working',
+          question: null,
+          waitingFor: [],
+          nextCheck: null,
+          createdAt: initial.at(-1).createdAt,
+          updatedAt: initial.at(-1).createdAt,
+          closedAt: null,
+          messageId: initial.at(-1).id,
+        };
+        let state = {
+          threadId, turns: [], activity: [], tasks: [runningTask], verificationRequests: [],
+          configuration: { llmReady: true }, messages: initial, hasEarlierMessages: false,
+        };
+        let latestCursor = null;
+        function Screen() {
+          const unread = useChatUnread(ownerId, state);
+          latestCursor = unread.cursor;
+          return createElement(Chat, {
+            ownerId, state, streams: {}, refresh: async () => {},
+            readCursor: unread.cursor, readUnavailable: unread.unavailable, onReadLatest: unread.markRead,
+          });
+        }
+        const render = () => act(async () => root.render(createElement(Screen)));
+        await render();
+        await settle(() => latestCursor?.messageIds.includes(initial.at(-1).id));
+        await flushFrames();
+        const createdAfterMount = created;
+        const disconnectedAfterMount = disconnected;
+        assert.ok(createdAfterMount > 0, 'Expected ResizeObserver to attach on mount');
+        for (let step = 0; step < 3; step++) {
+          state = { ...state, messages: [...state.messages, makeMessage(150 + step)] };
+          await render();
+        }
+        assert.equal(created, createdAfterMount, 'Expected message updates not to recreate ResizeObserver');
+        assert.equal(disconnected, disconnectedAfterMount, 'Expected message updates not to disconnect ResizeObserver');
+        await flushFrames();
+        const fade = () => document.querySelector('.chat-bottom-fade');
+        assert.equal(fade()?.hasAttribute('data-away'), false);
+        const element = scroller();
+        element.scrollTop = Math.max(0, element.scrollTop - 400);
+        const scrollObserver = observers.find(observer => observer.active && observer.targets.has(element.firstElementChild));
+        assert.ok(scrollObserver, 'Expected active ResizeObserver on conversation column');
+        scrollObserver.callback([], scrollObserver);
+        assert.equal(
+          fade()?.hasAttribute('data-away'),
+          false,
+          'Expected ResizeObserver callback not to mutate away state synchronously',
+        );
+        await flushFrames();
+        assert.equal(
+          fade()?.hasAttribute('data-away'),
+          true,
+          'Expected deferred ResizeObserver frame to update away state',
+        );
+        const taskLine = document.querySelector('.task-line');
+        assert.ok(taskLine, 'Expected active TaskLine in chat');
+        const taskObserver = observers.find(observer => observer.active && observer.targets.has(document.querySelector('.messages')));
+        assert.ok(taskObserver, 'Expected active ResizeObserver on TaskLine list');
+        taskLine.style.marginTop = '';
+        taskObserver.callback([], taskObserver);
+        assert.equal(
+          taskLine.style.marginTop,
+          '',
+          'Expected TaskLine ResizeObserver callback not to mutate layout synchronously',
+        );
+        await flushFrames();
+        assert.equal(
+          taskLine.style.marginTop,
+          '0px',
+          'Expected deferred TaskLine ResizeObserver frame to align layout',
+        );
+        await act(async () => {
+          element.scrollTop = element.scrollHeight;
+          element.dispatchEvent(new Event('scroll', { bubbles: true }));
+        });
+        await flushFrames();
+        assert.ok(distanceFromBottom() <= 24);
+        state = { ...state, messages: [...state.messages, makeMessage(153)] };
+        await render();
+        const scrolledUpTop = Math.max(0, element.scrollTop - 400);
+        await act(async () => {
+          element.scrollTop = scrolledUpTop;
+          element.dispatchEvent(new Event('scroll', { bubbles: true }));
+        });
+        assert.ok(
+          distanceFromBottom() >= 350,
+          'Expected scrolling up immediately after a reply arrives not to yank back to bottom, got distance ' + distanceFromBottom(),
+        );
+        await flushFrames();
+        assert.ok(
+          distanceFromBottom() >= 350,
+          'Expected upward scroll position to stay stable after frames settle, got distance ' + distanceFromBottom(),
         );
       `);
           },

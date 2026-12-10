@@ -82,6 +82,7 @@ import {
 
 type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true };
 type UnreadVisit = {
+  session: object;
   ownerId: string;
   threadId: string;
   hiddenCount: number;
@@ -90,6 +91,13 @@ type UnreadVisit = {
   hasEarlier: boolean;
   messageId?: string | null;
 };
+
+const dialogSelector = 'dialog[open], [role="dialog"], [role="alertdialog"]';
+function hasOpenDialog() {
+  return Array.from(document.querySelectorAll(dialogSelector)).some(
+    (dialog) => dialog.getClientRects().length,
+  );
+}
 
 function verificationFailure(
   status: SubmitMessageResponse['verificationStatus'],
@@ -754,15 +762,21 @@ export function Chat({
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (
-      previous?.ownerId === ownerId &&
-      previous.threadId === threadId &&
-      previous.hiddenCount === hiddenCount
-    ) {
-      if (previous.messageId || !foreground) return previous;
+    if (previous?.ownerId === ownerId && previous.threadId === threadId) {
+      if (previous.hiddenCount === hiddenCount || previous.messageId === null) return previous;
+      return {
+        session: previous.session,
+        ownerId,
+        threadId,
+        hiddenCount,
+        cursor: previous.cursor ?? readCursor,
+        messages: state.messages,
+        hasEarlier: state.hasEarlierMessages === true,
+      };
     }
-    const visit: UnreadVisit | null = foreground
+    return foreground
       ? {
+          session: {},
           ownerId,
           threadId,
           hiddenCount,
@@ -771,13 +785,12 @@ export function Chat({
           hasEarlier: state.hasEarlierMessages === true,
         }
       : null;
-    return visit;
   }, [ownerId, threadId, visible, foreground, readCursor !== undefined, hiddenCount]);
   retainedUnreadVisit.current = unreadVisit;
   if (unreadVisit && !unreadVisit.cursor && readCursor) unreadVisit.cursor = readCursor;
   const currentUnreadVisit = useRef(unreadVisit);
   currentUnreadVisit.current = unreadVisit;
-  const unreadPositioned = useRef<typeof unreadVisit | 'target'>(
+  const unreadPositioned = useRef<UnreadVisit['session'] | 'target' | null>(
     initialFocusMessageId ? 'target' : null,
   );
   const [unreadHistory, setUnreadHistory] = useState<{
@@ -841,6 +854,57 @@ export function Chat({
   const scrollSize = useRef({ content: 0, viewport: 0 });
   const latestScrollUpdate = useRef(updateAway);
   latestScrollUpdate.current = updateAway;
+  const reportReadRef = useRef(reportRead);
+  reportReadRef.current = reportRead;
+  const dialogObserver = useRef<{ observer: MutationObserver; frame: number } | null>(null);
+  const stopWatchingDialog = useCallback(() => {
+    const active = dialogObserver.current;
+    if (!active) return;
+    dialogObserver.current = null;
+    cancelAnimationFrame(active.frame);
+    active.observer.disconnect();
+  }, []);
+  const watchDialogClose = useCallback(() => {
+    if (dialogObserver.current || typeof MutationObserver === 'undefined' || !document.body) return;
+    const observer = new MutationObserver(() => {
+      const active = dialogObserver.current;
+      if (!active) return;
+      if (!document.querySelector(dialogSelector)) {
+        stopWatchingDialog();
+        reportReadRef.current();
+        return;
+      }
+      if (active.frame) return;
+      active.frame = requestAnimationFrame(() => {
+        if (dialogObserver.current !== active) return;
+        active.frame = 0;
+        if (hasOpenDialog()) return;
+        stopWatchingDialog();
+        reportReadRef.current();
+      });
+    });
+    dialogObserver.current = { observer, frame: 0 };
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open', 'hidden', 'style', 'class', 'role', 'aria-hidden'],
+    });
+  }, [stopWatchingDialog]);
+  useEffect(() => {
+    if (!visible) stopWatchingDialog();
+    return stopWatchingDialog;
+  }, [visible, stopWatchingDialog]);
+  function captureHistoryAnchor() {
+    const element = scroll.current;
+    if (!element || !chatVisible.current || !element.clientHeight) return;
+    historyAnchor.current = {
+      version: historyVersion.current,
+      position: scrollPosition(element),
+      height: element.scrollHeight,
+      following: stickToBottom.current,
+    };
+  }
   const streamTimes = useRef(new Map<string, string>());
   const known = useRef<{ threadId: string; messages: Message[] }>({ threadId, messages: [] });
   const hiddenHistory = useRef<{
@@ -878,6 +942,7 @@ export function Chat({
   else if (hiddenHistory.current.count !== hiddenCount) {
     const capped = hiddenCount > (state.hiddenMessageIds?.length ?? 0);
     const currentIds = new Set(state.messages.map((message) => message.id));
+    if (capped) captureHistoryAnchor();
     hiddenHistory.current = {
       ...hiddenHistory.current,
       count: hiddenCount,
@@ -1282,20 +1347,29 @@ export function Chat({
     const element = scroll.current;
     const page = element?.parentElement;
     if (!element || !page) return;
-    const update = () =>
-      page.style.setProperty(
-        '--chat-scrollbar-width',
-        `${Math.max(0, element.offsetWidth - element.clientWidth)}px`,
-      );
-    update();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    observer?.observe(element);
-    window.addEventListener('resize', update);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', update);
+    let frame = 0;
+    const update = () => {
+      const width = `${Math.max(0, element.offsetWidth - element.clientWidth)}px`;
+      if (page.style.getPropertyValue('--chat-scrollbar-width') !== width)
+        page.style.setProperty('--chat-scrollbar-width', width);
     };
-  }, [visible]);
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    observer?.observe(element);
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', schedule);
+    };
+  }, [visible, ownerId, threadId]);
   useLayoutEffect(() => {
     const anchor = historyAnchor.current;
     const element = scroll.current;
@@ -1309,25 +1383,25 @@ export function Chat({
       });
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
-  }, [historyPage]);
+  }, [historyPage, historyEpoch]);
   useLayoutEffect(() => {
     if (!foreground) return;
     if (
       unreadVisit &&
       (readUnavailable || preserveUnreadPosition.current || unreadPositioned.current === 'target')
     ) {
-      unreadPositioned.current = unreadVisit;
+      unreadPositioned.current = unreadVisit.session;
       return;
     }
     if (
       !unreadVisit ||
       unreadPending ||
-      unreadPositioned.current === unreadVisit ||
+      unreadPositioned.current === unreadVisit.session ||
       focusTarget ||
       focusLoading.current
     )
       return;
-    unreadPositioned.current = unreadVisit;
+    unreadPositioned.current = unreadVisit.session;
     if (unreadBoundary && unreadDivider.current) {
       stickToBottom.current = false;
       unreadDivider.current.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -1343,10 +1417,13 @@ export function Chat({
     foreground,
   ]);
   useLayoutEffect(() => {
-    if (unreadPending && unreadPositioned.current !== unreadVisit) return;
-    if (stickToBottom.current && !window.getSelection()?.toString())
+    if (unreadPending && unreadPositioned.current !== unreadVisit?.session) return;
+    const element = scroll.current;
+    if (stickToBottom.current && !window.getSelection()?.toString()) {
       bottom.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
-    else updateAway();
+      if (element && visible && element.clientHeight)
+        scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
+    } else updateAway();
     reportRead();
   }, [
     state.messages,
@@ -1363,7 +1440,7 @@ export function Chat({
     let frame = 0;
     const update = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(reportRead);
+      frame = requestAnimationFrame(() => reportReadRef.current());
     };
     update();
     window.addEventListener('focus', update);
@@ -1494,22 +1571,25 @@ export function Chat({
             )
               return;
             focusLoading.current = false;
-            setHistoryPage((current) => ({
-              threadId: expectedThread,
-              epoch: expectedEpoch,
-              messages: mergeMessages(
-                current.threadId === expectedThread && current.epoch === expectedEpoch
-                  ? current.messages
-                  : [],
-                messages,
-                hiddenMessageIds.current,
-              ),
-              hasMore:
-                current.threadId === expectedThread && current.epoch === expectedEpoch
-                  ? current.hasMore
-                  : undefined,
-            }));
-            setFocusTarget({ id, pages: 0, taskId });
+            captureHistoryAnchor();
+            flushSync(() => {
+              setHistoryPage((current) => ({
+                threadId: expectedThread,
+                epoch: expectedEpoch,
+                messages: mergeMessages(
+                  current.threadId === expectedThread && current.epoch === expectedEpoch
+                    ? current.messages
+                    : [],
+                  messages,
+                  hiddenMessageIds.current,
+                ),
+                hasMore:
+                  current.threadId === expectedThread && current.epoch === expectedEpoch
+                    ? current.hasMore
+                    : undefined,
+              }));
+              setFocusTarget({ id, pages: 0, taskId });
+            });
           })
           .catch((cause) => {
             if (
@@ -1618,7 +1698,7 @@ export function Chat({
       setError('Send /clear as a text message without attachments or a recording.');
       return { sent: false, restoreText: true, restoreRecording: true };
     }
-    unreadPositioned.current = currentUnreadVisit.current;
+    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
     const replyId = reply?.id;
     questionAnswer ??=
       !approvalAnswer &&
@@ -2119,16 +2199,21 @@ export function Chat({
         before = first;
       }
       if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
-      setHistoryPage((current) => ({
-        threadId,
-        epoch: historyEpoch,
-        messages: mergeMessages(
-          current.threadId === threadId && current.epoch === historyEpoch ? current.messages : [],
-          messages,
-          hiddenMessageIds.current,
-        ),
-        hasMore,
-      }));
+      captureHistoryAnchor();
+      if (historyReload.current === request) historyReload.current = null;
+      flushSync(() => {
+        setHistoryPage((current) => ({
+          threadId,
+          epoch: historyEpoch,
+          messages: mergeMessages(
+            current.threadId === threadId && current.epoch === historyEpoch ? current.messages : [],
+            messages,
+            hiddenMessageIds.current,
+          ),
+          hasMore,
+        }));
+        setLoadingHistory(false);
+      });
     })()
       .catch((cause) => {
         if (!controller.signal.aborted && hiddenHistory.current.epoch === historyEpoch)
@@ -2177,22 +2262,26 @@ export function Chat({
           if (
             (focusTarget?.id === id && focusRequest.current === focusVersion) ||
             replyTo?.id === id
-          )
-            setHistoryPage((current) => ({
-              threadId,
-              epoch: historyEpoch,
-              messages: mergeMessages(
-                current.threadId === threadId && current.epoch === historyEpoch
-                  ? current.messages
-                  : [],
-                messages,
-                hiddenMessageIds.current,
-              ),
-              hasMore:
-                current.threadId === threadId && current.epoch === historyEpoch
-                  ? current.hasMore
-                  : undefined,
-            }));
+          ) {
+            captureHistoryAnchor();
+            flushSync(() => {
+              setHistoryPage((current) => ({
+                threadId,
+                epoch: historyEpoch,
+                messages: mergeMessages(
+                  current.threadId === threadId && current.epoch === historyEpoch
+                    ? current.messages
+                    : [],
+                  messages,
+                  hiddenMessageIds.current,
+                ),
+                hasMore:
+                  current.threadId === threadId && current.epoch === historyEpoch
+                    ? current.hasMore
+                    : undefined,
+              }));
+            });
+          }
         })
         .catch((cause) => {
           if (
@@ -2254,14 +2343,7 @@ export function Chat({
           hiddenHistory.current.epoch !== epoch
         )
           return;
-        const element = scroll.current;
-        if (element)
-          historyAnchor.current = {
-            version: historyVersion.current,
-            position: scrollPosition(element),
-            height: element.scrollHeight,
-            following: stickToBottom.current,
-          };
+        captureHistoryAnchor();
         flushSync(() => {
           setHistoryPage((current) => {
             const previous =
@@ -2354,12 +2436,7 @@ export function Chat({
         threadRef.current !== threadId
       )
         return;
-      historyAnchor.current = {
-        version: request.version,
-        position: scrollPosition(element),
-        height: element.scrollHeight,
-        following: stickToBottom.current,
-      };
+      captureHistoryAnchor();
       const progressed =
         mergeMessages(persistedMessages, result.messages, hiddenMessageIds.current)[0]?.id !==
         first.id;
@@ -2412,7 +2489,7 @@ export function Chat({
   }
   function cancelReturn() {
     returning.current = false;
-    unreadPositioned.current = currentUnreadVisit.current;
+    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
   }
   function cancelFocusedMessage() {
     focusRequest.current++;
@@ -2420,7 +2497,7 @@ export function Chat({
     setFocusTarget(null);
     cancelHistory();
     returnPosition.current = null;
-    unreadPositioned.current = currentUnreadVisit.current;
+    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
     setCanReturn(false);
   }
   function reportRead() {
@@ -2429,7 +2506,7 @@ export function Chat({
       !visible ||
       focusTarget ||
       (readCursor === null && !readUnavailable) ||
-      (unreadPending && unreadPositioned.current !== unreadVisit) ||
+      (unreadPending && unreadPositioned.current !== unreadVisit?.session) ||
       !element ||
       !element.clientHeight ||
       !element.getClientRects().length ||
@@ -2437,19 +2514,18 @@ export function Chat({
       !document.hasFocus()
     )
       return;
-    if (
-      Array.from(
-        document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]'),
-      ).some((dialog) => dialog.getClientRects().length)
-    )
+    if (element.scrollHeight - element.scrollTop - element.clientHeight > 24) return;
+    if (hasOpenDialog()) {
+      watchDialogClose();
       return;
-    if (element.scrollHeight - element.scrollTop - element.clientHeight <= 24)
-      onReadLatest?.(threadId);
+    }
+    stopWatchingDialog();
+    onReadLatest?.(threadId);
   }
   function updateAway() {
     const element = scroll.current;
     if (!element || !visible || !element.clientHeight) return;
-    if (unreadPending && unreadPositioned.current !== unreadVisit) return;
+    if (unreadPending && unreadPositioned.current !== unreadVisit?.session) return;
     if (
       stickToBottom.current &&
       !returning.current &&
@@ -2469,19 +2545,33 @@ export function Chat({
     loadHistoryNearTop();
   }
   useEffect(() => {
-    const frame = requestAnimationFrame(updateAway);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateAway);
+    if (!visible) return;
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        latestScrollUpdate.current();
+      });
+    };
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     if (scroll.current) observer?.observe(scroll.current);
     if (scroll.current?.firstElementChild) observer?.observe(scroll.current.firstElementChild);
-    window.addEventListener('resize', updateAway);
+    window.addEventListener('resize', schedule);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('resize', updateAway);
+      window.removeEventListener('resize', schedule);
     };
+  }, [visible, ownerId, threadId]);
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => latestScrollUpdate.current());
+    return () => cancelAnimationFrame(frame);
   }, [
     state.messages,
     historyPage,
+    streams,
     optimistic,
     visible,
     onReadLatest,
@@ -2491,13 +2581,6 @@ export function Chat({
     hasEarlier,
     unreadPending,
   ]);
-  const updateAwayRef = useRef(updateAway);
-  updateAwayRef.current = updateAway;
-  useEffect(() => {
-    if (!visible) return;
-    const frame = requestAnimationFrame(() => updateAwayRef.current());
-    return () => cancelAnimationFrame(frame);
-  }, [streams, visible]);
   const ensureNoReplyDraft = (messageId: string) => {
     if (replyTo?.id === messageId && composer.current?.hasDraft()) {
       composer.current.focus();
@@ -3122,7 +3205,7 @@ export function Chat({
                       : 'Back to latest'
                   }
                   onClick={() => {
-                    unreadPositioned.current = currentUnreadVisit.current;
+                    unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);
@@ -3249,7 +3332,7 @@ export function Chat({
           )}
           <div
             onInputCapture={() => {
-              unreadPositioned.current = currentUnreadVisit.current;
+              unreadPositioned.current = currentUnreadVisit.current?.session ?? null;
             }}
           >
             <ChatComposer

@@ -184,16 +184,25 @@ export function TaskLine({
       if (pinned && scroller && !window.getSelection()?.toString())
         scroller.scrollTop = scroller.scrollHeight;
     };
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        align();
+      });
+    };
     align();
     void document.fonts?.ready.then(align);
-    const resize = new ResizeObserver(align);
-    resize.observe(list);
-    resize.observe(button);
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    resize?.observe(list);
+    resize?.observe(button);
     list.addEventListener('toggle', align, true);
     scroller?.addEventListener('scroll', track, { passive: true });
     return () => {
       stopped = true;
-      resize.disconnect();
+      cancelAnimationFrame(frame);
+      resize?.disconnect();
       list.removeEventListener('toggle', align, true);
       scroller?.removeEventListener('scroll', track);
       list.style.removeProperty('--task-line-width');
