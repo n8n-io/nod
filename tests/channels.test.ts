@@ -4834,6 +4834,8 @@ test('channel presentation isolates private links from the model and rejects uns
   assert.match(JSON.stringify(presentation), /https:\/\/example\.com\/docs/);
   const ordinary = 'Consulta [a fatura](https://merchant.example/payments/invoice).';
   assert.equal(await channelReply(ordinary, { threadId: 'owned-thread', present }), ordinary);
+  const paths = 'Clear the app/browser cache and open exports/payments/march.csv.';
+  assert.equal(await channelReply(paths, { threadId: 'owned-thread', present }), paths);
   assert.equal(presentation.length, 1);
   for (const page of ['/vault', '/trust']) {
     await channelReply(`Save it in Nod: ${page}?add=login`, { threadId: 'owned-thread', present });

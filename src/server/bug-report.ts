@@ -560,7 +560,6 @@ export async function buildFeedbackReport(options: FeedbackReportOptions) {
         return {
           selection: selected(row.selection),
           schedule: selected(routes.schedule),
-          background: selected(routes.background),
         };
       },
       [options.ownerId],

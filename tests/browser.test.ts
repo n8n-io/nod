@@ -6098,13 +6098,14 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
         ]);
         let dispatchingKey = false;
-        const key = async (key, options = {}) => {
+        const key = async (key, options = {}, sameTask) => {
           const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
           if (options.altGraph) Object.defineProperty(event, 'getModifierState', { value: name => name === 'AltGraph' });
           await act(async () => {
             dispatchingKey = true;
             try { screen.dispatchEvent(event); }
             finally { dispatchingKey = false; }
+            sameTask?.();
           });
           return event.defaultPrevented;
         };
@@ -6171,10 +6172,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             readTextCalls += 1;
             throw new DOMException('Clipboard read denied', 'NotAllowedError');
           };
-          assert.equal(await key('v', primary), false);
           const nativeAfterKey = new Event('paste', { bubbles: true, cancelable: true });
           Object.defineProperty(nativeAfterKey, 'clipboardData', { value: { getData: () => 'FromNativePaste\n' } });
-          await act(async () => document.body.dispatchEvent(nativeAfterKey));
+          assert.equal(await key('v', primary, () => document.body.dispatchEvent(nativeAfterKey)), false);
           await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
           assert.equal(nativeAfterKey.defaultPrevented, true);
           assert.equal(readTextCalls, 0);

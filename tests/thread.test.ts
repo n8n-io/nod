@@ -14991,7 +14991,7 @@ test(
           ]),
         ],
       );
-      await f.pool.query(`INSERT INTO model_settings VALUES($1,$2,'{"background":"light"}')`, [
+      await f.pool.query(`INSERT INTO model_settings VALUES($1,$2,'{"schedule":"light"}')`, [
         owner,
         { connectionId: modelConnection, modelId: 'qwen2.5-coder:7b', effort: 'low' },
       ]);
@@ -15324,8 +15324,7 @@ test(
           model: 'qwen2.5-coder:7b',
           effort: 'low',
         },
-        schedule: null,
-        background: 'light',
+        schedule: 'light',
       },
     ]);
     assert.deepEqual(report.modelConnections[0].models, [
