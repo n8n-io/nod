@@ -30,17 +30,9 @@ Background saves and facts you mention in passing are silent: Nod doesn't post a
 
 When you ask Nod to save a note or a skill, the memory model can continue while that request is active. A slow reply does not stop at 45 seconds. **Stop** cancels preparation and prevents a late reply from saving anything. The model service still has its own request limits.
 
-## Skills Nod learns
+## Skills
 
-After a task that took several steps or a workaround, Nod writes down how it did it: the steps on that site or app, the gotchas and what to check at the end. The next time the same job comes up, it follows its own skill instead of working it out again. When a site changes, Nod fixes the skill. Nod saves skills only while **Save new notes** is on, and not for a task you ask it not to remember.
-
-Before a skill is saved, the memory model replaces names, addresses, contact details, order or account numbers, amounts and message content with placeholders. It's a model, so it can miss something; every skill is under **Skills** for you to check. Because Nod writes them from what it did and read, a web page can shape a skill. A skill never lets Nod act: sending, paying or deleting still goes through the [trust check](/trust/approvals/).
-
-To add your own skill, open **Skills** and select **New skill**. Give it a name, a line that says when to use it, and the steps, up to 6,000 characters. Nod lists it with its own skills and reads it before a matching task. Nod can't change a skill you wrote. A skill can't hold card numbers, keys or links with a login, or take the name of a built-in guide or another skill.
-
-To use a skill written for another agent, such as a `SKILL.md`, open **Skills**, select **Import** and paste its text. Nod shows the skill as it will keep it before anything is saved. It keeps the words as written. It leaves out commands meant to run, such as `bash` blocks and settings like `allowed-tools`, and lists what it left out. It notes tools Nod doesn't have and files that weren't added, and warns when the text reads like a hidden instruction. Select **Add skill** to keep it. Nod reads an added skill before a matching task, like its own skills, and it can't act on one without your OK. Nod can't change an added skill. Nod keeps its own copy, and if that saved copy changes outside the app, Nod stops using it and marks it **Needs your OK** until you open it and select **Use this skill**. You can keep up to 40 added skills, next to Nod's 40.
-
-Nod keeps up to 40 skills. When it needs room, the skill it used least recently moves to **Let go**. Skills you wrote or edited never move. Open a skill under **Let go** and select **Bring back** to use it again, or **Forget** to delete it. When memory reaches its size limit, the oldest entries in **Let go** drop off first. If memory is that full, a skill moved out to make room can drop off at once.
+Nod also keeps skills: the steps for a task it learned, wrote with you or added from another agent. They have their own place in **Settings → Skills**. See [Skills](/use/skills/).
 
 ## How a memory grows
 
@@ -87,27 +79,24 @@ Imported notes are like notes you add yourself: they help Nod understand you and
 
 ## Review and change memory
 
-Open **Settings → Memory**. The saving and sensitive-details switches sit above your notes. Filter by **All**, **Mentioned once**, **Learned**, **Confirmed**, **Let go** or **Skills**, or search.
+Open **Settings → Memory**. The saving and sensitive-details switches sit above your notes. Filter by **All**, **Mentioned once**, **Learned**, **Confirmed** or **Let go**, or search.
 
-Open **Details** on a note or skill to see its updated date and source. **View message** opens a note’s source in the current chat. **Back to Memory** restores the selected note, filters, search and open Details. A source from a reset conversation remains an excerpt instead of a link. Missing messages are marked unavailable. Skills show their original task as text.
+Open **Details** on a note to see its updated date and source. **View message** opens a note’s source in the current chat. **Back to Memory** restores the selected note, filters, search and open Details. A source from a reset conversation remains an excerpt instead of a link. Missing messages are marked unavailable.
 
-Note and skill edits appear in the Settings save review. Save or discard them before selecting another memory item. Saving preserves any further edits you make while the request finishes.
+Note edits appear in the Settings save review. Save or discard them before selecting another memory item. Saving preserves any further edits you make while the request finishes.
 
-| To                             | Do this                                               |
-| ------------------------------ | ----------------------------------------------------- |
-| Fix a note                     | Select **Edit**                                       |
-| Tell Nod a guess is right      | Open note options, then **Confirm note**              |
-| Keep a note only for a while   | Open note options, then **Set end date**              |
-| Stop using a note for now      | Open note options, then **Archive note**              |
-| Remove a note for good         | Open note options, then **Forget note**               |
-| Fix or remove a skill          | Open it under **Skills**, then **Edit** or **Forget** |
-| Restore an older note or skill | Open it under **Let go**, then **Bring back**         |
-| Add something yourself         | Select **Add note**                                   |
-| Add your own skill             | Under **Skills**, select **New skill**                |
-| Add a skill from another agent | Under **Skills**, select **Import** and paste it      |
-| Bring notes from ChatGPT       | Select **Import**                                     |
-| Download everything            | Select **Export** for a Markdown file                 |
-| Stop saving new notes          | Turn off **Save new notes**                           |
+| To                           | Do this                                       |
+| ---------------------------- | --------------------------------------------- |
+| Fix a note                   | Select **Edit**                               |
+| Tell Nod a guess is right    | Open note options, then **Confirm note**      |
+| Keep a note only for a while | Open note options, then **Set end date**      |
+| Stop using a note for now    | Open note options, then **Archive note**      |
+| Remove a note for good       | Open note options, then **Forget note**       |
+| Restore an older note        | Open it under **Let go**, then **Bring back** |
+| Add something yourself       | Select **Add note**                           |
+| Bring notes from ChatGPT     | Select **Import**                             |
+| Download everything          | Select **Export** for a Markdown file         |
+| Stop saving new notes        | Turn off **Save new notes**                   |
 
 You can also tell Nod in chat, for example "forget my old address" or "stop remembering things".
 

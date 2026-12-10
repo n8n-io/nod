@@ -185,6 +185,7 @@ function clip(value: unknown) {
 function tool(value: unknown) {
   const name = typeof value === 'string' ? value.replaceAll(' ', '_') : '';
   if (name.startsWith('mcp__')) return 'mcp';
+  if (name.startsWith('skills_')) return 'skills';
   if (['read', 'bash', 'edit', 'write', 'find', 'ls', 'grep'].includes(name)) return 'workspace';
   if (['web_search', 'fetch_content', 'get_search_content', 'code_search'].includes(name))
     return 'web';

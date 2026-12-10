@@ -415,6 +415,11 @@ export function createPersonalService(dependencies: PersonalDependencies) {
         throw Object.assign(new Error('Memory is unavailable.'), { statusCode: 404 });
       return addedSkills.preview(request.body);
     });
+    app.get('/api/memory/added-skills/local', () => {
+      if (!addedSkills)
+        throw Object.assign(new Error('Memory is unavailable.'), { statusCode: 404 });
+      return addedSkills.local();
+    });
     app.post('/api/memory/added-skills', (request) => changed(addedSkills?.add(request.body)));
     app.post('/api/memory/added-skills/:name/confirm', (request) =>
       changed(addedSkills?.confirm(skillName(request.params), request.body)),
