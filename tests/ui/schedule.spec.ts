@@ -14,6 +14,7 @@ test('a one-time schedule shows its completed result in its run history', async 
   });
   const scheduled = new ScheduledPage(page);
   await scheduled.open();
+  await scheduled.openPastRun(title);
   const run = scheduled.runDetails(title);
   await expect(run).toContainText('Done', { timeout: 30_000 });
   await expect(run).toContainText(/Answer:.*Remind me to stretch/s);
