@@ -44,7 +44,7 @@ export function SkillHeader({
 }) {
   const meta = [
     ...(source ? [skillSource(source)] : []),
-    ...(leftOut.length ? [`Left out: ${leftOut.join(', ')}`] : []),
+    ...(leftOut.length ? [`Left out: ${leftOut.join(', ').replaceAll('-', '\u2011')}`] : []),
   ];
   return (
     <>
@@ -57,9 +57,17 @@ export function SkillHeader({
   );
 }
 
-export function SkillBody({ text, label = 'SKILL.md' }: { text: string; label?: string }) {
+export function SkillBody({
+  text,
+  label = 'SKILL.md',
+  open = false,
+}: {
+  text: string;
+  label?: string;
+  open?: boolean;
+}) {
   return (
-    <details className="memory-skill-file">
+    <details className="memory-skill-file" open={open}>
       <summary>
         <span className="memory-skill-file-name">
           <FileCode size={14} aria-hidden="true" />
@@ -134,7 +142,11 @@ export function AddedSkillReview({
           {note}
         </p>
       ))}
-      <SkillBody text={preview.body} label={replaces ? 'New SKILL.md' : 'SKILL.md'} />
+      <SkillBody
+        text={preview.body}
+        label={replaces ? 'New SKILL.md' : 'SKILL.md'}
+        open={preview.warnings.length > 0}
+      />
       <p className="memory-skill-meta">
         Nod reads it before a matching task and can’t act on it without your OK.
       </p>

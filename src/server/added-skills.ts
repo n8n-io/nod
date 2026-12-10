@@ -133,6 +133,15 @@ function frontmatter(text: string) {
   return { fields, rest: text.slice(match[0].length) };
 }
 
+const settingsLeftOut = (keys: string[]) =>
+  keys.length === 0
+    ? []
+    : [
+        keys.length === 1
+          ? `the ${keys[0]} setting`
+          : `${keys.length} settings (${keys.join(', ')})`,
+      ];
+
 function leaveOut(text: string) {
   const counts = new Map<string, { many: string; count: number }>();
   const note = (one: string, many: string) =>
@@ -152,7 +161,7 @@ function leaveOut(text: string) {
     )
     .replace(/!`[^`\n]+`/g, () => {
       note('inline shell command', 'inline shell commands');
-      return '';
+      return '[command left out]';
     })
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -334,9 +343,9 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
   return {
     ...skill,
     leftOut: [
-      ...[...fields.keys()]
-        .filter((key) => key !== 'name' && key !== 'description')
-        .map((key) => `the ${key} setting`),
+      ...settingsLeftOut(
+        [...fields.keys()].filter((key) => key !== 'name' && key !== 'description'),
+      ),
       ...kept.leftOut,
     ],
     notes: [
