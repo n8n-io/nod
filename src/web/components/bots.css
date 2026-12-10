@@ -2075,7 +2075,7 @@ button.work-empty {
   padding: 6px 14px;
   border: 0;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--chat-sent) 60%, var(--surface));
+  background: var(--accent-soft);
   color: var(--accent);
   font: inherit;
   font-size: 14px;
@@ -2086,7 +2086,7 @@ button.work-empty {
 }
 @media (hover: hover) and (pointer: fine) {
   .message-schedule-button:hover {
-    background: var(--chat-sent);
+    background: var(--accent-border);
   }
 }
 .chat-pill-work[data-needs] {
@@ -2094,8 +2094,8 @@ button.work-empty {
 }
 @keyframes chat-pill-needs {
   50% {
-    background: color-mix(in srgb, var(--accent-soft) 40%, var(--chat-sent));
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--chat-sent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent-soft) 40%, var(--accent-border));
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-border) 45%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
