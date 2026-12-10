@@ -6,7 +6,7 @@
 
 - 服务层已按渠道能力处理按钮（`feishu-channel-capabilities`）：渠道声明 `buttons` 时，投递审批问题会带上 `approval: { approve, decline }`，单选题（不超过 6 个选项、非多选）带上 `interaction: { id, options }`；transport 返回 `approvalButtons: true` 时记为 `approval_delivery='buttons'`。`acceptApproval` 只接受投递时带了按钮的消息，按 `provider_message_ids` 找到审批，结果是 `recorded`、`answered`、`expired`、`unavailable` 或 `retry`；`acceptInteraction` 的结果是 `recorded`、`unavailable` 或 `retry`。transport 通过 `acknowledge(result)` 得到结果。
 - Telegram 的做法：按钮的回调数据只有“同意/拒绝”或“选择题 ID 加序号”；收到点击后入队，结果出来再回答点击并去掉按钮；超过一条消息的审批不用按钮，改为文字加回复提示。
-- `@larksuite/channel` 的 `cardAction` 处理函数可以返回 `{ toast, card }`，作为这次点击的即时回应；飞书要求在约 3 秒内回应。`updateCard(messageId, card)` 可在之后整体替换卡片。`fetchMessage` 能取回已发出的消息内容。
+- `@larksuite/channel` 的 `cardAction` 处理函数可以返回 `{ toast, card }`，作为这次点击的即时回应；飞书要求在约 3 秒内回应。`updateCard(messageId, card)` 可在之后整体替换卡片。`fetchRawMessage` 能取回已发出卡片的原始 CardKit 2.0 JSON。
 - SDK 对卡片点击按“消息、点击人、按钮值”去重，默认 12 小时；同一按钮第二次点击会被直接丢弃，飞书客户端收不到任何回应。
 - SDK 单条消息上限 3500 字符；飞书 transport 的 `chatQueue` 已关闭，卡片点击不会排在消息处理之后。
 - 实测：升级后的应用能收到 `card.action.trigger`，`value` 原样带回，点击人 `open_id` 可用于核对。
@@ -76,7 +76,7 @@ cardAction(event)
 - 已在别处回答：`已在别处回答` / `Answered elsewhere`。
 - 已过期：`已过期` / `Expired`。
 
-`unavailable`、`retry` 时只给提示，不改卡片。transport 在内存中保存最近发出的卡片（按消息 ID，最多 200 张），用来重建卡片；内存中没有时（例如重启后）用 `fetchMessage` 取回卡片内容并去掉按钮。取不回时只给提示。
+`unavailable`、`retry` 时只给提示，不改卡片。transport 在内存中保存最近发出的卡片（按消息 ID，最多 200 张），用来重建卡片；内存中没有时（例如重启后）用 `fetchRawMessage` 取回原始卡片并去掉按钮。取不回时只给提示。
 
 ### 5. 提示文案与语言
 
@@ -101,7 +101,7 @@ cardAction(event)
 
 - [飞书卡片 markdown 与富文本支持的语法有差异] → 正文沿用 `feishuText` 的转换（表格已转为列表）；单元测试覆盖粗体、链接与列表；手动检查一张含格式的审批卡片。
 - [结果晚于 2.5 秒时，owner 先看到“正在确认”，卡片稍后才更新] → 只影响提示时机，不影响记录；卡片更新失败时按钮保留，再点会得到“已回答”。
-- [重启后内存中的卡片丢失] → 用 `fetchMessage` 重建；仍失败时只给提示。
+- [重启后内存中的卡片丢失] → 用 `fetchRawMessage` 重建；仍失败时只给提示。
 - [去重时间缩短后，飞书极晚的重复投递会再次交给服务层] → 服务层对已记录的审批返回 `answered`，不会重复执行。
 - [卡片消息的文字复制、引用体验与普通消息不同] → 只用于审批和选择题，其他回复不变。
 
