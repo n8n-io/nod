@@ -17,12 +17,14 @@ import type {
 import type {
   ChannelPairingRequest,
   InboundMessage,
+  InboundReaction,
   MessagingTransport,
 } from '../src/ports/messaging.ts';
 import { MessagingConnectionError } from '../src/ports/messaging.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import { createFeishuTransport, type FeishuChannel } from '../src/providers/feishu/index.ts';
+import { feishuEmojiType, feishuReaction } from '../src/providers/feishu/reactions.ts';
 import {
   createFeishuRegistration,
   createFeishuSetupVerifier,
@@ -430,6 +432,9 @@ test(
             sent.push({ to, text: 'text' in input ? input.text : '' });
             return { messageId: 'om_confirmation' };
           },
+          addReaction: async () => 'reaction',
+          removeReaction: async () => {},
+          rawClient: { im: { v1: { messageReaction: { list: async () => ({}) } } } },
         }) as FeishuChannel,
     });
     const signals: AbortSignal[] = [];
@@ -2057,14 +2062,37 @@ test(
 function feishuFixture(
   send: FeishuChannel['send'],
   connect: FeishuChannel['connect'] = async () => {},
+  permissions = '',
 ) {
   const events = new EventEmitter();
+  type Item = {
+    message: string;
+    reaction_id: string;
+    operator: { operator_id: string; operator_type: 'app' | 'user' };
+    action_time: string;
+    reaction_type: { emoji_type: string };
+  };
+  const reactions: Item[] = [];
+  const requests: string[] = [];
+  let sequence = 0;
+  const store = (message: string, type: string, operator: Item['operator']) => {
+    const item = {
+      message,
+      reaction_id: `reaction-${++sequence}`,
+      operator,
+      action_time: String(1_000 + sequence),
+      reaction_type: { emoji_type: type },
+    };
+    reactions.push(item);
+    return item;
+  };
   const transport = createFeishuTransport({
     environment: {
       FEISHU_ENABLED: 'true',
       FEISHU_APP_ID: 'cli_fixture',
       FEISHU_APP_SECRET: 'fixture-feishu-secret',
       FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
+      FEISHU_PERMISSIONS: permissions,
     },
     createChannel: () =>
       ({
@@ -2075,8 +2103,57 @@ function feishuFixture(
         connect,
         disconnect: async () => {},
         send,
-      }) as FeishuChannel,
+        addReaction: async (message: string, type: string) => {
+          requests.push(`add ${type}`);
+          return store(message, type, { operator_id: 'cli_fixture', operator_type: 'app' })
+            .reaction_id;
+        },
+        removeReaction: async (message: string, id: string) => {
+          const index = reactions.findIndex(
+            (item) => item.message === message && item.reaction_id === id,
+          );
+          requests.push(`remove ${reactions[index]?.reaction_type.emoji_type}`);
+          reactions.splice(index, 1);
+        },
+        rawClient: {
+          im: {
+            v1: {
+              messageReaction: {
+                list: async ({ path }: { path: { message_id: string } }) => {
+                  requests.push('list');
+                  return {
+                    data: { items: reactions.filter((item) => item.message === path.message_id) },
+                  };
+                },
+              },
+            },
+          },
+        },
+      }) as unknown as FeishuChannel,
   });
+  const react = (
+    messageId: string,
+    type: string,
+    action: 'added' | 'removed',
+    openId = 'ou_owner',
+  ) => {
+    if (action === 'added')
+      store(messageId, type, {
+        operator_id: openId,
+        operator_type: openId.startsWith('cli_') ? 'app' : 'user',
+      });
+    else
+      reactions.splice(
+        reactions.findIndex(
+          (item) =>
+            item.message === messageId &&
+            item.operator.operator_id === openId &&
+            item.reaction_type.emoji_type === type,
+        ),
+        1,
+      );
+    events.emit('reaction', { messageId, operator: { openId }, emojiType: type, action });
+  };
   const receive = (messageId: string, text: string, replyToMessageId?: string) =>
     events.emit('message', {
       messageId,
@@ -2093,8 +2170,225 @@ function feishuFixture(
       createTime: Date.now() - 1000,
       ...(replyToMessageId ? { replyToMessageId } : {}),
     });
-  return { transport, receive };
+  const bot = (messageId: string) =>
+    reactions
+      .filter((item) => item.message === messageId && item.operator.operator_type === 'app')
+      .map((item) => item.reaction_type.emoji_type);
+  return { transport, receive, react, bot, reactions, requests, store };
 }
+
+test('only Feishu THUMBSUP and ThumbsDown become the reactions that answer approvals', () => {
+  assert.equal(feishuReaction('THUMBSUP'), '👍');
+  assert.equal(feishuReaction('ThumbsDown'), '👎');
+  for (const type of ['Yes', 'No', 'LGTM', 'DONE', 'OKR', 'Get', 'OK', 'CheckMark', 'CrossMark'])
+    assert.ok(!['👍', '👎'].includes(feishuReaction(type) ?? ''), type);
+  for (const type of ['Yes', 'No', 'LGTM', 'DONE', 'OKR', 'Get'])
+    assert.equal(feishuReaction(type), undefined, type);
+  assert.equal(feishuEmojiType('❤'), 'HEART');
+  assert.equal(feishuEmojiType('❤️'), 'HEART');
+  assert.equal(feishuEmojiType('👀'), 'Get');
+  assert.equal(feishuEmojiType('🦄'), undefined);
+});
+
+test('Feishu keeps one Nod reaction per message and leaves the owner reactions alone', async () => {
+  const send = async () => ({ messageId: 'om_sent' });
+  const target = {
+    channelId: 'feishu',
+    accountId: 'cli_fixture',
+    threadId: 'oc_private',
+    messageId: 'om_owner',
+  };
+  const { transport, bot, reactions, requests, store } = feishuFixture(send, undefined, '2');
+  store('om_owner', 'HEART', { operator_id: 'ou_owner', operator_type: 'user' });
+  assert.equal(await transport.react!({ ...target, reaction: '👀' }), 'sent');
+  assert.deepEqual(bot('om_owner'), ['Get']);
+  assert.equal(await transport.react!({ ...target, reaction: '❤️' }), 'sent');
+  assert.deepEqual(bot('om_owner'), ['HEART']);
+  requests.length = 0;
+  assert.equal(await transport.react!({ ...target, reaction: '❤' }), 'sent');
+  assert.deepEqual(requests, ['list']);
+  assert.equal(await transport.react!({ ...target, reaction: null }), 'sent');
+  assert.deepEqual(bot('om_owner'), []);
+  assert.deepEqual(
+    reactions.map((item) => [item.operator.operator_id, item.reaction_type.emoji_type]),
+    [['ou_owner', 'HEART']],
+  );
+  assert.equal(await transport.react!({ ...target, reaction: '🦄' }), 'unsupported');
+
+  const earlier = feishuFixture(send);
+  assert.equal(await earlier.transport.react!({ ...target, reaction: '❤️' }), 'unsupported');
+  assert.deepEqual(earlier.requests, []);
+});
+
+test('Feishu passes on only the owner reactions it can map, and what remains after a removal', async () => {
+  const send = async () => ({ messageId: 'om_sent' });
+  const seen: InboundReaction[] = [];
+  const collect = async (fixture: ReturnType<typeof feishuFixture>, count: number) => {
+    await until(async () => {
+      await fixture.transport.poll!(
+        async () => {},
+        undefined,
+        async (reaction) => {
+          seen.push(reaction);
+        },
+      );
+      return seen.length >= count;
+    });
+  };
+  const fixture = feishuFixture(send, undefined, '2');
+  await fixture.transport.poll!(async () => {});
+  fixture.react('om_nod', 'THUMBSUP', 'added');
+  fixture.react('om_nod', 'Yes', 'added');
+  fixture.react('om_nod', 'LGTM', 'added');
+  fixture.react('om_nod', 'HEART', 'added', 'ou_other');
+  fixture.react('om_nod', 'HEART', 'added', 'cli_fixture');
+  fixture.react('om_nod', 'PARTY', 'added');
+  await collect(fixture, 2);
+  fixture.react('om_nod', 'PARTY', 'removed');
+  await collect(fixture, 3);
+  fixture.react('om_nod', 'THUMBSUP', 'removed');
+  await collect(fixture, 4);
+  assert.deepEqual(
+    seen.map(({ reaction }) => reaction),
+    ['👍', '🎉', '👍', null],
+  );
+  assert.deepEqual(
+    [
+      ...new Set(
+        seen.map(({ channelId, accountId, senderId, messageId }) =>
+          [channelId, accountId, senderId, messageId].join(' '),
+        ),
+      ),
+    ],
+    ['feishu cli_fixture ou_owner om_nod'],
+  );
+
+  const earlier = feishuFixture(send);
+  await earlier.transport.poll!(async () => {});
+  earlier.react('om_nod', 'THUMBSUP', 'added');
+  const ignored: InboundReaction[] = [];
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await earlier.transport.poll!(
+    async () => {},
+    undefined,
+    async (reaction) => {
+      ignored.push(reaction);
+    },
+  );
+  assert.deepEqual(ignored, []);
+  assert.deepEqual(earlier.requests, []);
+});
+
+test(
+  'a Feishu THUMBSUP reaches Nod only on a message Nod sent to the owner',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { pool, create, reply } = await outboxFixture(t, undefined, 'feishu');
+    let sent = 0;
+    const feishu = feishuFixture(async () => ({ messageId: `om_nod_${++sent}` }), undefined, '2');
+    const reacted: [string, string | null][] = [];
+    const channels = await create({
+      transport: feishu.transport,
+      reacted: async (messageId, reaction) => {
+        reacted.push([messageId, reaction]);
+      },
+    });
+    await channels.drain();
+    feishu.receive('om_request', 'Submit the synthetic form');
+    await channels.drain();
+    const { turn_id: turnId } = (
+      await pool.query('SELECT turn_id FROM channel_inbox WHERE source_id=$1', [
+        'channel:feishu:cli_fixture:om_request',
+      ])
+    ).rows[0];
+    const question = randomUUID();
+    await reply(turnId, 'Can I submit the synthetic form?', question, 0);
+    await channels.drain();
+    await until(
+      async () =>
+        (
+          await pool.query("SELECT 1 FROM channel_outbox WHERE message_id=$1 AND state='sent'", [
+            question,
+          ])
+        ).rowCount === 1,
+    );
+
+    feishu.react('om_request', 'THUMBSUP', 'added');
+    feishu.react('om_nod_1', 'THUMBSUP', 'added', 'ou_other');
+    feishu.react('om_nod_1', 'THUMBSUP', 'added');
+    await until(async () => {
+      await channels.drain();
+      return reacted.length > 0;
+    });
+    await channels.drain();
+    assert.deepEqual(reacted, [[question, '👍']]);
+    await channels.close();
+  },
+);
+
+test(
+  'a queued Feishu message gets Get until Nod reads it, unless Nod already reacted',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { pool, threadId, create } = await outboxFixture(t, undefined, 'feishu');
+    await pool.query('ALTER TABLE messages ADD COLUMN assistant_reaction text');
+    const feishu = feishuFixture(async () => ({ messageId: 'om_sent' }), undefined, '2');
+    let work: LiveWork[] = [];
+    const channels = await create({ transport: feishu.transport, activity: async () => work });
+    await channels.drain();
+    const queued = async (providerId: string) => {
+      feishu.receive(providerId, `Synthetic request ${providerId}`);
+      await channels.drain();
+      const { message_id: id, turn_id: turnId } = (
+        await pool.query('SELECT message_id,turn_id FROM channel_inbox WHERE source_id=$1', [
+          `channel:feishu:cli_fixture:${providerId}`,
+        ])
+      ).rows[0];
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,role,text,thread_id) VALUES($1,'local-development','user','Synthetic request',$2)",
+        [id, threadId],
+      );
+      return { id, turnId };
+    };
+    const working = (turnId: string, ids: string[]): LiveWork[] => {
+      const now = new Date().toISOString();
+      return [
+        {
+          turnId,
+          channel: 'feishu:fixture',
+          taskId: null,
+          title: null,
+          step: null,
+          site: null,
+          since: now,
+          quietSince: now,
+          doing: 'model',
+          receivedMessageIds: ids,
+        },
+      ];
+    };
+
+    const first = await queued('om_queued');
+    work = working(first.turnId, [first.id]);
+    await channels.drain();
+    await until(() => feishu.bot('om_queued').join() === 'Get');
+    work = [];
+    await channels.drain();
+    await until(() => feishu.bot('om_queued').length === 0);
+
+    const second = await queued('om_reacted');
+    feishu.store('om_reacted', 'HEART', { operator_id: 'cli_fixture', operator_type: 'app' });
+    await pool.query("UPDATE messages SET assistant_reaction='❤️' WHERE id=$1", [second.id]);
+    feishu.requests.length = 0;
+    work = working(second.turnId, [second.id]);
+    await channels.drain();
+    work = [];
+    await channels.drain();
+    assert.deepEqual(feishu.bot('om_reacted'), ['HEART']);
+    assert.deepEqual(feishu.requests, []);
+    await channels.close();
+  },
+);
 
 test('Feishu failures keep the service code and reason without the app secret or identifiers', async () => {
   const failure = (status: number, code: number) =>

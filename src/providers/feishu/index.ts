@@ -3,20 +3,36 @@ import {
   LarkChannelError,
   type LarkChannelOptions,
   type NormalizedMessage,
+  type ReactionEvent,
   type RejectEvent,
 } from '@larksuite/channel';
-import { feishuAppId, feishuDomains, feishuOpenId } from '../../ports/channel-settings.ts';
+import {
+  feishuAppId,
+  feishuDomains,
+  feishuOpenId,
+  feishuPermissions,
+} from '../../ports/channel-settings.ts';
 import type {
   InboundMessage,
+  InboundReaction,
   MessagingAttachment,
   MessagingChannel,
   MessagingTransport,
 } from '../../ports/messaging.ts';
 import { feishuText } from '../chat-sdk/format.ts';
+import { feishuEmojiType, feishuReaction } from './reactions.ts';
+
+type FeishuReactionItem = {
+  reaction_id?: string;
+  operator?: { operator_id: string; operator_type: 'app' | 'user' };
+  action_time?: string;
+  reaction_type?: { emoji_type?: string };
+};
 
 export type FeishuChannel = {
   on(event: 'message', handler: (message: NormalizedMessage) => void): () => void;
   on(event: 'reject', handler: (event: RejectEvent) => void): () => void;
+  on(event: 'reaction', handler: (event: ReactionEvent) => void): () => void;
   on(event: 'reconnecting' | 'reconnected', handler: () => void): () => void;
   on(event: 'error', handler: (error: Error) => void): () => void;
   connect(): Promise<void>;
@@ -26,10 +42,24 @@ export type FeishuChannel = {
     input: { markdown: string } | { text: string },
     options?: { replyTo?: string },
   ): Promise<{ messageId: string; chunkIds?: string[] }>;
+  addReaction(messageId: string, emojiType: string): Promise<string>;
+  removeReaction(messageId: string, reactionId: string): Promise<void>;
+  rawClient: {
+    im: {
+      v1: {
+        messageReaction: {
+          list(payload: {
+            path: { message_id: string };
+            params: { page_size: number; user_id_type: 'open_id' };
+          }): Promise<{ data?: { items?: FeishuReactionItem[] } } | undefined>;
+        };
+      };
+    };
+  };
 };
 
 export type FeishuDrop = {
-  reason: 'group' | 'other_sender' | 'bot' | 'invalid';
+  reason: 'group' | 'other_sender' | 'bot' | 'invalid' | 'unsupported_content';
   suppressed: number;
 };
 
@@ -99,6 +129,7 @@ function configuration(environment: Record<string, string | undefined>) {
     appSecret: environment.FEISHU_APP_SECRET ?? '',
     allowedOpenId: environment.FEISHU_ALLOWED_OPEN_ID ?? '',
     domain: environment.FEISHU_DOMAIN || 'feishu',
+    permissions: Number(environment.FEISHU_PERMISSIONS) || 1,
   };
   const missing = [
     feishuAppId.test(values.appId) ? '' : 'FEISHU_APP_ID',
@@ -175,14 +206,21 @@ export function createFeishuTransport(options: {
     allowedSenderIds: configured ? [values.allowedOpenId] : [],
     ...(configured ? { available: false } : {}),
   };
-  const incoming: InboundMessage[] = [];
+  const incoming: (
+    | { message: InboundMessage; reaction?: undefined }
+    | { reaction: InboundReaction; message?: undefined }
+  )[] = [];
   const drops = new Map<string, { at: number; suppressed: number }>();
   const secrets = [values.appSecret];
+  const reactions = configured && values.permissions >= feishuPermissions;
+  const createChannel: (options: LarkChannelOptions) => FeishuChannel =
+    options.createChannel ?? createLarkChannel;
   let client: FeishuChannel | undefined;
   let starting: Promise<void> | undefined;
   let failedAt = 0;
   let closed = false;
   let inputListener: (() => void) | undefined;
+  let reactionEvents = Promise.resolve();
 
   function drop(reason: FeishuDrop['reason']) {
     const now = Date.now();
@@ -201,8 +239,58 @@ export function createFeishuTransport(options: {
       return drop('bot');
     if (message.senderId !== values.allowedOpenId) return drop('other_sender');
     if (!message.messageId || !message.chatId) return drop('invalid');
-    incoming.push(feishuInbound(message, values.appId));
+    incoming.push({ message: feishuInbound(message, values.appId) });
     inputListener?.();
+  }
+  async function listReactions(current: FeishuChannel, messageId: string) {
+    return (
+      (
+        await current.rawClient.im.v1.messageReaction.list({
+          path: { message_id: messageId },
+          params: { page_size: 50, user_id_type: 'open_id' },
+        })
+      )?.data?.items ?? []
+    );
+  }
+  async function remainingReaction(messageId: string) {
+    const items = (await listReactions(sender(), messageId))
+      .filter(
+        (item) =>
+          item.operator?.operator_type === 'user' &&
+          item.operator.operator_id === values.allowedOpenId,
+      )
+      .map((item) => ({
+        at: Number(item.action_time) || 0,
+        reaction: feishuReaction(item.reaction_type?.emoji_type ?? ''),
+      }))
+      .filter((item) => item.reaction)
+      .sort((a, b) => b.at - a.at);
+    return items[0]?.reaction ?? null;
+  }
+  async function reactionEvent(event: ReactionEvent) {
+    if (closed || !reactions) return;
+    if (event.operator?.openId !== values.allowedOpenId) return drop('other_sender');
+    if (!/^om_[A-Za-z0-9_-]+$/.test(event.messageId ?? '')) return drop('invalid');
+    let reaction: string | null;
+    if (event.action === 'added') {
+      const mapped = feishuReaction(event.emojiType);
+      if (!mapped) return drop('unsupported_content');
+      reaction = mapped;
+    } else reaction = await remainingReaction(event.messageId).catch(() => null);
+    if (closed) return;
+    incoming.push({
+      reaction: {
+        channelId: 'feishu',
+        accountId: values.appId,
+        senderId: values.allowedOpenId,
+        messageId: event.messageId,
+        reaction,
+      },
+    });
+    inputListener?.();
+  }
+  function reacted(event: ReactionEvent) {
+    reactionEvents = reactionEvents.then(() => reactionEvent(event)).catch(() => {});
   }
   function rejected(event: RejectEvent) {
     drop(
@@ -216,10 +304,11 @@ export function createFeishuTransport(options: {
   function start() {
     if (!configured || closed || channel.available) return starting;
     if (starting || Date.now() - failedAt < (options.retryMs ?? 30_000)) return starting;
-    const current = (options.createChannel ?? createLarkChannel)(feishuChannelOptions(values));
+    const current = createChannel(feishuChannelOptions(values));
     client = current;
     current.on('message', receive);
     current.on('reject', rejected);
+    current.on('reaction', reacted);
     current.on('reconnecting', () => {
       if (client === current) channel.available = false;
     });
@@ -259,7 +348,7 @@ export function createFeishuTransport(options: {
       throw new Error('The Feishu target is unavailable.');
   }
   function sender() {
-    return client ?? (options.createChannel ?? createLarkChannel)(feishuChannelOptions(values));
+    return client ?? createChannel(feishuChannelOptions(values));
   }
 
   return {
@@ -269,10 +358,12 @@ export function createFeishuTransport(options: {
     onInput(listener) {
       inputListener = listener;
     },
-    async poll(accept) {
+    async poll(accept, _pair, react) {
       await start();
       while (!closed && incoming.length) {
-        await accept(incoming[0]);
+        const next = incoming[0]!;
+        if (next.message) await accept(next.message);
+        else await react?.(next.reaction);
         incoming.shift();
       }
     },
@@ -302,6 +393,33 @@ export function createFeishuTransport(options: {
       const ids = result.chunkIds?.length ? result.chunkIds : [result.messageId];
       if (!ids[0]) throw new Error('Feishu delivery was not confirmed.');
       return { id: ids[0], ids };
+    },
+    async react(input) {
+      target(input);
+      if (!/^om_[A-Za-z0-9_-]+$/.test(input.messageId))
+        throw new Error('The Feishu message is unavailable.');
+      const type = input.reaction === null ? null : feishuEmojiType(input.reaction);
+      if (!reactions || type === undefined) return 'unsupported';
+      const current = sender();
+      try {
+        input.signal?.throwIfAborted();
+        const mine = (await listReactions(current, input.messageId)).filter(
+          (item) => item.operator?.operator_type === 'app' && item.reaction_id,
+        );
+        for (const item of mine) {
+          if (item.reaction_type?.emoji_type === type) continue;
+          input.signal?.throwIfAborted();
+          await current.removeReaction(input.messageId, item.reaction_id!);
+        }
+        if (type && !mine.some((item) => item.reaction_type?.emoji_type === type)) {
+          input.signal?.throwIfAborted();
+          await current.addReaction(input.messageId, type);
+        }
+      } catch (error) {
+        if (input.signal?.aborted) throw error;
+        throw feishuFailure('Feishu reaction', error, secrets);
+      }
+      return 'sent';
     },
     async close() {
       if (closed) return;

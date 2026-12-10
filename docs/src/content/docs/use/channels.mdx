@@ -118,7 +118,7 @@ Select **Disconnect** in **Manage Feishu** to remove the connection; Nod asks yo
 
 A Nod app created by an earlier version of Nod doesn't have the card button, reaction and file permissions. For that connection, the Feishu card in **Channels** shows **Upgrade permissions**. Select it, scan the code with the Feishu account connected to Nod, and approve the new permissions. Feishu adds them to the Nod app you already have. Nod doesn't create another app, change the account it answers, or send a new message. If a different account scans the code, the upgrade stops and nothing changes. Until you upgrade, Feishu keeps working with text messages. Nod doesn't remind you in Feishu.
 
-For now, Feishu supports text messages only. Nod answers a photo, file, voice message or sticker by asking you to type the request or attach the file in Nod. Files in Nod's replies stay in Nod. Feishu has no approval buttons, reactions, typing status or live progress yet.
+For now, Feishu supports text messages only. Nod answers a photo, file, voice message or sticker by asking you to type the request or attach the file in Nod. Files in Nod's replies stay in Nod. Feishu has no approval buttons, typing status or live progress yet. Reactions work after you upgrade permissions; see [Reactions](#reactions).
 
 </TabItem>
 </Tabs>
@@ -225,7 +225,7 @@ While Nod works on something you asked for in this chat, including a task it sta
 - **Telegram** adds a quoted progress section when a task's first message or chat's opening message arrives as one short text message. Named steps use your conversation language. Without a named step, a running labeled tool appears as **Using Gmail**, **Using Slack**, or **Using local files**. The same fallback applies to other apps, websites, and MCP servers. Known tools without a label, such as code and commands, appear by their kind of work, such as **Running code**. A web search appears as **Searching** and its first query, or **Searching the web** without one, and a page read as **Reading** and its site. These fallbacks, and the note shown while Nod retries a failed model request, are in English. The section updates quietly in place and disappears when work stops. The answer arrives separately. You can keep typing and sending messages, or reply to the first message to correct the task. Long or split messages, attachments, visual cards, files and private sign-in or payment links keep typing status only.
 - **WhatsApp** shows **typing…** while connected, except in **Message yourself**, where WhatsApp doesn't show it. The Meta Cloud API also marks your latest message as read and stops typing after its 24-hour reply window closes. The QR connection has no reply window.
 - **Feishu** shows no typing status or progress yet. Nod's messages still arrive as usual.
-- **A message you send while Nod works** gets a 👀 reaction in Telegram and WhatsApp until Nod reads it, so you know it's queued. Nod leaves its own reaction to that message alone.
+- **A message you send while Nod works** gets a 👀 reaction in Telegram and WhatsApp, or Feishu's **Get** reaction, until Nod reads it, so you know it's queued. Feishu has no 👀, and shows **Get** only after you upgrade permissions. Nod leaves its own reaction to that message alone.
 
 Typing stays on through slow steps without extra messages. Work Nod starts on its own, such as a reply your notification rule asks for, shows no typing.
 
@@ -233,10 +233,11 @@ Nod still sends real messages for its opening line, useful milestones or partial
 
 ## Reactions
 
-In Telegram and WhatsApp, reactions work both ways, as they do in the [Nod app](/use/chat/#react-to-messages). Feishu doesn't support reactions yet.
+In Telegram, WhatsApp and Feishu, reactions work both ways, as they do in the [Nod app](/use/chat/#react-to-messages). Feishu needs **Upgrade permissions** first if Nod shows it in **Channels**.
 
-- **Nod's reactions.** Nod sometimes reacts to your message with an emoji, such as ❤️ when you thank it or 🎉 for good news. A reaction comes on top of Nod's reply, never instead of it. On Telegram, Nod uses only Telegram's standard reactions.
+- **Nod's reactions.** Nod sometimes reacts to your message with an emoji, such as ❤️ when you thank it or 🎉 for good news. A reaction comes on top of Nod's reply, never instead of it. On Telegram, Nod uses only Telegram's standard reactions. On Feishu, Nod uses only about 50 common Feishu reactions that match an emoji, and keeps one reaction of its own on each message.
 - **Your reactions.** React to any Nod message, and Nod saves the reaction for Nod to interpret as a response to that message. A 👍 or 👎 on an action confirmation confirms or declines that exact action. Other reactions can answer questions; Nod asks for confirmation before acting outside chat. Your reactions also show on the original message in the Nod app, including reactions to later parts of a long reply, without adding another chat bubble. Removing a reaction does not undo a response or action already sent.
+- **Feishu reactions.** Only **THUMBSUP** counts as 👍 and only **ThumbsDown** as 👎, so only those two confirm or decline an action. Nod passes on other Feishu reactions that match an emoji, such as **HEART** as ❤️. It ignores reactions without a matching emoji, such as **Yes**, **No**, **LGTM** and **DONE**. When you remove a reaction, Nod shows your latest remaining one on that message, or none.
 
 If a reaction send fails, its result can be unclear. Nod keeps the attempt and does not send it again. You can ask Nod to remove it. A failed removal keeps the previous reaction.
 

@@ -1806,6 +1806,9 @@ test('Feishu accepts only the bound account in a private chat and never download
         connect: async () => {},
         disconnect: async () => {},
         send: async () => ({ messageId: 'om_sent' }),
+        addReaction: async () => 'reaction',
+        removeReaction: async () => {},
+        rawClient: { im: { v1: { messageReaction: { list: async () => ({}) } } } },
       } as ReturnType<FeishuFactory>;
     },
     onDrop: (drop) => dropped.push(drop),
