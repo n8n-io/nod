@@ -545,6 +545,17 @@ test('audio waveform decoding bounds browser recordings and encoded samples befo
   reservedSpeaker.writeUInt32LE(0x80000001, 40);
   const invalidFloatPrecision = extensibleWav(32, 3);
   invalidFloatPrecision.writeUInt16LE(24, 38);
+  const ogg = Buffer.from(encodeOggOpus(new Float32Array(24_000).fill(0.25), 24000));
+  const oggWithoutEos = Buffer.from(ogg);
+  const lastPage = oggWithoutEos.lastIndexOf('OggS');
+  oggWithoutEos[lastPage + 5] &= ~4;
+  oggWithoutEos.writeUInt32LE(0, lastPage + 22);
+  let crc = 0;
+  for (const value of oggWithoutEos.subarray(lastPage)) {
+    crc ^= value << 24;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+  }
+  oggWithoutEos.writeUInt32LE(crc >>> 0, lastPage + 22);
   const accepted = [
     wav(128),
     mp3,
@@ -557,9 +568,12 @@ test('audio waveform decoding bounds browser recordings and encoded samples befo
     webm(),
     webm({ group: true, padding: 13_500_000 }),
     webm({ declaredDuration: 40 }),
+    ogg,
+    oggWithoutEos,
   ];
   const files = [
     ...accepted,
+    oggWithoutEos.subarray(0, oggWithoutEos.length - 1),
     invalidWav,
     wav(4_800_001),
     invalidMp3,
