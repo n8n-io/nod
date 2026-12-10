@@ -494,7 +494,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
       properties: z
         .object({
           kind: z.enum(['note', 'skill']),
-          operation: z.enum(['save', 'forget', 'archive', 'clear']),
+          operation: z.enum(['create', 'save', 'forget', 'archive', 'clear']),
           actor: z.enum(['owner', 'agent', 'background']),
         })
         .strict(),

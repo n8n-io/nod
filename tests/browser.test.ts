@@ -6098,13 +6098,14 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
         ]);
         let dispatchingKey = false;
-        const key = async (key, options = {}) => {
+        const key = async (key, options = {}, sameTask) => {
           const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
           if (options.altGraph) Object.defineProperty(event, 'getModifierState', { value: name => name === 'AltGraph' });
           await act(async () => {
             dispatchingKey = true;
             try { screen.dispatchEvent(event); }
             finally { dispatchingKey = false; }
+            sameTask?.();
           });
           return event.defaultPrevented;
         };
@@ -6171,10 +6172,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             readTextCalls += 1;
             throw new DOMException('Clipboard read denied', 'NotAllowedError');
           };
-          assert.equal(await key('v', primary), false);
           const nativeAfterKey = new Event('paste', { bubbles: true, cancelable: true });
           Object.defineProperty(nativeAfterKey, 'clipboardData', { value: { getData: () => 'FromNativePaste\n' } });
-          await act(async () => document.body.dispatchEvent(nativeAfterKey));
+          assert.equal(await key('v', primary, () => document.body.dispatchEvent(nativeAfterKey)), false);
           await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
           assert.equal(nativeAfterKey.defaultPrevented, true);
           assert.equal(readTextCalls, 0);
@@ -9729,7 +9729,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null },
         '/api/models': { connections: [], selection: null },
         '/api/speech': { transcription: false, synthesis: false, voices: [], speechVoice: null, speechReply: 'auto' },
-        '/api/memory': { saving: true, sensitive: false, notes: [], skills: [], archive: [] },
+        '/api/memory': { saving: true, sensitive: false, notes: [], skills: [], archive: [], skillArchive: [], addedSkills: [] },
         '/api/apps': [], '/api/apps/catalog': [], '/api/schedules': [],
       };
       globalThis.fetch = async (path, options = {}) => {
@@ -9773,7 +9773,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const settings = () => events('settings_viewed').map(item => item.properties.tab);
       const tabs = () => events('tab_viewed').map(item => [item.properties.page, item.properties.tab]);
       const sections = [['General', 'general'], ['Notifications', 'notifications'], ['Models', 'models'],
-        ['Voice & audio', 'voice'], ['Memory', 'memory'], ['Computer use', 'computer'], ['Privacy & data', 'privacy']];
+        ['Voice & audio', 'voice'], ['Memory', 'memory'], ['Skills', 'skills'],
+        ['Computer use', 'computer'], ['Privacy & data', 'privacy']];
       let request = 0;
       const show = (initialTab, keep = false) => act(async () => root.render(createElement(AccountSettings, {
         account, open: true, initialTab, openRequest: keep ? request : ++request, onOpenChange() {},
@@ -9790,7 +9791,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(settings(), sections.map(([, tab]) => tab));
         await show('Privacy & data', true);
         await frames();
-        assert.equal(settings().length, 7);
+        assert.equal(settings().length, 8);
         const scroller = document.querySelector('.settings-scroll');
         Object.defineProperties(scroller, { scrollHeight: { value: 2000 }, clientHeight: { value: 400 } });
         document.querySelectorAll('.settings-category > h2').forEach((heading, index) => {
@@ -9809,7 +9810,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         consent(true);
         await show('Voice & audio');
         await settle(() => settings().at(-1) === 'voice');
-        for (const path of ['/settings', '/settings/notifications', '/settings/models', '/settings/voice', '/settings/memory', '/settings/computer-use', '/settings/privacy']) {
+        for (const path of ['/settings', '/settings/notifications', '/settings/models', '/settings/voice', '/settings/memory', '/settings/skills', '/settings/computer-use', '/settings/privacy']) {
           window.history.replaceState(null, '', path);
           capturePageview(path);
           assert.equal(events('$pageview').at(-1).properties.route, '/settings');
@@ -10096,7 +10097,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/speech') return Response.json({ transcription: false, synthesis: false,
           voices: [], speechVoice: null, speechReply: 'auto' });
         if (path === '/api/memory') return Response.json({ saving: false, sensitive: false,
-          notes: [], skills: [], archive: [] });
+          notes: [], skills: [], archive: [], skillArchive: [], addedSkills: [] });
         throw new Error('Unexpected request: ' + path);
       };
       const { createElement, act } = await import('react');
@@ -10231,7 +10232,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null };
       let memory = { saving: true, sensitive: false, notes: [{ path: 'preferences/synthetic-note',
         area: 'preferences', text: 'Synthetic original note', status: 'stated', updated: '2026-10-30',
-        edited: null, expires: null, learnedFrom: null, sources: [] }], skills: [], archive: [] };
+        edited: null, expires: null, learnedFrom: null, sources: [] }], skills: [], archive: [], skillArchive: [], addedSkills: [] };
       const writes = [];
       let holdPreferences = false, releasePreferences, failMemory = false, failPreferences = false;
       globalThis.fetch = async (path, options = {}) => {

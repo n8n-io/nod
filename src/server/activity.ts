@@ -84,7 +84,7 @@ const query = (
             AND p.created_at<=(SELECT b.created_at FROM turn_events b WHERE b.turn_id=u.id
               AND b.call_id=e.call_id AND b.type='tool_start' ORDER BY b.created_at DESC,b.id DESC LIMIT 1)
         ORDER BY p.created_at DESC,p.id DESC LIMIT 1) p ON true
-      WHERE e.turn_id=u.id AND e.type='tool_complete' AND e.summary NOT IN ('set status','tool search','skills')
+      WHERE e.turn_id=u.id AND e.type='tool_complete' AND e.summary NOT IN ('set status','tool search') AND (e.summary<>'skills' OR e.detail IS NOT NULL)
         AND e.created_at>COALESCE((SELECT max(x.created_at) FROM turn_events x WHERE x.turn_id=u.id AND x.type='steered'),'-infinity')
       ORDER BY COALESCE(p.id,e.id),e.created_at DESC,e.id DESC) e
     ORDER BY e.created_at DESC,e.id DESC LIMIT 4) e) h ON true
@@ -119,11 +119,20 @@ const toolLabels = new Map([
   ['share file', 'Preparing a file'],
 ]);
 
+const skillVerbs: Record<string, [string, string]> = {
+  skills: ['Reading', 'Used'],
+  'skills save': ['Saving', 'Saved'],
+  'skills patch': ['Updating', 'Updated'],
+};
+
 function labelTool(tool: string, site: string | null, detail: string | null, done: boolean) {
   if (tool === 'web search' && detail)
     return { tool: `${done ? 'Searched' : 'Searching'} “${detail}”`, site: null };
   if (tool === 'fetch content' && site)
     return { tool: `${done ? 'Read' : 'Reading'} ${site}`, site: null };
+  const skillVerb = skillVerbs[tool];
+  if (skillVerb && detail)
+    return { tool: `${skillVerb[done ? 1 : 0]} your “${detail}” skill`, site: null };
   const label = done ? toolTitle(tool) : !site ? toolLabels.get(tool) : undefined;
   return { ...(label ? { tool: label } : {}), site };
 }

@@ -335,7 +335,7 @@ export function confirmationChangedEvent(
           ? ('browser' as const)
           : action === 'NOD_vault_allow'
             ? ('sign_in' as const)
-            : action.startsWith('NOD_memory_')
+            : action.startsWith('NOD_memory_') || action === 'NOD_skill_add'
               ? ('memory' as const)
               : action.startsWith('NOD_')
                 ? ('settings' as const)
@@ -356,6 +356,7 @@ export async function createApprovals(
     args: Record<string, unknown>,
     expectedRevision?: number,
     client?: PoolClient,
+    answered?: boolean,
   ) => Promise<void>,
   interpret?: (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>,
   describe?: (
@@ -407,6 +408,7 @@ export async function createApprovals(
       expectedRevision?: number;
       basis?: TrustBasis;
       instructionChange?: InstructionChange;
+      presentation?: ApprovalPresentation;
     } = {},
   ) {
     const instructionChange = options.instructionChange
@@ -773,27 +775,30 @@ export async function createApprovals(
             ...(await options.prepareConfirmation()),
           });
         options.signal?.throwIfAborted();
-        if (!describe) throw new Error('The confirmation formatter is unavailable.');
-        const presentation = await describe(
-          {
-            turn: { ...turn },
-            ...(replacesInstruction && instructionChange ? { channel: existing.channel } : {}),
-            action,
-            args: JSON.parse(encoded),
-            ...(details || (replacesInstruction && instructionChange)
-              ? {
-                  details: {
-                    ...(details ? JSON.parse(details) : {}),
-                    ...(replacesInstruction && instructionChange
-                      ? { scheduleDefinition: instructionChange.after }
-                      : {}),
-                  },
-                }
-              : {}),
-            ...(existing.work ? { work: existing.work } : {}),
-          },
-          options.signal,
-        );
+        if (!describe && !options.presentation)
+          throw new Error('The confirmation formatter is unavailable.');
+        const presentation =
+          options.presentation ??
+          (await describe!(
+            {
+              turn: { ...turn },
+              ...(replacesInstruction && instructionChange ? { channel: existing.channel } : {}),
+              action,
+              args: JSON.parse(encoded),
+              ...(details || (replacesInstruction && instructionChange)
+                ? {
+                    details: {
+                      ...(details ? JSON.parse(details) : {}),
+                      ...(replacesInstruction && instructionChange
+                        ? { scheduleDefinition: instructionChange.after }
+                        : {}),
+                    },
+                  }
+                : {}),
+              ...(existing.work ? { work: existing.work } : {}),
+            },
+            options.signal,
+          ));
         question = typeof presentation === 'string' ? presentation : presentation.question;
         title = typeof presentation === 'string' ? undefined : presentation.action;
         decline = typeof presentation === 'string' ? undefined : presentation.decline;
@@ -1061,6 +1066,7 @@ export async function createApprovals(
           selected.args,
           selected.expected_revision ?? undefined,
           client,
+          true,
         );
       })().then(
         () => undefined,

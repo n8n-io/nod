@@ -2393,7 +2393,11 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       ...(learnedSkills?.length ? { learnedSkills } : {}),
       ...(connectedApps ? { connectedApps } : {}),
       ...(dependencies.localFiles ? { localFiles: true } : {}),
-      ...(dependencies.computerUse && preference?.computer_use ? { computerUse: true } : {}),
+      ...(dependencies.computerUse
+        ? preference?.computer_use
+          ? { computerUse: true }
+          : { computerUseOff: true }
+        : {}),
       ...(mcpServers?.length ? { mcpServers } : {}),
       ...(bot ? { bot } : {}),
       bots: team.rows.map(({ id, name, job }) => ({ id, name, job })),
