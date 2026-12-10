@@ -65,6 +65,7 @@ export function AccountSettings({
   const [error, setError] = useState('');
   const [privacyError, setPrivacyError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [skillImport, setSkillImport] = useState(0);
   const content = useRef<HTMLDivElement>(null);
   const jumped = useRef<{ target: string; top: number } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -452,6 +453,24 @@ export function AccountSettings({
                           ? memorySourceView.current.view
                           : undefined
                       }
+                      onOpenSkills={() => {
+                        jump('skills', true);
+                        onTabChange?.('Skills');
+                        setSkillImport((count) => count + 1);
+                      }}
+                    />
+                  </section>
+                  <section
+                    className="settings-category settings-memory"
+                    aria-labelledby={`${id}-skills`}
+                  >
+                    <h2 id={`${id}-skills`} tabIndex={-1}>
+                      Skills
+                    </h2>
+                    <Memory
+                      section="skills"
+                      importRequest={skillImport}
+                      onDone={() => requestExit(() => onOpenChange(false))}
                     />
                   </section>
                   <section className="settings-category" aria-labelledby={`${id}-computer`}>

@@ -87,7 +87,9 @@ export type MemoryNavigationState = {
   detailsOpen: boolean;
 };
 
-const stages: Array<{ id: Stage; label: string; hint: string }> = [
+type Section = 'notes' | 'skills';
+
+const noteStages: Array<{ id: Stage; label: string; hint: string }> = [
   {
     id: 'tentative',
     label: 'Mentioned once',
@@ -98,15 +100,26 @@ const stages: Array<{ id: Stage; label: string; hint: string }> = [
   {
     id: 'archive',
     label: 'Let go',
-    hint: 'Notes replaced, expired or not mentioned for 60 days, and skills moved out when 40 were full. You can bring them back.',
+    hint: 'Notes replaced, expired or not mentioned for 60 days. You can bring them back.',
   },
+];
+const skillStages: Array<{ id: Stage; label: string; hint: string }> = [
   {
     id: 'skills',
     label: 'Skills',
     hint: 'How to do a task, written by Nod from what it did and read, by you, or added from another agent. Nod follows them next time.',
   },
+  {
+    id: 'archive',
+    label: 'Let go',
+    hint: 'Skills Nod wrote that moved out when 40 were full. You can bring them back.',
+  },
 ];
-const stageLabel = Object.fromEntries(stages.map((stage) => [stage.id, stage.label])) as Record<
+const sectionStages: Record<Section, typeof noteStages> = {
+  notes: noteStages,
+  skills: skillStages,
+};
+const stageLabel = Object.fromEntries(noteStages.map((stage) => [stage.id, stage.label])) as Record<
   Stage,
   string
 >;
@@ -153,11 +166,13 @@ function MemoryMark({ stage }: { stage: Stage }) {
 }
 
 function Stages({
+  section,
   counts,
   selected,
   onSelect,
   disabled,
 }: {
+  section: Section;
   counts: Record<Stage, number>;
   selected: Stage | null;
   onSelect(stage: Stage | null): void;
@@ -171,13 +186,15 @@ function Stages({
       disabled={disabled}
       onValueChange={([value]) => onSelect(value && value !== 'all' ? value : null)}
     >
-      <Toggle value="all" className="memory-stage">
-        All
-        <span className="memory-stage-count">
-          {counts.tentative + counts.observed + counts.stated}
-        </span>
-      </Toggle>
-      {stages.map((stage) => (
+      {section === 'notes' && (
+        <Toggle value="all" className="memory-stage">
+          All
+          <span className="memory-stage-count">
+            {counts.tentative + counts.observed + counts.stated}
+          </span>
+        </Toggle>
+      )}
+      {sectionStages[section].map((stage) => (
         <Tooltip key={stage.id} content={stage.hint}>
           <Toggle value={stage.id} className="memory-stage">
             <MemoryMark stage={stage.id} />
@@ -1632,21 +1649,29 @@ function ImportNotes({
 }
 
 export function Memory({
+  section = 'notes',
   onDone,
   onDirtyChange,
   onOpenSource,
+  onOpenSkills,
+  importRequest = 0,
   initialView,
 }: {
+  section?: Section;
   onDone(): void;
   onDirtyChange?(dirty: boolean): void;
   onOpenSource?(messageId: string, view: MemoryNavigationState): void;
+  onOpenSkills?(): void;
+  importRequest?: number;
   initialView?: MemoryNavigationState;
 }) {
+  const skillsSection = section === 'skills';
+  const defaultStage: Stage | null = skillsSection ? 'skills' : null;
   const { data: view, error: loadError, loading, update } = usePageData<MemoryView>('/api/memory');
   const format = useDateFormat();
   const [compact, panelRef, panel] = useCompact();
   const [restoredView] = useState(initialView);
-  const [stage, setStage] = useState<Stage | null>(initialView?.stage ?? null);
+  const [stage, setStage] = useState<Stage | null>(initialView?.stage ?? defaultStage);
   const [query, setQuery] = useState(initialView?.query ?? '');
   const [chosen, setChosen] = useState<Selection | undefined>(initialView?.selection);
   const [adding, setAdding] = useState(false);
@@ -1667,7 +1692,10 @@ export function Memory({
       requests.current.clear();
     };
   }, []);
-  useSettingsDraft('memory-operations', {
+  useEffect(() => {
+    if (importRequest) setImporting(true);
+  }, [importRequest]);
+  useSettingsDraft(`${skillsSection ? 'skills' : 'memory'}-operations`, {
     changes: [],
     busy: saving > 0 || exporting,
     save: async () => false,
@@ -1713,7 +1741,7 @@ export function Memory({
     await send('/api/memory', 'PATCH', body).catch((cause) => setSettingError(errorMessage(cause)));
   }
   function filter(next: Stage | null) {
-    setStage(next);
+    setStage(next ?? defaultStage);
     setChosen(undefined);
   }
   function focusList() {
@@ -1730,7 +1758,7 @@ export function Memory({
     tentative: 0,
     observed: 0,
     stated: 0,
-    archive: (view?.archive.length ?? 0) + (view?.skillArchive.length ?? 0),
+    archive: (skillsSection ? view?.skillArchive.length : view?.archive.length) ?? 0,
     skills: (view?.skills.length ?? 0) + (view?.addedSkills.length ?? 0),
   } satisfies Record<Stage, number>;
   for (const note of view?.notes ?? []) counts[note.status]++;
@@ -1740,9 +1768,11 @@ export function Memory({
     (note) => (!stage || stage === note.status) && matches(note.text),
   );
   const archive =
-    stage === 'archive' ? (view?.archive ?? []).filter((item) => matches(item.text)) : [];
+    stage === 'archive' && !skillsSection
+      ? (view?.archive ?? []).filter((item) => matches(item.text))
+      : [];
   const skillArchive =
-    stage === 'archive'
+    stage === 'archive' && skillsSection
       ? (view?.skillArchive ?? []).filter((item) =>
           matches(`${item.name} ${item.description} ${item.body}`),
         )
@@ -2070,7 +2100,7 @@ export function Memory({
 
   return (
     <div className="memory-panel" ref={panelRef} data-analytics-private>
-      {view && (
+      {view && !skillsSection && (
         <div className="memory-settings">
           <label className="memory-setting">
             <Switch
@@ -2094,9 +2124,14 @@ export function Memory({
         </div>
       )}
       {settingError && <Notice>{settingError}</Notice>}
-      {loadError && !view && <Notice>Could not load your memory. {loadError}</Notice>}
+      {loadError && !view && (
+        <Notice>
+          {skillsSection ? 'Could not load your skills.' : 'Could not load your memory.'}{' '}
+          {loadError}
+        </Notice>
+      )}
       {!view ? (
-        loading && <Loading label="Loading memory…" />
+        loading && <Loading label={skillsSection ? 'Loading skills…' : 'Loading memory…'} />
       ) : pageMode ? (
         detail
       ) : (
@@ -2107,7 +2142,7 @@ export function Memory({
               type="search"
               value={query}
               placeholder="Search"
-              aria-label="Search memory"
+              aria-label={skillsSection ? 'Search skills' : 'Search memory'}
               disabled={locked}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -2123,24 +2158,26 @@ export function Memory({
               <Import size={16} aria-hidden="true" />
               <span className="memory-bar-label">Import</span>
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Export"
-              title="Export"
-              disabled={locked || exporting}
-              onClick={() => {
-                setExporting(true);
-                setSettingError('');
-                downloadExport('/api/memory/export', 'nod-memory.md')
-                  .catch((cause) => setSettingError(errorMessage(cause)))
-                  .finally(() => setExporting(false));
-              }}
-            >
-              <Download size={16} aria-hidden="true" />
-              <span className="memory-bar-label">Export</span>
-            </Button>
-            {stage === 'skills' ? (
+            {!skillsSection && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Export"
+                title="Export"
+                disabled={locked || exporting}
+                onClick={() => {
+                  setExporting(true);
+                  setSettingError('');
+                  downloadExport('/api/memory/export', 'nod-memory.md')
+                    .catch((cause) => setSettingError(errorMessage(cause)))
+                    .finally(() => setExporting(false));
+                }}
+              >
+                <Download size={16} aria-hidden="true" />
+                <span className="memory-bar-label">Export</span>
+              </Button>
+            )}
+            {skillsSection ? (
               <Button size="sm" disabled={locked} onClick={() => setCreating(true)}>
                 <Plus size={16} aria-hidden="true" />
                 New skill
@@ -2152,8 +2189,18 @@ export function Memory({
               </Button>
             )}
           </div>
-          <Stages counts={counts} selected={stage} onSelect={filter} disabled={locked} />
-          {stage && <p className="memory-hint">{stages.find((item) => item.id === stage)?.hint}</p>}
+          <Stages
+            section={section}
+            counts={counts}
+            selected={stage}
+            onSelect={filter}
+            disabled={locked}
+          />
+          {stage && (
+            <p className="memory-hint">
+              {sectionStages[section].find((item) => item.id === stage)?.hint}
+            </p>
+          )}
           <div className={cn('memory-layout', detail && !compact && 'has-detail')}>
             <div className="memory-list">{list}</div>
             {!compact && detail && <div className="memory-detail-column">{detail}</div>}
@@ -2181,7 +2228,7 @@ export function Memory({
           }}
         />
       )}
-      {importing && stage === 'skills' && (
+      {importing && skillsSection && (
         <ImportSkill
           onClose={() => {
             setImporting(false);
@@ -2194,7 +2241,7 @@ export function Memory({
           }}
         />
       )}
-      {importing && stage !== 'skills' && (
+      {importing && !skillsSection && (
         <ImportNotes
           onClose={() => {
             setImporting(false);
@@ -2204,11 +2251,13 @@ export function Memory({
             setImporting(false);
             onDone();
           }}
-          onSkills={() => {
-            setStage('skills');
-            setQuery('');
-            setChosen(undefined);
-          }}
+          onSkills={
+            onOpenSkills &&
+            (() => {
+              setImporting(false);
+              onOpenSkills();
+            })
+          }
           onImport={async (notes) => {
             const next = await send('/api/memory/import', 'POST', { notes });
             setStage(null);
