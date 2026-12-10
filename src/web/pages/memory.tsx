@@ -58,7 +58,12 @@ import { usePageData } from '../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
 import { Tooltip } from '../components/tooltip';
-import { AddedSkillReview, SkillDescription, skillSource } from '../components/added-skill-review';
+import {
+  AddedSkillReview,
+  SkillBody,
+  SkillDescription,
+  skillSource,
+} from '../components/added-skill-review';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { useSettingsDraft } from '../components/settings-drafts';
 import {
@@ -690,7 +695,7 @@ function ArchivedDetail({
         <>
           <h4 className="memory-text is-archived">{skillTitle(item.name)}</h4>
           <p className="memory-meta">Moved here when Nod had 40 skills. {item.description}</p>
-          <pre className="memory-skill-body">{item.body}</pre>
+          <SkillBody text={item.body} />
         </>
       ) : (
         <>
@@ -894,7 +899,7 @@ function SkillDetail({
         <>
           <h4 className="memory-text">{skillTitle(skill.name)}</h4>
           <p className="memory-meta">{skill.description}</p>
-          <pre className="memory-skill-body">{skill.body}</pre>
+          <SkillBody text={skill.body} />
         </>
       )}
       {error && <Notice>{error}</Notice>}
@@ -1013,7 +1018,7 @@ function AddedSkillDetail({
           <AddedSkillReview preview={update} />
         </div>
       ) : (
-        <pre className="memory-skill-body">{skill.body}</pre>
+        <SkillBody text={skill.body} />
       )}
       {error && <Notice>{error}</Notice>}
       {update ? (

@@ -6,6 +6,7 @@ import {
   type AddedSkillPreview,
 } from '../../shared/memory';
 import { cn } from '../lib/utils';
+import { ChevronDown, FileCode } from './icons';
 import { Button, Notice } from './ui';
 
 export const skillSource = (source: string) =>
@@ -30,6 +31,25 @@ export function SkillDescription({ text }: { text: string }) {
         </Button>
       )}
     </>
+  );
+}
+
+export function SkillBody({ text, label = 'SKILL.md' }: { text: string; label?: string }) {
+  return (
+    <details className="memory-skill-file">
+      <summary>
+        <span className="memory-skill-file-name">
+          <FileCode size={14} aria-hidden="true" />
+          {label} · {text.length.toLocaleString('en-US')} characters
+        </span>
+        <span className="memory-skill-file-toggle">
+          <span className="memory-skill-file-view">View</span>
+          <span className="memory-skill-file-hide">Hide</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </span>
+      </summary>
+      <pre className="memory-skill-code">{text}</pre>
+    </details>
   );
 }
 
@@ -88,8 +108,7 @@ export function AddedSkillReview({
           {note}
         </p>
       ))}
-      {replaces && <p className="memory-meta">The new version:</p>}
-      <pre className="memory-skill-body">{preview.body}</pre>
+      <SkillBody text={preview.body} label={replaces ? 'New SKILL.md' : 'SKILL.md'} />
       <p className="memory-meta">
         Nod reads this skill before a matching task. It can’t act on it without your OK.
       </p>
