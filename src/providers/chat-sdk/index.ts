@@ -498,7 +498,7 @@ export function createChatSdkTransport(
     ].filter((value): value is string => Boolean(value)),
     ...(channel.provider === 'whatsapp'
       ? { supportsAttachments: true, replyWindowMs: 86400000, presenceMs: 20000 }
-      : { supportsAttachments: true, presenceMs: 3000 }),
+      : { supportsAttachments: true, presenceMs: 3000, buttons: true, liveProgress: true }),
   }));
   const error = (status: number, message: string): MessagingWebhookResult => ({
     status,

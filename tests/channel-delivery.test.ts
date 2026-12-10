@@ -12,6 +12,7 @@ import pg from 'pg';
 import type {
   ChannelRegistration,
   ChannelSetupConfiguration,
+  ChannelSetupFailure,
 } from '../src/ports/channel-settings.ts';
 import type {
   ChannelPairingRequest,
@@ -22,7 +23,11 @@ import { MessagingConnectionError } from '../src/ports/messaging.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import { createFeishuTransport, type FeishuChannel } from '../src/providers/feishu/index.ts';
-import { createFeishuSetupVerifier } from '../src/providers/feishu/setup.ts';
+import {
+  createFeishuRegistration,
+  createFeishuSetupVerifier,
+  feishuAddons,
+} from '../src/providers/feishu/setup.ts';
 import {
   channelConnectionObservations,
   createChannelSettings,
@@ -153,6 +158,15 @@ test('managed connection observations require usable channel configuration', () 
       }),
     )[2],
     { channel: 'feishu', state: 'configured_unverified' },
+  );
+  assert.equal(
+    managedChannelEnvironment({ FEISHU_APP_ID: 'cli_fixture', FEISHU_PERMISSIONS: '2' }).feishu
+      ?.FEISHU_PERMISSIONS,
+    '2',
+  );
+  assert.throws(
+    () => managedChannelEnvironment({ FEISHU_APP_ID: 'cli_fixture', FEISHU_PERMISSIONS: '3' }),
+    /FEISHU_PERMISSIONS must be 2 or empty/,
   );
 });
 
@@ -419,10 +433,12 @@ test(
         }) as FeishuChannel,
     });
     const signals: AbortSignal[] = [];
+    const upgrades: ({ appId: string } | undefined)[] = [];
     let finish: (configuration: ChannelSetupConfiguration) => void = () => {};
     const registration: ChannelRegistration = {
-      async begin(signal) {
+      async begin(signal, upgrade) {
         signals.push(signal);
+        upgrades.push(upgrade);
         return {
           qr,
           expiresAt: new Date(Date.now() + 600_000),
@@ -447,20 +463,34 @@ test(
     const app = Fastify();
     apps.push(app);
     settings.registerRoutes(app);
-    const scanned = (openId?: string): ChannelSetupConfiguration => ({
+    const scanned = (
+      openId?: string,
+      app: { id?: string; secret?: string; permissions?: number } = {},
+    ): ChannelSetupConfiguration => ({
       environment: {
         FEISHU_ENABLED: 'true',
-        FEISHU_APP_ID: 'cli_fixture',
-        FEISHU_APP_SECRET: secret,
+        FEISHU_APP_ID: app.id ?? 'cli_fixture',
+        FEISHU_APP_SECRET: app.secret ?? secret,
         ...(openId ? { FEISHU_ALLOWED_OPEN_ID: openId } : {}),
         FEISHU_DOMAIN: 'lark',
       },
-      summary: { provider: 'feishu', enabled: true },
+      summary: {
+        provider: 'feishu',
+        enabled: true,
+        ...(app.permissions ? { permissions: app.permissions } : {}),
+      },
     });
-    const start = async () => {
+    const feishuStatus = async () =>
+      (
+        (await app.inject('/api/channel-settings')).json() as {
+          channels: { provider: string; upgradeAvailable?: boolean }[];
+        }
+      ).channels.find((channel) => channel.provider === 'feishu');
+    const start = async (upgrade = false) => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/channel-settings/feishu/registration',
+        ...(upgrade ? { payload: { upgrade: true } } : {}),
       });
       assert.equal(response.statusCode, 200);
       assert.equal(response.headers['cache-control'], 'no-store');
@@ -525,6 +555,51 @@ test(
     assert.match(status, /"provider":"feishu","enabled":true/);
     assert.doesNotMatch(status, /fixture-feishu-secret|fixture-device-code/);
 
+    assert.equal((await feishuStatus())?.upgradeAvailable, true);
+    assert.equal(environment.FEISHU_PERMISSIONS, undefined);
+    const appliedBeforeUpgrade = applied.length;
+    const unchanged = async () => {
+      const current = await settings.environment();
+      assert.equal(current.FEISHU_ALLOWED_OPEN_ID, 'ou_owner');
+      assert.equal(current.FEISHU_APP_ID, 'cli_fixture');
+      assert.equal(current.FEISHU_APP_SECRET, secret);
+      assert.equal(current.FEISHU_PERMISSIONS, undefined);
+      assert.equal(applied.length, appliedBeforeUpgrade);
+      assert.equal((await feishuStatus())?.upgradeAvailable, true);
+    };
+
+    await start(true);
+    assert.deepEqual(upgrades.at(-1), { appId: 'cli_fixture' });
+    finish(scanned('ou_other', { permissions: 2 }));
+    assert.match((await settled('failed')).error ?? '', /not the connected account/);
+    await unchanged();
+
+    await start(true);
+    finish(scanned('ou_owner', { id: 'cli_other', permissions: 2 }));
+    assert.match((await settled('failed')).error ?? '', /different app/);
+    await unchanged();
+
+    await start(true);
+    finish(scanned('ou_owner', { secret: 'rotated-feishu-secret', permissions: 2 }));
+    await settled('connected');
+    assert.equal(sent.length, 1);
+    const upgraded = await settings.environment();
+    assert.equal(upgraded.FEISHU_ALLOWED_OPEN_ID, 'ou_owner');
+    assert.equal(upgraded.FEISHU_APP_SECRET, 'rotated-feishu-secret');
+    assert.equal(upgraded.FEISHU_PERMISSIONS, '2');
+    assert.equal(applied.at(-1)?.FEISHU_PERMISSIONS, '2');
+    assert.equal((await feishuStatus())?.upgradeAvailable, false);
+    assert.deepEqual(
+      (await pool.query("SELECT summary->'permissions' AS permissions FROM channel_settings")).rows,
+      [{ permissions: 2 }],
+    );
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/channel-settings/feishu/registration',
+      payload: { upgrade: true },
+    });
+    assert.equal(again.statusCode, 400);
+
     assert.equal(
       (await app.inject({ method: 'DELETE', url: '/api/channel-settings/feishu' })).statusCode,
       200,
@@ -532,6 +607,24 @@ test(
     const removed = await settings.environment();
     assert.equal(removed.FEISHU_ENABLED, 'false');
     assert.equal(removed.FEISHU_APP_SECRET, undefined);
+    assert.equal(removed.FEISHU_PERMISSIONS, undefined);
+    assert.equal(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/channel-settings/feishu/registration',
+          payload: { upgrade: true },
+        })
+      ).statusCode,
+      400,
+    );
+
+    await start();
+    assert.equal(upgrades.at(-1), undefined);
+    finish(scanned('ou_owner', { permissions: 2 }));
+    await settled('connected');
+    assert.equal((await feishuStatus())?.upgradeAvailable, false);
+    assert.equal(sent.length, 2);
 
     const managed = await createChannelSettings(pool, {
       ...options,
@@ -553,9 +646,82 @@ test(
       ).statusCode,
       409,
     );
-    assert.equal(signals.length, 4);
+    assert.equal(
+      (
+        await managedApp.inject({
+          method: 'POST',
+          url: '/api/channel-settings/feishu/registration',
+          payload: { upgrade: true },
+        })
+      ).statusCode,
+      409,
+    );
+    const managedStatus = (await managedApp.inject('/api/channel-settings')).json() as {
+      channels: { provider: string; upgradeAvailable?: boolean }[];
+    };
+    assert.equal(
+      managedStatus.channels.find((channel) => channel.provider === 'feishu')?.upgradeAvailable,
+      undefined,
+    );
+    assert.equal(signals.length, 8);
   },
 );
+
+test('Feishu registration creates only new apps and upgrades only the connected app', async () => {
+  const secret = 'fixture-feishu-secret';
+  const requests: Record<string, unknown>[] = [];
+  const checked: string[] = [];
+  let checkFailure: Error | undefined;
+  const registration = createFeishuRegistration({
+    register: async (options) => {
+      const { onQRCodeReady, signal: _signal, ...request } = options;
+      requests.push(request);
+      onQRCodeReady({ url: 'https://accounts.feishu.cn/verify?code=fixture', expireIn: 600 });
+      return {
+        client_id: 'cli_fixture',
+        client_secret: secret,
+        user_info: { open_id: 'ou_owner', tenant_brand: 'feishu' },
+      } as never;
+    },
+    createChannel: (options) => ({
+      getAppInfo: async () => {
+        checked.push(options.appId);
+        if (checkFailure) throw checkFailure;
+        return {};
+      },
+    }),
+  });
+
+  const created = await (await registration.begin(new AbortController().signal)).result;
+  assert.equal(requests[0]!.createOnly, true);
+  assert.equal(requests[0]!.appId, undefined);
+  assert.deepEqual(requests[0]!.addons, feishuAddons);
+  assert.equal(created.summary.permissions, 2);
+  assert.equal(created.environment.FEISHU_ALLOWED_OPEN_ID, 'ou_owner');
+  assert.deepEqual(checked, []);
+
+  const upgraded = await (
+    await registration.begin(new AbortController().signal, { appId: 'cli_fixture' })
+  ).result;
+  assert.equal(requests[1]!.appId, 'cli_fixture');
+  assert.equal(requests[1]!.createOnly, undefined);
+  assert.equal(requests[1]!.appPreset, undefined);
+  assert.deepEqual(requests[1]!.addons, feishuAddons);
+  assert.deepEqual(checked, ['cli_fixture']);
+  assert.equal(upgraded.environment.FEISHU_APP_SECRET, secret);
+  assert.equal(upgraded.summary.permissions, 2);
+
+  checkFailure = Object.assign(new Error('Request failed'), {
+    response: { status: 400, data: { code: 10014, msg: `app secret ${secret} is invalid` } },
+  });
+  await assert.rejects(
+    (await registration.begin(new AbortController().signal, { appId: 'cli_fixture' })).result,
+    (error: ChannelSetupFailure) =>
+      error.reason === 'verification_failed' &&
+      /Feishu error code: 10014/.test(error.details ?? '') &&
+      !(error.details ?? '').includes(secret),
+  );
+});
 
 test(
   'managed channels shadow saved credentials, refuse changes and restore saved configuration when removed',
@@ -1771,6 +1937,7 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
         missing: [],
         accountId: 'bot',
         allowedSenderIds: ['111', '222'],
+        ...(provider === 'telegram' ? { buttons: true, liveProgress: true } : {}),
       },
     ],
     poll: async (accept) => {
@@ -2343,6 +2510,130 @@ test(
       );
       assert.equal(acknowledgements.at(-1), 'unavailable');
       assert.deepEqual(acceptedChannels, ['telegram']);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+test(
+  'a channel that declares no buttons or live progress gets written approvals and ignores taps',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { pool, threadId, receive, turnOf, reply, create, transport } = await outboxFixture(
+      t,
+      undefined,
+      'whatsapp',
+    );
+    const sent: Array<Parameters<MessagingTransport['post']>[0]> = [];
+    transport.post = async (input) => {
+      sent.push(input);
+      return { id: `provider-${sent.length}`, approvalButtons: true };
+    };
+    const edits: string[] = [];
+    let finishPresence = () => {};
+    const presenceRound = new Promise<void>((resolve) => {
+      finishPresence = resolve;
+    });
+    transport.channels[0]!.presenceMs = 1000;
+    transport.progress = async (input) => {
+      edits.push(input.messageId);
+    };
+    transport.presence = async () => finishPresence();
+    const acknowledgements: string[] = [];
+    transport.receive = async () => ({
+      status: 200,
+      body: {},
+      approvals: [
+        {
+          channelId: 'whatsapp',
+          accountId: 'bot',
+          senderId: '111',
+          threadId: 'approval-chat',
+          messageId: 'provider-1',
+          approved: true,
+          acknowledge: async (status) => {
+            acknowledgements.push(status);
+          },
+        },
+      ],
+      interactions: [
+        {
+          channelId: 'whatsapp',
+          accountId: 'bot',
+          senderId: '111',
+          threadId: 'approval-chat',
+          messageId: 'provider-1',
+          interactionId: randomUUID(),
+          optionIndex: 0,
+          acknowledge: async (status) => {
+            acknowledgements.push(status);
+          },
+        },
+      ],
+    });
+    const accepted: string[] = [];
+    let work: LiveWork[] = [];
+    const channels = await create({
+      activity: async () => work,
+      acceptApproval: async (_client, input) => {
+        accepted.push(input.approvalId);
+      },
+    });
+    const app = Fastify();
+    channels.registerRoutes(app);
+    try {
+      receive('111', 'approval-request', 'approval-chat');
+      await channels.drain();
+      const { turn_id: turnId, channel } = await turnOf('approval-request');
+      const messageId = randomUUID();
+      await reply(turnId, 'Can I submit the synthetic form?', messageId, 0);
+      await pool.query("UPDATE turns SET status='running' WHERE id=$1", [turnId]);
+      await pool.query(`CREATE TABLE approvals(
+        id uuid PRIMARY KEY, owner_id text NOT NULL, turn_id uuid NOT NULL, thread_id uuid NOT NULL,
+        confirmation_message_id uuid NOT NULL, status text NOT NULL, action text NOT NULL,
+        title text, decline text
+      )`);
+      await pool.query(
+        `INSERT INTO approvals(id,owner_id,turn_id,thread_id,confirmation_message_id,status,action)
+         VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser')`,
+        [randomUUID(), turnId, threadId, messageId],
+      );
+      await channels.drain();
+      await until(() => sent.length === 1);
+      assert.equal(sent[0]?.approval, undefined);
+      assert.equal(sent[0]?.interaction, undefined);
+      assert.deepEqual(
+        (
+          await pool.query('SELECT approval_delivery FROM channel_outbox WHERE message_id=$1', [
+            messageId,
+          ])
+        ).rows,
+        [{ approval_delivery: null }],
+      );
+      const now = new Date().toISOString();
+      work = [
+        {
+          messageId,
+          turnId,
+          channel,
+          taskId: null,
+          title: null,
+          step: 'Checking the form',
+          site: null,
+          since: now,
+          quietSince: now,
+          doing: 'model',
+        },
+      ];
+      await channels.drain();
+      await presenceRound;
+      assert.deepEqual(edits, []);
+      work = [];
+      const response = await app.inject({ method: 'POST', url: '/api/webhooks/whatsapp' });
+      assert.equal(response.statusCode, 200);
+      assert.deepEqual(accepted, []);
+      assert.deepEqual(acknowledgements, []);
     } finally {
       await app.close();
     }

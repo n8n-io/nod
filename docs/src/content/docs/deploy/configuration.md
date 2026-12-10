@@ -156,12 +156,15 @@ Set `TELEGRAM_ENABLED=false`, `WHATSAPP_ENABLED=false` or `FEISHU_ENABLED=false`
 | `FEISHU_APP_SECRET`             | The app secret of that app.                                                                                                                                        | Empty                                   |
 | `FEISHU_ALLOWED_OPEN_ID`        | The only Feishu account Nod answers: its open_id in this app, starting with `ou_`.                                                                                 | Empty                                   |
 | `FEISHU_DOMAIN`                 | `feishu` for apps on open.feishu.cn, `lark` for apps on open.larksuite.com.                                                                                        | `feishu`                                |
+| `FEISHU_PERMISSIONS`            | `2` once the app has the card callback, reaction events and message resource permissions listed below. Leave empty for an app without them.                        | Empty                                   |
 
 For QR setup, use **Channels** to scan the code. The `linked` mode does not use the Meta access token, app secret, business phone number ID or webhook token. The saved device keys stay encrypted in the database. See [WhatsApp setup](/use/channels/#set-up-a-channel).
 
 The smallest Telegram configuration needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USER_ID`; it uses polling.
 
 Feishu needs `FEISHU_APP_ID`, `FEISHU_APP_SECRET` and `FEISHU_ALLOWED_OPEN_ID`. Nod receives messages over Feishu's long connection, so no public address is needed. The app must have the bot capability, receive messages through the long connection and allow sending messages. A server-managed Feishu channel doesn't show the scan-to-create setup. Nod doesn't send a confirmation message for it; write to the bot to check that it answers. An app can have only one long connection that receives its messages, so don't connect the same app from another Nod installation. See [Feishu setup](/use/channels/#set-up-a-channel).
+
+Before you set `FEISHU_PERMISSIONS=2`, open the app in the [Feishu developer console](https://open.feishu.cn/app) and add the `card.action.trigger` callback, the `im.message.reaction.created_v1` and `im.message.reaction.deleted_v1` events, and the `im:resource` and `im:message.reactions:read` permissions, all through the long connection. Nod relies on the value you set; it doesn't check the app. A server-managed Feishu channel doesn't show **Upgrade permissions**.
 
 ### Telegram webhooks
 

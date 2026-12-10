@@ -250,6 +250,7 @@ function ChannelCard({
   onConnect,
   onPair,
   onReconnect,
+  onUpgrade,
   available,
   error,
   lastMessageAt,
@@ -262,6 +263,7 @@ function ChannelCard({
   onConnect(): void;
   onPair(): void;
   onReconnect(): void;
+  onUpgrade(): void;
   available?: boolean;
   error?: string;
   lastMessageAt?: string | null;
@@ -337,6 +339,17 @@ function ChannelCard({
         ) : connected ? (
           <div className="channel-account-actions">
             {reconnect}
+            {setup?.upgradeAvailable && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Upgrade ${provider.name} permissions`}
+                disabled={busy}
+                onClick={onUpgrade}
+              >
+                Upgrade permissions
+              </Button>
+            )}
             {provider.id === 'telegram' && (needsDelivery || needsPairing) ? (
               <Button variant="outline" size="sm" disabled={busy} onClick={onPair}>
                 {needsDelivery ? 'Retry connection' : 'Finish setup'}
@@ -427,6 +440,7 @@ export function Channels() {
   const whatsappCloud = fields.connection === 'cloud';
   const [policy, setPolicy] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
   const [whatsappStep, setWhatsappStep] = useState<WhatsAppSetupStep>('start');
   const [removing, setRemoving] = useState<ChannelProvider | null>(null);
   const [removeError, setRemoveError] = useState('');
@@ -475,6 +489,7 @@ export function Channels() {
   }, [telegramStage]);
   function close() {
     setEditing(null);
+    setUpgrading(false);
     setFields({});
     setPolicy(false);
     setStep(0);
@@ -499,9 +514,10 @@ export function Channels() {
     window.addEventListener('popstate', openRequested);
     return () => window.removeEventListener('popstate', openRequested);
   }, [settings?.ready]);
-  function open(provider: ChannelProvider) {
+  function open(provider: ChannelProvider, upgrade = false) {
     setupTrigger.current =
       document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    setUpgrading(upgrade);
     setFields({});
     setPolicy(false);
     setError('');
@@ -565,6 +581,7 @@ export function Channels() {
   }
   const selected = channels.find((channel) => channel.provider.id === editing);
   const managing = Boolean(
+    !upgrading &&
     selected?.setup?.enabled &&
     !whatsappCloud &&
     (editing === 'telegram' ? telegramStatus.paired : selected.setup.mode !== 'linked'),
@@ -585,6 +602,7 @@ export function Channels() {
               if ((await reconnect(channel.provider.id)) && channel.setup?.mode === 'linked')
                 open('whatsapp');
             }}
+            onUpgrade={() => open(channel.provider.id, true)}
           />
         ))}
       </div>
@@ -861,15 +879,19 @@ export function Channels() {
             <>
               <DialogTitle className="channel-wizard-title">
                 <img src="/logos/feishu.svg" alt="" width={24} height={24} />
-                Connect Feishu
+                {upgrading ? 'Upgrade Feishu permissions' : 'Connect Feishu'}
               </DialogTitle>
               <DialogDescription>
-                Nod creates a private app in your Feishu or Lark account and answers only you.
+                {upgrading
+                  ? 'Feishu adds the permissions Nod needs for buttons, reactions and files to the Nod app you already use.'
+                  : 'Nod creates a private app in your Feishu or Lark account and answers only you.'}
               </DialogDescription>
               {!settings?.ready && (
                 <Notice>The secure key store needs local setup before you can connect.</Notice>
               )}
               <FeishuSetup
+                key={upgrading ? 'upgrade' : 'connect'}
+                upgrade={upgrading}
                 ready={Boolean(settings?.ready)}
                 onConnected={() => {
                   void load();

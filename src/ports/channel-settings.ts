@@ -5,6 +5,7 @@ export const telegramSecret = /^[A-Za-z0-9_-]{16,256}$/;
 export const feishuOpenId = /^ou_[A-Za-z0-9]{1,64}$/;
 export const feishuAppId = /^cli_[A-Za-z0-9]{1,64}$/;
 export const feishuDomains = ['feishu', 'lark'] as const;
+export const feishuPermissions = 2;
 export interface ChannelSetupConfiguration {
   environment: Record<string, string>;
   summary: ChannelSetupSummary;
@@ -25,7 +26,7 @@ export interface ChannelRegistrationStart {
   result: Promise<ChannelSetupConfiguration>;
 }
 export interface ChannelRegistration {
-  begin(signal: AbortSignal): Promise<ChannelRegistrationStart>;
+  begin(signal: AbortSignal, upgrade?: { appId: string }): Promise<ChannelRegistrationStart>;
 }
 export class ChannelSetupFailure extends Error {
   constructor(

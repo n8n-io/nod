@@ -531,6 +531,11 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     );
   }
 
+  function offers(channelId: string, capability: 'buttons' | 'liveProgress') {
+    updateConfiguration();
+    return Boolean(channels.find((channel) => channel.id === channelId)?.[capability]);
+  }
+
   function owned(row: ChannelIdentity) {
     updateConfiguration();
     const channel = channels.find((item) => item.id === row.provider);
@@ -610,7 +615,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     ).rows[0]?.message_id;
   }
 
-  async function pendingTelegramApproval(database: Pool | PoolClient, messageId: string) {
+  async function pendingApproval(database: Pool | PoolClient, messageId: string) {
     const { rows } = await database.query<{
       approval_id: string;
       thread_id: string;
@@ -632,7 +637,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     if (approval && channelText(approval.text).text === approval.text.trim()) return approval;
   }
 
-  async function settledTelegramApproval(database: Pool | PoolClient, messageId: string) {
+  async function settledApproval(database: Pool | PoolClient, messageId: string) {
     const row = (
       await database.query<{ status: string; active: boolean }>(
         `SELECT a.status,u.status IN ('running','waiting') AS active FROM approvals a
@@ -648,7 +653,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       : ('answered' as const);
   }
 
-  async function pendingTelegramInteraction(database: Pool | PoolClient, messageId: string) {
+  async function pendingInteraction(database: Pool | PoolClient, messageId: string) {
     try {
       const { rows } = await database.query<{ id: string; options: Array<{ label: string }> }>(
         `SELECT id,options FROM card_interactions
@@ -669,7 +674,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   const cardInteractions = createCardInteractions(pool, ownerId);
 
   async function acceptInteraction(input: InboundInteraction, channelId: string) {
-    if (channelId !== 'telegram' || input.channelId !== channelId) return;
+    if (input.channelId !== channelId || !offers(channelId, 'buttons')) return;
     const identity = {
       provider: channelId,
       account_id: input.accountId,
@@ -767,7 +772,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   }
 
   async function acceptApproval(input: InboundApproval, channelId: string) {
-    if (channelId !== 'telegram' || input.channelId !== channelId) return;
+    if (input.channelId !== channelId || !offers(channelId, 'buttons')) return;
     const identity = {
       provider: channelId,
       account_id: input.accountId,
@@ -787,12 +792,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     if (record && active()) {
       result = await transaction<TapResult>(
         async (client) => {
-          const route = [ownerId, input.accountId, input.senderId, input.threadId];
+          const route = [ownerId, input.accountId, input.senderId, input.threadId, channelId];
           const { rows } = await client.query<{ message_id: string; state: 'sent' | 'sending' }>(
             `SELECT o.message_id,o.state FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
-           WHERE i.owner_id=$1 AND i.provider='telegram' AND i.account_id=$2
+           WHERE i.owner_id=$1 AND i.provider=$5 AND i.account_id=$2
              AND i.sender_id=$3 AND i.thread_id=$4
-             AND ((o.state='sent' AND o.approval_delivery='buttons' AND o.provider_message_ids=ARRAY[$5::text])
+             AND ((o.state='sent' AND o.approval_delivery='buttons' AND o.provider_message_ids=ARRAY[$6::text])
                OR (o.state='sending' AND EXISTS (SELECT 1 FROM approvals a
                  WHERE a.confirmation_message_id=o.message_id AND a.owner_id=$1 AND a.status='pending')))
            ORDER BY (o.state='sent') DESC LIMIT 1`,
@@ -802,12 +807,11 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           if (!target) return 'unavailable';
           if (target.state === 'sending') return 'retry';
           const current = await options.activeThread?.(client);
-          const approval = await pendingTelegramApproval(client, target.message_id);
-          if (!approval)
-            return (await settledTelegramApproval(client, target.message_id)) ?? 'unavailable';
+          const approval = await pendingApproval(client, target.message_id);
+          if (!approval) return (await settledApproval(client, target.message_id)) ?? 'unavailable';
           if ((current && current.id !== approval.thread_id) || !active()) return 'unavailable';
           const earlier = await client.query(
-            `SELECT 1 FROM channel_inbox WHERE owner_id=$1 AND provider='telegram' AND account_id=$2
+            `SELECT 1 FROM channel_inbox WHERE owner_id=$1 AND provider=$5 AND account_id=$2
            AND sender_id=$3 AND thread_id=$4 AND state='pending' LIMIT 1`,
             route,
           );
@@ -1609,15 +1613,14 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             )
           ).rows[0] as { provider_message_id: string; text: string } | undefined)
         : undefined;
+      const buttons = offers(row.provider, 'buttons');
       const approval =
-        row.provider === 'telegram' &&
+        buttons &&
         options.acceptApproval &&
         text === row.text.trim() &&
-        (await pendingTelegramApproval(pool, row.message_id));
+        (await pendingApproval(pool, row.message_id));
       const interaction =
-        row.provider === 'telegram' && !approval
-          ? await pendingTelegramInteraction(pool, row.message_id)
-          : undefined;
+        buttons && !approval ? await pendingInteraction(pool, row.message_id) : undefined;
       const post = (database: Pool | PoolClient) => {
         const input = {
           ...(target
@@ -1749,9 +1752,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function progressStep(work: LiveWork[]) {
     if (!transport.progress || presenceUnavailable()) return;
+    updateConfiguration();
+    const providers = channels
+      .filter((channel) => channel.liveProgress)
+      .map((channel) => channel.id);
     const targets = new Map(
       work
-        .filter((item) => item.messageId && item.channel.startsWith('telegram:'))
+        .filter(
+          (item) =>
+            item.messageId && providers.some((provider) => item.channel.startsWith(`${provider}:`)),
+        )
         .map((item) => [item.messageId!, item]),
     );
     for (const id of confirmedProgress.keys()) if (!targets.has(id)) confirmedProgress.delete(id);
@@ -1768,12 +1778,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
        FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
        JOIN messages m ON m.id=o.message_id AND m.owner_id=i.owner_id
        JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
-       WHERE m.owner_id=$1 AND i.provider='telegram' AND o.state='sent'
+       WHERE m.owner_id=$1 AND i.provider=ANY($3::text[]) AND o.state='sent'
          AND (th.archived_at IS NULL OR o.live_status IS NOT NULL)
          AND cardinality(o.provider_message_ids)=1 AND m.attachments='[]'::jsonb
          AND m.presentation IS NULL AND o.presentation IS NULL AND o.approval_delivery IS NULL
          AND (o.live_status IS NOT NULL OR o.message_id=ANY($2::uuid[]))`,
-      [ownerId, [...targets.keys()]],
+      [ownerId, [...targets.keys()], providers],
     );
     for (const row of rows) {
       if (presenceUnavailable()) return;

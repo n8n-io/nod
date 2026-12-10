@@ -116,6 +116,8 @@ Feishu lets only one connection receive an app's messages. Don't connect the sam
 
 Select **Disconnect** in **Manage Feishu** to remove the connection; Nod asks you to confirm first. The Nod app stays in your Feishu account until you delete it in the developer console.
 
+A Nod app created by an earlier version of Nod doesn't have the card button, reaction and file permissions. For that connection, the Feishu card in **Channels** shows **Upgrade permissions**. Select it, scan the code with the Feishu account connected to Nod, and approve the new permissions. Feishu adds them to the Nod app you already have. Nod doesn't create another app, change the account it answers, or send a new message. If a different account scans the code, the upgrade stops and nothing changes. Until you upgrade, Feishu keeps working with text messages. Nod doesn't remind you in Feishu.
+
 For now, Feishu supports text messages only. Nod answers a photo, file, voice message or sticker by asking you to type the request or attach the file in Nod. Files in Nod's replies stay in Nod. Feishu has no approval buttons, reactions, typing status or live progress yet.
 
 </TabItem>
@@ -124,7 +126,7 @@ For now, Feishu supports text messages only. Nod answers a photo, file, voice me
 <details>
 <summary>Configure channels in .env instead</summary>
 
-On a source install or self-hosted server, set the `TELEGRAM_*`, `WHATSAPP_*` or `FEISHU_*` values in [Configuration](/deploy/configuration/#channels), then [apply the configuration](/deploy/configuration/#apply-configuration-changes). Any nonempty value makes that channel server-managed. The **Channels** page cannot edit or remove its configuration, and Telegram pairing and Feishu scan-to-create setup are unavailable. A managed WhatsApp QR connection still lets you scan or renew its QR code.
+On a source install or self-hosted server, set the `TELEGRAM_*`, `WHATSAPP_*` or `FEISHU_*` values in [Configuration](/deploy/configuration/#channels), then [apply the configuration](/deploy/configuration/#apply-configuration-changes). Any nonempty value makes that channel server-managed. The **Channels** page cannot edit or remove its configuration, and Telegram pairing, Feishu scan-to-create setup and **Upgrade permissions** are unavailable. For Feishu, set `FEISHU_PERMISSIONS` after you add the permissions in the developer console. A managed WhatsApp QR connection still lets you scan or renew its QR code.
 
 To configure and pair the channel in the app, clear all its environment variables and apply the configuration again. This restores any configuration previously saved through **Channels**.
 

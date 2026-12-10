@@ -1210,10 +1210,28 @@ test(
     assert.deepEqual(
       feishu.channels
         .filter((item) => item.status === 'configured')
-        .map(({ id, accountId, allowedSenderIds }) => ({ id, accountId, allowedSenderIds })),
+        .map(({ id, accountId, allowedSenderIds, buttons, liveProgress }) => ({
+          id,
+          accountId,
+          allowedSenderIds,
+          buttons,
+          liveProgress,
+        })),
       [
-        { id: 'telegram', accountId: '42', allowedSenderIds: ['123'] },
-        { id: 'feishu', accountId: 'cli_fixture', allowedSenderIds: ['ou_owner'] },
+        {
+          id: 'telegram',
+          accountId: '42',
+          allowedSenderIds: ['123'],
+          buttons: true,
+          liveProgress: true,
+        },
+        {
+          id: 'feishu',
+          accountId: 'cli_fixture',
+          allowedSenderIds: ['ou_owner'],
+          buttons: undefined,
+          liveProgress: undefined,
+        },
       ],
     );
     await feishu.close();
@@ -1398,6 +1416,7 @@ test(
                 accountId: '42',
                 allowedSenderIds: ['123'],
                 supportsAttachments: true,
+                buttons: true,
               },
             ],
             receive: async (request) => {
@@ -1645,6 +1664,17 @@ test(
           ).statusCode,
           401,
         );
+      assert.equal(
+        (
+          await application.app.inject({
+            method: 'POST',
+            url: '/api/channel-settings/feishu/registration',
+            headers: { host: headers.host },
+            payload: { upgrade: true },
+          })
+        ).statusCode,
+        401,
+      );
       assert.equal(
         (
           await application.app.inject({

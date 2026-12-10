@@ -9,7 +9,15 @@ import { Viewfinder, Waiting } from './whatsapp-setup';
 
 const registration = '/api/channel-settings/feishu/registration';
 
-export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnected(): void }) {
+export function FeishuSetup({
+  ready,
+  upgrade = false,
+  onConnected,
+}: {
+  ready: boolean;
+  upgrade?: boolean;
+  onConnected(): void;
+}) {
   const [status, setStatus] = useState<ChannelLinkStatus>();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -48,7 +56,7 @@ export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnecte
     setFailure('');
     void api<ChannelLinkStatus>(registration, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify(upgrade ? { upgrade: true } : {}),
       signal: controller.signal,
     }).then(
       (started) => {
@@ -68,7 +76,7 @@ export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnecte
           body: JSON.stringify({ pairingId: last.pairingId }),
         }).catch(() => {});
     };
-  }, [ready, attempt]);
+  }, [ready, upgrade, attempt]);
 
   const state = status?.state;
   const scanning = state === 'awaiting_scan' && Boolean(status?.qr);
@@ -84,14 +92,27 @@ export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnecte
         <li>
           <span className="whatsapp-step-marker">2</span>
           <span>
-            Scan this code and approve creating the <strong>Nod</strong> app.
+            {upgrade ? (
+              <>
+                Scan this code with the Feishu account connected to Nod and approve the new
+                permissions for the <strong>Nod</strong> app.
+              </>
+            ) : (
+              <>
+                Scan this code and approve creating the <strong>Nod</strong> app.
+              </>
+            )}
           </span>
         </li>
         <li>
           <span className="whatsapp-step-marker">
             {done ? <Check size={14} aria-hidden="true" /> : 3}
           </span>
-          <span>Nod sends you a message in Feishu. Reply there to chat.</span>
+          <span>
+            {upgrade
+              ? 'Nod saves the new permissions. Your Feishu chat with Nod stays the same.'
+              : 'Nod sends you a message in Feishu. Reply there to chat.'}
+          </span>
         </li>
       </ol>
       <section
@@ -107,7 +128,11 @@ export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnecte
               size={128}
               marginSize={0}
               level="M"
-              title="Create the Nod app in Feishu"
+              title={
+                upgrade
+                  ? 'Update the Nod app permissions in Feishu'
+                  : 'Create the Nod app in Feishu'
+              }
             />
           ) : (
             <LoaderCircle className="whatsapp-spinner" size={28} aria-hidden="true" />
@@ -119,14 +144,20 @@ export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnecte
           </p>
         ) : ended ? (
           <p className="whatsapp-pill" role="status" data-attention>
-            {state === 'expired' ? 'The code expired.' : 'Setup did not finish.'}
+            {state === 'expired'
+              ? 'The code expired.'
+              : upgrade
+                ? 'The upgrade did not finish.'
+                : 'Setup did not finish.'}
           </p>
         ) : (
           <Waiting>
             {scanning
               ? 'Waiting for you to scan…'
               : state === 'connecting'
-                ? 'Sending your first message…'
+                ? upgrade
+                  ? 'Saving the new permissions…'
+                  : 'Sending your first message…'
                 : 'Preparing a code…'}
           </Waiting>
         )}
@@ -148,7 +179,9 @@ export function FeishuSetup({ ready, onConnected }: { ready: boolean; onConnecte
             <ExternalLink size={16} aria-hidden="true" />
           </a>
           <p className="whatsapp-setup-hint">
-            Closing this window cancels setup.
+            {upgrade
+              ? 'Closing this window cancels the upgrade. Your connection stays as it is.'
+              : 'Closing this window cancels setup.'}
             {status?.expiresAt ? ` The code works until ${formatDateTime(status.expiresAt)}.` : ''}
           </p>
         </>

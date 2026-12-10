@@ -16,6 +16,8 @@ export interface MessagingChannel {
   allowedSenderIds: string[];
   replyWindowMs?: number;
   supportsAttachments?: boolean;
+  buttons?: true;
+  liveProgress?: true;
   available?: boolean;
   error?: string;
   presenceMs?: number;

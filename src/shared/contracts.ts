@@ -446,6 +446,8 @@ export interface ChannelSetupSummary {
   pairedUsername?: string;
   allowedUserId?: string;
   pairingExpiresAt?: string;
+  permissions?: number;
+  upgradeAvailable?: boolean;
 }
 export interface PaymentRequest {
   origin: string;

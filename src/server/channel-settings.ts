@@ -9,6 +9,7 @@ import {
   feishuAppId,
   feishuDomains,
   feishuOpenId,
+  feishuPermissions,
   telegramSecret,
   telegramUserId,
   type ChannelRegistration,
@@ -127,6 +128,8 @@ const summarySchema = z.object({
     .optional(),
   allowedUserId: z.string().regex(telegramUserId).optional(),
   pairingExpiresAt: z.iso.datetime().optional(),
+  permissions: z.number().int().min(1).max(99).optional(),
+  upgradeAvailable: z.boolean().optional(),
 });
 const pairingSender = {
   telegram: z.object({ senderId: z.string().regex(telegramUserId) }),
@@ -176,6 +179,7 @@ const fields: Record<ChannelProvider, Set<string>> = {
     'FEISHU_APP_SECRET',
     'FEISHU_ALLOWED_OPEN_ID',
     'FEISHU_DOMAIN',
+    'FEISHU_PERMISSIONS',
   ]),
 };
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
@@ -201,6 +205,8 @@ export function managedChannelEnvironment(environment: Record<string, string | u
         throw new Error('FEISHU_APP_ID must be a Feishu app ID starting with cli_.');
       if (values.FEISHU_ALLOWED_OPEN_ID && !feishuOpenId.test(values.FEISHU_ALLOWED_OPEN_ID))
         throw new Error('FEISHU_ALLOWED_OPEN_ID must be a Feishu open_id starting with ou_.');
+      if (values.FEISHU_PERMISSIONS && values.FEISHU_PERMISSIONS !== String(feishuPermissions))
+        throw new Error(`FEISHU_PERMISSIONS must be ${feishuPermissions} or empty.`);
       managed[provider] = values;
       continue;
     }
@@ -425,6 +431,8 @@ export async function createChannelSettings(
       if (managed[row.provider]) continue;
       if (row.enabled && row.ciphertext) {
         Object.assign(result, openChannelSettings(await encryptionKey(), owner, row));
+        if (row.provider === 'feishu' && row.summary.permissions)
+          result.FEISHU_PERMISSIONS = String(row.summary.permissions);
       } else result[`${row.provider.toUpperCase()}_ENABLED`] = 'false';
     }
     return result;
@@ -474,6 +482,9 @@ export async function createChannelSettings(
             provider: row.provider,
             enabled: row.enabled,
             ...(pairedUser ? { pairedUser } : {}),
+            ...(row.provider === 'feishu' && row.enabled && row.ciphertext
+              ? { upgradeAvailable: (row.summary.permissions ?? 1) < feishuPermissions }
+              : {}),
             ...(row.provider === 'whatsapp' && linked
               ? {
                   connectionState: linked.state,
@@ -750,7 +761,16 @@ export async function createChannelSettings(
     if (!registering) throw new ChannelSetupFailure('pairing_unavailable');
     return { ...registering.status, pairingId: registering.id };
   }
-  async function completeRegistration(id: string, configuration: ChannelSetupConfiguration) {
+  async function upgradeTarget() {
+    const current = await savedRow('feishu');
+    if (!current || (current.row.summary.permissions ?? 1) >= feishuPermissions) return undefined;
+    return current.configured;
+  }
+  async function completeRegistration(
+    id: string,
+    configuration: ChannelSetupConfiguration,
+    connected?: Record<string, string>,
+  ) {
     if (registering?.id !== id) return;
     registering.status = { state: 'connecting' };
     let next: ChannelLinkStatus;
@@ -761,19 +781,41 @@ export async function createChannelSettings(
           .record(z.string(), z.string().max(8192))
           .parse(configuration.environment);
         if (
-          Object.keys(configured).some((key) => !fields.feishu.has(key)) ||
+          Object.keys(configured).some(
+            (key) => !fields.feishu.has(key) || key === 'FEISHU_PERMISSIONS',
+          ) ||
           configured.FEISHU_ENABLED !== 'true' ||
           !managedConfigurationReady('feishu', configured)
         )
           throw new ChannelSetupFailure('verification_failed');
-        if (!options.verifier.confirm) throw new ChannelSetupFailure('pairing_unavailable');
         const encryption = await encryptionKey();
-        const locale = await ownerLocale();
-        await options.verifier.confirm(
-          'feishu',
-          configured,
-          /^zh(?:[-_]|$)/i.test(locale ?? '') ? feishuConfirmation.zh : feishuConfirmation.en,
-        );
+        if (connected) {
+          const current = await upgradeTarget();
+          if (
+            !current ||
+            current.FEISHU_APP_ID !== connected.FEISHU_APP_ID ||
+            current.FEISHU_ALLOWED_OPEN_ID !== connected.FEISHU_ALLOWED_OPEN_ID
+          )
+            throw new ChannelSetupFailure('pairing_unavailable');
+          if (configured.FEISHU_APP_ID !== current.FEISHU_APP_ID)
+            throw new ChannelSetupFailure(
+              'verification_failed',
+              'Feishu updated a different app than the connected one. Nothing was changed.',
+            );
+          if (configured.FEISHU_ALLOWED_OPEN_ID !== current.FEISHU_ALLOWED_OPEN_ID)
+            throw new ChannelSetupFailure(
+              'verification_failed',
+              'The Feishu account that scanned the code is not the connected account. Scan with the connected account; nothing was changed.',
+            );
+        } else {
+          if (!options.verifier.confirm) throw new ChannelSetupFailure('pairing_unavailable');
+          const locale = await ownerLocale();
+          await options.verifier.confirm(
+            'feishu',
+            configured,
+            /^zh(?:[-_]|$)/i.test(locale ?? '') ? feishuConfirmation.zh : feishuConfirmation.en,
+          );
+        }
         const summary = summarySchema.parse({
           ...configuration.summary,
           provider: 'feishu',
@@ -785,6 +827,7 @@ export async function createChannelSettings(
             Object.entries(oldEnvironment).filter(([key]) => !fields.feishu.has(key)),
           ),
           ...configured,
+          ...(summary.permissions ? { FEISHU_PERMISSIONS: String(summary.permissions) } : {}),
         };
         try {
           await store.save(
@@ -809,17 +852,22 @@ export async function createChannelSettings(
     }
     if (registering?.id === id) registering.status = next;
   }
-  async function startRegistration() {
+  async function startRegistration(upgrade = false) {
     if (managed.feishu) throw new ChannelSetupFailure('server_managed');
     if (!options.registration || !options.verifier.confirm)
       throw new ChannelSetupFailure('pairing_unavailable');
     if (!options.keyStore.configured) throw new Error('The secure key store is not configured.');
+    const connected = upgrade ? await upgradeTarget() : undefined;
+    if (upgrade && !connected) throw new ChannelSetupFailure('pairing_unavailable');
     registering?.controller.abort();
     const id = randomUUID();
     const controller = new AbortController();
     registering = { id, controller, status: { state: 'connecting' } };
     try {
-      const started = await options.registration.begin(controller.signal);
+      const started = await options.registration.begin(
+        controller.signal,
+        connected ? { appId: connected.FEISHU_APP_ID! } : undefined,
+      );
       if (registering?.id !== id) throw new ChannelSetupFailure('pairing_unavailable');
       registering.status = {
         state: 'awaiting_scan',
@@ -827,7 +875,7 @@ export async function createChannelSettings(
         expiresAt: started.expiresAt.toISOString(),
       };
       started.result.then(
-        (configuration) => completeRegistration(id, configuration),
+        (configuration) => completeRegistration(id, configuration, connected),
         (error: unknown) => {
           if (registering?.id !== id || controller.signal.aborted) return;
           registering.status =
@@ -912,9 +960,13 @@ export async function createChannelSettings(
       scope.post(
         '/api/channel-settings/feishu/registration',
         { bodyLimit: 1024 },
-        (_request, reply) => {
+        (request, reply) => {
           reply.header('Cache-Control', 'no-store');
-          return startRegistration();
+          const { upgrade } = z
+            .object({ upgrade: z.literal(true).optional() })
+            .strict()
+            .parse(request.body ?? {});
+          return startRegistration(upgrade);
         },
       );
       scope.get('/api/channel-settings/feishu/registration', (_request, reply) => {

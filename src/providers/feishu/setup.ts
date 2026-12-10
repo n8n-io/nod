@@ -5,11 +5,20 @@ import {
   feishuAppId,
   feishuDomains,
   feishuOpenId,
+  feishuPermissions,
   type ChannelRegistration,
   type ChannelSetupConfiguration,
   type ChannelSetupVerifier,
 } from '../../ports/channel-settings.ts';
 import { feishuChannelOptions, feishuFailure, type FeishuChannel } from './index.ts';
+
+export const feishuAddons = {
+  callbacks: { items: ['card.action.trigger'] },
+  events: {
+    items: { tenant: ['im.message.reaction.created_v1', 'im.message.reaction.deleted_v1'] },
+  },
+  scopes: { tenant: ['im:resource', 'im:message.reactions:read'] },
+};
 
 const registration = z.object({
   client_id: z.string().regex(feishuAppId),
@@ -42,22 +51,32 @@ function registrationFailure(error: unknown) {
 }
 
 export function createFeishuRegistration(
-  options: { register?: (options: RegisterAppOptions) => ReturnType<typeof registerApp> } = {},
+  options: {
+    register?: (options: RegisterAppOptions) => ReturnType<typeof registerApp>;
+    createChannel?: (options: ReturnType<typeof feishuChannelOptions>) => {
+      getAppInfo(): Promise<unknown>;
+    };
+  } = {},
 ): ChannelRegistration {
   return {
-    async begin(signal) {
+    async begin(signal, upgrade) {
       let ready: (info: { url: string; expireIn: number }) => void = () => {};
       const shown = new Promise<{ url: string; expireIn: number }>((resolve) => {
         ready = resolve;
       });
       const result: Promise<ChannelSetupConfiguration> = (options.register ?? registerApp)({
-        createOnly: true,
-        appPreset: { name: 'Nod', desc: 'Chat with your Nod assistant.' },
+        ...(upgrade
+          ? { appId: upgrade.appId }
+          : {
+              createOnly: true,
+              appPreset: { name: 'Nod', desc: 'Chat with your Nod assistant.' },
+            }),
+        addons: feishuAddons,
         source: 'nod',
         signal,
         onQRCodeReady: (info) => ready(info),
       }).then(
-        (value) => {
+        async (value) => {
           const parsed = registration.safeParse(value);
           if (!parsed.success)
             throw new ChannelSetupFailure(
@@ -70,15 +89,34 @@ export function createFeishuRegistration(
               'verification_failed',
               'Feishu did not return the account that scanned the code.',
             );
+          const environment = {
+            FEISHU_ENABLED: 'true',
+            FEISHU_APP_ID: parsed.data.client_id,
+            FEISHU_APP_SECRET: parsed.data.client_secret,
+            FEISHU_ALLOWED_OPEN_ID: openId,
+            FEISHU_DOMAIN: parsed.data.user_info?.tenant_brand ?? 'feishu',
+          };
+          if (upgrade) {
+            const channel = (options.createChannel ?? createLarkChannel)(
+              feishuChannelOptions({
+                appId: environment.FEISHU_APP_ID,
+                appSecret: environment.FEISHU_APP_SECRET,
+                domain: environment.FEISHU_DOMAIN,
+              }),
+            );
+            try {
+              await channel.getAppInfo();
+            } catch (error) {
+              throw new ChannelSetupFailure(
+                'verification_failed',
+                feishuFailure('The Feishu credential check', error, [environment.FEISHU_APP_SECRET])
+                  .message,
+              );
+            }
+          }
           return {
-            environment: {
-              FEISHU_ENABLED: 'true',
-              FEISHU_APP_ID: parsed.data.client_id,
-              FEISHU_APP_SECRET: parsed.data.client_secret,
-              FEISHU_ALLOWED_OPEN_ID: openId,
-              FEISHU_DOMAIN: parsed.data.user_info?.tenant_brand ?? 'feishu',
-            },
-            summary: { provider: 'feishu', enabled: true },
+            environment,
+            summary: { provider: 'feishu', enabled: true, permissions: feishuPermissions },
           };
         },
         (error: unknown) => {
