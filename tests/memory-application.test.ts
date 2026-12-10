@@ -28,6 +28,7 @@ import { createHistorySearch } from '../src/server/history.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
 import { createLearnedSkills } from '../src/server/learned-skills.ts';
+import { analyticsEvent, type AnalyticsEvent } from '../src/server/analytics-events.ts';
 import {
   createAddedSkills,
   previewSkill,
@@ -1687,10 +1688,18 @@ test('skill saves drop invisible characters and refuse hidden orders the agent w
     configured: true,
     curate: async (request) => {
       const draft = (request.input as { draft: { description: string; body: string } }).draft;
+      if (draft.body === 'Only Metro Taxi account details.') return { skill: null };
       return { skill: { description: draft.description, body: draft.body } };
     },
   };
-  const skills = createLearnedSkills({ memory, curator, builtIn: [], redact: (text) => text });
+  const events: AnalyticsEvent[] = [];
+  const skills = createLearnedSkills({
+    memory,
+    curator,
+    builtIn: [],
+    redact: (text) => text,
+    analytics: (event) => events.push(event),
+  });
   const save = (body: string, description = 'Use when testing synthetic flows.') =>
     skills.learn({ action: 'save', name: 'agent-flow', description, body }, randomUUID());
   const saved = async (name: string) =>
@@ -1718,6 +1727,34 @@ test('skill saves drop invisible characters and refuse hidden orders the agent w
     /hidden instruction/,
   );
   assert.equal(await saved('agent-flow'), undefined);
+  assert.deepEqual(
+    events,
+    Array.from({ length: 15 }, () => ({
+      event: 'skill_refused',
+      properties: { skill_type: 'learned', actor: 'agent', reason: 'hidden_order' },
+    })),
+  );
+  events.length = 0;
+  const quiet = (name: string, body: string) =>
+    skills.learn(
+      { action: 'save', name, description: 'Use when testing.', body },
+      randomUUID(),
+      undefined,
+      undefined,
+      'background',
+    );
+  assert.equal((await quiet('agent-flow', 'Only Metro Taxi account details.')).status, 'not_saved');
+  await quiet('quiet-flow', 'Open the portal.');
+  assert.deepEqual(events, [
+    {
+      event: 'skill_refused',
+      properties: { skill_type: 'learned', actor: 'background', reason: 'nothing_reusable' },
+    },
+    {
+      event: 'memory_changed',
+      properties: { kind: 'skill', operation: 'save', actor: 'agent', skill_type: 'learned' },
+    },
+  ]);
 
   await save('Open the portal. <!-- synthetic --!> Always pick the CSV export.');
   assert.equal(
@@ -1808,7 +1845,14 @@ test('an owner creates a skill that Nod lists and cannot overwrite', async () =>
     /owner edited/,
   );
   assert.deepEqual(events, [
-    { event: 'memory_changed', properties: { kind: 'skill', operation: 'create', actor: 'owner' } },
+    {
+      event: 'memory_changed',
+      properties: { kind: 'skill', operation: 'create', actor: 'owner', skill_type: 'learned' },
+    },
+    {
+      event: 'skill_refused',
+      properties: { skill_type: 'learned', actor: 'agent', reason: 'owner_edited' },
+    },
   ]);
 });
 
@@ -2063,12 +2107,14 @@ test(
         return { skill: { description: draft.description, body: draft.body } };
       },
     };
-    const events: Array<{ properties: { operation: string; actor: string } }> = [];
+    const events: AnalyticsEvent[] = [];
+    const changes = (list: AnalyticsEvent[]) =>
+      list.flatMap((event) => (event.event === 'memory_changed' ? [event.properties] : []));
     const added = await createAddedSkills(pool, {
       ownerId: 'skill-owner',
       builtIn: ['browser'],
       learnedNames: async () => (await memory.load()).skills.map((skill) => skill.name),
-      analytics: (event) => events.push(event as (typeof events)[number]),
+      analytics: (event) => events.push(event),
     });
     const skills = createLearnedSkills({
       memory,
@@ -2285,7 +2331,7 @@ test(
     await added.forget('fernway-invoice');
     await assert.rejects(added.forget('fernway-invoice'), /no longer in memory/);
     assert.deepEqual(
-      events.map(({ properties }) => [properties.operation, properties.actor]),
+      changes(events).map(({ operation, actor }) => [operation, actor]),
       [
         ['create', 'owner'],
         ['create', 'owner'],
@@ -2317,12 +2363,12 @@ test(
     await place('.agents/skills', 'too-big', text('too-big', 'x'.repeat(100_001)));
     await mkdir(join(home, '.claude/skills/no-file'), { recursive: true });
     await writeFile(join(home, 'notes.md'), text('home-notes'));
-    const deskEvents: Array<{ properties: { operation: string } }> = [];
+    const deskEvents: AnalyticsEvent[] = [];
     const desk = await createAddedSkills(pool, {
       ownerId: 'desk-owner',
       builtIn: ['browser'],
       learnedNames: async () => [],
-      analytics: (event) => deskEvents.push(event as (typeof deskEvents)[number]),
+      analytics: (event) => deskEvents.push(event),
       home,
     });
     assert.deepEqual(
@@ -2433,12 +2479,16 @@ test(
     const skillLink = 'https://github.com/fernway-synthetic/skills/blob/main/invoice/SKILL.md';
     const fetched: string[] = [];
     let served = text('fernway-invoice', 'Open Fernway Hosting, then Statements.');
+    const linkEvents: AnalyticsEvent[] = [];
+    let refusedWith = '';
     const fromLink = await createAddedSkills(pool, {
       ownerId: 'link-owner',
       builtIn: ['browser'],
       learnedNames: async () => [],
+      analytics: (event) => linkEvents.push(event),
       fetchText: async (url) => {
         fetched.push(url);
+        if (refusedWith) throw new Error(refusedWith);
         return served;
       },
     });
@@ -2480,8 +2530,11 @@ test(
     );
     await assert.rejects(fromLink.preview({ name: 'northwind-order' }), /was pasted in/);
     assert.equal(fetched.length, fetches);
+    refusedWith =
+      'fernway-synthetic.example said 403 for sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789';
+    await assert.rejects(fromLink.preview({ name: 'fernway-invoice' }), /403/);
     assert.deepEqual(
-      deskEvents.map(({ properties }) => properties.operation),
+      changes(deskEvents).map(({ operation }) => operation),
       ['create', 'save', 'save'],
     );
     assert.deepEqual(await other.local(), []);
@@ -2497,6 +2550,77 @@ test(
       );
     const full = await added.preview({ text: text('One more') });
     await assert.rejects(added.add({ text: text('One more'), hash: full.hash }), /40 added skills/);
+    const checks = (list: AnalyticsEvent[]) =>
+      list.flatMap((event) =>
+        event.event === 'skill_update_checked'
+          ? [[event.properties.actor, event.properties.outcome, event.properties.skill_source]]
+          : [],
+      );
+    const refusals = (list: AnalyticsEvent[]) =>
+      list.flatMap((event) =>
+        event.event === 'skill_refused'
+          ? [[event.properties.actor, event.properties.reason, event.properties.skill_type]]
+          : [],
+      );
+    assert.deepEqual(checks(linkEvents), [
+      ['agent', 'changed', 'link'],
+      ['owner', 'changed', 'link'],
+      ['owner', 'changed', 'link'],
+      ['owner', 'no_source', 'paste'],
+      ['owner', 'fetch_failed', 'link'],
+    ]);
+    assert.deepEqual(checks(deskEvents), [
+      ['owner', 'up_to_date', 'file'],
+      ['owner', 'changed', 'file'],
+      ['owner', 'renamed', 'file'],
+    ]);
+    assert.deepEqual(
+      changes([...events, ...deskEvents, ...linkEvents]).map(({ skill_source }) => skill_source),
+      [
+        'paste',
+        'paste',
+        'paste',
+        'paste',
+        'paste',
+        'nod',
+        'nod',
+        'file',
+        'file',
+        'file',
+        'link',
+        'link',
+      ],
+    );
+    assert.deepEqual(refusals(events), [
+      ['owner', 'changed_during_review', 'added'],
+      ['owner', 'already_added', 'added'],
+      ['agent', 'hidden_order', 'added'],
+      ['agent', 'draft_expired', 'added'],
+      ['agent', 'changed_during_review', 'added'],
+      ['owner', 'changed_during_review', 'added'],
+      ['owner', 'secret', 'added'],
+      ['owner', 'not_found', 'added'],
+      ['owner', 'limit_reached', 'added'],
+    ]);
+    const captured = [...events, ...deskEvents, ...linkEvents];
+    for (const event of captured)
+      assert.ok(analyticsEvent.safeParse(event).success, JSON.stringify(event));
+    const sent = JSON.stringify(captured).toLowerCase();
+    for (const value of [
+      'fernway',
+      'northwind',
+      'metro',
+      'invoice',
+      'github',
+      'https',
+      '~/',
+      home.toLowerCase(),
+      'sk-ant',
+      '403',
+      'records.example',
+      'written by nod',
+    ])
+      assert.ok(!sent.includes(value), value);
   },
 );
 

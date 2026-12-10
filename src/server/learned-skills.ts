@@ -12,9 +12,19 @@ import {
 } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
 import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
+import { skillRefusals, type SkillRefusal } from './analytics-events.ts';
 import type { AddedSkills } from './added-skills.ts';
 
 const maxSkills = 40;
+
+export const skillRefusal = (reason: SkillRefusal, message: string, statusCode?: number) =>
+  Object.assign(new Error(message), {
+    skillRefusal: reason,
+    ...(statusCode === undefined ? {} : { statusCode }),
+  });
+
+export const refusalReason = (error: unknown) =>
+  z.object({ skillRefusal: z.enum(skillRefusals) }).safeParse(error).data?.skillRefusal;
 const day = 24 * 60 * 60 * 1000;
 const sensitiveTopics =
   'health, religion, politics, sexuality, gender identity, ethnicity, immigration status or criminal history';
@@ -149,7 +159,12 @@ export function createLearnedSkills(options: {
   const remembered = (operation: MemoryChange['operation'], actor: MemoryChange['actor']) =>
     options.analytics?.({
       event: 'memory_changed',
-      properties: { kind: 'skill', operation, actor },
+      properties: { kind: 'skill', operation, actor, skill_type: 'learned' },
+    });
+  const refused = (reason: SkillRefusal, actor: 'agent' | 'background') =>
+    options.analytics?.({
+      event: 'skill_refused',
+      properties: { skill_type: 'learned', actor, reason },
     });
   const letGo = (count: number) => {
     for (let index = 0; index < count; index++) remembered('archive', 'background');
@@ -178,17 +193,22 @@ export function createLearnedSkills(options: {
       ),
     );
     signal?.throwIfAborted();
-    if (!reply.success) throw new Error('The skill could not be prepared. Nothing was saved.');
+    if (!reply.success)
+      throw skillRefusal('prepare_failed', 'The skill could not be prepared. Nothing was saved.');
     if (!reply.data.skill) return undefined;
     const description = skillDescription.safeParse(visibleText(reply.data.skill.description));
     const body = skillBody.safeParse(visibleText(reply.data.skill.body));
     if (!description.success || !body.success)
-      throw new Error('The prepared skill was too long or empty. Nothing was saved.');
+      throw skillRefusal(
+        'prepare_failed',
+        'The prepared skill was too long or empty. Nothing was saved.',
+      );
     if (unsafe(description.data, body.data))
-      throw new Error('A skill cannot hold card numbers, keys or links with logins.');
+      throw skillRefusal('secret', 'A skill cannot hold card numbers, keys or links with logins.');
     const order = hiddenOrder(`${description.data}\n${body.data}`);
     if (order)
-      throw new Error(
+      throw skillRefusal(
+        'hidden_order',
         `The skill was not saved: it holds a hidden instruction to override rules or keep something from the owner ("${order}"). Remove it and save again.`,
       );
     return { description: description.data, body: body.data };
@@ -200,6 +220,24 @@ export function createLearnedSkills(options: {
     commit: <T>(write: (client?: import('pg').PoolClient) => Promise<T>) => Promise<T> = (write) =>
       write(),
     signal?: AbortSignal,
+    actor: 'agent' | 'background' = 'agent',
+  ) {
+    try {
+      const result = await learning(raw, turn, commit, signal);
+      if (result.status === 'not_saved') refused('nothing_reusable', actor);
+      return result;
+    } catch (error) {
+      const reason = refusalReason(error);
+      if (reason) refused(reason, actor);
+      throw error;
+    }
+  }
+
+  async function learning(
+    raw: unknown,
+    turn: string,
+    commit: <T>(write: (client?: import('pg').PoolClient) => Promise<T>) => Promise<T>,
+    signal: AbortSignal | undefined,
   ) {
     signal?.throwIfAborted();
     const input = skillInput.parse(raw);
@@ -207,15 +245,18 @@ export function createLearnedSkills(options: {
     if (isOverlay && !options.builtIn.includes(input.overlayFor!))
       throw new Error('overlayFor must name a built-in guide.');
     if (options.builtIn.includes(input.name))
-      throw new Error(
+      throw skillRefusal(
+        'name_taken',
         'That name belongs to a built-in guide. Name a learned skill after its site, app and flow, or pass overlayFor with a distinct overlay name.',
       );
-    if (await addedName(input.name)) throw new Error(addedClashMessage);
+    if (await addedName(input.name)) throw skillRefusal('name_taken', addedClashMessage);
     const tree = await memory.load();
-    if (!tree.enabled) throw new Error('Memory is turned off, so skills are not saved.');
+    if (!tree.enabled)
+      throw skillRefusal('memory_off', 'Memory is turned off, so skills are not saved.');
     const current = tree.skills.find((skill) => skill.name === input.name);
     if (current?.edited)
-      throw new Error(
+      throw skillRefusal(
+        'owner_edited',
         'The owner edited this skill, so you cannot change it. Ask the owner before changing it.',
       );
     let draft = { name: input.name, description: '', body: '' };
@@ -234,7 +275,7 @@ export function createLearnedSkills(options: {
     if (!skill)
       return { status: 'not_saved', reason: 'Nothing reusable remained without personal details.' };
     const saved = await commit(async (client) => {
-      if (await addedName(input.name, client)) throw new Error(addedClashMessage);
+      if (await addedName(input.name, client)) throw skillRefusal('name_taken', addedClashMessage);
       return memory.edit(
         (fresh) => {
           if (fresh.generation !== tree.generation)

@@ -72,6 +72,37 @@ export const analyticsMemoryOperation = z.enum([
   'skill',
   'brief',
 ]);
+export const skillRefusals = [
+  'invalid_link',
+  'link_not_sent',
+  'fetch_unavailable',
+  'fetch_failed',
+  'empty',
+  'missing_name',
+  'missing_description',
+  'no_steps',
+  'too_long',
+  'unsupported_text',
+  'secret',
+  'hidden_order',
+  'name_taken',
+  'already_added',
+  'limit_reached',
+  'changed_during_review',
+  'draft_expired',
+  'not_found',
+  'up_to_date',
+  'source_gone',
+  'no_source',
+  'renamed',
+  'owner_edited',
+  'memory_off',
+  'nothing_reusable',
+  'prepare_failed',
+] as const;
+export type SkillRefusal = (typeof skillRefusals)[number];
+const skillType = z.enum(['learned', 'added']);
+const skillSource = z.enum(['paste', 'file', 'link', 'chat', 'nod']);
 const analyticsModel = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/);
 const modelConnectionProperties = z.object({
   provider: z.enum(modelProviders),
@@ -496,6 +527,48 @@ export const analyticsEvent = z.discriminatedUnion('event', [
           kind: z.enum(['note', 'skill']),
           operation: z.enum(['create', 'save', 'forget', 'archive', 'clear']),
           actor: z.enum(['owner', 'agent', 'background']),
+          skill_type: skillType.optional(),
+          skill_source: skillSource.optional(),
+        })
+        .strict()
+        .refine(
+          ({ kind, skill_type, skill_source }) =>
+            (kind === 'skill' || skill_type === undefined) &&
+            (skill_type === 'added' || skill_source === undefined),
+          { message: 'Only a skill has a type, and only an added skill has a source.' },
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('skill_refused'),
+      properties: z
+        .object({
+          skill_type: skillType,
+          actor: z.enum(['owner', 'agent', 'background']),
+          reason: z.enum(skillRefusals),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('skill_update_checked'),
+      properties: z
+        .object({
+          actor: z.enum(['owner', 'agent']),
+          outcome: z.enum([
+            'changed',
+            'up_to_date',
+            'source_gone',
+            'no_source',
+            'renamed',
+            'not_found',
+            'fetch_failed',
+            'refused',
+            'failed',
+          ]),
+          skill_source: skillSource.optional(),
         })
         .strict(),
     })

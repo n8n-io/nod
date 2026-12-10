@@ -14,16 +14,47 @@ import {
   type AddedSkillPreview,
   type LocalSkill,
 } from '../shared/memory.ts';
-import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
+import type { AnalyticsEvent, CaptureAnalytics, MemoryChange } from './analytics.ts';
+import type { SkillRefusal } from './analytics-events.ts';
 import { channelText } from './channel-text.ts';
 import { plainMarkdown } from './communication.ts';
-import { hiddenOrder, skillSlug, visibleText } from './learned-skills.ts';
+import {
+  hiddenOrder,
+  refusalReason,
+  skillRefusal,
+  skillSlug,
+  visibleText,
+} from './learned-skills.ts';
 import { addedSkillBody, addedSkillDescription, skillName, unsafe } from './memory-tree.ts';
 
 const maxAdded = 40;
 const pasted = 'Pasted in Settings';
 const pastedInChat = 'Pasted in chat';
 const writtenByNod = 'Written by Nod in chat';
+
+type UpdateOutcome = Extract<
+  AnalyticsEvent,
+  { event: 'skill_update_checked' }
+>['properties']['outcome'];
+
+const checkOutcomes: Partial<Record<SkillRefusal, UpdateOutcome>> = {
+  up_to_date: 'up_to_date',
+  source_gone: 'source_gone',
+  no_source: 'no_source',
+  renamed: 'renamed',
+  not_found: 'not_found',
+  invalid_link: 'fetch_failed',
+  fetch_unavailable: 'fetch_failed',
+  fetch_failed: 'fetch_failed',
+};
+
+function sourceKind(source: string) {
+  if (source === pastedInChat) return 'chat';
+  if (source === writtenByNod) return 'nod';
+  if (source.startsWith('https:')) return 'link';
+  if (source.startsWith('~/')) return 'file';
+  return 'paste';
+}
 const draftInput = z.union([
   z.object({ text: z.string().min(1).max(100_000) }).strict(),
   z.object({ url: z.string().min(1).max(2048) }).strict(),
@@ -77,7 +108,10 @@ type Row = {
 export function skillFileUrl(raw: string) {
   const url = URL.parse(raw);
   if (!url || url.protocol !== 'https:' || url.username || url.password)
-    fail('Send an https link to a SKILL.md file or a GitHub folder that holds one.');
+    fail(
+      'invalid_link',
+      'Send an https link to a SKILL.md file or a GitHub folder that holds one.',
+    );
   const parts = url.pathname
     .split('/')
     .filter(Boolean)
@@ -85,25 +119,25 @@ export function skillFileUrl(raw: string) {
       try {
         return decodeURIComponent(part);
       } catch {
-        return fail('The link has a path Nod does not follow.');
+        return fail('invalid_link', 'The link has a path Nod does not follow.');
       }
     });
   if (
     parts.some((part) => part === '.' || part === '..' || part.includes('/') || part.includes('\\'))
   )
-    fail('The link has a path Nod does not follow.');
+    fail('invalid_link', 'The link has a path Nod does not follow.');
   const github = url.hostname === 'github.com' && ['blob', 'tree'].includes(parts[2] ?? '');
   const path = github ? [parts[0], parts[1], ...parts.slice(3)] : parts;
   if (github && parts[2] === 'tree' && path.at(-1) !== 'SKILL.md') path.push('SKILL.md');
   if (path.at(-1) !== 'SKILL.md' || path.length < (github ? 4 : 1))
-    fail('Send a link to a SKILL.md file or a GitHub folder that holds one.');
+    fail('invalid_link', 'Send a link to a SKILL.md file or a GitHub folder that holds one.');
   return github
     ? `https://raw.githubusercontent.com/${path.map(encodeURIComponent).join('/')}`
     : `${url.origin}${url.pathname}`;
 }
 
-function fail(message: string, statusCode = 400): never {
-  throw Object.assign(new Error(message), { statusCode });
+function fail(reason: SkillRefusal, message: string, statusCode = 400): never {
+  throw skillRefusal(reason, message, statusCode);
 }
 
 const hashOf = (skill: { name: string; description: string; body: string; source: string }) =>
@@ -318,26 +352,31 @@ export function skillMessage(preview: AddedSkillPreview) {
 
 export function previewSkill(raw: string, source: string, folder = ''): AddedSkillPreview {
   const text = visibleText(raw.replace(/\r\n?/g, '\n')).trim();
-  if (!text) fail('Paste the text of the skill.');
+  if (!text) fail('empty', 'Paste the text of the skill.');
   const { fields, rest } = frontmatter(text);
   const name = skillName.safeParse(
     skillSlug(fields.get('name') || /^#\s+(.+)$/m.exec(rest)?.[1] || folder),
   );
-  if (!name.success) fail('The skill needs a name. Add a name: line at the top.');
+  if (!name.success) fail('missing_name', 'The skill needs a name. Add a name: line at the top.');
   const described = fields.get('description') ?? '';
   if (!described)
-    fail('The skill needs a line that says when to use it. Add a description: line at the top.');
+    fail(
+      'missing_description',
+      'The skill needs a line that says when to use it. Add a description: line at the top.',
+    );
   const kept = leaveOut(rest);
-  if (!kept.body) fail('The skill has no steps.');
+  if (!kept.body) fail('no_steps', 'The skill has no steps.');
   if (kept.body.length > addedSkillChars)
     fail(
+      'too_long',
       `The skill is ${kept.body.length.toLocaleString('en')} characters. Nod keeps skills up to ${addedSkillChars.toLocaleString('en')}.`,
     );
   const description = addedSkillDescription.safeParse(shortened(described));
   const body = addedSkillBody.safeParse(kept.body);
-  if (!description.success || !body.success) fail('The skill holds characters Nod can’t keep.');
+  if (!description.success || !body.success)
+    fail('unsupported_text', 'The skill holds characters Nod can’t keep.');
   if (unsafe(description.data, body.data))
-    fail('A skill can’t hold card numbers, keys or links with a login.');
+    fail('secret', 'A skill can’t hold card numbers, keys or links with a login.');
   const order = hiddenOrder(`${description.data}\n${body.data}`);
   const skill = { name: name.data, description: description.data, body: body.data, source };
   return {
@@ -379,9 +418,9 @@ function keepable(skill: { name: string; description: string; body: string }) {
     !body.success ||
     visibleText(skill.body) !== skill.body
   )
-    fail('The skill holds text Nod can’t keep. Forget it and add it again.');
+    fail('unsupported_text', 'The skill holds text Nod can’t keep. Forget it and add it again.');
   if (unsafe(description.data, body.data))
-    fail('A skill can’t hold card numbers, keys or links with a login.');
+    fail('secret', 'A skill can’t hold card numbers, keys or links with a login.');
 }
 
 export async function createAddedSkills(
@@ -407,11 +446,55 @@ export async function createAddedSkills(
     );
   `);
   const owner = options.ownerId;
-  const remembered = (operation: MemoryChange['operation'], actor: 'owner' | 'agent' = 'owner') =>
+  const remembered = (
+    operation: MemoryChange['operation'],
+    source: string,
+    actor: 'owner' | 'agent' = 'owner',
+  ) =>
     options.analytics?.({
       event: 'memory_changed',
-      properties: { kind: 'skill', operation, actor },
+      properties: {
+        kind: 'skill',
+        operation,
+        actor,
+        skill_type: 'added',
+        skill_source: sourceKind(source),
+      },
     });
+  async function counted<T>(actor: 'owner' | 'agent', run: () => Promise<T>, signal?: AbortSignal) {
+    try {
+      return await run();
+    } catch (error) {
+      const reason = refusalReason(error);
+      if (reason && !signal?.aborted)
+        options.analytics?.({
+          event: 'skill_refused',
+          properties: { skill_type: 'added', actor, reason },
+        });
+      throw error;
+    }
+  }
+  async function checkUpdate(name: string, actor: 'owner' | 'agent', signal?: AbortSignal) {
+    const current = await row(name).catch(() => undefined);
+    const checked = (outcome: UpdateOutcome) =>
+      options.analytics?.({
+        event: 'skill_update_checked',
+        properties: {
+          actor,
+          outcome,
+          ...(current ? { skill_source: sourceKind(current.source) } : {}),
+        },
+      });
+    try {
+      const result = await refresh(name, signal);
+      checked('changed');
+      return result;
+    } catch (error) {
+      const reason = refusalReason(error);
+      if (!signal?.aborted) checked(reason ? (checkOutcomes[reason] ?? 'refused') : 'failed');
+      throw error;
+    }
+  }
   const rows = async (client: Pick<Pool, 'query'> = pool) =>
     (
       await client.query<Row>(
@@ -452,9 +535,9 @@ export async function createAddedSkills(
 
   async function available(result: AddedSkillPreview, client?: Pick<Pool, 'query'>) {
     const reason = clash(result.name, await options.learnedNames());
-    if (reason) fail(`${reason} Change the name: line.`, 409);
+    if (reason) fail('name_taken', `${reason} Change the name: line.`, 409);
     if ((await names(client)).includes(result.name))
-      fail('A skill with this name already exists. Change the name: line.', 409);
+      fail('name_taken', 'A skill with this name already exists. Change the name: line.', 409);
     return result;
   }
 
@@ -471,7 +554,7 @@ export async function createAddedSkills(
   async function replaceable(result: AddedSkillPreview) {
     const current = await row(result.name);
     if (!current) return available(result);
-    if (same(result, current)) fail('This skill is already added as it is.', 409);
+    if (same(result, current)) fail('already_added', 'This skill is already added as it is.', 409);
     return {
       ...result,
       replaces: {
@@ -536,38 +619,42 @@ export async function createAddedSkills(
   }
 
   async function linkText(url: string, signal?: AbortSignal) {
-    if (!options.fetchText) fail('Nod cannot fetch links here.');
+    if (!options.fetchText) fail('fetch_unavailable', 'Nod cannot fetch links here.');
     return options
       .fetchText(skillFileUrl(url), signal)
       .catch((error: unknown) =>
         fail(
+          'fetch_failed',
           `The link could not be read: ${error instanceof Error ? error.message : String(error)}`,
         ),
       );
   }
 
   async function refresh(name: string, signal?: AbortSignal) {
-    const current = (await row(name)) ?? fail('This skill is no longer in memory.', 404);
+    const current =
+      (await row(name)) ?? fail('not_found', 'This skill is no longer in memory.', 404);
     let result: AddedSkillPreview;
     if (/^https:/.test(current.source))
       result = previewSkill(await linkText(current.source, signal), current.source);
     else {
       const file = (await localFiles()).find((item) => item.path === current.source);
+      if (!file && current.source.startsWith('~/'))
+        fail('source_gone', 'That skill file is no longer in the folder.', 404);
       if (!file)
         fail(
-          current.source.startsWith('~/')
-            ? 'That skill file is no longer in the folder.'
-            : 'This skill was pasted in, so it has no link or file to check. Paste the new version under Import.',
+          'no_source',
+          'This skill was pasted in, so it has no link or file to check. Paste the new version under Import.',
           404,
         );
       result = previewSkill(await readFile(file.file, 'utf8'), file.path, file.folder);
     }
     if (result.name !== current.name)
       fail(
+        'renamed',
         `Its source now holds a skill named ${result.name}. Add that one under Import instead.`,
         409,
       );
-    if (same(result, current)) fail('This skill is up to date.', 409);
+    if (same(result, current)) fail('up_to_date', 'This skill is up to date.', 409);
     return replaceable(result);
   }
 
@@ -575,7 +662,7 @@ export async function createAddedSkills(
     if ('text' in input) return { text: input.text, source: pasted, folder: '' };
     const match =
       (await localFiles()).find((item) => item.path === input.path) ??
-      fail('That skill file is no longer in the folder.', 404);
+      fail('source_gone', 'That skill file is no longer in the folder.', 404);
     return { text: await readFile(match.file, 'utf8'), source: match.path, folder: match.folder };
   }
 
@@ -593,7 +680,16 @@ export async function createAddedSkills(
     signal?: AbortSignal,
   ) {
     const input = draftInput.parse(raw);
-    if ('name' in input) return saveDraft(await refresh(input.name, signal), lock);
+    if ('name' in input) return saveDraft(await checkUpdate(input.name, 'agent', signal), lock);
+    return counted('agent', () => offer(input, turn, lock, signal), signal);
+  }
+
+  async function offer(
+    input: Exclude<z.infer<typeof draftInput>, { name: string }>,
+    turn: { threadId: string; turnId: string },
+    lock: <T>(operation: (client: Pick<Pool, 'query'>) => Promise<T>) => Promise<T>,
+    signal?: AbortSignal,
+  ) {
     const said = (
       await pool.query<{ text: string }>(
         `SELECT m.text FROM messages m JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id AND t.source='user'
@@ -609,7 +705,7 @@ export async function createAddedSkills(
         `(?:^|[\\s<(\\["'])${input.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[.,!?;:]*(?:$|[\\s>)\\]"']))`,
       );
       if (!said.some((message) => link.test(message)))
-        fail('Nod fetches a skill only from a link the owner sent in this chat.');
+        fail('link_not_sent', 'Nod fetches a skill only from a link the owner sent in this chat.');
       text = await linkText(input.url, signal);
       source = input.url;
     } else {
@@ -623,8 +719,9 @@ export async function createAddedSkills(
     try {
       result = await replaceable(previewSkill(text, source));
     } catch (error) {
-      if (error instanceof Error && /Nod keeps skills up to/.test(error.message))
+      if (error instanceof Error && refusalReason(error) === 'too_long')
         fail(
+          'too_long',
           `${error.message} Offer the owner a shorter version and add that text instead. It will show as written by Nod.`,
         );
       throw error;
@@ -633,6 +730,7 @@ export async function createAddedSkills(
       const order = hiddenOrder(`${result.description}\n${result.body}`);
       if (order)
         fail(
+          'hidden_order',
           `The skill was not offered: it holds a hidden instruction to override rules or keep something from the owner ("${order}").`,
         );
     }
@@ -680,7 +778,7 @@ export async function createAddedSkills(
         [owner, input.draftId],
       )
     ).rows[0];
-    if (!row) fail('This skill is no longer waiting to be added.', 404);
+    if (!row) fail('draft_expired', 'This skill is no longer waiting to be added.', 404);
     const skill = row.preview;
     keepable(skill);
     if (skill.replaces) {
@@ -691,14 +789,18 @@ export async function createAddedSkills(
         )
       ).rows[0];
       if (!current || skill.hash !== input.hash || replacing(skill, current) !== input.hash)
-        fail('The skill you added changed after you reviewed this. Ask again.', 409);
+        fail(
+          'changed_during_review',
+          'The skill you added changed after you reviewed this. Ask again.',
+          409,
+        );
       return skill;
     }
     if (hashOf(skill) !== input.hash || skill.hash !== input.hash)
-      fail('The skill changed after you reviewed it.', 409);
+      fail('changed_during_review', 'The skill changed after you reviewed it.', 409);
     await available(skill, client);
     if ((await names(client)).length >= maxAdded)
-      fail(`You have ${maxAdded} added skills. Forget one first.`);
+      fail('limit_reached', `You have ${maxAdded} added skills. Forget one first.`);
     return skill;
   }
 
@@ -727,22 +829,31 @@ export async function createAddedSkills(
         ],
       );
       if (!updated.rowCount)
-        fail('The skill you added changed after you reviewed this. Ask again.', 409);
-      remembered('save', 'agent');
+        fail(
+          'changed_during_review',
+          'The skill you added changed after you reviewed this. Ask again.',
+          409,
+        );
+      remembered('save', kept.source, 'agent');
       return { updated: skill.name };
     }
     await client.query(
       'INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES($1,$2,$3,$4,$5,$6)',
       [owner, kept.name, kept.description, kept.body, kept.source, hashOf(kept)],
     );
-    remembered('create', 'agent');
+    remembered('create', kept.source, 'agent');
     return { added: skill.name };
   }
 
   async function add(raw: unknown) {
     const { hash, ...input } = addInput.parse(raw);
     const skill = await preview(input);
-    if (skill.hash !== hash) fail('The skill changed after you reviewed it. Review it again.', 409);
+    if (skill.hash !== hash)
+      fail(
+        'changed_during_review',
+        'The skill changed after you reviewed it. Review it again.',
+        409,
+      );
     const kept = {
       name: skill.name,
       description: skill.description,
@@ -765,26 +876,33 @@ export async function createAddedSkills(
           skill.replaces.source,
         ],
       );
-      if (!updated.rowCount) fail('The skill changed after you reviewed it. Review it again.', 409);
-      remembered('save');
+      if (!updated.rowCount)
+        fail(
+          'changed_during_review',
+          'The skill changed after you reviewed it. Review it again.',
+          409,
+        );
+      remembered('save', kept.source);
       return skill.name;
     }
     if ((await names()).length >= maxAdded)
-      fail(`You have ${maxAdded} added skills. Forget one first.`);
+      fail('limit_reached', `You have ${maxAdded} added skills. Forget one first.`);
     const saved = await pool.query(
       `INSERT INTO added_skills(owner_id,name,description,body,source,hash) VALUES($1,$2,$3,$4,$5,$6)
        ON CONFLICT DO NOTHING`,
       [owner, kept.name, kept.description, kept.body, kept.source, hashOf(kept)],
     );
-    if (!saved.rowCount) fail('A skill with this name already exists. Change the name: line.', 409);
-    remembered('create');
+    if (!saved.rowCount)
+      fail('name_taken', 'A skill with this name already exists. Change the name: line.', 409);
+    remembered('create', kept.source);
     return skill.name;
   }
 
   async function confirm(name: string, raw: unknown) {
     const { hash } = confirmInput.parse(raw);
-    const skill = (await row(name)) ?? fail('This skill is no longer in memory.', 404);
-    if (hashOf(skill) !== hash) fail('The skill changed. Review it again.', 409);
+    const skill = (await row(name)) ?? fail('not_found', 'This skill is no longer in memory.', 404);
+    if (hashOf(skill) !== hash)
+      fail('changed_during_review', 'The skill changed. Review it again.', 409);
     keepable(skill);
     await pool.query('UPDATE added_skills SET hash=$3 WHERE owner_id=$1 AND name=$2', [
       owner,
@@ -795,12 +913,12 @@ export async function createAddedSkills(
   }
 
   async function forget(name: string) {
-    const removed = await pool.query('DELETE FROM added_skills WHERE owner_id=$1 AND name=$2', [
-      owner,
-      skillName.parse(name),
-    ]);
-    if (!removed.rowCount) fail('This skill is no longer in memory.', 404);
-    remembered('forget');
+    const removed = await pool.query<{ source: string }>(
+      'DELETE FROM added_skills WHERE owner_id=$1 AND name=$2 RETURNING source',
+      [owner, skillName.parse(name)],
+    );
+    if (!removed.rows[0]) fail('not_found', 'This skill is no longer in memory.', 404);
+    remembered('forget', removed.rows[0].source);
   }
 
   async function clear(client?: PoolClient) {
@@ -843,13 +961,19 @@ export async function createAddedSkills(
     list,
     names,
     local,
-    preview,
+    preview: async (raw: unknown) => {
+      const input = previewInput.parse(raw);
+      return 'name' in input
+        ? checkUpdate(input.name, 'owner')
+        : counted('owner', () => preview(input));
+    },
     draft,
     checkDraft,
-    addDraft,
-    add,
-    confirm,
-    forget,
+    addDraft: (raw: unknown, client?: Pick<Pool, 'query'>) =>
+      counted('agent', () => addDraft(raw, client)),
+    add: (raw: unknown) => counted('owner', () => add(raw)),
+    confirm: (name: string, raw: unknown) => counted('owner', () => confirm(name, raw)),
+    forget: (name: string) => counted('owner', () => forget(name)),
     clear,
     index,
     read,
