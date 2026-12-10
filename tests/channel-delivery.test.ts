@@ -16,15 +16,26 @@ import type {
 } from '../src/ports/channel-settings.ts';
 import type {
   ChannelPairingRequest,
+  InboundApproval,
   InboundMessage,
   InboundReaction,
   MessagingTransport,
+  TapResult,
 } from '../src/ports/messaging.ts';
 import { MessagingConnectionError } from '../src/ports/messaging.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import { createFeishuTransport, type FeishuChannel } from '../src/providers/feishu/index.ts';
 import { feishuEmojiType, feishuReaction } from '../src/providers/feishu/reactions.ts';
+import {
+  feishuAnsweredCard,
+  feishuApprovalCard,
+  feishuChoiceCard,
+  feishuChosenLabel,
+  feishuLocale,
+  feishuTap,
+  feishuTapText,
+} from '../src/providers/feishu/cards.ts';
 import {
   createFeishuRegistration,
   createFeishuSetupVerifier,
@@ -435,6 +446,8 @@ test(
           addReaction: async () => 'reaction',
           removeReaction: async () => {},
           rawClient: { im: { v1: { messageReaction: { list: async () => ({}) } } } },
+          updateCard: async () => {},
+          fetchRawMessage: async () => [],
         }) as FeishuChannel,
     });
     const signals: AbortSignal[] = [];
@@ -2063,8 +2076,12 @@ function feishuFixture(
   send: FeishuChannel['send'],
   connect: FeishuChannel['connect'] = async () => {},
   permissions = '',
+  extra: Partial<Parameters<typeof createFeishuTransport>[0]> = {},
 ) {
   const events = new EventEmitter();
+  const handlers = new Map<string, (event: unknown) => unknown>();
+  const updates: { messageId: string; card: object }[] = [];
+  const fetched: Record<string, object> = {};
   type Item = {
     message: string;
     reaction_id: string;
@@ -2094,15 +2111,24 @@ function feishuFixture(
       FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
       FEISHU_PERMISSIONS: permissions,
     },
+    ...extra,
     createChannel: () =>
       ({
         on: (name: string, handler: Parameters<typeof events.on>[1]) => {
+          handlers.set(name, handler);
           events.on(name, handler);
           return () => events.off(name, handler);
         },
         connect,
         disconnect: async () => {},
         send,
+        updateCard: async (messageId: string, card: object) => {
+          updates.push({ messageId, card });
+        },
+        fetchRawMessage: async (messageId: string) =>
+          fetched[messageId]
+            ? [{ msg_type: 'interactive', body: { content: JSON.stringify(fetched[messageId]) } }]
+            : [],
         addReaction: async (message: string, type: string) => {
           requests.push(`add ${type}`);
           return store(message, type, { operator_id: 'cli_fixture', operator_type: 'app' })
@@ -2174,7 +2200,16 @@ function feishuFixture(
     reactions
       .filter((item) => item.message === messageId && item.operator.operator_type === 'app')
       .map((item) => item.reaction_type.emoji_type);
-  return { transport, receive, react, bot, reactions, requests, store };
+  const tap = (messageId: string, value: unknown, openId = 'ou_owner', chatId = 'oc_private') =>
+    handlers.get('cardAction')?.({
+      messageId,
+      chatId,
+      operator: { openId },
+      action: { value, tag: 'button' },
+    }) as Promise<
+      { toast?: { content: string }; card?: { type: string; data: object } } | undefined
+    >;
+  return { transport, receive, react, bot, reactions, requests, store, tap, updates, fetched };
 }
 
 test('only Feishu THUMBSUP and ThumbsDown become the reactions that answer approvals', () => {
@@ -2188,6 +2223,153 @@ test('only Feishu THUMBSUP and ThumbsDown become the reactions that answer appro
   assert.equal(feishuEmojiType('❤️'), 'HEART');
   assert.equal(feishuEmojiType('👀'), 'Get');
   assert.equal(feishuEmojiType('🦄'), undefined);
+});
+
+test('Feishu buttons carry only the answer, never the approval, and follow the owner language', () => {
+  const card = feishuApprovalCard('Can I submit the **synthetic** form?', {
+    approve: 'Submit form',
+    decline: 'Cancel',
+  });
+  const values = JSON.stringify(card).match(/"value":\{[^}]*\}/g);
+  assert.deepEqual(values, ['"value":{"nod":"approve"}', '"value":{"nod":"decline"}']);
+  const interactionId = randomUUID();
+  const choice = feishuChoiceCard('Which tea?', {
+    id: interactionId,
+    options: [{ label: 'Green' }, { label: 'x'.repeat(80) }],
+  });
+  assert.equal(feishuChosenLabel(choice, { nod: 'pick', id: interactionId, index: 0 }), '1. Green');
+  assert.equal(
+    Array.from(feishuChosenLabel(choice, { nod: 'pick', id: interactionId, index: 1 }) ?? '')
+      .length,
+    60,
+  );
+  for (const value of [
+    { nod: 'approve', approvalId: randomUUID() },
+    { nod: 'pick', id: 'not-a-uuid', index: 0 },
+    { nod: 'pick', id: interactionId, index: 6 },
+    { nod: 'pick', id: interactionId, index: 1, action: 'NOD_browser' },
+    'approve',
+    null,
+  ])
+    assert.equal(feishuTap(value), undefined, JSON.stringify(value));
+  assert.deepEqual(feishuTap({ nod: 'decline' }), { nod: 'decline' });
+  assert.equal(feishuLocale('zh-CN'), 'zh');
+  assert.equal(feishuLocale('en-GB'), 'en');
+  assert.equal(feishuLocale(null), 'en');
+  assert.match(feishuTapText('recorded', 'zh'), /已记录/);
+  const answered = feishuAnsweredCard(card, 'recorded', 'Submit form', 'zh');
+  assert.doesNotMatch(JSON.stringify(answered), /"tag":"button"/);
+  assert.match(JSON.stringify(answered), /已选择：Submit form/);
+  assert.match(JSON.stringify(answered), /\*\*synthetic\*\*/);
+});
+
+test('Feishu sends short approvals and choices as cards and everything else as text', async () => {
+  const sent: object[] = [];
+  const send: FeishuChannel['send'] = async (_to, input) => {
+    sent.push(input);
+    return { messageId: `om_${sent.length}` };
+  };
+  const base = { channelId: 'feishu', accountId: 'cli_fixture', threadId: 'oc_private' };
+  const approval = { approve: 'Send', decline: 'Cancel' };
+  const upgraded = feishuFixture(send, undefined, '2');
+  assert.equal(upgraded.transport.channels[0]!.buttons, true);
+  const card = await upgraded.transport.post({ ...base, text: 'Can I send it?', approval });
+  assert.deepEqual(card, { id: 'om_1', ids: ['om_1'], approvalButtons: true });
+  assert.ok('card' in sent[0]!);
+  const choice = await upgraded.transport.post({
+    ...base,
+    text: 'Which tea?',
+    interaction: { id: randomUUID(), options: [{ label: 'Green' }] },
+  });
+  assert.equal(choice.approvalButtons, true);
+  const long = await upgraded.transport.post({ ...base, text: 'x'.repeat(3600), approval });
+  assert.equal(long.approvalButtons, undefined);
+  assert.ok('markdown' in sent[2]!);
+
+  const earlier = feishuFixture(send);
+  assert.equal(earlier.transport.channels[0]!.buttons, undefined);
+  const text = await earlier.transport.post({ ...base, text: 'Can I send it?', approval });
+  assert.equal(text.approvalButtons, undefined);
+  assert.ok('markdown' in sent[3]!);
+});
+
+test('Feishu answers a tap within the time limit and updates the card when the answer is late', async () => {
+  const send: FeishuChannel['send'] = async () => ({ messageId: 'om_question' });
+  const base = { channelId: 'feishu', accountId: 'cli_fixture', threadId: 'oc_private' };
+  const feishu = feishuFixture(send, undefined, '2', {
+    locale: async () => 'zh-CN',
+    tapWaitMs: 100,
+  });
+  await feishu.transport.post({
+    ...base,
+    text: 'Pause the reminder?',
+    approval: { approve: 'Pause reminder', decline: 'Cancel' },
+  });
+  const approvals: InboundApproval[] = [];
+  let outcome: TapResult = 'recorded';
+  let delay = 0;
+  const process = () =>
+    feishu.transport.poll!(
+      async () => {},
+      undefined,
+      undefined,
+      async (approval) => {
+        approvals.push(approval);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        await approval.acknowledge(outcome);
+      },
+    );
+  await process();
+
+  assert.equal(await feishu.tap('om_question', { nod: 'approve' }, 'ou_other'), undefined);
+  assert.equal(await feishu.tap('om_question', { nod: 'approve', approvalId: 'x' }), undefined);
+  assert.equal(
+    await feishu.tap('om_question', { nod: 'approve' }, 'ou_owner', 'not-a-chat'),
+    undefined,
+  );
+  await process();
+  assert.equal(approvals.length, 0);
+
+  const recorded = feishu.tap('om_question', { nod: 'approve' });
+  await process();
+  const response = await recorded;
+  assert.equal(approvals[0]!.approved, true);
+  assert.equal(approvals[0]!.threadId, 'oc_private');
+  assert.match(response?.toast?.content ?? '', /已记录/);
+  assert.doesNotMatch(JSON.stringify(response?.card), /"tag":"button"/);
+  assert.match(JSON.stringify(response?.card), /已选择：Pause reminder/);
+
+  outcome = 'retry';
+  const retried = feishu.tap('om_question', { nod: 'decline' });
+  await process();
+  const retry = await retried;
+  assert.match(retry?.toast?.content ?? '', /稍后再点/);
+  assert.equal(retry?.card, undefined);
+
+  outcome = 'answered';
+  delay = 300;
+  const late = feishu.tap('om_question', { nod: 'decline' });
+  const processing = process();
+  assert.match((await late)?.toast?.content ?? '', /正在确认/);
+  await processing;
+  await until(() => feishu.updates.length === 1);
+  assert.equal(feishu.updates[0]!.messageId, 'om_question');
+  assert.match(JSON.stringify(feishu.updates[0]!.card), /已在别处回答/);
+
+  const restarted = feishuFixture(send, undefined, '2', { tapWaitMs: 100 });
+  restarted.fetched.om_question = feishuApprovalCard('Pause the reminder?', {
+    approve: 'Pause reminder',
+    decline: 'Cancel',
+  });
+  await restarted.transport.poll!(async () => {});
+  const fetched = restarted.tap('om_question', { nod: 'decline' });
+  await restarted.transport.poll!(
+    async () => {},
+    undefined,
+    undefined,
+    async (approval) => approval.acknowledge('recorded'),
+  );
+  assert.match(JSON.stringify((await fetched)?.card), /Chosen: Cancel/);
 });
 
 test('Feishu keeps one Nod reaction per message and leaves the owner reactions alone', async () => {
@@ -2278,6 +2460,119 @@ test('Feishu passes on only the owner reactions it can map, and what remains aft
   assert.deepEqual(ignored, []);
   assert.deepEqual(earlier.requests, []);
 });
+
+test(
+  'Feishu card buttons answer the exact approval once and pick the tapped choice',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 20_000 },
+  async (t) => {
+    const { pool, threadId, create, reply } = await outboxFixture(t, undefined, 'feishu');
+    let sent = 0;
+    const feishu = feishuFixture(async () => ({ messageId: `om_nod_${++sent}` }), undefined, '2', {
+      tapWaitMs: 2000,
+    });
+    const accepted: { approvalId: string; approved: boolean }[] = [];
+    const chosen: string[][] = [];
+    const channels = await create({
+      transport: feishu.transport,
+      acceptApproval: async (client, input) => {
+        accepted.push({ approvalId: input.approvalId, approved: input.approved });
+        await client.query("UPDATE approvals SET status='confirmed' WHERE id=$1", [
+          input.approvalId,
+        ]);
+      },
+      acceptInteraction: async (client, input) => {
+        chosen.push(input.choiceIds);
+        const turnId = randomUUID();
+        await client.query(
+          "INSERT INTO turns(id,owner_id,thread_id,source_id,channel) VALUES($1,'local-development',$2,$3,$4)",
+          [turnId, input.threadId, input.sourceId, input.channel],
+        );
+        return turnId;
+      },
+    });
+    await channels.drain();
+    feishu.receive('om_request', 'Pause the synthetic reminder, but ask me first');
+    await channels.drain();
+    const { turn_id: turnId } = (
+      await pool.query('SELECT turn_id FROM channel_inbox WHERE source_id=$1', [
+        'channel:feishu:cli_fixture:om_request',
+      ])
+    ).rows[0];
+    await pool.query("UPDATE turns SET status='running' WHERE id=$1", [turnId]);
+    await pool.query(`CREATE TABLE approvals(
+      id uuid PRIMARY KEY, owner_id text NOT NULL, turn_id uuid NOT NULL, thread_id uuid NOT NULL,
+      confirmation_message_id uuid NOT NULL, status text NOT NULL, action text NOT NULL,
+      title text, decline text
+    )`);
+    const question = randomUUID();
+    const approvalId = randomUUID();
+    await reply(turnId, 'Pause the synthetic reminder?', question, 0);
+    await pool.query(
+      `INSERT INTO approvals(id,owner_id,turn_id,thread_id,confirmation_message_id,status,action,title,decline)
+       VALUES($1,'local-development',$2,$3,$4,'pending','NOD_schedule_pause','Pause reminder','Cancel')`,
+      [approvalId, turnId, threadId, question],
+    );
+    await channels.drain();
+    await until(
+      async () =>
+        (
+          await pool.query(
+            "SELECT 1 FROM channel_outbox WHERE message_id=$1 AND state='sent' AND approval_delivery='buttons'",
+            [question],
+          )
+        ).rowCount === 1,
+    );
+
+    const first = await feishu.tap('om_nod_1', { nod: 'approve' });
+    assert.deepEqual(accepted, [{ approvalId, approved: true }]);
+    assert.equal(first?.toast?.content, 'Answer recorded.');
+    assert.match(JSON.stringify(first?.card), /Chosen: Pause reminder/);
+    const again = await feishu.tap('om_nod_1', { nod: 'approve' });
+    assert.equal(again?.toast?.content, 'This was already answered.');
+    assert.equal(accepted.length, 1);
+
+    await pool.query(
+      'CREATE TABLE tasks(id uuid PRIMARY KEY,owner_id text NOT NULL,revision integer)',
+    );
+    await pool.query(`CREATE TABLE card_interactions(
+      id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL, message_id uuid NOT NULL,
+      turn_id uuid, session_id uuid NOT NULL, task_id uuid, task_revision integer,
+      options jsonb NOT NULL, multiple boolean NOT NULL DEFAULT false, status text NOT NULL DEFAULT 'open',
+      selected_option_ids jsonb, valid_until timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    const choice = randomUUID();
+    const interactionId = randomUUID();
+    await reply(turnId, 'Which synthetic tea?', choice, 1);
+    await pool.query(
+      `INSERT INTO card_interactions(id,owner_id,thread_id,message_id,session_id,options)
+       VALUES($1,'local-development',$2,$3,$2,$4)`,
+      [
+        interactionId,
+        threadId,
+        choice,
+        JSON.stringify([
+          { id: 'green', label: 'Green' },
+          { id: 'oolong', label: 'Oolong' },
+        ]),
+      ],
+    );
+    await channels.drain();
+    await until(
+      async () =>
+        (
+          await pool.query("SELECT 1 FROM channel_outbox WHERE message_id=$1 AND state='sent'", [
+            choice,
+          ])
+        ).rowCount === 1,
+    );
+    const picked = await feishu.tap('om_nod_2', { nod: 'pick', id: interactionId, index: 1 });
+    assert.deepEqual(chosen, [['oolong']]);
+    assert.equal(picked?.toast?.content, 'Answer recorded.');
+    assert.match(JSON.stringify(picked?.card), /Chosen: 2\. Oolong/);
+    await channels.close();
+  },
+);
 
 test(
   'a Feishu THUMBSUP reaches Nod only on a message Nod sent to the owner',

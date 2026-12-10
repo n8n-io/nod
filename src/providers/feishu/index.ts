@@ -1,6 +1,8 @@
 import {
   createLarkChannel,
   LarkChannelError,
+  type CardActionEvent,
+  type CardActionResponse,
   type LarkChannelOptions,
   type NormalizedMessage,
   type ReactionEvent,
@@ -13,13 +15,27 @@ import {
   feishuPermissions,
 } from '../../ports/channel-settings.ts';
 import type {
+  InboundApproval,
+  InboundInteraction,
   InboundMessage,
   InboundReaction,
   MessagingAttachment,
   MessagingChannel,
   MessagingTransport,
+  TapResult,
 } from '../../ports/messaging.ts';
 import { feishuText } from '../chat-sdk/format.ts';
+import {
+  feishuAnsweredCard,
+  feishuApprovalCard,
+  feishuChoiceCard,
+  feishuChosenLabel,
+  feishuLocale,
+  feishuTap,
+  feishuTapText,
+  type FeishuLocale,
+  type FeishuTap,
+} from './cards.ts';
 import { feishuEmojiType, feishuReaction } from './reactions.ts';
 
 type FeishuReactionItem = {
@@ -33,15 +49,21 @@ export type FeishuChannel = {
   on(event: 'message', handler: (message: NormalizedMessage) => void): () => void;
   on(event: 'reject', handler: (event: RejectEvent) => void): () => void;
   on(event: 'reaction', handler: (event: ReactionEvent) => void): () => void;
+  on(
+    event: 'cardAction',
+    handler: (event: CardActionEvent) => Promise<CardActionResponse | undefined>,
+  ): () => void;
   on(event: 'reconnecting' | 'reconnected', handler: () => void): () => void;
   on(event: 'error', handler: (error: Error) => void): () => void;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   send(
     to: string,
-    input: { markdown: string } | { text: string },
+    input: { markdown: string } | { text: string } | { card: object },
     options?: { replyTo?: string },
   ): Promise<{ messageId: string; chunkIds?: string[] }>;
+  updateCard(messageId: string, card: object): Promise<void>;
+  fetchRawMessage(messageId: string): Promise<{ msg_type?: string; body?: { content?: string } }[]>;
   addReaction(messageId: string, emojiType: string): Promise<string>;
   removeReaction(messageId: string, reactionId: string): Promise<void>;
   rawClient: {
@@ -92,6 +114,7 @@ export function feishuChannelOptions(configuration: {
       respondToMentionAll: false,
     },
     safety: {
+      dedup: { ttl: 10_000 },
       chatQueue: { enabled: false, mergeWhileBusy: false },
       batch: { text: { delayMs: 0, maxMessages: 1 } },
     },
@@ -195,9 +218,12 @@ export function createFeishuTransport(options: {
   createChannel?: (options: LarkChannelOptions) => FeishuChannel;
   onDrop?: (drop: FeishuDrop) => void;
   retryMs?: number;
+  locale?: () => Promise<string | null | undefined>;
+  tapWaitMs?: number;
 }): MessagingTransport {
   const { enabled, values, missing } = configuration(options.environment);
   const configured = enabled && !missing.length;
+  const upgraded = configured && values.permissions >= feishuPermissions;
   const channel: MessagingChannel = {
     id: 'feishu',
     status: !enabled ? 'disabled' : configured ? 'configured' : 'setup_required',
@@ -205,14 +231,18 @@ export function createFeishuTransport(options: {
     ...(configured ? { accountId: values.appId } : {}),
     allowedSenderIds: configured ? [values.allowedOpenId] : [],
     ...(configured ? { available: false } : {}),
+    ...(upgraded ? { buttons: true } : {}),
   };
   const incoming: (
-    | { message: InboundMessage; reaction?: undefined }
-    | { reaction: InboundReaction; message?: undefined }
+    | { kind: 'message'; value: InboundMessage }
+    | { kind: 'reaction'; value: InboundReaction }
+    | { kind: 'approval'; value: InboundApproval }
+    | { kind: 'interaction'; value: InboundInteraction }
   )[] = [];
   const drops = new Map<string, { at: number; suppressed: number }>();
   const secrets = [values.appSecret];
-  const reactions = configured && values.permissions >= feishuPermissions;
+  const reactions = upgraded;
+  const cards = new Map<string, object>();
   const createChannel: (options: LarkChannelOptions) => FeishuChannel =
     options.createChannel ?? createLarkChannel;
   let client: FeishuChannel | undefined;
@@ -239,7 +269,7 @@ export function createFeishuTransport(options: {
       return drop('bot');
     if (message.senderId !== values.allowedOpenId) return drop('other_sender');
     if (!message.messageId || !message.chatId) return drop('invalid');
-    incoming.push({ message: feishuInbound(message, values.appId) });
+    incoming.push({ kind: 'message', value: feishuInbound(message, values.appId) });
     inputListener?.();
   }
   async function listReactions(current: FeishuChannel, messageId: string) {
@@ -279,7 +309,8 @@ export function createFeishuTransport(options: {
     } else reaction = await remainingReaction(event.messageId).catch(() => null);
     if (closed) return;
     incoming.push({
-      reaction: {
+      kind: 'reaction',
+      value: {
         channelId: 'feishu',
         accountId: values.appId,
         senderId: values.allowedOpenId,
@@ -291,6 +322,111 @@ export function createFeishuTransport(options: {
   }
   function reacted(event: ReactionEvent) {
     reactionEvents = reactionEvents.then(() => reactionEvent(event)).catch(() => {});
+  }
+  function remember(messageId: string, card: object) {
+    cards.delete(messageId);
+    cards.set(messageId, card);
+    if (cards.size > 200) cards.delete(cards.keys().next().value!);
+  }
+  async function sentCard(messageId: string) {
+    const saved = cards.get(messageId);
+    if (saved) return saved;
+    const item = (await sender().fetchRawMessage(messageId))[0];
+    if (item?.msg_type !== 'interactive' || !item.body?.content) return undefined;
+    return JSON.parse(item.body.content) as unknown;
+  }
+  async function answered(
+    messageId: string,
+    tap: FeishuTap,
+    result: TapResult,
+    locale: FeishuLocale,
+  ) {
+    if (result !== 'recorded' && result !== 'answered' && result !== 'expired') return undefined;
+    const original = await sentCard(messageId).catch(() => undefined);
+    const card = feishuAnsweredCard(original, result, feishuChosenLabel(original, tap), locale);
+    if (card) remember(messageId, card);
+    return card;
+  }
+  async function tapped(event: CardActionEvent): Promise<CardActionResponse | undefined> {
+    if (closed || !upgraded) return undefined;
+    if (event.operator?.openId !== values.allowedOpenId) {
+      drop('other_sender');
+      return undefined;
+    }
+    const tap = feishuTap(event.action?.value);
+    if (
+      !tap ||
+      !/^oc_[A-Za-z0-9_-]+$/.test(event.chatId ?? '') ||
+      !/^om_[A-Za-z0-9_-]+$/.test(event.messageId ?? '')
+    ) {
+      drop('invalid');
+      return undefined;
+    }
+    const locale = (options.locale?.() ?? Promise.resolve(undefined)).then(feishuLocale, () =>
+      feishuLocale(undefined),
+    );
+    let settle: (result: TapResult) => void = () => {};
+    const result = new Promise<TapResult>((resolve) => {
+      settle = resolve;
+    });
+    const route = {
+      channelId: 'feishu',
+      accountId: values.appId,
+      senderId: values.allowedOpenId,
+      threadId: event.chatId,
+      messageId: event.messageId,
+    };
+    if (tap.nod === 'pick')
+      incoming.push({
+        kind: 'interaction',
+        value: {
+          ...route,
+          interactionId: tap.id,
+          optionIndex: tap.index,
+          acknowledge: async (outcome) => settle(outcome),
+        },
+      });
+    else
+      incoming.push({
+        kind: 'approval',
+        value: {
+          ...route,
+          approved: tap.nod === 'approve',
+          acknowledge: async (outcome) => settle(outcome),
+        },
+      });
+    inputListener?.();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const first = await Promise.race([
+      result,
+      new Promise<'late'>((resolve) => {
+        timer = setTimeout(() => resolve('late'), options.tapWaitMs ?? 2500);
+      }),
+    ]);
+    clearTimeout(timer);
+    const language = await locale;
+    if (first === 'late') {
+      void result
+        .then(async (outcome) => {
+          const card = await answered(event.messageId, tap, outcome, language);
+          if (card && !closed) await sender().updateCard(event.messageId, card);
+        })
+        .catch(() => {});
+      return { toast: { type: 'info', content: feishuTapText('checking', language) } };
+    }
+    const card = await answered(event.messageId, tap, first, language);
+    return {
+      toast: {
+        type:
+          first === 'recorded'
+            ? 'success'
+            : first === 'answered' || first === 'expired'
+              ? 'info'
+              : 'warning',
+        content: feishuTapText(first, language),
+      },
+      ...(card ? { card: { type: 'raw', data: card } } : {}),
+    };
   }
   function rejected(event: RejectEvent) {
     drop(
@@ -309,6 +445,7 @@ export function createFeishuTransport(options: {
     current.on('message', receive);
     current.on('reject', rejected);
     current.on('reaction', reacted);
+    current.on('cardAction', tapped);
     current.on('reconnecting', () => {
       if (client === current) channel.available = false;
     });
@@ -358,12 +495,15 @@ export function createFeishuTransport(options: {
     onInput(listener) {
       inputListener = listener;
     },
-    async poll(accept, _pair, react) {
+    async poll(accept, _pair, react, approve, interact) {
       await start();
       while (!closed && incoming.length) {
         const next = incoming[0]!;
-        if (next.message) await accept(next.message);
-        else await react?.(next.reaction);
+        if (next.kind === 'message') await accept(next.value);
+        else if (next.kind === 'reaction') await react?.(next.value);
+        else if (next.kind === 'approval')
+          await (approve ? approve(next.value) : next.value.acknowledge('unavailable'));
+        else await (interact ? interact(next.value) : next.value.acknowledge('unavailable'));
         incoming.shift();
       }
     },
@@ -380,6 +520,29 @@ export function createFeishuTransport(options: {
         text = [text, notice ? feishuText(notice) : ''].filter(Boolean).join('\n\n');
       }
       if (!text.trim()) throw new Error('The Feishu message is empty.');
+      const card =
+        upgraded && !input.attachments?.length && text.length <= 3500
+          ? input.approval
+            ? feishuApprovalCard(text, input.approval)
+            : input.interaction
+              ? feishuChoiceCard(text, input.interaction)
+              : undefined
+          : undefined;
+      if (card) {
+        let sent: { messageId: string };
+        try {
+          sent = await sender().send(
+            input.threadId,
+            { card },
+            input.replyToMessageId ? { replyTo: input.replyToMessageId } : {},
+          );
+        } catch (error) {
+          throw feishuFailure('Feishu delivery', error, secrets);
+        }
+        if (!sent.messageId) throw new Error('Feishu delivery was not confirmed.');
+        remember(sent.messageId, card);
+        return { id: sent.messageId, ids: [sent.messageId], approvalButtons: true };
+      }
       let result: { messageId: string; chunkIds?: string[] };
       try {
         result = await sender().send(

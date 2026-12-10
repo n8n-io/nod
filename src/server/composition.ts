@@ -655,6 +655,7 @@ export function createDefaultAdapters(
             environment: configured,
             onDrop: (drop) =>
               logFailure('channel_message_dropped', null, { provider: 'feishu', ...drop }),
+            locale: async () => (await voicePreferences.get()).locale,
           }),
         );
       },

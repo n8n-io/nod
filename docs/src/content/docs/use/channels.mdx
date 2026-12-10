@@ -118,7 +118,7 @@ Select **Disconnect** in **Manage Feishu** to remove the connection; Nod asks yo
 
 A Nod app created by an earlier version of Nod doesn't have the card button, reaction and file permissions. For that connection, the Feishu card in **Channels** shows **Upgrade permissions**. Select it, scan the code with the Feishu account connected to Nod, and approve the new permissions. Feishu adds them to the Nod app you already have. Nod doesn't create another app, change the account it answers, or send a new message. If a different account scans the code, the upgrade stops and nothing changes. Until you upgrade, Feishu keeps working with text messages. Nod doesn't remind you in Feishu.
 
-For now, Feishu supports text messages only. Nod answers a photo, file, voice message or sticker by asking you to type the request or attach the file in Nod. Files in Nod's replies stay in Nod. Feishu has no approval buttons, typing status or live progress yet. Reactions work after you upgrade permissions; see [Reactions](#reactions).
+For now, Feishu supports text messages only. Nod answers a photo, file, voice message or sticker by asking you to type the request or attach the file in Nod. Files in Nod's replies stay in Nod. Feishu has no typing status or live progress yet. Approval buttons and reactions work after you upgrade permissions; see [Answer approval questions](#answer-approval-questions) and [Reactions](#reactions).
 
 </TabItem>
 </Tabs>
@@ -192,7 +192,9 @@ The Channels page checks status every five seconds while visible. During Telegra
 
 ## Answer approval questions
 
-In Telegram, tap one of the two buttons below a new approval question: the action or the refusal, in the question's language. If the question appears without buttons, reply directly to it with yes or no. If it spans more than one message, reply to one of them, including the reply guidance. In WhatsApp and Feishu, reply directly to the question. See [how approvals work](/trust/approvals/).
+In Telegram, tap one of the two buttons below a new approval question: the action or the refusal, in the question's language. If the question appears without buttons, reply directly to it with yes or no. If it spans more than one message, reply to one of them, including the reply guidance. In WhatsApp, reply directly to the question. See [how approvals work](/trust/approvals/).
+
+In Feishu, after you upgrade permissions, an approval question arrives as a card with two buttons, and a question with up to six choices has one numbered button per choice. Tap a button to answer. Feishu then shows a short note in the language you set in Nod, Chinese or English: whether your answer was recorded, was already answered elsewhere, expired, or should be tapped again once Nod finishes the earlier messages. Once an answer is recorded, answered elsewhere or expired, the buttons turn into a line that says so, such as **Chosen: Pause reminder**. You can still reply to a card with text. A question too long for one message, a question with files, or any question before you upgrade arrives as text, so reply directly to it.
 
 The buttons disappear once your answer is recorded. The same happens to answer buttons under a question, which are numbered in the order of its choices, with a long choice shortened to fit. If you tap a button after the approval was answered elsewhere, Telegram says so and removes the buttons. If the approval expired, for example because a later scheduled run replaced the one that asked, Telegram says it expired and removes the buttons. The expired approval never runs. If you still want it, ask Nod again.
 
