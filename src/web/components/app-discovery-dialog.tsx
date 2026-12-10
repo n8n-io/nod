@@ -327,9 +327,15 @@ export function AppDiscoveryDialog({
     if (action.current || !discovery || unavailable) return;
     beginAnalytics();
     editing.current = false;
-    const enteredClientId = event
-      ? String(new FormData(event.currentTarget).get('clientId') ?? '').trim()
+    const form = event?.currentTarget;
+    const enteredClientId = form
+      ? String(new FormData(form).get('clientId') ?? '').trim()
       : clientId;
+    const enteredClientSecret = form
+      ? String(new FormData(form).get('clientSecret') ?? '').trim()
+      : '';
+    for (const input of form?.querySelectorAll('input[type="password"]') ?? [])
+      if (input instanceof HTMLInputElement) input.value = '';
     setClientId(enteredClientId);
     const external = desktopLinksAvailable();
     const popup = external ? null : window.open('about:blank', '_blank');
@@ -350,6 +356,9 @@ export function AppDiscoveryDialog({
           method: 'POST',
           body: JSON.stringify({
             ...(enteredClientId ? { clientId: enteredClientId } : {}),
+            ...(enteredClientId && enteredClientSecret
+              ? { clientSecret: enteredClientSecret }
+              : {}),
             returnTo: external ? 'desktop' : 'window',
             restart: true,
             restartAttempt,
@@ -620,6 +629,18 @@ export function AppDiscoveryDialog({
           ) : oauth ? (
             <form onSubmit={(event) => void authorize(event)} autoComplete="off">
               {registration}
+              {paths[0]?.kind === 'mcp' && (
+                <Field label="Client secret (if the app has one)">
+                  <Input
+                    name="clientSecret"
+                    type="password"
+                    maxLength={500}
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={saving}
+                  />
+                </Field>
+              )}
               <Button type="submit" disabled={saving}>
                 {saving ? 'Opening sign-in…' : `Continue to ${discovery.name}`}
               </Button>

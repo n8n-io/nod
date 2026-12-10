@@ -1140,6 +1140,74 @@ test(
   },
 );
 
+test('MCP OAuth with an owner client secret authenticates token requests and keeps Google sign-ins renewable', async () => {
+  const endpoint = 'https://mcp.synthetic-nod.dev/mcp';
+  const requests: Array<{ authorization: string | null; body: URLSearchParams }> = [];
+  const oauth = createDiscoveredOAuth(
+    async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (url.href === 'https://mcp.synthetic-nod.dev/.well-known/oauth-protected-resource/mcp')
+        return Response.json({
+          resource: endpoint,
+          authorization_servers: ['https://accounts.google.com'],
+        });
+      if (url.origin === 'https://accounts.google.com' && url.pathname.startsWith('/.well-known/'))
+        return Response.json({
+          issuer: 'https://accounts.google.com',
+          authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+          token_endpoint: 'https://oauth2.synthetic-nod.dev/token',
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+          token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic'],
+        });
+      if (url.pathname.startsWith('/.well-known/')) return new Response(null, { status: 404 });
+      assert.equal(url.href, 'https://oauth2.synthetic-nod.dev/token');
+      requests.push({
+        authorization: request.headers.get('authorization'),
+        body: new URLSearchParams(await request.text()),
+      });
+      return Response.json({
+        access_token: 'synthetic-access-token',
+        refresh_token: 'synthetic-refresh-token',
+        token_type: 'Bearer',
+        expires_in: 3600,
+      });
+    },
+    async (link) => link,
+  );
+  const started = await oauth.begin(
+    endpoint,
+    'http://127.0.0.1:4310/api/apps/callback',
+    'synthetic-state',
+    undefined,
+    'synthetic-client',
+    undefined,
+    'synthetic-secret',
+  );
+  const link = new URL(started.url);
+  assert.equal(link.origin, 'https://accounts.google.com');
+  assert.equal(link.searchParams.get('client_id'), 'synthetic-client');
+  assert.equal(link.searchParams.get('access_type'), 'offline');
+  assert.equal(link.searchParams.get('prompt'), 'consent');
+  assert(!started.url.includes('synthetic-secret'));
+  const connected = await oauth.finish(endpoint, started.saved, 'synthetic-code');
+  assert.equal(connected.tokens?.refresh_token, 'synthetic-refresh-token');
+  await oauth.refresh(endpoint, connected);
+  const basic = `Basic ${Buffer.from('synthetic-client:synthetic-secret').toString('base64')}`;
+  assert.deepEqual(
+    requests.map(({ authorization, body }) => [
+      authorization,
+      body.get('grant_type'),
+      body.get('client_secret'),
+    ]),
+    [
+      [basic, 'authorization_code', null],
+      [basic, 'refresh_token', null],
+    ],
+  );
+});
+
 test('app skills cannot shadow core guides or load without a trusted root', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-app-skills-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -10197,10 +10265,11 @@ test(
     const transport = createDiscoveredTransport(async () => {
       throw new Error('Proposal creation must not call the remote server.');
     });
-    const authorizations: Array<{ endpoint: string; clientId?: string }> = [];
+    const authorizations: Array<{ endpoint: string; clientId?: string; clientSecret?: string }> =
+      [];
     const oauth: Parameters<typeof createDiscoveredConnections>[1]['oauth'] = {
-      async begin(endpoint, redirectUri, _state, _scope, clientId) {
-        authorizations.push({ endpoint, clientId });
+      async begin(endpoint, redirectUri, _state, _scope, clientId, _metadata, clientSecret) {
+        authorizations.push({ endpoint, clientId, ...(clientSecret ? { clientSecret } : {}) });
         return {
           url: 'https://authorization.example.test/consent',
           saved: { redirectUri, clientInformation: { client_id: clientId! } },
@@ -10320,6 +10389,34 @@ test(
       { endpoint: 'https://93.184.216.34/registered', clientId: 'synthetic-client' },
     ]);
     assert.equal(started.json().url, 'https://authorization.example.test/consent');
+    assert.equal(
+      (await authorize(app, { clientSecret: 'synthetic-secret', restart: true })).statusCode,
+      400,
+    );
+    const withSecret = await authorize(app, {
+      clientId: 'synthetic-client',
+      clientSecret: 'synthetic-secret',
+      restart: true,
+    });
+    assert.equal(withSecret.statusCode, 200, withSecret.body);
+    assert(!withSecret.body.includes('synthetic-secret'));
+    const restarted = await authorize(app, { restart: true });
+    assert.equal(restarted.statusCode, 200, restarted.body);
+    const otherClient = await authorize(app, { clientId: 'other-client', restart: true });
+    assert.equal(otherClient.statusCode, 200, otherClient.body);
+    assert.deepEqual(authorizations.slice(1), [
+      {
+        endpoint: 'https://93.184.216.34/registered',
+        clientId: 'synthetic-client',
+        clientSecret: 'synthetic-secret',
+      },
+      {
+        endpoint: 'https://93.184.216.34/registered',
+        clientId: 'synthetic-client',
+        clientSecret: 'synthetic-secret',
+      },
+      { endpoint: 'https://93.184.216.34/registered', clientId: 'other-client' },
+    ]);
     for (const auth of ['oauth', 'bearer', 'x-api-key']) {
       const ordinary = await create({
         ...input,

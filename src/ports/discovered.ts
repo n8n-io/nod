@@ -94,6 +94,7 @@ export interface DiscoveredOAuth {
     clientId?: string,
     source?:
       { kind: 'http'; metadata?: AppOAuthMetadata } | { kind: 'mcp'; clientMetadataUrl?: string },
+    clientSecret?: string,
   ): Promise<{ url: string; saved: DiscoveredOAuthState }>;
   finish(
     endpoint: string,
