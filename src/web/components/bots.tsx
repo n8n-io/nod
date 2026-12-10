@@ -1493,10 +1493,10 @@ export function BotPanel({
           <>
             <div className="panel-rows">
               <div className="panel-row">
-                <label className="panel-row-head panel-row-still">
+                <div className="panel-row-head panel-row-still">
                   <span>Model</span>
-                  <BotModel bot={bot} onError={toast} />
-                </label>
+                  <BotModel bot={bot} />
+                </div>
               </div>
               <div className="panel-row">
                 <InstructionsRow key={bot.id} bot={bot} />

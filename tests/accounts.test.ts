@@ -6136,6 +6136,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     const calls = { signIn: 0, authorize: 0, catalog: 0 };
     let rejectSignIn = false;
     let rejectStart = false;
+    let startCause: unknown;
     const signIn = stubSignIn(async () => {
       if (rejectSignIn) throw new Error('Synthetic sign-in failure');
       return subscriptionCredential();
@@ -6144,7 +6145,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       ...f.backend,
       signIn(input) {
         calls.signIn++;
-        if (rejectStart) throw new Error('Synthetic sign-in start failure');
+        if (rejectStart) throw new Error('Synthetic sign-in start failure', { cause: startCause });
         return signIn(input);
       },
       authorize(input) {
@@ -6173,8 +6174,8 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       assert.deepEqual(calls, { signIn: 0, authorize: 0, catalog: 0 });
     }
     const failures = [
-      { provider: 'openai', method: 'subscription' },
-      { provider: 'openrouter', method: 'oauth' },
+      { provider: 'openai', method: 'subscription', reason: 'other', phase: 'start' },
+      { provider: 'openrouter', method: 'oauth', reason: 'other', phase: 'start' },
       { provider: 'openai', method: 'api_key' },
       { provider: 'compatible', method: 'api_key' },
     ].map((properties) => ({
@@ -6220,13 +6221,27 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         new URL(`http://127.0.0.1:1455/auth/callback?state=${next.attempt}&code=fixture`),
       ),
     );
-    assert.deepEqual(captured.slice(failures.length + 1), [failures[0]]);
+    assert.deepEqual(captured.slice(failures.length + 1), [
+      { ...failures[0], properties: { ...failures[0]!.properties, phase: 'completing' } },
+    ]);
     assert.deepEqual(calls, { signIn: 2, authorize: 0, catalog: 1 });
     rejectStart = true;
     for (const provider of ['openai', 'openrouter'] as const)
       await assert.rejects(owner.start(provider), /Synthetic sign-in start failure/);
     assert.deepEqual(captured.slice(failures.length + 2), [failures[0], failures[1]]);
     assert.deepEqual(calls, { signIn: 3, authorize: 1, catalog: 1 });
+    for (const reason of ['claude_cli_missing', 'fixture-private-detail']) {
+      startCause = { reason };
+      await assert.rejects(owner.start('openai'), /Synthetic sign-in start failure/);
+    }
+    assert.deepEqual(
+      captured.slice(failures.length + 4),
+      ['claude_cli_missing', 'other'].map((reason) => ({
+        event: 'model_connection_changed',
+        properties: { ...failures[0]!.properties, reason },
+      })),
+    );
+    assert.ok(!JSON.stringify(captured).includes('fixture-private-detail'));
   });
 
   test('sign-in start failures keep the consent period that started the request', async (t) => {
