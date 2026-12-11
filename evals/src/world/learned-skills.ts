@@ -6,7 +6,6 @@ export interface LearnedSkillRecord {
   body: string;
   learned?: string;
   updated: string;
-  bot?: string;
 }
 
 export interface Window {
@@ -85,7 +84,6 @@ export function skillUse(run: Run, windows: Window[]) {
     })),
     kept: learnedSkills(run).map((skill) => ({
       name: skill.name,
-      chat: skill.bot ?? 'nod',
       learnedInRequest: savedIn(skill.learned) + 1,
       updatedInRequest: savedIn(skill.updated) + 1,
     })),
