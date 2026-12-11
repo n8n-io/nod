@@ -1,5 +1,6 @@
 import { formatClockTime, formatDateTime, type DateFormat } from './date-format';
 import {
+  readSchedule,
   scheduleLabel as sharedScheduleLabel,
   type ScheduleFrequency,
 } from '../../shared/schedule-timing';
@@ -19,6 +20,11 @@ export function scheduleExpression(
   if (frequency === 'custom') {
     if (original) return original;
     throw new Error('Choose how often this schedule repeats.');
+  }
+  if (original) {
+    const current = readSchedule(original);
+    if (current.frequency === frequency && current.time === time && current.day === day)
+      return original;
   }
   const match = /^(\d{2}):(\d{2})$/.exec(time);
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59)
