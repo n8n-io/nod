@@ -748,6 +748,7 @@ const reportedUpdateFailures = new Set();
 let reportedRuntimeRepair = false;
 
 function captureUpdateFailure(phase, error) {
+  if (!engineReady || quitting) return;
   const failure = startupErrorFacts(error);
   const code = failure.code ?? failure.errno;
   const properties = {
@@ -2841,7 +2842,8 @@ function updateFailureDetails(error) {
       .replace(/\blocalhost(?::\d{1,5})?/gi, '<host>')
       .replace(/(\b(?:ENOTFOUND|EAI_AGAIN)\s+)[^\s,;]+/g, '$1<host>')
       .replace(/[A-Za-z0-9+/_=-]{24,}/g, '<redacted>');
-    parts.push(`${code}${message}${status ? ` (HTTP ${status})` : ''}`);
+    const statusSuffix = status && !message.includes(`(HTTP ${status})`) ? ` (HTTP ${status})` : '';
+    parts.push(`${code}${message}${statusSuffix}`);
   }
   return parts.join(' ').slice(0, 2000);
 }
@@ -3954,7 +3956,7 @@ else {
               fetch: chromiumFetch,
               onRepair: () => {
                 void updateEvent('runtime-repair', { version });
-                if (reportedRuntimeRepair) return;
+                if (!engineReady || quitting || reportedRuntimeRepair) return;
                 reportedRuntimeRepair = true;
                 captureDesktopEvent('update_runtime_repaired', {});
               },

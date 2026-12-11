@@ -5893,6 +5893,23 @@ test('remote runtime preparation rejects forged content IDs and changed installe
   assert.equal(await prepareRuntimeUpdate(f.release, repairing), installed);
   assert.equal(downloads, 2);
   assert.deepEqual(await readdir(f.cacheRoot), [f.release.id]);
+  await writeFile(join(installed, 'lima/bin/limactl'), 'Changed synthetic executable');
+  await assert.rejects(
+    prepareRuntimeUpdate(f.release, {
+      ...repairing,
+      fetch: async () => new Response(null, { status: 503 }),
+    }),
+  );
+  assert.equal(repairs, 2);
+  assert.equal(await prepareRuntimeUpdate(f.release, repairing), installed);
+  assert.equal(downloads, 3);
+  assert.equal(repairs, 3);
+  await rm(installed, { recursive: true, force: true });
+  assert.equal(await prepareRuntimeUpdate(f.release, repairing), installed);
+  assert.equal(downloads, 4);
+  assert.equal(repairs, 3);
+  assert.equal(await findRuntimeAssets(f), installed);
+  assert.deepEqual(await readdir(f.cacheRoot), [f.release.id]);
 });
 
 test('a different verified runtime downloads into its own cache, survives corrupt downloads, and is reused without starting a VM', async (t) => {
