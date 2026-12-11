@@ -62,6 +62,7 @@ function PassCard({
   analyticsRef: Ref<HTMLElement>;
 }) {
   const bot = useContext(ChatBots).find((item) => item.id === visual.botId);
+  const [sent, setSent] = useState(false);
   return (
     <section
       ref={analyticsRef}
@@ -76,7 +77,9 @@ function PassCard({
             type="button"
             className="message-schedule-button pass-button bot-tone"
             data-tone={parseClayAvatar(bot.avatar)?.color}
+            disabled={sent}
             onClick={() => {
+              setSent(true);
               captureAnalytics('presentation_action', {
                 kind: 'pass',
                 location: 'message',
@@ -88,7 +91,7 @@ function PassCard({
             <Suspense fallback={null}>
               <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
             </Suspense>
-            Pass to {bot.name}
+            Send to {bot.name}
           </button>
         </div>
       ) : (

@@ -621,7 +621,7 @@ export function Chat({
   readCursor?: ChatReadCursor | null;
   readUnavailable?: boolean;
   onReadLatest?(threadId: string): void;
-  requestedMessage?: { id: string; text: string; prefill?: true };
+  requestedMessage?: { id: string; text: string; source?: 'pass' };
   onRequestHandled?(id: string): void;
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;
@@ -1656,6 +1656,7 @@ export function Chat({
       | 'composer'
       | 'task_card'
       | 'ask_nod'
+      | 'pass'
       | 'task_reply'
       | 'answer_choice'
       | 'approval_card' = reply && reply.id === taskReply.current ? 'task_reply' : 'composer',
@@ -2102,14 +2103,6 @@ export function Chat({
   }
   useEffect(() => {
     if (!requestedMessage || handledRequest.current === requestedMessage.id) return;
-    if (requestedMessage.prefill) {
-      if (!composer.current) return;
-      handledRequest.current = requestedMessage.id;
-      onRequestHandled?.(requestedMessage.id);
-      composer.current.prependText(requestedMessage.text);
-      composer.current.focus();
-      return;
-    }
     if (!state.configuration.llmReady || welcoming) return;
     handledRequest.current = requestedMessage.id;
     onRequestHandled?.(requestedMessage.id);
@@ -2119,17 +2112,19 @@ export function Chat({
       text: requestedMessage.text,
     };
     requestedSends.current.push(request);
-    void send(requestedMessage.text, [], null, 'ask_nod').then((result) => {
-      if (threadRef.current !== requestedThread) return;
-      request.result = result;
-      if (requestedSends.current.some((item) => !item.result)) return;
-      const unsent = requestedSends.current
-        .filter((item) => item.result && !item.result.sent && item.result.restoreText)
-        .map((item) => item.text);
-      requestedSends.current = [];
-      if (unsent.length) composer.current?.prependText(unsent.join('\n\n'));
-      composer.current?.focus();
-    });
+    void send(requestedMessage.text, [], null, requestedMessage.source ?? 'ask_nod').then(
+      (result) => {
+        if (threadRef.current !== requestedThread) return;
+        request.result = result;
+        if (requestedSends.current.some((item) => !item.result)) return;
+        const unsent = requestedSends.current
+          .filter((item) => item.result && !item.result.sent && item.result.restoreText)
+          .map((item) => item.text);
+        requestedSends.current = [];
+        if (unsent.length) composer.current?.prependText(unsent.join('\n\n'));
+        composer.current?.focus();
+      },
+    );
   }, [requestedMessage, state.configuration.llmReady, welcoming]);
   function cancelHistory() {
     const request = historyRequest.current;

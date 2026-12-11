@@ -174,7 +174,7 @@ function Workspace({
     botId?: string;
   } | null>();
   const [chatRequests, setChatRequests] = useState<
-    Array<{ id: string; text: string; botId?: string; prefill?: true }>
+    Array<{ id: string; text: string; botId?: string; source?: 'pass' }>
   >([]);
   const ownerId = session.user!.id;
   const openBotId = botIdOf(path);
@@ -230,7 +230,7 @@ function Workspace({
       const { botId, text } = (event as CustomEvent<{ botId: string; text: string }>).detail;
       setChatRequests((current) => [
         ...current,
-        { id: crypto.randomUUID(), text, botId, prefill: true },
+        { id: crypto.randomUUID(), text, botId, source: 'pass' },
       ]);
       navigate(botPath(botId));
     };
