@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import {
   InMemoryCredentialStore,
   getSupportedThinkingLevels,
+  hasApi,
   isRetryableAssistantError,
   type Api,
   type AssistantMessage,
@@ -47,20 +49,76 @@ function keepInstructions(key: string) {
   return last !== undefined && now - last < longCache;
 }
 
-function uncachedInput(payload: unknown) {
+const sharedCache = 270_000;
+const sharedReplies = new Map<string, { at?: number; started?: Promise<void> }>();
+
+function sharedInput(input: object, varies: string | undefined) {
+  if (!varies) return undefined;
+  const entries = Object.entries(input).flatMap(([key, value]) => {
+    const text = JSON.stringify(value);
+    return text === undefined ? [] : [{ key, text: `${JSON.stringify(key)}:${text}` }];
+  });
+  const at = entries.findIndex(({ key }) => key === varies);
+  if (at < 1) return undefined;
+  const join = (part: typeof entries) => part.map(({ text }) => text).join(',');
+  const parts = [`{${join(entries.slice(0, at))},`, `${join(entries.slice(at))}}`] as const;
+  return parts.join('') === JSON.stringify(input) ? parts : undefined;
+}
+
+async function afterSharedReply(key: string, signal: AbortSignal | undefined) {
+  for (;;) {
+    const entry = sharedReplies.get(key);
+    if (!entry?.started) {
+      const now = Date.now();
+      if (entry?.at !== undefined && now - entry.at < sharedCache) {
+        entry.at = now;
+        return undefined;
+      }
+      if (sharedReplies.size > 200)
+        for (const [other, { at, started }] of sharedReplies)
+          if (!started && (at === undefined || now - at >= sharedCache))
+            sharedReplies.delete(other);
+      let begin = () => {};
+      const started = new Promise<void>((resolve) => (begin = resolve));
+      const lead: { at?: number; started?: Promise<void> } = { started };
+      sharedReplies.set(key, lead);
+      return (replied: boolean) => {
+        if (!lead.started) return;
+        lead.started = undefined;
+        if (replied) lead.at = Date.now();
+        else if (sharedReplies.get(key) === lead) sharedReplies.delete(key);
+        begin();
+      };
+    }
+    const waited = AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]);
+    await Promise.race([
+      entry.started,
+      new Promise<void>((resolve) => {
+        if (waited.aborted) resolve();
+        else waited.addEventListener('abort', () => resolve(), { once: true });
+      }),
+    ]);
+    signal?.throwIfAborted();
+    if (waited.aborted) return undefined;
+  }
+}
+
+function cachedInput(payload: unknown, shared: boolean) {
   const request = payload as {
     messages?: Array<{ content?: unknown }>;
   } | null;
   if (!Array.isArray(request?.messages)) return undefined;
   return {
     ...request,
-    messages: request.messages.map((message) =>
+    messages: request.messages.map((message, at) =>
       Array.isArray(message.content)
         ? {
             ...message,
-            content: message.content.map((block: Record<string, unknown>) => {
+            content: message.content.map((block: Record<string, unknown>, index: number) => {
               const { cache_control: _, ...rest } = block;
-              return rest;
+              return shared && at === 0 && index === 0
+                ? { ...rest, cache_control: { type: 'ephemeral' } }
+                : rest;
             }),
           }
         : message,
@@ -144,7 +202,16 @@ export function createPiMemoryCurator(options: {
       return options.configured?.() ?? Boolean(options.apiKey);
     },
     async curate(
-      { task, instructions, input, responseSchema, images, automatic = true, model: choice },
+      {
+        task,
+        instructions,
+        input,
+        varies,
+        responseSchema,
+        images,
+        automatic = true,
+        model: choice,
+      },
       signal,
       report,
     ) {
@@ -159,7 +226,7 @@ export function createPiMemoryCurator(options: {
               resolve: async () => access,
               retry: last,
             }).curate(
-              { task, instructions, input, responseSchema, images, automatic },
+              { task, instructions, input, varies, responseSchema, images, automatic },
               signal,
               report,
             );
@@ -181,10 +248,26 @@ export function createPiMemoryCurator(options: {
       const sessionId = ['opencode', 'opencode-go'].includes(model.provider)
         ? crypto.randomUUID()
         : undefined;
+      const explicitCache =
+        model.provider === 'openai' &&
+        !subscription &&
+        hasApi(model, 'openai-responses') &&
+        Boolean(model.compat?.supportsExplicitPromptCacheMode);
+      const shared =
+        task !== 'vision' && (model.api === 'anthropic-messages' || explicitCache)
+          ? sharedInput(input, varies)
+          : undefined;
+      const sharedKey =
+        shared && shared[0].length >= instructions.length
+          ? createHash('sha256')
+              .update(`${model.provider}\n${model.id}\n${instructions}\n${shared[0]}`)
+              .digest('base64')
+          : undefined;
       let attempt = 0;
       const complete = async (overrideEffort?: typeof effort) => {
         attempt++;
         const activeEffort = overrideEffort ?? effort;
+        const replyStarted = sharedKey ? await afterSharedReply(sharedKey, signal) : undefined;
         const context: Context = {
           systemPrompt: instructions,
           messages: [
@@ -193,7 +276,9 @@ export function createPiMemoryCurator(options: {
               content:
                 task === 'vision'
                   ? [{ type: 'text', text: JSON.stringify(input) }, ...(images ?? [])]
-                  : JSON.stringify(input),
+                  : shared
+                    ? shared.map((text) => ({ type: 'text' as const, text }))
+                    : JSON.stringify(input),
               timestamp: Date.now(),
             },
           ],
@@ -212,35 +297,63 @@ export function createPiMemoryCurator(options: {
             : undefined;
         try {
           reply = await runtime.completeSimple(model, context, {
-            ...(dispatched
+            ...(dispatched || replyStarted
               ? {
-                  fetch: (url: string | URL | Request, init?: RequestInit) => {
-                    if (!init?.signal?.aborted) dispatched.push(init?.body);
-                    return fetch(url, init);
+                  fetch: async (url: string | URL | Request, init?: RequestInit) => {
+                    if (!init?.signal?.aborted) dispatched?.push(init?.body);
+                    const response = await fetch(url, init);
+                    replyStarted?.(response.ok);
+                    return response;
                   },
                 }
               : {}),
-            ...(model.api === 'anthropic-messages'
-              ? {
-                  onPayload: uncachedInput,
-                  ...(keepInstructions(`${model.provider}:${model.id}:${instructions}`)
-                    ? { cacheRetention: 'long' as const }
-                    : {}),
-                }
+            ...(model.api === 'anthropic-messages' &&
+            keepInstructions(`${model.provider}:${model.id}:${instructions}`)
+              ? { cacheRetention: 'long' as const }
               : {}),
-            ...(responseSchema
-              ? {
-                  onPayload: (payload: unknown, target: Model<Api>) => {
-                    if (target.api === 'anthropic-messages') return uncachedInput(payload);
-                    if (
-                      target.provider !== 'openai' ||
-                      target.api !== 'openai-responses' ||
-                      !/^gpt-(?:5|6)(?:[.-]|$)/.test(target.id)
-                    )
-                      return undefined;
-                    const body = payload as { text?: Record<string, unknown> };
-                    return {
-                      ...body,
+            onPayload: (payload: unknown, target: Model<Api>) => {
+              if (target.api === 'anthropic-messages') return cachedInput(payload, Boolean(shared));
+              if (target.provider !== 'openai' || target.api !== 'openai-responses')
+                return undefined;
+              const strict = responseSchema && /^gpt-(?:5|6)(?:[.-]|$)/.test(target.id);
+              if (!strict && !shared) return undefined;
+              const body = payload as {
+                text?: Record<string, unknown>;
+                input?: unknown;
+                prompt_cache_options?: Record<string, unknown>;
+              };
+              const input = Array.isArray(body.input)
+                ? (body.input as Array<{ role?: string; content?: unknown }>)
+                : undefined;
+              const at = shared
+                ? (input?.findIndex(
+                    (message) =>
+                      message.role === 'user' &&
+                      Array.isArray(message.content) &&
+                      message.content.length === shared.length,
+                  ) ?? -1)
+                : -1;
+              return {
+                ...body,
+                ...(input && at !== -1
+                  ? {
+                      prompt_cache_options: { ...body.prompt_cache_options, mode: 'explicit' },
+                      input: input.map((message, index) =>
+                        index === at
+                          ? {
+                              ...message,
+                              content: (message.content as object[]).map((part, first) =>
+                                first === 0
+                                  ? { ...part, prompt_cache_breakpoint: { mode: 'explicit' } }
+                                  : part,
+                              ),
+                            }
+                          : message,
+                      ),
+                    }
+                  : {}),
+                ...(strict
+                  ? {
                       text: {
                         ...body.text,
                         format: {
@@ -250,10 +363,10 @@ export function createPiMemoryCurator(options: {
                           schema: responseSchema,
                         },
                       },
-                    };
-                  },
-                }
-              : {}),
+                    }
+                  : {}),
+              };
+            },
             signal: turnBound
               ? signal
               : AbortSignal.any([
@@ -266,6 +379,9 @@ export function createPiMemoryCurator(options: {
             reasoning: activeEffort === 'off' ? undefined : activeEffort,
           });
         } finally {
+          replyStarted?.(
+            reply !== undefined && reply.stopReason !== 'error' && reply.stopReason !== 'aborted',
+          );
           const metrics = piUsageMetrics(reply?.usage);
           const target = reply && (runtime.getModel(reply.provider, reply.model) ?? model);
           const status: ProviderUsageEvent['status'] =

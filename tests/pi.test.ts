@@ -12787,6 +12787,111 @@ test('image analysis passes image blocks to Pi and does not retry a failed charg
   assert.equal(calls, 2);
 });
 
+test('a trust check caches the owner words apart from its action, and parallel checks wait for the first reply to start', async (t) => {
+  const stream = [
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg_fixture',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-haiku-5-5',
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 10, output_tokens: 1 },
+      },
+    },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '{"run":true}' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
+    { type: 'message_stop' },
+  ]
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join('');
+  const bodies: Array<Record<string, any>> = [];
+  const replies: Array<(ok: boolean) => void> = [];
+  let sent = () => {};
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    sent();
+    return (await new Promise<boolean>((resolve) => replies.push(resolve)))
+      ? new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
+      : Response.json(
+          { error: { type: 'api_error', message: 'Synthetic failure' } },
+          { status: 503 },
+        );
+  });
+  const requests = async (count: number) => {
+    while (bodies.length < count) await new Promise<void>((resolve) => (sent = resolve));
+    await setTimeout(20);
+    assert.equal(bodies.length, count);
+  };
+  const curator = createPiMemoryCurator({
+    provider: 'anthropic',
+    model: 'claude-haiku-5-5',
+    apiKey: 'fixture',
+    retry: false,
+  });
+  const instructions = 'Decide whether the synthetic action may run.';
+  const check = (words: string, id: number, varies?: string) => {
+    const input = {
+      timeZone: 'UTC',
+      userMessages: [{ text: `${words} `.repeat(8) }],
+      action: { name: 'SYNTHETIC_READ', arguments: { id } },
+    };
+    return {
+      input,
+      result: curator.curate({
+        task: 'review',
+        instructions,
+        input,
+        ...(varies ? { varies } : {}),
+      }),
+    };
+  };
+  const first = check('Read the synthetic mailbox.', 1, 'action');
+  const second = check('Read the synthetic mailbox.', 2, 'action');
+  await requests(1);
+  replies[0]!(true);
+  await requests(2);
+  replies[1]!(true);
+  assert.deepEqual(await first.result, { run: true });
+  assert.deepEqual(await second.result, { run: true });
+  for (const [index, { input }] of [first, second].entries()) {
+    const content = bodies[index]!.messages[0].content;
+    assert.equal(
+      content.map((block: { text: string }) => block.text).join(''),
+      JSON.stringify(input),
+    );
+    assert.equal(content[0].text, JSON.stringify(input).split('"action":')[0]);
+    assert.deepEqual(content[0].cache_control, { type: 'ephemeral' });
+    assert.equal('cache_control' in content[1], false);
+    assert.equal(JSON.stringify(bodies[index]).split('"cache_control"').length - 1, 2);
+  }
+  const third = check('Read the synthetic mailbox.', 3, 'action');
+  await requests(3);
+  replies[2]!(true);
+  await third.result;
+  const failed = check('Read the synthetic calendar.', 4, 'action');
+  const after = check('Read the synthetic calendar.', 5, 'action');
+  await requests(4);
+  replies[3]!(false);
+  await assert.rejects(failed.result, /Synthetic failure/);
+  await requests(5);
+  replies[4]!(true);
+  assert.deepEqual(await after.result, { run: true });
+  const whole = check('Read the synthetic notes.', 6);
+  await requests(6);
+  replies[5]!(true);
+  await whole.result;
+  assert.equal(
+    bodies[5]!.messages[0].content.map((block: { text: string }) => block.text).join(''),
+    JSON.stringify(whole.input),
+  );
+  assert.equal(JSON.stringify(bodies[5]!.messages).includes('cache_control'), false);
+});
+
 test('failed model requests keep unknown costs and remain separate from their retries', async () => {
   const failed = {
     ...fauxAssistantMessage(''),

@@ -262,6 +262,8 @@ For OpenAI API models that support explicit cache boundaries, Nod marks the end 
 
 For ordinary Anthropic API turns, Nod moves the system text's cache marker to that same boundary. The workspace path follows in a second text block. The request keeps the SDK's tool and conversation markers, cache lifetime and total number of markers. Disabled caching stays disabled.
 
+A trust check sends your recent words first and the action last. For Anthropic models and OpenAI API models with explicit cache boundaries, Nod marks the end of your words, so the first check of a request writes them to the cache and later checks read them at the cache-read rate. When several checks start together and your words are longer than the check's instructions, the first goes alone until its reply starts, then the others read what it cached.
+
 ChatGPT subscriptions and other model APIs keep their existing cache settings.
 
 When a model's cache lifetime is known, as for Anthropic, the chat's Pi session stays open after a turn so Pi can keep a large conversation's cache warm for up to 30 minutes. Each refresh gets one Usage record, even if it fails or is cancelled. A cancelled refresh stays unknown if its usage has not arrived. Stop does not wait for a later reply.
