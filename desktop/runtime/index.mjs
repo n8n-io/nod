@@ -909,10 +909,20 @@ exec "$docker" "$@"
         '--pids-limit',
         '1024',
         '--memory',
-        lowMemory ? '1g' : '2g',
+        lowMemory ? '1g' : process.platform === 'win32' ? '12g' : '2g',
         ...(lowMemory ? ['--memory-swap', '2g'] : []),
         '--cpus',
-        '2',
+        process.platform === 'win32' ? '6' : '2',
+        ...(process.platform === 'win32'
+          ? [
+              '--device',
+              '/dev/dxg',
+              '--mount',
+              'type=bind,source=/usr/lib/wsl,target=/usr/lib/wsl,readonly',
+              '--env',
+              'LD_LIBRARY_PATH=/usr/lib/wsl/lib',
+            ]
+          : []),
         '--volume',
         `${volumes.workspace}:/workspace`,
         '--volume',
