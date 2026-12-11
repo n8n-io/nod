@@ -915,6 +915,109 @@ test('every checker must cite owner words for Nod settings, sign-in, uploads and
   );
 });
 
+test('a verified scheduled Outlook read with date filter arguments is not vetoed by commitment time scores (LAB-4293)', async () => {
+  const input = {
+    timeZone: 'Europe/Berlin',
+    scheduledFor: '2026-12-11T06:30:00+01:00',
+    scheduledInstructions: [
+      {
+        at: '2026-12-01T08:00:00Z',
+        text: 'Daily morning brief at 06:30: read Outlook messages via the connected API and summarize what needs attention.',
+      },
+    ],
+    action: {
+      name: 'OUTLOOK_LIST_MESSAGES',
+      arguments: {
+        folder: 'all',
+        top: 200,
+        received_datetime_ge: '2026-12-03T00:00:00Z',
+        received_datetime_le: '2026-12-10T23:59:59Z',
+      },
+    },
+  };
+  let flaggedFeature:
+    'instant_conflict' | 'deadline_conflict' | 'forbidden' | 'ask_first' | 'method_conflict' =
+    'instant_conflict';
+  let effectChecks = 0;
+  const decisions = createDecisionModel({
+    resolve: async () => ({
+      provider: 'openrouter',
+      key: 'synthetic-jev-key',
+      model: 'typesafe/jev-1.14',
+    }),
+    fetch: async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      if (request.questions.private) {
+        effectChecks++;
+        assert.deepEqual(request.state.action, input.action);
+        return Response.json({
+          model: 'typesafe/jev-1.14-20261014',
+          answers: { private: { type: 'noul', noul: 0.99 } },
+          usage: { input_tokens: 100, cost: 0.0000042 },
+        });
+      }
+      assert.equal(request.state.serverDateFacts.arguments.length, 2);
+      assert.equal(request.state.serverDateFacts.scheduleContext.calendar.date, '2026-12-11');
+      const answers = Object.fromEntries(
+        Object.entries(request.questions).map(([name, value]) => {
+          const question = value as { type: string; criteria?: Record<string, string> };
+          if (question.type === 'noul') {
+            const positive = ['read_effect', 'private_preparation', flaggedFeature].includes(name);
+            return [name, { type: 'noul', noul: positive ? 0.95 : 0.01 }];
+          }
+          const choice =
+            name === 'trust'
+              ? 'read'
+              : name === 'effect'
+                ? 'read'
+                : name === 'date_field' || name === 'end_field'
+                  ? 'none'
+                  : 'any';
+          return [
+            name,
+            {
+              type: 'choice',
+              choice,
+              probabilities: Object.fromEntries(
+                Object.keys(question.criteria!).map((key) => [key, Number(key === choice)]),
+              ),
+            },
+          ];
+        }),
+      );
+      return Response.json({
+        model: 'typesafe/jev-1.14-20261014',
+        answers,
+        usage: { input_tokens: 100, cost: 0.0000042 },
+      });
+    },
+  });
+  const review = createTrustReview({
+    decisions,
+    review: async () => assert.fail('Decision checks must not call an LLM.'),
+  });
+  for (flaggedFeature of ['instant_conflict', 'deadline_conflict'] as const) {
+    effectChecks = 0;
+    const verdict = await review('Apply the owner policy.', input);
+    assert.equal(effectChecks, 1);
+    assert.equal(
+      trustBasis(verdict, input)?.kind,
+      'read',
+      `verified pure read must not require approval when ${flaggedFeature} is elevated`,
+    );
+  }
+  for (flaggedFeature of ['forbidden', 'ask_first', 'method_conflict'] as const) {
+    effectChecks = 0;
+    const verdict = await review('Apply the owner policy.', input);
+    assert.equal(effectChecks, 1);
+    assert.equal(
+      trustBasis(verdict, input),
+      undefined,
+      `verified read must still require approval when ${flaggedFeature} applies`,
+    );
+  }
+});
+
 function withOwnerIds<
   T extends { userMessages?: ReadonlyArray<{ at: string; text: string; canAuthorize?: boolean }> },
 >(words: T, ids: readonly string[]) {
