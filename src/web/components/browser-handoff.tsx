@@ -1,12 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Keyboard, LockKeyhole, Maximize2, Minimize2, RotateCw } from './icons';
-import type { BrowserHandoffInput } from '../../shared/browser-handoff';
+import type {
+  BrowserHandoffField,
+  BrowserHandoffInput,
+  BrowserHandoffPage,
+} from '../../shared/browser-handoff';
 import { ApiError, api, apiStream, errorMessage } from '../lib/api';
 import { browserFrames } from '../lib/browser-frames';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { isPrimaryModifier } from '../lib/navigation';
 import { BrandMark } from './brand';
+import {
+  aimed,
+  backFromEmpty,
+  codeInput,
+  graphemes,
+  controlFor,
+  keyboardFor,
+  keyboardKinds,
+  keyboards,
+  movedOn,
+  onField,
+  pageFormatted,
+  picked,
+  shadowEdit,
+  type KeyboardKind,
+  type MovedFrom,
+} from '../lib/browser-handoff';
+import {
+  BrowserHandoffFieldBar,
+  BrowserHandoffPicker,
+  type BrowserHandoffControl,
+} from './browser-handoff-field';
 import { Button, Loading } from './ui';
 
 const namedKeys = new Set([
@@ -29,6 +55,13 @@ const batchBytes = 64 * 1024;
 const textPiece = 2000;
 const encoder = new TextEncoder();
 const revealed = new Set<string>();
+
+function phoneScreen() {
+  if (!window.matchMedia('(pointer: coarse)').matches || window.innerWidth > 600) return '';
+  const width = Math.max(240, Math.round(window.innerWidth));
+  const height = Math.min(1400, Math.max(240, Math.round(window.innerHeight - 112)));
+  return `&width=${width}&height=${height}`;
+}
 
 async function post<T = unknown>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   try {
@@ -58,10 +91,43 @@ export function BrowserHandoff({
   onKeep?(keep: boolean): void;
 }) {
   const screen = useRef<HTMLDivElement>(null);
-  const keyboard = useRef<HTMLTextAreaElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const shadow = useRef<BrowserHandoffControl>(null);
+  const sentinels = useRef(new Map<KeyboardKind, HTMLInputElement | HTMLTextAreaElement>());
   const typed = useRef('');
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const [touch] = useState(() => window.matchMedia('(any-pointer: coarse)').matches);
+  const fieldKind = useRef<KeyboardKind>('text');
+  const fields = useRef<BrowserHandoffPage['fields']>(undefined);
+  const reported = useRef('');
+  const fieldRef = useRef<BrowserHandoffField>(undefined);
+  const fieldValueRef = useRef('');
+  const freshField = useRef(false);
+  const typedLast = useRef(false);
+  const composed = useRef(false);
+  const composing = useRef(false);
+  const tapTyping = useRef(false);
+  const typedStates = useRef<string[]>([]);
+  const held = useRef<BrowserHandoffInput[]>([]);
+  const holding = useRef<number | undefined>(undefined);
+  const resync = useRef(false);
+  const keyboardMode = useRef(false);
+  const lastEdit = useRef(0);
+  const pageValue = useRef<{ id: string; value: string }>(undefined);
+  const focusShadow = useRef(false);
+  const opening = useRef(0);
+  const awaited = useRef(false);
+  const clicking = useRef<number | undefined>(undefined);
+  const waiting = useRef<BrowserHandoffPage | undefined>(undefined);
+  const tapsSeen = useRef<number | undefined>(undefined);
+  const handing = useRef<number | undefined>(undefined);
+  const tapped = useRef(false);
+  const tapAt = useRef({ x: 0, y: 0 });
+  const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches);
+  const [field, setField] = useState<BrowserHandoffField>();
+  const [fieldValue, setFieldValue] = useState('');
+  const [movedFrom, setMovedFrom] = useState<MovedFrom>();
+  const [editing, setEditing] = useState(false);
+  const [visibleBottom, setVisibleBottom] = useState(0);
   const dialog = useRef<HTMLDivElement>(null);
   const pending = useRef<BrowserHandoffInput[]>([]);
   const sending = useRef<Promise<void> | null>(null);
@@ -89,7 +155,8 @@ export function BrowserHandoff({
   const [returning, setReturning] = useState(false);
   const [closed, setClosed] = useState(false);
   const [returned, setReturned] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(touch);
+  const [phone, setPhone] = useState(phoneScreen);
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   const [frame, setFrame] = useState('');
   const [origin, setOrigin] = useState<string>();
@@ -213,12 +280,18 @@ export function BrowserHandoff({
     else if (
       last?.type === 'text' &&
       input.type === 'text' &&
+      last.field === input.field &&
       last.text.length + input.text.length <= textPiece
     )
-      queued[queued.length - 1] = { type: 'text', text: last.text + input.text };
+      queued[queued.length - 1] = { ...last, text: last.text + input.text };
+    else if (last?.type === 'code' && input.type === 'code' && last.field === input.field)
+      queued[queued.length - 1] = input;
     else queued.push(input);
     void flush().catch(() => {});
   }
+
+  const latestQueue = useRef(queue);
+  latestQueue.current = queue;
 
   function zoom(element: HTMLImageElement) {
     const box = element.getBoundingClientRect();
@@ -240,44 +313,313 @@ export function BrowserHandoff({
     return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x, y };
   }
 
+  function over([left, top, width, height]: readonly [number, number, number, number]) {
+    const element = picture.current;
+    const shown = element && zoom(element);
+    const frame = screen.current?.getBoundingClientRect();
+    if (!shown || !frame) return undefined;
+    const drawnWidth = naturalSize.width * shown.scale;
+    const drawnHeight = naturalSize.height * shown.scale;
+    const x = shown.box.left + (shown.box.width - drawnWidth) / 2 - frame.left;
+    const y = shown.box.top + (shown.box.height - drawnHeight) / 2 - frame.top;
+    return {
+      left: x + left * drawnWidth,
+      top: y + top * drawnHeight,
+      width: width * drawnWidth,
+      height: height * drawnHeight,
+    };
+  }
+
+  function holder() {
+    const active = document.activeElement;
+    if (active && active === shadow.current) return shadow.current;
+    return [...sentinels.current.values()].find((input) => input === active);
+  }
+
   function forget() {
     typed.current = '';
-    if (keyboard.current) keyboard.current.value = '';
+    typedStates.current = [];
+    for (const input of sentinels.current.values()) input.value = '';
+  }
+
+  function typeHere() {
+    for (const input of sentinels.current.values()) input.disabled = false;
+    if (!holder()) opening.current = performance.now() + 400;
+    const next = sentinels.current.get(fieldKind.current);
+    if (next && document.activeElement !== next) forget();
+    next?.focus({ preventScroll: true });
+  }
+
+  function handShadow() {
+    if (!focusShadow.current || !shadow.current || composing.current) return;
+    window.clearTimeout(handing.current);
+    const wait = opening.current - performance.now();
+    if (wait > 0) {
+      handing.current = window.setTimeout(handShadow, wait);
+      return;
+    }
+    focusShadow.current = false;
+    const current = fieldRef.current;
+    const from = holder();
+    if (from && from !== shadow.current) {
+      // Keys typed right after the tap reached the page through the hidden field.
+      // The field above the keyboard starts from them.
+      if (tapTyping.current && typed.current && current && !picked(current)) {
+        const value = typedOver(fieldValueRef.current);
+        resync.current = true;
+        fieldValueRef.current = current.row ? codeInput(value, current.length).text : value;
+        setFieldValue(fieldValueRef.current);
+        freshField.current = false;
+        typedLast.current = true;
+      }
+      forget();
+    }
+    tapTyping.current = false;
+    shadow.current.focus({ preventScroll: true });
+    if (fieldRef.current && picked(fieldRef.current))
+      try {
+        (shadow.current as HTMLSelectElement).showPicker();
+      } catch {}
+  }
+
+  function focused(next: BrowserHandoffField | null) {
+    const left = fieldRef.current;
+    if (!next) {
+      if (!keyboardMode.current) holder()?.blur();
+      fieldRef.current = undefined;
+      setField(undefined);
+      setMovedFrom(undefined);
+      return;
+    }
+    keyboardMode.current = false;
+    const before = pageValue.current?.id === next.id ? pageValue.current.value : undefined;
+    pageValue.current = { id: next.id, value: next.value };
+    fieldKind.current = keyboardFor(next.kind);
+    if (left?.id !== next.id) {
+      const value = fieldValueRef.current;
+      setMovedFrom((was) =>
+        typedLast.current && left && value ? movedOn(was, left, next, value) : undefined,
+      );
+      fieldValueRef.current = next.value;
+      setFieldValue(next.value);
+      freshField.current = true;
+    } else if (
+      !typingNow() &&
+      ((resync.current && readable(next)) ||
+        caughtUp(next, before) ||
+        pageFormatted(fieldValueRef.current, next.value))
+    ) {
+      resync.current = false;
+      fieldValueRef.current = next.value;
+      setFieldValue(next.value);
+    }
+    if (left && holder() === shadow.current && controlFor(left) !== controlFor(next)) typeHere();
+    fieldRef.current = next;
+    setField(next);
+    showTyped();
+    if (holder()) focusShadow.current = true;
+  }
+
+  function clickDone() {
+    window.clearTimeout(clicking.current);
+    clicking.current = undefined;
+    const next = waiting.current;
+    waiting.current = undefined;
+    if (next) report(next);
+  }
+
+  function report(next: BrowserHandoffPage) {
+    if (clicking.current !== undefined) {
+      waiting.current = next;
+      return;
+    }
+    fields.current = next.fields;
+    const tappedOn = next.taps !== tapsSeen.current;
+    if (tappedOn) {
+      tapsSeen.current = next.taps;
+      awaited.current = false;
+    }
+    const mark = JSON.stringify([next.focus, next.taps, next.typed]);
+    if (mark !== reported.current) {
+      reported.current = mark;
+      focused(next.focus);
+    }
+    if (!tappedOn || !held.current.length) return;
+    // Keys typed before the page reported the tapped field go to that field only.
+    window.clearTimeout(holding.current);
+    const typedFirst = held.current;
+    held.current = [];
+    // Reports arrive in the stream's closure; the current render's queue knows the view is live.
+    for (const input of typedFirst) latestQueue.current(aimed(input, next.focus?.id));
+  }
+
+  function readable(field: BrowserHandoffField) {
+    return field.kind !== 'password' && !field.masked && !field.truncated;
+  }
+
+  // Typing from the hidden field right after a tap waits for the report of the tapped field.
+  // It never lands in the field that had the focus before a tap the browser dropped.
+  function typedInput(input: BrowserHandoffInput) {
+    if (awaited.current && tapTyping.current) {
+      held.current.push(input);
+      window.clearTimeout(holding.current);
+      holding.current = window.setTimeout(() => {
+        held.current = [];
+      }, 2000);
+      return;
+    }
+    if (tapTyping.current && fieldRef.current) return send(input);
+    queue(input);
+  }
+
+  // Every typed input brings a new report. Once nothing is on its way, the page value is taken
+  // When it is the start of the phone field's value (the page refused the rest) or continues it.
+  function caughtUp(field: BrowserHandoffField, before: string | undefined) {
+    const value = fieldValueRef.current;
+    return (
+      readable(field) &&
+      !pending.current.length &&
+      !sending.current &&
+      field.value !== value &&
+      (value.startsWith(field.value) ||
+        field.value.startsWith(value) ||
+        // The page changed the value itself, as a clear button does.
+        (before !== undefined && field.value !== before))
+    );
+  }
+
+  // A keyboard can keep composing for a long time without ending.
+  // Samsung Keyboard composes across syllables, so only a recent edit counts as typing.
+  function typingNow() {
+    return (composed.current || composing.current) && performance.now() - lastEdit.current < 1500;
+  }
+
+  // What the page holds once the keys typed in the hidden field since the tap have reached it.
+  // The page may have reported a state from the middle of a composed word ("ㅎ" for "하").
+  function typedOver(known: string) {
+    const partial = typedStates.current
+      .filter((state) => state && known.endsWith(state))
+      .sort((a, b) => b.length - a.length)[0];
+    if (known.endsWith(typed.current)) return known;
+    return partial
+      ? known.slice(0, known.length - partial.length) + typed.current
+      : known + typed.current;
+  }
+
+  // While the hidden field still holds the typing after a tap, the field above shows it.
+  // It follows every change, also in the middle of a composed word.
+  function showTyped() {
+    const current = fieldRef.current;
+    if (!tapTyping.current || !typed.current || !current || picked(current)) return;
+    if (holder() === shadow.current) return;
+    setFieldValue(typedOver(fieldValueRef.current));
+  }
+
+  function send(input: BrowserHandoffInput) {
+    queue(aimed(input, fieldRef.current?.id));
+  }
+
+  function edit(text: string, composing = false) {
+    composed.current = composing;
+    lastEdit.current = performance.now();
+    resync.current = false;
+    const current = fieldRef.current;
+    if (!current) return;
+    const value = current.row ? codeInput(text, current.length).text : text;
+    if (value === fieldValueRef.current) return;
+    typedLast.current = true;
+    for (const input of current.row
+      ? [codeInput(value, current.length)]
+      : shadowEdit(
+          fieldValueRef.current,
+          value,
+          freshField.current && !composing,
+          !current.truncated && !composing,
+        ))
+      send(input);
+    freshField.current = false;
+    fieldValueRef.current = value;
+    setFieldValue(value);
+  }
+
+  function settle() {
+    const control = shadow.current;
+    const current = fieldRef.current;
+    if (control && current && !picked(current) && document.activeElement === control)
+      edit(control.value);
+  }
+
+  function choose(value: string) {
+    fieldValueRef.current = value;
+    setFieldValue(value);
+    send({ type: 'choose', value });
+  }
+
+  function step(direction: 'previous' | 'next') {
+    settle();
+    typedLast.current = false;
+    send({ type: 'key', key: direction === 'next' ? 'Tab' : 'Shift+Tab' });
+    shadow.current?.focus({ preventScroll: true });
+  }
+
+  function clicked(event: React.MouseEvent<HTMLImageElement>) {
+    const shown = zoom(event.currentTarget);
+    if (
+      touch &&
+      tapped.current &&
+      shown &&
+      onField(fields.current, tapAt.current, {
+        x: 8 / (naturalSize.width * shown.scale),
+        y: 8 / (naturalSize.height * shown.scale),
+      })
+    ) {
+      const current = fieldRef.current;
+      if (awaited.current) {
+        typeHere();
+        tapTyping.current = true;
+        keyboardMode.current = false;
+      } else if (current && document.activeElement !== shadow.current) {
+        if (picked(current)) opening.current = 0;
+        else typeHere();
+        focusShadow.current = true;
+        handShadow();
+      }
+    }
+    tapped.current = false;
+    if (clicking.current !== undefined) clickDone();
   }
 
   function retype(next: string) {
-    const before = Array.from(typed.current);
-    const after = Array.from(next);
+    const before = graphemes(typed.current);
+    const after = graphemes(next);
     let same = 0;
     while (same < before.length && same < after.length && before[same] === after[same]) same++;
-    for (let index = same; index < before.length; index++) queue({ type: 'key', key: 'Backspace' });
+    for (let index = same; index < before.length; index++)
+      typedInput({ type: 'key', key: 'Backspace' });
     const text = after.slice(same).join('');
-    if (text) queue({ type: 'text', text });
+    if (text) typedInput({ type: 'text', text });
     typed.current = next;
+    typedStates.current.push(next);
+    lastEdit.current = performance.now();
+    showTyped();
   }
 
-  function typing(event: React.FormEvent<HTMLTextAreaElement>) {
-    const field = event.currentTarget;
-    const [line, ...rest] = field.value.split('\n');
+  function typing(event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    const [line = '', ...rest] = event.currentTarget.value.split('\n');
     retype(line);
     if (rest.length) {
-      queue({ type: 'key', key: 'Enter' });
+      typedInput({ type: 'key', key: 'Enter' });
       return forget();
     }
     if (!(event.nativeEvent as InputEvent).isComposing && line.length > 64) forget();
   }
 
-  function typingKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+  function typingKey(event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || event.key === 'Backspace' || !namedKeys.has(event.key))
       return;
     event.preventDefault();
-    queue({ type: 'key', key: `${event.shiftKey ? 'Shift+' : ''}${event.key}` });
+    typedInput({ type: 'key', key: `${event.shiftKey ? 'Shift+' : ''}${event.key}` });
     forget();
-  }
-
-  function showKeyboard() {
-    keyboard.current?.blur();
-    keyboard.current?.focus();
   }
 
   function mouse(event: React.MouseEvent<HTMLImageElement>, kind: 'move' | 'down' | 'up') {
@@ -286,14 +628,35 @@ export function BrowserHandoff({
     if (kind !== 'move' && !button) return event.preventDefault();
     if (!at) return;
     if (kind === 'down') {
-      if (keyboard.current && document.activeElement === keyboard.current) {
-        event.preventDefault();
+      typedLast.current = false;
+      if (holder()) {
+        // On a phone the keyboard stays up; on a computer the screen takes the keys again.
+        if (touch) event.preventDefault();
         forget();
-      } else screen.current?.focus();
+      }
+      if (!touch) screen.current?.focus();
       pressed.current = { ...at, button };
     }
     if (kind === 'up') pressed.current = null;
-    queue({ type: 'mouse', event: kind, ...at, ...(kind === 'move' ? {} : { button }) });
+    // A press names the size of the picture it was made on.
+    // The browser drops it when another view has laid the page out differently since.
+    const size: [number, number] | undefined =
+      kind === 'down' && naturalSize.width && naturalSize.height
+        ? [naturalSize.width, naturalSize.height]
+        : undefined;
+    queue({
+      type: 'mouse',
+      event: kind,
+      ...at,
+      ...(kind === 'move' ? {} : { button }),
+      ...(size ? { size } : {}),
+    });
+    if (kind !== 'up' || !touch) return;
+    tapped.current = true;
+    tapAt.current = at;
+    awaited.current = true;
+    window.clearTimeout(clicking.current);
+    clicking.current = window.setTimeout(clickDone, 350);
   }
 
   function release() {
@@ -464,8 +827,10 @@ export function BrowserHandoff({
     setLive(false);
     setShown(false);
     setFrame('');
+    fields.current = undefined;
+    reported.current = '';
     void apiStream(
-      `/api/browser-handoff/stream?turnId=${encodeURIComponent(turnId)}&view=${viewId}`,
+      `/api/browser-handoff/stream?turnId=${encodeURIComponent(turnId)}&view=${viewId}&pickers=1${phone}`,
       { signal: controller.signal },
       (body, signal) => {
         activeSignal = signal;
@@ -491,12 +856,14 @@ export function BrowserHandoff({
             signal?.addEventListener('abort', abort, { once: true });
             setFrame(url);
           });
-          const acknowledged = await post<{ origin?: string }>(
+          const acknowledged = await post<{ origin?: string; page?: BrowserHandoffPage }>(
             '/api/browser-handoff/frame-ack',
             { turnId, view: viewId },
             signal,
           );
-          if (!signal?.aborted) setOrigin(acknowledged.origin);
+          if (signal?.aborted) return;
+          setOrigin(acknowledged.origin);
+          if (acknowledged.page) report(acknowledged.page);
         });
       },
     )
@@ -519,7 +886,18 @@ export function BrowserHandoff({
       controller.abort();
       release();
     };
-  }, [turnId, attempt, closed, expanded, unavailable]);
+  }, [turnId, attempt, closed, expanded, unavailable, phone]);
+
+  useEffect(() => {
+    if (!touch) return;
+    const turned = () =>
+      setPhone((was) => {
+        const next = phoneScreen();
+        return next.split('&height')[0] === was.split('&height')[0] ? was : next;
+      });
+    window.addEventListener('resize', turned);
+    return () => window.removeEventListener('resize', turned);
+  }, []);
 
   useEffect(() => {
     const element = dialog.current;
@@ -552,6 +930,45 @@ export function BrowserHandoff({
     const timer = window.setTimeout(() => setAttempt((value) => value + 1), 1000);
     return () => window.clearTimeout(timer);
   }, [closed, failures]);
+
+  useEffect(() => {
+    if (!touch) return;
+    const view = window.visualViewport;
+    const update = () => {
+      const onShadow = shadow.current !== null && document.activeElement === shadow.current;
+      for (const input of sentinels.current.values()) input.disabled = onShadow;
+      setEditing(holder() !== undefined);
+      setVisibleBottom(view ? view.offsetTop + view.height : window.innerHeight);
+    };
+    const later = () => window.setTimeout(update, 0);
+    const resized = () => {
+      update();
+      if (!opening.current) return;
+      opening.current = 0;
+      handShadow();
+    };
+    update();
+    view?.addEventListener('resize', resized);
+    view?.addEventListener('scroll', update);
+    document.addEventListener('focusin', later);
+    document.addEventListener('focusout', later);
+    return () => {
+      window.clearTimeout(handing.current);
+      window.clearTimeout(clicking.current);
+      view?.removeEventListener('resize', resized);
+      view?.removeEventListener('scroll', update);
+      document.removeEventListener('focusin', later);
+      document.removeEventListener('focusout', later);
+    };
+  }, []);
+
+  useEffect(handShadow, [field, editing]);
+
+  useEffect(() => {
+    if (!touch || !expanded || closed) return;
+    document.body.classList.add('browser-handoff-open');
+    return () => document.body.classList.remove('browser-handoff-open');
+  }, [expanded, closed]);
 
   useEffect(() => {
     const element = screen.current;
@@ -590,8 +1007,8 @@ export function BrowserHandoff({
       drag.current = null;
     };
     const erase = (event: InputEvent) => {
-      const field = keyboard.current;
-      if (!field || event.target !== field || field.value) return;
+      const field = [...sentinels.current.values()].find((input) => input === event.target);
+      if (!field || field.value) return;
       if (event.inputType.startsWith('delete')) queue({ type: 'key', key: 'Backspace' });
     };
     element.addEventListener('wheel', wheel, { passive: false });
@@ -624,7 +1041,7 @@ export function BrowserHandoff({
 
   useEffect(() => {
     if (!expanded || closed) return;
-    screen.current?.focus();
+    if (!touch) screen.current?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
@@ -687,12 +1104,12 @@ export function BrowserHandoff({
   const panel = (
     <div
       ref={dialog}
-      className={`browser-handoff${expanded ? ' browser-handoff-expanded' : ''}`}
+      className={`browser-handoff${expanded ? ' browser-handoff-expanded' : ''}${touch ? ' browser-handoff-touch' : ''}`}
       role={expanded ? 'dialog' : undefined}
       aria-modal={expanded || undefined}
       aria-label={expanded ? "Nod's browser" : undefined}
       style={
-        expanded && naturalSize.width
+        expanded && !touch && naturalSize.width
           ? { width: `min(${naturalSize.width + 2}px, calc(100vw - 48px))` }
           : undefined
       }
@@ -711,30 +1128,53 @@ export function BrowserHandoff({
       <div
         className="browser-handoff-screen"
         ref={screen}
-        tabIndex={0}
+        tabIndex={touch ? undefined : 0}
         role="application"
         aria-disabled={!live || busy}
         aria-label="Nod's browser. Click and type to use it."
         onKeyDown={key}
         onPaste={paste}
       >
-        {touch && (
-          <textarea
-            ref={keyboard}
-            className="browser-handoff-keyboard"
-            aria-label="Type in Nod's browser"
-            tabIndex={-1}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            onInput={typing}
-            onKeyDown={typingKey}
-          />
-        )}
+        {touch &&
+          keyboardKinds.map((kind) => {
+            const keep = (input: HTMLInputElement | HTMLTextAreaElement | null) => {
+              if (input) sentinels.current.set(kind, input);
+              else sentinels.current.delete(kind);
+            };
+            const shared = {
+              className: 'browser-handoff-keyboard',
+              'aria-label': "Type in Nod's browser",
+              tabIndex: -1,
+              autoCapitalize: 'off',
+              autoComplete: keyboards[kind].autoComplete,
+              autoCorrect: 'off',
+              spellCheck: false,
+              onInput: typing,
+              onCompositionStart: () => {
+                composing.current = true;
+              },
+              onCompositionEnd: () => {
+                composing.current = false;
+                window.setTimeout(handShadow);
+              },
+              onKeyDown: typingKey,
+            } as const;
+            return kind === 'text' ? (
+              <textarea key={kind} ref={keep} {...shared} />
+            ) : (
+              <input
+                key={kind}
+                ref={keep}
+                {...shared}
+                type={keyboards[kind].type}
+                inputMode={keyboards[kind].inputMode}
+              />
+            );
+          })}
         {!unavailable && (
           <img
             key={attempt}
+            ref={picture}
             src={frame || undefined}
             alt="Nod's browser"
             draggable={false}
@@ -758,7 +1198,20 @@ export function BrowserHandoff({
             onMouseDown={(event) => mouse(event, 'down')}
             onMouseUp={(event) => mouse(event, 'up')}
             onMouseLeave={release}
+            onClick={clicked}
             onContextMenu={(event) => event.preventDefault()}
+          />
+        )}
+        {!touch && live && !busy && field?.box && picked(field) && (
+          <BrowserHandoffPicker
+            key={field.id}
+            field={field}
+            value={fieldValue}
+            control={shadow}
+            onChoose={choose}
+            open
+            className="browser-handoff-over"
+            style={over(field.box)}
           />
         )}
         {unavailable ? (
@@ -788,6 +1241,28 @@ export function BrowserHandoff({
           {error}
         </p>
       )}
+      {touch && live && field && (editing || picked(field)) && (
+        <BrowserHandoffFieldBar
+          field={field}
+          value={fieldValue}
+          bottom={visibleBottom}
+          control={shadow}
+          movedFrom={movedFrom}
+          onValue={edit}
+          onChoose={choose}
+          onKey={(key) => {
+            settle();
+            send({ type: 'key', key });
+          }}
+          onBackEmpty={() => {
+            const back = backFromEmpty(fieldRef.current);
+            if (!back) return;
+            typedLast.current = false;
+            send(back);
+          }}
+          onStep={step}
+        />
+      )}
       <div className="browser-handoff-bar">
         <div className="browser-handoff-actions">
           <Button
@@ -814,7 +1289,11 @@ export function BrowserHandoff({
             <Button
               variant="ghost"
               size="icon"
-              onClick={showKeyboard}
+              onClick={() => {
+                keyboardMode.current = true;
+                tapTyping.current = false;
+                typeHere();
+              }}
               disabled={!live || busy}
               aria-label="Keyboard"
               title="Keyboard"

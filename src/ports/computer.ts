@@ -1,5 +1,5 @@
 import { browserErrorMessage, type BrowserErrorCode } from '../shared/browser-errors.ts';
-import type { BrowserHandoffInput } from '../shared/browser-handoff.ts';
+import type { BrowserHandoffInput, BrowserHandoffPage } from '../shared/browser-handoff.ts';
 
 export class BrowserActionError extends Error {
   constructor(
@@ -61,6 +61,7 @@ export interface BrowserAction {
   expectTarget?: string;
   readOnly?: boolean;
   observe?: boolean;
+  handoff?: boolean;
 }
 export interface BrowserControl {
   role: string;
@@ -148,6 +149,11 @@ export interface TypedLogin {
 export interface BrowserViewFrame {
   image: Buffer;
   origin?: string;
+  page?: BrowserHandoffPage;
+}
+export interface BrowserViewScreen {
+  width: number;
+  height: number;
 }
 export interface Computer {
   act(threadId: string, input: BrowserAction, signal?: AbortSignal): Promise<BrowserObservation>;
@@ -167,7 +173,12 @@ export interface Computer {
     input: BrowserHandoffInput,
     signal?: AbortSignal,
   ): Promise<string | void>;
-  view(threadId: string, signal: AbortSignal): AsyncIterable<BrowserViewFrame>;
+  view(
+    threadId: string,
+    signal: AbortSignal,
+    screen?: BrowserViewScreen,
+    pickers?: boolean,
+  ): AsyncIterable<BrowserViewFrame>;
   typedLogin?(threadId: string, since: number): Promise<TypedLogin | undefined>;
   screenStatus(threadId: string): {
     state: 'live' | 'last_known' | 'unavailable';

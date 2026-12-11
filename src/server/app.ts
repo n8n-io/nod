@@ -61,7 +61,11 @@ import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.t
 import { fileBytes } from '../shared/files.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
 import { browserErrorMessage } from '../shared/browser-errors.ts';
-import { browserHandoffInputs } from '../shared/browser-handoff.ts';
+import {
+  browserHandoffInputs,
+  browserHandoffScreen,
+  type BrowserHandoffPage,
+} from '../shared/browser-handoff.ts';
 import type {
   Activity,
   ApprovalState,
@@ -425,7 +429,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   const browserFrameAcks = new Map<
     string,
-    { turnId: string; browserId: string; origin?: string; acknowledge(): void }
+    {
+      turnId: string;
+      browserId: string;
+      origin?: string;
+      page?: BrowserHandoffPage;
+      acknowledge(): void;
+    }
   >();
   if (dependencies.failureLog)
     app.addHook('onRequest', (_request, _reply, done) =>
@@ -1347,17 +1357,32 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.get('/api/browser-handoff/stream', async (request, reply) => {
     const view = dependencies.computer?.view;
     if (!view) return reply.code(404).send({ error: 'The browser is unavailable.' });
-    const { turnId, view: viewId } = z
-      .object({ turnId: z.uuid(), view: z.string().min(1).max(120).optional() })
+    const {
+      turnId,
+      view: viewId,
+      width,
+      height,
+      pickers,
+    } = z
+      .object({
+        turnId: z.uuid(),
+        view: z.string().min(1).max(120).optional(),
+        width: browserHandoffScreen.shape.width.optional(),
+        height: browserHandoffScreen.shape.height.optional(),
+        pickers: z.literal('1').optional(),
+      })
       .parse(request.query);
+    const screen = width && height ? { width, height } : undefined;
     const browserId = await handoffBrowser(turnId);
     if (!browserId) return reply.code(423).send({ error: handoffClosed });
     const controller = new AbortController();
     reply.raw.on('close', () => controller.abort());
-    const open = () => view(browserId, controller.signal)[Symbol.asyncIterator]();
+    const open = () =>
+      view(browserId, controller.signal, screen, pickers === '1')[Symbol.asyncIterator]();
     let frames = open();
     let closed = false;
     let timedOut = false;
+    let shown = '';
     const check = setInterval(
       () =>
         void handoffBrowser(turnId).then(
@@ -1417,6 +1442,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
         length.writeUInt32BE(next.value.image.length);
         let acknowledge: Promise<void> | undefined;
         if (viewId) {
+          const showing = next.value.page ? JSON.stringify(next.value.page) : shown;
+          const page = showing === shown ? undefined : next.value.page;
+          shown = showing;
           acknowledge = new Promise<void>((resolve) => {
             const finish = () => {
               if (browserFrameAcks.get(viewId)?.acknowledge === finish)
@@ -1428,6 +1456,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
               turnId,
               browserId,
               origin: next.value.origin,
+              page,
               acknowledge: finish,
             });
             controller.signal.addEventListener('abort', finish, { once: true });
@@ -1482,7 +1511,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if ((await handoffBrowser(turnId)) !== pending.browserId)
       return reply.code(423).send({ error: handoffClosed });
     pending.acknowledge();
-    return { ok: true, ...(pending.origin ? { origin: pending.origin } : {}) };
+    return {
+      ok: true,
+      ...(pending.origin ? { origin: pending.origin } : {}),
+      ...(pending.page ? { page: pending.page } : {}),
+    };
   });
   app.post('/api/browser-handoff', async (request, reply) => {
     const body = z
@@ -1490,7 +1523,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .strict()
       .safeParse(request.body);
     if (!body.success)
-      return reply.code(400).send({ error: 'Send pointer, wheel, key, text or copy input.' });
+      return reply
+        .code(400)
+        .send({ error: 'Send pointer, wheel, key, text, copy, choose or code input.' });
     const control = dependencies.computer?.control;
     if (!control) return reply.code(404).send({ error: 'The browser is unavailable.' });
     const browserId = await handoffBrowser(body.data.turnId);
@@ -1569,7 +1604,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const browserId = await handoffBrowser(body.data.turnId);
     if (!browserId) return reply.code(423).send({ error: handoffClosed });
     try {
-      await act(browserId, { action: body.data.action });
+      await act(browserId, { action: body.data.action, handoff: true });
     } catch (error) {
       const code = error instanceof BrowserActionError ? error.code : undefined;
       return reply

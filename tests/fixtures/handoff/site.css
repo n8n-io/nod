@@ -1,0 +1,54 @@
+body {
+  margin: 0;
+  background: #fff;
+  color: #222;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 16px;
+}
+h1 {
+  font-size: 28px;
+}
+label {
+  display: block;
+  margin: 8px 0;
+}
+iframe {
+  width: 100%;
+  height: 260px;
+  border: 1px solid #ccc;
+}
+.box {
+  width: 2em;
+  margin: 2px;
+  text-align: center;
+}
+.group {
+  width: 4em;
+  margin: 2px;
+}
+.dash {
+  margin: 0 6px;
+}
+.drawn {
+  position: relative;
+  display: inline-block;
+}
+.drawn > div {
+  display: flex;
+  gap: 4px;
+}
+.drawn span {
+  border: 1px solid;
+}
+.drawn input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}

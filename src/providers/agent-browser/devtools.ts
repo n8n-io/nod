@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { browserHandoffPage, type BrowserHandoffPage } from '../../shared/browser-handoff.ts';
+
 type FrameNode = {
   frame: { id: string; loaderId?: string; securityOrigin?: string };
   childFrames?: FrameNode[];
@@ -26,6 +29,8 @@ const submitsScript = `function (enter) { const node = this.nodeType === 1 ? thi
 const blurScript = `(() => { const node = document.activeElement; if (node && node !== document.body && typeof node.blur === 'function') node.blur(); return ''; })()`;
 const armScript = (privateValue: boolean) =>
   `(() => { const node = ${active}; if (!node || node !== globalThis.__nodFocused) return ''; globalThis.__nodField = node; if (${privateValue}) (globalThis.__nodPrivateFields ??= new Set()).add(node); node.setAttribute('autocomplete', 'off'); if (node.tagName !== 'SELECT') { if (typeof node.select === 'function') node.select(); else document.execCommand('selectAll'); document.execCommand('delete'); } return node.tagName; })()`;
+const secretMatch = (secrets: string[]) =>
+  `((secrets) => { const numbers = secrets.filter(secret => /^\\d{12,19}$/.test(secret)); return value => typeof value === 'string' && (secrets.some(secret => value.includes(secret)) || numbers.some(secret => value.replace(/\\D/g, '').includes(secret))); })(${JSON.stringify(secrets)})`;
 const maskScript = (on: boolean, secrets: string[], allFields: boolean, snapshot: boolean) =>
   `(() => {
     globalThis.__nodMaskObserver?.disconnect();
@@ -57,8 +62,7 @@ const maskScript = (on: boolean, secrets: string[], allFields: boolean, snapshot
     const apply = () => {
     roots = [...new Set([document, ...(scan ? globalThis.__nodRoots ?? [] : []), ...privateFields.map(node => node.getRootNode())])];
     if (scan) for (let index = 0; index < roots.length; index++) for (const node of roots[index].querySelectorAll('*')) if (node.shadowRoot) roots.push(node.shadowRoot);
-    const numbers = secrets.filter(secret => /^\\d{12,19}$/.test(secret));
-    const matches = value => typeof value === 'string' && (secrets.some(secret => value.includes(secret)) || numbers.some(secret => value.replace(/\\D/g, '').includes(secret)));
+    const matches = ${secretMatch(secrets)};
     for (const root of roots) {
       const fields = privateFields.filter(node => node.getRootNode() === root);
       for (const node of new Set([...(scan ? root.querySelectorAll('input,textarea,select') : []), ...fields])) {
@@ -83,6 +87,135 @@ const maskScript = (on: boolean, secrets: string[], allFields: boolean, snapshot
     }
     return '';
   })()`;
+
+const typingScript = (secrets: string[]) => String.raw`(() => {
+    const view = document.defaultView;
+    const vaulted = globalThis.__nodPrivateFields ?? new Set();
+    const passwords = (globalThis.__nodPasswords ??= new WeakSet());
+    const ids = (globalThis.__nodFieldIds ??= new WeakMap());
+    const mark = (globalThis.__nodDocument ??= Math.random().toString(36).slice(2));
+    const untyped = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'range', 'color', 'hidden'];
+    const dated = ['date', 'time', 'datetime-local', 'month', 'week'];
+    const typed = (item) => !item.disabled && !item.readOnly && (item.tagName === 'INPUT' ? !untyped.includes(item.type) : item.tagName === 'TEXTAREA' || item.tagName === 'SELECT' || (item.isContentEditable && !item.parentElement?.isContentEditable));
+    const place = (item) => { const box = item.getBoundingClientRect(); return [box.left, box.top, box.width, box.height]; };
+    const fields = [];
+    const walk = (root) => {
+      for (const item of root.querySelectorAll('*')) {
+        if (item.shadowRoot) walk(item.shadowRoot);
+        if (item.tagName === 'INPUT' && item.type === 'password') passwords.add(item);
+        if (fields.length >= 300 || !typed(item)) continue;
+        const [left, top, width, height] = place(item);
+        if (width >= 2 && height >= 2 && left + width > 0 && top + height > 0 && left < view.innerWidth && top < view.innerHeight) fields.push([left, top, width, height]);
+      }
+    };
+    for (const root of [document, ...(globalThis.__nodRoots ?? [])]) walk(root);
+    const node = ${active};
+    globalThis.__nodTyping = undefined;
+    globalThis.__nodRow = undefined;
+    const clip = (text, length) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, length);
+    const words = (item) => { if (!item) return ''; const copy = item.cloneNode(true); for (const control of copy.querySelectorAll('select, textarea, input, button')) control.remove(); return copy.textContent; };
+    const says = (item, name) => (item.getAttribute(name) ?? '').toLowerCase();
+    const nearby = () => {
+      for (let at = node, up = 0; at && up < 3; at = at.parentElement, up++) {
+        let before = at.previousElementSibling;
+        while (before && !(before.tagName === 'LABEL' || /label/i.test(before.className?.baseVal ?? before.className ?? '')) && !before.querySelector('input, select, textarea')) before = before.previousElementSibling;
+        if (before && !before.querySelector('input, select, textarea')) return words(before);
+        const labels = at.parentElement ? at.parentElement.querySelectorAll(':scope > label') : [];
+        if (labels.length === 1 && !labels[0].control) return words(labels[0]);
+      }
+      return '';
+    };
+    const label = () => clip(words(node.labels?.[0]) || node.getAttribute('aria-label') || (node.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => words(id ? node.ownerDocument.getElementById(id) : null)).join(' ').trim() || nearby() || node.getAttribute('placeholder') || node.getAttribute('title'), 80);
+    const idOf = (item) => {
+      if (!ids.has(item)) ids.set(item, (globalThis.__nodFieldCount = (globalThis.__nodFieldCount ?? 0) + 1));
+      return mark + ':' + ids.get(item);
+    };
+    const known = ${secretMatch(secrets)};
+    const card = (value) => (value.match(/\d(?:[ -]?\d){12,18}/g) ?? []).some((run) => [...run.replace(/\D/g, '')].reverse().reduce((sum, digit, index) => sum + (index % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][digit] : Number(digit)), 0) % 10 === 0);
+    const leaks = (value) => known(value) || card(value);
+    const hidden = (value) => vaulted.has(node) || /cc-|one-time-code|password/.test(says(node, 'autocomplete')) || leaks(value);
+    const text = (value) => hidden(value) ? { value: '' } : value.length > 4096 ? { value: '', truncated: true } : { value };
+    const field = (kind, extra) => {
+      globalThis.__nodTyping = node;
+      const name = label();
+      return { id: idOf(node), kind, label: leaks(name) ? '' : name, value: '', box: place(node), ...extra };
+    };
+    const digits = (item) => item.type === 'number' || item.type === 'tel' || ['numeric', 'decimal'].includes(says(item, 'inputmode'));
+    const rowOf = () => {
+      if (!['text', 'number', 'tel', 'password'].includes(node.type) || /cc-|bday|tel|postal/.test(says(node, 'autocomplete'))) return null;
+      const coded = (item) => says(item, 'autocomplete').includes('one-time-code') || says(item, 'inputmode') === 'numeric' || /^(\\d|\[0-9\]|\[0-9a-z\]|\.)(\{1\})?$/i.test(item.pattern ?? '');
+      const one = (item) => item.maxLength === 1 || (item.maxLength < 0 && item.getBoundingClientRect().width <= 64 && coded(item) && item.value.length <= 1);
+      const own = node.getBoundingClientRect();
+      if (!one(node) || own.width < 8 || own.width > 90) return null;
+      const middle = (box) => box.top + box.height / 2;
+      const like = [...node.getRootNode().querySelectorAll('input')].filter((item) => {
+        if (item.type !== node.type || item.disabled || !one(item)) return false;
+        const box = item.getBoundingClientRect();
+        return Math.abs(box.width - own.width) <= 3 && Math.abs(box.height - own.height) <= 3 && Math.abs(middle(box) - middle(own)) < own.height / 2;
+      });
+      const near = (first, second) => {
+        const a = first.getBoundingClientRect();
+        const b = second.getBoundingClientRect();
+        return Math.max(b.left - a.right, a.left - b.right) <= own.width * 3;
+      };
+      let start = like.indexOf(node);
+      let end = start;
+      if (start < 0) return null;
+      while (start > 0 && near(like[start - 1], like[start])) start--;
+      while (end < like.length - 1 && near(like[end], like[end + 1])) end++;
+      const row = like.slice(start, end + 1);
+      if (row.length < 4 || row.length > 8) return null;
+      if (row.some((item) => says(item, 'autocomplete').includes('one-time-code'))) return row;
+      const between = document.createRange();
+      between.setStartBefore(row[0]);
+      between.setEndAfter(row[row.length - 1]);
+      if (/[\p{L}\p{N}]/u.test(between.toString()) || new Set(row.map((item) => item.labels?.[0]).filter(Boolean)).size > 1) return null;
+      const alone = (item) => [...item.parentNode.querySelectorAll('input, select, textarea')].every((other) => row.includes(other));
+      return row.every((item) => digits(item) || /\\d|0-9/.test(item.pattern ?? '')) || row.every((item) => item.type === 'password') || row.every(alone) ? row : null;
+    };
+    const focus = (() => {
+      if (!node || node.disabled || node.readOnly) return null;
+      if (node.tagName === 'TEXTAREA') return field('text', { ...text(node.value), multiline: true });
+      if (node.tagName === 'SELECT') return node.multiple || node.options.length > 1000 ? null : field('select', { value: hidden(node.value) ? '' : node.value.slice(0, 200), options: [...node.options].map((option) => ({ value: option.value.slice(0, 200), label: clip(option.label || option.text, 120), ...(option.matches(':disabled') ? { disabled: true } : {}) })).filter((option) => !leaks(option.value) && !leaks(option.label)) });
+      if (node.tagName !== 'INPUT') return node.isContentEditable ? field('text', { ...text(node.innerText ?? ''), multiline: true }) : null;
+      const type = node.type;
+      if (untyped.includes(type)) return null;
+      const row = rowOf();
+      if (row) {
+        globalThis.__nodRow = row;
+        const boxes = row.map(place);
+        const left = Math.min(...boxes.map((box) => box[0]));
+        const top = Math.min(...boxes.map((box) => box[1]));
+        return { ...field('code', { row: true, length: row.length, ...(digits(row[0]) || /\\d|0-9/.test(row[0].pattern ?? '') ? { digits: true } : {}), ...(type === 'password' ? { masked: true } : {}) }), id: idOf(row[0]), label: '', box: [left, top, Math.max(...boxes.map((box) => box[0] + box[2])) - left, Math.max(...boxes.map((box) => box[1] + box[3])) - top] };
+      }
+      if (dated.includes(type)) return field('date', { value: hidden(node.value) ? '' : node.value, inputType: type, min: node.min.slice(0, 40), max: node.max.slice(0, 40) });
+      if (type === 'password' || passwords.has(node)) return field('password');
+      const mode = says(node, 'inputmode');
+      const auto = says(node, 'autocomplete');
+      if (auto.includes('one-time-code')) return field('code', { ...(node.maxLength >= 4 && node.maxLength <= 12 ? { length: node.maxLength } : {}), ...(digits(node) ? { digits: true } : {}) });
+      const value = text(node.value);
+      if (type === 'email' || mode === 'email' || auto.includes('email')) return field('email', value);
+      if (type === 'tel' || mode === 'tel' || auto.startsWith('tel')) return field('tel', value);
+      if (type === 'number' || mode === 'numeric' || mode === 'decimal') return field('numeric', value);
+      if (type === 'url' || mode === 'url') return field('url', value);
+      return field('text', value);
+    })();
+    return { size: [view.innerWidth, view.innerHeight], fields, focus };
+  })()`;
+const pickScript = (value: string) =>
+  `(() => { const node = ${active}; if (!node || node !== globalThis.__nodTyping) return false; const view = document.defaultView; const select = node.tagName === 'SELECT'; if (!select && !(node.tagName === 'INPUT' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(node.type))) return false; const value = ${JSON.stringify(value)}; if (select && ![...node.options].some((option) => option.value === value && !option.matches(':disabled'))) return false; Object.getOwnPropertyDescriptor((select ? view.HTMLSelectElement : view.HTMLInputElement).prototype, 'value').set.call(node, value); node.dispatchEvent(new view.Event('input', { bubbles: true })); node.dispatchEvent(new view.Event('change', { bubbles: true })); return true; })()`;
+const heldScript = `(() => { const node = ${active}; if (!node) return null; const row = globalThis.__nodRow; const item = row?.includes(node) ? row[0] : node; const ids = (globalThis.__nodFieldIds ??= new WeakMap()); if (!ids.has(item)) { if (!item.matches('input, textarea, select') && !item.isContentEditable) return null; ids.set(item, (globalThis.__nodFieldCount = (globalThis.__nodFieldCount ?? 0) + 1)); } return (globalThis.__nodDocument ??= Math.random().toString(36).slice(2)) + ':' + ids.get(item); })()`;
+const codeScript = `(() => { const node = ${active}; if (!node) return null; const fields = globalThis.__nodRow?.includes(node) ? globalThis.__nodRow : node.tagName === 'INPUT' && (node.getAttribute('autocomplete') ?? '').toLowerCase().includes('one-time-code') ? [node] : null; if (!fields) return null; const kept = (globalThis.__nodPrivateFields ??= new Set()); for (const field of fields) kept.add(field); return fields.map((field) => field.value).join(''); })()`;
+const rowScript = (index?: number) =>
+  `(() => { const row = globalThis.__nodRow; if (!row?.every((box) => box.isConnected) || !row.includes(${active})) return null; if (${index === undefined}) return row.map((box) => box.value); const box = row[${index ?? 0}]; if (!box || box.disabled) return null; box.focus(); if (typeof box.select === 'function') try { box.select(); } catch {} return [box.value]; })()`;
+const typingFrame = z.object({
+  size: z.tuple([z.number().positive(), z.number().positive()]),
+  fields: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])).max(300),
+  focus: z
+    .object({ box: z.tuple([z.number(), z.number(), z.number(), z.number()]) })
+    .passthrough()
+    .nullable(),
+});
 
 export async function openDevtools(url: string, targetId: string, signal?: AbortSignal) {
   const address = new URL(url);
@@ -274,7 +407,7 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
     shadows: 'document' | 'focus' | undefined,
     strict: boolean,
   ) {
-    const results: Array<FocusedField & { value: unknown }> = [];
+    const results: Array<FocusedField & { frame: string; value: unknown }> = [];
     for (const session of [...sessions]) {
       const frames = await tree(session).catch((error) => {
         if (strict) throw error;
@@ -345,6 +478,7 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
             origin: frame.securityOrigin ?? '',
             session,
             context,
+            frame: frame.id,
             value: await evaluate(session, context, expression),
           });
         } catch (error) {
@@ -821,6 +955,130 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
           `(() => { const active = ${active}; const nodes = ${selector.startsWith('@') ? '[active]' : `Array.from(document.querySelectorAll(${JSON.stringify(selector)}))`}; if (!active || active !== globalThis.__nodFocused || !nodes.includes(active) || !nodes.length || nodes.length > ${value.length}) return false; const values = nodes.length === 1 ? [${JSON.stringify(value)}] : Array.from(${JSON.stringify(value)}); if (nodes.length !== values.length) return false; for (let index = 0; index < nodes.length; index++) { const node = nodes[index]; (globalThis.__nodPrivateFields ??= new Set()).add(node); node.setAttribute('autocomplete', 'off'); node.focus(); if (${active} !== node) return false; if (typeof node.select === 'function') node.select(); else document.execCommand('selectAll'); document.execCommand('delete'); for (const character of values[index]) { if (${active} !== node || !document.execCommand('insertText', false, character)) return false; } } return true; })()`,
         )) === true
       );
+    },
+    async typing(secrets: string[]): Promise<BrowserHandoffPage | undefined> {
+      const frames = (await everyFrame(typingScript(secrets), 'focus', false)).flatMap((item) => {
+        const read = typingFrame.safeParse(item.value);
+        return read.success ? [{ ...item, ...read.data }] : [];
+      });
+      const top = frames.find((item) => item.session === page)?.size;
+      if (!top) return undefined;
+      const places = new Map<string, Promise<[number, number]>>();
+      const owner = async (session: string, frame: string) => {
+        const { backendNodeId } = (await send(
+          'DOM.getFrameOwner',
+          { frameId: frame },
+          session,
+        )) as {
+          backendNodeId: number;
+        };
+        const { model } = (await send('DOM.getBoxModel', { backendNodeId }, session)) as {
+          model: { content: number[] };
+        };
+        return [model.content[0]!, model.content[1]!] as const;
+      };
+      const place = (session: string, frame?: string): Promise<[number, number]> => {
+        const key = `${session}:${frame ?? ''}`;
+        let known = places.get(key);
+        if (known) return known;
+        known = (async (): Promise<[number, number]> => {
+          const root = (await tree(session))[0]?.id;
+          if (frame && frame !== root) {
+            const [[x, y], [left, top]] = await Promise.all([
+              owner(session, frame),
+              place(session),
+            ]);
+            return [x + left, y + top];
+          }
+          if (session === page || !root) return [0, 0];
+          for (const parent of [...sessions].filter((item) => item !== session)) {
+            const at = await owner(parent, root).catch(() => undefined);
+            if (!at) continue;
+            const [left, top] = await place(parent);
+            return [at[0] + left, at[1] + top];
+          }
+          throw new Error('The frame could not be placed.');
+        })();
+        places.set(key, known);
+        return known;
+      };
+      const part = (value: number) => Math.max(0, Math.min(1, value));
+      const boxed = async (item: (typeof frames)[number], box: number[]) => {
+        const at = await place(item.session, item.frame).catch(() => undefined);
+        if (!at) return undefined;
+        const left = part((box[0]! + at[0]) / top[0]);
+        const up = part((box[1]! + at[1]) / top[1]);
+        const right = part((box[0]! + box[2]! + at[0]) / top[0]);
+        const down = part((box[1]! + box[3]! + at[1]) / top[1]);
+        return right > left && down > up
+          ? ([left, up, right - left, down - up] as [number, number, number, number])
+          : undefined;
+      };
+      const fields = (
+        await Promise.all(frames.flatMap((item) => item.fields.map((box) => boxed(item, box))))
+      )
+        .filter((box) => box !== undefined)
+        .slice(0, 300);
+      const focused = frames.filter((item) => item.focus);
+      const hit = focused.length === 1 ? focused[0]! : undefined;
+      const host = (origin: string) => {
+        try {
+          return new URL(origin).host;
+        } catch {
+          return '';
+        }
+      };
+      const box = hit && (await boxed(hit, hit.focus!.box));
+      const focus = hit
+        ? {
+            ...hit.focus,
+            host: host(hit.origin),
+            box,
+          }
+        : null;
+      if (focus && !box) delete focus.box;
+      const read = browserHandoffPage.safeParse({ fields, focus });
+      return read.success ? read.data : undefined;
+    },
+    async pick(value: string) {
+      return (await everyFrame(pickScript(value), 'focus', false)).some(
+        (item) => item.value === true,
+      );
+    },
+    async closePicker() {
+      await everyFrame(
+        `(() => { const node = ${active}; if (node && node === globalThis.__nodTyping) { node.blur(); node.focus(); } })()`,
+        'focus',
+        false,
+      );
+    },
+    async held() {
+      const read = z
+        .string()
+        .safeParse(
+          (await everyFrame(heldScript, 'focus', false)).find((item) => item.value !== null)?.value,
+        );
+      return read.success ? read.data : undefined;
+    },
+    async row(index?: number) {
+      const read = z
+        .array(z.string())
+        .safeParse(
+          (await everyFrame(rowScript(index), 'focus', false)).find((item) =>
+            Array.isArray(item.value),
+          )?.value,
+        );
+      return read.success ? read.data : undefined;
+    },
+    async typedCode() {
+      const read = z
+        .string()
+        .safeParse(
+          (await everyFrame(codeScript, 'focus', false)).find(
+            (item) => typeof item.value === 'string',
+          )?.value,
+        );
+      return read.success ? read.data : undefined;
     },
     async choose(field: FocusedField, choices: string[]) {
       return (

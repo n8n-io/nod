@@ -3,7 +3,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { z } from 'zod';
-import { BrowserActionError, type BrowserViewFrame, type Computer } from '../../ports/computer.ts';
+import {
+  BrowserActionError,
+  type BrowserViewFrame,
+  type BrowserViewScreen,
+  type Computer,
+} from '../../ports/computer.ts';
 import { logFailure, logRepeatedFailure } from '../../ports/failure-log.ts';
 import { fileBytes } from '../../shared/files.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
@@ -25,7 +30,7 @@ import {
   type BrowserResponse,
 } from './protocol.ts';
 
-const viewFrameLine = 4 * 1024 * 1024 + 1024;
+const viewFrameLine = 4 * 1024 * 1024 + 256 * 1024;
 const observationSchema = z
   .object({ text: z.string(), url: z.string(), unmet: z.literal(true).optional() })
   .strict();
@@ -644,7 +649,12 @@ export function createBridgeComputer(options: {
     return result;
   }
 
-  async function* view(id: string, signal: AbortSignal): AsyncGenerator<BrowserViewFrame> {
+  async function* view(
+    id: string,
+    signal: AbortSignal,
+    screen?: BrowserViewScreen,
+    pickers?: boolean,
+  ): AsyncGenerator<BrowserViewFrame> {
     const threadId = threadIdentity(id);
     await options.ready?.(signal);
     signal.throwIfAborted();
@@ -660,6 +670,8 @@ export function createBridgeComputer(options: {
       threadId,
       id: randomUUID(),
       namespace: options.namespace,
+      ...(screen ? { screen } : {}),
+      ...(pickers ? { pickers: true as const } : {}),
     });
     const child = options.launch({ method: 'view', threadId });
     let closed = false;
@@ -733,6 +745,7 @@ export function createBridgeComputer(options: {
             latest = {
               image: Buffer.from(result.frame, 'base64'),
               ...(result.origin ? { origin: result.origin } : {}),
+              ...(result.page ? { page: result.page } : {}),
             };
             wake();
           } else {

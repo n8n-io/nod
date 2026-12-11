@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Code received</title>
+    <link rel="stylesheet" href="../site.css" />
+    <script src="../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Code received</h1>
+
+      <p id="code"></p>
+    </main>
+    <script>
+      document.getElementById('code').textContent =
+        new URLSearchParams(location.search).get('code') ?? '';
+    </script>
+  </body>
+</html>

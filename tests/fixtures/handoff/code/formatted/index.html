@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>A field that formats the code</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>A field that formats the code</h1>
+      <p>The field puts a space after the third digit.</p>
+      <form>
+        <label>Code <input id="code" type="tel" maxlength="7" /></label> <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      const field = document.getElementById('code');
+      field.addEventListener('input', () => {
+        const digits = field.value.replace(/\D/g, '').slice(0, 6);
+        field.value = digits.length > 3 ? digits.slice(0, 3) + ' ' + digits.slice(3) : digits;
+      });
+      submits(() => field.value.replace(/\s/g, ''));
+    </script>
+  </body>
+</html>

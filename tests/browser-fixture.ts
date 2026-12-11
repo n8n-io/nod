@@ -240,7 +240,7 @@ export type DevtoolsModel = {
   armed?: string;
   frameOf: Record<string, string>;
   values: Map<string, string>;
-  evaluate?(expression: string): unknown;
+  evaluate?(expression: string, frame: DevtoolsFrame): unknown;
   text?: string | (() => string);
   masked?: boolean;
   failMasks?: boolean;
@@ -273,7 +273,7 @@ export async function fakeDevtools(model: DevtoolsModel) {
       socket.write(Buffer.concat([header, data]));
     };
     const evaluate = (frame: DevtoolsFrame, expression: string) => {
-      if (model.evaluate) return model.evaluate(expression);
+      if (model.evaluate) return model.evaluate(expression, frame);
       if (expression.includes('globalThis.__nodScripted')) {
         const key = `${model.document}:${frame.id}`;
         let world = worlds.get(key);
@@ -389,18 +389,23 @@ export async function fakeDevtools(model: DevtoolsModel) {
         String(message.params.expression).includes("if (!true) return ''")
       )
         return reply({ exceptionDetails: { text: 'Synthetic mask failure.' } });
-      if (message.method === 'Runtime.evaluate')
-        return reply({
-          result: {
-            value:
-              message.params.expression === 'globalThis.__nodRoots = [];'
-                ? ''
-                : evaluate(
-                    model.frames[Number(message.params.contextId)]!,
-                    String(message.params.expression),
-                  ),
-          },
-        });
+      if (message.method === 'Runtime.evaluate') {
+        try {
+          return reply({
+            result: {
+              value:
+                message.params.expression === 'globalThis.__nodRoots = [];'
+                  ? ''
+                  : evaluate(
+                      model.frames[Number(message.params.contextId)]!,
+                      String(message.params.expression),
+                    ),
+            },
+          });
+        } catch (error) {
+          return reply({ exceptionDetails: { text: String(error) } });
+        }
+      }
       send({ id: message.id, error: { message: 'Unsupported' }, sessionId: session });
     };
     let buffer = Buffer.alloc(0);

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>A field the page writes</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>A field the page writes</h1>
+      <p>The page keeps the code itself and writes it into the field on each key.</p>
+      <form>
+        <label>Code <input id="code" /></label> <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      let code = '';
+      const field = document.getElementById('code');
+      field.addEventListener('keydown', (event) => {
+        if (/^\d$/.test(event.key) && code.length < 6) code += event.key;
+        else if (event.key === 'Backspace') code = code.slice(0, -1);
+        else if (event.key !== 'Enter' && event.key !== 'Tab') return;
+        if (event.key !== 'Enter') event.preventDefault();
+        field.value = code;
+      });
+      submits(() => code);
+    </script>
+  </body>
+</html>

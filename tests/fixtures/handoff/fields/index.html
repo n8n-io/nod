@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Fields</title>
+    <link rel="stylesheet" href="../site.css" />
+    <script src="../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Fields</h1>
+      <p>
+        One field of each kind. The line under the form shows what the page holds, without the
+        password.
+      </p>
+      <form>
+        <label>Email <input type="email" name="email" autocomplete="username" /></label>
+        <label
+          >Password <input type="password" name="password" autocomplete="current-password"
+        /></label>
+        <label>Phone <input type="tel" name="phone" /></label>
+        <label>Guests <input type="number" name="guests" min="1" max="12" /></label>
+        <label
+          >Size
+          <select name="size">
+            <option value="">Choose a size</option>
+            <option value="s">Small</option>
+            <option value="m">Medium</option>
+            <option value="l">Large</option>
+            <option value="xl" disabled>Extra large</option>
+          </select></label
+        >
+        <label>Day <input type="date" name="day" min="2030-01-01" max="2030-12-31" /></label>
+        <label>Time <input type="time" name="time" /></label>
+        <label>Note <textarea name="note" rows="3"></textarea></label>
+        <button>Send</button>
+      </form>
+      <output id="sent"></output>
+    </main>
+    <script>
+      const form = document.querySelector('form');
+      const show = () => {
+        document.getElementById('sent').textContent = [...new FormData(form)]
+          .filter(([name]) => name !== 'password')
+          .map(([name, value]) => name + '=' + value)
+          .join(' ');
+      };
+      form.addEventListener('change', show);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        show();
+      });
+    </script>
+  </body>
+</html>

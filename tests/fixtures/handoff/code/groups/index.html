@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Two groups of three</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Two groups of three</h1>
+      <p>The six boxes sit in two groups with a dash between them.</p>
+      <form>
+        <span id="first"></span><span class="dash">-</span><span id="second"></span>
+        <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      const row = [
+        ...boxes(document.getElementById('first'), { count: 3, inputMode: '' }),
+        ...boxes(document.getElementById('second'), { count: 3, inputMode: '', from: 3 }),
+      ];
+      row.forEach((box, index) =>
+        box.addEventListener('input', () => {
+          if (box.value) row[index + 1]?.focus();
+        }),
+      );
+      submits(() => row.map((box) => box.value).join(''));
+    </script>
+  </body>
+</html>

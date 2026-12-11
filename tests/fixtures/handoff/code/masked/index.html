@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Six hidden boxes</title>
+    <link rel="stylesheet" href="../../site.css" />
+    <script src="../../site.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Six hidden boxes</h1>
+      <p>Each box is a password field of one digit.</p>
+      <form>
+        <div id="row"></div>
+        <button>Next</button>
+      </form>
+      <p id="message"></p>
+    </main>
+    <script>
+      const row = boxes(document.getElementById('row'), { type: 'password' });
+      row.forEach((box, index) => {
+        box.addEventListener('input', () => {
+          box.value = box.value.replace(/\D/g, '').slice(-1);
+          if (box.value) row[index + 1]?.focus();
+        });
+      });
+      submits(() => row.map((box) => box.value).join(''));
+    </script>
+  </body>
+</html>
