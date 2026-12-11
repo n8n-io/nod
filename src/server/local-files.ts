@@ -602,10 +602,18 @@ export function createLocalFiles(
           { notRun: true },
         );
       const length = Math.min(size, limit);
+      const bytes = Buffer.alloc(length);
+      let offset = 0;
       readStarted = true;
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, 0);
+      while (offset < length) {
+        const { bytesRead } = await file.read(bytes, offset, length - offset, offset);
+        if (!bytesRead) break;
+        offset += bytesRead;
+      }
       await checkVersion();
-      return { size, bytes: buffer.subarray(0, bytesRead) };
+      if (offset < length)
+        throw new IntegrationError(`${path} ended after ${offset} of ${length} bytes.`, 500);
+      return { size, bytes };
     } catch (error) {
       if (!readStarted) fail(error);
       throw error;

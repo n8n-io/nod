@@ -1902,6 +1902,79 @@ test('a folder moved to another drive keeps a file that arrives during the copy'
   assert.ok(!existsSync(join(source, 'inner')));
 });
 
+test('local file previews, imports and edits preserve content across short reads', async (t) => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'nod-short-read-')));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const path = join(home, 'report.txt');
+  const backup = join(home, 'previous.txt');
+  const original = 'draft — keep the rest of the report 🌿\n';
+  await writeFile(path, original);
+  const pool = {
+    query: async () => ({ rows: [{ local_files_enabled: true, local_keep_out: [] }] }),
+  } as unknown as Pool;
+  const files = createLocalFiles(pool, 'owner', {
+    home,
+    dataRoot: join(home, 'data'),
+    available: true,
+    trash: { ready: async () => true, put: (source) => rename(source, backup) },
+  });
+  const handle = await open(path, 'r');
+  const prototype = Object.getPrototypeOf(handle) as typeof handle;
+  const read = prototype.read;
+  await handle.close();
+  let available = Infinity;
+  t.mock.method(
+    prototype,
+    'read',
+    function (
+      this: typeof handle,
+      buffer: Buffer,
+      offset: number,
+      length: number,
+      position: number,
+    ) {
+      return Reflect.apply(read, this, [
+        buffer,
+        offset,
+        Math.min(length, 6, Math.max(0, available - position)),
+        position,
+      ]);
+    },
+  );
+  const edit = () =>
+    files.execute('LOCAL_FILES_EDIT', { path, edits: [{ oldText: 'draft', newText: 'final' }] });
+  await t.test('preview', async () => {
+    const result = await files.execute(
+      'LOCAL_FILES_READ',
+      await files.prepare('LOCAL_FILES_READ', { path }),
+    );
+    assert.deepEqual(result, { path, size: Buffer.byteLength(original), text: original });
+  });
+  await t.test('import', async () => {
+    const result = (await files.execute(
+      'LOCAL_FILES_IMPORT',
+      await files.prepare('LOCAL_FILES_IMPORT', { path }),
+    )) as { file: { bytes: Uint8Array } };
+    assert.deepEqual(Buffer.from(result.file.bytes), Buffer.from(original));
+  });
+  await t.test('early end of file', async () => {
+    available = 6;
+    try {
+      await assert.rejects(edit(), /6 of \d+ bytes/);
+      assert.equal(await readFile(path, 'utf8'), original);
+      assert.equal(existsSync(backup), false);
+    } finally {
+      available = Infinity;
+      await writeFile(path, original);
+    }
+  });
+  await t.test('edit', async () => {
+    await edit();
+    assert.equal(await readFile(path, 'utf8'), original.replace('draft', 'final'));
+    assert.equal(await readFile(backup, 'utf8'), original);
+  });
+});
+
 test('local imports reject changed and oversized files before reading bytes', async (t) => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'nod-import-size-')));
   t.after(() => rm(home, { recursive: true, force: true }));
