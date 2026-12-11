@@ -9,6 +9,7 @@ import { buildDesktopUI } from './build-ui.mjs';
 import { copyPostgres } from './postgres-binaries.mjs';
 import { copyAgentDesktop, desktopBuildOptions, hardenElectron, run } from './release-tools.mjs';
 import { signWindowsFiles, windowsCodeFiles } from './windows-signing.mjs';
+import { writeWindowsPostgresInventory } from './windows-postgres.mjs';
 
 if (process.platform !== 'win32' || process.arch !== 'x64')
   throw new Error('Build the Windows app on Windows x64.');
@@ -126,6 +127,11 @@ await cp(dirname(visualRuntime), application, { recursive: true });
 await hardenElectron(join(application, 'nod.exe'));
 await copyAgentDesktop(application, 'win32', 'x64');
 if (signed) await signWindowsFiles(await windowsCodeFiles(application));
+const postgresChecks = join(stage, 'postgres-files.nsh');
+await writeWindowsPostgresInventory(
+  join(application, 'resources/engine/postgres/bin'),
+  postgresChecks,
+);
 const installedRuntime = join(application, 'resources/engine/windows-runtime');
 manifest.transport = {
   file: 'bin/docker.exe',
@@ -145,6 +151,7 @@ await run(
     `/DOUTPUT=${installer}`,
     `/DVERSION=${configuration.version}`,
     `/DICON=${join(root, 'desktop/assets/nod.ico')}`,
+    `/DPOSTGRES_FILES=${postgresChecks}`,
     ...(signed
       ? [
           `/DNODE=${process.execPath}`,

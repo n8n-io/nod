@@ -9,6 +9,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   statfs,
   writeFile,
 } from 'node:fs/promises';
@@ -86,11 +87,75 @@ async function logTail(path) {
 
 const requiredSpace = 256 * 1024 * 1024;
 
+function missingWindowsDependency(cause) {
+  return (
+    process.platform === 'win32' &&
+    Number.isInteger(cause?.exitCode) &&
+    cause.exitCode >>> 0 === 0xc0000135
+  );
+}
+
 function failure(code, message, cause, details) {
   return Object.assign(new Error(message, { cause }), {
     code,
     details: [cause?.details || cause?.stack || cause?.message, details].filter(Boolean).join('\n'),
   });
+}
+
+async function runtimeMissing(cause, tools, details) {
+  if (!missingWindowsDependency(cause)) return;
+  let missingRuntimeFiles;
+  try {
+    const inventory = await open(join(tools, 'runtime-files.json'), 'r');
+    let files;
+    try {
+      if ((await inventory.stat()).size > 64 * 1024) throw new Error('Invalid runtime inventory.');
+      files = JSON.parse(await inventory.readFile('utf8'));
+    } finally {
+      await inventory.close();
+    }
+    if (
+      !Array.isArray(files) ||
+      !files.length ||
+      files.length > 512 ||
+      files.some(
+        (name) =>
+          typeof name !== 'string' || !/^[a-z0-9_-][a-z0-9_.-]{0,95}\.(?:exe|dll)$/i.test(name),
+      ) ||
+      new Set(files.map((name) => name.toLowerCase())).size !== files.length ||
+      ['initdb.exe', 'pg_ctl.exe', 'postgres.exe', 'vcruntime140.dll', 'msvcp140.dll'].some(
+        (name) => !files.includes(name),
+      )
+    )
+      throw new Error('Invalid runtime inventory.');
+    const present = await Promise.all(
+      files.map((name) =>
+        stat(join(tools, name)).then(
+          (entry) => entry.isFile(),
+          (error) => {
+            if (error.code === 'ENOENT') return false;
+            throw error;
+          },
+        ),
+      ),
+    );
+    missingRuntimeFiles = present.filter((value) => !value).length;
+  } catch {}
+  const recovery =
+    missingRuntimeFiles > 0
+      ? `Nod found ${missingRuntimeFiles} missing database runtime file(s). Quit Nod and run the latest Nod installer again.`
+      : missingRuntimeFiles === 0
+        ? 'All listed database runtime files are present. Check Windows and your security software for blocked or damaged files, then report the startup log.'
+        : 'Nod could not verify its database runtime file list. Report the startup log so the installation and Windows dependencies can be checked.';
+  throw Object.assign(
+    failure(
+      'NOD_DATABASE_RUNTIME_MISSING',
+      `Windows could not load a library needed by Nod’s database (0xC0000135). ${recovery} Keep your profile and database files.`,
+      cause,
+      details,
+    ),
+    missingRuntimeFiles === undefined ? {} : { missingRuntimeFiles },
+  );
 }
 
 async function checkSpace(path, bytes = 0, purpose = 'for its database') {
@@ -249,6 +314,7 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
       await rm(temporary, { recursive: true, force: true }).catch(() => {});
       signal?.throwIfAborted();
       await checkSpace(root);
+      await runtimeMissing(cause, tools);
       throw failure('NOD_DATABASE_SETUP_FAILED', 'Nod could not create its database.', cause);
     } finally {
       await rm(passwordFile, { force: true });
@@ -313,6 +379,7 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
     } catch (cause) {
       signal?.throwIfAborted();
       const details = await logTail(log);
+      await runtimeMissing(cause, tools, details);
       if (attempt < 3) {
         await stopLeftover({ data, password: state.password, pgCtl, env, signal }).catch(() => {});
         continue;
