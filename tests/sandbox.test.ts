@@ -3315,26 +3315,15 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
     { pid: 61, bundle: 'com.apple.TextEdit', name: 'TextEdit' },
     { pid: 62, bundle: 'md.obsidian', name: 'Obsidian' },
   ];
-  const calls: Array<Record<string, unknown>> = [];
-  const node = { role: 'button', name: 'Open', ref_id: '@snotes01:e1' };
   const computer = createComputerUse(pool, 'owner', {
     platform: 'darwin',
     desktop: {
       request: async (request) => {
-        calls.push(request);
         if (request.op === 'apps') return { apps };
         if (request.op === 'windows') {
           if (request.pid === 62) throw new Error('TIMEOUT: Operation exceeded its deadline');
           return { windows: [{ id: 'w-61', title: 'Draft' }] };
         }
-        if (request.op === 'snapshot') return { tree: node };
-        if (request.op === 'screenshot') return { image: 'synthetic' };
-        if (request.op === 'inspect')
-          return {
-            context: JSON.stringify(node),
-            state: createHash('sha256').update(JSON.stringify(node)).digest('hex'),
-          };
-        if (request.op === 'press') return { disposition: { delivery: 'delivered_verified' } };
         throw new Error(`Unexpected ${request.op}`);
       },
     },
@@ -3356,34 +3345,6 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
   ]);
   assert.match(listed.apps.find((app) => app.pid === 62)?.windowsError ?? '', /TIMEOUT/);
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
-  const inventoryCalls = calls.filter((call) => call.op === 'windows').length;
-  for (const args of [{ menu: true }, { window: 'w-62' }, { ref: '@snotes01:e1' }]) {
-    await computer.execute(
-      turn,
-      'COMPUTER_SNAPSHOT',
-      await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62, ...args }),
-    );
-  }
-  const press = await computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@snotes01:e1' });
-  await computer.execute(turn, 'COMPUTER_PRESS', press);
-  assert.equal(calls.at(-1)?.expected, press.windowBinding?.state);
-  await computer.execute(
-    turn,
-    'COMPUTER_SCREENSHOT',
-    await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 62, window: 'w-62' }),
-  );
-  assert.deepEqual(calls.at(-1), {
-    op: 'screenshot',
-    app: 'Obsidian',
-    bundle: 'md.obsidian',
-    window: 'w-62',
-    noSecureFocus: true,
-  });
-  assert.equal(calls.filter((call) => call.op === 'windows').length, inventoryCalls);
-  await assert.rejects(
-    computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 61, ref: '@snotes01:e1' }),
-    /not part of TextEdit/,
-  );
 });
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)

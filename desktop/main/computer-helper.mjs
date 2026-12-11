@@ -589,7 +589,7 @@ export function createComputerHelper({
   }
 
   async function permissions() {
-    const data = await run(['status', '--timeout-ms', '2000'], undefined, (args, input, current) =>
+    const data = await run(['status'], undefined, (args, input, current) =>
       spawnCommand(args, input, current, 3_000),
     );
     surfaces = data.supported_surfaces ?? [];
@@ -605,9 +605,14 @@ export function createComputerHelper({
 
   async function screenshot(request) {
     if (platform === 'darwin') {
-      const state = await permissions().catch(() => undefined);
-      alive(generation, steps.getStore());
-      if (state?.screen === 'denied')
+      const current = steps.getStore();
+      const state = await permissions().catch(() => ({
+        accessibility: 'unknown',
+        screen: 'unknown',
+      }));
+      current.permissions = state;
+      alive(generation, current);
+      if (state.screen === 'denied')
         throw new Error(
           `PERM_DENIED: Screen Recording is denied, so Nod took no screenshot. Accessibility: ${state.accessibility}; Screen Recording: ${state.screen}. Allow Screen Recording in System Settings, Privacy & Security.`,
         );
@@ -1177,16 +1182,23 @@ export function createComputerHelper({
         if (
           error instanceof Error &&
           platform === 'darwin' &&
-          request.op !== 'permissions' &&
+          ['windows', 'snapshot', 'inspect', 'find', 'screenshot'].includes(request.op) &&
           (['global_window_inventory_unstable', 'transport_timeout'].includes(error.kind) ||
             error.code === 'PERM_DENIED')
         ) {
           return await steps.run(current, async () => {
-            const state = await permissions().catch(() => ({
-              accessibility: 'unknown',
-              screen: 'unknown',
-            }));
-            if (current.cancelled || current.generation !== generation) throw stopped();
+            const state =
+              current.permissions ??
+              (await permissions().catch(() => ({
+                accessibility: 'unknown',
+                screen: 'unknown',
+              })));
+            if (
+              current.cancelled ||
+              current.generation !== generation ||
+              (current.deadline !== undefined && Date.now() > current.deadline)
+            )
+              throw error;
             error.message += `${error.inventory ? ` Inventory: ${JSON.stringify(error.inventory)}.` : ''} Accessibility: ${state.accessibility}; Screen Recording: ${state.screen}.`;
             throw error;
           });
