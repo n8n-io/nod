@@ -433,6 +433,23 @@ test(
         manage: forbidden,
       });
       let updateId = 0;
+      await t.test('partial downloads read only the requested bytes from storage', async (t) => {
+        const file = await localArtifacts.storeUpload(
+          browserDownloadPdf,
+          'preview.pdf',
+          'application/pdf',
+        );
+        const read = t.mock.method(localArtifacts, 'readArtifact');
+        const response = await app.inject({
+          url: file.url,
+          headers: { ...headers, range: 'bytes=4-8' },
+        });
+        const expected = browserDownloadPdf.subarray(4, 9);
+        assert.equal(response.statusCode, 206);
+        assert.equal(response.headers['content-range'], `bytes 4-8/${file.size}`);
+        assert.deepEqual(response.rawPayload, expected);
+        assert.deepEqual(await read.mock.calls[0].result, expected);
+      });
       await t.test('authenticated native Chromium', { skip: !native }, async (test) => {
         const fixture = await createBrowserDownloadFixture();
         test.after(() => fixture.close());

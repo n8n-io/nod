@@ -1269,7 +1269,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         .code(206)
         .header('Content-Range', `bytes ${start}-${end}/${file.size}`)
         .header('Content-Length', end - start + 1)
-        .send((await artifacts.readArtifact(file.id)).subarray(start, end + 1));
+        .send(await artifacts.readArtifact(file.id, { start, end }));
     }
     reply.header('Content-Length', file.size);
     return reply.send(await artifacts.readArtifact(file.id));

@@ -438,6 +438,12 @@ test(
       const restored = create('owner-one');
       assert.equal((await restored.readArtifact(saved.id)).toString(), 'synthetic file');
       assert.equal(
+        (await restored.readArtifact(saved.id, { start: 10, end: 13 })).toString(),
+        'file',
+      );
+      assert.equal((await restored.readArtifact(saved.id, { start: 0, end: 0 })).toString(), 's');
+      await assert.rejects(restored.readArtifact(saved.id, { start: 10, end: 14 }), /unavailable/);
+      assert.equal(
         Buffer.from(
           await (await restored.readThreadArtifacts(thread, [saved.id]))[0].read(),
         ).toString(),
