@@ -217,8 +217,16 @@ function sameYear(value: string | number | Date, format: DateFormat, now: Date) 
   return dayKey(value, format).slice(0, 4) === dayKey(now, format).slice(0, 4);
 }
 
+const automaticClocks = new Map<string, Intl.DateTimeFormatOptions>();
+
 function clock(format: DateFormat) {
-  return clockOptions(format.locale, format.hourCycle);
+  if (format.hourCycle !== 'auto') return clockOptions(format.locale, format.hourCycle);
+  let options = automaticClocks.get(format.locale);
+  if (!options) {
+    options = clockOptions(format.locale, 'auto');
+    automaticClocks.set(format.locale, options);
+  }
+  return options;
 }
 
 export function usesTwelveHourClock(format = current) {

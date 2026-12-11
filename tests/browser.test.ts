@@ -10195,9 +10195,25 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await click(button('Automatic'));
         assert.equal(field('Until hours')?.value, '23');
         assert.equal(period('Until'), null);
-        await replacePreferences({ locale: 'en-US' });
-        assertTime('From', '11', 'AM');
-        assertTime('Until', '11', 'PM');
+        const DateTimeFormat = Intl.DateTimeFormat;
+        let clockFormatters = 0;
+        try {
+          Intl.DateTimeFormat = new Proxy(DateTimeFormat, {
+            construct(target, args) {
+              if (args[1]?.hour) clockFormatters++;
+              return Reflect.construct(target, args);
+            },
+          });
+          await replacePreferences({ locale: 'en-US' });
+          assertTime('From', '11', 'AM');
+          assertTime('Until', '11', 'PM');
+          assert.ok(
+            clockFormatters < 24 * 4,
+            'Changing region constructed ' + clockFormatters + ' clock formatters for the quarter-hour choices',
+          );
+        } finally {
+          Intl.DateTimeFormat = DateTimeFormat;
+        }
       } finally {
         await act(async () => root.unmount());
         pageDataCache.clear();
