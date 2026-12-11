@@ -16,10 +16,16 @@ import type {
   ChannelSetupSummary,
   ChannelLinkStatus,
 } from '../shared/contracts.ts';
+import {
+  emailConfigError,
+  emailConfigFromEnvironment,
+  emailConfigSummary,
+} from '../shared/email-config.ts';
+import { emailSecurityModes, emailSenderModes } from '../shared/email-policy.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type { ChannelPairingRequest } from '../ports/messaging.ts';
 
-const providerSchema = z.enum(['telegram', 'whatsapp']);
+const providerSchema = z.enum(['telegram', 'whatsapp', 'email']);
 const linkedModes = new Set(['linked', 'bot', 'self-chat']);
 export type ChannelConnectionObservation = {
   channel: ChannelProvider;
@@ -32,6 +38,7 @@ function managedConfigurationReady(provider: ChannelProvider, values: Record<str
       /^\d+:[A-Za-z0-9_-]+$/.test(values.TELEGRAM_BOT_TOKEN ?? '') &&
       telegramSecret.test(values.TELEGRAM_WEBHOOK_SECRET_TOKEN ?? '')
     );
+  if (provider === 'email') return emailConfigFromEnvironment(values).status === 'configured';
   if (values.WHATSAPP_POLICY_CONFIRMED !== 'true') return false;
   if (linkedModes.has(values.WHATSAPP_MODE ?? '')) return true;
   return (
@@ -54,6 +61,7 @@ export function channelConnectionObservations(
 ): ChannelConnectionObservation[] {
   const telegram = channels.find((channel) => channel.provider === 'telegram');
   const whatsapp = channels.find((channel) => channel.provider === 'whatsapp');
+  const email = channels.find((channel) => channel.provider === 'email');
   const telegramState: ChannelConnectionObservation['state'] = !telegram?.enabled
     ? 'disabled'
     : (managed.telegram && !managedConfigurationReady('telegram', managed.telegram)) ||
@@ -75,11 +83,53 @@ export function channelConnectionObservations(
         : whatsapp.mode === 'webhook'
           ? 'configured_unverified'
           : 'setup_pending';
+  const emailState: ChannelConnectionObservation['state'] = !email?.enabled
+    ? 'disabled'
+    : managed.email && !managedConfigurationReady('email', managed.email)
+      ? 'setup_pending'
+      : email.mode === 'imap_smtp'
+        ? 'connected'
+        : 'setup_pending';
   return [
     { channel: 'telegram', state: telegramState },
     { channel: 'whatsapp', state: whatsappState },
+    ...(email || managed.email ? [{ channel: 'email' as const, state: emailState }] : []),
   ];
 }
+
+const emailSummarySchema = z.object({
+  address: z.string().min(1).max(320),
+  imapHost: z.string().min(1).max(255),
+  imapPort: z.number().int().min(1).max(65535),
+  imapSecurity: z.enum(emailSecurityModes),
+  imapUser: z.string().min(1).max(320),
+  imapFolder: z.string().min(1).max(255),
+  smtpSeparate: z.boolean(),
+  smtpHost: z.string().min(1).max(255),
+  smtpPort: z.number().int().min(1).max(65535),
+  smtpSecurity: z.enum(emailSecurityModes),
+  smtpAuth: z.boolean(),
+  smtpUser: z.string().min(1).max(320).optional(),
+  fromName: z.string().max(200),
+  fromAddress: z.string().min(1).max(320),
+  replyTo: z.string().min(1).max(320).optional(),
+  maxOutboundMb: z.number().int().min(1).max(100),
+  ownerEmails: z.array(z.string().min(1).max(320)).max(50),
+  senderMode: z.enum(emailSenderModes),
+  allowlist: z.array(z.string().min(1).max(320)).max(200),
+  denylist: z.array(z.string().min(1).max(320)).max(200),
+  trustedAuthservId: z.string().min(1).max(255).optional(),
+  allowUnauthenticatedLocal: z.boolean().optional(),
+});
+
+const emailPolicySchema = z
+  .object({
+    ownerEmails: z.array(z.string().max(320)).min(1).max(50),
+    senderMode: z.enum(emailSenderModes),
+    allowlist: z.array(z.string().max(320)).max(200),
+    denylist: z.array(z.string().max(320)).max(200),
+  })
+  .strict();
 
 const summarySchema = z.object({
   provider: providerSchema,
@@ -87,7 +137,8 @@ const summarySchema = z.object({
   managed: z.boolean().optional(),
   accountName: z.string().max(200).optional(),
   accountHandle: z.string().max(200).optional(),
-  mode: z.enum(['polling', 'webhook', 'linked']).optional(),
+  mode: z.enum(['polling', 'webhook', 'linked', 'imap_smtp']).optional(),
+  email: emailSummarySchema.optional(),
   connectionState: z
     .enum([
       'connecting',
@@ -151,10 +202,37 @@ const fields: Record<ChannelProvider, Set<string>> = {
     'WHATSAPP_PAIRING_CODE_HASH',
     'WHATSAPP_PAIRING_EXPIRES_AT',
   ]),
+  email: new Set([
+    'EMAIL_ENABLED',
+    'EMAIL_ADDRESS',
+    'EMAIL_IMAP_HOST',
+    'EMAIL_IMAP_PORT',
+    'EMAIL_IMAP_SECURITY',
+    'EMAIL_IMAP_USER',
+    'EMAIL_IMAP_PASSWORD',
+    'EMAIL_IMAP_FOLDER',
+    'EMAIL_SMTP_SEPARATE',
+    'EMAIL_SMTP_HOST',
+    'EMAIL_SMTP_PORT',
+    'EMAIL_SMTP_SECURITY',
+    'EMAIL_SMTP_AUTH',
+    'EMAIL_SMTP_USER',
+    'EMAIL_SMTP_PASSWORD',
+    'EMAIL_FROM_NAME',
+    'EMAIL_FROM_ADDRESS',
+    'EMAIL_REPLY_TO',
+    'EMAIL_MAX_OUTBOUND_MB',
+    'EMAIL_OWNER_ADDRESSES',
+    'EMAIL_SENDER_MODE',
+    'EMAIL_ALLOWLIST',
+    'EMAIL_DENYLIST',
+    'EMAIL_TRUSTED_AUTHSERV_ID',
+    'EMAIL_ALLOW_UNAUTHENTICATED_LOCAL',
+  ]),
 };
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
   const managed: Partial<Record<ChannelProvider, Record<string, string>>> = {};
-  for (const provider of ['telegram', 'whatsapp'] as const) {
+  for (const provider of ['telegram', 'whatsapp', 'email'] as const) {
     const values = Object.fromEntries(
       [...fields[provider]]
         .filter((name) => !name.includes('_PAIRING_') && name !== 'WHATSAPP_ALLOWED_LID')
@@ -167,6 +245,12 @@ export function managedChannelEnvironment(environment: Record<string, string | u
       if (values[name] !== undefined && !['true', 'false'].includes(values[name]))
         throw new Error(`${name} must be true, false or empty.`);
     values[enabled] ??= 'true';
+    if (provider === 'email') {
+      const invalid = emailConfigFromEnvironment(values).missing.filter((name) => values[name]);
+      if (invalid.length) throw new Error(emailConfigError(invalid));
+      managed[provider] = values;
+      continue;
+    }
     const mode = `${provider.toUpperCase()}_MODE`;
     values[mode] ??= provider === 'telegram' ? 'polling' : 'cloud';
     if (
@@ -319,6 +403,7 @@ function openChannelSettings(key: Buffer, owner: string, row: ChannelSettingsRow
   const result = z
     .record(z.string(), z.string().max(8192))
     .parse(JSON.parse(openVaultValue(key, binding(owner, row.provider), row.ciphertext!)));
+  delete result.EMAIL_UIDPLUS_SUPPORTED;
   if (Object.keys(result).some((key) => !fields[row.provider].has(key)))
     throw new Error('Invalid channel configuration.');
   return result;
@@ -353,9 +438,9 @@ export async function createChannelSettings(
     return key;
   }
   function accountId(provider: ChannelProvider, configured: Record<string, string>) {
-    return provider === 'telegram'
-      ? configured.TELEGRAM_BOT_TOKEN?.split(':')[0]
-      : configured.WHATSAPP_PHONE_NUMBER_ID;
+    if (provider === 'telegram') return configured.TELEGRAM_BOT_TOKEN?.split(':')[0];
+    if (provider === 'email') return configured.EMAIL_ADDRESS;
+    return configured.WHATSAPP_PHONE_NUMBER_ID;
   }
   async function environment() {
     const rows = await store.read();
@@ -376,9 +461,21 @@ export async function createChannelSettings(
       observed = options.observed?.();
     } catch {}
     const rows = (await store.read()).filter((row) => !managed[row.provider]);
-    for (const provider of ['telegram', 'whatsapp'] as const) {
+    for (const provider of ['telegram', 'whatsapp', 'email'] as const) {
       const values = managed[provider];
       if (!values) continue;
+      if (provider === 'email') {
+        const { config } = emailConfigFromEnvironment({ ...values, EMAIL_ENABLED: 'true' });
+        const summary = summarySchema.parse({
+          provider: 'email',
+          enabled: values.EMAIL_ENABLED === 'true',
+          managed: true,
+          mode: 'imap_smtp',
+          ...(config ? { accountHandle: config.address, email: emailConfigSummary(config) } : {}),
+        });
+        rows.push({ provider: 'email', enabled: summary.enabled, ciphertext: null, summary });
+        continue;
+      }
       const mode = values[`${provider.toUpperCase()}_MODE`];
       const linked = provider === 'whatsapp' && linkedModes.has(mode ?? '');
       const summary = summarySchema.parse({
@@ -457,6 +554,64 @@ export async function createChannelSettings(
       return true;
     });
   }
+  async function withSavedEmailPasswords(input: unknown) {
+    const saved = await savedRow('email');
+    if (!saved || !input || typeof input !== 'object') return input;
+    const next: Record<string, unknown> = { ...input };
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    for (const leg of ['imap', 'smtp'] as const) {
+      const prefix = `EMAIL_${leg.toUpperCase()}`;
+      const password = saved.configured[`${prefix}_PASSWORD`];
+      const host = text(next[`${leg}Host`]).toLowerCase();
+      if (
+        !next[`${leg}Password`] &&
+        password &&
+        host &&
+        host === text(saved.configured[`${prefix}_HOST`]).toLowerCase() &&
+        text(next[`${leg}User`]) === text(saved.configured[`${prefix}_USER`])
+      )
+        next[`${leg}Password`] = password;
+    }
+    return next;
+  }
+
+  async function updateEmailPolicy(input: unknown) {
+    const parsed = emailPolicySchema.safeParse(input);
+    if (!parsed.success)
+      throw new ChannelSetupFailure('invalid_input', 'Check the owner addresses and sender lists.');
+    return exclusive(async () => {
+      if (managed.email) throw new ChannelSetupFailure('server_managed');
+      const current = await savedRow('email');
+      if (!current) throw new ChannelSetupFailure('pairing_unavailable');
+      const configured = {
+        ...current.configured,
+        EMAIL_OWNER_ADDRESSES: parsed.data.ownerEmails.join(','),
+        EMAIL_SENDER_MODE: parsed.data.senderMode,
+        EMAIL_ALLOWLIST: parsed.data.allowlist.join(','),
+        EMAIL_DENYLIST: parsed.data.denylist.join(','),
+      };
+      const { config, missing } = emailConfigFromEnvironment(configured);
+      if (!config) throw new ChannelSetupFailure('invalid_input', emailConfigError(missing));
+      const summary = summarySchema.parse({
+        ...current.row.summary,
+        email: emailConfigSummary(config),
+      });
+      const oldEnvironment = await environment();
+      const ciphertext = seal(await encryptionKey(), owner, 'email', configured);
+      try {
+        await store.save({ provider: 'email', enabled: true, ciphertext, summary }, () =>
+          options.apply({ ...oldEnvironment, ...configured }),
+        );
+      } catch (error) {
+        try {
+          await options.apply(oldEnvironment);
+        } catch {}
+        throw error;
+      }
+      return { ok: true, channel: summary };
+    });
+  }
+
   async function change(provider: ChannelProvider, input?: unknown, cancelPairingId?: string) {
     return exclusive(async () => {
       if (managed[provider]) throw new ChannelSetupFailure('server_managed');
@@ -474,7 +629,9 @@ export async function createChannelSettings(
       let pairingUrl: string | undefined;
       if (input !== undefined) {
         const encryption = await encryptionKey();
-        const verified = await options.verifier.verify(provider, input);
+        const verificationInput =
+          provider === 'email' ? await withSavedEmailPasswords(input) : input;
+        const verified = await options.verifier.verify(provider, verificationInput);
         configured = z.record(z.string(), z.string().max(8192)).parse(verified.environment);
         if (Object.keys(configured).some((key) => !fields[provider].has(key)))
           throw new Error('Invalid channel configuration.');
@@ -570,6 +727,7 @@ export async function createChannelSettings(
     request: ChannelPairingRequest,
   ): Record<string, string> {
     if (provider === 'telegram') return { TELEGRAM_ALLOWED_USER_ID: request.senderId };
+    if (provider === 'email') return {};
     return {
       ...(request.senderId.endsWith('@lid') ? {} : { WHATSAPP_ALLOWED_NUMBER: request.senderId }),
       ...(request.threadId.endsWith('@lid') ? { WHATSAPP_ALLOWED_LID: request.threadId } : {}),
@@ -579,6 +737,7 @@ export async function createChannelSettings(
     const provider = providerSchema.safeParse(request.channelId);
     if (
       !provider.success ||
+      provider.data === 'email' ||
       !pairingRequestSchema.safeParse(request).success ||
       !pairingSender[provider.data].safeParse(request).success
     )
@@ -624,6 +783,7 @@ export async function createChannelSettings(
   }
   async function restartPairing(provider: ChannelProvider) {
     return exclusive(async () => {
+      if (provider === 'email') throw new ChannelSetupFailure('pairing_unavailable');
       if (managed[provider]) throw new ChannelSetupFailure('server_managed');
       const current = await savedRow(provider);
       if (!current) throw new ChannelSetupFailure('pairing_unavailable');
@@ -700,6 +860,9 @@ export async function createChannelSettings(
                     : error.details
                   : messages[error.reason]
                 : 'Channel settings could not be saved securely. Check the setup before retrying.',
+            ...(error instanceof ChannelSetupFailure && error.checks
+              ? { checks: error.checks }
+              : {}),
           });
       });
       scope.get('/api/channel-settings', status);
@@ -736,6 +899,9 @@ export async function createChannelSettings(
         if (managed.whatsapp) throw new ChannelSetupFailure('server_managed');
         return change('whatsapp', undefined, pairingId);
       });
+      scope.patch('/api/channel-settings/email/policy', { bodyLimit: 16_384 }, (request) =>
+        updateEmailPolicy(request.body),
+      );
       scope.put<{ Params: { provider: string } }>(
         '/api/channel-settings/:provider',
         { bodyLimit: 16_384 },

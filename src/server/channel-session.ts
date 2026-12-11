@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ChannelSessionStore } from '../ports/channel-session.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
+import type { ChannelProvider } from '../shared/contracts.ts';
 import { openVaultValue, sealVaultValue } from './vault-crypto.ts';
 import { transaction } from './transaction.ts';
 
@@ -19,11 +20,13 @@ export function createChannelSessionStore(options: {
   pool: Pool;
   ownerId: string;
   keyStore: CredentialKeyStore;
+  provider?: ChannelProvider;
 }): ChannelSessionStore {
   const owner = z.string().min(1).max(200).parse(options.ownerId);
+  const provider = options.provider ?? 'whatsapp';
   let initialized: Promise<unknown> | undefined;
   let key: Promise<Buffer> | undefined;
-  const binding = (slot: string) => ['nod', 'channel-session', owner, 'whatsapp', slot];
+  const binding = (slot: string) => ['nod', 'channel-session', owner, provider, slot];
   function encryptionKey() {
     if (!options.keyStore.configured) throw new Error('Secure channel storage is unavailable.');
     key ??= options.keyStore.getKey().catch((error) => {
@@ -35,23 +38,33 @@ export function createChannelSessionStore(options: {
   return {
     async open() {
       const encryption = await encryptionKey();
-      initialized ??= options.pool
-        .query(
-          `
-        CREATE TABLE IF NOT EXISTS channel_sessions(owner_id text PRIMARY KEY,revision uuid NOT NULL);
-        CREATE TABLE IF NOT EXISTS channel_session_keys(owner_id text NOT NULL REFERENCES channel_sessions(owner_id),slot text NOT NULL,ciphertext text NOT NULL,PRIMARY KEY(owner_id,slot));
-      `,
-        )
-        .catch((error) => {
-          initialized = undefined;
-          throw error;
-        });
+      initialized ??= transaction(async (client) => {
+        await client.query(`
+          SELECT pg_advisory_xact_lock(hashtextextended('nod-channel-sessions', 0));
+          CREATE TABLE IF NOT EXISTS channel_sessions(owner_id text NOT NULL,revision uuid NOT NULL,provider text NOT NULL DEFAULT 'whatsapp',PRIMARY KEY(owner_id,provider));
+          CREATE TABLE IF NOT EXISTS channel_session_keys(owner_id text NOT NULL,slot text NOT NULL,ciphertext text NOT NULL,provider text NOT NULL DEFAULT 'whatsapp',PRIMARY KEY(owner_id,provider,slot),FOREIGN KEY(owner_id,provider) REFERENCES channel_sessions(owner_id,provider));
+        `);
+        const current = await client.query(
+          "SELECT 1 FROM pg_attribute WHERE attrelid='channel_session_keys'::regclass AND attname='provider' AND NOT attisdropped",
+        );
+        if (!current.rowCount)
+          await client.query(`
+            ALTER TABLE channel_session_keys DROP CONSTRAINT channel_session_keys_owner_id_fkey, DROP CONSTRAINT channel_session_keys_pkey,
+              ADD COLUMN provider text NOT NULL DEFAULT 'whatsapp', ADD PRIMARY KEY(owner_id,provider,slot);
+            ALTER TABLE channel_sessions DROP CONSTRAINT channel_sessions_pkey,
+              ADD COLUMN provider text NOT NULL DEFAULT 'whatsapp', ADD PRIMARY KEY(owner_id,provider);
+            ALTER TABLE channel_session_keys ADD FOREIGN KEY(owner_id,provider) REFERENCES channel_sessions(owner_id,provider);
+          `);
+      }, options.pool).catch((error) => {
+        initialized = undefined;
+        throw error;
+      });
       await initialized;
       const revision = randomUUID();
       await options.pool.query(
-        `INSERT INTO channel_sessions(owner_id,revision) VALUES($1,$2)
-        ON CONFLICT(owner_id) DO UPDATE SET revision=EXCLUDED.revision`,
-        [owner, revision],
+        `INSERT INTO channel_sessions(owner_id,provider,revision) VALUES($1,$2,$3)
+        ON CONFLICT(owner_id,provider) DO UPDATE SET revision=EXCLUDED.revision`,
+        [owner, provider, revision],
       );
       let closed = false;
       let pending = Promise.resolve();
@@ -71,9 +84,10 @@ export function createChannelSessionStore(options: {
           check();
           slotSchema.parse(slot);
           const result = await options.pool.query<{ ciphertext: string }>(
-            `SELECT k.ciphertext FROM channel_session_keys k JOIN channel_sessions s ON s.owner_id=k.owner_id
-              WHERE k.owner_id=$1 AND k.slot=$2 AND s.revision=$3`,
-            [owner, slot, revision],
+            `SELECT k.ciphertext FROM channel_session_keys k
+              JOIN channel_sessions s ON s.owner_id=k.owner_id AND s.provider=k.provider
+              WHERE k.owner_id=$1 AND k.provider=$2 AND k.slot=$3 AND s.revision=$4`,
+            [owner, provider, slot, revision],
           );
           check();
           const ciphertext = result.rows[0]?.ciphertext;
@@ -97,8 +111,8 @@ export function createChannelSessionStore(options: {
             transaction(async (client) => {
               check();
               const active = await client.query(
-                'SELECT 1 FROM channel_sessions WHERE owner_id=$1 AND revision=$2 FOR UPDATE',
-                [owner, revision],
+                'SELECT 1 FROM channel_sessions WHERE owner_id=$1 AND provider=$2 AND revision=$3 FOR UPDATE',
+                [owner, provider, revision],
               );
               if (!active.rowCount) throw new Error('This channel session has changed.');
               const sealed = entries.map(
@@ -111,20 +125,20 @@ export function createChannelSessionStore(options: {
               for (const [slot, ciphertext] of sealed) {
                 if (ciphertext === null)
                   await client.query(
-                    'DELETE FROM channel_session_keys WHERE owner_id=$1 AND slot=$2',
-                    [owner, slot],
+                    'DELETE FROM channel_session_keys WHERE owner_id=$1 AND provider=$2 AND slot=$3',
+                    [owner, provider, slot],
                   );
                 else
                   await client.query(
-                    `INSERT INTO channel_session_keys(owner_id,slot,ciphertext) VALUES($1,$2,$3)
-                ON CONFLICT(owner_id,slot) DO UPDATE SET ciphertext=EXCLUDED.ciphertext`,
-                    [owner, slot, ciphertext],
+                    `INSERT INTO channel_session_keys(owner_id,provider,slot,ciphertext) VALUES($1,$2,$3,$4)
+                ON CONFLICT(owner_id,provider,slot) DO UPDATE SET ciphertext=EXCLUDED.ciphertext`,
+                    [owner, provider, slot, ciphertext],
                   );
               }
               const stored = (
                 await client.query<{ count: number; bytes: string }>(
-                  'SELECT count(*)::int AS count,COALESCE(sum(octet_length(ciphertext)),0)::text AS bytes FROM channel_session_keys WHERE owner_id=$1',
-                  [owner],
+                  'SELECT count(*)::int AS count,COALESCE(sum(octet_length(ciphertext)),0)::text AS bytes FROM channel_session_keys WHERE owner_id=$1 AND provider=$2',
+                  [owner, provider],
                 )
               ).rows[0];
               if (stored.count > 10_000 || Number(stored.bytes) > 32 * 1024 * 1024)
@@ -139,11 +153,14 @@ export function createChannelSessionStore(options: {
             transaction(async (client) => {
               check();
               const active = await client.query(
-                'UPDATE channel_sessions SET revision=$3 WHERE owner_id=$1 AND revision=$2 RETURNING owner_id',
-                [owner, revision, randomUUID()],
+                'UPDATE channel_sessions SET revision=$4 WHERE owner_id=$1 AND provider=$2 AND revision=$3 RETURNING owner_id',
+                [owner, provider, revision, randomUUID()],
               );
               if (!active.rowCount) throw new Error('This channel session has changed.');
-              await client.query('DELETE FROM channel_session_keys WHERE owner_id=$1', [owner]);
+              await client.query(
+                'DELETE FROM channel_session_keys WHERE owner_id=$1 AND provider=$2',
+                [owner, provider],
+              );
             }, options.pool),
           );
           closed = true;
@@ -153,8 +170,8 @@ export function createChannelSessionStore(options: {
           closed = true;
           await pending;
           await options.pool.query(
-            'UPDATE channel_sessions SET revision=$3 WHERE owner_id=$1 AND revision=$2',
-            [owner, revision, randomUUID()],
+            'UPDATE channel_sessions SET revision=$4 WHERE owner_id=$1 AND provider=$2 AND revision=$3',
+            [owner, provider, revision, randomUUID()],
           );
         },
       };

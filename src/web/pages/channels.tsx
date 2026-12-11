@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import {
@@ -11,6 +11,8 @@ import {
   Unlink,
   UserRound,
 } from '../components/icons';
+import { EmailManage, EmailReceivedAt } from '../components/email-manage';
+import { EmailServerForm } from '../components/email-server-form';
 import { IntegrationCard } from '../components/integration-card';
 import { TelegramLink, TelegramSetup } from '../components/telegram-setup';
 import {
@@ -18,10 +20,17 @@ import {
   whatsappSetupHeading,
   type WhatsAppSetupStep,
 } from '../components/whatsapp-setup';
-import type { ChannelProvider, ChannelSetupSummary } from '../../shared/contracts';
+import type {
+  ChannelDiagnostics,
+  ChannelProvider,
+  ChannelSetupSummary,
+} from '../../shared/contracts';
 import { telegramState, useChannelSettings } from '../hooks/use-channel-settings';
-import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
+import { formatEmailRejectedSummary, latestEmailReceivedAt } from '../lib/email-channel';
+import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
+import { sessionStore } from '../lib/session';
+import { cn } from '../lib/utils';
 import {
   AlertDialog,
   Button,
@@ -47,6 +56,11 @@ const providers = [
     id: 'whatsapp' as const,
     name: 'WhatsApp',
     description: 'Chat with Nod in WhatsApp.',
+  },
+  {
+    id: 'email' as const,
+    name: 'Email',
+    description: 'Chat with Nod by email and allow approved senders.',
   },
 ];
 const channelStatus = {
@@ -236,6 +250,7 @@ function ChannelCard({
   available,
   error,
   lastMessageAt,
+  diagnostics,
 }: {
   provider: (typeof providers)[number];
   setup?: ChannelSetupSummary;
@@ -248,6 +263,7 @@ function ChannelCard({
   available?: boolean;
   error?: string;
   lastMessageAt?: string | null;
+  diagnostics?: ChannelDiagnostics;
 }) {
   const comingSoon = 'comingSoon' in provider;
   const needsDelivery = Boolean(
@@ -261,14 +277,14 @@ function ChannelCard({
       (setup.mode === 'linked' && setup.connectionState !== 'connected')),
   );
   const retrying =
-    setup?.mode === 'linked' &&
-    (setup.connectionState === 'connecting' || setup.connectionState === 'disconnected');
+    (setup?.mode === 'linked' || provider.id === 'email') &&
+    (setup?.connectionState === 'connecting' || setup?.connectionState === 'disconnected');
   const status: keyof typeof channelStatus | null = connected
     ? retrying
       ? 'connecting'
       : setup?.connectionState === 'awaiting_scan'
         ? 'needs-setup'
-        : available === false
+        : available === false || setup?.connectionState === 'failed'
           ? 'connection-failed'
           : needsDelivery || needsPairing || !configured
             ? 'needs-setup'
@@ -287,6 +303,37 @@ function ChannelCard({
       Reconnect
     </Button>
   ) : null;
+  const activity = connected && !needsDelivery && !needsPairing;
+  const receivedAt = latestEmailReceivedAt(lastMessageAt, diagnostics);
+  const rejected = formatEmailRejectedSummary(diagnostics, 'compact');
+  const detail =
+    provider.id === 'email'
+      ? (setup?.managed || error || (activity && (lastMessageAt !== undefined || diagnostics))) && (
+          <>
+            {setup?.managed && 'Managed by your server. '}
+            {error ? (
+              <span data-analytics-private>{error}</span>
+            ) : (
+              activity && (
+                <>
+                  {receivedAt ? <EmailReceivedAt at={receivedAt} /> : 'No emails received yet'}
+                  {rejected ? ` · ${rejected}` : !receivedAt && '.'}
+                </>
+              )
+            )}
+          </>
+        )
+      : [
+          setup?.managed ? 'Managed by your server.' : '',
+          error ||
+            (activity && lastMessageAt !== undefined
+              ? lastMessageAt
+                ? `Last message from you: ${formatDateTime(lastMessageAt)}.`
+                : 'No message from you yet.'
+              : ''),
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined;
   return (
     <IntegrationCard
       id={`channel-${provider.id}`}
@@ -294,19 +341,7 @@ function ChannelCard({
       name={provider.name}
       logo={<img src={`/logos/${provider.id}.svg`} alt="" width={24} height={24} />}
       description={provider.description}
-      detail={
-        [
-          setup?.managed ? 'Managed by your server.' : '',
-          error ||
-            (connected && !needsDelivery && !needsPairing && lastMessageAt !== undefined
-              ? lastMessageAt
-                ? `Last message from you: ${formatDateTime(lastMessageAt)}.`
-                : 'No message from you yet.'
-              : ''),
-        ]
-          .filter(Boolean)
-          .join(' ') || undefined
-      }
+      detail={detail}
       badge={
         status && (
           <span className="channel-chip" data-status={status}>
@@ -384,6 +419,12 @@ function ChannelCard({
 
 export function Channels() {
   const [editing, setEditing] = useState<ChannelProvider | null>(null);
+  const sessionSnapshot = useSyncExternalStore(
+    sessionStore.subscribe,
+    sessionStore.getSnapshot,
+    sessionStore.getSnapshot,
+  );
+  const accountEmail = sessionSnapshot.session?.user?.email ?? undefined;
   const {
     data,
     settings,
@@ -394,8 +435,12 @@ export function Channels() {
     busy,
     pairingUrl,
     setPairingUrl,
+    emailChecks,
+    setEmailChecks,
     load,
     save,
+    saveEmail,
+    patchEmailPolicy,
     pairingLink,
     remove,
     reconnect,
@@ -431,6 +476,7 @@ export function Channels() {
       available: live?.available,
       error: live?.error,
       lastMessageAt: live?.lastMessageAt,
+      diagnostics: live?.diagnostics,
     };
   });
   const telegramSetup = channels[0].setup;
@@ -462,6 +508,7 @@ export function Channels() {
     setPolicy(false);
     setStep(0);
     setError('');
+    setEmailChecks(null);
     setPairingUrl(null);
   }
   useEffect(() => {
@@ -488,6 +535,7 @@ export function Channels() {
     setFields({});
     setPolicy(false);
     setError('');
+    setEmailChecks(null);
     setStep(0);
     setEditing(provider);
   }
@@ -639,9 +687,14 @@ export function Channels() {
           initialFocus={() => document.querySelector<HTMLButtonElement>('[data-keep-channel]')}
           finalFocus={false}
         >
-          <DialogTitle>Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?</DialogTitle>
+          <DialogTitle>
+            Disconnect{' '}
+            {removing === 'whatsapp' ? 'WhatsApp' : removing === 'email' ? 'Email' : 'Telegram'}?
+          </DialogTitle>
           <DialogDescription>
-            Nod will stop receiving messages here. You can connect again later.
+            {removing === 'email'
+              ? 'Nod will stop checking this mailbox and sending email replies. You can connect again later.'
+              : 'Nod will stop receiving messages here. You can connect again later.'}
           </DialogDescription>
           {removeError && <Notice>{removeError}</Notice>}
           <div className="channel-remove-actions">
@@ -677,9 +730,11 @@ export function Channels() {
         }}
       >
         <DialogContent
-          className={
-            managing ? 'channel-wizard app-manage-dialog channel-manage-dialog' : 'channel-wizard'
-          }
+          className={cn(
+            'channel-wizard',
+            managing && 'app-manage-dialog channel-manage-dialog',
+            editing === 'email' && 'email-dialog',
+          )}
           initialFocus={() => {
             const back = returnToDisconnect.current;
             returnToDisconnect.current = false;
@@ -690,7 +745,28 @@ export function Channels() {
           }}
           finalFocus={false}
         >
-          {managing ? (
+          {managing && editing === 'email' && selected?.setup ? (
+            <EmailManage
+              setup={selected.setup}
+              available={selected.available}
+              liveError={selected.error}
+              lastMessageAt={selected.lastMessageAt}
+              diagnostics={selected.diagnostics}
+              busy={busy}
+              ready={Boolean(settings?.ready)}
+              error={error}
+              checks={emailChecks}
+              manageTitleRef={manageTitle}
+              onSaveServers={saveEmail}
+              onSavePolicy={patchEmailPolicy}
+              onReconnect={() => void reconnect('email')}
+              onDisconnect={() => confirmDisconnect('email')}
+              onClearFeedback={() => {
+                setError('');
+                setEmailChecks(null);
+              }}
+            />
+          ) : managing ? (
             <>
               <div className="dialog-heading app-manage-heading">
                 <img src={`/logos/${editing}.svg`} alt="" width={28} height={28} />
@@ -783,6 +859,25 @@ export function Channels() {
                   </Button>
                 </div>
               ) : null}
+            </>
+          ) : editing === 'email' ? (
+            <>
+              <DialogTitle className="channel-wizard-title">
+                <img src="/logos/email.svg" alt="" width={24} height={24} />
+                Connect Email
+              </DialogTitle>
+              <DialogDescription>
+                Connect a dedicated mailbox for Nod. Credentials stay encrypted on this server.
+              </DialogDescription>
+              <EmailServerForm
+                defaultOwnerEmail={accountEmail}
+                busy={busy}
+                ready={Boolean(settings?.ready)}
+                error={error}
+                checks={emailChecks}
+                onCancel={close}
+                onSubmit={(payload) => void saveEmail(payload).then((ok) => ok && close())}
+              />
             </>
           ) : editing === 'telegram' ? (
             <>

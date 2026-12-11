@@ -231,7 +231,7 @@ import {
   workOrigin,
   type TurnRef,
 } from './thread.ts';
-import type { VaultActivityReason } from '../shared/contracts.ts';
+import type { ChannelProvider, VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage, getPreferences } from './triage.ts';
 import { createTasks } from './tasks.ts';
 import { botAction, botChange, botCreate, botDelete, createBots } from './bots.ts';
@@ -433,21 +433,29 @@ function lazyPiMemoryCurator(
   };
 }
 
-function lazyChatSdkSetupVerifier(): ChannelSetupVerifier {
-  let instance: Promise<ChannelSetupVerifier> | undefined;
-  const load = () =>
-    (instance ??= import('../providers/chat-sdk/settings.ts')
-      .then((m) => m.createChatSdkSetupVerifier())
-      .catch((error) => {
+function lazyChannelSetupVerifier(): ChannelSetupVerifier {
+  const lazy = (create: () => Promise<ChannelSetupVerifier>) => {
+    let instance: Promise<ChannelSetupVerifier> | undefined;
+    return () =>
+      (instance ??= create().catch((error) => {
         instance = undefined;
         throw error;
       }));
+  };
+  const chatSdk = lazy(() =>
+    import('../providers/chat-sdk/settings.ts').then((m) => m.createChatSdkSetupVerifier()),
+  );
+  const email = lazy(() =>
+    import('../providers/email/settings.ts').then((m) => m.createEmailSetupVerifier()),
+  );
+  const load = (provider: ChannelProvider) => (provider === 'email' ? email() : chatSdk());
   return {
-    verify: (provider, input) => load().then((verifier) => verifier.verify(provider, input)),
+    verify: (provider, input) =>
+      load(provider).then((verifier) => verifier.verify(provider, input)),
     register: (provider, configuration) =>
-      load().then((verifier) => verifier.register?.(provider, configuration)),
+      load(provider).then((verifier) => verifier.register?.(provider, configuration)),
     unregister: (provider, environment) =>
-      load().then((verifier) => verifier.unregister?.(provider, environment)),
+      load(provider).then((verifier) => verifier.unregister?.(provider, environment)),
   };
 }
 
@@ -810,7 +818,7 @@ export function createDefaultAdapters(
     trustModel,
     trustDecisions,
     messagingSetup: {
-      verifier: lazyChatSdkSetupVerifier(),
+      verifier: lazyChannelSetupVerifier(),
       managed: managedChannelEnvironment(env),
       create: async (environment) => {
         const configured = { ...env, ...environment };
@@ -819,27 +827,46 @@ export function createDefaultAdapters(
           (environment.WHATSAPP_ENABLED === 'true' && environment.WHATSAPP_ACCESS_TOKEN
             ? 'cloud'
             : configured.WHATSAPP_MODE);
+        const linkedWhatsApp =
+          configured.WHATSAPP_ENABLED === 'true' &&
+          configured.WHATSAPP_POLICY_CONFIRMED === 'true' &&
+          ['linked', 'bot', 'self-chat'].includes(mode ?? '');
+        const emailEnabled = configured.EMAIL_ENABLED === 'true';
         const { createChatSdkTransport } = await import('../providers/chat-sdk/index.ts');
-        if (
-          configured.WHATSAPP_ENABLED !== 'true' ||
-          configured.WHATSAPP_POLICY_CONFIRMED !== 'true' ||
-          !['linked', 'bot', 'self-chat'].includes(mode ?? '')
-        )
-          return createChatSdkTransport(pool, configured);
-        const [{ combineMessagingTransports }, { createWhatsAppLinkedTransport }] =
-          await Promise.all([
-            import('../providers/chat-sdk/combined.ts'),
-            import('../providers/chat-sdk/whatsapp.ts'),
-          ]);
+        if (!linkedWhatsApp && !emailEnabled) return createChatSdkTransport(pool, configured);
+        const [{ combineMessagingTransports }, whatsApp, email] = await Promise.all([
+          import('../providers/chat-sdk/combined.ts'),
+          linkedWhatsApp ? import('../providers/chat-sdk/whatsapp.ts') : undefined,
+          emailEnabled ? import('../providers/email/index.ts') : undefined,
+        ]);
+        const store = (provider: ChannelProvider) =>
+          createChannelSessionStore({ pool, ownerId, keyStore, provider });
+        const dropped = (provider: ChannelProvider) => (drop: object) =>
+          logFailure('channel_message_dropped', null, { provider, ...drop });
         return combineMessagingTransports(
-          createChatSdkTransport(pool, { ...configured, WHATSAPP_ENABLED: 'false' }),
-          createWhatsAppLinkedTransport({
-            allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
-            allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
-            store: createChannelSessionStore({ pool, ownerId, keyStore }),
-            onDrop: (drop) =>
-              logFailure('channel_message_dropped', null, { provider: 'whatsapp', ...drop }),
-          }),
+          createChatSdkTransport(
+            pool,
+            whatsApp ? { ...configured, WHATSAPP_ENABLED: 'false' } : configured,
+          ),
+          ...(whatsApp
+            ? [
+                whatsApp.createWhatsAppLinkedTransport({
+                  allowedNumber: configured.WHATSAPP_ALLOWED_NUMBER || undefined,
+                  allowedLid: configured.WHATSAPP_ALLOWED_LID || undefined,
+                  store: store('whatsapp'),
+                  onDrop: dropped('whatsapp'),
+                }),
+              ]
+            : []),
+          ...(email
+            ? [
+                email.createEmailTransport({
+                  environment: configured,
+                  store: store('email'),
+                  onDrop: dropped('email'),
+                }),
+              ]
+            : []),
         );
       },
     },
@@ -2447,7 +2474,9 @@ async function initializeApplication(
         event: 'owner_message_accepted',
         properties: {
           channel:
-            source === 'web' || source === 'telegram' || source === 'whatsapp' ? source : 'other',
+            source === 'web' || source === 'telegram' || source === 'whatsapp' || source === 'email'
+              ? source
+              : 'other',
         },
       });
     };
@@ -3496,6 +3525,7 @@ async function initializeApplication(
         attachments,
         onInserted,
         stopSignal,
+        prompt,
       ) =>
         (
           await userMessages.submit(text, attachments, {
@@ -3507,8 +3537,19 @@ async function initializeApplication(
             answer,
             onInserted,
             stopSignal,
+            ...(prompt !== undefined ? { prompt } : {}),
           })
         ).turnId,
+      submitEvent: ({ prompt, sourceId, client, channel, channelSourceId, attachments }) =>
+        enqueueTurn(prompt, {
+          source: 'event',
+          sourceId,
+          client,
+          channel,
+          channelSourceId,
+          background: true,
+          attachments,
+        }),
       stopSignal,
       messageAccepted: ownerMessageAccepted,
       answer: (text, channel, replyToMessageId) =>

@@ -241,6 +241,7 @@ interface EnqueueTurnOptions {
   parentTurnId?: string;
   proactive?: boolean;
   startAfter?: Date;
+  attachments?: Artifact[];
   client?: PoolClient;
 }
 interface SubmitUserMessageOptions {
@@ -771,8 +772,8 @@ export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
       : options.sessionId;
     const id = randomUUID();
     const inserted = await client.query(
-      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,prompt,channel,background,channel_source_id,session_id,parent_turn_id,proactive,start_after,bot_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(SELECT proactive FROM turns WHERE id=$11 AND owner_id=$2),false),$13,$14)
+      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,prompt,channel,background,channel_source_id,session_id,parent_turn_id,proactive,start_after,attachments,bot_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(SELECT proactive FROM turns WHERE id=$11 AND owner_id=$2),false),$13,$14,$15)
        ON CONFLICT (owner_id,source_id) WHERE source_id IS NOT NULL DO NOTHING RETURNING id`,
       [
         id,
@@ -788,6 +789,7 @@ export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
         options.parentTurnId ?? null,
         options.proactive ?? null,
         options.startAfter ?? null,
+        JSON.stringify(options.attachments ?? []),
         options.botId ?? null,
       ],
     );
@@ -2348,9 +2350,12 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
           .catch(() => [])
       : [];
   const timeZone: string | undefined = preference?.time_zone || undefined;
+  const turnAttachments: StoredAttachment[] = turn.attachments ?? [];
   return {
     sourceMessageId,
     ...source,
+    inputAttachments: [...source.inputAttachments, ...turnAttachments],
+    uploads: [...source.uploads, ...turnAttachments],
     history: history.rows,
     context: {
       ...(restarted?.rows[0]?.at ? { contextRestart: restarted.rows[0].at.toISOString() } : {}),
@@ -2466,9 +2471,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     ...work,
     ...(dependencies.taskClassification ? { task_taxonomy_version: 1 as const } : {}),
     source: turn.source as TurnSource,
-    channel: (['web', 'telegram', 'whatsapp'].includes(providerChannel)
+    channel: (['web', 'telegram', 'whatsapp', 'email'].includes(providerChannel)
       ? providerChannel
-      : 'other') as 'web' | 'telegram' | 'whatsapp' | 'other',
+      : 'other') as 'web' | 'telegram' | 'whatsapp' | 'email' | 'other',
     background: Boolean(turn.background),
     ...model,
   };
@@ -2930,8 +2935,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       const stored = (
         await pool.query(
           `SELECT a.mime_type,a.size FROM artifacts a WHERE a.id=$1 AND a.owner_id=$2 AND a.deleting_at IS NULL
-           AND EXISTS (SELECT 1 FROM messages m WHERE m.owner_id=$2 AND m.thread_id=$3
-             AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))`,
+           AND (
+             EXISTS (SELECT 1 FROM messages m WHERE m.owner_id=$2 AND m.thread_id=$3
+               AND m.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))
+             OR EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=$2 AND u.thread_id=$3
+               AND u.attachments @> jsonb_build_array(jsonb_build_object('id',a.id::text)))
+           )`,
           [file.id, ownerId, threadId],
         )
       ).rows[0];
