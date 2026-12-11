@@ -1980,12 +1980,20 @@ test('a computer that never finishes booting is replaced only after confirmation
     assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), saved);
     assert.equal(attempts, 2);
     answer = 0;
+    const statusPhases = [];
+    const beforePhase = f.status().phase;
+    assert.equal(beforePhase, 'ready');
+    const childrenBefore = f.children.length;
     await reset(event);
+    statusPhases.push(f.status().phase);
     assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
       ...saved,
       initializing: true,
     });
     await failed(3, true);
+    assert.deepEqual(statusPhases, ['ready']);
+    assert.equal(f.status().phase, 'ready');
+    assert.equal(f.children.length, childrenBefore);
   } finally {
     await f.close();
   }

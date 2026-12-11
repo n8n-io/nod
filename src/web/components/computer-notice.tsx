@@ -41,9 +41,7 @@ export function ComputerNotice() {
       ? ['Choose folder', chooseDesktopComputerFolder]
       : runtime.needsRuntimeArchive
         ? ['Choose Runtime pack', importDesktopRuntime]
-        : runtime.needsComputerReset
-          ? ['Reset private computer…', resetDesktopComputer]
-          : ['Try again', retryDesktopComputer];
+        : ['Try again', retryDesktopComputer];
 
   const act = (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -64,6 +62,17 @@ export function ComputerNotice() {
           <Button type="button" size="sm" disabled={busy} onClick={() => act(action)}>
             {busy ? 'Please wait…' : label}
           </Button>
+          {runtime.needsComputerReset && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => act(resetDesktopComputer)}
+            >
+              Reset private computer…
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"

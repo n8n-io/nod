@@ -407,21 +407,31 @@ async function prepare(options, onComputerStart, progress = {}) {
   progress.step = 'start';
   status('starting', 'Starting your private computer…');
   onComputerStart();
+  const engineRetry = new AbortController();
+  const restartSignal = signal ? AbortSignal.any([signal, engineRetry.signal]) : engineRetry.signal;
+  let retryEngine;
   let restarting;
   let restartFailure;
   let restartAttempts = 0;
-  const retryEngine = setInterval(() => {
-    if (++restartAttempts > 5) return clearInterval(retryEngine);
-    restarting ??= runLima(['shell', vm, 'sudo', 'bash', '-s'], {
-      input: restartFailedEngine,
-      timeout: 30_000,
-    })
-      .then(
-        () => (restartFailure = undefined),
-        (error) => (restartFailure = error),
-      )
-      .finally(() => (restarting = undefined));
-  }, 20_000);
+  const startEngineRetries = () => {
+    if (retryEngine || engineRetry.signal.aborted) return;
+    retryEngine = setInterval(() => {
+      if (restarting) return;
+      if (++restartAttempts > 5) return clearInterval(retryEngine);
+      restarting = runLima(['shell', vm, 'sudo', 'bash', '-s'], {
+        input: restartFailedEngine,
+        signal: restartSignal,
+        timeout: 30_000,
+      })
+        .then(
+          () => (restartFailure = undefined),
+          (error) => {
+            if (!engineRetry.signal.aborted) restartFailure = error;
+          },
+        )
+        .finally(() => (restarting = undefined));
+    }, 20_000);
+  };
   try {
     await runLima(['start', '--tty=false', vm], {
       timeout: 600_000,
@@ -432,6 +442,7 @@ async function prepare(options, onComputerStart, progress = {}) {
           message:
             "Nod's private computer did not finish booting. Its system did not answer within 3 minutes.",
           code: 'NOD_COMPUTER_BOOT_STALLED',
+          onMatch: startEngineRetries,
         },
         {
           output: /The optional requirement \d+ of \d+ is satisfied/,
@@ -453,6 +464,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     throw error;
   } finally {
     clearInterval(retryEngine);
+    engineRetry.abort();
   }
   try {
     await runLima(['shell', vm, 'sudo', 'bash', '-s'], { input: protectGuest });

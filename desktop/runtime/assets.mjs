@@ -84,6 +84,7 @@ export function execute(command, args, { env, signal, timeout = 120_000, input, 
         if (!seen) continue;
         clearTimeout(item.timer);
         item.timer = undefined;
+        item.onMatch?.();
       }
     };
     const keep = (tail, chunk) => {

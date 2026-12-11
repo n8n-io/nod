@@ -3780,22 +3780,35 @@ async function chooseComputerDirectory(parent = setupWindow) {
   return prepare({ retry: true });
 }
 
+let resettingComputer = false;
+
 async function resetComputer(parent = setupWindow) {
   if (process.platform === 'win32' || quitting || !status.runtime.needsComputerReset)
     throw new Error('This setup action is unavailable.');
-  if (lifecycle.computerBusy) throw new Error('Wait for Nod to finish its current setup step.');
-  const { response } = await dialog.showMessageBox(parent, {
-    type: 'warning',
-    message: 'Reset your private computer?',
-    detail:
-      'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
-    buttons: ['Reset private computer', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  if (response !== 0 || quitting) return status;
-  await lifecycle.replaceComputer();
+  if (lifecycle.computerBusy || resettingComputer)
+    throw new Error('Wait for Nod to finish its current setup step.');
+  resettingComputer = true;
+  try {
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'warning',
+      message: 'Reset your private computer?',
+      detail:
+        'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
+      buttons: ['Reset private computer', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0 || quitting) return status;
+    if (!status.runtime.needsComputerReset) throw new Error('This setup action is unavailable.');
+    await lifecycle.replaceComputer();
+  } finally {
+    resettingComputer = false;
+  }
+  if (engineReady || preparing) {
+    void lifecycle.warmup({ retry: true }).catch(() => {});
+    return status;
+  }
   return prepare({ retry: true });
 }
 

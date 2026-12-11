@@ -648,7 +648,7 @@ function Startup() {
                 Choose folder
               </button>
             )}
-            {(failure.needsComputerReset || runtime?.needsComputerReset) && (
+            {runtime?.needsComputerReset && (
               <button
                 type="button"
                 disabled={working}

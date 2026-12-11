@@ -3489,6 +3489,8 @@ async function macRuntimePrepare(home, assets, overrides = {}) {
       restartFailedEngine,
       setInterval,
       clearInterval,
+      AbortController,
+      AbortSignal,
       availablePort,
       retainStopExecutable,
       stageGuestImage,
@@ -3913,7 +3915,9 @@ test('Mac startup restarts a failed container engine while start waits, stops af
         tick = callback;
         return 1;
       },
-      clearInterval: () => (cleared += 1),
+      clearInterval: (id) => {
+        if (id) cleared += 1;
+      },
       execute: (command, args, options) =>
         options?.input === guestSwap
           ? ''
@@ -3921,7 +3925,9 @@ test('Mac startup restarts a failed container engine while start waits, stops af
               calls,
               args,
               options,
-              tick: () => tick(),
+              sshReady: () => options?.expect?.[0]?.onMatch?.(),
+              tick: () => tick?.(),
+              hasInterval: () => Boolean(tick),
               restart: options?.input === restartFailedEngine,
             }),
       finishRuntime: async () => calls.push('database'),
@@ -3937,17 +3943,22 @@ test('Mac startup restarts a failed container engine while start waits, stops af
   };
   let restarted;
   const restart = new Promise((resolve) => (restarted = resolve));
-  const recovered = await run(async ({ calls, args, tick, restart: isRestart }) => {
-    if (args[0] === 'start') {
-      calls.push('start');
-      tick();
-      await restart;
-    } else if (args[0] === 'shell') {
-      calls.push(isRestart ? 'restart' : 'protect');
-      if (isRestart) restarted();
-    } else calls.push(args[0]);
-    return '';
-  });
+  const recovered = await run(
+    async ({ calls, args, sshReady, tick, hasInterval, restart: isRestart }) => {
+      if (args[0] === 'start') {
+        calls.push('start');
+        assert.equal(hasInterval(), false);
+        sshReady();
+        assert.equal(hasInterval(), true);
+        tick();
+        await restart;
+      } else if (args[0] === 'shell') {
+        calls.push(isRestart ? 'restart' : 'protect');
+        if (isRestart) restarted();
+      } else calls.push(args[0]);
+      return '';
+    },
+  );
   assert.equal(recovered.outcome, undefined);
   assert.deepEqual(recovered.calls, [
     'starting',
@@ -3958,22 +3969,58 @@ test('Mac startup restarts a failed container engine while start waits, stops af
     'database',
   ]);
   assert.ok(recovered.cleared >= 1);
-  const capped = await run(async ({ calls, args, tick, restart: isRestart }) => {
+  let finishPending;
+  const pendingRestart = new Promise((resolve) => (finishPending = resolve));
+  const capped = await run(async ({ calls, args, sshReady, tick, restart: isRestart }) => {
     if (args[0] === 'start') {
+      sshReady();
+      tick();
+      tick();
+      tick();
+      finishPending();
+      await new Promise(setImmediate);
       for (let attempt = 0; attempt < 8; attempt += 1) {
         tick();
         await new Promise(setImmediate);
       }
-    } else if (args[0] === 'shell' && isRestart) calls.push('restart');
+    } else if (args[0] === 'shell' && isRestart) {
+      calls.push('restart');
+      if (calls.length === 1) await pendingRestart;
+    }
     return '';
   });
   assert.equal(capped.calls.filter((call) => call === 'restart').length, 5);
-  const failed = await run(async ({ args, tick, restart: isRestart }) => {
+  let aborted = false;
+  const abortedInFlight = await run(
+    async ({ args, options, sshReady, tick, restart: isRestart }) => {
+      if (args[0] === 'shell' && isRestart)
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              reject(new Error('Nod setup was cancelled.'));
+            },
+            { once: true },
+          );
+        });
+      if (args[0] === 'start') {
+        sshReady();
+        tick();
+        await new Promise(setImmediate);
+      }
+      return '';
+    },
+  );
+  assert.equal(abortedInFlight.outcome, undefined);
+  assert.equal(aborted, true);
+  const failed = await run(async ({ args, sshReady, tick, restart: isRestart }) => {
     if (args[0] === 'shell' && isRestart)
       throw Object.assign(new Error('Synthetic restart failure'), {
         details: 'Synthetic guest output',
       });
     if (args[0] === 'start') {
+      sshReady();
       tick();
       await new Promise(setImmediate);
       throw Object.assign(new Error('Synthetic engine stall'), {
@@ -4691,6 +4738,7 @@ test('stopping a runtime command reports cancellation and timeouts', async () =>
       return true;
     },
   );
+  let matched = 0;
   assert.equal(
     await execute(
       process.execPath,
@@ -4698,10 +4746,11 @@ test('stopping a runtime command reports cancellation and timeouts', async () =>
         '-e',
         'process.stderr.write("The essential requirement 1 of 3"); setTimeout(() => process.stderr.write(" is satisfied\\n"), 50); setTimeout(() => console.log("ready"), 1500)',
       ],
-      { timeout: 10_000, expect },
+      { timeout: 10_000, expect: { ...expect, onMatch: () => (matched += 1) } },
     ),
     'ready',
   );
+  assert.equal(matched, 1);
   const engine = {
     output: /The optional requirement \d+ of \d+ is satisfied/,
     within: 1500,
