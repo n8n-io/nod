@@ -903,8 +903,8 @@ export async function prepareRuntimeUpdate(release, options) {
         'The update changed the installed runtime descriptor without changing its ID.',
       );
     const found = await verifiedCache(current, options.signal, options.cacheRoot);
-    if (!found) throw new Error('The installed runtime could not be verified.');
-    return found;
+    if (found) return found;
+    options.onRepair?.();
   }
   return ensureRuntimeAssets({ ...options, release });
 }

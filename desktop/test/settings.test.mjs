@@ -8501,6 +8501,81 @@ test('declining a manual update retry and failed background checks never repeat 
   }
 });
 
+test('a failed update check reports its bounded cause once a launch, only while usage sharing is on', async (t) => {
+  const failures = [
+    { code: 'ECONNRESET', syscall: 'read' },
+    { code: 'ECONNRESET', syscall: 'read' },
+    { code: 'RUNTIME_DISK_SPACE' },
+  ];
+  for (const usageData of [false, true]) {
+    let attempt = 0;
+    const updater = {
+      check: async () => {
+        throw Object.assign(
+          new Error('Synthetic private-path update failure'),
+          failures[attempt++],
+        );
+      },
+    };
+    const f = await runningDesktop(
+      t,
+      async (resource) =>
+        new URL(resource).pathname === '/api/session'
+          ? Response.json({
+              settings: { usageData, onboardingCompleted: true },
+              analytics: { enabled: true },
+            })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        packaged: true,
+        buildMetadata: { release: true },
+        allowStart: true,
+        prepareRuntime: async () => {},
+      },
+    );
+    const events = () => f.nativeAnalytics.filter((item) => item.event === 'desktop_update_failed');
+    try {
+      await f.launch();
+      await f.prepare();
+      for (const _ of failures)
+        await assert.rejects(f.checkUpdates(updater, false), /private-path/);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!usageData) {
+        assert.equal(events().length, 0);
+        continue;
+      }
+      assert.deepEqual(
+        events().map(({ properties }) =>
+          Object.fromEntries(
+            Object.entries(properties).filter(
+              ([key]) => key === 'phase' || key === 'trigger' || key.startsWith('failure_'),
+            ),
+          ),
+        ),
+        [
+          {
+            phase: 'checking',
+            trigger: 'automatic',
+            failure_code: 'ECONNRESET',
+            failure_class: 'Error',
+            failure_syscall: 'read',
+          },
+          {
+            phase: 'checking',
+            trigger: 'automatic',
+            failure_code: 'RUNTIME_DISK_SPACE',
+            failure_class: 'Error',
+          },
+        ],
+      );
+      assert.doesNotMatch(JSON.stringify(events()), /private-path/);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test(
   'explicit restart retries retain the verified update and never download it again',
   { timeout: 10_000 },
