@@ -75,7 +75,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { SearchPicker } from './search-picker';
 import { Tooltip } from './tooltip';
 import { useSettingsDraft } from './settings-drafts';
-import { desktopLinksAvailable } from '../lib/desktop';
+import { desktopRuntimeAvailable } from '../lib/desktop';
 import {
   AlertDialog,
   Button,
@@ -155,7 +155,7 @@ function offersSignIn(provider: ModelProvider) {
   return (
     provider === 'openai' ||
     provider === 'openrouter' ||
-    (provider === 'anthropic' && desktopLinksAvailable())
+    (provider === 'anthropic' && desktopRuntimeAvailable())
   );
 }
 
