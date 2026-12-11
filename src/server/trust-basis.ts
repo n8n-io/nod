@@ -192,7 +192,7 @@ export function evaluateTrustBasis(
   const opens = isOpenAction(name, args);
   const settings = ownSettings.has(name);
   const replaces = Boolean(options?.replacesInstruction);
-  const quote = (text: string) => text.slice(0, 300);
+  const quote = (text: string) => text.slice(0, 300).replace(/[\uD800-\uDBFF]$/, '');
   if (cited === 'read') {
     if (replaces) return { basis: undefined, reason: 'replacement_requires_message' };
     return opens || settings
