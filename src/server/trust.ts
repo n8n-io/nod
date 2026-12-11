@@ -106,7 +106,7 @@ export function createTrust(options: {
           ? await ownerChatRevision(pool, ownerId, turn.threadId, origin.messageIds.at(-1))
           : undefined;
       const said =
-        origin.source === 'user'
+        origin.source === 'user' || origin.messageIds.length > 0
           ? await recentOwnerWords(
               pool,
               ownerId,
@@ -114,11 +114,14 @@ export function createTrust(options: {
               origin.messageIds,
               origin.taskId,
               turn.turnId,
+              { scopedOnly: origin.source !== 'user' },
             )
           : undefined;
       const words: TrustWords = {
         timeZone: preferences?.time_zone ?? 'UTC',
-        ...said?.words,
+        ...(said && (origin.source === 'user' || said.words.userMessages.length > 0)
+          ? said.words
+          : {}),
         ...(origin.source === 'schedule' && instruction
           ? {
               scheduledInstructions: instruction.messages,

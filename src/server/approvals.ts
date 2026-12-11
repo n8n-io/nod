@@ -271,6 +271,21 @@ export async function turnOrigin(turnId: string) {
           )
         ).rows[0]
       : undefined;
+    const backgroundReplies = ['schedule', 'event'].includes(origin.source)
+      ? [
+          ...chain.flatMap((turn) =>
+            turn.source !== 'schedule' && turn.source !== 'event' && turn.message_id
+              ? [turn.message_id]
+              : [],
+          ),
+          ...(
+            await client.query<{ id: string }>(
+              "SELECT id FROM messages WHERE owner_id=$1 AND thread_id=$2 AND role='user' AND turn_id=ANY($3::uuid[])",
+              [ownerId, current.thread_id, chain.map((turn) => turn.id)],
+            )
+          ).rows.map((row) => row.id),
+        ]
+      : [];
     const said =
       origin.source === 'user'
         ? [
@@ -279,7 +294,7 @@ export async function turnOrigin(turnId: string) {
               ...(task?.source_message_id ? [task.source_message_id] : []),
             ]),
           ]
-        : [];
+        : [...new Set(backgroundReplies)];
     const scheduledResume =
       current.source === 'resume' && String(current.source_id ?? '').startsWith('task-check:');
     return {
