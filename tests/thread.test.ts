@@ -3035,6 +3035,52 @@ test(
         assert.ok(!written[0]?.languageContext.userMessages.some((m) => m.text === pending));
       });
 
+      await t.test('a saved task wake check matches the full planned timestamp', async (t) => {
+        await waitFor(settledThread);
+        const previousChecks = dependencies.taskChecks;
+        dependencies.taskChecks = undefined;
+        t.after(() => {
+          dependencies.taskChecks = previousChecks;
+        });
+        const id = randomUUID();
+        const turnId = randomUUID();
+        const due = '2020-05-01T12:15:20.123456Z';
+        const checker = createTasks({
+          pool: db.pool,
+          ownerId,
+          evaluateWakeCheck: async () => ({ changed: true }),
+        });
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,finished_at) VALUES($1,$2,$3,$4,'task','Synthetic wake check','succeeded',true,now(),now())",
+          [turnId, ownerId, threadId, id],
+        );
+        await db.pool.query(
+          `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text,next_check,wake_check)
+           VALUES($1,$2,$3,$1,'Synthetic wake check','File arrived','Waiting',$4,
+             '{"kind":"file_exists","target":"fixture.txt"}')`,
+          [id, ownerId, turnId, due],
+        );
+        t.after(async () => {
+          await request('POST', `/api/tasks/${id}/stop`);
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE session_id=$1', [id]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [id]);
+        });
+        await Promise.all([checker.resumeDue(threadId), checker.resumeDue(threadId)]);
+        const checks = (
+          await db.pool.query<{ id: string; parent_turn_id: string }>(
+            "SELECT id,parent_turn_id FROM turns WHERE session_id=$1 AND source_id LIKE 'task-check:%'",
+            [id],
+          )
+        ).rows;
+        assert.equal(checks.length, 1);
+        assert.equal(checks[0]!.parent_turn_id, turnId);
+        const task = (
+          await db.pool.query('SELECT next_check,wake_check FROM tasks WHERE id=$1', [id])
+        ).rows[0];
+        assert.deepEqual(task, { next_check: null, wake_check: null });
+        await waitFor(settled(checks[0]!.id));
+      });
+
       await t.test('a failed task check enqueue keeps its planned time', async (t) => {
         await waitFor(settledThread);
         const previousChecks = dependencies.taskChecks;

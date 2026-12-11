@@ -57,6 +57,11 @@ const wakeCheck = z
   })
   .strict();
 const credentialUrl = /(?<![\w/])(?:[a-z][a-z\d+.-]*:)?\/\/[^/\s?#<>]*@/iu;
+
+function taskCheckSourceId(id: string, at: string) {
+  return `task-check:${id}:${at.endsWith('000Z') ? Date.parse(at) : at}`;
+}
+
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list') }).strict(),
   z
@@ -763,7 +768,10 @@ export function createTasks(options: {
       }
     }
     const checkAt = 'nextCheck' in request ? request.nextCheck : undefined;
-    if (checkAt) await wakeThreadAt(client, new Date(checkAt));
+    if (checkAt) {
+      const submillisecond = /\.\d{3}\d*[1-9]/.test(checkAt);
+      await wakeThreadAt(client, new Date(Date.parse(checkAt) + Number(submillisecond)));
+    }
     return (await read(client, { id, closed: true }))[0];
   }
 
@@ -773,7 +781,7 @@ export function createTasks(options: {
       const { rows } = await client.query<{
         id: string;
         turn_id: string;
-        next_check: Date;
+        next_check: string;
         wake_check: z.infer<typeof wakeCheck> | null;
       }>(
         `WITH due AS (
@@ -785,7 +793,9 @@ export function createTasks(options: {
              AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=t.owner_id AND u.session_id=t.session_id
                AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))
          )
-         SELECT due.id,due.turn_id,due.next_check,due.wake_check FROM due`,
+         SELECT due.id,due.turn_id,
+           to_char(due.next_check AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS next_check,
+           due.wake_check FROM due`,
         [ownerId, threadId],
       );
       const plain: typeof rows = [];
@@ -807,7 +817,7 @@ export function createTasks(options: {
         for (const row of plain)
           await resumeTurn(
             row.turn_id,
-            `task-check:${row.id}:${row.next_check.getTime()}`,
+            taskCheckSourceId(row.id, row.next_check),
             "This task's planned check is due. Check what changed, then update or finish the task.",
             false,
             client,
@@ -882,7 +892,7 @@ export function createTasks(options: {
         if (!claimed.rowCount) return false;
         await resumeTurn(
           row.turn_id,
-          `task-check:${row.id}:${row.next_check.getTime()}`,
+          taskCheckSourceId(row.id, row.next_check),
           `This task's planned check is due.${summary} Check what changed, then update or finish the task.`,
           false,
           client,
