@@ -2996,13 +2996,13 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     id: randomUUID(),
     title: 'Delayed schedule',
     prompt: 'Synthetic reminder.',
-    kind: 'recurring',
-    cron: '0 9 * * *',
-    runAt: null,
-    timeZone: 'UTC',
+    kind: 'once',
+    cron: null,
+    runAt: '2035-11-07T10:30:45.000Z',
+    timeZone: 'UTC+5',
     enabled: true,
     revision: 1,
-    nextRun: null,
+    nextRun: '2035-11-07T10:30:45.000Z',
     lastRun: null,
     activeRun: null,
     baselineObservation: null,
@@ -3019,7 +3019,12 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   let holdNextMutation = false;
   const heldMutations: Array<() => void> = [];
   let reads = 0;
+  const previews: unknown[] = [];
   t.mock.method(globalThis, 'fetch', async (path: RequestInfo | URL, options?: RequestInit) => {
+    if (String(path) === `/api/schedules/${schedule.id}/preview` && options?.method === 'POST') {
+      previews.push(JSON.parse(String(options.body)));
+      return Response.json({ nextRun: schedule.runAt });
+    }
     assert.equal(String(path), `/api/schedules${options?.method ? `/${schedule.id}` : ''}`);
     if (!options?.method) {
       reads++;
@@ -3305,6 +3310,16 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   assert.equal(attempts.filter((method) => method === 'DELETE').length, 5);
   current = { ...schedule, title: 'Changed elsewhere', revision: 2 };
   mutationDelay = 0;
+  await click('button[aria-label="Edit schedule Delayed schedule"]');
+  assert.equal(
+    dom.window.document.querySelector<HTMLFormElement>('.schedule-editor-form')?.checkValidity(),
+    true,
+  );
+  await click('.schedule-time-zone .search-picker-trigger');
+  await clickButton('UTC');
+  await waitFor(() => previews.length === 1, 'preview after correcting the saved time zone');
+  assert.deepEqual(previews, [{ timeZone: 'UTC', runAt: schedule.runAt }]);
+  await clickButton('Cancel');
   await click('button[aria-label="Edit schedule Delayed schedule"]');
   const title = dom.window.document.querySelector<HTMLInputElement>('.schedule-editor-form input');
   assert.ok(title);

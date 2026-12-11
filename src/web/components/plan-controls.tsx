@@ -25,9 +25,10 @@ import {
   schedulesPath,
   uncertainScheduleMutation,
 } from '../lib/schedule-reconciliation';
-import { formatDateTime, useDateFormat } from '../lib/date-format';
+import { useDateFormat, validTimeZone } from '../lib/date-format';
 import {
   readSchedule,
+  scheduleDate,
   scheduleExpression,
   scheduleLocalTime,
   scheduleRunAt,
@@ -361,17 +362,21 @@ function ScheduleEditorForm({
   change: ScheduleChange;
   onClose(): void;
 }) {
-  const initial = {
+  const [initial] = useState(() => ({
     title: schedule.title,
     prompt: schedule.prompt,
     ...readSchedule(schedule.cron ?? ''),
     ...(schedule.kind === 'once' && schedule.runAt
-      ? scheduleLocalTime(schedule.runAt, schedule.timeZone)
+      ? validTimeZone(schedule.timeZone)
+        ? scheduleLocalTime(schedule.runAt, schedule.timeZone)
+        : { date: '', time: '' }
       : { date: '' }),
     timeZone: schedule.timeZone,
-  };
+  }));
   const dateFormat = useDateFormat();
   const [draft, setDraft] = useState(initial);
+  const missingLocalTime = schedule.kind === 'once' && Boolean(schedule.runAt) && !initial.date;
+  const keepRunAt = missingLocalTime && !draft.date && !draft.time;
   const [error, setError] = useState('');
   const timeZoneLabel = useId();
   const [nextRun, setNextRun] = useState<string | null>(schedule.nextRun);
@@ -389,7 +394,9 @@ function ScheduleEditorForm({
   const timing = () => ({
     timeZone: draft.timeZone,
     ...(schedule.kind === 'once'
-      ? { runAt: scheduleRunAt(draft.date, draft.time, draft.timeZone) }
+      ? {
+          runAt: keepRunAt ? schedule.runAt : scheduleRunAt(draft.date, draft.time, draft.timeZone),
+        }
       : {
           cron: scheduleExpression(
             draft.frequency,
@@ -519,7 +526,7 @@ function ScheduleEditorForm({
                 <Input
                   type="date"
                   value={draft.date}
-                  required
+                  required={!keepRunAt}
                   disabled={locked}
                   onChange={(event) => update({ date: event.target.value })}
                 />
@@ -571,7 +578,7 @@ function ScheduleEditorForm({
                 <Input
                   type="time"
                   value={draft.time}
-                  required
+                  required={!keepRunAt}
                   disabled={locked}
                   onChange={(event) => update({ time: event.target.value })}
                 />
@@ -590,6 +597,12 @@ function ScheduleEditorForm({
               />
             </div>
           </div>
+          {missingLocalTime && (
+            <p className="field-hint">
+              This device cannot display the saved time zone ({schedule.timeZone}). Leave the date
+              and time empty to keep the scheduled instant.
+            </p>
+          )}
           {schedule.kind === 'recurring' && draft.frequency === 'custom' && (
             <p className="field-hint">
               Custom timing is kept as saved. Choose a repeat option to replace it, or ask Nod to
@@ -610,8 +623,7 @@ function ScheduleEditorForm({
               (nextRun ? (
                 <>
                   {schedule.enabled ? 'Next run:' : 'Next run if enabled:'}{' '}
-                  {formatDateTime(nextRun, dateFormat, { timeZone: draft.timeZone })} (
-                  {draft.timeZone})
+                  {scheduleDate(nextRun, draft.timeZone, dateFormat)} ({draft.timeZone})
                 </>
               ) : previewing ? (
                 'Checking next run…'
