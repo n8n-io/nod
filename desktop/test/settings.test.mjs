@@ -11751,6 +11751,73 @@ test('computer use still lists apps when the frontmost app does not answer acces
   );
 });
 
+test('computer use reports permission state on inventory failure without disclosing skipped windows', async (t) => {
+  const desktop = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+      },
+    },
+    'list-windows': {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'TIMEOUT',
+          last_kind: 'deadline',
+          attempts: 3,
+          skipped: [{ app: 'synthetic private app', title: 'synthetic private document.pdf' }],
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    desktop.helper.request({ op: 'windows', app: 'Preview', bundle: 'com.apple.Preview', pid: 7 }),
+    (error) => {
+      assert.match(error.message, /^TIMEOUT: Global application window inventory/);
+      assert.doesNotMatch(error.message, /synthetic private/);
+      assert.match(error.message, /accessibility.{0,30}granted/i);
+      assert.match(error.message, /screen.{0,30}denied/i);
+      return true;
+    },
+  );
+  assert.equal((await desktop.calls()).filter((call) => call === 'status').length, 1);
+});
+
+test('computer use refuses a screenshot before capture when Screen Recording is denied', async (t) => {
+  const desktop = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    desktop.helper.request({
+      op: 'screenshot',
+      app: 'Preview',
+      bundle: 'com.apple.Preview',
+      window: 'w-1',
+      noSecureFocus: true,
+    }),
+    /PERM_DENIED/,
+  );
+  assert.equal(
+    (await desktop.calls()).some((call) => call.startsWith('screenshot ')),
+    false,
+  );
+});
+
 test('computer use takes a screenshot of a window too large to read completely', async (t) => {
   const focused = (node) => ({ ok: true, data: { matches: [node], truncated: false } });
   const desktop = await fakeDesktop(t, {
