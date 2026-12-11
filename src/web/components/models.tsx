@@ -938,9 +938,12 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                                   <ModelFailureInline failure={failure} />
                                 </div>
                               ) : (
-                                <span className="model-connection-meta reconnect">
-                                  {connection.issue.reason}
-                                </span>
+                                <div className="model-connection-meta reconnect">
+                                  <details className="model-failure-details" data-analytics-private>
+                                    <summary>Provider details</summary>
+                                    <pre>{connection.issue.reason}</pre>
+                                  </details>
+                                </div>
                               );
                             })()}
                           {connection.managed && (

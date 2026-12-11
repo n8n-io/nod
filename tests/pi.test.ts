@@ -12591,7 +12591,7 @@ test('action review failures identify the task, model, provider, and bounded pro
       response.end(
         JSON.stringify({
           error: {
-            message: `Model Not Exist ${'x'.repeat(400)}`,
+            message: `Model Not Exist ${'x'.repeat(2400)}`,
             type: 'invalid_request_error',
           },
         }),
@@ -12644,7 +12644,7 @@ test('action review failures identify the task, model, provider, and bounded pro
       assert.ok(error.message.includes('opencode-go/deepseek-v4.1-flash'));
       assert.ok(error.message.includes('Model Not Exist'));
       const detail = error.message.split(' The provider said: ')[1];
-      assert.equal(detail?.length, 300);
+      assert.equal(detail?.length, 2000);
       return true;
     },
   );
@@ -15188,6 +15188,7 @@ test('a model stream that stalls after its first event outlasts the first-event 
 test('a Gemini quota 429 fails the setup check while a busy 429 stays retryable', async (t) => {
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const { createPiMemoryCurator } = await import('../src/providers/pi/memory-curator.ts');
+  const { describeModelFailure } = await import('../src/shared/model-quota.ts');
   const definitions = await createPiModelBackend().catalog('google', 'api_key');
   const definition = definitions.find(({ choice }) => choice.id === 'gemini-4-argon')!;
   const original = globalThis.fetch;
@@ -15200,6 +15201,10 @@ test('a Gemini quota 429 fails the setup check while a busy 429 stays retryable'
       false,
     ],
     ['Resource has been exhausted (e.g. check quota).', true],
+    [
+      `You exceeded your current quota, please check your plan and billing details. ${'Synthetic quota note. '.repeat(15)}* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-argon\nPlease retry in 41.2s.`,
+      false,
+    ],
   ] as const) {
     globalThis.fetch = async () =>
       Response.json(
@@ -15221,6 +15226,12 @@ test('a Gemini quota 429 fails the setup check while a busy 429 stays retryable'
       (error: unknown) => {
         assert.equal(Object(error).providerStatus, 429);
         assert.equal(Object(error).providerRetryable, retryable);
+        if (!retryable) {
+          assert.equal(
+            describeModelFailure((error as Error).message)?.title,
+            'No quota for this model',
+          );
+        }
         return true;
       },
     );

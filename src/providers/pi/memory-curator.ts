@@ -361,7 +361,7 @@ export function createPiMemoryCurator(options: {
           : '';
         const detail =
           reply.stopReason === 'error' && reply.errorMessage
-            ? `${retryNote} The provider said: ${reply.errorMessage.trim().slice(0, 300)}`
+            ? `${retryNote} The provider said: ${reply.errorMessage.trim().slice(0, 2000)}`
             : reply.stopReason === 'length'
               ? `${retryNote} The reply stopped at the token limit.`
               : retryNote;
