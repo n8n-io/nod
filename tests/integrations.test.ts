@@ -11964,6 +11964,41 @@ test(
         new AbortController().signal,
       );
       assert.deepEqual(environments.at(-1), { FIXTURE_TOKEN: 'synthetic-tool-token' });
+      const short = await discovered.propose({
+        service: 'fixture-short-values',
+        name: 'Fixture short values',
+        paths: [{ ...cli, env: ['FIXTURE_ACCOUNT_ID', 'FIXTURE_API_TOKEN'] }],
+      });
+      const shortId = new URL(short.url, 'http://localhost:4310').searchParams.get('connect');
+      assert.equal(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/apps/discovery/${shortId}/complete`,
+            payload: {
+              token: { FIXTURE_ACCOUNT_ID: '42', FIXTURE_API_TOKEN: 'synthetic-cli-token' },
+              accountName: 'Short values',
+            },
+          })
+        ).statusCode,
+        200,
+      );
+      const shortRow = await pool.query<{ id: string; paths: Array<{ id: string }> }>(
+        "SELECT id,paths FROM discovered_connections WHERE owner_id=$1 AND service='fixture-short-values'",
+        [owner],
+      );
+      const shortResult = (await discovered.execute(
+        'CONNECTED_CLI',
+        {
+          connectionId: shortRow.rows[0].id,
+          pathId: shortRow.rows[0].paths[0].id,
+          argv: ['whoami'],
+        },
+        { threadId: randomUUID(), turnId: randomUUID() },
+        new AbortController().signal,
+      )) as { output: string };
+      assert.equal(shortResult.output.includes('42'), true);
+      assert.equal(shortResult.output.includes('synthetic-cli-token'), false);
     } finally {
       await app.close();
       await pool.end();

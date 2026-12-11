@@ -23,7 +23,7 @@ import { logFailure } from './failure-log.ts';
 import type { createAppGrantVault } from './vault-app-grants.ts';
 import type { TurnRef } from './thread.ts';
 import { isIntegrationFile } from './integration-files.ts';
-import { redactSecretText } from './redaction.ts';
+import { environmentSecrets, redactSecretText } from './redaction.ts';
 import type { AnalyticsEvent, CaptureAnalytics } from './analytics.ts';
 import {
   captureConnection,
@@ -1700,7 +1700,7 @@ export async function createDiscoveredConnections(
               : path.env.length > 1
                 ? z.record(envName, z.string()).parse(JSON.parse(token))
                 : { [path.env[0]]: token };
-          secrets.push(...Object.values(environment));
+          secrets.push(...environmentSecrets(environment));
           let result: unknown;
           if (call.kind === 'http')
             result = await via(call.path).transport.http(
