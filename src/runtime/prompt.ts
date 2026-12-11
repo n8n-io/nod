@@ -133,7 +133,13 @@ export function prepareSentMemory(
   const factKey = (note: object) =>
     `f|${createHash('sha256').update(JSON.stringify(note)).digest('base64url')}`;
   const facts = brief.facts.filter((note) => !seen.has(factKey(note)));
-  const messages = brief.messages.filter((message) => !seen.has(`m|${message.id}`));
+  const messageKey = ({ id, text }: { id: string; text: string }) =>
+    `m|${id}|${createHash('sha256').update(text).digest('base64url')}`;
+  let messages = brief.messages.filter((message) => !seen.has(messageKey(message)));
+  if (JSON.stringify({ ...brief, facts, messages }).length > 32_000 - alreadyInConversationReserve)
+    messages = messages.filter(
+      ({ id, text }) => !seen.has(messageKey({ id, text: text.slice(0, 400) })),
+    );
   const omitted = brief.facts.length - facts.length + brief.messages.length - messages.length;
   const result = memoryForPrompt(
     { ...brief, facts, messages },
@@ -144,7 +150,7 @@ export function prepareSentMemory(
     const original = facts.find(({ path }) => path === note.path);
     if (original) added.push(factKey(original));
   }
-  for (const message of result.messages) added.push(`m|${message.id}`);
+  for (const message of result.messages) added.push(messageKey(message));
   return {
     brief: omitted ? { ...result, alreadyInConversation: omitted } : result,
     commit: () => {

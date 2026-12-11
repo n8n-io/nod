@@ -4497,6 +4497,28 @@ describe('memory evidence resend', () => {
     assert.ok(second.messages.every((m) => !sent.has(m.id)));
   });
 
+  test('a message is skipped only when the same text was sent before', () => {
+    const excerpt = (text: string, id = 'a') => ({
+      ...brief([]),
+      messages: [{ ...message(id), text }],
+    });
+    unsentMemory('s9', excerpt('the flight leaves at ten'), 'record');
+    assert.equal(unsentMemory('s9', excerpt('the hotel is booked'), 'reuse').messages.length, 1);
+    assert.equal(unsentMemory('s9', excerpt('the hotel is booked'), 'reuse').messages.length, 0);
+    const long = 'x'.repeat(400) + ' the passport expires in March';
+    const crowded = Array.from({ length: 40 }, (_, i) => ({
+      ...message(`f${i}`),
+      text: 'y'.repeat(1000),
+    }));
+    unsentMemory(
+      's10',
+      { ...brief([]), messages: [{ ...message('p'), text: long }, ...crowded] },
+      'record',
+    );
+    const full = unsentMemory('s10', excerpt(long, 'p'), 'reuse').messages;
+    assert.equal(full[0]?.text, long);
+  });
+
   test('forgetting a session, as after compaction, sends everything again', () => {
     unsentMemory('s5', brief(['a', 'b']), 'record');
     forgetSentMemory('s5');
