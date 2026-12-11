@@ -474,6 +474,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           .object({ supported_efforts: z.array(z.string()) })
           .optional()
           .catch(undefined),
+        architecture: z
+          .object({ input_modalities: z.array(z.string()) })
+          .optional()
+          .catch(undefined),
       }),
     );
     const root = found.url.replace(/\/v1$/, '');
@@ -526,6 +530,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               ? ollamaModel(shown.data)
               : undefined;
           if (known?.usable === false) return [];
+          const images = known?.images ?? entry.architecture?.input_modalities.includes('image');
           const offered = entry.reasoning?.supported_efforts ?? [];
           const thinkingLevelMap = known
             ? known.thinkingLevelMap
@@ -561,7 +566,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               },
               reasoning: !!thinkingLevelMap,
               thinkingLevelMap,
-              input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
+              input: images || price?.supports_vision ? ['text', 'image'] : ['text'],
               contextWindow,
               maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
               cost: bifrostCost(price),
