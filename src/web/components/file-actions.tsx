@@ -154,9 +154,21 @@ export function FileActions({
           ? `${/\.ods$/i.test(item.name) || artifact.mimeType.includes('opendocument') ? 'OpenDocument' : 'Excel'} file`
           : `${tabSeparated(item.name, artifact.mimeType) ? 'TSV' : 'CSV'} file`;
   if (!ownedArtifactUrl(artifact.url)) return null;
+  function attach(botId?: string, capture = analyticsForCurrentSession()) {
+    if (attachTargets) {
+      capture('artifact_action', {
+        kind,
+        location,
+        action: 'reuse_requested',
+      });
+      attachTargets.onAttach(artifact, botId);
+      return;
+    }
+    reuseFile(item, location, capture);
+  }
   async function run(action: string, origin?: HTMLElement, capture = analyticsForCurrentSession()) {
     if (action === 'reuse') {
-      reuseFile(item, location, capture);
+      attach(undefined, capture);
       return;
     }
     focusOrigin.current = origin ?? null;
@@ -236,7 +248,7 @@ export function FileActions({
                 <ActionMenuItem
                   onClick={() => {
                     close();
-                    attachTargets.onAttach(artifact);
+                    attach();
                   }}
                 >
                   Nod
@@ -246,7 +258,7 @@ export function FileActions({
                     key={bot.id}
                     onClick={() => {
                       close();
-                      attachTargets.onAttach(artifact, bot.id);
+                      attach(bot.id);
                     }}
                   >
                     {bot.name}
@@ -261,10 +273,7 @@ export function FileActions({
             size="icon"
             aria-label={`Use ${item.name} in message`}
             title="Add to message"
-            onClick={() => {
-              if (attachTargets) attachTargets.onAttach(artifact);
-              else reuseFile(item, location);
-            }}
+            onClick={() => attach()}
           >
             <Plus size={15} />
           </Button>

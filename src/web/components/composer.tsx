@@ -353,7 +353,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   useEffect(flushDraft, [draftKey, replyTo, attachments, privateReply, editor]);
   const handledAttachment = useRef<string | null>(null);
   useEffect(() => {
-    if (!requestedAttachment || !active) return;
+    if (!requestedAttachment || !active || !editor || !restoredOnce.current) return;
     if (handledAttachment.current === requestedAttachment.id) return;
     handledAttachment.current = requestedAttachment.id;
     onAttachmentHandled?.(requestedAttachment.id);
