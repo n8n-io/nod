@@ -1770,6 +1770,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         );
         const services = knownServices(ownerRows);
         let tools: Record<string, unknown> = {};
+        let incomplete: string | undefined;
         let suggestions: IntegrationSearch['suggestions'] = [];
         let searched = false;
         let failed: unknown;
@@ -1792,6 +1793,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 );
               }),
             );
+            incomplete = found.incomplete;
             suggestions = found.suggestions.filter((suggestion) =>
               suggestion.primaryToolSlugs.every((action) => Object.hasOwn(tools, action)),
             );
@@ -1801,7 +1803,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             failed = error;
           }
         }
-        const search = { tools, suggestions };
+        const search = { tools, suggestions, ...(incomplete ? { incomplete } : {}) };
         const accounts = inventory
           .filter((connection) => !connectionId || connection.connectionId === connectionId)
           .map(({ connectionId, slug, accountName, accountEmail }) => ({
