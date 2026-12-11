@@ -2567,6 +2567,79 @@ test(
         },
       );
 
+      for (const scenario of [
+        { name: 'no follow-up', absorb: false, late: false, status: 200 },
+        { name: 'an absorbed follow-up', absorb: true, late: false, status: 200 },
+        { name: 'a reply after the question', absorb: false, late: true, status: 409 },
+      ])
+        await t.test(
+          `a task question accepts only a current answer: ${scenario.name}`,
+          async (t) => {
+            const previousObserver = inspectObserver;
+            const prompt = `Synthetic choice task ${randomUUID()}`;
+            const choiceIds = [randomUUID(), randomUUID()];
+            let task: Task | undefined;
+            let taskTurn = '';
+            let taken: string[] = [];
+            let release!: () => void;
+            const gate = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            inspectObserver = async (context) => {
+              if (context.prompt === prompt && !context.background) {
+                task = (await context.task!({
+                  action: 'start',
+                  title: `Synthetic choice work ${scenario.name}`,
+                  message: 'Looking at the synthetic choice.',
+                  doneWhen: 'Synthetic choice made',
+                  now: 'Choose A or B.',
+                })) as Task;
+                return { status: 'succeeded' };
+              }
+              if (!task || context.taskContext?.id !== task.id) return;
+              if (taskTurn) return { status: 'succeeded' };
+              taskTurn = context.turnId;
+              await gate;
+              if (scenario.absorb) taken = (await context.takeMessages!()).map(({ text }) => text);
+              return {
+                status: 'waiting_user',
+                waitingFor: 'question',
+                message: 'A or B?',
+                answerChoices: {
+                  multiple: false,
+                  options: [
+                    { id: choiceIds[0]!, label: 'A' },
+                    { id: choiceIds[1]!, label: 'B' },
+                  ],
+                },
+              };
+            };
+            t.after(() => {
+              release();
+              inspectObserver = previousObserver;
+            });
+            const asked = await userMessages.submit(prompt);
+            await waitFor(settled(asked.turnId));
+            await waitFor(async () => Boolean(taskTurn));
+            const reply = () =>
+              userMessages.submit('Synthetic follow-up', [], {
+                replyToMessageId: task!.messageId!,
+              });
+            if (scenario.absorb) await reply();
+            release();
+            await waitFor(async () => (await turnStatus(taskTurn)) === 'waiting');
+            if (scenario.absorb) assert.deepEqual(taken, ['Synthetic follow-up']);
+            const card = (
+              await db.pool.query('SELECT id FROM card_interactions WHERE task_id=$1', [task!.id])
+            ).rows[0];
+            if (scenario.late) await reply();
+            const tap = await request('POST', `/api/interactions/${card.id}/select`, {
+              optionIds: [choiceIds[0]],
+            });
+            assert.equal(tap.statusCode, scenario.status);
+          },
+        );
+
       await t.test('a task resumes its own session when its next check is due', async (t) => {
         const previousObserver = inspectObserver;
         const prompt = 'Track a synthetic reply after connecting its source.';
