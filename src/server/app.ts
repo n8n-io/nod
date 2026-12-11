@@ -52,7 +52,7 @@ import {
   stopThread,
   submitUserMessage,
 } from './thread.ts';
-import { reactionReplySql } from './turn-chain.ts';
+import { laterSupersedingTurnSql, reactionReplySql } from './turn-chain.ts';
 import { VaultError } from './vault.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
@@ -955,8 +955,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const sourceId = `pass:${id}`;
     const result = await transaction(async (client) => {
       const thread = await lockThread(client);
-      const found = await client.query<{ presentation: unknown; bot_id: string | null }>(
-        `SELECT presentation,bot_id FROM messages
+      const found = await client.query<{
+        presentation: unknown;
+        bot_id: string | null;
+        created_at: Date;
+      }>(
+        `SELECT presentation,bot_id,created_at FROM messages
          WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND role='assistant' AND hidden_at IS NULL`,
         [id, ownerId, thread.id],
       );
@@ -965,6 +969,21 @@ export async function createApp(dependencies: AppDependencies = {}) {
       const visual = presentationSchema.safeParse(row.presentation);
       if (!visual.success || visual.data.type !== 'pass')
         return { ok: false as const, code: 'not_found' as const };
+      if (row.bot_id) {
+        const sourceBot = await client.query(
+          'SELECT 1 FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+          [row.bot_id, ownerId],
+        );
+        if (!sourceBot.rowCount) return { ok: false as const, code: 'not_found' as const };
+      } else {
+        const cleared = await client.query<{ chat_cleared_at: Date | null }>(
+          'SELECT chat_cleared_at FROM threads WHERE id=$1 AND owner_id=$2',
+          [thread.id, ownerId],
+        );
+        const clearedAt = cleared.rows[0]?.chat_cleared_at;
+        if (clearedAt && row.created_at < clearedAt)
+          return { ok: false as const, code: 'not_found' as const };
+      }
       const targetId = visual.data.botId;
       const prior = (
         await client.query<{ id: string; message_id: string | null }>(
@@ -990,7 +1009,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       const waiting = await client.query(
         `SELECT 1 FROM turns u
          WHERE u.owner_id=$1 AND u.thread_id=$2 AND u.session_id=$3
-           AND (u.status='waiting'
+           AND ((u.status='waiting' AND NOT ${laterSupersedingTurnSql})
              OR EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=$1 AND a.turn_id=u.id AND a.status='pending'))
          LIMIT 1`,
         [ownerId, thread.id, target.id],

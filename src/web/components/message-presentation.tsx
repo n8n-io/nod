@@ -74,6 +74,7 @@ function PassCard({
   const [localSent, setLocalSent] = useState(false);
   const [issue, setIssue] = useState<{ text: string; waiting?: boolean } | null>(null);
   const mounted = useRef(true);
+  const sendingRef = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -81,12 +82,16 @@ function PassCard({
     };
   }, []);
   const sent = passed || localSent;
+  useEffect(() => {
+    if (sent || !onPass || !bot) setIssue(null);
+  }, [sent, onPass, bot]);
   const tone = bot ? parseClayAvatar(bot.avatar)?.color : undefined;
   const openBot = () => {
     if (bot) navigate(botPath(bot.id));
   };
   async function send() {
-    if (!bot || !onPass || sending || sent || disabled) return;
+    if (!bot || !onPass || sendingRef.current || sending || sent || disabled) return;
+    sendingRef.current = true;
     setSending(true);
     setIssue(null);
     try {
@@ -97,6 +102,7 @@ function PassCard({
       const waiting = cause instanceof ApiError && cause.code === 'bot_waiting';
       setIssue({ text: errorMessage(cause), waiting });
     } finally {
+      sendingRef.current = false;
       if (mounted.current) setSending(false);
     }
   }
