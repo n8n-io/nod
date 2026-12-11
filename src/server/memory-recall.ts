@@ -207,7 +207,10 @@ export function createMemoryRecall(options: {
       facts,
       messages: candidates,
       searches,
-      truncated: truncated || searches.length < queries.length,
+      truncated:
+        truncated ||
+        searches.length < queries.length ||
+        searches.some((search) => !search.complete),
     };
   }
 

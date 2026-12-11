@@ -26,6 +26,7 @@ import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryService, importMemoryFile } from '../src/server/memory.ts';
 import { createHistorySearch } from '../src/server/history.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
+import { compactMemory } from '../src/runtime/prompt.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
 import { createLearnedSkills } from '../src/server/learned-skills.ts';
 import { analyticsEvent, type AnalyticsEvent } from '../src/server/analytics-events.ts';
@@ -3277,6 +3278,30 @@ test(
     const changed = await memory.read({ path: 'about/amber' });
     assert.ok('sources' in changed);
     assert.equal(changed.sources[0].text, null);
+    const firstPageRecall = createMemoryRecall({
+      pool,
+      ownerId: 'owner-a',
+      memory,
+      curator: {
+        id: 'fixture',
+        configured: true,
+        async curate({ input }) {
+          if ('messages' in input && Array.isArray(input.messages))
+            return {
+              paths: [],
+              messages: input.messages.map(({ id }: { id: string }) => id),
+            };
+          return { mode: 'recall', paths: [], queries: [] };
+        },
+      },
+    });
+    const partial = await firstPageRecall.prepare({ ...context, prompt: 'Maple fair' });
+    assert.ok(partial?.searches[0]?.nextCursor);
+    assert.equal(partial.truncated, true);
+    const compacted = compactMemory(partial);
+    assert.equal(compacted.truncated, true);
+    assert.deepEqual(compacted.searches, partial.searches);
+    assert.ok(compacted.messages.length < partial.messages.length);
     await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [active]);
     const afterReset = await memory.view();
     assert.equal(
