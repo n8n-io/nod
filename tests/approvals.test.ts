@@ -1252,6 +1252,32 @@ test('a server token alone keeps every local address and still refuses a foreign
     ).statusCode,
     200,
   );
+  const loopback = Fastify({ trustProxy: false });
+  t.after(() => loopback.close());
+  registerLocalAccess(loopback, 4310, { key, origin: 'http://localhost:8080', bearer: true });
+  loopback.get('/api/apps/callback', async () => ({ ok: true }));
+  const state = randomBytes(32).toString('base64url');
+  for (const [host, status] of [
+    ['localhost:8080', 200],
+    ['127.0.0.1:8080', 200],
+    ['[::1]:8080', 200],
+    ['127.0.0.1:4310', 403],
+    ['nod.example', 403],
+  ] as const)
+    assert.equal(
+      (await loopback.inject({ url: `/api/apps/callback?state=${state}`, headers: { host } }))
+        .statusCode,
+      status,
+    );
+  assert.equal(
+    (
+      await loopback.inject({
+        url: `/api/apps/callback?state=${state}`,
+        headers: { host: '127.0.0.1:8080', origin: 'https://127.0.0.1:8080' },
+      })
+    ).statusCode,
+    403,
+  );
 });
 test('localhost access requires the owner key and rejects foreign Host, Origin and cross-site requests', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nod-access-'));
@@ -6111,6 +6137,59 @@ test(
           assert.equal(await turnStartedSideEffect(pendingApproval.turnId), false);
         },
       );
+
+      await t.test(
+        'web chat replies match a waiting scheduled confirmation from another channel unless a newer assistant message intervened',
+        async () => {
+          const scheduled = await begin('Synthetic Outlook morning brief', {
+            source: 'schedule',
+            channel: 'telegram',
+          });
+          await approvals.request(
+            scheduled,
+            'OUTLOOK_LIST_MESSAGES',
+            { top: 200 },
+            { allowed: false },
+          );
+          const approvalId = (await proposal(scheduled.turnId)).id as string;
+          await finish(scheduled.turnId);
+          assert.equal(await turnStatus(scheduled.turnId), 'waiting');
+          const matched = await approvals.chat.answer({
+            threadId: scheduled.threadId,
+            channel: 'web',
+            text: 'Yes',
+          });
+          assert.deepEqual(matched, { approvalId, approved: true });
+          const otherTurn = await begin('Later unrelated brief', {
+            source: 'schedule',
+            channel: 'telegram',
+          });
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,$2,$3,$4,'assistant','A newer assistant message.')",
+            [randomUUID(), ownerId, scheduled.threadId, otherTurn.turnId],
+          );
+          await finish(otherTurn.turnId, 'succeeded');
+          assert.equal(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes',
+            }),
+            undefined,
+          );
+          const record = await stored(approvalId);
+          assert.deepEqual(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              replyToMessageId: record.confirmation_message_id,
+              text: 'Yes',
+            }),
+            { approvalId, approved: true },
+          );
+          await thread.stopThread();
+        },
+      );
     } finally {
       await app.close();
       await thread.stopThreadWorkers();
@@ -6165,4 +6244,40 @@ test('trust.answer bounds reply interpretation with a timeout and honors caller 
   } finally {
     releaseCurate();
   }
+});
+
+test('scheduled instructions cannot authorize replacing a schedule instruction', async () => {
+  const { validTrustSources, evaluateTrustBasis } = await import('../src/server/trust-basis.ts');
+  const words = {
+    action: {
+      name: 'manageSchedules',
+      arguments: { action: 'update', id: 's1', instruction: 'new prompt' },
+    },
+    userMessages: [
+      { id: 'm1', at: '2026-12-09T00:00:00Z', text: 'Update my schedule', canAuthorize: true },
+    ],
+    scheduledInstructions: [
+      {
+        id: 'sched1',
+        at: '2026-12-09T00:00:00Z',
+        text: 'Check email every morning',
+        canAuthorize: true,
+      },
+    ],
+    standingInstruction: 'Always be helpful',
+    userRules: 'Allow schedule updates',
+  };
+  assert.deepEqual(validTrustSources(words, { replacesInstruction: true }), ['message:0']);
+  assert.deepEqual(
+    evaluateTrustBasis({ run: true, source: 'schedule:0', rule: false }, words, {
+      replacesInstruction: true,
+    }),
+    { basis: undefined, reason: 'replacement_requires_message' },
+  );
+  assert.equal(
+    evaluateTrustBasis({ run: true, source: 'message:0', rule: false }, words, {
+      replacesInstruction: true,
+    }).basis?.kind,
+    'message',
+  );
 });

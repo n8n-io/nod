@@ -51,7 +51,7 @@ import { createArtifactFiles } from '../main/artifact-files.mjs';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
 import { createMacEncryption } from '../main/mac-encryption.mjs';
 import { computerNames, waitFor } from '../runtime/index.mjs';
-import { appOpenPath } from '../main/app-links.mjs';
+import { appOpenPath, appWindowPath } from '../main/app-links.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
 import appPages from '../../src/shared/app-pages.json' with { type: 'json' };
@@ -107,6 +107,22 @@ test('external app links can only open named screens without action data', () =>
     `nod://open${prepared}/../apps`,
   ])
     assert.equal(appOpenPath(value, appPages), null);
+});
+
+test('app windows keep their access on every in-app page and no other', () => {
+  const bot = `/bot/${randomUUID()}`;
+  for (const path of [...Object.keys(appPages), '/settings/skills', bot, '/vault/item-id'])
+    assert.equal(appWindowPath(path, appPages), true, path);
+  for (const path of [
+    '/bot/not-an-id',
+    `${bot}/extra`,
+    `/bot/${randomUUID()}x`,
+    '/bot',
+    '/api/session',
+    '/settings/unknown',
+  ])
+    assert.equal(appWindowPath(path, appPages), false, path);
+  assert.equal(appOpenPath(`nod://open${bot}`, appPages), null);
 });
 import {
   createDesktopUpdater,
@@ -685,6 +701,7 @@ async function runningDesktop(
     readFileSync: (path) =>
       JSON.stringify(path.endsWith('posthog-host.json') ? posthogHost : appPages),
     appOpenPath,
+    appWindowPath,
     Buffer,
     trustSystemCertificates: trustCertificates,
     createStartupFeedbackClient,
@@ -2517,6 +2534,7 @@ test('local selection shows startup progress and hands off to app onboarding bef
       const page = new JSDOM(html, {
         url: 'file:///synthetic/setup.html?firstSetup=true',
         runScripts: 'outside-only',
+        pretendToBeVisual: true,
       });
       t.after(() => page.window.close());
       page.window.matchMedia = () => ({ matches: true });
@@ -2669,6 +2687,7 @@ test('native startup recovery keeps current status and serializes retry, prerequ
       const page = new JSDOM(await readFile(join(output, 'index.html'), 'utf8'), {
         url: 'file:///synthetic/setup.html?firstSetup=false',
         runScripts: 'outside-only',
+        pretendToBeVisual: true,
       });
       t.after(() => page.window.close());
       const initial = deferred();
@@ -2743,7 +2762,12 @@ test('native startup recovery keeps current status and serializes retry, prerequ
           ?.textContent.includes('Synthetic retry failed'),
       );
       publish({ phase: 'preparing', runtime: { phase: 'downloading', progress: 0.42 } });
-      await settle(() => page.window.document.querySelector('progress')?.value === 0.42);
+      await settle(
+        () =>
+          page.window.document
+            .querySelector('[role="progressbar"]')
+            ?.getAttribute('aria-valuenow') === '0.42',
+      );
       assert.equal(page.window.document.querySelector('[role="alert"]'), null);
       assert.equal(page.window.document.querySelector('.recovery-actions button'), null);
       publish({ phase: 'error', error: 'Synthetic prerequisite failure', needsWsl: true });
@@ -2784,6 +2808,7 @@ test('native startup preserves saved metadata failures until retry without repla
       const page = new JSDOM(await readFile(join(output, 'index.html'), 'utf8'), {
         url: 'file:///synthetic/setup.html?firstSetup=true',
         runScripts: 'outside-only',
+        pretendToBeVisual: true,
       });
       t.after(() => page.window.close());
       const metadata = deferred();
@@ -6584,6 +6609,7 @@ test('remote setup remains visible and navigable while the encrypted server toke
     const page = new JSDOM(html, {
       url: `file:///synthetic/setup.html?${new URLSearchParams(window.query)}`,
       runScripts: 'outside-only',
+      pretendToBeVisual: true,
     });
     t.after(() => page.window.close());
     page.window.matchMedia = () => ({ matches: false });
@@ -7223,6 +7249,7 @@ test('native onboarding replay keeps server recovery reachable without restartin
         const page = new JSDOM(html, {
           url: `file:///synthetic/setup.html?${new URLSearchParams(window.query)}`,
           runScripts: 'outside-only',
+          pretendToBeVisual: true,
         });
         t.after(() => page.window.close());
         page.window.matchMedia = () => ({ matches: false });
@@ -12829,6 +12856,7 @@ test('the built startup report form requires exact review and keeps uncertain se
   const page = new JSDOM(await readFile(join(output, 'index.html'), 'utf8'), {
     url: 'file:///synthetic/setup.html?firstSetup=false',
     runScripts: 'outside-only',
+    pretendToBeVisual: true,
   });
   t.after(() => page.window.close());
   const requests = [];
