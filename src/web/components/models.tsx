@@ -34,6 +34,7 @@ import { modelKeyError } from '../../shared/model-keys';
 import { ModelFailureInline } from './model-failure';
 import { appPages } from '../../shared/app-links';
 import {
+  connectionNeedsAttention,
   modelProviderInfo,
   modelProviderNames,
   modelProviders,
@@ -778,9 +779,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       <div className="model-services">
         {providers.map((provider) => {
           const accounts = connections.filter((connection) => connection.provider === provider);
-          const attention = accounts.some(
-            (connection) => connection.status !== 'connected' || connection.issue,
-          );
+          const attention = accounts.some(connectionNeedsAttention);
           return (
             <div className="model-service" key={provider}>
               <ModelProviderLogo provider={provider} size={24} />
