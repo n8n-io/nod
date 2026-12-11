@@ -600,7 +600,7 @@ export function createComputerUse(
     allowed(app, keptOut, acting);
     granted(root, app);
     unique(apps, app);
-    return windowsOf(app, signal);
+    return app;
   }
 
   function unique(apps: App[], app: Identity) {
@@ -665,7 +665,9 @@ export function createComputerUse(
       const found = targetOf(root, input.ref!, keptOut);
       const node = await live(found, input.ref!, signal);
       const app = await appFor(root, found.pid!, keptOut, true, signal);
-      const chosen = found.menu ? undefined : (found.windowId ?? shownWindow(app)?.id);
+      const chosen = found.menu
+        ? undefined
+        : (found.windowId ?? shownWindow(await windowsOf(app, signal))?.id);
       if (!chosen && !found.menu)
         throw new IntegrationError(`${found.app} has no open window.`, 409);
       return {
@@ -702,9 +704,10 @@ export function createComputerUse(
       };
     }
     if (input.menu) return { ...base, menu: true, windowTitle: 'menu bar' };
+    const listed = await windowsOf(app, signal);
     const chosen = input.window
-      ? app.windows?.find((item) => item.id === input.window)
-      : shownWindow(app);
+      ? listed.windows?.find((item) => item.id === input.window)
+      : shownWindow(listed);
     if (!chosen)
       throw new IntegrationError(
         input.window

@@ -12491,6 +12491,260 @@ test('computer use keeps no focus session when the window cannot come to the fro
   );
 });
 
+test('computer use reports macOS permissions and bounded details on window inventory timeout without leaking private skipped records', async (t) => {
+  const timeout = {
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: {
+        kind: 'global_window_inventory_unstable',
+        last_code: 'APP_UNRESPONSIVE',
+        last_kind: 'inventory_source',
+        attempts: 812,
+        skipped: [{ pid: 32966, name: 'PrivateSecretApp' }],
+      },
+    },
+  };
+  const desktop = await fakeDesktop(t, {
+    'list-windows': timeout,
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  await assert.rejects(
+    desktop.helper.request({ op: 'windows', app: 'Preview', bundle: 'Preview', pid: 32966 }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+      );
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=denied/);
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=812, skipped=1/,
+      );
+      assert.doesNotMatch(error.message, /PrivateSecretApp/);
+      return true;
+    },
+  );
+
+  const failingStatus = await fakeDesktop(t, {
+    'list-windows': timeout,
+    status: refused('ERROR', 'status unavailable'),
+  });
+  await assert.rejects(
+    failingStatus.helper.request({ op: 'windows', app: 'Preview', bundle: 'Preview', pid: 32966 }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+      );
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=812, skipped=1/,
+      );
+      assert.doesNotMatch(error.message, /status unavailable/);
+      return true;
+    },
+  );
+});
+
+test('computer use fails fast on macOS screenshot when Screen Recording is denied and enriches inventory timeouts once', async (t) => {
+  const denied = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  await assert.rejects(
+    denied.helper.request({ op: 'screenshot', app: 'Preview', window: 'w-1', noSecureFocus: true }),
+    /PERM_DENIED:.*Screen Recording/,
+  );
+  assert.equal(
+    (await denied.calls()).some((call) => call.startsWith('screenshot')),
+    false,
+  );
+
+  const unknown = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'unknown' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  const captured = await unknown.helper.request({
+    op: 'screenshot',
+    app: 'Preview',
+    window: 'w-1',
+    noSecureFocus: true,
+  });
+  assert.equal(captured.image, Buffer.from('png').toString('base64'));
+
+  const timedOut = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'granted' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+    screenshot: {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'APP_UNRESPONSIVE',
+          last_kind: 'inventory_source',
+          attempts: 42,
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    timedOut.helper.request({
+      op: 'screenshot',
+      app: 'Preview',
+      window: 'w-1',
+      noSecureFocus: true,
+    }),
+    (error) => {
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=granted/);
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=42/,
+      );
+      assert.equal(error.message.match(/permissions:/g)?.length, 1);
+      return true;
+    },
+  );
+  assert.equal((await timedOut.calls()).filter((call) => call === 'status').length, 1);
+
+  const focusedInspect = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'granted' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+    'list-windows': {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'APP_UNRESPONSIVE',
+          attempts: 9,
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    focusedInspect.helper.request({
+      op: 'inspect',
+      app: 'Preview',
+      window: 'w-1',
+      focus: true,
+    }),
+    (error) => {
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=granted/);
+      assert.match(error.message, /details: last_code=APP_UNRESPONSIVE, attempts=9/);
+      return true;
+    },
+  );
+});
+
+test('computer use resolves macOS bundle_id for main executable only and caches per pid', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-bundle-id-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const bundle = join(root, 'Preview.app');
+  await mkdir(join(bundle, 'Contents', 'MacOS'), { recursive: true });
+  await writeFile(
+    join(bundle, 'Contents', 'Info.plist'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>Preview</string>
+  <key>CFBundleIdentifier</key><string>com.apple.Preview</string>
+</dict></plist>
+`,
+  );
+  const commands = [];
+  const commandOutput = async (file, args) => {
+    commands.push([file, ...args]);
+    if (file === '/bin/ps') {
+      const pid = args.at(-1);
+      if (pid === '32966') return `${join(bundle, 'Contents', 'MacOS', 'Preview')}\n`;
+      if (pid === '32967') return `${join(bundle, 'Contents', 'MacOS', 'PreviewSidecar')}\n`;
+      return '';
+    }
+    if (file === '/usr/libexec/PlistBuddy' && process.platform === 'darwin')
+      return await new Promise((resolve) =>
+        execFile(file, args, { timeout: 5000 }, (error, stdout) => resolve(error ? '' : stdout)),
+      );
+    if (file === '/usr/libexec/PlistBuddy')
+      return args.includes('Print :CFBundleExecutable') ? 'Preview\n' : 'com.apple.Preview\n';
+    return '';
+  };
+  const desktop = await fakeDesktop(
+    t,
+    {
+      'list-apps': {
+        ok: true,
+        data: {
+          apps: [
+            { pid: 32966, name: 'Preview' },
+            { pid: 32967, name: 'PreviewSidecar' },
+            { pid: 32968, name: 'Mail', bundle_id: 'com.apple.mail' },
+          ],
+        },
+      },
+    },
+    { commandOutput },
+  );
+
+  const first = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(first.apps, [
+    { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+  const psCallsAfterFirst = commands.filter(([file]) => file === '/bin/ps').length;
+  assert.equal(psCallsAfterFirst, 2);
+
+  const second = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(second.apps, first.apps);
+  assert.equal(commands.filter(([file]) => file === '/bin/ps').length, psCallsAfterFirst);
+});
+
 async function updateDownloadFixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'nod-update-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));
