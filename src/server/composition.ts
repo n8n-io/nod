@@ -3149,14 +3149,21 @@ async function initializeApplication(
           action === 'CONNECTED_HTTP' || action === 'CONNECTED_MCP_CALL'
             ? await discovered.approvalDetails(action, resolved!, options.signal)
             : undefined;
+        const rawTrustArgs = resolved ?? args;
+        const {
+          account: _account,
+          request: _request,
+          mcpTool: _mcpTool,
+          ...cleanTrustArgs
+        } = rawTrustArgs;
         const trustArgs = connectedDetails
           ? {
-              ...(resolved ?? args),
+              ...cleanTrustArgs,
               account: connectedDetails.account,
               ...('request' in connectedDetails ? { request: connectedDetails.request } : {}),
               ...('tool' in connectedDetails ? { mcpTool: connectedDetails.tool } : {}),
             }
-          : (resolved ?? args);
+          : rawTrustArgs;
         const verdict = await trust.check(turn, action, trustArgs, options.signal);
         const prepared = resolved ?? (await prepare());
         const confirmationSession = approvalTargets.createConfirmationSession({

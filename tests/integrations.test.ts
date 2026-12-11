@@ -16549,15 +16549,45 @@ test(
         query: 'GMAIL_FETCH_EMAILS',
         connectionId: account.connectionId,
       }),
-      /This connected account is unavailable\./,
+      /This connected account is inactive\. Reconnect it before using it again\./,
     );
     assert.equal(inspections, 1);
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      throw new IntegrationConnectionError(
+        'unavailable',
+        'session',
+        503,
+        'security_service_unavailable',
+      );
+    };
+    await assert.rejects(
+      f.service.execute('local-development', 'SEARCH_TOOLS', {
+        query: 'GMAIL_FETCH_EMAILS',
+        connectionId: account.connectionId,
+      }),
+      (error: Error & { upstreamStatus?: number; code?: string }) => {
+        assert.equal(error.upstreamStatus, 503);
+        assert.equal(error.code, 'security_service_unavailable');
+        return true;
+      },
+    );
+    assert.equal(inspections, 2);
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      return {
+        active: remoteActive,
+        service: 'gmail',
+        accountName: 'Synthetic Mail',
+        accountEmail: 'synthetic@example.test',
+      };
+    };
     remoteActive = true;
     const recovered = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
       query: 'GMAIL_FETCH_EMAILS',
       connectionId: account.connectionId,
     })) as { accounts: Array<{ connectionId?: string }> };
-    assert.equal(inspections, 2);
+    assert.equal(inspections, 3);
     assert.ok(recovered.accounts.some((entry) => entry.connectionId === account.connectionId));
     await f.pool.query(
       "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
@@ -16566,7 +16596,7 @@ test(
     const unscoped = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
       query: 'GMAIL_FETCH_EMAILS',
     })) as { accounts: Array<{ connectionId?: string }> };
-    assert.equal(inspections, 3);
+    assert.equal(inspections, 4);
     assert.ok(unscoped.accounts.some((entry) => entry.connectionId === account.connectionId));
   },
 );
@@ -16645,6 +16675,50 @@ test(
           return true;
         },
       );
+      f503.provider.connectionBackoff = () => ({
+        until: Date.now() + 60_000,
+        status: 503,
+        code: 'security_service_unavailable' as const,
+      });
+      await assert.rejects(
+        withDiscovered.execute(
+          'local-development',
+          'SEARCH_TOOLS',
+          { query: 'morning briefing' },
+          undefined,
+          undefined,
+          undefined,
+          'background',
+        ),
+        (error: Error & { upstreamStatus?: number; code?: string }) => {
+          assert.equal(error.upstreamStatus, 503);
+          assert.equal(error.code, 'security_service_unavailable');
+          return true;
+        },
+      );
+      f503.provider.connectionBackoff = () => undefined;
+      f503.provider.createSession = async () => {
+        throw new IntegrationConnectionError('unavailable', 'session', 503);
+      };
+      const uncoded = (await withDiscovered.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'morning briefing' },
+        undefined,
+        undefined,
+        undefined,
+        'background',
+      )) as { incomplete?: string; discovered: unknown[] };
+      assert.equal(uncoded.discovered.length, 1);
+      assert.match(uncoded.incomplete ?? '', /HTTP 503/);
+      f503.provider.createSession = async () => {
+        throw new IntegrationConnectionError(
+          'unavailable',
+          'session',
+          503,
+          'security_service_unavailable',
+        );
+      };
       const foreground = (await withDiscovered.execute(
         'local-development',
         'SEARCH_TOOLS',

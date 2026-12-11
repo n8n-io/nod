@@ -647,6 +647,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   }
 
   async function refreshAccounts(rows: ConnectionRow[], force = false) {
+    const errors = new Map<string, unknown>();
     const pending = rows.filter(
       (row) =>
         row.account_id &&
@@ -696,7 +697,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               (remote.accountEmail && remote.accountEmail !== row.account_email)
             )
               options.refresh?.();
-          } catch {
+          } catch (error) {
+            errors.set(row.id, error);
             if (!closed)
               await pool.query(
                 'UPDATE app_connections SET account_checked_at=now() WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND NOT revoked',
@@ -708,6 +710,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         }
       }),
     );
+    return errors;
   }
 
   async function list(
@@ -721,7 +724,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       options.discovered?.list(listing.client) ?? [],
     ]);
     if (listing.refresh !== false && provider.configured && !closed && !refreshing) {
-      refreshing = background(() => refreshAccounts(rows))
+      refreshing = background(async () => {
+        await refreshAccounts(rows);
+      })
         ?.catch(() => {})
         .finally(() => {
           refreshing = undefined;
@@ -1773,9 +1778,17 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               configurationMatches(row),
           );
           if (inactive && provider.configured && !closed) {
-            await refreshAccounts([inactive], true);
+            const refreshErrors = await refreshAccounts([inactive], true);
             ownerRows = await connectionRows(ownerId);
             inventory = await connectedApps(ownerId);
+            if (!inventory.some((connection) => connection.connectionId === connectionId)) {
+              const refreshError = refreshErrors.get(inactive.id);
+              if (refreshError) throw refreshError;
+              throw new IntegrationError(
+                'This connected account is inactive. Reconnect it before using it again.',
+                409,
+              );
+            }
           }
           if (!inventory.some((connection) => connection.connectionId === connectionId))
             throw new IntegrationError('This connected account is unavailable.', 404);
@@ -1876,11 +1889,16 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             accountEmail,
           }));
         const discovered = await options.discovered?.search(query, connectionId, signal);
+        const refusal = serviceRefusal.safeParse(failed);
+        const refusalCode = connectionCode((failed as { code?: unknown } | null)?.code);
+        const backgroundServiceRefusal =
+          work === 'background' &&
+          refusal.success &&
+          Boolean(refusalCode) &&
+          (refusal.data.status === 503 || failed instanceof IntegrationConnectionError);
         if (
           !searched &&
-          ((work === 'background' &&
-            failed instanceof IntegrationConnectionError &&
-            serviceRefusal.safeParse(failed).success) ||
+          (backgroundServiceRefusal ||
             (!discovered?.accounts.length && (failed || !options.discovered)))
         )
           throw failed ?? new Error('No app tool catalog is available.');
