@@ -8806,6 +8806,39 @@ test('Anthropic continues a rebased Pi session with incomplete assistant blocks'
   assert.ok(sent.includes('redacted_thinking'));
 });
 
+test('Gemini gateways receive string enums for built-in tool actions', async (t) => {
+  const { toolDefinitions } = await import('../src/runtime/tools.ts');
+  const { bodies, url, close } = await contextRecoveryServer();
+  t.after(close);
+  const access = smallContextAccess('compatible', 'google/gemini-fixture', 131_072);
+  access.read = async () => ({ type: 'endpoint', url, key: 'fixture-key' });
+  access.definition.spec = { ...access.definition.spec, baseUrl: url };
+  const { runtime, model } = await createPiModelRuntime(access);
+  const result = await runtime.completeSimple(model, {
+    messages: [{ role: 'user', content: 'List the available skills.', timestamp: 1 }],
+    tools: [toolDefinitions.skills, toolDefinitions.task],
+  });
+  assert.equal(result.stopReason, 'stop', result.errorMessage);
+  assert.equal(bodies.length, 1);
+  const tools = bodies[0].tools as Array<{
+    function: {
+      name: string;
+      parameters: { properties: { action: { type?: unknown; enum?: unknown } } };
+    };
+  }>;
+  const actions = Object.fromEntries(
+    tools.map(({ function: fn }) => [fn.name, fn.parameters.properties.action]),
+  );
+  for (const action of [actions.skills, actions.task]) {
+    assert.ok(action);
+    assert.equal(action.type, 'string');
+    const values = action.enum;
+    assert.ok(Array.isArray(values) && values.length > 0);
+    assert.ok(values.every((value) => typeof value === 'string'));
+    assert.equal('anyOf' in action, false);
+  }
+});
+
 test('a connected tool schema outside draft 2020-12 neither fails nor sticks to later Anthropic turns', async (t) => {
   const { createServer } = await import('node:http');
   const { Compile } = await import('typebox/compile');
