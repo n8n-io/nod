@@ -2859,6 +2859,40 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
       );
       assert.match(cyclicLog, /safe/);
       assert.match(cyclicLog, /\[unserializable\]/);
+      const actedBeforeChain = acted.length;
+      const chained = text(
+        await call(tools, 'browser_run', {
+          code: `
+            page.scroll('down').then(() => page.fill('#chained-fill', 'Synthetic chained'));
+            return 'chain started';
+          `,
+        }),
+      );
+      assert.match(chained, /chain started/);
+      const chainedActs = acted.slice(actedBeforeChain);
+      assert.deepEqual(
+        chainedActs.map((entry) => entry.action),
+        ['scroll', 'fill'],
+      );
+      assert.equal(chainedActs[1]?.target, '#chained-fill');
+      await assert.rejects(
+        call(tools, 'browser_run', {
+          code: `
+            page.fill('#broken', 'Synthetic unawaited');
+            return 'script finished';
+          `,
+        }),
+        /Synthetic browser failure/,
+      );
+      await assert.rejects(
+        call(tools, 'browser_run', {
+          code: `
+            page.fill('#unserializable', 1n);
+            return 'script finished';
+          `,
+        }),
+        /serialize a BigInt/,
+      );
       const actedBeforeThrow = acted.length;
       await assert.rejects(
         call(tools, 'browser_run', {
