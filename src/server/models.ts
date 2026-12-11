@@ -155,6 +155,19 @@ export function endpointAddress(address: string) {
   return url.href.replace(/\/+$/, '');
 }
 
+type EndpointProtocol = 'openai-completions' | 'openai-responses';
+
+function withEndpointProtocol(
+  definitions: ModelDefinition[],
+  protocol: EndpointProtocol | undefined,
+): ModelDefinition[] {
+  if (protocol !== 'openai-responses') return definitions;
+  return definitions.map((definition) => ({
+    ...definition,
+    spec: { ...definition.spec, api: protocol },
+  }));
+}
+
 function azureAddress(address: string) {
   const value = address.trim();
   const url = endpointAddress(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`);
@@ -1089,8 +1102,9 @@ export function createModelService(options: {
     const value = credential(snapshot);
     if (!value) throw new ConnectionError('This model connection is unavailable.');
     const previous = JSON.stringify(snapshot);
-    const definitions = await catalog(snapshot.provider, snapshot.method, value, () =>
-      needsReconnect(id, snapshot),
+    const definitions = withEndpointProtocol(
+      await catalog(snapshot.provider, snapshot.method, value, () => needsReconnect(id, snapshot)),
+      value.type === 'endpoint' ? value.api : undefined,
     );
     if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
       throw new ConnectionError('This connection has no supported models.');
@@ -1646,15 +1660,24 @@ export function createModelService(options: {
       address: string,
       key?: string,
       provider: 'compatible' | 'bifrost' = 'compatible',
+      protocol?: EndpointProtocol,
     ) {
       const url = endpointAddress(address);
       if (!url)
         throw new ConnectionError('Enter a server address such as http://localhost:11434/v1.');
-      const value: ModelCredential = { type: 'endpoint', url, ...(key ? { key } : {}) };
+      const value: ModelCredential = {
+        type: 'endpoint',
+        url,
+        ...(key ? { key } : {}),
+        ...(protocol ? { api: protocol } : {}),
+      };
       remember(value);
       return tracked(provider, 'api_key', async () => {
         await checkStorage();
-        const definitions = await catalog(provider, 'api_key', value);
+        const definitions = withEndpointProtocol(
+          await catalog(provider, 'api_key', value),
+          protocol,
+        );
         if (!definitions.length)
           throw new ConnectionError(
             'This server has no models Nod can use. Nod needs models with tool support.',
@@ -1873,10 +1896,11 @@ export function createModelService(options: {
               url: z.string().trim().min(1).max(2000),
               key: z.string().trim().max(32000).optional(),
               provider: z.enum(['compatible', 'bifrost']).optional(),
+              api: z.enum(['openai-completions', 'openai-responses']).optional(),
             })
             .strict()
             .parse(request.body);
-          await service.addEndpoint(input.url, input.key || undefined, input.provider);
+          await service.addEndpoint(input.url, input.key || undefined, input.provider, input.api);
           return service.view();
         });
         routes.put('/api/models/selection', async (request) => {

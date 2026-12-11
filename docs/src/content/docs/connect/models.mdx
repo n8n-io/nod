@@ -34,7 +34,7 @@ Select **Add connection** (or **Add** when you already have a connection), then 
 | Cloudflare Workers AI / AI Gateway | Token, account ID, and gateway ID for AI Gateway          | GLM 5.3 / GPT-6.1 Sol                    |
 | Other named providers              | Service-specific API key                                  | A capable model from that connection     |
 | Bifrost                            | Gateway address and optional key                          | A model offered by the gateway           |
-| OpenAI-compatible                  | Server address and optional key                           | A model offered by the server            |
+| OpenAI-compatible                  | Server address, API, and optional key                     | A model offered by the server            |
 
 Other providers include Ant Ling, Baseten, Cerebras, DeepSeek, Fireworks AI, Groq, Hugging Face, Kimi Coding China, Meta, MiniMax, Mistral, Moonshot AI, NVIDIA, OpenCode Zen and Go, Qwen Token Plan, Radius, Together AI, Vercel AI Gateway, xAI, Xiaomi MiMo and token plans, and Z.AI. The picker includes their supported regional variants.
 
@@ -270,7 +270,8 @@ Nod lists the gateway's models and gets their prices from [Bifrost's public pric
 
 1. Choose **OpenAI-compatible** from the provider list.
 2. Check the **Server address**. Nod fills in Ollama's address, `http://localhost:11434/v1`. Add an **API key** only if the server needs one.
-3. Select **Connect**.
+3. Choose the **API** the server offers. Most servers use Chat Completions. Choose Responses when the server or a newer OpenAI model asks for the Responses API.
+4. Select **Connect**.
 
 </Steps>
 

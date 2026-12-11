@@ -626,6 +626,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   const [panel, setPanel] = useState<ModelPanel | null>(null);
   const [key, setKey] = useState('');
   const [url, setUrl] = useState('');
+  const [endpointApi, setEndpointApi] = useState('openai-completions');
   const [settings, setSettings] = useState<KeySettings>(noKeySettings);
   const [providerSearch, setProviderSearch] = useState('');
   const [keyForm, setKeyForm] = useState(false);
@@ -663,6 +664,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   function resetForm(clearError = true) {
     setKey('');
     setUrl('');
+    setEndpointApi('openai-completions');
     setSettings(noKeySettings);
     setCallback('');
     models.setWorkspaces([]);
@@ -684,7 +686,12 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       usesServerAddress(keyProvider) ? '/api/models/endpoints' : '/api/models/keys',
       'POST',
       usesServerAddress(keyProvider)
-        ? { url: url.trim(), key, provider: keyProvider }
+        ? {
+            url: url.trim(),
+            key,
+            provider: keyProvider,
+            ...(keyProvider === 'compatible' ? { api: endpointApi } : {}),
+          }
         : keyConnection(keyProvider, key, settings),
     );
     if (saved) {
@@ -1075,6 +1082,25 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                         disabled={busy}
                         onChange={(event) => setUrl(event.target.value)}
                       />
+                    </Field>
+                  )}
+                  {panel.provider === 'compatible' && (
+                    <Field
+                      label="API"
+                      hint="Choose Responses when the server asks for it instead of Chat Completions."
+                    >
+                      <select
+                        className="input"
+                        value={endpointApi}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setEndpointApi(event.target.value);
+                          models.setError('');
+                        }}
+                      >
+                        <option value="openai-completions">Chat Completions</option>
+                        <option value="openai-responses">Responses</option>
+                      </select>
                     </Field>
                   )}
                   <CloudKeyFields
