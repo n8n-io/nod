@@ -37,6 +37,7 @@ export interface Session {
   fireSchedules(): Promise<number>;
   event(summary: string, sources?: string[]): Promise<string>;
   waitForTurn(turnId: string): Promise<void>;
+  drainQueue(name: string): Promise<void>;
   settle(): Promise<void>;
   reset(): Promise<void>;
   assistantCount(): Promise<number>;
@@ -580,6 +581,18 @@ export function createSession(options: {
       return expected;
     },
     settle,
+    async drainQueue(name) {
+      await sleep(1000);
+      while (Date.now() < deadline) {
+        const pending = await pool.query(
+          `SELECT 1 FROM ${stack.bossSchema}.job WHERE name=$1 AND state IN ('created','retry','active') LIMIT 1`,
+          [name],
+        );
+        if (!pending.rowCount) return;
+        await sleep(500);
+      }
+      throw new Error('The scenario exceeded its time limit.');
+    },
     event: stack.event,
     async waitForTurn(turnId) {
       while (Date.now() < deadline) {
