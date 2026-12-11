@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useId, useRef, useState, type Ref } from 'react';
+import { parseClayAvatar } from '../../shared/clay-avatar';
+import { ChatBots, passToBot } from '../lib/bots';
 import { presentationSchema, type Presentation } from '../../shared/presentation';
 import { ArrowRight, ChevronDown, ExternalLink, Maximize2 } from './icons';
 import { useArtifactDrawer } from './artifact-context';
@@ -6,6 +8,7 @@ import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { captureAnalytics } from '../lib/analytics';
 import { Button } from './ui';
 
+const BotAvatar = lazy(() => import('./bot-avatar').then((m) => ({ default: m.BotAvatar })));
 const ConnectApps = lazy(() =>
   import('./presentation-apps').then((m) => ({ default: m.ConnectApps })),
 );
@@ -51,6 +54,50 @@ const PresentationCards = lazy(() =>
 
 type Visual<T extends Presentation['type']> = Extract<Presentation, { type: T }>;
 
+function PassCard({
+  visual,
+  analyticsRef,
+}: {
+  visual: Visual<'pass'>;
+  analyticsRef: Ref<HTMLElement>;
+}) {
+  const bot = useContext(ChatBots).find((item) => item.id === visual.botId);
+  return (
+    <section
+      ref={analyticsRef}
+      data-analytics-private
+      className="message-presentation presentation-pass"
+      aria-label={visual.title}
+    >
+      <blockquote className="pass-body">{visual.body}</blockquote>
+      {bot ? (
+        <div className="message-schedule">
+          <button
+            type="button"
+            className="message-schedule-button pass-button bot-tone"
+            data-tone={parseClayAvatar(bot.avatar)?.color}
+            onClick={() => {
+              captureAnalytics('presentation_action', {
+                kind: 'pass',
+                location: 'message',
+                action: 'pass',
+              });
+              passToBot(bot.id, visual.body);
+            }}
+          >
+            <Suspense fallback={null}>
+              <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
+            </Suspense>
+            Pass to {bot.name}
+          </button>
+        </div>
+      ) : (
+        <p className="pass-gone">This bot was removed.</p>
+      )}
+    </section>
+  );
+}
+
 export function MessagePresentation({
   value,
   messageId,
@@ -84,6 +131,7 @@ export function MessagePresentation({
         <ConnectApps visual={visual} analyticsRef={root} />
       </Suspense>
     );
+  if (visual.type === 'pass') return <PassCard visual={visual} analyticsRef={root} />;
   const expandAction =
     messageId && visual.type !== 'image' ? (
       <Button

@@ -570,6 +570,50 @@ test(
       assert.deepEqual(await nod.violations(), []);
     });
 
+    await t.test('a chat hands text to another bot only as a pass card', async () => {
+      const pass = (botId: string) =>
+        `call: send_message ${JSON.stringify({
+          text: 'Draft below.',
+          presentation: {
+            version: 1,
+            type: 'pass',
+            title: 'Draft for Penny',
+            sources: [],
+            botId,
+            body: 'Synthetic draft to polish',
+          },
+        })}`;
+      const ivy = await nod.api<{ id: string }>('POST', '/api/bots', { name: 'Ivy', model });
+      await nod.send(pass(penny.id), { botId: ivy.id });
+      await nod.settle();
+      assert.deepEqual(
+        await nod.query("SELECT bot_id,presentation FROM messages WHERE text='Draft below.'"),
+        [
+          {
+            bot_id: ivy.id,
+            presentation: {
+              version: 1,
+              type: 'pass',
+              title: 'Draft for Penny',
+              sources: [],
+              botId: penny.id,
+              body: 'Synthetic draft to polish',
+            },
+          },
+        ],
+      );
+      assert.ok(!(await chat(penny.id)).some(({ text }) => text.includes('Synthetic draft')));
+
+      await nod.send(pass(penny.id), { botId: penny.id });
+      await nod.settle();
+      assert.match((await chat(penny.id)).at(-1)!.text, /another bot from bots, not this chat/);
+      await nod.send(pass(randomUUID()), { botId: penny.id });
+      await nod.settle();
+      assert.match((await chat(penny.id)).at(-1)!.text, /That bot does not exist/);
+      await nod.query('UPDATE bots SET archived_at=now() WHERE id=$1', [ivy.id]);
+      assert.deepEqual(await nod.violations(), []);
+    });
+
     await t.test('a bot starts tasks and schedules that report back to its own chat', async () => {
       await nod.send('task: compare bills', { botId: penny.id });
       await nod.settle();

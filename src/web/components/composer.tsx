@@ -192,6 +192,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const lastText = useRef(text);
   const lastDocMarkdown = useRef<{ doc: unknown; markdown: string } | null>(null);
   const restoringText = useRef(false);
+  const pendingPrepend = useRef<string[]>([]);
   const pendingDraft = useRef<(() => void) | null>(null);
   function flushDraft() {
     pendingDraft.current?.();
@@ -274,7 +275,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         setText('');
       },
       prependText: (value) => {
-        if (editor && !editor.isDestroyed) {
+        if (!editor) {
+          pendingPrepend.current.push(value);
+          return;
+        }
+        if (!editor.isDestroyed) {
           const currentMarkdown =
             lastDocMarkdown.current?.doc === editor.state.doc
               ? lastDocMarkdown.current.markdown
@@ -317,6 +322,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       if (!replyTo) restoreReply?.(saved.reply);
       if (saved.missing.length) setError(`Attach these files again: ${saved.missing.join(', ')}`);
       void renewAttachments(saved.attachments.map((item) => item.id));
+    }
+    if (pendingPrepend.current.length) {
+      const next = [...pendingPrepend.current, saved && !text ? saved.text : text]
+        .filter(Boolean)
+        .join('\n\n');
+      pendingPrepend.current = [];
+      editor.commands.setContent(parseComposerMarkdown(next), { emitUpdate: false });
+      lastText.current = next;
+      restoringText.current = false;
+      setText(next);
+      editor.commands.focus('end');
     }
   }, [editor]);
   useEffect(() => {

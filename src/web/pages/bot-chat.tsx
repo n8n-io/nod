@@ -39,7 +39,7 @@ export function BotChat({
   onFeedback?(): void;
   focusMessageId?: string;
   onReturnToMemory?(): void;
-  requestedMessage?: { id: string; text: string };
+  requestedMessage?: { id: string; text: string; prefill?: true };
   onRequestHandled?(id: string): void;
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;

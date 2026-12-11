@@ -621,7 +621,7 @@ export function Chat({
   readCursor?: ChatReadCursor | null;
   readUnavailable?: boolean;
   onReadLatest?(threadId: string): void;
-  requestedMessage?: { id: string; text: string };
+  requestedMessage?: { id: string; text: string; prefill?: true };
   onRequestHandled?(id: string): void;
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;
@@ -2101,8 +2101,16 @@ export function Chat({
     }
   }
   useEffect(() => {
-    if (!requestedMessage || !state.configuration.llmReady || welcoming) return;
-    if (handledRequest.current === requestedMessage.id) return;
+    if (!requestedMessage || handledRequest.current === requestedMessage.id) return;
+    if (requestedMessage.prefill) {
+      if (!composer.current) return;
+      handledRequest.current = requestedMessage.id;
+      onRequestHandled?.(requestedMessage.id);
+      composer.current.prependText(requestedMessage.text);
+      composer.current.focus();
+      return;
+    }
+    if (!state.configuration.llmReady || welcoming) return;
     handledRequest.current = requestedMessage.id;
     onRequestHandled?.(requestedMessage.id);
     setReplyTo(null);

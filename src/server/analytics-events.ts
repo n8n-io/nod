@@ -206,6 +206,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
               'facts',
               'compare',
               'draft',
+              'pass',
             ]),
             count: z.literal(1),
           })

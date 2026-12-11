@@ -72,7 +72,7 @@ type AnalyticsEvents = {
   presentation_viewed: { kind: Presentation['type'] };
   presentation_action: {
     kind: Presentation['type'];
-    action: 'open' | 'copy';
+    action: 'open' | 'copy' | 'pass';
     location: 'message' | 'drawer';
   };
   schedule_notice_viewed: { kind: ScheduleNoticeKind };
@@ -185,6 +185,7 @@ const presentationKinds = [
   'facts',
   'compare',
   'draft',
+  'pass',
 ];
 const scheduleNoticeKinds = [
   'failed_model',
@@ -268,7 +269,7 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   presentation_viewed: { kind: presentationKinds },
   presentation_action: {
     kind: presentationKinds,
-    action: ['open', 'copy'],
+    action: ['open', 'copy', 'pass'],
     location: ['message', 'drawer'],
   },
   schedule_notice_viewed: { kind: scheduleNoticeKinds },

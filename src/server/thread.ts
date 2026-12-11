@@ -643,6 +643,21 @@ export async function validatePresentationImages(
   return rows;
 }
 
+async function assertPassTarget(
+  client: Pick<PoolClient, 'query'>,
+  target: string,
+  chat: string | null,
+) {
+  if (target.toLowerCase() === chat?.toLowerCase())
+    throw new Error('A pass card names another bot from bots, not this chat.');
+  const found = await client.query(
+    'SELECT 1 FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+    [target, ownerId],
+  );
+  if (!found.rowCount)
+    throw new Error('A pass card names a bot from bots. That bot does not exist.');
+}
+
 export async function insertAssistantMessage(
   client: PoolClient,
   turn: TurnRef,
@@ -689,6 +704,7 @@ export async function insertAssistantMessage(
   }
   if (replyToMessageId === undefined) replyToMessageId = turn.taskMessageId ?? null;
   const botId = turn.chat !== undefined ? turn.chat : await turnChat(turn.turnId, client);
+  if (visual?.type === 'pass') await assertPassTarget(client, visual.botId, botId);
   if (replyToMessageId)
     await assertReplyTarget(client, turn.threadId, replyToMessageId, false, botId);
   const id = randomUUID();
