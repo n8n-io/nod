@@ -12598,6 +12598,13 @@ test('computer use fails fast on macOS screenshot when Screen Recording is denie
     noSecureFocus: true,
   });
   assert.equal(captured.image, Buffer.from('png').toString('base64'));
+  await unknown.helper.request({
+    op: 'screenshot',
+    app: 'Preview',
+    window: 'w-1',
+    noSecureFocus: true,
+  });
+  assert.equal((await unknown.calls()).filter((call) => call === 'status').length, 1);
 
   const timedOut = await fakeDesktop(t, {
     status: {
@@ -12682,13 +12689,13 @@ test('computer use fails fast on macOS screenshot when Screen Recording is denie
   );
 });
 
-test('computer use resolves macOS bundle_id for main executable only and caches per pid', async (t) => {
+test('computer use resolves macOS bundle_id for main executable only and handles pid reuse', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'nod-bundle-id-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const bundle = join(root, 'Preview.app');
-  await mkdir(join(bundle, 'Contents', 'MacOS'), { recursive: true });
+  const previewBundle = join(root, 'Preview.app');
+  await mkdir(join(previewBundle, 'Contents', 'MacOS'), { recursive: true });
   await writeFile(
-    join(bundle, 'Contents', 'Info.plist'),
+    join(previewBundle, 'Contents', 'Info.plist'),
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -12697,21 +12704,47 @@ test('computer use resolves macOS bundle_id for main executable only and caches 
 </dict></plist>
 `,
   );
+  const textEditBundle = join(root, 'TextEdit.app');
+  await mkdir(join(textEditBundle, 'Contents', 'MacOS'), { recursive: true });
+  await writeFile(
+    join(textEditBundle, 'Contents', 'Info.plist'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>TextEdit</string>
+  <key>CFBundleIdentifier</key><string>com.apple.TextEdit</string>
+</dict></plist>
+`,
+  );
   const commands = [];
+  let reused = false;
+  let psFailedOnce = true;
   const commandOutput = async (file, args) => {
     commands.push([file, ...args]);
     if (file === '/bin/ps') {
       const pid = args.at(-1);
-      if (pid === '32966') return `${join(bundle, 'Contents', 'MacOS', 'Preview')}\n`;
-      if (pid === '32967') return `${join(bundle, 'Contents', 'MacOS', 'PreviewSidecar')}\n`;
+      if (pid === '32966') {
+        if (psFailedOnce) {
+          psFailedOnce = false;
+          return '';
+        }
+        return reused
+          ? `${join(textEditBundle, 'Contents', 'MacOS', 'TextEdit')}\n`
+          : `${join(previewBundle, 'Contents', 'MacOS', 'Preview')}\n`;
+      }
+      if (pid === '32967') return `${join(previewBundle, 'Contents', 'MacOS', 'PreviewSidecar')}\n`;
       return '';
     }
     if (file === '/usr/libexec/PlistBuddy' && process.platform === 'darwin')
       return await new Promise((resolve) =>
         execFile(file, args, { timeout: 5000 }, (error, stdout) => resolve(error ? '' : stdout)),
       );
-    if (file === '/usr/libexec/PlistBuddy')
-      return args.includes('Print :CFBundleExecutable') ? 'Preview\n' : 'com.apple.Preview\n';
+    if (file === '/usr/libexec/PlistBuddy') {
+      const isTextEdit = args.at(-1)?.includes('TextEdit.app');
+      if (args.includes('Print :CFBundleExecutable'))
+        return isTextEdit ? 'TextEdit\n' : 'Preview\n';
+      return isTextEdit ? 'com.apple.TextEdit\n' : 'com.apple.Preview\n';
+    }
     return '';
   };
   const desktop = await fakeDesktop(
@@ -12731,18 +12764,37 @@ test('computer use resolves macOS bundle_id for main executable only and caches 
     { commandOutput },
   );
 
-  const first = await desktop.helper.request({ op: 'apps' });
-  assert.deepEqual(first.apps, [
+  const initial = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(initial.apps, [
+    { pid: 32966, bundle: 'Preview', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+
+  const resolved = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(resolved.apps, [
     { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
     { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
     { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
   ]);
-  const psCallsAfterFirst = commands.filter(([file]) => file === '/bin/ps').length;
-  assert.equal(psCallsAfterFirst, 2);
+  const plistCallsAfterResolved = commands.filter(
+    ([file]) => file === '/usr/libexec/PlistBuddy',
+  ).length;
 
-  const second = await desktop.helper.request({ op: 'apps' });
-  assert.deepEqual(second.apps, first.apps);
-  assert.equal(commands.filter(([file]) => file === '/bin/ps').length, psCallsAfterFirst);
+  const cached = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(cached.apps, resolved.apps);
+  assert.equal(
+    commands.filter(([file]) => file === '/usr/libexec/PlistBuddy').length,
+    plistCallsAfterResolved,
+  );
+
+  reused = true;
+  const afterReuse = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(afterReuse.apps, [
+    { pid: 32966, bundle: 'com.apple.TextEdit', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
 });
 
 async function updateDownloadFixture(t) {

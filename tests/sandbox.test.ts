@@ -3362,6 +3362,7 @@ test('computer use reads menu bar and ref snapshots without listing windows and 
   const apps = [
     { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
     { pid: 61, bundle: 'com.apple.TextEdit', name: 'TextEdit' },
+    { pid: 63, bundle: 'org.python.python', name: 'Python' },
   ];
   const windowCalls: number[] = [];
   const computer = createComputerUse(pool, 'owner', {
@@ -3426,6 +3427,11 @@ test('computer use reads menu bar and ref snapshots without listing windows and 
   )) as { image: string };
   assert.equal(shot.image, 'cG5n');
   assert.deepEqual(windowCalls, [61]);
+
+  await assert.rejects(
+    computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'org.python.python' }),
+    /runs scripts or commands/,
+  );
 });
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)

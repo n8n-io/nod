@@ -566,13 +566,20 @@ export function createComputerHelper({
     });
   }
 
+  const permissionCacheTtlMs = 5_000;
+  let cachedPermissions;
+
   async function permissions() {
     const data = await run(['status']);
     surfaces = data.supported_surfaces ?? [];
-    return {
-      platform,
+    const state = {
       accessibility: data.permissions?.accessibility?.state ?? 'unknown',
       screen: data.permissions?.screen_recording?.state ?? 'unknown',
+    };
+    cachedPermissions = { state, until: Date.now() + permissionCacheTtlMs };
+    return {
+      platform,
+      ...state,
       surfaces,
       sandboxed,
     };
@@ -583,6 +590,10 @@ export function createComputerHelper({
     if (platform !== 'darwin') return null;
     const current = steps.getStore();
     if (current && 'permissions' in current) return current.permissions;
+    if (cachedPermissions && Date.now() < cachedPermissions.until) {
+      if (current) current.permissions = cachedPermissions.state;
+      return cachedPermissions.state;
+    }
     let state = null;
     try {
       const data = await run(['status'], undefined, (args, input, current) =>
@@ -593,6 +604,7 @@ export function createComputerHelper({
         accessibility: data.permissions?.accessibility?.state ?? 'unknown',
         screen: data.permissions?.screen_recording?.state ?? 'unknown',
       };
+      cachedPermissions = { state, until: Date.now() + permissionCacheTtlMs };
     } catch {
       state = null;
     }
@@ -652,25 +664,25 @@ export function createComputerHelper({
     if (!Number.isInteger(pid) || pid <= 0) return undefined;
     const path = (await commandOutput('/bin/ps', ['-o', 'comm=', '-p', String(pid)])).trim();
     const match = path.match(/^(.*?\.app)\/Contents\/MacOS\/(.+)$/);
-    return match ? { bundle: match[1], executable: match[2] } : undefined;
+    return match ? { path, bundle: match[1], executable: match[2] } : undefined;
   }
 
-  function bundleIdForPid(pid) {
+  async function bundleIdForPid(pid) {
     if (platform !== 'darwin') return '';
-    if (!bundleIds.has(pid))
+    const info = await appProcess(pid);
+    if (!info) return '';
+    const key = `${pid}:${info.path}`;
+    if (!bundleIds.has(key)) {
+      const plist = join(info.bundle, 'Contents', 'Info.plist');
       bundleIds.set(
-        pid,
-        appProcess(pid).then(async (info) => {
-          if (!info) return '';
-          const plist = join(info.bundle, 'Contents', 'Info.plist');
-          const [executable, id] = await Promise.all([
-            commandOutput('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleExecutable', plist]),
-            commandOutput('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist]),
-          ]);
-          return executable.trim() === info.executable ? id.trim() : '';
-        }),
+        key,
+        Promise.all([
+          commandOutput('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleExecutable', plist]),
+          commandOutput('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist]),
+        ]).then(([executable, id]) => (executable.trim() === info.executable ? id.trim() : '')),
       );
-    return bundleIds.get(pid);
+    }
+    return bundleIds.get(key);
   }
 
   function chromium(pid) {
