@@ -3913,6 +3913,7 @@ test(
         async curate({ task, input }) {
           assert.equal(task, 'ideas');
           inputs.push(input);
+          await pool.query('UPDATE bots SET name=$2 WHERE id=$1', [nova, 'Nova Two']);
           return {
             themes: [
               { title: 'Help me run the gym', sensitive: false },
@@ -3944,7 +3945,8 @@ test(
     ).rows;
     assert.equal(offered.length, 1);
     assert.equal(offered[0].bot_id, nova);
-    assert.match(offered[0].text, /^Hi, I’m Nova\./);
+    assert.match(offered[0].text, /^Hi, I’m Nova Two\./);
+    assert.equal(offered[0].suggestions.intro, offered[0].text);
     assert.deepEqual(
       offered[0].suggestions.tasks.map(({ title, origin }: { title: string; origin: string }) => [
         title,

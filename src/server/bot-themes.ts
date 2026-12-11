@@ -101,26 +101,24 @@ export function createBotThemes(options: {
       return;
     }
     if (!themes.length) return;
-    const intro = `Hi, I’m ${name}. Let’s find where I can be most useful to you.`;
+    const tasks = themes.map((title) => ({
+      id: randomUUID(),
+      title,
+      source: 'web' as const,
+      origin: 'helper' as const,
+    })) satisfies TaskSuggestions['tasks'];
     const offered = await pool.query(
-      `UPDATE messages m SET text=$4,suggestions=$3 FROM bots b
+      `UPDATE messages m
+       SET text=format('Hi, I’m %s. Let’s find where I can be most useful to you.', b.name),
+           suggestions=jsonb_build_object(
+             'intro', format('Hi, I’m %s. Let’s find where I can be most useful to you.', b.name),
+             'tasks', $3::jsonb
+           )
+       FROM bots b
        WHERE m.owner_id=$1 AND m.bot_id=$2 AND b.owner_id=m.owner_id AND b.id=m.bot_id AND b.archived_at IS NULL
          AND m.role='assistant' AND m.turn_id IS NULL AND m.suggestions IS NULL
          AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.owner_id=m.owner_id AND o.bot_id=m.bot_id AND o.id<>m.id)`,
-      [
-        ownerId,
-        botId,
-        JSON.stringify({
-          intro,
-          tasks: themes.map((title) => ({
-            id: randomUUID(),
-            title,
-            source: 'web',
-            origin: 'helper',
-          })),
-        } satisfies TaskSuggestions),
-        intro,
-      ],
+      [ownerId, botId, JSON.stringify(tasks)],
     );
     if (offered.rowCount) refresh();
   }

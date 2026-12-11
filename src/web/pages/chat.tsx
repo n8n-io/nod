@@ -35,7 +35,7 @@ import type { TrustView } from '../../shared/trust';
 import { describeModelFailure } from '../../shared/model-quota';
 import { appPages } from '../../shared/app-links';
 import { choiceAnswerText, type QuestionAnswer } from '../../shared/answer-choices';
-import { AnswerChoices, ChoiceAnswer } from '../components/answer-choices';
+import { AnswerChoices } from '../components/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
 import { moreIdeasLead, senderApps, senderOfferClose } from '../../shared/sender-apps';
 import { reconnectable } from '../../shared/onboarding';
@@ -297,15 +297,17 @@ const helperQuestion = 'What should I help with most?';
 function HelperChoices({
   id,
   grouped,
+  speakerName = 'Nod',
   suggestions,
-  answer,
+  answered,
   disabled,
   onPick,
 }: {
   id: string;
   grouped: boolean;
+  speakerName?: string;
   suggestions: TaskSuggestions;
-  answer?: string;
+  answered: boolean;
   disabled: boolean;
   onPick(text: string, position: number): Promise<boolean>;
 }) {
@@ -313,17 +315,16 @@ function HelperChoices({
     multiple: false,
     options: suggestions.tasks.map((task) => ({ id: task.id, label: task.title })),
   };
-  const chosen = choices.options.find((option) => option.label === answer);
   return (
     <article
       className={`message message-assistant${grouped ? ' message-grouped' : ''}`}
-      aria-label="Nod"
+      aria-label={speakerName}
       data-message-id={id}
       tabIndex={-1}
     >
       <div className="task-suggestions">
         <p className="task-bubble">{suggestions.intro}</p>
-        {answer === undefined ? (
+        {!answered && (
           <AnswerChoices
             choices={choices}
             question={{ id, text: helperQuestion }}
@@ -338,12 +339,6 @@ function HelperChoices({
                   : -1,
               )
             }
-          />
-        ) : (
-          <ChoiceAnswer
-            choices={choices}
-            answer={chosen ? { choiceIds: [chosen.id] } : { choiceIds: [], text: answer }}
-            title={helperQuestion}
           />
         )}
       </div>
@@ -1723,6 +1718,7 @@ export function Chat({
     questionAnswer?: QuestionAnswer,
     displayText?: string,
     approvalAnswer?: { approvalId: string; approved: boolean },
+    inlineError = false,
   ): Promise<ComposerSendResult & { error?: string; questionUnavailable?: true }> {
     if (welcoming) return { sent: false, restoreText: true };
     if (value.trim().toLowerCase() === '/clear' && (attachments.length || recording)) {
@@ -1743,6 +1739,7 @@ export function Chat({
     const cardChoice =
       source === 'answer_choice' && !questionAnswer && !approvalAnswer && Boolean(replyId);
     const directAnswer = source === 'answer_choice' || source === 'approval_card';
+    const silentError = directAnswer || inlineError;
     const captureAnalytics = analyticsForCurrentSession();
     const sentThread = threadId;
     const sentChatClearedAt = state.chatClearedAt ?? null;
@@ -1871,7 +1868,7 @@ export function Chat({
     historyVersion.current++;
     setLoadingHistory(false);
     setSending(true);
-    if (!directAnswer) setError('');
+    if (!silentError) setError('');
     stickToBottom.current = true;
     const seenMessageId = persistedMessages.findLast((item) => item.role === 'assistant')?.id;
     if (replyId) {
@@ -2128,7 +2125,7 @@ export function Chat({
           ? 'Send the security code by itself, without attachments.'
           : verificationFailure(verificationStatus, verificationRequests.length > 1)
         : errorMessage(cause);
-      if (!directAnswer) setError(failure);
+      if (!silentError) setError(failure);
       captureAnalytics('ui_error', { area: 'chat', action: 'send' });
       return {
         sent: false,
@@ -2825,21 +2822,33 @@ export function Chat({
                   message.id !== unreadBoundary &&
                   messagesAreGrouped(visiblePersistedMessages[index - 1], message, dateFormat)
                 }
+                speakerName={chat?.name}
                 suggestions={message.suggestions}
-                answer={
-                  allMessages
-                    .slice(allMessages.findIndex((item) => item.id === message.id) + 1)
-                    .find((item) => item.role === 'user')?.text
-                }
-                disabled={!state.configuration.llmReady || welcoming || spendingPaused}
+                answered={allMessages
+                  .slice(allMessages.findIndex((item) => item.id === message.id) + 1)
+                  .some(
+                    (item) => item.role === 'user' && (item.turnId || persistedIds.has(item.id)),
+                  )}
+                disabled={sending || !state.configuration.llmReady || welcoming || spendingPaused}
                 onPick={async (text, position) => {
-                  if (position >= 0)
+                  const result = await send(
+                    text,
+                    [],
+                    null,
+                    position >= 0 ? 'task_card' : 'composer',
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    true,
+                  );
+                  if (!result.sent && result.error) throw new Error(result.error);
+                  if (result.sent && position >= 0)
                     captureAnalytics('task_card_started', {
                       origin: 'helper',
                       position,
                     });
-                  return (await send(text, [], null, position >= 0 ? 'task_card' : 'composer'))
-                    .sent;
+                  return result.sent;
                 }}
               />
             ) : message.suggestions && !message.suggestions.offer ? (

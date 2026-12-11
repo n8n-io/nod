@@ -146,7 +146,7 @@ export function AnswerChoices({
   }
 
   async function dismiss() {
-    if (locked || pending.current) return;
+    if (!onDismiss || locked || pending.current) return;
     const focused = document.activeElement;
     const message = root.current?.closest<HTMLElement>('[data-message-id]');
     const restoreFocus = () => {
@@ -157,11 +157,6 @@ export function AnswerChoices({
       )
         message.focus({ preventScroll: true });
     };
-    if (!onDismiss) {
-      restoreFocus();
-      setSubmitted('unavailable');
-      return;
-    }
     pending.current = true;
     setBusy(true);
     setError('');
@@ -295,14 +290,16 @@ export function AnswerChoices({
             {error}
           </p>
         )}
-        <button
-          type="button"
-          className="choice-card-skip"
-          aria-disabled={locked || undefined}
-          onClick={() => void dismiss()}
-        >
-          Dismiss
-        </button>
+        {onDismiss && (
+          <button
+            type="button"
+            className="choice-card-skip"
+            aria-disabled={locked || undefined}
+            onClick={() => void dismiss()}
+          >
+            Dismiss
+          </button>
+        )}
         <button
           type="button"
           className="answer-choices-done choice-card-done"
