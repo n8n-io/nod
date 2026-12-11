@@ -43,6 +43,65 @@ import { createArtifactService } from '../src/server/artifacts.ts';
 import { createPostgresObjectStore } from '../src/server/object-storage.ts';
 import { browserDownloadPdf, createBrowserDownloadFixture } from './browser-download-fixture.ts';
 
+test('CSV attachment previews keep delimiters inside quoted headers in the same column', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://nod.example.test/' });
+  for (const [key, value] of Object.entries({
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const { act, createElement } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { default: AttachmentData } = await import('../src/web/components/attachment-data.tsx');
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  let csv = '';
+  t.mock.method(globalThis, 'fetch', async () => new Response(csv));
+  try {
+    const files = [
+      ['first.csv', '"City, region, country";Total\r\nExample;7', 'City, region, country'],
+      [
+        'second.csv',
+        '"Sales ""west"";\nnet;Quarter",Total\nExample,7',
+        'Sales "west";\nnet;Quarter',
+      ],
+      ['third.tsv', '"City, region, country"\tTotal\rExample\t7', 'City, region, country'],
+      ['fourth.csv', 'City;Total\rExample;7\r"Example, region, country";8', 'City'],
+      ['fifth.csv', 'a,b;"c;d"\nExample;7', 'a,b', 'c;d'],
+      ['sixth.csv', 'a;b,"c,d"\nExample,7', 'a;b', 'c,d'],
+      ['seventh.csv', '"a";b,c\nExample;7', 'a', 'b,c'],
+    ];
+    for (const [name, content, heading, secondHeading = 'Total'] of files) {
+      csv = content;
+      await act(async () =>
+        root.render(
+          createElement(AttachmentData, {
+            item: { id: name, name, url: `/fixture/${name}`, size: csv.length },
+            kind: 'csv',
+            mode: 'preview',
+            stage: 'test',
+            onDetail() {},
+          }),
+        ),
+      );
+      const values = (selector: string) =>
+        Array.from(dom.window.document.querySelectorAll(selector), (cell) => cell.textContent);
+      assert.deepEqual(values('thead th[scope=col]'), [heading, secondHeading], name);
+      assert.deepEqual(values('tbody tr:first-child td'), ['Example', '7'], name);
+    }
+  } finally {
+    await act(() => root.unmount());
+    dom.window.close();
+  }
+});
+
 async function createDownloadBrowser(root: string) {
   const socketPath = join(root, 'control.sock');
   let browserRoot = '';
