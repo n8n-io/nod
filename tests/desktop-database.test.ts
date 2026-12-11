@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
 type HostDatabase = { url: string; pendingMove: boolean; close(): Promise<void> };
+type DatabaseFailure = Error & {
+  code?: string;
+  details?: string;
+  cause?: Error & { exitCode?: number; details?: string };
+};
 const { moveDatabase, openDatabase } = (await import(
   '../desktop/runtime/database.mjs' as string
 )) as {
@@ -22,6 +31,9 @@ const { moveDatabase, openDatabase } = (await import(
     space?(bytes: number): Promise<void>;
   }): Promise<void>;
   openDatabase(options: { dataRoot: string; resourcesPath: string }): Promise<HostDatabase>;
+};
+const { startupErrorDetails } = (await import('../desktop/main/lifecycle.mjs' as string)) as {
+  startupErrorDetails(error: unknown): string;
 };
 const binaries = join(
   process.cwd(),
@@ -257,3 +269,126 @@ test(
     assert.equal(await kept(reused), 'kept');
   },
 );
+
+test('Windows database setup diagnoses 0xC0000135 missing runtime DLLs without duplicating details', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-database-dll-'));
+  const previousPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const previousSystemRoot = process.env.SYSTEMROOT;
+  const originalSpawn = childProcess.spawn;
+  t.after(async () => {
+    Object.defineProperty(process, 'platform', previousPlatform);
+    if (previousSystemRoot === undefined) delete process.env.SYSTEMROOT;
+    else process.env.SYSTEMROOT = previousSystemRoot;
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const windowsDir = join(root, 'Windows');
+  await mkdir(join(windowsDir, 'System32'), { recursive: true });
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  process.env.SYSTEMROOT = windowsDir;
+
+  const statusDllNotFound = 0xc0000135;
+  const windowsPostgresFiles = [
+    'initdb.exe',
+    'pg_ctl.exe',
+    'postgres.exe',
+    'libpq.dll',
+    'libintl-9.dll',
+    'libiconv-2.dll',
+    'icuuc67.dll',
+    'icuin67.dll',
+    'icudt67.dll',
+    'libssl-3-x64.dll',
+    'libcrypto-3-x64.dll',
+    'libxml2.dll',
+    'liblz4.dll',
+    'libzstd.dll',
+    'zlib1.dll',
+  ];
+  const windowsVisualRuntimeFiles = ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll'];
+
+  t.mock.method(childProcess, 'spawn', ((
+    command: string,
+    args?: readonly string[],
+    options?: childProcess.SpawnOptions,
+  ) => {
+    if (!command.toLowerCase().endsWith('initdb.exe'))
+      return originalSpawn(command, args ?? [], options ?? {});
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: () => true,
+    });
+    queueMicrotask(() => {
+      child.stdout.end();
+      child.stderr.end();
+      child.emit('close', statusDllNotFound);
+    });
+    return child as unknown as childProcess.ChildProcess;
+  }) as typeof childProcess.spawn);
+  syncBuiltinESMExports();
+
+  const runCase = async (name: string, presentFiles: string[]) => {
+    const caseRoot = join(root, name);
+    const dataRoot = join(caseRoot, 'profile');
+    const resourcesPath = join(caseRoot, 'engine');
+    const binDir = join(resourcesPath, 'postgres', 'bin');
+    await mkdir(binDir, { recursive: true });
+    for (const file of presentFiles) await writeFile(join(binDir, file), 'synthetic');
+    let caught: DatabaseFailure | undefined;
+    try {
+      await openDatabase({ dataRoot, resourcesPath });
+    } catch (error) {
+      caught = error as DatabaseFailure;
+    }
+    assert.ok(caught, `${name}: expected openDatabase to reject`);
+    assert.equal(caught.code, 'NOD_DATABASE_SETUP_FAILED');
+    const details = startupErrorDetails(caught);
+    const diagnostic = [caught.message, caught.details, details].filter(Boolean).join('\n');
+    const entries = await readdir(join(dataRoot, 'database'));
+    assert.equal(
+      entries.some((entry) => /\.(?:tmp|password)$/.test(entry)),
+      false,
+    );
+    return { error: caught, details, diagnostic };
+  };
+
+  const missingCrt = await runCase('missing-vc-runtime', windowsPostgresFiles);
+  assert.match(
+    missingCrt.diagnostic,
+    /0xc0000135|status_dll_not_found|missing.*(?:dll|librar|runtime)|visual c\+\+/i,
+  );
+  for (const file of windowsVisualRuntimeFiles)
+    assert.match(missingCrt.diagnostic, new RegExp(`\\b${file.replaceAll('.', '\\.')}\\b`, 'i'));
+  assert.ok(
+    (missingCrt.details.match(/Nod runtime command failed \(3221225781\)/g) ?? []).length <= 1,
+    `Expected non-duplicated command failure details:\n${missingCrt.details}`,
+  );
+
+  const missingPgDll = await runCase('missing-libpq', [
+    ...windowsPostgresFiles.filter((file) => file !== 'libpq.dll'),
+    ...windowsVisualRuntimeFiles,
+  ]);
+  assert.match(
+    missingPgDll.diagnostic,
+    /0xc0000135|status_dll_not_found|missing.*(?:dll|librar|runtime)|visual c\+\+/i,
+  );
+  assert.match(missingPgDll.diagnostic, /\blibpq\.dll\b/i);
+
+  const allBundledPresent = await runCase('all-bundled-present', [
+    ...windowsPostgresFiles,
+    ...windowsVisualRuntimeFiles,
+  ]);
+  assert.match(
+    allBundledPresent.diagnostic,
+    /0xc0000135|status_dll_not_found|missing.*(?:dll|librar|runtime)|visual c\+\+/i,
+  );
+  assert.ok(
+    (allBundledPresent.details.match(/Nod runtime command failed \(3221225781\)/g) ?? []).length <=
+      1,
+    `Expected non-duplicated command failure details:\n${allBundledPresent.details}`,
+  );
+});
