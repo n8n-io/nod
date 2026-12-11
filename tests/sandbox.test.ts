@@ -3600,6 +3600,109 @@ if (cmd === 'list-apps') {
   );
 });
 
+test('computer use skips redundant window queries and discovers window identity from snapshot when inventory times out', async () => {
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const ops: string[] = [];
+  const docTree = {
+    role: 'window',
+    name: 'Quarterly.pdf',
+    children: [{ role: 'button', name: 'Next Page', ref_id: '@sprev02:e1' }],
+  };
+  const menuTree = {
+    role: 'menubar',
+    children: [
+      { role: 'menu', name: 'Apple' },
+      { role: 'menu', name: 'Preview' },
+      { role: 'menu', name: 'View' },
+    ],
+  };
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: {
+      request: async (request) => {
+        ops.push(request.op);
+        if (request.op === 'apps')
+          return { apps: [{ pid: 501, bundle: 'com.apple.Preview', name: 'Preview' }] };
+        if (request.op === 'windows')
+          throw new Error(
+            'TIMEOUT: Global application window inventory did not stabilize before deadline (accessibility=granted, screen_recording=granted)',
+          );
+        if (request.op === 'snapshot') {
+          if (request.ref) return { tree: docTree.children[0] };
+          if (request.menu) return { tree: menuTree };
+          return {
+            window: { id: 'w-501', title: 'Quarterly.pdf' },
+            tree: docTree,
+          };
+        }
+        if (request.op === 'find') return { matches: [docTree.children[0]] };
+        if (request.op === 'inspect') {
+          const context = JSON.stringify(docTree);
+          return {
+            context,
+            state: createHash('sha256').update(context).digest('hex'),
+            focus: createHash('sha256').update('[]').digest('hex'),
+            focused: [],
+          };
+        }
+        if (request.op === 'press') return { disposition: { delivery: 'delivered_verified' } };
+        throw new Error(`Unexpected ${request.op}`);
+      },
+    },
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+  await computer.execute(
+    turn,
+    'COMPUTER_OPEN',
+    await computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'com.apple.Preview' }),
+  );
+
+  ops.length = 0;
+  const snap = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 }),
+  )) as { window: string; tree: string };
+  assert.equal(snap.window, 'Quarterly.pdf');
+  assert.match(snap.tree, /button "Next Page" @sprev02:e1/);
+  assert.equal(ops.filter((op) => op === 'windows').length, 1);
+
+  ops.length = 0;
+  const found = (await computer.execute(
+    turn,
+    'COMPUTER_FIND',
+    await computer.prepare(turn, 'COMPUTER_FIND', { pid: 501, text: 'Next' }),
+  )) as { matches: string };
+  assert.match(found.matches, /button "Next Page" @sprev02:e1/);
+  assert.equal(ops.filter((op) => op === 'windows').length, 1);
+
+  ops.length = 0;
+  const menu = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501, menu: true }),
+  )) as { tree: string };
+  assert.match(menu.tree, /menu "View"/);
+  await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501, ref: '@sprev02:e1' }),
+  );
+  const pressed = await computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@sprev02:e1' });
+  await computer.execute(turn, 'COMPUTER_PRESS', pressed);
+  assert.equal(ops.filter((op) => op === 'windows').length, 0);
+});
+
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
   test(
     'workspace egress through native helpers ignores user startup and PATH hooks',
