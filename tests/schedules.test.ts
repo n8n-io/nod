@@ -4,6 +4,7 @@ import test from 'node:test';
 import Fastify from 'fastify';
 import pg from 'pg';
 import type { Job } from 'pg-boss';
+import { WebSocket as UndiciWebSocket } from 'undici';
 import { z } from 'zod';
 import type {
   ChannelPairingRequest,
@@ -4110,5 +4111,604 @@ test(
       null,
     );
     assert.ok(startedTask);
+  },
+);
+
+test(
+  'task dialog action buttons keep their full hover area unclipped (LAB-4116)',
+  { skip: !process.env.NOD_TEST_BROWSER_EXECUTABLE, timeout: 60_000 },
+  async (t) => {
+    const { spawn } = await import('node:child_process');
+    const { existsSync } = await import('node:fs');
+    const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join, resolve } = await import('node:path');
+    const { setTimeout: delay } = await import('node:timers/promises');
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+
+    const executable = process.env.NOD_TEST_BROWSER_EXECUTABLE!;
+    const webRoot = resolve('dist/web');
+    const profile = await mkdtemp(join(tmpdir(), 'nod-task-dialog-hover-'));
+    const sseSockets = new Set<import('node:http').ServerResponse>();
+    const openTaskId = randomUUID();
+    const messageId = randomUUID();
+    const connectionId = randomUUID();
+    const task = {
+      id: openTaskId,
+      title: 'Quarterly review summary',
+      status: 'needs_you' as const,
+      now: 'Waiting for your confirmation on the draft',
+      doneWhen: 'Summary is sent to the team',
+      question: null,
+      browserHandoff: false,
+      result: '',
+      waitingFor: [],
+      nextCheck: null,
+      steps: ['Collect notes', 'Draft summary'],
+      stepIndex: 1,
+      revision: 1,
+      appliedRevision: 1,
+      messageId,
+      questionMessageId: null,
+      finishMessageId: null,
+      createdAt: '2026-12-10T18:00:00.000Z',
+      updatedAt: '2026-12-10T18:05:00.000Z',
+      closedAt: null,
+      work: 'chat' as const,
+      model: null,
+      scheduleModel: null,
+      botId: null,
+    };
+    const app = Fastify({ logger: false });
+    app.get('/api/session', async () => ({
+      user: { id: 'synthetic-owner', email: null, name: 'Synthetic Owner', avatarUrl: null },
+      settings: {
+        theme: 'dark',
+        onboardingCompleted: true,
+        usageData: false,
+        traces: false,
+        teamBotsNotified: true,
+        teamBotsDismissed: true,
+        botsIntroSeen: true,
+      },
+      capabilities: { developer: false, traces: false, updatesEmail: false },
+      analytics: { enabled: false, distinctId: 'synthetic', environment: 'test' },
+    }));
+    app.get('/api/state', async () => ({
+      threadId: randomUUID(),
+      messages: [
+        {
+          id: messageId,
+          role: 'user',
+          text: 'Track synthetic quarterly review',
+          createdAt: '2026-12-10T18:00:00.000Z',
+          attachments: [],
+          reactions: [],
+        },
+      ],
+      turns: [],
+      activity: [],
+      tasks: [task],
+      bots: [],
+      configuration: {
+        provider: 'anthropic',
+        model: 'Claude Opus 5.5',
+        llmReady: true,
+        modelReconnect: false,
+        integrationsReady: true,
+        conversationResetEnabled: false,
+      },
+    }));
+    app.get('/api/tasks', async () => [task]);
+    app.get('/api/schedules', async () => []);
+    app.get('/api/bots', async () => []);
+    app.get('/api/apps', async () => []);
+    app.get('/api/apps/catalog', async () => []);
+    app.get('/api/channels', async () => []);
+    app.get('/api/artifacts', async () => []);
+    app.get('/api/prepared', async () => []);
+    app.get('/api/usage/work', async () => ({ tasks: {}, schedules: {} }));
+    app.get('/api/models', async () => ({
+      connections: [
+        {
+          id: connectionId,
+          provider: 'anthropic',
+          method: 'api_key',
+          label: 'Synthetic Anthropic',
+          status: 'connected',
+          managed: true,
+          models: [
+            {
+              id: 'claude-opus-5-5',
+              name: 'Claude Opus 5.5',
+              efforts: ['low', 'medium', 'high'],
+              defaultEffort: 'medium',
+            },
+          ],
+        },
+      ],
+      selection: { connectionId, modelId: 'claude-opus-5-5', effort: 'medium' },
+      selectionSet: true,
+      routes: {},
+      backups: [],
+    }));
+    app.get('/api/preferences', async () => ({
+      speechVoice: null,
+      speechReply: 'auto',
+      notificationRule: '',
+      rules: '',
+      timeZone: 'UTC',
+      locale: 'en-US',
+      hourCycle: 'h12',
+      quietHoursEnabled: false,
+      quietStart: '22:00',
+      quietEnd: '08:00',
+      proactivePaused: true,
+      localFilesEnabled: false,
+    }));
+    app.get('/api/events', async (_request, reply) => {
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      });
+      reply.raw.write(': connected\n\n');
+      sseSockets.add(reply.raw);
+      reply.raw.on('close', () => sseSockets.delete(reply.raw));
+      return reply;
+    });
+    app.get('/api/*', async () => ({}));
+    if (existsSync(join(webRoot, 'index.html'))) {
+      await app.register((await import('@fastify/static')).default, {
+        root: webRoot,
+        index: 'index.html',
+        wildcard: false,
+      });
+      app.setNotFoundHandler((request, reply) =>
+        request.url.startsWith('/api/')
+          ? reply.code(404).send({ error: 'Route not found.' })
+          : reply.sendFile('index.html'),
+      );
+    } else {
+      const { createServer } = await import('vite');
+      const vite = await createServer({
+        cacheDir: join(profile, 'vite-cache'),
+        logLevel: 'silent',
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      await app.register((await import('@fastify/middie')).default);
+      app.use((request, response, next) =>
+        request.url?.startsWith('/api/') ? next() : vite.middlewares(request, response, next),
+      );
+      app.addHook('preClose', async () => {
+        await vite.close();
+      });
+    }
+
+    let browser: ReturnType<typeof spawn> | undefined;
+    let socket: UndiciWebSocket | undefined;
+    t.after(async () => {
+      socket?.close();
+      if (browser && browser.exitCode === null) {
+        const closed = new Promise<void>((resolveExit) => {
+          browser!.once('exit', () => resolveExit());
+        });
+        browser.kill('SIGTERM');
+        await Promise.race([closed, delay(5000)]);
+        if (browser.exitCode === null) {
+          browser.kill('SIGKILL');
+          await Promise.race([closed, delay(3000)]);
+        }
+      }
+      for (const stream of sseSockets) stream.end();
+      sseSockets.clear();
+      await app.close();
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    });
+
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    browser = spawn(
+      executable,
+      [
+        '--headless=new',
+        ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+        '--disable-gpu',
+        '--disable-dev-shm-usage',
+        '--disable-background-networking',
+        '--no-first-run',
+        `--user-data-dir=${profile}`,
+        '--remote-debugging-port=0',
+        address,
+      ],
+      { stdio: 'ignore' },
+    );
+
+    let wsUrl: string | undefined;
+    const targetDeadline = performance.now() + 15_000;
+    while (performance.now() < targetDeadline && !wsUrl) {
+      try {
+        const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n');
+        const targets = (await (
+          await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })
+        ).json()) as Array<{ type?: string; webSocketDebuggerUrl?: string }>;
+        wsUrl = targets.find((target) => target.type === 'page')?.webSocketDebuggerUrl;
+      } catch {}
+      await delay(50);
+    }
+    assert.ok(wsUrl, 'Headless browser DevTools target did not appear.');
+
+    socket = new UndiciWebSocket(wsUrl);
+    await new Promise<void>((resolveOpen, rejectOpen) => {
+      socket!.addEventListener('open', () => resolveOpen(), { once: true });
+      socket!.addEventListener('error', () => rejectOpen(new Error('CDP socket failed to open.')), {
+        once: true,
+      });
+    });
+    let commandId = 0;
+    type CdpReply = {
+      id?: number;
+      result?: {
+        result?: { value?: unknown };
+        exceptionDetails?: { text?: string };
+        data?: string;
+      };
+      error?: { message?: string };
+    };
+    const pending = new Map<
+      number,
+      { resolve: (value: CdpReply['result']) => void; reject: (error: Error) => void }
+    >();
+    socket.addEventListener('message', (event) => {
+      const reply = JSON.parse(String(event.data)) as CdpReply;
+      if (!reply.id || !pending.has(reply.id)) return;
+      const entry = pending.get(reply.id)!;
+      pending.delete(reply.id);
+      if (reply.error) entry.reject(new Error(reply.error.message ?? 'CDP error'));
+      else entry.resolve(reply.result);
+    });
+    const send = (method: string, params: Record<string, unknown> = {}) => {
+      const id = ++commandId;
+      return new Promise<CdpReply['result']>((resolveReply, rejectReply) => {
+        pending.set(id, { resolve: resolveReply, reject: rejectReply });
+        socket!.send(JSON.stringify({ id, method, params }));
+      });
+    };
+    const evaluate = async <T>(expression: string): Promise<T> => {
+      const reply = await send('Runtime.evaluate', {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (reply?.exceptionDetails) {
+        throw new Error(reply.exceptionDetails.text ?? 'Browser evaluation failed.');
+      }
+      return reply?.result?.value as T;
+    };
+    const waitForSelector = async (selector: string) => {
+      const deadline = performance.now() + 15_000;
+      while (performance.now() < deadline) {
+        if (await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
+          return;
+        await delay(50);
+      }
+      assert.fail(`Timed out waiting for ${selector}.`);
+    };
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    await waitForSelector('.message');
+    await evaluate(
+      `window.dispatchEvent(new CustomEvent('nod:open-task', { detail: { taskId: ${JSON.stringify(openTaskId)} }, cancelable: true }))`,
+    );
+    await waitForSelector('.work-dialog-task .task-preview-actions button');
+    await delay(250);
+
+    type ButtonMetrics = {
+      label: string;
+      rect: {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+        width: number;
+        height: number;
+      };
+      clippedLeftPx: number;
+      clippedTopPx: number;
+      clippedRightPx: number;
+      clippedBottomPx: number;
+      hitAtLeftEdge: boolean;
+      hitAtBottomEdge: boolean;
+    };
+    const measureButtons = () =>
+      evaluate<ButtonMetrics[]>(`(() => {
+        const buttons = [...document.querySelectorAll('.work-dialog-task .task-preview-actions button')];
+        return buttons.map((button) => {
+          const rect = button.getBoundingClientRect();
+          const ancestors = [];
+          let current = button.parentElement;
+          while (current) {
+            const style = getComputedStyle(current);
+            if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+              const box = current.getBoundingClientRect();
+              ancestors.push({
+                overflowX: style.overflowX,
+                overflowY: style.overflowY,
+                left: box.left,
+                top: box.top,
+                right: box.right,
+                bottom: box.bottom,
+              });
+            }
+            current = current.parentElement;
+          }
+          const clipLeft = Math.max(-Infinity, ...ancestors.filter((a) => a.overflowX !== 'visible').map((a) => a.left));
+          const clipRight = Math.min(Infinity, ...ancestors.filter((a) => a.overflowX !== 'visible').map((a) => a.right));
+          const clipTop = Math.max(-Infinity, ...ancestors.filter((a) => a.overflowY !== 'visible').map((a) => a.top));
+          const clipBottom = Math.min(Infinity, ...ancestors.filter((a) => a.overflowY !== 'visible').map((a) => a.bottom));
+          const leftTarget = document.elementFromPoint(rect.left + 4, rect.top + rect.height / 2);
+          const bottomTarget = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 2);
+          return {
+            label: button.textContent?.trim() ?? '',
+            rect: {
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+            clippedLeftPx: Math.round(Math.max(0, clipLeft - rect.left) * 100) / 100,
+            clippedTopPx: Math.round(Math.max(0, clipTop - rect.top) * 100) / 100,
+            clippedRightPx: Math.round(Math.max(0, rect.right - clipRight) * 100) / 100,
+            clippedBottomPx: Math.round(Math.max(0, rect.bottom - clipBottom) * 100) / 100,
+            hitAtLeftEdge: Boolean(leftTarget && button.contains(leftTarget)),
+            hitAtBottomEdge: Boolean(bottomTarget && button.contains(bottomTarget)),
+          };
+        });
+      })()`);
+
+    const desktopButtons = await measureButtons();
+    assert.ok(desktopButtons.length >= 3);
+    const showInChat = desktopButtons.find((button) => button.label === 'Show in chat');
+    assert.ok(showInChat);
+
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: showInChat.rect.left + 4,
+      y: showInChat.rect.top + showInChat.rect.height / 2,
+    });
+    await delay(150);
+    const hoveredFromLeftEdge = await evaluate<boolean>(
+      `Boolean([...document.querySelectorAll('.work-dialog-task .task-preview-actions button')].find((b) => b.textContent?.trim() === 'Show in chat')?.matches(':hover'))`,
+    );
+
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: showInChat.rect.left + showInChat.rect.width / 2,
+      y: showInChat.rect.top + showInChat.rect.height / 2,
+    });
+    await delay(220);
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    assert.ok(shot?.data);
+    const image = await loadImage(Buffer.from(shot.data, 'base64'));
+    const canvas = createCanvas(image.width, image.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const pixel = (x: number, y: number) => {
+      const data = context.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data;
+      return `rgb(${data[0]}, ${data[1]}, ${data[2]})`;
+    };
+    const visibleHoverColor = pixel(showInChat.rect.left + 60, showInChat.rect.top + 3);
+    const leftPaddingHoverColor = pixel(
+      showInChat.rect.left + 6,
+      showInChat.rect.top + showInChat.rect.height / 2,
+    );
+    const bottomEdgeHoverColor = pixel(showInChat.rect.left + 60, showInChat.rect.bottom - 2.5);
+    const outsideDialogColor = pixel(
+      showInChat.rect.left - 4,
+      showInChat.rect.top + showInChat.rect.height / 2,
+    );
+
+    for (const button of desktopButtons) {
+      assert.equal(
+        button.clippedLeftPx,
+        0,
+        `Expected "${button.label}" left edge not to be clipped (clipped by ${button.clippedLeftPx}px).`,
+      );
+      assert.equal(
+        button.clippedBottomPx,
+        0,
+        `Expected "${button.label}" bottom edge not to be clipped (clipped by ${button.clippedBottomPx}px).`,
+      );
+      assert.equal(
+        button.clippedTopPx,
+        0,
+        `Expected "${button.label}" top edge not to be clipped (clipped by ${button.clippedTopPx}px).`,
+      );
+      assert.equal(
+        button.clippedRightPx,
+        0,
+        `Expected "${button.label}" right edge not to be clipped (clipped by ${button.clippedRightPx}px).`,
+      );
+      assert.equal(
+        button.hitAtLeftEdge,
+        true,
+        `Expected "${button.label}" left padding area to remain interactive and unclipped.`,
+      );
+      assert.equal(
+        button.hitAtBottomEdge,
+        true,
+        `Expected "${button.label}" bottom edge area to remain interactive and unclipped.`,
+      );
+    }
+    assert.equal(
+      hoveredFromLeftEdge,
+      true,
+      'Expected moving the pointer onto the left padding of "Show in chat" to activate :hover.',
+    );
+    assert.notEqual(
+      visibleHoverColor,
+      outsideDialogColor,
+      'Expected hovered "Show in chat" button to paint a visible hover background.',
+    );
+    assert.equal(
+      leftPaddingHoverColor,
+      visibleHoverColor,
+      `Expected "Show in chat" left hover pill padding to paint ${visibleHoverColor}, got ${leftPaddingHoverColor}.`,
+    );
+    assert.equal(
+      bottomEdgeHoverColor,
+      visibleHoverColor,
+      `Expected "Show in chat" bottom hover pill edge to paint ${visibleHoverColor}, got ${bottomEdgeHoverColor}.`,
+    );
+
+    const captureButtonPixels = async (rect: ButtonMetrics['rect']) => {
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      });
+      await delay(220);
+      const capture = await send('Page.captureScreenshot', { format: 'png' });
+      assert.ok(capture?.data);
+      const loaded = await loadImage(Buffer.from(capture.data, 'base64'));
+      const surface = createCanvas(loaded.width, loaded.height);
+      const ctx = surface.getContext('2d');
+      ctx.drawImage(loaded, 0, 0);
+      const sample = (x: number, y: number) => {
+        const data = ctx.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data;
+        return `rgb(${data[0]}, ${data[1]}, ${data[2]})`;
+      };
+      return {
+        visibleHoverColor: sample(rect.left + 60, rect.top + 3),
+        leftPaddingHoverColor: sample(rect.left + 6, rect.top + rect.height / 2),
+        bottomEdgeHoverColor: sample(rect.left + 60, rect.bottom - 2.5),
+        outsideDialogColor: sample(rect.left - 4, rect.top + rect.height / 2),
+      };
+    };
+
+    const dialogOverflow = () =>
+      evaluate<number>(
+        `(() => { const el = document.querySelector('.work-dialog-body'); return el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0; })()`,
+      );
+
+    assert.equal(
+      await dialogOverflow(),
+      0,
+      'Expected desktop task dialog not to overflow horizontally.',
+    );
+
+    await evaluate(`document.documentElement.dataset.theme = 'light'`);
+    await delay(150);
+    const lightPixels = await captureButtonPixels(showInChat.rect);
+    assert.notEqual(
+      lightPixels.visibleHoverColor,
+      lightPixels.outsideDialogColor,
+      'Expected light-theme hovered "Show in chat" button to paint a visible hover background.',
+    );
+    assert.equal(
+      lightPixels.leftPaddingHoverColor,
+      lightPixels.visibleHoverColor,
+      `Expected light-theme "Show in chat" left hover pill padding to paint ${lightPixels.visibleHoverColor}, got ${lightPixels.leftPaddingHoverColor}.`,
+    );
+    assert.equal(
+      lightPixels.bottomEdgeHoverColor,
+      lightPixels.visibleHoverColor,
+      `Expected light-theme "Show in chat" bottom hover pill edge to paint ${lightPixels.visibleHoverColor}, got ${lightPixels.bottomEdgeHoverColor}.`,
+    );
+    await evaluate(`document.documentElement.dataset.theme = 'dark'`);
+
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 480,
+      height: 800,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    await delay(200);
+    assert.equal(
+      await dialogOverflow(),
+      0,
+      'Expected narrow task dialog not to overflow horizontally.',
+    );
+    const narrowButtons = await measureButtons();
+    for (const button of narrowButtons) {
+      assert.equal(
+        button.clippedLeftPx,
+        0,
+        `Expected wrapped "${button.label}" left edge not to be clipped (clipped by ${button.clippedLeftPx}px).`,
+      );
+      assert.equal(
+        button.clippedBottomPx,
+        0,
+        `Expected wrapped "${button.label}" bottom edge not to be clipped (clipped by ${button.clippedBottomPx}px).`,
+      );
+      assert.equal(
+        button.hitAtLeftEdge,
+        true,
+        `Expected wrapped "${button.label}" left edge to remain interactive.`,
+      );
+      assert.equal(
+        button.hitAtBottomEdge,
+        true,
+        `Expected wrapped "${button.label}" bottom edge to remain interactive.`,
+      );
+    }
+    const wrappedRowButton = narrowButtons.find(
+      (button) => button.rect.top > narrowButtons[0]!.rect.top,
+    );
+    assert.ok(
+      wrappedRowButton,
+      'Expected task dialog actions to wrap onto a second row at 480px width.',
+    );
+    const wrappedPixels = await captureButtonPixels(wrappedRowButton.rect);
+    assert.equal(
+      wrappedPixels.leftPaddingHoverColor,
+      wrappedPixels.visibleHoverColor,
+      `Expected wrapped "${wrappedRowButton.label}" left hover pill padding to paint ${wrappedPixels.visibleHoverColor}, got ${wrappedPixels.leftPaddingHoverColor}.`,
+    );
+    assert.equal(
+      wrappedPixels.bottomEdgeHoverColor,
+      wrappedPixels.visibleHoverColor,
+      `Expected wrapped "${wrappedRowButton.label}" bottom hover pill edge to paint ${wrappedPixels.visibleHoverColor}, got ${wrappedPixels.bottomEdgeHoverColor}.`,
+    );
+
+    await send('Page.navigate', { url: `${address}/tasks` });
+    await waitForSelector('.tasks-page .task-preview-head');
+    await evaluate(`document.querySelector('.tasks-page .task-preview-head')?.click()`);
+    await waitForSelector('.tasks-page .task-preview-actions button');
+    await delay(300);
+    const tasksPageClearance = await evaluate<
+      Array<{ label: string; leftClearancePx: number; bottomClearancePx: number }>
+    >(`(() => {
+      const card = document.querySelector('.tasks-page .task-preview');
+      const cardBox = card.getBoundingClientRect();
+      return [...card.querySelectorAll('.task-preview-actions button')].map((button) => {
+        const rect = button.getBoundingClientRect();
+        return {
+          label: button.textContent?.trim() ?? '',
+          leftClearancePx: Math.round((rect.left - cardBox.left - 1) * 100) / 100,
+          bottomClearancePx: Math.round((cardBox.bottom - 1 - rect.bottom) * 100) / 100,
+        };
+      });
+    })()`);
+    assert.ok(tasksPageClearance.length >= 3);
+    for (const button of tasksPageClearance) {
+      assert.ok(
+        button.leftClearancePx >= 4,
+        `Expected /tasks mobile "${button.label}" to keep at least 4px left clearance inside the card border, got ${button.leftClearancePx}px.`,
+      );
+      assert.ok(
+        button.bottomClearancePx >= 4,
+        `Expected /tasks mobile "${button.label}" to keep at least 4px bottom clearance inside the card border, got ${button.bottomClearancePx}px.`,
+      );
+    }
   },
 );

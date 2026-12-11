@@ -410,6 +410,7 @@ button.task-status[data-status='needs_you']:hover,
 .task-preview {
   --task-tone: var(--muted-foreground);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--card-radius);
@@ -487,6 +488,7 @@ button.task-status[data-status='needs_you']:hover,
 }
 .task-preview-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
   padding: 16px;
@@ -609,6 +611,9 @@ button.task-status[data-status='needs_you']:hover,
   .tasks-page .task-preview-head,
   .tasks-page .task-preview-body {
     padding: 16px;
+  }
+  .tasks-page .task-preview-actions {
+    margin-left: -12px;
   }
   .task-preview-actions .button,
   .tasks-page .saved-plan-footer .button {

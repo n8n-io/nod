@@ -1897,7 +1897,9 @@ button.panel-row-head {
 }
 .work-dialog-task .task-preview {
   border: 0;
+  border-radius: 0;
   background: none;
+  overflow: visible;
 }
 .work-dialog-task .task-preview-heading,
 .work-dialog-task .task-preview-body > .inline-name {
