@@ -102,7 +102,7 @@ const modelRates = z.object({
 });
 
 function modelPricing(model: ModelDefinition): ModelChoice['pricing'] {
-  if (model.spec.provider === 'compatible') return undefined;
+  if (model.spec.provider === 'compatible' && !model.free) return undefined;
   if (model.choice.id === 'openrouter/auto') return 'variable';
   const cost = modelRates.safeParse(model.spec.cost).data;
   if (!cost || (model.spec.provider === 'bifrost' && !cost.output)) return undefined;
@@ -810,7 +810,7 @@ export function createModelService(options: {
       for (const auxiliary of [false, true]) {
         const { definition, companion } = chosen(auxiliary, background);
         const target = companion ?? definition;
-        if (!boundedPrice(modelPricing(target))) return target.choice.name;
+        if (!boundedPrice(modelPricing(target), target.free)) return target.choice.name;
       }
     } catch {
       return;
