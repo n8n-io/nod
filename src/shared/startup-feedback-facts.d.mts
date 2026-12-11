@@ -124,6 +124,7 @@ export type StartupErrorFacts = {
   syscall?: StartupSyscall;
   httpStatus?: number;
   exitCode?: number;
+  missingRuntimeFiles?: number;
   signal?: StartupSignal;
   code?: string;
   step?: StartupStep;
@@ -166,6 +167,7 @@ export class StartupFeedbackError extends Error {
   syscall?: StartupSyscall;
   httpStatus?: number;
   exitCode?: number;
+  missingRuntimeFiles?: number;
   signal?: StartupSignal;
   code?: string;
   step?: StartupStep;

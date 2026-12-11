@@ -1,6 +1,5 @@
 import { copyEngineSource } from './engine-source.mjs';
-import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
@@ -10,6 +9,7 @@ import { buildDesktopUI } from './build-ui.mjs';
 import { copyPostgres } from './postgres-binaries.mjs';
 import { copyAgentDesktop, desktopBuildOptions, hardenElectron, run } from './release-tools.mjs';
 import { signWindowsFiles, windowsCodeFiles } from './windows-signing.mjs';
+import { writeWindowsPostgresInventory } from './windows-postgres.mjs';
 
 if (process.platform !== 'win32' || process.arch !== 'x64')
   throw new Error('Build the Windows app on Windows x64.');
@@ -127,23 +127,11 @@ await cp(dirname(visualRuntime), application, { recursive: true });
 await hardenElectron(join(application, 'nod.exe'));
 await copyAgentDesktop(application, 'win32', 'x64');
 if (signed) await signWindowsFiles(await windowsCodeFiles(application));
-const postgresCheck = await mkdtemp(join(tmpdir(), 'nod-postgres-check-'));
-try {
-  const env = Object.fromEntries(
-    ['SYSTEMROOT', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP'].flatMap((key) =>
-      process.env[key] ? [[key, process.env[key]]] : [],
-    ),
-  );
-  env.PATH = join(env.SYSTEMROOT || 'C:\\Windows', 'System32');
-  for (const name of ['initdb', 'pg_ctl', 'postgres'])
-    await run(join(application, 'resources/engine/postgres/bin', `${name}.exe`), ['--version'], {
-      cwd: postgresCheck,
-      env,
-    });
-} finally {
-  await rm(postgresCheck, { recursive: true, force: true });
-}
-console.log('Windows database executables verified.');
+const postgresChecks = join(stage, 'postgres-files.nsh');
+await writeWindowsPostgresInventory(
+  join(application, 'resources/engine/postgres/bin'),
+  postgresChecks,
+);
 const installedRuntime = join(application, 'resources/engine/windows-runtime');
 manifest.transport = {
   file: 'bin/docker.exe',
@@ -163,6 +151,7 @@ await run(
     `/DOUTPUT=${installer}`,
     `/DVERSION=${configuration.version}`,
     `/DICON=${join(root, 'desktop/assets/nod.ico')}`,
+    `/DPOSTGRES_FILES=${postgresChecks}`,
     ...(signed
       ? [
           `/DNODE=${process.execPath}`,

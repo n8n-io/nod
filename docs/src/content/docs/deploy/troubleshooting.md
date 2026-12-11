@@ -151,7 +151,9 @@ Nod versions before 0.7.0 on Windows can't install their own updates. Quit Nod f
 
 `NOD_DATABASE_RUNTIME_MISSING` means Windows couldn't load a library needed by Nod's database. Older versions show `NOD_DATABASE_SETUP_FAILED` with exit code `3221225781` (`0xC0000135`) instead. That code doesn't identify the missing DLL or mean your database is damaged.
 
-Quit Nod and run the latest [Windows installer](/get-started/install-desktop/#install-nod) again. Keep your profile and database files. If it still fails, check whether security software blocked a Nod file and [report a bug with the startup log](#report-a-bug-with-a-diagnostic-report). Don't disable protection or download individual DLLs from third-party sites.
+If Nod reports missing database runtime files, quit Nod and run the latest [Windows installer](/get-started/install-desktop/#install-nod) again. Keep your profile and database files.
+
+If all listed files are present, check Windows and your security software for blocked or damaged files instead. If Nod can't verify the file list, [report a bug with the startup log](#report-a-bug-with-a-diagnostic-report) so the installation can be checked. Don't disable protection or download individual DLLs from third-party sites.
 
 ### Windows says WSL is missing
 

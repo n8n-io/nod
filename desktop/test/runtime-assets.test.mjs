@@ -75,20 +75,32 @@ test('Linux keeps the runtime cache in the XDG data directory', () => {
 const syntheticVideoUrl =
   'https://github.com/user-attachments/assets/11111111-1111-4111-8111-111111111111';
 
-for (const { phase, platform, exitCode, attempts, code } of [
+for (const { phase, platform, exitCode, attempts, code, inventory, missing } of [
   {
     phase: 'setup',
     platform: 'win32',
     exitCode: 3221225781,
     attempts: 1,
     code: 'NOD_DATABASE_RUNTIME_MISSING',
+    inventory: 'missing',
+    missing: 1,
   },
+  ...['unavailable', 'unsafe', 'oversized'].map((inventory) => ({
+    phase: 'setup',
+    platform: 'win32',
+    exitCode: 3221225781,
+    attempts: 1,
+    code: 'NOD_DATABASE_RUNTIME_MISSING',
+    inventory,
+  })),
   {
     phase: 'start',
     platform: 'win32',
     exitCode: -1073741515,
     attempts: 1,
     code: 'NOD_DATABASE_RUNTIME_MISSING',
+    inventory: 'present',
+    missing: 0,
   },
   {
     phase: 'start',
@@ -105,7 +117,7 @@ for (const { phase, platform, exitCode, attempts, code } of [
     code: 'NOD_DATABASE_SETUP_FAILED',
   },
 ])
-  test(`Windows database loader failures preserve data and bounded facts: ${phase}/${platform}/${exitCode}`, async (t) => {
+  test(`Windows database loader failures preserve data and bounded facts: ${phase}/${platform}/${exitCode}/${inventory}`, async (t) => {
     const { EventEmitter } = await import('node:events');
     const { PassThrough } = await import('node:stream');
     const childProcess = createRequire(import.meta.url)('node:child_process');
@@ -116,6 +128,25 @@ for (const { phase, platform, exitCode, attempts, code } of [
     const dataRoot = join(root, 'profile');
     const database = join(dataRoot, 'database');
     const saved = JSON.stringify({ version: 1, password: 'a'.repeat(64), ready: true });
+    if (inventory && inventory !== 'unavailable') {
+      const tools = join(root, 'engine/postgres/bin');
+      await mkdir(tools, { recursive: true });
+      const files = [
+        'initdb.exe',
+        'pg_ctl.exe',
+        'postgres.exe',
+        'vcruntime140.dll',
+        'msvcp140.dll',
+      ];
+      for (const name of files) await writeFile(join(tools, name), 'synthetic runtime file');
+      if (inventory === 'missing') await rm(join(tools, 'msvcp140.dll'));
+      await writeFile(
+        join(tools, 'runtime-files.json'),
+        inventory === 'oversized'
+          ? ' '.repeat(64 * 1024 + 1)
+          : JSON.stringify(inventory === 'unsafe' ? [...files, root] : files),
+      );
+    }
     if (phase === 'start') {
       await mkdir(join(database, 'data'), { recursive: true });
       await writeFile(join(database, 'state.json'), saved);
@@ -157,6 +188,9 @@ for (const { phase, platform, exitCode, attempts, code } of [
     t.diagnostic(JSON.stringify({ launches, code: error.code, facts }));
     assert.equal(launches, attempts);
     assert.equal(facts.exitCode, exitCode);
+    assert.equal(facts.code, code);
+    assert.equal(error.missingRuntimeFiles, missing);
+    assert.equal(facts.missingRuntimeFiles, missing);
     assert.equal(error.cause.exitCode, exitCode);
     assert.equal(JSON.stringify(facts).includes(root), false);
     assert.equal(

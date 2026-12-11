@@ -25,6 +25,7 @@ import {
   windowsPublisher,
 } from '../runtime/windows.mjs';
 import { run } from './release-tools.mjs';
+import { writeWindowsPostgresInventory } from './windows-postgres.mjs';
 
 assert.equal(process.platform, 'win32', 'Use a disposable Windows runner.');
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use a disposable GitHub runner.');
@@ -262,6 +263,7 @@ app.whenReady().then(async () => {
 `,
   );
   const installers = {};
+  let incompleteInstaller;
   for (const version of ['1.0.0', '1.0.1']) {
     receipt.stage = `packaging ${version}`;
     await writeFile(
@@ -293,17 +295,40 @@ app.whenReady().then(async () => {
     const stage = join(root, `stage-${version}`);
     await mkdir(stage);
     installers[version] = join(stage, 'nod-Setup-x64.exe');
-    await run(
-      nsis,
-      [
-        `/DAPP_DIR=${application}`,
-        `/DOUTPUT=${installers[version]}`,
-        `/DVERSION=${version}`,
-        `/DICON=${join(repository, 'desktop/assets/nod.ico')}`,
-        join(repository, 'desktop/scripts/windows-installer.nsi'),
-      ],
-      { timeout: 600_000 },
-    );
+    const postgres = join(application, 'resources/engine/postgres/bin');
+    await mkdir(postgres, { recursive: true });
+    for (const name of [
+      'initdb.exe',
+      'pg_ctl.exe',
+      'postgres.exe',
+      'vcruntime140.dll',
+      'msvcp140.dll',
+      'libpq.dll',
+    ])
+      await writeFile(join(postgres, name), 'synthetic installer completeness fixture');
+    const postgresChecks = join(stage, 'postgres-files.nsh');
+    await writeWindowsPostgresInventory(postgres, postgresChecks);
+    const compileInstaller = (target) =>
+      run(
+        nsis,
+        [
+          `/DAPP_DIR=${application}`,
+          `/DOUTPUT=${target}`,
+          `/DVERSION=${version}`,
+          `/DICON=${join(repository, 'desktop/assets/nod.ico')}`,
+          `/DPOSTGRES_FILES=${postgresChecks}`,
+          join(repository, 'desktop/scripts/windows-installer.nsi'),
+        ],
+        { timeout: 600_000 },
+      );
+    await compileInstaller(installers[version]);
+    if (version === '1.0.1') {
+      const incomplete = join(root, 'incomplete');
+      await mkdir(incomplete);
+      incompleteInstaller = join(incomplete, 'nod-Setup-x64.exe');
+      await rm(join(postgres, 'libpq.dll'));
+      await compileInstaller(incompleteInstaller);
+    }
   }
   receipt.stage = 'checking update signatures';
   const signatures = join(root, 'signatures');
@@ -452,6 +477,19 @@ app.whenReady().then(async () => {
   assert.deepEqual(recovered.files, first.files);
   assert.equal(recovered.keyHash, first.keyHash);
   verifyIdentity(recovered);
+  receipt.stage = 'rejecting an update with a missing database library';
+  const incompleteUpdate = await replace(dirname(incompleteInstaller));
+  assert.equal(incompleteUpdate.ok, false);
+  const intact = await start();
+  assert.equal(intact.version, '1.0.0');
+  assert.deepEqual(intact.files, first.files);
+  assert.equal(intact.keyHash, first.keyHash);
+  verifyIdentity(intact);
+  assert.equal(
+    await readFile(join(installation, 'resources/engine/postgres/bin/libpq.dll'), 'utf8'),
+    'synthetic installer completeness fixture',
+  );
+  await assert.rejects(stat(join(installation, 'previous-resources')), { code: 'ENOENT' });
   receipt.stage = 'reinstalling 1.0.0 while it runs';
   await run(installers['1.0.0'], ['/S', `/D=${installation}`], {
     env: environment,
@@ -521,6 +559,8 @@ app.whenReady().then(async () => {
     customInstallDirectoryKeptOnUpdate: true,
     quitInstallStayedClosed: true,
     failedInstallPreserved: true,
+    incompleteRuntimeRejected: true,
+    previousRuntimeRestored: true,
     runningAppQuitByInstaller: true,
     updateStartedByApp: true,
     retiredFilesRemoved: true,

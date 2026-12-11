@@ -469,6 +469,7 @@ jobs:
         with:
           name: windows-startup
           path: |
+            dist/windows/windows-check.json
             dist/windows/windows-startup.json
             dist/windows/windows-startup.log
           if-no-files-found: ignore
