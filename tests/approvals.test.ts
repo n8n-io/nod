@@ -5676,10 +5676,10 @@ test(
             [randomUUID(), ownerId, scheduleId, randomUUID(), scheduled.turnId],
           );
           const turnIds = [scheduled.turnId];
-          const statusIds: string[] = [];
+          const messageIds: string[] = [];
           t.after(async () => {
-            if (statusIds.length)
-              await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [statusIds]);
+            if (messageIds.length)
+              await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [messageIds]);
             await db.pool.query(
               "UPDATE turns SET status='cancelled',finished_at=now() WHERE id=ANY($1::uuid[]) AND status IN ('queued','running','waiting')",
               [turnIds],
@@ -5700,7 +5700,7 @@ test(
             { approvalId: pending.id, approved: true },
           );
           const statusId = randomUUID();
-          statusIds.push(statusId);
+          messageIds.push(statusId);
           await db.pool.query(
             "INSERT INTO messages(id,owner_id,thread_id,role,text,delivered_channel,created_at) VALUES($1,$2,$3,'assistant','Synthetic status','whatsapp',now()+interval '1 second')",
             [statusId, ownerId, scheduled.threadId],
@@ -5723,15 +5723,17 @@ test(
             { approvalId: pending.id, approved: true },
           );
           await db.pool.query('DELETE FROM messages WHERE id=$1', [statusId]);
-          statusIds.pop();
+          messageIds.pop();
           const later = await begin('Synthetic later schedule', {
             source: 'schedule',
             channel: 'whatsapp',
           });
           turnIds.push(later.turnId);
+          const laterMessageId = randomUUID();
+          messageIds.push(laterMessageId);
           await db.pool.query(
             "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,created_at) VALUES($1,$2,$3,$4,'assistant','Synthetic later update',now()+interval '2 seconds')",
-            [randomUUID(), ownerId, scheduled.threadId, later.turnId],
+            [laterMessageId, ownerId, scheduled.threadId, later.turnId],
           );
           await finish(later.turnId, 'succeeded');
           assert.equal(
