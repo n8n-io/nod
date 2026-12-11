@@ -1,7 +1,7 @@
 import type { Composio } from '@composio/core';
 import { z } from 'zod';
 import type { InboxSnippet, InboxThread, SentEmail } from '../../ports/integrations.ts';
-import { mailbox, messageSchema, messageText } from './gmail-message.ts';
+import { mailbox, mailboxes, messageSchema, messageText } from './gmail-message.ts';
 
 type Client = Pick<Composio['tools'], 'proxyExecute'>;
 const messageList = (max: number) =>
@@ -167,9 +167,7 @@ export async function readSentEmails(
     if (!text) continue;
     emails.push({
       from: mailbox(values(message.data, 'from')[0] ?? '') ?? '',
-      to: [...values(message.data, 'to'), ...values(message.data, 'cc')]
-        .flatMap((value) => value.split(','))
-        .flatMap((value) => mailbox(value) ?? []),
+      to: [...values(message.data, 'to'), ...values(message.data, 'cc')].flatMap(mailboxes),
       automated: automated(message.data),
       text,
     });

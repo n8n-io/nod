@@ -58,6 +58,7 @@ import {
   type IntegrationService,
   type IntegrationSession,
 } from '../src/ports/integrations.ts';
+import { mailbox, mailboxes } from '../src/providers/composio/gmail-message.ts';
 import { createComposioProvider } from '../src/providers/composio/integrations.ts';
 import { createComposioProxy } from '../src/providers/composio/proxy.ts';
 import { logFailure, withFailureLog } from '../src/server/failure-log.ts';
@@ -16518,3 +16519,36 @@ test(
     assert.equal((await f.service.activitySources()).length, 0);
   },
 );
+
+test('sent email addresses survive commas inside quoted display names', () => {
+  assert.equal(mailbox('"Doe, Jane" <Jane@Example.test>'), 'jane@example.test');
+  assert.equal(mailbox('"Doe, Jane (Ops)" <jane@example.test> (team, west)'), 'jane@example.test');
+  assert.equal(mailbox('"<boss@example.test>" <jane@example.test>'), 'jane@example.test');
+  assert.equal(mailbox('Jane <jane@example.test>, Alex <alex@example.test>'), undefined);
+  assert.equal(mailbox('"Doe, Jane" <jane@outside.test> Alex <alex@example.test>'), undefined);
+  assert.equal(mailbox('"Doe, Jane <jane@example.test>'), undefined);
+  assert.equal(mailbox('Jane <"other"jane@example.test>'), undefined);
+  assert.equal(mailbox('Jane <old@example.test> <"jane"@example.test>'), undefined);
+  assert.equal(mailbox('"Broken <old@example.test> <@jane@example.test>'), undefined);
+  assert.equal(mailbox('"Doe\r\nBcc: x@example.test" <jane@example.test>'), undefined);
+  assert.deepEqual(
+    mailboxes('"Doe <boss@outside.test>, Jane" <jane@example.test>, "Ray; Sam" <sam@other.test>'),
+    ['jane@example.test', 'sam@other.test'],
+  );
+  assert.deepEqual(mailboxes('"Broken <x@outside.test>, jane@example.test'), [
+    'x@outside.test',
+    'jane@example.test',
+  ]);
+  assert.deepEqual(mailboxes('x@outside.test, "Broken <jane@example.test>'), [
+    'x@outside.test',
+    'jane@example.test',
+  ]);
+  assert.deepEqual(mailboxes('"Broken <old@example.test> <jane@example.test>, alex@example.test'), [
+    'jane@example.test',
+    'alex@example.test',
+  ]);
+  assert.deepEqual(mailboxes('x@outside.test, Jane (Ops <jane@example.test>, b@example.test'), [
+    'x@outside.test',
+    'b@example.test',
+  ]);
+});

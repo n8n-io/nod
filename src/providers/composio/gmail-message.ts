@@ -24,13 +24,59 @@ function withoutComments(value: string) {
   return plain;
 }
 
+function unquoted(value: string, split = false) {
+  const parts = [''];
+  let depth = 0;
+  let quoted = false;
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (char === '\\' && (depth > 0 || quoted)) {
+      index++;
+      continue;
+    }
+    if (quoted) {
+      if (char === '"') quoted = false;
+      if (split) parts[parts.length - 1] += char;
+      continue;
+    }
+    if (char === '"' && depth === 0) {
+      quoted = true;
+      parts[parts.length - 1] += split ? char : ' ';
+      continue;
+    }
+    if (char === '(') {
+      depth++;
+      continue;
+    }
+    if (char === ')') {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (depth > 0) continue;
+    if (split && char === ',') parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return quoted || depth ? undefined : parts;
+}
+
 export const mailbox = (value: string) => {
-  if (/[,;\r\n]/.test(value)) return;
-  const plain = withoutComments(value);
-  const bracketed = [...plain.matchAll(/<([^<>\s]+@[^<>\s]+)>/g)];
+  if (/[\r\n]/.test(value)) return;
+  const parsed = unquoted(value)?.[0];
+  const plain = parsed ?? (/[,;]/.test(value) ? undefined : withoutComments(value));
+  if (plain === undefined || /[,;]/.test(plain)) return;
+  if (parsed !== undefined && (plain.match(/<[^<>]*>/g)?.length ?? 0) > 1) return;
+  const bracketed = [
+    ...plain.matchAll(parsed === undefined ? /<([^<>\s]+@[^<>\s]+)>/g : /<([^<>\s@]+@[^<>\s]+)>/g),
+  ];
   const address = (bracketed.at(-1)?.[1] ?? plain).trim().toLowerCase();
   return z.email().max(320).safeParse(address).success ? address : undefined;
 };
+
+export const mailboxes = (value: string) =>
+  ((!/[\r\n]/.test(value) && unquoted(value, true)) || value.split(',')).flatMap(
+    (part) => mailbox(part) ?? [],
+  );
+
 const headerSchema = z.object({ name: z.string().max(100), value: z.string().max(8192) });
 export const messageSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/),
