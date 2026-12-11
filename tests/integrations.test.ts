@@ -8092,6 +8092,87 @@ test(
 );
 
 test(
+  'n8n sign-in names the address n8n gives for itself when it differs from the typed one',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t);
+    const ownerId = 'local-development';
+    const grantVault = await createAppGrantVault(f.pool, {
+      ownerId,
+      keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 1) },
+    });
+    const oauth = {
+      begin: async () => {
+        throw new Error(
+          'Only public HTTP and HTTPS destinations on ports 80 or 443 are permitted.',
+        );
+      },
+      finish: async () => {
+        throw new Error('No sign-in is expected.');
+      },
+      refresh: async () => {
+        throw new Error('No sign-in is expected.');
+      },
+    };
+    const transport = {
+      validateEndpoint: async () => {
+        throw new Error('Private network destinations are blocked.');
+      },
+      http: async () => {
+        throw new Error('Only the bound local transport may probe.');
+      },
+      listTools: async () => ({ tools: [] }),
+      callTool: async () => ({}),
+    };
+    const discovered = await createDiscoveredConnections(f.pool, {
+      ownerId,
+      baseUrl: 'http://127.0.0.1:4310',
+      grantVault,
+      transport,
+      oauth,
+      local: (origin) => {
+        const check = ownerAddress(origin);
+        return {
+          transport: {
+            ...transport,
+            validateEndpoint: async (endpoint: string) => (await check(endpoint)).url.href,
+            http: async () => ({
+              status: 200,
+              body: { resource: 'http://localhost:5678/mcp-server/http' },
+            }),
+          },
+          oauth,
+        };
+      },
+    });
+    const app = Fastify();
+    t.after(() => app.close());
+    discovered.registerRoutes(app);
+    const connect = async (instanceUrl: string) => {
+      const { url } = await discovered.signIn('n8n', {
+        threadId: randomUUID(),
+        turnId: randomUUID(),
+      });
+      const id = new URL(url, 'http://localhost').searchParams.get('connect');
+      return app.inject({
+        method: 'POST',
+        url: `/api/apps/discovery/${id}/instance`,
+        payload: { instanceUrl },
+      });
+    };
+    const network = await connect('http://192.168.1.4:5678');
+    assert.equal(network.statusCode, 502, network.body);
+    assert.match(network.body, /gives its address as localhost:5678/);
+    assert.match(network.body, /Only public HTTP and HTTPS destinations/);
+    assert.doesNotMatch(network.body, /did not answer/);
+    const loopback = await connect('http://127.0.0.1:5678');
+    assert.equal(loopback.statusCode, 502, loopback.body);
+    assert.match(loopback.body, /n8n did not answer at 127\.0\.0\.1:5678/);
+    assert.doesNotMatch(loopback.body, /gives its address/);
+  },
+);
+
+test(
   'native app setup reuses owned accounts unless another account is explicitly requested',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
