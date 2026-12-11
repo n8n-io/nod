@@ -906,7 +906,9 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                             {connection.managed
                               ? 'Server settings'
                               : connection.method === 'subscription'
-                                ? 'ChatGPT plan'
+                                ? connection.provider === 'anthropic'
+                                  ? 'Claude plan'
+                                  : 'ChatGPT plan'
                                 : connection.method === 'oauth'
                                   ? 'Connected with sign-in'
                                   : usesServerAddress(connection.provider)
