@@ -9089,7 +9089,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
-  test('chat removes a cached older reply quote when its target becomes hidden', async () => {
+  test('chat focuses grouped screenshots from quotes and removes quotes when their target becomes hidden', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -9133,12 +9133,28 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         text: 'Recent synthetic message', attachments: [],
         turnId: 'synthetic-recent-turn', createdAt: '2026-10-26T12:00:00Z',
       };
+      const screenshots = [1, 2].map(n => {
+        const id = '00000000-0000-4000-8000-00000000087' + n;
+        return {
+          id, role: 'assistant', text: '', turnId: 'synthetic-browser-turn',
+          createdAt: '2026-10-25T11:00:0' + n + 'Z',
+          attachments: [{ id, name: 'screen-' + n + '.png', mimeType: 'image/png',
+            size: 100, url: '/api/artifacts/' + id, source: 'browser_screenshot' }],
+        };
+      });
+      const screenshotReply = {
+        ...olderReply, id: '00000000-0000-4000-8000-000000000873',
+        replyToMessageId: screenshots[1].id,
+        replyTo: { id: screenshots[1].id, role: 'assistant', text: 'screen-2.png' },
+      };
       globalThis.fetch = async path => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
         if (path === '/api/speech') return Response.json({ transcription: true });
         if (path === '/api/messages/around/' + olderReply.id)
-          return Response.json([target, olderReply]);
+          return Response.json([...screenshots, screenshotReply, target, olderReply]);
+        if (path === '/api/messages/around/' + screenshots[1].id)
+          return Response.json(screenshots);
         if (String(path).startsWith('/api/messages?'))
           return Response.json({ messages: [], hasMore: false });
         throw new Error('Unexpected request: ' + path);
@@ -9166,6 +9182,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         for (let attempt = 0; attempt < 100 && !quote(); attempt++)
           await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
         assert.ok(quote(), 'Expected the older persisted reply quote to load');
+        const row = id => document.querySelector('[data-message-id="' + id + '"]');
+        assert.ok(row(screenshots[0].id));
+        assert.equal(row(screenshots[1].id), null);
+        await act(async () => row(screenshotReply.id).querySelector('.message-reply-quote').click());
+        for (let attempt = 0; attempt < 100 && document.activeElement !== row(screenshots[0].id); attempt++)
+          await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.equal(document.activeElement?.dataset.messageId, screenshots[0].id);
         state = { ...state, hiddenMessageCount: 1, hiddenMessageIds: [target.id] };
         await render();
         assert.ok(document.querySelector('[data-message-id="' + olderReply.id + '"]'));
