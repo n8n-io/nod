@@ -12491,6 +12491,232 @@ test('computer use keeps no focus session when the window cannot come to the fro
   );
 });
 
+test('computer use on macOS surfaces denied permissions and bounded diagnostics on global window inventory timeouts', async (t) => {
+  const unstable = {
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: {
+        kind: 'global_window_inventory_unstable',
+        last_code: 'TIMEOUT',
+        last_kind: 'global_window_owner_churn',
+        attempts: 9,
+        skipped: [{ app_name: 'PrivateVaultApp', title: 'Private Account Statement.pdf' }],
+        last_observed: { titles: ['Secret Tax Return.pdf'] },
+      },
+    },
+  };
+  const screenDenied = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        supported_surfaces: ['window', 'menubar'],
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+      },
+    },
+    'list-windows': unstable,
+  });
+  await assert.rejects(
+    screenDenied.helper.request({
+      op: 'screenshot',
+      app: 'Preview',
+      bundle: 'com.apple.Preview',
+      noSecureFocus: true,
+    }),
+    /PERM_DENIED:.*Screen Recording/i,
+  );
+  assert.equal(
+    (await screenDenied.calls()).some((call) => /^(find|screenshot) /.test(call)),
+    false,
+  );
+  await assert.rejects(
+    screenDenied.helper.request({
+      op: 'windows',
+      app: 'Preview',
+      bundle: 'com.apple.Preview',
+      pid: 501,
+    }),
+    (error) => {
+      assert.match(
+        error.message,
+        /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+      );
+      assert.match(error.message, /accessibility=granted/);
+      assert.match(error.message, /screen_recording=denied/);
+      assert.match(error.message, /last_kind=global_window_owner_churn/);
+      assert.match(error.message, /attempts=9/);
+      assert.match(error.message, /skipped=1/);
+      assert.doesNotMatch(
+        error.message,
+        /PrivateVaultApp|Private Account Statement|Secret Tax Return/,
+      );
+      return true;
+    },
+  );
+
+  const accessibilityDenied = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        supported_surfaces: ['window', 'menubar'],
+        permissions: {
+          accessibility: { state: 'denied' },
+          screen_recording: { state: 'granted' },
+        },
+      },
+    },
+    'list-windows': unstable,
+  });
+  await assert.rejects(
+    accessibilityDenied.helper.request({
+      op: 'windows',
+      app: 'Preview',
+      bundle: 'com.apple.Preview',
+      pid: 501,
+    }),
+    /PERM_DENIED:.*Accessibility/i,
+  );
+
+  const bundles = await mkdtemp(join(tmpdir(), 'nod-mac-bundles-'));
+  t.after(() => rm(bundles, { recursive: true, force: true }));
+  await mkdir(join(bundles, 'Preview.app', 'Contents', 'MacOS'), { recursive: true });
+  await mkdir(
+    join(bundles, 'Slack.app', 'Contents', 'Frameworks', 'Electron Framework.framework'),
+    {
+      recursive: true,
+    },
+  );
+  const background = await fakeDesktop(
+    t,
+    {
+      status: {
+        ok: true,
+        data: {
+          supported_surfaces: ['window', 'menubar'],
+          permissions: {
+            accessibility: { state: 'granted' },
+            screen_recording: { state: 'granted' },
+          },
+        },
+      },
+      'list-windows': unstable,
+      snapshot: {
+        ok: true,
+        data: {
+          complete: true,
+          window: { id: 'w-501', title: 'Quarterly.pdf' },
+          tree: {
+            role: 'window',
+            name: 'Quarterly.pdf',
+            children: [{ role: 'button', name: 'OK' }],
+          },
+        },
+      },
+      'click @sprev01:e2': refused(
+        'POLICY_DENIED',
+        'semantic action is unavailable and focus fallback is denied',
+        'not_delivered',
+      ),
+    },
+    {
+      processCommand: async (pid) =>
+        pid === 701
+          ? join(bundles, 'Slack.app', 'Contents', 'MacOS', 'Slack')
+          : join(bundles, 'Preview.app', 'Contents', 'MacOS', 'Preview'),
+    },
+  );
+  const snap = await background.helper.request({
+    op: 'snapshot',
+    app: 'Preview',
+    bundle: 'com.apple.Preview',
+  });
+  assert.deepEqual(snap.window, { id: 'w-501', title: 'Quarterly.pdf' });
+  await background.helper.request({
+    op: 'press',
+    ref: '@sprev01:e1',
+    app: 'Preview',
+    bundle: 'com.apple.Preview',
+    pid: 501,
+    window: 'w-501',
+  });
+  assert.ok((await background.calls()).includes('click @sprev01:e1'));
+
+  await assert.rejects(
+    background.helper.request({
+      op: 'press',
+      ref: '@sslack1:e1',
+      app: 'Slack',
+      bundle: 'com.tinyspeck.slackmacgap',
+      pid: 701,
+      window: 'w-701',
+    }),
+    /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+  );
+  await assert.rejects(
+    background.helper.request({
+      op: 'type',
+      ref: '@sslack1:e2',
+      app: 'Slack',
+      bundle: 'com.tinyspeck.slackmacgap',
+      pid: 701,
+      window: 'w-701',
+      role: 'textfield',
+      text: 'Hello',
+    }),
+    /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+  );
+  await assert.rejects(
+    background.helper.request({
+      op: 'press',
+      ref: '@sprev01:e3',
+      app: 'Preview',
+      bundle: 'com.apple.Preview',
+      window: 'w-501',
+    }),
+    /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+  );
+  assert.equal(
+    (await background.calls()).some((call) =>
+      /^(click @sslack1:e1|type @sslack1:e2|press cmd\+v|click @sprev01:e3)/.test(call),
+    ),
+    false,
+  );
+
+  await assert.rejects(
+    background.helper.request({
+      op: 'press',
+      ref: '@sprev01:e2',
+      app: 'Preview',
+      bundle: 'com.apple.Preview',
+      pid: 501,
+      window: 'w-501',
+    }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^POLICY_DENIED: semantic action is unavailable and focus fallback is denied/,
+      );
+      assert.match(
+        error.message,
+        /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+      );
+      assert.match(error.message, /accessibility=granted/);
+      assert.match(error.message, /last_kind=global_window_owner_churn/);
+      assert.match(error.message, /attempts=9/);
+      assert.match(error.message, /skipped=1/);
+      assert.doesNotMatch(
+        error.message,
+        /PrivateVaultApp|Private Account Statement|Secret Tax Return/,
+      );
+      return true;
+    },
+  );
+});
+
 async function updateDownloadFixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'nod-update-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));

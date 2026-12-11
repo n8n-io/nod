@@ -67,6 +67,9 @@ const targeted = new Set<Action>([
 ]);
 const beforeDelivery =
   /^(OWNER_ACTIVE|STALE_REF|ACTION_NOT_SUPPORTED|POLICY_DENIED|AMBIGUOUS_TARGET|PERM_DENIED|STOPPED|INVALID):/;
+const inventoryUnstable = (error: unknown) =>
+  error instanceof Error &&
+  /^TIMEOUT:.*global application window inventory did not stabilize/i.test(error.message);
 const step = (action: Action) => action.slice('COMPUTER_'.length).toLowerCase();
 export const computerInternalArgs = ['pid', 'ref', 'window', 'windowBinding'];
 export const computerRequestArgs = [
@@ -471,7 +474,15 @@ export function createComputerUse(
 
   function remember(root: string, entries: Array<[string, Control]>) {
     const current = forRoot(controls, root, () => new Map<string, Control>());
-    for (const [key, value] of entries) current.set(key, value);
+    for (const [key, value] of entries) {
+      const existing = current.get(key);
+      current.set(
+        key,
+        existing && !value.menu && !existing.menu && !value.windowId && existing.windowId
+          ? { ...value, windowId: existing.windowId, window: value.window || existing.window }
+          : value,
+      );
+    }
     for (const key of current.keys()) {
       if (current.size <= refLimit) break;
       current.delete(key);
@@ -600,7 +611,7 @@ export function createComputerUse(
     allowed(app, keptOut, acting);
     granted(root, app);
     unique(apps, app);
-    return windowsOf(app, signal);
+    return app;
   }
 
   function unique(apps: App[], app: Identity) {
@@ -663,11 +674,14 @@ export function createComputerUse(
     }
     if (targeted.has(action)) {
       const found = targetOf(root, input.ref!, keptOut);
+      if (!found.menu && !found.windowId)
+        throw new IntegrationError(
+          `Nod does not know which window holds that ${found.app} control. Take a new snapshot.`,
+          409,
+        );
       const node = await live(found, input.ref!, signal);
       const app = await appFor(root, found.pid!, keptOut, true, signal);
-      const chosen = found.menu ? undefined : (found.windowId ?? shownWindow(app)?.id);
-      if (!chosen && !found.menu)
-        throw new IntegrationError(`${found.app} has no open window.`, 409);
+      const chosen = found.menu ? undefined : found.windowId;
       return {
         ...input,
         app: { bundle: found.bundle, name: found.app },
@@ -676,7 +690,7 @@ export function createComputerUse(
           ? { replacesText: replacesText(action, node, selectedByNod(root, found.bundle)) }
           : {}),
         ...(action !== 'COMPUTER_FOCUS'
-          ? await windowContext(app, chosen, signal, false, !chosen && found.menu, {
+          ? await windowContext(app, chosen, signal, false, found.menu, {
               role: found.role,
               name: found.name,
             })
@@ -702,9 +716,22 @@ export function createComputerUse(
       };
     }
     if (input.menu) return { ...base, menu: true, windowTitle: 'menu bar' };
+    let windows: Window[] | undefined;
+    try {
+      windows = (await windowsOf(app, signal)).windows;
+    } catch (error) {
+      if (!observing.has(action) || !inventoryUnstable(error)) throw error;
+    }
+    if (!windows)
+      return {
+        ...base,
+        menu: false,
+        ...(input.window ? { window: input.window } : {}),
+        windowTitle: '',
+      };
     const chosen = input.window
-      ? app.windows?.find((item) => item.id === input.window)
-      : shownWindow(app);
+      ? windows.find((item) => item.id === input.window)
+      : shownWindow({ ...app, windows });
     if (!chosen)
       throw new IntegrationError(
         input.window
@@ -732,6 +759,24 @@ export function createComputerUse(
     return { ...visible, step: step(action) };
   }
 
+  function withWindow(
+    prepared: ComputerPrepared,
+    foundWindow: { id?: string; title?: string } | undefined,
+    tree?: Node,
+    menu = false,
+  ): ComputerPrepared {
+    return {
+      ...prepared,
+      ...(!prepared.window && !menu && foundWindow?.id ? { window: foundWindow.id } : {}),
+      ...(!prepared.windowTitle && !menu
+        ? {
+            windowTitle:
+              foundWindow?.title || (tree?.role === 'window' && tree.name ? tree.name : ''),
+          }
+        : {}),
+    };
+  }
+
   async function snapshot(
     root: string,
     app: App,
@@ -747,11 +792,12 @@ export function createComputerUse(
       ...(prepared.ref ? { ref: prepared.ref } : {}),
       ...(menu && !prepared.ref ? { menu: true } : {}),
     };
-    let rendered = renderComputerTree(
-      ((await ask(request, signal)) as { tree?: Node }).tree,
-      Boolean(request.menu),
-      mac,
-    );
+    const read = (await ask(request, signal)) as {
+      tree?: Node;
+      window?: { id?: string; title?: string };
+    };
+    const target = withWindow(prepared, read.window, read.tree, menu);
+    let rendered = renderComputerTree(read.tree, Boolean(request.menu), mac);
     let note = '';
     if (rendered.truncated && !prepared.ref && !menu) {
       rendered = renderComputerTree(
@@ -764,9 +810,9 @@ export function createComputerUse(
     }
     remember(
       root,
-      rendered.refs.map((node) => [node.ref_id, control(app, prepared, node, menu)]),
+      rendered.refs.map((node) => [node.ref_id, control(app, target, node, menu)]),
     );
-    return { window: prepared.windowTitle ?? '', tree: note + redactSecretText(rendered.text) };
+    return { window: target.windowTitle ?? '', tree: note + redactSecretText(rendered.text) };
   }
 
   function control(app: App, prepared: ComputerPrepared, node: Node, menu = false): Control {
@@ -785,7 +831,7 @@ export function createComputerUse(
   }
 
   async function find(root: string, app: App, prepared: ComputerPrepared, signal?: AbortSignal) {
-    const { matches = [] } = (await ask(
+    const read = (await ask(
       {
         op: 'find',
         app: app.name,
@@ -795,13 +841,15 @@ export function createComputerUse(
         ...(prepared.role ? { role: prepared.role } : {}),
       },
       signal,
-    )) as { matches?: Node[] };
+    )) as { matches?: Node[]; window?: { id?: string; title?: string } };
+    const matches = read.matches ?? [];
+    const target = withWindow(prepared, read.window);
     const shownMatches = matches.filter((node) => node.ref_id).slice(0, findLimit);
     const rendered = shownMatches.map((node) => renderComputerTree(node, false, mac));
     remember(
       root,
       rendered.flatMap(({ refs }) =>
-        refs.map((node): [string, Control] => [node.ref_id, control(app, prepared, node)]),
+        refs.map((node): [string, Control] => [node.ref_id, control(app, target, node)]),
       ),
     );
     const more =
@@ -809,7 +857,7 @@ export function createComputerUse(
         ? `\n${matches.length - shownMatches.length} more matches; narrow the search.`
         : '';
     return {
-      window: prepared.windowTitle ?? '',
+      window: target.windowTitle ?? '',
       matches: redactSecretText(
         (rendered.map(({ text }) => text).join('\n') || 'Nothing matched.') + more,
       ),
@@ -925,6 +973,7 @@ export function createComputerUse(
             ref: prepared.ref,
             app: found.app,
             bundle: found.bundle,
+            ...(found.pid !== undefined ? { pid: found.pid } : {}),
             role: found.role,
             control: { role: found.role, name: found.name },
             ...(prepared.windowBinding
@@ -956,7 +1005,11 @@ export function createComputerUse(
       throw new IntegrationError('That app closed or changed since this step was checked.', 409);
     if (action === 'COMPUTER_SNAPSHOT') return () => snapshot(root, app, prepared, signal);
     if (action === 'COMPUTER_FIND') return () => find(root, app, prepared, signal);
-    const scope = { app: app.name, bundle: app.bundle, window: prepared.window };
+    const scope = {
+      app: app.name,
+      bundle: app.bundle,
+      ...(prepared.window ? { window: prepared.window } : {}),
+    };
     if (action === 'COMPUTER_SCREENSHOT')
       return () => ask({ op: 'screenshot', ...scope, noSecureFocus: true }, signal);
     checkedWindow(prepared);
@@ -966,6 +1019,7 @@ export function createComputerUse(
           op: 'key',
           keys: prepared.keys,
           ...scope,
+          pid: app.pid,
           expected: prepared.windowBinding!.state,
           expectedFocus: prepared.windowBinding!.focus,
           noSecureFocus: true,
