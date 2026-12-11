@@ -16487,6 +16487,44 @@ test(
 );
 
 test(
+  'a stoppable transaction uses the connection checks supported by its PostgreSQL server',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { transaction } = await import('../src/server/transaction.ts');
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    t.after(() => pool.end());
+    const client = await pool.connect();
+    let supported = true;
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL client_connection_check_interval='100ms'");
+    } catch (error) {
+      if ((error as { code?: string }).code !== '22023') throw error;
+      supported = false;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    const interval = await transaction(
+      async (tx) =>
+        (await tx.query('SHOW client_connection_check_interval')).rows[0]
+          .client_connection_check_interval,
+      pool,
+      new AbortController().signal,
+    );
+    assert.equal(interval, supported ? '100ms' : '0');
+    await assert.rejects(
+      transaction(
+        (tx) => tx.query("SET LOCAL statement_timeout='not a duration'"),
+        pool,
+        new AbortController().signal,
+      ),
+      { code: '22023' },
+    );
+  },
+);
+
+test(
   'a cancelled transaction stops waiting for a database connection and releases a late client',
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
@@ -16524,6 +16562,32 @@ test(
     assert.equal(ran, false);
   },
 );
+
+test('a transaction cancelled during startup never enters the work callback', async () => {
+  const { transaction } = await import('../src/server/transaction.ts');
+  const controller = new AbortController();
+  const reason = new Error('Synthetic Stop');
+  const client = {
+    async query() {
+      controller.abort(reason);
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const database = { connect: async () => client } as unknown as pg.Pool;
+  let entered = false;
+  await assert.rejects(
+    transaction(
+      async () => {
+        entered = true;
+      },
+      database,
+      controller.signal,
+    ),
+    (error) => error === reason,
+  );
+  assert.equal(entered, false);
+});
 
 test(
   'a silent database connection times out without replaying work, including a lost commit reply',
