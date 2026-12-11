@@ -5515,6 +5515,24 @@ test('rich feedback redaction handles embedded JSON, identifying addresses, enco
     `${'a.zz/'.repeat(6000)} then example.com:8443 and example.com./synthetic-chained?q=1 at example.com.`,
   );
   assert.ok(chained.endsWith(' then [host] and [url] at [host].'), chained.slice(-60));
+  const localHosts = createFeedbackRedactor({ secrets: [], profile: { names: [] } });
+  for (const host of [
+    'localhost:5678',
+    'localhost',
+    '127.0.0.1:8080',
+    '10.1.2.3',
+    '[fd00::1]:8080',
+    '[fe80::1%en0]:8080',
+    '[fe80::1%25en0]',
+  ]) {
+    const masked = localHosts.text(`Fetch ${host}/synthetic-private?q=1 failed with HTTP 502.`);
+    assert.ok(!masked.includes('synthetic-private'), masked);
+    assert.ok(masked.startsWith('Fetch [') && masked.endsWith('] failed with HTTP 502.'), masked);
+  }
+  assert.equal(
+    localHosts.text('Listening on localhost:5678 and 127.0.0.1:5678.'),
+    'Listening on localhost:5678 and 127.0.0.1:5678.',
+  );
   const concealedType = createFeedbackRedactor({ secrets: ['image'], profile: { names: [] } });
   assert.ok(
     !JSON.stringify(concealedType.value({ type: 'image', data: 'c3ludGhldGljIGltYWdl' })).includes(
