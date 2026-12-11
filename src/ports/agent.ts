@@ -417,6 +417,7 @@ export interface AgentSession {
     images: AgentImage[],
     audio?: AgentAudioInput,
     stablePrefixes?: string[],
+    afterCompaction?: string,
   ): Promise<void>;
   abort(): void | Promise<void>;
   dispose(): void | Promise<void>;

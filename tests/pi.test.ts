@@ -6653,6 +6653,114 @@ test('owner context stays out of the system prompt and compaction summaries and 
   assert.equal(recorded[0].metadata.session_id, execution.sessionId);
 });
 
+test('a compaction before or during a turn adds back the memory evidence its request left out', async (t) => {
+  const { createServer } = await import('node:http');
+  const { memoryEvidenceSource, untrustedBlock } = await import('../src/shared/untrusted.ts');
+  const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
+  const bodies: unknown[] = [];
+  let promptTokens = 12_000;
+  let contextLength = 200_000;
+  const server = createServer((request, response) => {
+    const parts: Buffer[] = [];
+    request.on('data', (part) => parts.push(part));
+    request.on('end', () => {
+      const send = (value: unknown) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(value));
+      };
+      if (request.url === '/v1/models') return send({ data: [{ id: 'fixture-agent:8b' }] });
+      if (request.url === '/api/version') return send({ version: '0.0.0' });
+      if (request.url === '/api/show')
+        return send({
+          capabilities: ['completion', 'tools'],
+          model_info: { 'llama.context_length': contextLength },
+        });
+      if (request.url !== '/v1/chat/completions') {
+        response.writeHead(404);
+        return response.end();
+      }
+      bodies.push(JSON.parse(Buffer.concat(parts).toString()));
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        chunk({
+          id: 'fixture',
+          choices: [{ index: 0, delta: { role: 'assistant', content: 'Synthetic reply' } }],
+        }) +
+          chunk({
+            id: 'fixture',
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+            usage: {
+              prompt_tokens: promptTokens,
+              completion_tokens: 2,
+              total_tokens: promptTokens + 2,
+            },
+          }) +
+          'data: [DONE]\n\n',
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address() as import('node:net').AddressInfo;
+  const credential = { type: 'endpoint' as const, url: `http://127.0.0.1:${address.port}/v1` };
+  const [wide] = await createPiModelBackend().catalog('compatible', 'api_key', credential);
+  contextLength = 20_000;
+  const [narrow] = await createPiModelBackend().catalog('compatible', 'api_key', credential);
+  const recorded: import('../src/ports/traces.ts').ModelTrace[] = [];
+  const sessionRoot = await mkdtemp(join(tmpdir(), 'nod-pi-earlier-memory-'));
+  const execution = fakeExecution(randomUUID(), randomUUID());
+  const earlier = untrustedBlock(memoryEvidenceSource, 'Dentist fixture: Dr. Example');
+  const turn = async (definition: typeof wide, index: number) => {
+    const agent = createPiAgent({
+      provider: 'compatible',
+      resolve: async () => ({
+        provider: 'compatible',
+        method: 'api_key',
+        definition,
+        effort: 'off',
+        read: async () => credential,
+      }),
+      sessionRoot,
+      traces: { active: () => true, record: (trace) => recorded.push(trace) },
+    });
+    t.after(() => agent.dispose());
+    const start = bodies.length;
+    const session = await agent.open({
+      ...execution,
+      systemPrompt: 'Synthetic instructions',
+      workspace: recordingWorkspace().workspace,
+      runTool: async (_name, _params, run) => run(),
+      tools: [],
+      shouldStop: () => false,
+      onEvent: () => {},
+    });
+    await session.prompt(
+      `Synthetic request ${index}: ${'filler words '.repeat(1000)}`,
+      [],
+      undefined,
+      undefined,
+      earlier,
+    );
+    await session.dispose();
+    return bodies.slice(start).map((body) => JSON.stringify(body));
+  };
+
+  for (const index of [1, 2]) {
+    const bodies = await turn(wide, index);
+    assert.equal(bodies.length, 1);
+    assert.ok(!bodies[0].includes('Dr. Example'));
+  }
+  promptTokens = 100;
+  const compacted = await turn(narrow, 3);
+  assert.ok(compacted.length > 1);
+  assert.ok(compacted.at(-1)!.includes('Synthetic request 3'));
+  assert.ok(compacted.at(-1)!.includes('Dr. Example'));
+  const next = await turn(narrow, 4);
+  assert.equal(next.length, 1);
+  assert.ok(!next[0].includes('Dr. Example'));
+  assert.ok(!JSON.stringify(recorded).includes('Dr. Example'));
+});
+
 test('Pi compacts at its threshold with the lowest supported summary effort', async (t) => {
   const { createServer } = await import('node:http');
   const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;

@@ -123,7 +123,11 @@ export function prepareSentMemory(
   brief: MemoryBrief,
   mode: 'reuse' | 'record' | 'skip',
   store: SentMemoryStore = defaultSentMemory,
-): { brief: MemoryBrief & { alreadyInConversation?: number }; commit: () => void } {
+): {
+  brief: MemoryBrief & { alreadyInConversation?: number };
+  earlier?: string;
+  commit: () => void;
+} {
   if (mode === 'skip') {
     store.delete(sessionId);
     return { brief: memoryForPrompt(brief, 32_000) as MemoryBrief, commit: () => {} };
@@ -145,8 +149,24 @@ export function prepareSentMemory(
     if (original) added.push(factKey(original));
   }
   for (const message of result.messages) added.push(`m|${message.id}`);
+  const earlier = {
+    ...brief,
+    facts: brief.facts.filter((note) => !facts.includes(note)),
+    messages: brief.messages.filter((message) => !messages.includes(message)),
+    searches: [],
+  };
   return {
     brief: omitted ? { ...result, alreadyInConversation: omitted } : result,
+    ...(omitted
+      ? {
+          earlier: JSON.stringify({
+            memoryForThisRequest: untrustedBlock(
+              memoryEvidenceSource,
+              JSON.stringify(memoryForPrompt(earlier, 32_000)),
+            ),
+          }),
+        }
+      : {}),
     commit: () => {
       const next = previous ? new Set(previous) : new Set<string>();
       for (const key of added) next.add(key);

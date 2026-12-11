@@ -391,6 +391,25 @@ function ownerContextCopies(ownerContext: string | undefined) {
   };
 }
 
+function earlierMemory(memory: { earlier?: string; compacted?: boolean }) {
+  return (pi: ExtensionAPI) =>
+    pi.on('context', ({ messages }) => {
+      if (!memory.compacted || !memory.earlier) return;
+      return {
+        messages: [
+          ...messages,
+          {
+            role: 'custom' as const,
+            customType: 'nod-earlier-memory',
+            content: memory.earlier,
+            display: false,
+            timestamp: Date.now(),
+          },
+        ],
+      };
+    });
+}
+
 function normalizeToolSchemas(pi: ExtensionAPI) {
   pi.on('context_with_system', ({ messages }) => ({
     messages: messages.map((message) =>
@@ -717,6 +736,7 @@ export function createPiAgent(options: {
         prior.length > 0 &&
         (cold || priorTokens > budget.compaction.keepRecentTokens);
       const cached: { owner?: string; stable?: string[] } = { owner: input.ownerContext };
+      const memory: { earlier?: string; compacted?: boolean } = {};
       const keepCache =
         restart &&
         model.api === 'anthropic-messages' &&
@@ -963,6 +983,7 @@ export function createPiAgent(options: {
               ]
             : []),
           ownerContextCopies(input.ownerContext),
+          earlierMemory(memory),
           (pi: ExtensionAPI) =>
             pi.on('session_before_compact', async ({ preparation, customInstructions, signal }) => {
               const selected = readsNativeAudio(model)
@@ -1339,6 +1360,7 @@ export function createPiAgent(options: {
         if (event.type === 'compaction_start')
           compaction = { id: randomUUID(), started: performance.now(), requests: [] };
         if (event.type === 'compaction_end') {
+          if (event.result) memory.compacted = true;
           settings.applyOverrides({ compaction: budget.compaction });
           const target = readsNativeAudio(model) ? (connection?.textModel ?? model) : model;
           const error = compaction?.error ?? event.errorMessage;
@@ -1537,8 +1559,9 @@ export function createPiAgent(options: {
         readsImages: model.input.includes('image'),
         readsAudio: readsNativeAudio(model) && Boolean(input.readAudio),
         compactContext: budget.compact,
-        async prompt(text, images, audio, stablePrefixes) {
+        async prompt(text, images, audio, stablePrefixes, afterCompaction) {
           cached.stable = stablePrefixes;
+          if (afterCompaction) memory.earlier = afterCompaction;
           const owner = input.ownerContext;
           const copy = manager.buildSessionContext().messages.findLast(isOwnerContext);
           if (owner && (copy as { content?: unknown } | undefined)?.content !== owner)
