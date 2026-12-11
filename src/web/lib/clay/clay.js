@@ -1269,6 +1269,7 @@ function startInit() {
       return;
     }
     glCanvas.addEventListener('webglcontextlost', fail);
+    const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const vs = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vs, VERT);
     gl.compileShader(vs);
@@ -1279,7 +1280,6 @@ function startInit() {
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    const parallel = gl.getExtension('KHR_parallel_shader_compile');
     if (!parallel) {
       finishProgram(prog, vs, fs);
       return;
