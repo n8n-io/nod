@@ -2487,6 +2487,151 @@ test('Feishu sends short approvals and choices as cards and everything else as t
   assert.ok('markdown' in sent[3]!);
 });
 
+test('Feishu draws visual replies as one card and falls back to text only when Feishu refuses it', async () => {
+  const sent: Parameters<FeishuChannel['send']>[1][] = [];
+  let refuse: 'format' | 'timeout' | undefined;
+  const send: FeishuChannel['send'] = async (_to, input) => {
+    if ('card' in input && refuse === 'format')
+      throw new LarkChannelError('format_error', 'Failed to create card content', {
+        cause: { response: { status: 400, data: { code: 230099 } } },
+      });
+    if ('card' in input && refuse === 'timeout')
+      throw new LarkChannelError('send_timeout', 'Request timeout');
+    sent.push(input);
+    return { messageId: `om_${sent.length}` };
+  };
+  const cardOf = (index: number) => JSON.stringify((sent[index] as { card: object }).card);
+  const base = { channelId: 'feishu', accountId: 'cli_fixture', threadId: 'oc_private' };
+  const list: Presentation = {
+    version: 1,
+    type: 'items',
+    title: 'Synthetic dinner',
+    sources: [{ label: 'Synthetic guide', url: 'https://example.com/guide' }],
+    items: [
+      {
+        title: 'Synthetic bistro <at id=all></at>',
+        detail: 'Ask for <font color=red>the terrace</font> and [x](https://evil.example)',
+        url: 'https://example.com/bistro',
+      },
+      { title: 'Synthetic cafe' },
+      { title: 'Synthetic noodles' },
+    ],
+  };
+  const presentation = { value: list, text: 'Synthetic dinner\nSynthetic bistro' };
+  const feishu = feishuFixture(send, undefined, '2', {
+    locale: async () => 'zh-CN',
+    tapWaitMs: 100,
+  });
+  await feishu.transport.poll!(async () => {});
+  assert.equal(feishu.transport.channels[0]!.presentations, true);
+
+  assert.deepEqual(await feishu.transport.post({ ...base, text: 'Three options.', presentation }), {
+    id: 'om_1',
+    ids: ['om_1'],
+  });
+  assert.equal(sent.length, 1);
+  assert.match(cardOf(0), /Three options\./);
+  assert.doesNotMatch(cardOf(0), /Synthetic dinner\\nSynthetic bistro/);
+  assert.doesNotMatch(cardOf(0), /<at |<font color=red>|\]\(https:\/\/evil/);
+  assert.match(cardOf(0), /&#60;at id=all&#62;/);
+  assert.match(cardOf(0), /来源/);
+
+  const interaction = {
+    id: randomUUID(),
+    options: [
+      { label: 'Synthetic bistro' },
+      { label: 'Synthetic cafe' },
+      { label: 'Synthetic noodles' },
+    ],
+  };
+  const asked = {
+    ...presentation,
+    choices: '1. Synthetic bistro\n2. Synthetic cafe\n3. Synthetic noodles',
+  };
+  await feishu.transport.post({ ...base, text: 'Pick one.', presentation: asked, interaction });
+  assert.equal(cardOf(1).match(/"element_id":"nod_pick_\d"/g)?.length, 3);
+  assert.doesNotMatch(cardOf(1), /1\. Synthetic bistro\\n2\. Synthetic cafe/);
+  const tapped = feishu.tap('om_2', { nod: 'pick', id: interaction.id, index: 1 });
+  await feishu.transport.poll!(
+    async () => {},
+    undefined,
+    undefined,
+    undefined,
+    (choice) => choice.acknowledge('recorded'),
+  );
+  const rewritten = JSON.stringify((await tapped)?.card);
+  assert.doesNotMatch(rewritten, /nod_pick_/);
+  assert.match(rewritten, /card_item_2/);
+  assert.match(rewritten, /已选择：2\. Synthetic cafe/);
+
+  const earlier = feishuFixture(send);
+  assert.equal(earlier.transport.channels[0]!.presentations, true);
+  await earlier.transport.post({ ...base, text: 'Pick one.', presentation: asked, interaction });
+  assert.ok('card' in sent.at(-1)!);
+  assert.doesNotMatch(cardOf(sent.length - 1), /nod_pick_/);
+  assert.match(cardOf(sent.length - 1), /1\. Synthetic bistro\\n2\. Synthetic cafe/);
+
+  const report: Presentation = {
+    version: 1,
+    type: 'bug-report',
+    title: 'Synthetic report',
+    sources: [],
+    draftId: randomUUID(),
+    summary: 'Synthetic summary',
+  };
+  await feishu.transport.post({
+    ...base,
+    text: 'Draft ready.',
+    presentation: { value: report, text: 'Synthetic report\nSynthetic summary' },
+  });
+  assert.match(
+    (sent.at(-1) as { markdown: string }).markdown,
+    /Draft ready\.[\s\S]*Synthetic summary/,
+  );
+
+  const huge: Presentation = {
+    ...list,
+    items: Array.from({ length: 20 }, (_, index) => ({
+      title: `Synthetic place ${index}`,
+      facts: Array.from({ length: 12 }, (_, fact) => ({
+        label: `Fact ${fact}`,
+        value: 'v'.repeat(400),
+      })),
+    })),
+  };
+  await feishu.transport.post({
+    ...base,
+    text: 'Many places.',
+    presentation: { value: huge, text: 'Synthetic places' },
+  });
+  assert.match(
+    (sent.at(-1) as { markdown: string }).markdown,
+    /Many places\.[\s\S]*Synthetic places/,
+  );
+
+  refuse = 'format';
+  const before = sent.length;
+  await feishu.transport.post({ ...base, text: 'Three options.', presentation });
+  assert.equal(sent.length, before + 1);
+  assert.match(
+    (sent.at(-1) as { markdown: string }).markdown,
+    /Three options\.[\s\S]*Synthetic dinner/,
+  );
+  await feishu.transport.post({ ...base, text: 'Pick one.', presentation: asked });
+  assert.match(
+    (sent.at(-1) as { markdown: string }).markdown,
+    /Pick one\.[\s\S]*1\. Synthetic bistro[\s\S]*Synthetic dinner/,
+  );
+
+  refuse = 'timeout';
+  const beforeTimeout = sent.length;
+  await assert.rejects(
+    feishu.transport.post({ ...base, text: 'Three options.', presentation }),
+    /Feishu delivery failed/,
+  );
+  assert.equal(sent.length, beforeTimeout);
+});
+
 test('Feishu answers a tap within the time limit and updates the card when the answer is late', async () => {
   const send: FeishuChannel['send'] = async () => ({ messageId: 'om_question' });
   const base = { channelId: 'feishu', accountId: 'cli_fixture', threadId: 'oc_private' };
@@ -2811,6 +2956,78 @@ test(
     });
     await channels.drain();
     assert.deepEqual(reacted, [[question, '👍']]);
+    await channels.close();
+  },
+);
+
+test(
+  'channels that draw visual cards get the card and its text version, and private links keep the filtered text',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { pool, threadId, create, receive, turnOf, transport } = await outboxFixture(t);
+    const posts: Parameters<MessagingTransport['post']>[0][] = [];
+    transport.post = async (input) => {
+      posts.push(input);
+      return { id: `provider-${posts.length}` };
+    };
+    const channels = await create();
+    await channels.drain();
+    receive('111', 'visual-request', '111');
+    await channels.drain();
+    const { turn_id: turnId } = await turnOf('visual-request');
+    const booking = (value: string): Presentation => ({
+      version: 1,
+      type: 'facts',
+      title: 'Synthetic booking',
+      sources: [],
+      items: [{ label: 'Check-in', value }],
+    });
+    const send = async (presentation: Presentation, choices?: AnswerChoices) => {
+      const before = posts.length;
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,presentation,answer_choices,created_at) VALUES($1,'local-development','assistant','Here it is.',$2,$3,$4,$5,now()+make_interval(secs=>$6))",
+        [
+          randomUUID(),
+          threadId,
+          turnId,
+          JSON.stringify(presentation),
+          choices ? JSON.stringify(choices) : null,
+          before + 1,
+        ],
+      );
+      await channels.drain();
+      await until(() => posts.length === before + 1);
+      return posts.at(-1)!;
+    };
+
+    const joined = await send(booking('21 December'));
+    assert.equal(joined.text, 'Here it is.\n\nSynthetic booking\nCheck-in: 21 December');
+    assert.equal(joined.presentation, undefined);
+
+    transport.channels[0]!.presentations = true;
+    const drawn = await send(booking('22 December'));
+    assert.equal(drawn.text, 'Here it is.');
+    assert.deepEqual(drawn.presentation, {
+      value: booking('22 December'),
+      text: 'Synthetic booking\nCheck-in: 22 December',
+    });
+
+    const filtered = await send(booking('http://127.0.0.1:4310/vault/fixture-entry'));
+    assert.equal(filtered.presentation, undefined);
+    assert.doesNotMatch(filtered.text, /127\.0\.0\.1|fixture-entry/);
+
+    await pool.query("UPDATE turns SET status='waiting',waiting_reason='question' WHERE id=$1", [
+      turnId,
+    ]);
+    const asked = await send(booking('23 December'), {
+      multiple: false,
+      options: [
+        { id: randomUUID(), label: 'Morning' },
+        { id: randomUUID(), label: 'Evening' },
+      ],
+    });
+    assert.equal(asked.text, 'Here it is.');
+    assert.equal(asked.presentation?.choices, '1. Morning\n2. Evening');
     await channels.close();
   },
 );

@@ -1,4 +1,5 @@
 import type { ChannelLinkStatus } from '../shared/contracts.ts';
+import type { Presentation } from '../shared/presentation.ts';
 
 export class MessagingConnectionError extends Error {}
 
@@ -18,6 +19,7 @@ export interface MessagingChannel {
   supportsAttachments?: boolean;
   buttons?: true;
   liveProgress?: true;
+  presentations?: true;
   available?: boolean;
   error?: string;
   presenceMs?: number;
@@ -128,6 +130,7 @@ export interface MessagingTransport {
     text: string;
     approval?: { approve: string; decline: string };
     interaction?: { id: string; options: Array<{ label: string }> };
+    presentation?: { value: Presentation; text: string; choices?: string };
     attachments?: MessagingAttachment[];
     replyToMessageId?: string;
     replyToText?: string;

@@ -1,5 +1,5 @@
 import { laterSupersedingTurnSql } from './turn-chain.ts';
-import { presentationSchema, presentationText } from '../shared/presentation.ts';
+import { type Presentation, presentationSchema, presentationText } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
@@ -531,7 +531,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     );
   }
 
-  function offers(channelId: string, capability: 'buttons' | 'liveProgress') {
+  function offers(channelId: string, capability: 'buttons' | 'liveProgress' | 'presentations') {
     updateConfiguration();
     return Boolean(channels.find((channel) => channel.id === channelId)?.[capability]);
   }
@@ -1503,6 +1503,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     }
     let text: string;
     let generated: string | undefined;
+    let presentation:
+      { value: Presentation; text: string; reply: string; choices?: string } | undefined;
     try {
       if (row.presentation && !row.text.trim()) {
         const input =
@@ -1519,7 +1521,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         generated = await presentChannelText(row.message_thread_id, input, options.present);
       }
       const visual = presentationSchema.safeParse(row.message_presentation);
-      const fallback = visual.success ? channelText(presentationText(visual.data)).text : '';
+      const flat = visual.success ? presentationText(visual.data) : '';
+      const fallback = flat ? channelText(flat).text : '';
       const choices = answerChoicesSchema.safeParse(row.answer_choices);
       const question = generated ?? row.text;
       text = await channelReply(
@@ -1533,6 +1536,22 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           fallbackText: fallback,
         },
       );
+      if (
+        visual.success &&
+        fallback &&
+        fallback === flat.trim() &&
+        offers(row.provider, 'presentations')
+      ) {
+        const reply = text === fallback ? '' : text;
+        const list = choices.success ? channelText(questionWithChoices('', choices.data)).text : '';
+        const split = list && reply.endsWith(`\n\n${list}`);
+        presentation = {
+          value: visual.data,
+          text: fallback,
+          reply: split ? reply.slice(0, -list.length).trimEnd() : reply,
+          ...(split ? { choices: list } : {}),
+        };
+      }
       if (fallback && text !== fallback) text = [text, fallback].filter(Boolean).join('\n\n');
     } catch (cause) {
       logFailure('channel_presentation_failed', cause);
@@ -1634,7 +1653,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           channelId: row.provider,
           accountId: row.account_id,
           threadId: row.thread_id,
-          text,
+          text: presentation && !approval ? presentation.reply : text,
+          ...(presentation && !approval
+            ? {
+                presentation: {
+                  value: presentation.value,
+                  text: presentation.text,
+                  ...(presentation.choices ? { choices: presentation.choices } : {}),
+                },
+              }
+            : {}),
           ...(approval
             ? {
                 approval:

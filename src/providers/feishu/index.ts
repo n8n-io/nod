@@ -31,6 +31,7 @@ import { feishuText } from '../chat-sdk/format.ts';
 import {
   feishuAnsweredCard,
   feishuApprovalCard,
+  feishuChoiceButtons,
   feishuChoiceCard,
   feishuChosenLabel,
   feishuLocale,
@@ -49,6 +50,7 @@ import {
   feishuReadLimited,
   feishuUploadBytes,
 } from './media.ts';
+import { feishuPresentationCard } from './presentation.ts';
 import { feishuEmojiType, feishuReaction } from './reactions.ts';
 
 type FeishuReactionItem = {
@@ -299,7 +301,7 @@ export function createFeishuTransport(options: {
     id: 'feishu',
     status: !enabled ? 'disabled' : configured ? 'configured' : 'setup_required',
     missing: enabled ? missing : [],
-    ...(configured ? { accountId: values.appId } : {}),
+    ...(configured ? { accountId: values.appId, presentations: true } : {}),
     allowedSenderIds: configured ? [values.allowedOpenId] : [],
     ...(configured ? { available: false } : {}),
     ...(upgraded ? { buttons: true, supportsAttachments: true, liveProgress: true } : {}),
@@ -608,6 +610,40 @@ export function createFeishuTransport(options: {
         );
         text = [text, notice ? feishuText(notice) : ''].filter(Boolean).join('\n\n');
       }
+      const choices = input.presentation?.choices ? feishuText(input.presentation.choices) : '';
+      if (input.presentation && !input.approval && !input.attachments?.length) {
+        const language = await (options.locale?.() ?? Promise.resolve(undefined)).then(
+          feishuLocale,
+          () => feishuLocale(undefined),
+        );
+        const buttons = upgraded && input.interaction ? feishuChoiceButtons(input.interaction) : [];
+        const card = feishuPresentationCard(
+          input.presentation.value,
+          buttons.length ? text : [text, choices].filter(Boolean).join('\n\n'),
+          language,
+          buttons,
+        );
+        if (card) {
+          let sent: { messageId: string } | undefined;
+          try {
+            sent = await sender().send(
+              input.threadId,
+              { card },
+              input.replyToMessageId ? { replyTo: input.replyToMessageId } : {},
+            );
+          } catch (error) {
+            if (!(error instanceof LarkChannelError && error.code === 'format_error'))
+              throw feishuFailure('Feishu delivery', error, secrets);
+          }
+          if (sent) {
+            if (!sent.messageId) throw new Error('Feishu delivery was not confirmed.');
+            remember(sent.messageId, card);
+            return { id: sent.messageId, ids: [sent.messageId] };
+          }
+        }
+      }
+      if (input.presentation)
+        text = [text, choices, feishuText(input.presentation.text)].filter(Boolean).join('\n\n');
       if (!text.trim() && !files.length) throw new Error('The Feishu message is empty.');
       const card =
         upgraded && !input.attachments?.length && text.length <= 3500

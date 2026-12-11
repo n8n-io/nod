@@ -133,20 +133,24 @@ export function feishuApprovalCard(markdown: string, labels: { approve: string; 
   ]);
 }
 
+export function feishuChoiceButtons(interaction: {
+  id: string;
+  options: Array<{ label: string }>;
+}) {
+  return interaction.options.slice(0, 6).map((option, index) =>
+    button(`nod_pick_${index}`, shorten(`${index + 1}. ${option.label}`, 60), {
+      nod: 'pick',
+      id: interaction.id,
+      index,
+    }),
+  );
+}
+
 export function feishuChoiceCard(
   markdown: string,
   interaction: { id: string; options: Array<{ label: string }> },
 ) {
-  return card(
-    markdown,
-    interaction.options.slice(0, 6).map((option, index) =>
-      button(`nod_pick_${index}`, shorten(`${index + 1}. ${option.label}`, 60), {
-        nod: 'pick',
-        id: interaction.id,
-        index,
-      }),
-    ),
-  );
+  return card(markdown, feishuChoiceButtons(interaction));
 }
 
 export function feishuAnsweredCard(

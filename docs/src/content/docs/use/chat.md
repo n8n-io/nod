@@ -94,7 +94,7 @@ Diagrams show each step with its details and label the connections between steps
 
 Numbers show in a comparison, with a bar for each value scaled within its row. A request about numbers stays focused on its data and any gaps. Ask for a forecast or an explanation of the numbers when you need further analysis.
 
-Telegram and WhatsApp receive the answer and visual details as text, with source links, even when the card has no accompanying message. Locations keep their marked map links. Routes keep their dates and travel times. Flights keep their separate journey details and booking references. Telegram and the WhatsApp QR connection also receive image attachments up to 50 MB each. The WhatsApp Cloud API receives PNG and JPEG images up to 5 MB each. If a file cannot be delivered in the channel, the answer points you back to nod to open it. Interactive visuals stay in nod's chat.
+Telegram and WhatsApp receive the answer and visual details as text, with source links, even when the card has no accompanying message. Locations keep their marked map links. Routes keep their dates and travel times. Flights keep their separate journey details and booking references. Telegram and the WhatsApp QR connection also receive image attachments up to 50 MB each. The WhatsApp Cloud API receives PNG and JPEG images up to 5 MB each. If a file cannot be delivered in the channel, the answer points you back to nod to open it. Interactive visuals stay in nod's chat. Feishu shows the answer as a Feishu card instead; see [Visual answers in Feishu](/use/channels/#visual-answers-in-feishu).
 
 ## Listen to audio
 
