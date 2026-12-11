@@ -729,6 +729,7 @@ export function createDefaultAdapters(
       resolve: (choice) => models.candidates(choice),
       provider,
       model,
+      ownerId,
       sessionRoot: join(dataRoot, 'sessions'),
       configRoot: join(dataRoot, 'pi'),
       traces,
