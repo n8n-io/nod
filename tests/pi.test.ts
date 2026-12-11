@@ -6507,6 +6507,129 @@ test(
   },
 );
 
+test('ChatGPT keeps the request prefix across deferred tools, memory extraction and session resume', async (t) => {
+  const credential = chatgptFixtureCredential();
+  const chat = 'gpt-6.2-sol';
+  const memory = 'gpt-6-luna';
+  const models = await createPiModelBackend({
+    fetch: async () =>
+      Response.json({ models: [chat, memory].map((slug) => ({ slug, visibility: 'list' })) }),
+  }).catalog('openai', 'subscription', credential);
+  const access = (id: string): ModelAccess => ({
+    provider: 'openai',
+    method: 'subscription',
+    definition: models.find(({ choice }) => choice.id === id)!,
+    effort: 'low',
+    read: async () => credential,
+  });
+  const bodies: Array<{
+    model: string;
+    input: Array<Record<string, unknown>>;
+    prompt_cache_key?: string;
+    tools?: unknown;
+    instructions?: string;
+  }> = [];
+  const calls = [
+    { name: 'nod_tool_search', arguments: JSON.stringify({ query: 'fixture_lookup', limit: 1 }) },
+    { name: 'fixture_lookup', arguments: '{}' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(url), 'https://api.openai.com/v1/responses');
+    const body = JSON.parse(String(init?.body));
+    const call = calls[bodies.length];
+    const index = bodies.push(body);
+    const text = body.model === memory ? '{"note":"Updated fixture note."}' : 'Synthetic answer.';
+    const item = call
+      ? { type: 'function_call', id: `fc_${index}`, call_id: `call_${index}`, ...call }
+      : {
+          type: 'message',
+          id: `msg_${index}`,
+          role: 'assistant',
+          content: [{ type: 'output_text', text }],
+        };
+    const events = [
+      { type: 'response.output_item.added', output_index: 0, item },
+      { type: 'response.output_item.done', output_index: 0, item },
+      {
+        type: 'response.completed',
+        response: { id: `resp_${index}`, status: 'completed', output: [item] },
+      },
+    ];
+    return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+  const sessionRoot = await mkdtemp(join(tmpdir(), 'nod-chatgpt-prefix-'));
+  t.after(() => rm(sessionRoot, { recursive: true, force: true }));
+  const agent = createPiAgent({
+    provider: 'openai',
+    sessionRoot,
+    resolve: async () => access(chat),
+  });
+  t.after(() => agent.dispose());
+  const threadId = randomUUID();
+  const errors: string[] = [];
+  let lookups = 0;
+  const turn = async (ownerContext: string) => {
+    const session = await agent.open({
+      ...fakeExecution(threadId),
+      newRequest: true,
+      ...sandbox,
+      systemPrompt: 'Use the synthetic lookup.',
+      ownerContext,
+      tools: [
+        {
+          name: 'fixture_lookup',
+          description: 'Look up the fixture.',
+          deferred: { namespace: 'fixture', description: 'Fixture tools.' },
+          parameters: Type.Object({}),
+          execute: async () => {
+            lookups++;
+            return { content: [{ type: 'text', text: 'Synthetic tool result.' }] };
+          },
+        },
+      ],
+      shouldStop: () => false,
+      onEvent: (event) => {
+        if (event.type === 'error') errors.push(event.message);
+      },
+    });
+    await session.prompt('Inspect the fixture.', []);
+    await session.dispose();
+  };
+  await turn('First fixture note.');
+  const curator = createPiMemoryCurator({
+    provider: 'openai',
+    resolve: async () => access(memory),
+  });
+  const updated = await curator.curate({
+    task: 'remember',
+    instructions: 'Return the fixture note as JSON.',
+    input: {},
+  });
+  assert.deepEqual(updated, { note: 'Updated fixture note.' });
+  await turn(updated.note);
+  assert.deepEqual(errors, []);
+  assert.equal(lookups, 1);
+  assert.deepEqual(
+    bodies.map((body) => body.model),
+    [chat, chat, chat, memory, chat],
+  );
+  const requests = bodies.filter((body) => body.model === chat);
+  assert.ok(requests[0].prompt_cache_key);
+  assert.notEqual(bodies[3].prompt_cache_key, requests[0].prompt_cache_key);
+  for (const [index, previous] of requests.slice(0, -1).entries()) {
+    const next = requests[index + 1];
+    assert.equal(next.prompt_cache_key, previous.prompt_cache_key);
+    assert.equal(next.instructions, previous.instructions);
+    assert.deepEqual(next.tools, previous.tools);
+    assert.deepEqual(next.input.slice(0, previous.input.length), previous.input);
+  }
+  assert.ok(
+    JSON.stringify(requests[3].input.slice(requests[2].input.length)).includes(updated.note),
+  );
+});
+
 test('owner context stays out of the system prompt and compaction summaries and is added only when it changes', async (t) => {
   const { createServer } = await import('node:http');
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
@@ -7709,6 +7832,7 @@ test('a long turn extends the previous request unchanged until Pi compacts, so p
     ...fakeExecution(randomUUID()),
     restricted: true,
     systemPrompt: 'Synthetic fixture instructions.',
+    ownerContext: 'Saved fixture preference.',
     workspace: recordingWorkspace().workspace,
     runTool: async (_name, _params, run) => run(),
     tools: [
@@ -7741,6 +7865,10 @@ test('a long turn extends the previous request unchanged until Pi compacts, so p
     return kept === JSON.stringify(previous.messages) ? [] : [index];
   });
   assert.ok(bodies.some(summary));
+  for (const body of bodies) {
+    const copies = JSON.stringify(body.messages).split('Saved fixture preference.').length - 1;
+    assert.equal(copies, summary(body) ? 0 : 1);
+  }
   assert.deepEqual(rewritten, []);
 });
 
