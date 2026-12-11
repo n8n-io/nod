@@ -14277,6 +14277,64 @@ test(
       assert.equal((await app.inject(`/api/trust/commands/${commandIds[3]}`)).statusCode, 404);
       const stopped = (await app.inject(`/api/trust/commands/${commandIds[4]}`)).json().command;
       assert.equal(stopped.state, 'interrupted');
+      await pool.query(
+        `INSERT INTO model_usage(id,owner_id,turn_id,cost_usd,details)
+         SELECT gen_random_uuid()::text,'owner',$1,0,details FROM jsonb_array_elements($2::jsonb) details`,
+        [
+          chat,
+          JSON.stringify([
+            {
+              model: 'cache-fixture',
+              provider: 'fixture',
+              inputTokens: 438,
+              cacheReadTokens: 10752,
+              cacheWriteTokens: 0,
+            },
+            {
+              model: 'cache-fixture',
+              provider: 'fixture',
+              inputTokens: 810,
+              cacheReadTokens: 100,
+              cacheWriteTokens: 90,
+            },
+            { model: 'cache-fixture', provider: 'fixture', inputTokens: 300 },
+            {
+              model: 'empty-fixture',
+              provider: 'fixture',
+              inputTokens: 0,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+            },
+          ]),
+        ],
+      );
+      const modelSteps = (await app.inject(`/api/trust/entries/${chat}/steps`)).json().steps;
+      assert.deepEqual(
+        modelSteps.find((step: TrustStep) => step.modelUsage?.cache?.read === 10752)?.modelUsage,
+        {
+          provider: 'fixture',
+          model: 'cache-fixture',
+          cache: { uncached: 438, read: 10752, write: 0 },
+        },
+      );
+      const scopedUsage = (await app.inject(`/api/trust/entries?session=${conversation}`)).json();
+      assert.deepEqual(
+        scopedUsage.cacheByModel.find(
+          (group: { model: string }) => group.model === 'cache-fixture',
+        ),
+        {
+          provider: 'fixture',
+          model: 'cache-fixture',
+          calls: 2,
+          uncached: 1248,
+          read: 10852,
+          write: 90,
+        },
+      );
+      assert.deepEqual(
+        (await app.inject(`/api/trust/entries?session=${foreign}`)).json().cacheByModel,
+        [],
+      );
       const exported = await app.inject('/api/trust/export');
       assert.equal(exported.statusCode, 200);
       const cells = (body: string) =>
@@ -14306,9 +14364,21 @@ test(
         })();
       const rows = cells(exported.body);
       assert.ok(rows.every((row) => row.length === rows[0]!.length));
+      const cacheRows = rows.filter((row) => row[13] === 'cache-fixture');
+      assert.deepEqual(cacheRows.map((row) => row.slice(14)).sort(), [
+        ['', '', '', ''],
+        ['438', '10752', '0', '96.1'],
+        ['810', '100', '90', '10'],
+      ]);
+      assert.deepEqual(rows.find((row) => row[13] === 'empty-fixture')?.slice(14), [
+        '0',
+        '0',
+        '0',
+        '',
+      ]);
       const commandRows = rows.slice(1).filter((row) => row[8]);
       assert.equal(commandRows.length, 4);
-      assert.deepEqual(commandRows.find((row) => row[9] === '3')?.slice(8), [
+      assert.deepEqual(commandRows.find((row) => row[9] === '3')?.slice(8, 12), [
         '\'@synthetic --arg "value"',
         '3',
         'finished',

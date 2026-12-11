@@ -24,6 +24,7 @@ import type { SpeechProvider } from '../ports/speech.ts';
 import type {
   TrustAction,
   TrustEntry,
+  ModelCacheTotal,
   TrustOutside,
   TrustStep,
   TrustView,
@@ -175,6 +176,14 @@ function presentStep(row: Record<string, any>): TrustStep {
   }
   if (row.kind === 'model') {
     const usage = row.usage ?? {};
+    const cache =
+      usage.cacheReadTokens != null || usage.cacheWriteTokens != null
+        ? {
+            uncached: usage.inputTokens ?? undefined,
+            read: usage.cacheReadTokens ?? undefined,
+            write: usage.cacheWriteTokens ?? undefined,
+          }
+        : undefined;
     const input =
       (Number(usage.inputTokens) || 0) +
       (Number(usage.cacheReadTokens) || 0) +
@@ -189,6 +198,7 @@ function presentStep(row: Record<string, any>): TrustStep {
     return {
       at,
       kind: 'model',
+      modelUsage: { provider: usage.provider, model: usage.model, cache },
       title: [modelKinds[usage.category], usage.model || 'Model'].filter(Boolean).join(' · '),
       ...(input || output || plan
         ? {
@@ -1131,10 +1141,25 @@ export function createLedger({
     return { entries, cursors };
   }
 
+  async function sessionCacheByModel(session: string) {
+    const { rows } = await pool.query<ModelCacheTotal>(
+      `SELECT m.details->>'provider' AS provider,m.details->>'model' AS model,count(*)::int AS calls,
+         sum(${tokens.input})::float8 AS uncached,sum(${tokens.cacheRead})::float8 AS read,
+         sum(${tokens.cacheWrite})::float8 AS write
+       FROM model_usage m JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+       WHERE m.owner_id=$1 AND u.session_id=$2 AND ${tokens.input} IS NOT NULL
+         AND ${tokens.cacheRead} IS NOT NULL AND ${tokens.cacheWrite} IS NOT NULL
+       GROUP BY 1,2 ORDER BY 1,2`,
+      [ownerId, session],
+    );
+    return rows;
+  }
+
   async function entries(before?: { at: string; id: string }, session?: string) {
     const { entries: rows, cursors } = await select({ before, session, limit: pageSize + 1 });
     const page = rows.slice(0, pageSize);
     return {
+      ...(session && !before ? { cacheByModel: await sessionCacheByModel(session) } : {}),
       entries: page,
       next: rows.length > pageSize ? (cursors[pageSize - 1] ?? null) : null,
     };
