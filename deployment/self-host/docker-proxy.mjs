@@ -37,6 +37,8 @@ export function createRuntimeProxy({
       } else if (method === 'POST' && create && [workspace, browser].includes(create[1])) {
         if (executions.size >= 4096) return response.writeHead(503).end();
         body = await readJson(await source);
+        const bot =
+          create[1] === workspace && /^(?:[1-9]\d{5,8}|1000000000):1003$/.test(body.User || '');
         const allowed = new Set([
           'User',
           'WorkingDir',
@@ -55,7 +57,8 @@ export function createRuntimeProxy({
           (body.Privileged !== undefined && body.Privileged !== false) ||
           (body.Detach !== undefined && body.Detach !== false) ||
           (body.Tty !== undefined && body.Tty !== false) ||
-          (body.Env !== undefined &&
+          (!bot &&
+            body.Env !== undefined &&
             body.Env !== null &&
             !(Array.isArray(body.Env) && !body.Env.length)) ||
           (body.DetachKeys !== undefined && body.DetachKeys !== '') ||
@@ -76,6 +79,8 @@ export function createRuntimeProxy({
               cmd !== JSON.stringify(['node', '/app/bridge.mjs', '--multiplex']))
           )
             return denied(response);
+        } else if (bot) {
+          if (!botCommand(body)) return denied(response);
         } else if (body.User === 'node') {
           if (
             body.WorkingDir !== '/var/tmp' &&
@@ -188,6 +193,24 @@ export function createRuntimeProxy({
   gateway.requestTimeout = 30_000;
   gateway.maxHeadersCount = 32;
   return gateway;
+}
+
+function botCommand(body) {
+  const home = /^HOME=((\/workspace\/[0-9a-f-]{36})\/bots\/[0-9a-f-]{36}\/\.home)$/.exec(
+    Array.isArray(body.Env) && typeof body.Env[0] === 'string' ? body.Env[0] : '',
+  );
+  return (
+    !!home &&
+    [home[2], '/var/tmp'].includes(body.WorkingDir) &&
+    JSON.stringify(body.Env) ===
+      JSON.stringify([
+        `HOME=${home[1]}`,
+        `NPM_CONFIG_PREFIX=${home[1]}/.local`,
+        `PIPX_HOME=${home[1]}/.local/pipx`,
+        `PIPX_BIN_DIR=${home[1]}/.local/bin`,
+        `PATH=${home[1]}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+      ])
+  );
 }
 
 function upgradeBody(request, socket, head) {

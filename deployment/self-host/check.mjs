@@ -269,6 +269,12 @@ try {
       assert.equal(result.exitCode,0);
       assert.equal(Buffer.concat(chunks).toString(),'synthetic-output');
       assert.equal(await readFile(path+'/probe.txt','utf8'),'synthetic-persistence');
+      const bot={id:${JSON.stringify(randomUUID())},uid:100007};
+      const botChunks=[];
+      const botSession=workspace.open({threadId:id,workspacePath:path,signal:new AbortController().signal,bot});
+      const botResult=await botSession.exec('id -u && printf %s "$HOME"',{onData:chunk=>botChunks.push(chunk)});
+      assert.equal(botResult.exitCode,0);
+      assert.equal(Buffer.concat(botChunks).toString(),'100007\\n/workspace/'+id+'/bots/'+bot.id+'/.home');
       await pool.query('CREATE TABLE nod_hosting_probe (value text NOT NULL)');
       await pool.query('INSERT INTO nod_hosting_probe VALUES ($1)',['synthetic-persistence']);
       await writeFile(root+'/hosting-probe','synthetic-persistence');
@@ -301,7 +307,7 @@ try {
     ).trim(),
   );
   console.log(
-    'Workspace execution, Chromium rendering, secret isolation, and private runtime network passed.',
+    'Workspace and bot execution, Chromium rendering, secret isolation, and private runtime network passed.',
   );
   const firstPostgres = (await compose('ps', '--quiet', 'postgres')).trim();
   const firstDirectory = directory;

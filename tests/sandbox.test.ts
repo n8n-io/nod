@@ -1268,6 +1268,52 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       ).status,
       201,
     );
+    const thread = randomUUID();
+    const launches: string[][] = [];
+    await runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: thread,
+      bot: { id: randomUUID(), uid: 100_007 },
+      args: ['/bin/true'],
+      spawn: (_command, dockerArgs, options) => {
+        launches.push(dockerArgs);
+        return spawn('/usr/bin/true', [], { ...options, stdio: 'pipe' });
+      },
+    }).catch(() => undefined);
+    const launch = launches[0]!;
+    const flag = (name: string) =>
+      launch.flatMap((value, index) => (launch[index - 1] === name ? [value] : []));
+    const botCommand = {
+      ...command,
+      User: flag('--user')[0],
+      WorkingDir: flag('--workdir')[0],
+      Env: flag('--env'),
+      Cmd: launch.slice(launch.indexOf('nod-workspace-fixture') + 1),
+    };
+    for (const WorkingDir of [`/workspace/${thread}`, '/var/tmp'])
+      assert.equal(
+        (await call('/containers/nod-workspace-fixture/exec', { ...botCommand, WorkingDir }))
+          .status,
+        201,
+      );
+    const otherThread = `/workspace/${randomUUID()}`;
+    for (const change of [
+      { Env: [...botCommand.Env, 'LD_PRELOAD=/tmp/synthetic.so'] },
+      { Env: botCommand.Env.map((value) => value.replace(`/workspace/${thread}`, otherThread)) },
+      { Env: botCommand.Env.map((value) => value.replace('/opt/nod-artifacts/bin', '/tmp')) },
+      { Env: botCommand.Env.slice(1) },
+      { Env: [] },
+      { WorkingDir: otherThread },
+      { WorkingDir: '/' },
+      { User: '100007:1002' },
+      { User: '24000:1003' },
+      { User: '0:1003' },
+    ])
+      assert.equal(
+        (await call('/containers/nod-workspace-fixture/exec', { ...botCommand, ...change })).status,
+        403,
+      );
+    assert.equal((await call('/containers/nod-browser-fixture/exec', botCommand)).status, 403);
     assert.equal(
       (
         await call('/containers/nod-browser-fixture/exec', {
