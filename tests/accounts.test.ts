@@ -6736,6 +6736,38 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     }
   });
 
+  test('a server-managed key that fails its check shows the reason until a retry succeeds', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    let accepted = false;
+    const backend = createPiModelBackend({
+      fetch: async () =>
+        accepted
+          ? Response.json({ data: [{ id: 'claude-opus-5-5' }] })
+          : Response.json({ error: { message: 'fixture key revoked' } }, { status: 401 }),
+    });
+    const key = 'fixture-managed-failing-key';
+    const service = await f.create('fixture-owner', backend, {
+      provider: 'anthropic',
+      credentials: { anthropic: { type: 'api_key', key } },
+    });
+    const [failed] = service.view().connections;
+    assert.equal(failed.managed, true);
+    assert.equal(failed.status, 'reconnect');
+    assert.ok(failed.issue?.reason);
+    assert.ok(!failed.issue.reason.includes(key));
+    await assert.rejects(service.refreshCatalog(failed.id));
+    assert.ok(service.view().connections[0].issue?.reason);
+    accepted = true;
+    await service.refreshCatalog(failed.id);
+    const [working] = service.view().connections;
+    assert.equal(working.status, 'connected');
+    assert.equal(working.issue, undefined);
+    accepted = false;
+    await assert.rejects(service.refreshCatalog(failed.id));
+    assert.equal(service.view().connections[0].issue, undefined);
+  });
+
   test('sign-in is single-use; refresh and removal serialize across service instances without restoring a removed key', async (t) => {
     const f = await fixture(t);
     let exchanges = 0;

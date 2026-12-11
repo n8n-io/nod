@@ -411,6 +411,7 @@ export function createModelService(options: {
   let checked: string | undefined;
   let pendingCheck: Promise<unknown> | undefined;
   let checkIssue: ModelIssue | undefined;
+  const managedIssues = new Map<ModelProvider, ModelIssue>();
   let checkAlternative: ModelSelection | undefined;
   let initialized = false;
   let selection: ModelSelection | null = null;
@@ -486,6 +487,7 @@ export function createModelService(options: {
       const value = row.managed ? options.bootstrap?.credentials[row.provider] : saved;
       const tag = credentialTag(value);
       const failed = failures(row, tag).sort(([, a], [, b]) => b.retryAt - a.retryAt);
+      const managedIssue = row.managed ? managedIssues.get(row.provider) : undefined;
       return {
         ...row,
         credentialTag: tag,
@@ -502,7 +504,9 @@ export function createModelService(options: {
               issues: Object.fromEntries(failed.map(([id, item]) => [id, { reason: item.reason }])),
               retry: Object.fromEntries(failed.map(([id, item]) => [id, item.retryAt])),
             }
-          : {}),
+          : managedIssue
+            ? { issue: managedIssue }
+            : {}),
       };
     });
     selection = state.selection;
@@ -1109,8 +1113,22 @@ export function createModelService(options: {
   async function refreshCatalog(id: string) {
     const row = rows.find((row) => row.id === id);
     if (!row) throw new ConnectionError('This model connection is unavailable.');
-    if (!row.managed) await read(id);
-    await updateCatalog(id);
+    if (!row.managed) {
+      await read(id);
+      return updateCatalog(id);
+    }
+    try {
+      await updateCatalog(id);
+      managedIssues.delete(row.provider);
+    } catch (error) {
+      if (row.status !== 'connected')
+        managedIssues.set(row.provider, {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      throw error;
+    } finally {
+      await reload();
+    }
   }
   function signInStatus(state: string) {
     const attempt = attempts.get(state);
@@ -1591,13 +1609,21 @@ export function createModelService(options: {
         if (!value) continue;
         const existing = rows.find((row) => row.provider === provider && row.managed);
         let definitions: ModelDefinition[] | undefined;
+        let reason: string | undefined;
         try {
           definitions = await catalog(provider as ModelProvider, 'api_key', value);
-        } catch {}
+        } catch (error) {
+          reason = error instanceof Error ? error.message : String(error);
+        }
         const connected =
           definitions !== undefined &&
           (definitions.length > 0 ||
             modelProviderInfo[provider as ModelProvider].speechOnly === true);
+        if (connected) managedIssues.delete(provider as ModelProvider);
+        else
+          managedIssues.set(provider as ModelProvider, {
+            reason: reason ?? 'This connection has no supported models.',
+          });
         await save(
           provider as ModelProvider,
           'api_key',

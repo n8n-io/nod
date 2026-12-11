@@ -4,6 +4,7 @@ import {
   Brain,
   Check,
   ChevronDown,
+  CircleAlert,
   ExternalLink,
   FileAudio,
   FileImage,
@@ -143,6 +144,12 @@ const modelPrice = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 0,
   maximumSignificantDigits: 4,
 });
+
+function serverSetting(provider: ModelProvider) {
+  if (provider === 'compatible') return 'OPENAI_COMPATIBLE_BASE_URL';
+  if (provider === 'bifrost') return 'BIFROST_BASE_URL';
+  return modelProviderInfo[provider].env;
+}
 
 function offersSignIn(provider: ModelProvider) {
   return (
@@ -783,8 +790,13 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   {accounts.length === 1
                     ? connectionName(accounts[0]!, true)
                     : `${accounts.length} connections`}
-                  {attention ? ' · Needs attention' : ''}
                 </span>
+                {attention && (
+                  <span className="model-service-attention">
+                    <CircleAlert size={12} aria-hidden="true" />
+                    Needs attention
+                  </span>
+                )}
               </div>
               <Button
                 type="button"
@@ -921,6 +933,12 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                                 </span>
                               );
                             })()}
+                          {connection.managed && (
+                            <span className="model-connection-meta">
+                              To remove it, delete <code>{serverSetting(connection.provider)}</code>{' '}
+                              from the server settings, then apply the change.
+                            </span>
+                          )}
                           {data.selection?.connectionId === connection.id && (
                             <span className="model-connection-meta model-connection-selected">
                               Current model:{' '}
