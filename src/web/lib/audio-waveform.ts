@@ -96,7 +96,7 @@ function boundedOpus(bytes: Uint8Array) {
       return false;
     ended = Boolean(flags & 4);
   }
-  return ended && packet > 2 && packetSize === 0 && durationMs > 0;
+  return packet > 2 && packetSize === 0 && durationMs > 0;
 }
 
 function boundedWav(bytes: Uint8Array, view: DataView) {
