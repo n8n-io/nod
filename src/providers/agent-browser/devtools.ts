@@ -842,9 +842,28 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
       throw new Error('The control could not be found.');
     },
     async fillTemporal(selector: string, value: string) {
-      const expression = `(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (!node || node.tagName !== 'INPUT' || !['date', 'time', 'datetime-local', 'month', 'week'].includes(node.type) || node.value === ${JSON.stringify(value)}) return false; const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set; if (setter) setter.call(node, ${JSON.stringify(value)}); else node.value = ${JSON.stringify(value)}; if (node.value !== ${JSON.stringify(value)}) return false; node.dispatchEvent(new Event('input', { bubbles: true })); node.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
-      const results = await everyFrame(expression);
-      return results.some((item) => item.value === true);
+      const fn = `function(selector, value) { const node = document.querySelector(selector); if (!node || node.tagName !== 'INPUT' || !['date', 'time', 'datetime-local', 'month', 'week'].includes(node.type) || node.value === value) return false; const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set; if (setter) setter.call(node, value); else node.value = value; if (node.value !== value) return false; node.dispatchEvent(new Event('input', { bubbles: true })); node.dispatchEvent(new Event('change', { bubbles: true })); return true; }`;
+      for (const session of [...sessions]) {
+        for (const frame of await tree(session).catch(() => [])) {
+          try {
+            const context = await world(session, frame.id);
+            const { result, exceptionDetails } = (await send(
+              'Runtime.callFunctionOn',
+              {
+                executionContextId: context,
+                functionDeclaration: fn,
+                arguments: [{ value: selector }, { value }],
+                returnByValue: true,
+              },
+              session,
+            )) as { result?: { value?: unknown }; exceptionDetails?: unknown };
+            if (!exceptionDetails && result?.value === true) return true;
+          } catch {
+            worlds.delete(`${session}:${frame.id}`);
+          }
+        }
+      }
+      return false;
     },
     async frameOrigins() {
       while (following.size) {

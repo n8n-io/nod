@@ -1282,21 +1282,21 @@ test('a card goes only into the approved fields on the approved sites and stays 
       (error: unknown) =>
         error instanceof BrowserActionError &&
         error.code === 'browser_card_frame_moved' &&
-        error.message.includes('https://lookalike-pay.fixture.test'),
+        error.detail ===
+          'Moved from https://1.1.1.1, https://ads.fixture.test, https://pay.fixture.test to https://lookalike-pay.fixture.test.',
     );
     model.frames[1]!.origin = 'https://pay.fixture.test';
-    let temporalExpression = '';
-    model.evaluate = (expression) => {
-      if (expression.includes("['date', 'time', 'datetime-local', 'month', 'week']")) {
-        temporalExpression = expression;
+    let temporalArgs: unknown[] = [];
+    model.callFunction = (declaration, args) => {
+      if (declaration.includes("['date', 'time', 'datetime-local', 'month', 'week']")) {
+        temporalArgs = args;
         return true;
       }
-      return '';
+      return false;
     };
     await computer.act('shop', { action: 'fill', selector: '#depart', text: '2027-01-28' });
-    assert.match(temporalExpression, /#depart/);
-    assert.match(temporalExpression, /2027-01-28/);
-    model.evaluate = undefined;
+    assert.deepEqual(temporalArgs, ['#depart', '2027-01-28']);
+    model.callFunction = undefined;
   } finally {
     await computer.dispose();
     await devtools.close();
@@ -4465,7 +4465,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
           (error: unknown) =>
             error instanceof BrowserActionError &&
             error.code === 'browser_card_frame_moved' &&
-            error.message.includes('http://localhost:'),
+            error.detail === `Moved from ${origin} to ${origin.replace('127.0.0.1', 'localhost')}.`,
         );
         await computer.act('private', { action: 'open', url: origin });
         const pixels = await computer.act('private', {
