@@ -205,6 +205,7 @@ function toolSchema(schema: unknown) {
 
 const imageStep = 8;
 const compactionMaxTokens = 8_192;
+const observerOutputTokens = 16_000;
 const warmCache = 5 * 60_000;
 const longCache = 55 * 60_000;
 
@@ -1264,7 +1265,16 @@ export function createPiAgent(options: {
 
       const stream = session.agent.streamFunction;
       session.agent.streamFunction = async (target, context, options) => {
-        const response = await stream(target, context, options);
+        const response = await stream(
+          target,
+          context,
+          input.restricted
+            ? {
+                ...options,
+                maxTokens: Math.min(options?.maxTokens ?? target.maxTokens, observerOutputTokens),
+              }
+            : options,
+        );
         if (compaction) compaction.requests.push(await response.result());
         return response;
       };
