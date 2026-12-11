@@ -1437,6 +1437,18 @@ test(
 
 test('Telegram voice, contact and location replies still send when the message they answer is gone', async () => {
   const delivered: string[] = [];
+  const contactPayloads: { phone_number: string; vcard: string }[] = [];
+  const contactFields = [
+    'VERSION:4.0',
+    'FN:Synthetic Contact',
+    'TEL;VALUE=uri:tel:+1-202-555-0123;ext=9',
+  ];
+  const extensionOnly = vcardOf(...contactFields);
+  const multiplePhones = vcardOf(
+    ...contactFields,
+    'TEL;VALUE=uri:tel:+1-202-555-0124',
+    'TEL;VALUE=uri:tel:+1-202-555-0125',
+  );
   let nextId = 500;
   const empty = { rows: [], rowCount: 0 };
   const pool = {
@@ -1448,6 +1460,7 @@ test('Telegram voice, contact and location replies still send when the message t
   const fakeFetch: typeof fetch = async (input, init) => {
     const method = String(input).split('/').at(-1)!;
     const body = init?.body;
+    if (method === 'sendContact') contactPayloads.push(JSON.parse(String(body)));
     const raw =
       body instanceof FormData
         ? body.get('reply_parameters')
@@ -1498,6 +1511,8 @@ test('Telegram voice, contact and location replies still send when the message t
           'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Synthetic Contact\r\nTEL:+34600000000\r\nEND:VCARD',
         ),
       ],
+      ['', attachment('multiple-phones.vcf', 'text/vcard', multiplePhones)],
+      ['', attachment('extension-only.vcf', 'text/vcard', extensionOnly)],
       [
         '',
         attachment(
@@ -1529,9 +1544,13 @@ test('Telegram voice, contact and location replies still send when the message t
     'sendAudio',
     'sendAudio',
     'sendContact',
+    'sendContact',
+    'sendDocument',
     'sendLocation',
     'sendVenue',
   ]);
+  assert.equal(contactPayloads[1].phone_number, '+1-202-555-0124');
+  assert.equal(contactPayloads[1].vcard, multiplePhones);
 });
 
 test('WhatsApp keeps a linked device through outages and stops after repeated 405s', async (t) => {
