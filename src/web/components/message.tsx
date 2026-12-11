@@ -659,6 +659,7 @@ export const MessageBubble = memo(function MessageBubble({
   const cardPick: CardPick | null =
     pickChoices.length && (!cardPickClosed || cardPickSent)
       ? {
+          answer: message.choiceAnswer?.text,
           chosen: answered.length ? answered : picked,
           written,
           multiple,
@@ -707,11 +708,22 @@ export const MessageBubble = memo(function MessageBubble({
                       : { choiceIds },
                 );
             if (!outcome) return;
+            const focused = articleElement.current?.contains(document.activeElement)
+              ? document.activeElement
+              : null;
             setSending(true);
             setError('');
             void outcome.then(
               (result) => {
                 setSending(false);
+                if (
+                  (result === true || result === 'unavailable') &&
+                  focused &&
+                  articleElement.current?.isConnected &&
+                  (document.activeElement === focused ||
+                    (document.activeElement === document.body && !focused.isConnected))
+                )
+                  articleElement.current.focus({ preventScroll: true });
                 if (result === true) {
                   setWritten('');
                   if (!chosen.length) setPicked([]);
