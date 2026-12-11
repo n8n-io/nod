@@ -21,6 +21,14 @@ Windows needs no permission. On Linux, the desktop's accessibility service must 
 
 Turning computer use off stops it at once and forgets every app Nod opened.
 
+## If a Mac window times out
+
+If a window inventory times out, Nod keeps the original error and reports the observed Accessibility and Screen Recording states. A timeout doesn't mean a permission was denied. `unknown` means Nod couldn't determine that permission's state.
+
+Check **System Settings**, **Privacy & Security** for a denied permission. Accessibility lets Nod read and use controls. Screen Recording is only needed for pictures. When Screen Recording is denied, Nod refuses a picture before capture.
+
+Nod can read a known window, saved control, or menu without listing windows again. Choosing a window without a saved target still needs a working inventory.
+
 ## Start with a request
 
 Tell Nod which app to use and what to do:

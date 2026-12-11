@@ -11262,6 +11262,7 @@ process.stdout.write(JSON.stringify(answer));
     ...options,
   });
   return {
+    binary,
     helper,
     presence,
     events,
@@ -11784,10 +11785,93 @@ test('computer use reports permission state on inventory failure without disclos
       assert.doesNotMatch(error.message, /synthetic private/);
       assert.match(error.message, /accessibility.{0,30}granted/i);
       assert.match(error.message, /screen.{0,30}denied/i);
+      assert.match(error.message, /"attempts":3/);
+      assert.match(error.message, /"last_code":"TIMEOUT"/);
+      assert.match(error.message, /"last_kind":"deadline"/);
       return true;
     },
   );
-  assert.equal((await desktop.calls()).filter((call) => call === 'status').length, 1);
+  assert.equal((await desktop.calls()).filter((call) => call.startsWith('status')).length, 1);
+});
+
+test('computer use diagnostics report unknown permission state without private native details when status fails or is malformed', async (t) => {
+  for (const status of [
+    refused('ERROR', 'synthetic private status failure'),
+    {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'synthetic private state' },
+          screen_recording: { state: 'synthetic private state' },
+        },
+      },
+    },
+  ]) {
+    const desktop = await fakeDesktop(t, {
+      status,
+      'list-windows': {
+        ok: false,
+        error: {
+          code: 'TIMEOUT',
+          message: 'Global application window inventory did not stabilize before deadline',
+          details: {
+            kind: 'global_window_inventory_unstable',
+            attempts: 'synthetic private count',
+            last_code: 'synthetic private code',
+            last_kind: 'synthetic private kind',
+            skipped: ['synthetic private app'],
+          },
+        },
+      },
+    });
+    await assert.rejects(
+      desktop.helper.request({ op: 'windows', app: 'Preview', pid: 7 }),
+      (error) => {
+        assert.match(error.message, /^TIMEOUT: Global application window inventory/);
+        assert.match(error.message, /Accessibility: unknown; Screen Recording: unknown/);
+        assert.doesNotMatch(error.message, /synthetic private|denied/);
+        return true;
+      },
+    );
+    assert.equal((await desktop.calls()).filter((call) => call.startsWith('status')).length, 1);
+  }
+});
+
+test('computer use Stop cancels its permission diagnostic subprocess and does not retry the failed operation', async (t) => {
+  const desktop = await fakeDesktop(t, {
+    'list-windows': {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: { kind: 'global_window_inventory_unstable' },
+      },
+    },
+  });
+  const source = await readFile(desktop.binary, 'utf8');
+  await writeFile(
+    desktop.binary,
+    source.replace(
+      'process.stdout.write(JSON.stringify(answer));',
+      "if (args[0] === 'status') setInterval(() => {}, 1000); else process.stdout.write(JSON.stringify(answer));",
+    ),
+  );
+  t.after(() => desktop.helper.cancel());
+  const pending = assert.rejects(
+    desktop.helper.request({ op: 'windows', app: 'Preview', pid: 7, step: 'diagnostic' }),
+    /STOPPED/,
+  );
+  await waitFor(
+    async () => assert.ok((await desktop.calls()).some((call) => call.startsWith('status'))),
+    { interval: 10 },
+  );
+  await desktop.helper.cancel('diagnostic');
+  await pending;
+  const commands = (await readFile(join(dirname(desktop.binary), 'log.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).args[0]);
+  assert.deepEqual(commands, ['list-windows', 'status']);
 });
 
 test('computer use refuses a screenshot before capture when Screen Recording is denied', async (t) => {
