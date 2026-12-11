@@ -7420,6 +7420,52 @@ test('loaded tools stay available across turns until they are removed', async (t
   assert.equal(JSON.stringify(bodies[4]!.messages).split('Synthetic server guide.').length, 2);
 });
 
+test('rebasing a saved Pi session preserves its active compaction checkpoint and retained turns', async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const session = openLocalSession(f.directory);
+  session.appendMessage({
+    role: 'system',
+    content: 'Synthetic system prompt.',
+    sections: { fixture: 'Synthetic prompt section.' },
+    timestamp: 1,
+  });
+  const first = session.appendMessage({
+    role: 'user',
+    content: 'Synthetic retained request.',
+    timestamp: 2,
+  });
+  const answer = fauxAssistantMessage('Synthetic retained answer.');
+  session.appendMessage(answer);
+  session.appendCompaction('Synthetic superseded summary.', first, 4000);
+  session.appendMessage({
+    role: 'user',
+    content: 'Synthetic follow-up.',
+    timestamp: 3,
+  });
+  const details = { readFiles: ['synthetic-input.txt'], modifiedFiles: [] };
+  session.appendCompaction('Synthetic active summary.', first, 4000, details, true, answer.usage);
+  session.appendMessage(fauxAssistantMessage('Synthetic latest answer.'));
+  const messages = (manager: SessionManager) =>
+    manager
+      .buildSessionProjection()
+      .messages.map(({ timestamp: _timestamp, ...message }) => message);
+  const expected = messages(session);
+  const original = session.getSessionFile()!;
+  session.appendCustomEntry('synthetic-checkpoint-padding', 'x'.repeat(8 * 1024 * 1024));
+
+  const rebased = openLocalSession(f.directory);
+  assert.notEqual(rebased.getSessionFile(), original);
+  assert.deepEqual(messages(rebased), expected);
+  const checkpoints = rebased.getBranch().filter((entry) => entry.type === 'compaction');
+  assert.equal(checkpoints.length, 1);
+  assert.deepEqual(checkpoints[0]?.details, details);
+  assert.equal(checkpoints[0]?.fromHook, true);
+  assert.deepEqual(checkpoints[0]?.usage, answer.usage);
+  assert.match(await readFile(original, 'utf8'), /Synthetic superseded summary/);
+  assert.deepEqual(messages(openLocalSession(f.directory)), expected);
+});
+
 test('a failed request cannot remain inside a compaction checkpoint', async (t) => {
   for (const prior of [false, true])
     await t.test(prior ? 'with a valid checkpoint' : 'without a checkpoint', async (t) => {
