@@ -209,7 +209,7 @@ const warmCache = 5 * 60_000;
 const longCache = 55 * 60_000;
 
 const warmIdle = 31 * 60_000;
-const idleKeptTokens = 16_000;
+const idleKeptTokens = 32_000;
 const idleCompactFrom = 1.5;
 
 const webAccess = {
@@ -635,6 +635,12 @@ export function createPiAgent(options: {
       const output = createContextOutput(input.workspace, input.ownerContext?.split('\n', 1)[0]);
       let toolCallCount = 1;
       let contextUsed = 0;
+      let estimated = 0;
+      let scale = 1;
+      const kept = (tokens = budget.compaction.keepRecentTokens) => ({
+        ...budget.compaction,
+        keepRecentTokens: Math.round(tokens * scale),
+      });
       const boundedOutput = async (
         name: string,
         run: () => ReturnType<ToolDefinition['execute']>,
@@ -1254,6 +1260,11 @@ export function createPiAgent(options: {
       session.agent.streamFunction = async (target, context, options) => {
         const response = await stream(target, context, options);
         if (compaction) compaction.requests.push(await response.result());
+        else
+          estimated = context.messages.reduce(
+            (total, message) => total + estimateTokens(message),
+            0,
+          );
         return response;
       };
 
@@ -1341,7 +1352,7 @@ export function createPiAgent(options: {
         if (event.type === 'compaction_start')
           compaction = { id: randomUUID(), started: performance.now(), requests: [] };
         if (event.type === 'compaction_end') {
-          settings.applyOverrides({ compaction: budget.compaction });
+          settings.applyOverrides({ compaction: kept() });
           const target = readsNativeAudio(model) ? (connection?.textModel ?? model) : model;
           const error = compaction?.error ?? event.errorMessage;
           if (error && event.reason === 'overflow' && (compaction || !contextExhausted))
@@ -1455,6 +1466,16 @@ export function createPiAgent(options: {
             1,
             event.message.content.filter((part) => part.type === 'toolCall').length,
           );
+          const sent =
+            event.message.usage.input +
+            event.message.usage.cacheRead +
+            event.message.usage.cacheWrite;
+          if (sent && estimated) {
+            scale = Math.min(1, estimated / sent);
+            settings.applyOverrides({
+              compaction: { keepRecentTokens: kept().keepRecentTokens },
+            });
+          }
           if (
             event.message.stopReason === 'error' &&
             tokenRateLimit.test(event.message.errorMessage ?? '')
@@ -1536,9 +1557,7 @@ export function createPiAgent(options: {
           if (!compact) session.abortCompaction();
           return (closing ??= (async () => {
             if (compact && !disposed && (await input.keepWarm?.().catch(() => false))) {
-              settings.applyOverrides({
-                compaction: { ...budget.compaction, keepRecentTokens: idleKeptTokens },
-              });
+              settings.applyOverrides({ compaction: kept(idleKeptTokens) });
               await session.compact().catch(() => {});
             }
             if (warming.get(directory) === release) warming.delete(directory);
@@ -1578,7 +1597,7 @@ export function createPiAgent(options: {
           } catch (error) {
             throw modelRequestError(error);
           } finally {
-            settings.applyOverrides({ compaction: budget.compaction, retry });
+            settings.applyOverrides({ compaction: kept(), retry });
             if (dropFailedInput(manager)) session.refreshContext();
           }
         },

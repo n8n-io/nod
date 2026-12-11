@@ -6810,7 +6810,7 @@ test('owner context stays out of the system prompt and compaction summaries and 
   assert.equal(recorded[0].metadata.session_id, execution.sessionId);
 });
 
-test('Pi compacts at its threshold with the lowest supported summary effort', async (t) => {
+test('Pi compacts at its threshold with the lowest summary effort and keeps a third in the model’s tokens', async (t) => {
   const { createServer } = await import('node:http');
   const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
   const bodies: Array<{ messages: unknown[]; reasoning_effort?: string }> = [];
@@ -6818,6 +6818,7 @@ test('Pi compacts at its threshold with the lowest supported summary effort', as
     JSON.stringify(body.messages).includes('<conversation>') ||
     JSON.stringify(body.messages).includes('## Original Request');
   let agentRequests = 0;
+  const usage = [50, 52_000, 104_000, 156_000, 208_000, 257_000, 110_000];
   const server = createServer((request, response) => {
     const parts: Buffer[] = [];
     request.on('data', (part) => parts.push(part));
@@ -6833,7 +6834,7 @@ test('Pi compacts at its threshold with the lowest supported summary effort', as
             {
               index: 0,
               delta:
-                step === 3
+                step === 5
                   ? {
                       role: 'assistant',
                       tool_calls: [
@@ -6854,11 +6855,11 @@ test('Pi compacts at its threshold with the lowest supported summary effort', as
         }) +
           chunk({
             id: `crossing-${bodies.length}`,
-            choices: [{ index: 0, delta: {}, finish_reason: step === 3 ? 'tool_calls' : 'stop' }],
+            choices: [{ index: 0, delta: {}, finish_reason: step === 5 ? 'tool_calls' : 'stop' }],
             usage: {
-              prompt_tokens: [50, 1000, 2000, 257_000, 257_200][step],
+              prompt_tokens: usage[step],
               completion_tokens: 2,
-              total_tokens: [50, 1000, 2000, 257_000, 257_200][step] + 2,
+              total_tokens: usage[step] + 2,
             },
           }) +
           'data: [DONE]\n\n',
@@ -6907,8 +6908,9 @@ test('Pi compacts at its threshold with the lowest supported summary effort', as
       onEvent: (event) => events.push(event),
     });
   for (const text of [
-    `Older synthetic history: ${'filler words '.repeat(30_000)}`,
-    `Recent synthetic history: ${'filler words '.repeat(30_000)}`,
+    ...['FIRST', 'SECOND', 'THIRD', 'FOURTH'].map(
+      (turn) => `${turn}-TURN synthetic history: ${'filler words '.repeat(8_000)}`,
+    ),
     'Inspect the fixture.',
   ]) {
     const session = await open();
@@ -6916,19 +6918,24 @@ test('Pi compacts at its threshold with the lowest supported summary effort', as
     await session.dispose();
   }
 
-  assert.deepEqual(bodies.map(summary), [false, false, false, true, false]);
+  assert.deepEqual(bodies.map(summary), [false, false, false, false, false, true, false]);
   assert.deepEqual(
     bodies.map((body) => body.reasoning_effort),
-    ['high', 'high', 'high', 'low', 'high'],
+    ['high', 'high', 'high', 'high', 'high', 'low', 'high'],
   );
   const answered = events.findIndex(
-    (event) => event.type === 'final' && event.text === 'Synthetic answer 4',
+    (event) => event.type === 'final' && event.text === 'Synthetic answer 6',
   );
   const compactions = events.flatMap((event, index) =>
     event.type === 'provider_usage' && event.usage.operation === 'compaction' ? [index] : [],
   );
   assert.equal(compactions.length, 1);
   assert.ok(answered > compactions[0]);
+  const kept = JSON.stringify(bodies.at(-1)?.messages);
+  assert.deepEqual(
+    ['FIRST', 'SECOND', 'THIRD', 'FOURTH'].map((turn) => kept.includes(`${turn}-TURN`)),
+    [false, false, true, true],
+  );
 });
 
 async function contextRecoveryServer(
