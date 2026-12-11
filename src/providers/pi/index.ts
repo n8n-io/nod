@@ -13,6 +13,7 @@ import {
   clampThinkingLevel,
   contentText,
   getCurrentTools,
+  getPromptCacheTtlMs,
   validateToolArguments,
   type AssistantMessage,
   type ToolResultMessage,
@@ -208,6 +209,8 @@ const warmCache = 5 * 60_000;
 const longCache = 55 * 60_000;
 
 const warmIdle = 31 * 60_000;
+const idleKeptTokens = 16_000;
+const idleCompactFrom = 1.5;
 
 const webAccess = {
   toolActivation: 'eager',
@@ -675,6 +678,7 @@ export function createPiAgent(options: {
         };
       };
       let idle = false;
+      let settle: (() => void) | undefined;
       let activation: ExtensionAPI | undefined;
       const early = new Map<string, Promise<AgentToolResult>>();
       const manager = ephemeral
@@ -684,22 +688,23 @@ export function createPiAgent(options: {
       closeInterruptedCalls(manager);
       const prior = manager.buildSessionContext().messages;
       const last = prior.findLast((message) => message.role === 'assistant');
-      const cachedAt = Math.max(
-        last?.timestamp ?? 0,
-        ...manager
-          .getEntries()
-          .flatMap((entry) =>
-            entry.type === 'usage' &&
-            entry.kind === 'cache_warm' &&
-            entry.provider === model.provider &&
-            [model.id, connection?.textModel?.id].includes(entry.model)
-              ? [Date.parse(entry.timestamp)]
-              : [],
-          ),
-      );
+      const cachedAt = (reply = last) =>
+        Math.max(
+          reply?.timestamp ?? 0,
+          ...manager
+            .getEntries()
+            .flatMap((entry) =>
+              entry.type === 'usage' &&
+              entry.kind === 'cache_warm' &&
+              entry.provider === model.provider &&
+              [model.id, connection?.textModel?.id].includes(entry.model)
+                ? [Date.parse(entry.timestamp)]
+                : [],
+            ),
+        );
       const cold =
         !last ||
-        Date.now() - cachedAt >= warmCache ||
+        Date.now() - cachedAt() >= warmCache ||
         (last as { provider?: string }).provider !== model.provider ||
         ![model.id, connection?.textModel?.id].includes((last as { model?: string }).model);
       const restartable = input.restricted === true && input.newRequest === true;
@@ -1030,16 +1035,19 @@ export function createPiAgent(options: {
               }
             }),
           (pi: ExtensionAPI) =>
-            pi.on('cache_warming_decision', async () => {
+            pi.on('cache_warming_decision', async ({ action }) => {
               if (fallback?.switched()) return { action: 'stop' as const };
               try {
                 await access?.prepareRequest?.(connection?.textModel?.id ?? model.id, true);
               } catch {
                 return { action: 'stop' as const };
               }
-              return idle && !(await input.keepWarm?.().catch(() => false))
-                ? { action: 'stop' as const }
-                : undefined;
+              if (!idle) return;
+              if (!(await input.keepWarm?.().catch(() => false)))
+                return { action: 'stop' as const };
+              if (action === 'warm') return;
+              settle?.();
+              return { action: 'stop' as const };
             }),
           completeAssistantMessages,
         ],
@@ -1516,13 +1524,34 @@ export function createPiAgent(options: {
         if (disposed || !input.keepWarm || session.cacheWarmingStatus?.state === 'inactive')
           return close();
         idle = true;
-        const release = async () => {
+        const large =
+          !budget.compact && contextUsed > budget.compaction.keepRecentTokens * idleCompactFrom;
+        const lapses = () =>
+          cachedAt(session.messages.findLast((message) => message.role === 'assistant')) +
+          (getPromptCacheTtlMs(session.model ?? model, undefined) ?? 0);
+        let closing: Promise<void> | undefined;
+        let timer: ReturnType<typeof setTimeout>;
+        const release = (compact = false) => {
           clearTimeout(timer);
-          if (warming.get(directory) === release) warming.delete(directory);
-          await close();
+          if (!compact) session.abortCompaction();
+          return (closing ??= (async () => {
+            if (compact && !disposed && (await input.keepWarm?.().catch(() => false))) {
+              settings.applyOverrides({
+                compaction: { ...budget.compaction, keepRecentTokens: idleKeptTokens },
+              });
+              await session.compact().catch(() => {});
+            }
+            if (warming.get(directory) === release) warming.delete(directory);
+            await close();
+          })());
         };
-        const timer = setTimeout(() => void release(), warmIdle);
-        timer.unref?.();
+        const wait = (run: () => void, delay: number) => {
+          clearTimeout(timer);
+          timer = setTimeout(run, delay);
+          timer.unref?.();
+        };
+        settle = () => wait(() => void release(large), lapses() - Date.now());
+        wait(settle, warmIdle);
         warming.set(directory, release);
       };
       active.set(session, dispose);

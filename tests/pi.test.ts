@@ -6507,6 +6507,163 @@ test(
   },
 );
 
+test('an idle chat compacts once its prompt cache has lapsed, and a new message or a closed gate stops it', async (t) => {
+  const { createServer } = await import('node:http');
+  const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+  const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
+  const start = async (mode: 'compacts' | 'interrupted' | 'gate closed') => {
+    const bodies: string[] = [];
+    const summaries: string[] = [];
+    let summaryStarted: () => void;
+    const summarising = new Promise<void>((resolve) => {
+      summaryStarted = resolve;
+    });
+    const server = createServer((request, response) => {
+      const parts: Buffer[] = [];
+      request.on('data', (part) => parts.push(part));
+      request.on('end', () => {
+        const send = (value: unknown) => {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify(value));
+        };
+        if (request.url === '/v1/models') return send({ data: [{ id: 'fixture-idle' }] });
+        if (request.url === '/api/version') return send({ version: '0.0.0' });
+        if (request.url === '/api/show')
+          return send({
+            capabilities: ['completion', 'tools'],
+            model_info: { 'llama.context_length': 400_000 },
+          });
+        if (request.url !== '/v1/chat/completions') {
+          response.writeHead(404);
+          return response.end();
+        }
+        const body = Buffer.concat(parts).toString();
+        const summary = body.includes('<conversation>');
+        (summary ? summaries : bodies).push(body);
+        if (summary) {
+          summaryStarted();
+          if (mode === 'interrupted') return;
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.end(
+          chunk({
+            id: 'fixture',
+            choices: [
+              {
+                index: 0,
+                delta: { role: 'assistant', content: summary ? 'IDLE-SUMMARY' : 'Synthetic reply' },
+              },
+            ],
+          }) +
+            chunk({
+              id: 'fixture',
+              choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+              usage: { prompt_tokens: 200_000, completion_tokens: 2, total_tokens: 200_002 },
+            }) +
+            'data: [DONE]\n\n',
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+    const address = server.address() as import('node:net').AddressInfo;
+    const credential = { type: 'endpoint' as const, url: `http://127.0.0.1:${address.port}/v1` };
+    const [catalog] = await createPiModelBackend().catalog('compatible', 'api_key', credential);
+    const definition = {
+      ...catalog,
+      spec: {
+        ...catalog.spec,
+        cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+        promptCache: { short: 11 },
+      },
+    };
+    const sessionRoot = await mkdtemp(join(tmpdir(), 'nod-pi-idle-'));
+    const agent = createPiAgent({
+      provider: 'compatible',
+      sessionRoot,
+      resolve: async () => ({
+        provider: 'compatible',
+        method: 'api_key',
+        definition,
+        effort: 'off',
+        read: async () => credential,
+      }),
+    });
+    t.after(async () => {
+      await agent.dispose();
+      await rm(sessionRoot, { recursive: true, force: true });
+    });
+    const execution = fakeExecution(randomUUID(), randomUUID());
+    const usage: Array<{ operation?: string; status?: string }> = [];
+    let decided: () => void;
+    const deciding = new Promise<void>((resolve) => {
+      decided = resolve;
+    });
+    const turn = async (text: string) => {
+      const session = await agent.open({
+        ...execution,
+        ...sandbox,
+        systemPrompt: 'Synthetic instructions',
+        ownerContext: 'Owner fixture context',
+        keepWarm: async () => {
+          decided();
+          return mode !== 'gate closed';
+        },
+        tools: [],
+        shouldStop: () => false,
+        onEvent: (event) => {
+          if (event.type === 'provider_usage') usage.push(event.usage);
+        },
+      });
+      await session.prompt(text, []);
+      await session.dispose();
+    };
+    for (const marker of ['FIRST', 'SECOND', 'THIRD'])
+      await turn(`${marker}-MARKER ${'filler words '.repeat(4000)}`);
+    const compactions = () => usage.filter((row) => row.operation === 'compaction');
+    return {
+      deciding,
+      async finish() {
+        if (mode !== 'gate closed')
+          await Promise.race([
+            summarising,
+            setTimeout(5000, undefined, { ref: false }).then(() =>
+              assert.fail(`${mode}: the idle chat sent no summary request.`),
+            ),
+          ]);
+        if (mode === 'compacts')
+          while (!compactions().length) await new Promise((resolve) => setImmediate(resolve));
+        await turn('FOURTH-MARKER');
+        const next = bodies.at(-1)!;
+        assert.equal(bodies.length, 4, mode);
+        assert.ok(next.includes('FOURTH-MARKER') && next.includes('THIRD-MARKER'), mode);
+        assert.equal(next.split('Owner fixture context').length - 1, 1, mode);
+        assert.equal(next.includes('IDLE-SUMMARY'), mode === 'compacts', mode);
+        assert.equal(next.includes('FIRST-MARKER'), mode !== 'compacts', mode);
+        assert.deepEqual(
+          compactions().map((row) => row.status),
+          mode === 'compacts'
+            ? summaries.map(() => 'succeeded')
+            : mode === 'interrupted'
+              ? ['cancelled']
+              : [],
+          mode,
+        );
+      },
+    };
+  };
+  const cases = await Promise.all((['compacts', 'interrupted', 'gate closed'] as const).map(start));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await Promise.all(cases.map((item) => item.deciding));
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(60_000);
+  t.mock.timers.reset();
+  await Promise.all(cases.map((item) => item.finish()));
+});
+
 test('owner context stays out of the system prompt and compaction summaries and is added only when it changes', async (t) => {
   const { createServer } = await import('node:http');
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
