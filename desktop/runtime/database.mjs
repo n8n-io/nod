@@ -86,7 +86,20 @@ async function logTail(path) {
 
 const requiredSpace = 256 * 1024 * 1024;
 
+function missingWindowsDependency(cause) {
+  return (
+    process.platform === 'win32' &&
+    Number.isInteger(cause?.exitCode) &&
+    cause.exitCode >>> 0 === 0xc0000135
+  );
+}
+
 function failure(code, message, cause, details) {
+  if (missingWindowsDependency(cause)) {
+    code = 'NOD_DATABASE_RUNTIME_MISSING';
+    message =
+      'Windows could not load a library needed by Nod’s database (0xC0000135). Quit Nod and run the latest Nod installer again. Keep your profile and database files. If this continues, check whether security software blocked an installed file and report the startup log.';
+  }
   return Object.assign(new Error(message, { cause }), {
     code,
     details: [cause?.details || cause?.stack || cause?.message, details].filter(Boolean).join('\n'),
@@ -313,6 +326,13 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
     } catch (cause) {
       signal?.throwIfAborted();
       const details = await logTail(log);
+      if (missingWindowsDependency(cause))
+        throw failure(
+          'NOD_DATABASE_START_FAILED',
+          'Nod could not start its database.',
+          cause,
+          details,
+        );
       if (attempt < 3) {
         await stopLeftover({ data, password: state.password, pgCtl, env, signal }).catch(() => {});
         continue;

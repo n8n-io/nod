@@ -147,6 +147,12 @@ Setup needs room for the private computer's disk and for the files it downloads 
 
 Nod versions before 0.7.0 on Windows can't install their own updates. Quit Nod from the tray icon, then run the latest installer as described in [Update Nod](/get-started/install-desktop/#update-nod). It keeps your profile, keys and data. Don't uninstall Nod or delete its folders first.
 
+### Windows cannot load a database library
+
+`NOD_DATABASE_RUNTIME_MISSING` means Windows couldn't load a library needed by Nod's database. Older versions show `NOD_DATABASE_SETUP_FAILED` with exit code `3221225781` (`0xC0000135`) instead. That code doesn't identify the missing DLL or mean your database is damaged.
+
+Quit Nod and run the latest [Windows installer](/get-started/install-desktop/#install-nod) again. Keep your profile and database files. If it still fails, check whether security software blocked a Nod file and [report a bug with the startup log](#report-a-bug-with-a-diagnostic-report). Don't disable protection or download individual DLLs from third-party sites.
+
 ### Windows says WSL is missing
 
 Nod needs WSL 2 only for its workspace and browser. Chat, apps, memory and schedules work without it. Nod says it could not start WSL 2 when WSL is missing, when Windows has not turned on its virtual machine feature, or when WSL needs an update. The message ends with the error from Windows, in your language.

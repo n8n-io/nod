@@ -75,6 +75,104 @@ test('Linux keeps the runtime cache in the XDG data directory', () => {
 const syntheticVideoUrl =
   'https://github.com/user-attachments/assets/11111111-1111-4111-8111-111111111111';
 
+for (const { phase, platform, exitCode, attempts, code } of [
+  {
+    phase: 'setup',
+    platform: 'win32',
+    exitCode: 3221225781,
+    attempts: 1,
+    code: 'NOD_DATABASE_RUNTIME_MISSING',
+  },
+  {
+    phase: 'start',
+    platform: 'win32',
+    exitCode: -1073741515,
+    attempts: 1,
+    code: 'NOD_DATABASE_RUNTIME_MISSING',
+  },
+  {
+    phase: 'start',
+    platform: 'win32',
+    exitCode: 1,
+    attempts: 3,
+    code: 'NOD_DATABASE_START_FAILED',
+  },
+  {
+    phase: 'setup',
+    platform: 'win32',
+    exitCode: 3221225506,
+    attempts: 1,
+    code: 'NOD_DATABASE_SETUP_FAILED',
+  },
+])
+  test(`Windows database loader failures preserve data and bounded facts: ${phase}/${platform}/${exitCode}`, async (t) => {
+    const { EventEmitter } = await import('node:events');
+    const { PassThrough } = await import('node:stream');
+    const childProcess = createRequire(import.meta.url)('node:child_process');
+    const { openDatabase } = await import('../runtime/database.mjs');
+    const { startupErrorFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
+    const root = await mkdtemp(join(tmpdir(), 'nod-database-loader-'));
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+    const dataRoot = join(root, 'profile');
+    const database = join(dataRoot, 'database');
+    const saved = JSON.stringify({ version: 1, password: 'a'.repeat(64), ready: true });
+    if (phase === 'start') {
+      await mkdir(join(database, 'data'), { recursive: true });
+      await writeFile(join(database, 'state.json'), saved);
+      await writeFile(join(database, 'data', 'PG_VERSION'), '17');
+      await writeFile(join(database, 'data', 'synthetic-data'), 'keep this database');
+    }
+    let launches = 0;
+    const spawn = t.mock.method(childProcess, 'spawn', () => {
+      launches++;
+      const child = new EventEmitter();
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.kill = () => true;
+      process.nextTick(() => {
+        child.stdout.end();
+        child.stderr.end(`private fixture path: ${root}`);
+        child.emit('exit', exitCode);
+        child.emit('close', exitCode);
+      });
+      return child;
+    });
+    syncBuiltinESMExports();
+    Object.defineProperty(process, 'platform', { value: platform });
+    t.after(async () => {
+      Object.defineProperty(process, 'platform', originalPlatform);
+      spawn.mock.restore();
+      syncBuiltinESMExports();
+      await rm(root, { recursive: true, force: true });
+    });
+    const error = await openDatabase({
+      dataRoot,
+      resourcesPath: join(root, 'engine'),
+    }).then(
+      () => assert.fail('A loader failure must not open a database.'),
+      (error) => error,
+    );
+    const facts = startupErrorFacts(error);
+    t.diagnostic(JSON.stringify({ launches, code: error.code, facts }));
+    assert.equal(launches, attempts);
+    assert.equal(facts.exitCode, exitCode);
+    assert.equal(error.cause.exitCode, exitCode);
+    assert.equal(JSON.stringify(facts).includes(root), false);
+    assert.equal(
+      (await readdir(database)).some((name) => /\.(?:tmp|password)$/.test(name)),
+      false,
+    );
+    if (phase === 'start') {
+      assert.equal(await readFile(join(database, 'state.json'), 'utf8'), saved);
+      assert.equal(
+        await readFile(join(database, 'data', 'synthetic-data'), 'utf8'),
+        'keep this database',
+      );
+    }
+    assert.equal(error.code, code);
+  });
+
 test('server release helpers load without desktop build dependencies', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'nod-server-release-import-'));
   t.after(() => rm(root, { recursive: true, force: true }));
