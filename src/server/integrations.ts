@@ -646,14 +646,16 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
   }
 
-  async function refreshAccounts(rows: ConnectionRow[]) {
+  async function refreshAccounts(rows: ConnectionRow[], force = false) {
     const pending = rows.filter(
       (row) =>
         row.account_id &&
         row.slug !== retiredNotionMcp &&
         !row.revoked &&
         configurationMatches(row) &&
-        (!row.account_checked_at || Date.now() - row.account_checked_at.getTime() > 60_000),
+        (force ||
+          !row.account_checked_at ||
+          Date.now() - row.account_checked_at.getTime() > 60_000),
     );
     await Promise.all(
       Array.from({ length: Math.min(4, pending.length) }, async () => {
@@ -803,7 +805,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           ...(row
             ? {
                 disconnectPending: row.revoked,
-                reconnectRequired: changed || row.inbox_reconnect_required,
+                reconnectRequired:
+                  changed || row.inbox_reconnect_required || (!row.revoked && !row.account_active),
                 canReconnect: Boolean(
                   !row.revoked &&
                   provider.configured &&
@@ -831,7 +834,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             ? "Nod's app connection settings changed since this account was connected. Connect it again to use it."
             : row?.inbox_reconnect_required
               ? 'Inbox history expired. Reconnect this account to resume new email updates. Review the missing interval separately; reconnecting does not recover it.'
-              : service.description,
+              : row && !row.revoked && !row.account_active
+                ? 'This account is inactive. Reconnect it to use it again.'
+                : service.description,
         });
       }
     }
@@ -1752,13 +1757,44 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         };
       const { query, connectionId } = input.data;
       try {
-        const inventory = await connectedApps(ownerId);
+        let ownerRows = await connectionRows(ownerId);
+        let inventory = await connectedApps(ownerId);
         if (
           connectionId &&
           !inventory.some((connection) => connection.connectionId === connectionId)
-        )
-          throw new IntegrationError('This connected account is unavailable.', 404);
-        const ownerRows = await connectionRows(ownerId);
+        ) {
+          const inactive = ownerRows.find(
+            (row) =>
+              row.id === connectionId &&
+              row.account_id &&
+              !row.revoked &&
+              !row.account_active &&
+              row.slug !== retiredNotionMcp &&
+              configurationMatches(row),
+          );
+          if (inactive && provider.configured && !closed) {
+            await refreshAccounts([inactive], true);
+            ownerRows = await connectionRows(ownerId);
+            inventory = await connectedApps(ownerId);
+          }
+          if (!inventory.some((connection) => connection.connectionId === connectionId))
+            throw new IntegrationError('This connected account is unavailable.', 404);
+        } else if (!connectionId && provider.configured && !closed) {
+          const staleInactive = ownerRows.filter(
+            (row) =>
+              row.account_id &&
+              !row.revoked &&
+              !row.account_active &&
+              row.slug !== retiredNotionMcp &&
+              configurationMatches(row) &&
+              (!row.account_checked_at || Date.now() - row.account_checked_at.getTime() > 60_000),
+          );
+          if (staleInactive.length) {
+            await refreshAccounts(staleInactive);
+            ownerRows = await connectionRows(ownerId);
+            inventory = await connectedApps(ownerId);
+          }
+        }
         const rows = ownerRows.filter(
           (row) =>
             row.account_id &&
@@ -1773,32 +1809,61 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         let suggestions: IntegrationSearch['suggestions'] = [];
         let searched = false;
         let failed: unknown;
+        const searchManagedRows = async (targetRows: ConnectionRow[]) => {
+          const found = await withAccountSession(ownerId, targetRows, signal, async (session) => {
+            signal?.throwIfAborted();
+            return session.search(query, signal);
+          });
+          for (const action of Object.keys(found.tools as Record<string, unknown>))
+            offeredActions.add(action);
+          const filteredTools = Object.fromEntries(
+            Object.entries(found.tools as Record<string, unknown>).filter(([action]) => {
+              const slug = matchingService(action, services);
+              return (
+                !(slug && directApps.has(slug)) &&
+                slug !== retiredNotionMcp &&
+                (!connectionId || targetRows.some((row) => row.slug === slug))
+              );
+            }),
+          );
+          const filteredSuggestions = found.suggestions.filter((suggestion) =>
+            suggestion.primaryToolSlugs.every((action) => Object.hasOwn(filteredTools, action)),
+          );
+          return { tools: filteredTools, suggestions: filteredSuggestions };
+        };
         if (provider.configured && (!connectionId || rows.length)) {
           try {
             serviceWait(work);
-            const found = await withAccountSession(ownerId, rows, signal, async (session) => {
-              signal?.throwIfAborted();
-              return session.search(query, signal);
-            });
-            for (const action of Object.keys(found.tools as Record<string, unknown>))
-              offeredActions.add(action);
-            tools = Object.fromEntries(
-              Object.entries(found.tools as Record<string, unknown>).filter(([action]) => {
-                const slug = matchingService(action, services);
-                return (
-                  !(slug && directApps.has(slug)) &&
-                  slug !== retiredNotionMcp &&
-                  (!connectionId || rows.some((row) => row.slug === slug))
-                );
-              }),
-            );
-            suggestions = found.suggestions.filter((suggestion) =>
-              suggestion.primaryToolSlugs.every((action) => Object.hasOwn(tools, action)),
-            );
+            const found = await searchManagedRows(rows);
+            tools = found.tools;
+            suggestions = found.suggestions;
             searched = true;
           } catch (error) {
             signal?.throwIfAborted();
-            failed = error;
+            const bySlug = new Map<string, ConnectionRow[]>();
+            for (const row of rows)
+              (bySlug.get(row.slug) ?? bySlug.set(row.slug, []).get(row.slug)!).push(row);
+            if (
+              !connectionId &&
+              connectionCode((error as { code?: unknown } | null)?.code) ===
+                'toolkit_unavailable' &&
+              bySlug.size > 1
+            ) {
+              const settled = await Promise.allSettled(
+                [...bySlug.values()].map((group) => searchManagedRows(group)),
+              );
+              for (const outcome of settled) {
+                if (outcome.status === 'fulfilled') {
+                  Object.assign(tools, outcome.value.tools);
+                  suggestions.push(...outcome.value.suggestions);
+                  searched = true;
+                } else if (!failed) {
+                  failed = outcome.reason;
+                }
+              }
+            } else {
+              failed = error;
+            }
           }
         }
         const search = { tools, suggestions };
@@ -1811,7 +1876,13 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             accountEmail,
           }));
         const discovered = await options.discovered?.search(query, connectionId, signal);
-        if (!searched && !discovered?.accounts.length && (failed || !options.discovered))
+        if (
+          !searched &&
+          ((work === 'background' &&
+            failed instanceof IntegrationConnectionError &&
+            serviceRefusal.safeParse(failed).success) ||
+            (!discovered?.accounts.length && (failed || !options.discovered)))
+        )
           throw failed ?? new Error('No app tool catalog is available.');
         if (discovered?.accounts.length) {
           Object.assign(tools, {
