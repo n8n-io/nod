@@ -932,10 +932,20 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                         </div>
                       </div>
                       <div className="model-service-actions">
-                        {data.selection?.connectionId === connection.id && available && (
+                        {((data.selection?.connectionId === connection.id && available) ||
+                          (connection.status === 'connected' && connection.models.length > 0)) && (
                           <ModelPicker
                             appearance="quiet"
-                            label="Change model"
+                            label={
+                              data.selection?.connectionId === connection.id
+                                ? 'Change model'
+                                : 'Choose model'
+                            }
+                            connectionId={
+                              data.selection?.connectionId === connection.id
+                                ? undefined
+                                : connection.id
+                            }
                             manageConnections={false}
                           />
                         )}
@@ -1251,6 +1261,7 @@ export function ModelPicker({
   target,
   usage: chatUsage,
   appearance = 'button',
+  connectionId,
 }: {
   manageConnections?: boolean;
   surface?: 'settings' | 'onboarding';
@@ -1258,6 +1269,7 @@ export function ModelPicker({
   target?: ModelTarget;
   usage?: WorkUsage;
   appearance?: 'button' | 'statement' | 'quiet';
+  connectionId?: string;
 }) {
   const models = useModels();
   const [saving, setSaving] = useState(false);
@@ -1278,15 +1290,21 @@ export function ModelPicker({
       ? target.value
       : (target.defaults.find((item) => item.value === target.value)?.model ?? undefined)
     : models.data?.selection;
-  const connection = models.data?.connections.find((item) => item.id === selected?.connectionId);
-  const model = connection?.models.find((item) => item.id === selected?.modelId);
+  const scopedConnection = connectionId
+    ? models.data?.connections.find((item) => item.id === connectionId)
+    : undefined;
+  const connection =
+    scopedConnection ?? models.data?.connections.find((item) => item.id === selected?.connectionId);
+  const model = scopedConnection
+    ? undefined
+    : connection?.models.find((item) => item.id === selected?.modelId);
   const sourceDescription = connection
     ? [...new Set([modelProviderNames[connection.provider], connectionName(connection)])].join(
         ' · ',
       )
     : '';
   const connections = (models.data?.connections ?? []).filter(
-    (source) => source.status === 'connected',
+    (source) => source.status === 'connected' && (!connectionId || source.id === connectionId),
   );
   const available = connections.flatMap((source) =>
     source.models
@@ -1402,14 +1420,18 @@ export function ModelPicker({
   };
   const triggerLabel = target
     ? `${target.title}: ${model ? `${model.name}, ${sourceDescription}` : 'not available'}`
+    : scopedConnection
+      ? `Choose model: ${sourceDescription}`
+      : model
+        ? `Choose model: ${model.name}, ${sourceDescription}`
+        : canChoose
+          ? 'Choose a model'
+          : 'Connect a model';
+  const triggerTitle = scopedConnection
+    ? sourceDescription
     : model
-      ? `Choose model: ${model.name}, ${sourceDescription}`
-      : canChoose
-        ? 'Choose a model'
-        : 'Connect a model';
-  const triggerTitle = model
-    ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? `Text support: ${model.textModelName}` : 'Text model unavailable'}` : ''}`
-    : undefined;
+      ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? `Text support: ${model.textModelName}` : 'Text model unavailable'}` : ''}`
+      : undefined;
   const Wrapper = appearance === 'statement' ? 'span' : 'div';
   return (
     <Wrapper
@@ -1490,8 +1512,8 @@ export function ModelPicker({
                     }}
                   />
                 }
-                placeholder="Search models or accounts"
-                aria-label="Search models or accounts"
+                placeholder={connectionId ? 'Search models' : 'Search models or accounts'}
+                aria-label={connectionId ? 'Search models' : 'Search models or accounts'}
                 onKeyDown={(event) => {
                   if (
                     event.key !== 'Enter' ||
@@ -1505,26 +1527,28 @@ export function ModelPicker({
                   if (key) void choose(key);
                 }}
               />
-              <SearchPicker
-                className="model-provider-filter"
-                value={provider}
-                onChange={setProvider}
-                disabled={busy}
-                options={[
-                  { value: 'all', label: 'All providers' },
-                  ...Array.from(new Set(connections.map((source) => source.provider))).map(
-                    (value) => ({ value, label: modelProviderNames[value] }),
-                  ),
-                ]}
-                labels={{
-                  choose: 'Filter model providers',
-                  search: 'Search model providers',
-                  placeholder: 'Search providers',
-                  clear: 'Clear provider search',
-                  list: 'Model providers',
-                  empty: 'No matching providers',
-                }}
-              />
+              {!connectionId && (
+                <SearchPicker
+                  className="model-provider-filter"
+                  value={provider}
+                  onChange={setProvider}
+                  disabled={busy}
+                  options={[
+                    { value: 'all', label: 'All providers' },
+                    ...Array.from(new Set(connections.map((source) => source.provider))).map(
+                      (value) => ({ value, label: modelProviderNames[value] }),
+                    ),
+                  ]}
+                  labels={{
+                    choose: 'Filter model providers',
+                    search: 'Search model providers',
+                    placeholder: 'Search providers',
+                    clear: 'Clear provider search',
+                    list: 'Model providers',
+                    empty: 'No matching providers',
+                  }}
+                />
+              )}
             </div>
             <div
               ref={results}

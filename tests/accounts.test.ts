@@ -10397,3 +10397,229 @@ test('startup facts keep only structured bounded codes and do not call getters o
     undefined,
   );
 });
+
+test('OpenAI connection management allows switching to another connected account from its row', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const { act, createElement } = await import('react');
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+    url: 'https://nod.example.test/',
+    pretendToBeVisual: true,
+  });
+  Object.defineProperties(dom.window, {
+    matchMedia: {
+      configurable: true,
+      value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    },
+    ResizeObserver: {
+      configurable: true,
+      value: class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    },
+  });
+  const globals: Record<string, unknown> = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    HTMLElement: dom.window.HTMLElement,
+    SVGElement: dom.window.SVGElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    DocumentFragment: dom.window.DocumentFragment,
+    Event: dom.window.Event,
+    CustomEvent: dom.window.CustomEvent,
+    MouseEvent: dom.window.MouseEvent,
+    KeyboardEvent: dom.window.KeyboardEvent,
+    FocusEvent: dom.window.FocusEvent,
+    MutationObserver: dom.window.MutationObserver,
+    ResizeObserver: dom.window.ResizeObserver,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const originals = new Map(
+    Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
+  );
+  for (const [key, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+
+  const { sessionStore } = await import('../src/web/lib/session.ts');
+  const { pageDataCache } = await import('../src/web/lib/page-data-cache.ts');
+  t.mock.method(sessionStore, 'getSnapshot', () => ({
+    session: {
+      user: { id: 'model-settings-owner', name: 'Synthetic owner', email: null, avatarUrl: null },
+      settings: { theme: 'system', onboardingCompleted: true, usageData: false, traces: false },
+      capabilities: { developer: false, traces: false },
+    },
+    loading: false,
+    mutating: false,
+    locked: false,
+    error: '',
+    epoch: 0,
+  }));
+
+  let modelsState = {
+    connections: [
+      {
+        id: 'conn-api',
+        provider: 'openai',
+        method: 'api_key',
+        label: 'OpenAI API',
+        keyEnding: '1234',
+        status: 'connected',
+        models: [
+          {
+            id: 'gpt-6.2-sol',
+            name: 'GPT-6.2 Sol',
+            efforts: ['low', 'medium', 'high'],
+            images: true,
+            contextWindow: 400000,
+          },
+          {
+            id: 'gpt-6-luna',
+            name: 'GPT-6 Luna',
+            efforts: ['low', 'medium'],
+            images: false,
+            contextWindow: 200000,
+          },
+        ],
+      },
+      {
+        id: 'conn-plan',
+        provider: 'openai',
+        method: 'subscription',
+        label: 'owner@example.test',
+        status: 'connected',
+        models: [
+          {
+            id: 'gpt-6.2-sol',
+            name: 'GPT-6.2 Sol',
+            efforts: ['low', 'medium', 'high'],
+            images: true,
+            contextWindow: 400000,
+          },
+          {
+            id: 'gpt-6-sol',
+            name: 'GPT-6 Sol',
+            efforts: ['low', 'medium'],
+            images: true,
+            contextWindow: 400000,
+          },
+        ],
+      },
+      {
+        id: 'conn-expired',
+        provider: 'openai',
+        method: 'api_key',
+        label: 'OpenAI API',
+        keyEnding: '9999',
+        status: 'reconnect',
+        models: [],
+      },
+    ],
+    selection: {
+      connectionId: 'conn-api',
+      modelId: 'gpt-6.2-sol',
+      effort: 'medium',
+    },
+    routes: {},
+    backups: [],
+  };
+  const selectionWrites: unknown[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path === '/api/models') return Response.json(modelsState);
+    if (path === '/api/models/selection' && init?.method === 'PUT') {
+      const next = JSON.parse(String(init.body));
+      selectionWrites.push(next);
+      modelsState = { ...modelsState, selection: next };
+      return Response.json(modelsState);
+    }
+    if (path.startsWith('/api/usage/work')) {
+      const emptyUsage = {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        agentUsd: 0,
+        otherUsd: 0,
+        models: [],
+      };
+      return Response.json({
+        lanes: { chat: emptyUsage, schedule: emptyUsage, background: emptyUsage },
+        schedules: {},
+        tasks: {},
+        own: [],
+      });
+    }
+    if (path === '/api/tasks' || path.startsWith('/api/schedules')) return Response.json([]);
+    throw new Error(`Unexpected fetch: ${path}`);
+  });
+
+  pageDataCache.clear();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    pageDataCache.clear();
+    dom.window.close();
+    for (const [key, value] of originals)
+      if (value) Object.defineProperty(globalThis, key, value);
+      else Reflect.deleteProperty(globalThis, key);
+  });
+
+  const { ModelSettings } = await import('../src/web/components/models.tsx');
+  await act(async () => root.render(createElement(ModelSettings)));
+
+  const manageButton = dom.window.document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Manage OpenAI"]',
+  );
+  assert.ok(manageButton);
+  await act(async () => manageButton.click());
+
+  const rows = () => Array.from(dom.window.document.querySelectorAll('.model-connection'));
+  assert.equal(rows().length, 3);
+  const [apiRow, planRow, expiredRow] = rows();
+  assert.ok(apiRow && planRow && expiredRow);
+
+  assert.match(apiRow.textContent ?? '', /Current model:\s*GPT-6\.2 Sol/);
+  assert.ok(apiRow.querySelector('button.model-picker-trigger'));
+  assert.equal(expiredRow.querySelector('button.model-picker-trigger'), null);
+
+  const planPickerButton = planRow.querySelector<HTMLButtonElement>('button.model-picker-trigger');
+  assert.ok(planPickerButton);
+  assert.match(planPickerButton.getAttribute('aria-label') ?? '', /owner@example\.test/);
+
+  await act(async () => planPickerButton.click());
+
+  const pickerDialog = dom.window.document.querySelector('.model-picker-dialog');
+  assert.ok(pickerDialog);
+  assert.equal(pickerDialog.querySelector('.model-provider-filter'), null);
+  const optionButtons = Array.from(
+    pickerDialog.querySelectorAll<HTMLButtonElement>('button.model-option'),
+  );
+  const optionNames = optionButtons.map((button) => button.querySelector('strong')?.textContent);
+  assert.deepEqual(optionNames, ['GPT-6.2 Sol', 'GPT-6 Sol']);
+
+  const solOption = optionButtons.find(
+    (button) => button.querySelector('strong')?.textContent === 'GPT-6.2 Sol',
+  );
+  assert.ok(solOption);
+  await act(async () => solOption.click());
+
+  assert.deepEqual(selectionWrites, [
+    { connectionId: 'conn-plan', modelId: 'gpt-6.2-sol', effort: 'medium' },
+  ]);
+
+  const [updatedApiRow, updatedPlanRow] = rows();
+  assert.ok(updatedApiRow && updatedPlanRow);
+  assert.match(updatedPlanRow.textContent ?? '', /Current model:\s*GPT-6\.2 Sol/);
+  assert.doesNotMatch(updatedApiRow.textContent ?? '', /Current model:/);
+  assert.ok(updatedApiRow.querySelector('button.model-picker-trigger'));
+  assert.ok(updatedPlanRow.querySelector('button.model-picker-trigger'));
+});
