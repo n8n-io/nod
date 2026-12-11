@@ -20,9 +20,18 @@ type DatabaseFailure = Error & {
   details?: string;
   cause?: Error & { exitCode?: number; details?: string };
 };
-const { moveDatabase, openDatabase } = (await import(
-  '../desktop/runtime/database.mjs' as string
-)) as {
+const {
+  missingWindowsPostgresFiles,
+  moveDatabase,
+  openDatabase,
+  toolEnvironment,
+  windowsPostgresRequiredFiles,
+  windowsVisualRuntimeFiles,
+} = (await import('../desktop/runtime/database.mjs' as string)) as {
+  missingWindowsPostgresFiles(
+    tools: string,
+    required?: readonly string[],
+  ): Promise<string[] | undefined>;
   moveDatabase(options: {
     source: string;
     target: string;
@@ -31,9 +40,17 @@ const { moveDatabase, openDatabase } = (await import(
     space?(bytes: number): Promise<void>;
   }): Promise<void>;
   openDatabase(options: { dataRoot: string; resourcesPath: string }): Promise<HostDatabase>;
+  toolEnvironment(tools?: string): Record<string, string>;
+  windowsPostgresRequiredFiles: readonly string[];
+  windowsVisualRuntimeFiles: readonly string[];
 };
 const { startupErrorDetails } = (await import('../desktop/main/lifecycle.mjs' as string)) as {
   startupErrorDetails(error: unknown): string;
+};
+const { startupErrorFacts } = (await import(
+  '../src/shared/startup-feedback-facts.mjs' as string
+)) as {
+  startupErrorFacts(error: unknown): Record<string, unknown>;
 };
 const binaries = join(
   process.cwd(),
@@ -391,4 +408,147 @@ test('Windows database setup diagnoses 0xC0000135 missing runtime DLLs without d
       1,
     `Expected non-duplicated command failure details:\n${allBundledPresent.details}`,
   );
+});
+
+test('Windows database runtime puts postgres/bin first on PATH, handles pg_ctl failures, redacts facts, and aligns with the installer', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-database-windows-private-user-'));
+  const previousPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const previousSystemRoot = process.env.SYSTEMROOT;
+  const originalSpawn = childProcess.spawn;
+  t.after(async () => {
+    Object.defineProperty(process, 'platform', previousPlatform);
+    if (previousSystemRoot === undefined) delete process.env.SYSTEMROOT;
+    else process.env.SYSTEMROOT = previousSystemRoot;
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const windowsDir = join(root, 'Windows');
+  const system32 = join(windowsDir, 'System32');
+  await mkdir(system32, { recursive: true });
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  process.env.SYSTEMROOT = windowsDir;
+
+  assert.equal(toolEnvironment().PATH, system32);
+  const sampleTools = join(root, 'engine', 'postgres', 'bin');
+  assert.equal(toolEnvironment(sampleTools).PATH, `${sampleTools};${system32}`);
+
+  const spawns: Array<{ command: string; path?: string }> = [];
+  let nextExitCode = 0xc0000135;
+  t.mock.method(childProcess, 'spawn', ((
+    command: string,
+    args?: readonly string[],
+    options?: childProcess.SpawnOptions,
+  ) => {
+    const lower = command.toLowerCase();
+    if (!lower.endsWith('initdb.exe') && !lower.endsWith('pg_ctl.exe'))
+      return originalSpawn(command, args ?? [], options ?? {});
+    spawns.push({ command, path: options?.env?.PATH });
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: () => true,
+    });
+    const code = nextExitCode;
+    queueMicrotask(() => {
+      child.stdout.end();
+      child.stderr.end();
+      child.emit('exit', code);
+      child.emit('close', code);
+    });
+    return child as unknown as childProcess.ChildProcess;
+  }) as typeof childProcess.spawn);
+  syncBuiltinESMExports();
+
+  const startRoot = join(root, 'pg-ctl-start');
+  const startData = join(startRoot, 'profile');
+  const startEngine = join(startRoot, 'engine');
+  const startBin = join(startEngine, 'postgres', 'bin');
+  await mkdir(join(startData, 'database', 'data'), { recursive: true });
+  await writeFile(join(startData, 'database', 'data', 'PG_VERSION'), '17\n');
+  await mkdir(startBin, { recursive: true });
+  for (const file of windowsPostgresRequiredFiles.filter((name) => name !== 'libxml2.dll'))
+    await writeFile(join(startBin, file), 'synthetic');
+  nextExitCode = -1073741515;
+  spawns.length = 0;
+  let startError: DatabaseFailure | undefined;
+  try {
+    await openDatabase({ dataRoot: startData, resourcesPath: startEngine });
+  } catch (error) {
+    startError = error as DatabaseFailure;
+  }
+  assert.ok(startError);
+  assert.equal(startError.code, 'NOD_DATABASE_START_FAILED');
+  assert.equal(spawns.length, 1);
+  assert.equal(spawns[0].path, `${startBin};${system32}`);
+  assert.match(startError.message, /libxml2\.dll/i);
+  assert.match(startError.message, /0xC0000135/i);
+  assert.doesNotMatch(startError.message, /nod-database-windows-private-user-/);
+  assert.doesNotMatch(startError.details ?? '', /nod-database-windows-private-user-/);
+  const startDetails = startupErrorDetails(startError);
+  assert.equal((startDetails.match(/pg_ctl start failed/g) ?? []).length, 1);
+
+  const nonDirRoot = join(root, 'unreadable-bin');
+  const nonDirEngine = join(nonDirRoot, 'engine');
+  await mkdir(join(nonDirEngine, 'postgres'), { recursive: true });
+  await writeFile(join(nonDirEngine, 'postgres', 'bin'), 'not-a-directory');
+  assert.equal(await missingWindowsPostgresFiles(join(nonDirEngine, 'postgres', 'bin')), undefined);
+  nextExitCode = 0xc0000135;
+  let nonDirError: DatabaseFailure | undefined;
+  try {
+    await openDatabase({ dataRoot: join(nonDirRoot, 'profile'), resourcesPath: nonDirEngine });
+  } catch (error) {
+    nonDirError = error as DatabaseFailure;
+  }
+  assert.ok(nonDirError);
+  assert.equal(nonDirError.code, 'NOD_DATABASE_SETUP_FAILED');
+  assert.match(nonDirError.message, /0xC0000135/i);
+  assert.doesNotMatch(nonDirError.details ?? '', /vcruntime140\.dll/i);
+  const facts = startupErrorFacts(nonDirError);
+  assert.deepEqual(facts, {
+    detailsOmitted: true,
+    class: 'Error',
+    code: 'NOD_DATABASE_SETUP_FAILED',
+    exitCode: 0xc0000135,
+  });
+  assert.doesNotMatch(JSON.stringify(facts), /nod-database-windows-private-user-/);
+
+  const devRoot = join(root, 'dev-system32');
+  const devEngine = join(devRoot, 'engine');
+  const devBin = join(devEngine, 'postgres', 'bin');
+  await mkdir(devBin, { recursive: true });
+  for (const file of windowsPostgresRequiredFiles) {
+    if (windowsVisualRuntimeFiles.includes(file))
+      await writeFile(join(system32, file), 'synthetic');
+    else await writeFile(join(devBin, file), 'synthetic');
+  }
+  nextExitCode = 1;
+  spawns.length = 0;
+  let devError: DatabaseFailure | undefined;
+  try {
+    await openDatabase({ dataRoot: join(devRoot, 'profile'), resourcesPath: devEngine });
+  } catch (error) {
+    devError = error as DatabaseFailure;
+  }
+  assert.ok(devError);
+  assert.equal(devError.code, 'NOD_DATABASE_SETUP_FAILED');
+  assert.equal(spawns[0].path, `${devBin};${system32}`);
+  assert.doesNotMatch(devError.message, /vcruntime140\.dll|0xC0000135/i);
+
+  const installer = readFileSync(
+    join(process.cwd(), 'desktop', 'scripts', 'windows-installer.nsi'),
+    'utf8',
+  );
+  const verifiedIndex = installer.indexOf('install_verified:');
+  assert.ok(verifiedIndex > 0);
+  const beforeVerified = installer.slice(0, verifiedIndex);
+  for (const file of windowsPostgresRequiredFiles)
+    assert.ok(
+      beforeVerified.includes(
+        `IfFileExists "$INSTDIR\\resources\\engine\\postgres\\bin\\${file}" 0 install_failed`,
+      ),
+      `Missing NSIS installer verification for ${file}`,
+    );
 });

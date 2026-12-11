@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { assetHash } from '../runtime/assets.mjs';
+import { missingWindowsPostgresFiles, windowsVisualRuntimeFiles } from '../runtime/database.mjs';
 import { copyBundleSource, copyEngineDependencies } from './engine-dependencies.mjs';
 import { buildDesktopUI } from './build-ui.mjs';
 import { copyPostgres } from './postgres-binaries.mjs';
@@ -70,6 +71,11 @@ const visualRuntime = (
 if (!visualRuntime)
   throw new Error('The Windows build needs the Visual C++ runtime files from Visual Studio.');
 await cp(dirname(visualRuntime), join(engine, 'postgres/bin'), { recursive: true });
+const missingPostgres = await missingWindowsPostgresFiles(join(engine, 'postgres/bin'));
+if (!missingPostgres || missingPostgres.length)
+  throw new Error(
+    `The Windows PostgreSQL bundle is missing required files: ${(missingPostgres ?? ['postgres/bin']).join(', ')}.`,
+  );
 console.log('Windows engine files prepared.');
 for (const path of ['main', 'preload'])
   await copyBundleSource(join(root, 'desktop', path), join(source, path));
@@ -123,6 +129,14 @@ const [application] = await packager({
 console.log('Windows application packaged.');
 await rename(engine, join(application, 'resources/engine'));
 await cp(dirname(visualRuntime), application, { recursive: true });
+const missingApplicationRuntime = await missingWindowsPostgresFiles(
+  application,
+  windowsVisualRuntimeFiles,
+);
+if (!missingApplicationRuntime || missingApplicationRuntime.length)
+  throw new Error(
+    `The Windows application folder is missing Visual C++ runtime files: ${(missingApplicationRuntime ?? ['application']).join(', ')}.`,
+  );
 await hardenElectron(join(application, 'nod.exe'));
 await copyAgentDesktop(application, 'win32', 'x64');
 if (signed) await signWindowsFiles(await windowsCodeFiles(application));
