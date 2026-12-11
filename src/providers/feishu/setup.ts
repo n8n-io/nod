@@ -146,7 +146,9 @@ export function createFeishuRegistration(
 
 export function createFeishuSetupVerifier(
   options: {
-    createChannel?: (options: ReturnType<typeof feishuChannelOptions>) => FeishuChannel;
+    createChannel?: (
+      options: ReturnType<typeof feishuChannelOptions>,
+    ) => Pick<FeishuChannel, 'send'>;
   } = {},
 ): ChannelSetupVerifier {
   return {

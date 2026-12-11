@@ -7,6 +7,7 @@ import { rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { LarkChannelError } from '@larksuite/channel';
 import Fastify from 'fastify';
 import pg from 'pg';
 import type {
@@ -433,22 +434,13 @@ test(
     const sent: { to: string; text: string }[] = [];
     let refusal: Error | undefined;
     const verifier = createFeishuSetupVerifier({
-      createChannel: () =>
-        ({
-          on: () => () => {},
-          connect: async () => {},
-          disconnect: async () => {},
-          send: async (to, input) => {
-            if (refusal) throw refusal;
-            sent.push({ to, text: 'text' in input ? input.text : '' });
-            return { messageId: 'om_confirmation' };
-          },
-          addReaction: async () => 'reaction',
-          removeReaction: async () => {},
-          rawClient: { im: { v1: { messageReaction: { list: async () => ({}) } } } },
-          updateCard: async () => {},
-          fetchRawMessage: async () => [],
-        }) as FeishuChannel,
+      createChannel: () => ({
+        send: async (to, input) => {
+          if (refusal) throw refusal;
+          sent.push({ to, text: 'text' in input ? input.text : '' });
+          return { messageId: 'om_confirmation' };
+        },
+      }),
     });
     const signals: AbortSignal[] = [];
     const upgrades: ({ appId: string } | undefined)[] = [];
@@ -2261,6 +2253,102 @@ test('Feishu buttons carry only the answer, never the approval, and follow the o
   assert.doesNotMatch(JSON.stringify(answered), /"tag":"button"/);
   assert.match(JSON.stringify(answered), /已选择：Submit form/);
   assert.match(JSON.stringify(answered), /\*\*synthetic\*\*/);
+});
+
+test('Feishu sends reply files after the text and reports the ones Feishu refuses', async () => {
+  const sent: string[] = [];
+  let failVoice = false;
+  const send: FeishuChannel['send'] = async (_to, input, options) => {
+    const kind = Object.keys(input)[0]!;
+    const name = 'file' in input ? input.file.fileName : kind;
+    if (name === 'broken.csv' || (kind === 'audio' && failVoice))
+      throw new LarkChannelError('upload_failed', 'file upload failed');
+    if (name === 'lost.csv') throw new Error('socket hang up');
+    sent.push(`${kind}:${name}:${options?.replyTo ?? ''}`);
+    return { messageId: `om_${sent.length}` };
+  };
+  const file = (name: string, mimeType: string, bytes: Buffer) => ({
+    name,
+    mimeType,
+    size: bytes.length,
+    read: async () => bytes,
+  });
+  const ogg = Buffer.alloc(40);
+  ogg.write('OggS', 0, 'latin1');
+  ogg[26] = 1;
+  ogg.write('OpusHead', 28, 'latin1');
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+  const base = {
+    channelId: 'feishu',
+    accountId: 'cli_fixture',
+    threadId: 'oc_private',
+    replyToMessageId: 'om_request',
+    text: 'Here are the files.',
+    attachmentFailure: async (files: { name: string; reason?: string }[]) =>
+      files.map(({ name, reason }) => `${name}: ${reason ?? 'unavailable'}`).join('\n'),
+  };
+  const upgraded = feishuFixture(send, undefined, '2');
+  const result = await upgraded.transport.post({
+    ...base,
+    attachments: [
+      file('chart.png', 'image/png', png),
+      file('voice.ogg', 'audio/ogg', ogg),
+      file('song.mp3', 'audio/mpeg', Buffer.from('ID3 synthetic')),
+      file('huge.zip', 'application/zip', Buffer.alloc(31 * 1024 * 1024)),
+      file('broken.csv', 'text/csv', Buffer.from('a,b')),
+    ],
+  });
+  assert.deepEqual(sent, [
+    'markdown:markdown:om_request',
+    'image:image:om_request',
+    'audio:audio:om_request',
+    'file:song.mp3:om_request',
+    'markdown:markdown:om_request',
+  ]);
+  assert.deepEqual(result.ids, ['om_1', 'om_2', 'om_3', 'om_4', 'om_5']);
+  assert.equal(result.id, 'om_1');
+
+  sent.length = 0;
+  failVoice = true;
+  await upgraded.transport.post({ ...base, attachments: [file('voice.ogg', 'audio/ogg', ogg)] });
+  assert.deepEqual(sent, ['markdown:markdown:om_request', 'file:voice.ogg:om_request']);
+  failVoice = false;
+
+  const notices: string[] = [];
+  const reporting = feishuFixture(
+    async (_to, input) => {
+      if ('markdown' in input) notices.push(input.markdown);
+      if ('file' in input && input.file.fileName === 'broken.csv')
+        throw new LarkChannelError('upload_failed', 'file upload failed');
+      return { messageId: `om_${notices.length}` };
+    },
+    undefined,
+    '2',
+  );
+  await reporting.transport.post({
+    ...base,
+    attachments: [
+      file('huge.zip', 'application/zip', Buffer.alloc(31 * 1024 * 1024)),
+      file('broken.csv', 'text/csv', Buffer.from('a,b')),
+    ],
+  });
+  assert.match(notices.at(-1)!, /huge\.zip: larger than Feishu's 30 MB upload limit/);
+  assert.match(notices.at(-1)!, /broken\.csv: Feishu upload failed \(upload_failed\)/);
+  assert.doesNotMatch(notices.join('\n'), /fixture-feishu-secret/);
+
+  await assert.rejects(
+    upgraded.transport.post({
+      ...base,
+      attachments: [file('lost.csv', 'text/csv', Buffer.from('x'))],
+    }),
+    /Feishu delivery failed/,
+  );
+
+  sent.length = 0;
+  const earlier = feishuFixture(send);
+  assert.equal(earlier.transport.channels[0]!.supportsAttachments, undefined);
+  await earlier.transport.post({ ...base, attachments: [file('chart.png', 'image/png', png)] });
+  assert.deepEqual(sent, ['markdown:markdown:om_request']);
 });
 
 test('Feishu sends short approvals and choices as cards and everything else as text', async () => {

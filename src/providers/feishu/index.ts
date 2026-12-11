@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import {
   createLarkChannel,
   LarkChannelError,
@@ -7,6 +8,7 @@ import {
   type NormalizedMessage,
   type ReactionEvent,
   type RejectEvent,
+  type ResourceDescriptor,
 } from '@larksuite/channel';
 import {
   feishuAppId,
@@ -24,6 +26,7 @@ import type {
   MessagingTransport,
   TapResult,
 } from '../../ports/messaging.ts';
+import { MessagingAttachmentError } from '../../ports/messaging.ts';
 import { feishuText } from '../chat-sdk/format.ts';
 import {
   feishuAnsweredCard,
@@ -36,6 +39,13 @@ import {
   type FeishuLocale,
   type FeishuTap,
 } from './cards.ts';
+import { fileMimeType } from '../../shared/files.ts';
+import {
+  feishuDownloadBytes,
+  feishuOutboundKind,
+  feishuReadLimited,
+  feishuUploadBytes,
+} from './media.ts';
 import { feishuEmojiType, feishuReaction } from './reactions.ts';
 
 type FeishuReactionItem = {
@@ -59,7 +69,14 @@ export type FeishuChannel = {
   disconnect(): Promise<void>;
   send(
     to: string,
-    input: { markdown: string } | { text: string } | { card: object },
+    input:
+      | { markdown: string }
+      | { text: string }
+      | { card: object }
+      | { image: { source: Buffer } }
+      | { audio: { source: Buffer } }
+      | { video: { source: Buffer } }
+      | { file: { source: Buffer; fileName: string } },
     options?: { replyTo?: string },
   ): Promise<{ messageId: string; chunkIds?: string[] }>;
   updateCard(messageId: string, card: object): Promise<void>;
@@ -69,6 +86,12 @@ export type FeishuChannel = {
   rawClient: {
     im: {
       v1: {
+        messageResource: {
+          get(payload: {
+            params: { type: string };
+            path: { message_id: string; file_key: string };
+          }): Promise<{ getReadableStream(): Readable }>;
+        };
         messageReaction: {
           list(payload: {
             path: { message_id: string };
@@ -163,26 +186,41 @@ function configuration(environment: Record<string, string | undefined>) {
   return { enabled, values, missing };
 }
 
-function attachments(message: NormalizedMessage): MessagingAttachment[] {
+type FeishuDownload = (
+  messageId: string,
+  resource: ResourceDescriptor,
+  signal?: AbortSignal,
+) => Promise<Buffer>;
+
+function attachments(message: NormalizedMessage, download?: FeishuDownload): MessagingAttachment[] {
   const unavailable = () => Promise.reject(new Error('Feishu files are not supported.'));
   if (message.resources.length)
-    return message.resources.map((resource) => ({
-      name: resource.fileName?.slice(0, 255) || resource.type,
-      mimeType:
-        resource.type === 'image'
-          ? 'image/jpeg'
-          : resource.type === 'audio'
-            ? 'audio/ogg'
-            : resource.type === 'video'
-              ? 'video/mp4'
-              : resource.type === 'sticker'
-                ? 'image/webp'
-                : 'application/octet-stream',
-      size: 0,
-      ...(resource.type === 'audio' ? { voice: true } : {}),
-      ...(resource.type === 'sticker' ? { source: 'sticker' as const } : {}),
-      read: unavailable,
-    }));
+    return message.resources.map((resource) => {
+      const attachment: MessagingAttachment = {
+        name:
+          resource.type === 'audio'
+            ? 'voice.ogg'
+            : resource.fileName?.slice(0, 255) ||
+              (resource.type === 'video' ? 'video.mp4' : resource.type),
+        mimeType:
+          resource.type === 'image'
+            ? 'image/jpeg'
+            : resource.type === 'audio'
+              ? 'audio/ogg'
+              : resource.type === 'video'
+                ? 'video/mp4'
+                : resource.type === 'sticker'
+                  ? 'image/webp'
+                  : fileMimeType(resource.fileName ?? ''),
+        size: 0,
+        ...(resource.type === 'audio' ? { voice: true } : {}),
+        ...(resource.type === 'sticker' ? { source: 'sticker' as const } : {}),
+        read: unavailable,
+      };
+      if (download && resource.type !== 'sticker')
+        attachment.read = (signal) => download(message.messageId, resource, signal);
+      return attachment;
+    });
   return [
     {
       name: message.rawContentType.slice(0, 64) || 'message',
@@ -193,7 +231,11 @@ function attachments(message: NormalizedMessage): MessagingAttachment[] {
   ];
 }
 
-export function feishuInbound(message: NormalizedMessage, appId: string): InboundMessage {
+export function feishuInbound(
+  message: NormalizedMessage,
+  appId: string,
+  download?: FeishuDownload,
+): InboundMessage {
   const textual = message.rawContentType === 'text' || message.rawContentType === 'post';
   return {
     channelId: 'feishu',
@@ -207,7 +249,9 @@ export function feishuInbound(message: NormalizedMessage, appId: string): Inboun
           .replace(/\n{3,}/g, '\n\n')
           .trim()
       : '',
-    ...(textual && !message.resources.length ? {} : { attachments: attachments(message) }),
+    ...(textual && !message.resources.length
+      ? {}
+      : { attachments: attachments(message, download) }),
     ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
     sentAt: new Date(message.createTime || Date.now()),
   };
@@ -231,7 +275,7 @@ export function createFeishuTransport(options: {
     ...(configured ? { accountId: values.appId } : {}),
     allowedSenderIds: configured ? [values.allowedOpenId] : [],
     ...(configured ? { available: false } : {}),
-    ...(upgraded ? { buttons: true } : {}),
+    ...(upgraded ? { buttons: true, supportsAttachments: true } : {}),
   };
   const incoming: (
     | { kind: 'message'; value: InboundMessage }
@@ -269,7 +313,10 @@ export function createFeishuTransport(options: {
       return drop('bot');
     if (message.senderId !== values.allowedOpenId) return drop('other_sender');
     if (!message.messageId || !message.chatId) return drop('invalid');
-    incoming.push({ kind: 'message', value: feishuInbound(message, values.appId) });
+    incoming.push({
+      kind: 'message',
+      value: feishuInbound(message, values.appId, upgraded ? download : undefined),
+    });
     inputListener?.();
   }
   async function listReactions(current: FeishuChannel, messageId: string) {
@@ -322,6 +369,19 @@ export function createFeishuTransport(options: {
   }
   function reacted(event: ReactionEvent) {
     reactionEvents = reactionEvents.then(() => reactionEvent(event)).catch(() => {});
+  }
+  async function download(messageId: string, resource: ResourceDescriptor, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    try {
+      const response = await sender().rawClient.im.v1.messageResource.get({
+        path: { message_id: messageId, file_key: resource.fileKey },
+        params: { type: resource.type === 'image' ? 'image' : 'file' },
+      });
+      return await feishuReadLimited(response.getReadableStream(), feishuDownloadBytes, signal);
+    } catch (error) {
+      if (error instanceof MessagingAttachmentError || signal?.aborted) throw error;
+      throw feishuFailure('Feishu file download', error, secrets);
+    }
   }
   function remember(messageId: string, card: object) {
     cards.delete(messageId);
@@ -513,13 +573,14 @@ export function createFeishuTransport(options: {
     async post(input) {
       target(input);
       let text = feishuText(input.text);
-      if (input.attachments?.length) {
+      const files = upgraded ? (input.attachments ?? []) : [];
+      if (!upgraded && input.attachments?.length) {
         const notice = await input.attachmentFailure?.(
           input.attachments.map((file) => ({ name: file.name })),
         );
         text = [text, notice ? feishuText(notice) : ''].filter(Boolean).join('\n\n');
       }
-      if (!text.trim()) throw new Error('The Feishu message is empty.');
+      if (!text.trim() && !files.length) throw new Error('The Feishu message is empty.');
       const card =
         upgraded && !input.attachments?.length && text.length <= 3500
           ? input.approval
@@ -543,17 +604,63 @@ export function createFeishuTransport(options: {
         remember(sent.messageId, card);
         return { id: sent.messageId, ids: [sent.messageId], approvalButtons: true };
       }
-      let result: { messageId: string; chunkIds?: string[] };
+      const reply = input.replyToMessageId ? { replyTo: input.replyToMessageId } : {};
+      const ids: string[] = [];
+      const deliver = async (message: Parameters<FeishuChannel['send']>[1]) => {
+        const result = await sender().send(input.threadId, message, reply);
+        const sent = result.chunkIds?.length ? result.chunkIds : [result.messageId];
+        if (!sent[0]) throw new Error('Feishu delivery was not confirmed.');
+        ids.push(...sent);
+      };
       try {
-        result = await sender().send(
-          input.threadId,
-          { markdown: text },
-          input.replyToMessageId ? { replyTo: input.replyToMessageId } : {},
-        );
+        if (text.trim()) await deliver({ markdown: text });
+        const unsent: { name: string; reason?: string }[] = [];
+        for (const file of files) {
+          let bytes: Uint8Array;
+          try {
+            bytes = await file.read();
+          } catch {
+            unsent.push({ name: file.name });
+            continue;
+          }
+          if (bytes.length > feishuUploadBytes) {
+            unsent.push({ name: file.name, reason: "larger than Feishu's 30 MB upload limit" });
+            continue;
+          }
+          const source = Buffer.from(bytes);
+          const kind = feishuOutboundKind(file, bytes);
+          const attempts: Parameters<FeishuChannel['send']>[1][] = [
+            ...(kind === 'image'
+              ? [{ image: { source } }]
+              : kind === 'audio'
+                ? [{ audio: { source } }]
+                : kind === 'video'
+                  ? [{ video: { source } }]
+                  : []),
+            { file: { source, fileName: file.name } },
+          ];
+          for (const [index, message] of attempts.entries()) {
+            try {
+              await deliver(message);
+              break;
+            } catch (error) {
+              if (!(error instanceof LarkChannelError && error.code === 'upload_failed'))
+                throw error;
+              if (index === attempts.length - 1)
+                unsent.push({
+                  name: file.name,
+                  reason: feishuFailure('Feishu upload', error, secrets).message,
+                });
+            }
+          }
+        }
+        if (unsent.length) {
+          const notice = await input.attachmentFailure?.(unsent);
+          if (notice) await deliver({ markdown: feishuText(notice) });
+        }
       } catch (error) {
         throw feishuFailure('Feishu delivery', error, secrets);
       }
-      const ids = result.chunkIds?.length ? result.chunkIds : [result.messageId];
       if (!ids[0]) throw new Error('Feishu delivery was not confirmed.');
       return { id: ids[0], ids };
     },

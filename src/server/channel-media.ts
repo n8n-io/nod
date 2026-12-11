@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { MessagingAttachment } from '../ports/messaging.ts';
 import { MessagingAttachmentError } from '../ports/messaging.ts';
+import { imageMimeType } from '../shared/files.ts';
 import type { ArtifactService } from './artifacts.ts';
 import type { SpeechService } from './speech.ts';
 import { SpeechSetupError, TranscriptionLengthError } from './speech.ts';
@@ -81,10 +82,14 @@ export function createChannelMedia(options: {
             throw new ChannelMediaFailure('transcription_unavailable');
           }
         }
+        const image = attachment.mimeType.startsWith('image/') ? imageMimeType(bytes) : undefined;
         files.push({
           bytes,
-          name: attachment.name,
-          mimeType: attachment.mimeType,
+          name:
+            image && !/\.[a-z0-9]+$/i.test(attachment.name)
+              ? `${attachment.name}.${image.slice('image/'.length)}`
+              : attachment.name,
+          mimeType: image ?? attachment.mimeType,
           source: attachment.source,
         });
       }

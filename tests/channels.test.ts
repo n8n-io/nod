@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { fork } from 'node:child_process';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import Fastify from 'fastify';
@@ -1784,38 +1784,65 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
   );
 });
 
-test('Feishu accepts only the bound account in a private chat and never downloads its files', async (t) => {
+test('Feishu accepts only the bound account in a private chat and downloads its files only after the upgrade', async (t) => {
   type FeishuFactory = NonNullable<Parameters<typeof createFeishuTransport>[0]['createChannel']>;
-  const events = new EventEmitter();
   const created: Parameters<FeishuFactory>[0][] = [];
   const dropped: FeishuDrop[] = [];
-  const transport = createFeishuTransport({
-    environment: {
-      FEISHU_ENABLED: 'true',
-      FEISHU_APP_ID: 'cli_fixture',
-      FEISHU_APP_SECRET: 'fixture-secret',
-      FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
-    },
-    createChannel: (options) => {
-      created.push(options);
-      return {
-        on: (name: string, handler: Parameters<typeof events.on>[1]) => {
-          events.on(name, handler);
-          return () => events.off(name, handler);
-        },
-        connect: async () => {},
-        disconnect: async () => {},
-        send: async () => ({ messageId: 'om_sent' }),
-        addReaction: async () => 'reaction',
-        removeReaction: async () => {},
-        rawClient: { im: { v1: { messageReaction: { list: async () => ({}) } } } },
-        updateCard: async () => {},
-        fetchRawMessage: async () => [],
-      } as ReturnType<FeishuFactory>;
-    },
-    onDrop: (drop) => dropped.push(drop),
-  });
-  t.after(() => transport.close());
+  const downloads: string[] = [];
+  const files: Record<string, { chunks: Buffer[] }> = {};
+  const fixture = (permissions: string) => {
+    const events = new EventEmitter();
+    const transport = createFeishuTransport({
+      environment: {
+        FEISHU_ENABLED: 'true',
+        FEISHU_APP_ID: 'cli_fixture',
+        FEISHU_APP_SECRET: 'fixture-secret',
+        FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
+        FEISHU_PERMISSIONS: permissions,
+      },
+      createChannel: (options) => {
+        created.push(options);
+        return {
+          on: (name: string, handler: Parameters<typeof events.on>[1]) => {
+            events.on(name, handler);
+            return () => events.off(name, handler);
+          },
+          connect: async () => {},
+          disconnect: async () => {},
+          send: async () => ({ messageId: 'om_sent' }),
+          addReaction: async () => 'reaction',
+          removeReaction: async () => {},
+          rawClient: {
+            im: {
+              v1: {
+                messageReaction: { list: async () => ({}) },
+                messageResource: {
+                  get: async ({
+                    path,
+                    params,
+                  }: {
+                    path: { file_key: string };
+                    params: { type: string };
+                  }) => {
+                    downloads.push(`${path.file_key} ${params.type}`);
+                    const file = files[path.file_key]!;
+                    return { getReadableStream: () => Readable.from(file.chunks) };
+                  },
+                },
+              },
+            },
+          },
+          updateCard: async () => {},
+          fetchRawMessage: async () => [],
+        } as unknown as ReturnType<FeishuFactory>;
+      },
+      onDrop: (drop) => dropped.push(drop),
+    });
+    t.after(() => transport.close());
+    return { events, transport };
+  };
+  const { events, transport } = fixture('');
+  assert.equal(transport.channels[0].supportsAttachments, undefined);
   const accepted: InboundMessage[] = [];
   await transport.poll!(async (message) => {
     accepted.push(message);
@@ -1911,11 +1938,57 @@ test('Feishu accepts only the bound account in a private chat and never download
   assert.equal(accepted[0].attachments, undefined);
   for (const file of [...accepted[1].attachments!, ...accepted[2].attachments!])
     await assert.rejects(file.read(), /not supported/);
+  assert.deepEqual(downloads, []);
   assert.deepEqual(
     dropped.map(({ reason }) => reason),
     ['group', 'other_sender', 'bot'],
   );
   assert.doesNotMatch(JSON.stringify(dropped), /ou_|oc_|om_|cli_|Fixture/);
+
+  const upgraded = fixture('2');
+  assert.equal(upgraded.transport.channels[0].supportsAttachments, true);
+  const received: InboundMessage[] = [];
+  const collect = () =>
+    upgraded.transport.poll!(async (item) => {
+      received.push(item);
+    });
+  await collect();
+  files.img_png = {
+    chunks: [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])],
+  };
+  files.voice_key = { chunks: [Buffer.from('OggS synthetic voice')] };
+  files.big_key = { chunks: Array.from({ length: 51 }, () => Buffer.alloc(1024 * 1024)) };
+  files.stranger_key = { chunks: [Buffer.from('private')] };
+  const resource = (messageId: string, type: string, fileKey: string, senderId = 'ou_owner') =>
+    message({
+      messageId,
+      senderId,
+      content: '',
+      rawContentType: type,
+      resources: [{ type, fileKey, ...(type === 'file' ? { fileName: 'report.csv' } : {}) }],
+    });
+  upgraded.events.emit('message', resource('om_png', 'image', 'img_png'));
+  upgraded.events.emit('message', resource('om_voice', 'audio', 'voice_key'));
+  upgraded.events.emit('message', resource('om_big', 'file', 'big_key'));
+  upgraded.events.emit(
+    'message',
+    resource('om_stranger_file', 'file', 'stranger_key', 'ou_stranger'),
+  );
+  upgraded.events.emit('message', resource('om_sticker', 'sticker', 'sticker_key'));
+  await collect();
+  assert.deepEqual(
+    received.map(({ messageId }) => messageId),
+    ['om_png', 'om_voice', 'om_big', 'om_sticker'],
+  );
+  const [png, voice, big, sticker] = received.map((item) => item.attachments![0]!);
+  assert.equal((await png!.read()).length, 11);
+  assert.deepEqual([voice!.voice, voice!.mimeType], [true, 'audio/ogg']);
+  await assert.rejects(big!.read(), MessagingAttachmentError);
+  await assert.rejects(sticker!.read(), /not supported/);
+  const controller = new AbortController();
+  controller.abort(new Error('Synthetic stop'));
+  await assert.rejects(voice!.read(controller.signal), /Synthetic stop/);
+  assert.deepEqual(downloads, ['img_png image', 'big_key file']);
 });
 
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
@@ -4667,6 +4740,93 @@ test(
     ]);
     assert.equal(submissions, 0);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM turns')).rows[0].n, 0);
+    await channels.close();
+
+    const upgradedEvents = new EventEmitter();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]);
+    const upgraded = createFeishuTransport({
+      environment: {
+        FEISHU_ENABLED: 'true',
+        FEISHU_APP_ID: 'cli_fixture',
+        FEISHU_APP_SECRET: 'fixture-secret',
+        FEISHU_ALLOWED_OPEN_ID: 'ou_owner',
+        FEISHU_PERMISSIONS: '2',
+      },
+      createChannel: () =>
+        ({
+          on: (name: string, handler: Parameters<typeof upgradedEvents.on>[1]) => {
+            upgradedEvents.on(name, handler);
+            return () => upgradedEvents.off(name, handler);
+          },
+          connect: async () => {},
+          disconnect: async () => {},
+          send: async () => ({ messageId: 'om_reply_upgraded' }),
+          rawClient: {
+            im: {
+              v1: {
+                messageResource: {
+                  get: async () => ({ getReadableStream: () => Readable.from([png]) }),
+                },
+              },
+            },
+          },
+        }) as unknown as ReturnType<
+          NonNullable<Parameters<typeof createFeishuTransport>[0]['createChannel']>
+        >,
+    });
+    const stored: { bytes: number; name: string; mimeType: string }[] = [];
+    let admitted = 0;
+    const withFiles = await createChannels(pool, {
+      ownerId,
+      transport: upgraded,
+      media: createChannelMedia({
+        artifacts: {
+          storeArtifact: async (bytes, name, mimeType) => {
+            stored.push({ bytes: bytes.length, name, mimeType });
+            return { id: randomUUID(), name, mimeType, size: bytes.length } as never;
+          },
+        },
+        speech: {
+          transcribe: async () => {
+            throw new Error('Images must not be transcribed.');
+          },
+        },
+      }),
+      modelConfigured: () => true,
+      activeThread: async () => ({ id: threadId }),
+      present: communication.present,
+      submit: async (_text, sourceId, client, channel) => {
+        admitted++;
+        const turnId = randomUUID();
+        await client.query(
+          'INSERT INTO turns(id,owner_id,thread_id,source_id,channel) VALUES($1,$2,$3,$4,$5)',
+          [turnId, ownerId, threadId, sourceId, channel],
+        );
+        return turnId;
+      },
+      subscribe: () => () => {},
+      intervalMs: 600_000,
+    });
+    t.after(() => withFiles.close());
+    await withFiles.drain();
+    upgradedEvents.emit('message', {
+      messageId: 'om_image_upgraded',
+      chatId: 'oc_private',
+      chatType: 'p2p',
+      senderId: 'ou_owner',
+      senderType: 'user',
+      content: '![image](img_fixture_key)',
+      rawContentType: 'image',
+      resources: [{ type: 'image', fileKey: 'img_fixture_key' }],
+      mentions: [],
+      mentionAll: false,
+      mentionedBot: false,
+      createTime: Date.now(),
+    });
+    await withFiles.drain();
+    await withFiles.drain();
+    assert.deepEqual(stored, [{ bytes: png.length, name: 'image.png', mimeType: 'image/png' }]);
+    assert.equal(admitted, 1);
   },
 );
 
