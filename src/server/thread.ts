@@ -30,13 +30,13 @@ import { loopbackHost } from '../shared/loopback.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { basename, join, posix } from 'node:path';
+import { lstat, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
 import { PgBoss } from 'pg-boss';
 import type { Pool, PoolClient } from 'pg';
 import { cancellationTransaction, pool, poolSize } from './db.ts';
 import { afterCommit, afterRollback, transaction } from './transaction.ts';
-import { fileBytes } from '../shared/files.ts';
+import { fileBytes, stagedWorkspaceFile } from '../shared/files.ts';
 import {
   laterSupersedingTurnSql,
   turnChainSql,
@@ -1617,27 +1617,6 @@ export async function resumeAfterHandoff(turnId: string) {
   return resumed;
 }
 
-export function stagedUploadName(id: string, fileName: string): string {
-  const rawBase = basename(Buffer.from(fileName, 'utf8').toString('utf8').replace(/\\/g, '/'))
-    .replace(/\0/g, '')
-    .trim();
-  const safeBase = !rawBase || rawBase === '.' || rawBase === '..' ? 'file' : rawBase;
-  const dot = safeBase.lastIndexOf('.');
-  const candidateExt = dot > 0 ? safeBase.slice(dot) : '';
-  const ext = candidateExt && Buffer.byteLength(candidateExt) <= 32 ? candidateExt : '';
-  const stem = ext ? safeBase.slice(0, dot) : safeBase;
-  const budget = Math.max(16, 200 - Buffer.byteLength(ext));
-  let trimmed = '';
-  let used = 0;
-  for (const ch of stem) {
-    const size = Buffer.byteLength(ch);
-    if (used + size > budget) break;
-    trimmed += ch;
-    used += size;
-  }
-  return `${id}-${trimmed || 'file'}${ext}`;
-}
-
 export function resumeAfterConnection(turnId: string, service: string) {
   return resumeTurn(
     turnId,
@@ -2802,15 +2781,22 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       operation?: AbortSignal,
     ) => {
       operation?.throwIfAborted();
-      const name = stagedUploadName(id, fileName);
+      const name = stagedWorkspaceFile(id, fileName);
       if (dependencies.writeArtifact)
         await dependencies.writeArtifact(threadId, name, bytes, operation);
-      else
-        await writeFile(join(workspacePath, name), bytes, {
+      else {
+        const target = join(workspacePath, name);
+        const directory = dirname(target);
+        await mkdir(directory, { recursive: true, mode: 0o755 });
+        const info = await lstat(directory);
+        if (!info.isDirectory() || info.isSymbolicLink())
+          throw new Error('The workspace file directory is unavailable.');
+        await writeFile(target, bytes, {
           mode: 0o644,
           flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
           signal: operation,
         });
+      }
       operation?.throwIfAborted();
       return name;
     };
@@ -2907,7 +2893,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         staged.push({
           id: upload.id,
           input: inputAttachments.some((file) => file.id === upload.id),
-          path: join(workspacePath, name ?? `${upload.id}-${basename(upload.name)}`),
+          path: join(workspacePath, name ?? stagedWorkspaceFile(upload.id, upload.name)),
           mimeType: upload.mime_type,
           ...(name ? { workspaceFile: `/workspace/${threadId}/${name}` } : {}),
           ...(source ? { source } : {}),
