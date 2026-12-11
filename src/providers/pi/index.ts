@@ -1542,11 +1542,16 @@ export function createPiAgent(options: {
       };
       const dispose = async () => {
         if (!input.parentRunId) turnModels.delete(input.turnId);
-        if (disposed || !input.keepWarm || session.cacheWarmingStatus?.state === 'inactive')
-          return close();
-        idle = true;
         const large =
           !budget.compact && contextUsed > budget.compaction.keepRecentTokens * idleCompactFrom;
+        if (
+          disposed ||
+          !input.keepWarm ||
+          (session.cacheWarmingStatus?.state === 'inactive' &&
+            !(large && (session.model ?? model).cost.input > 0))
+        )
+          return close();
+        idle = true;
         const lapses = () =>
           cachedAt(session.messages.findLast((message) => message.role === 'assistant')) +
           (getPromptCacheTtlMs(session.model ?? model, undefined) ?? 0);
@@ -1566,7 +1571,7 @@ export function createPiAgent(options: {
         };
         const wait = (run: () => void, delay: number) => {
           clearTimeout(timer);
-          timer = setTimeout(run, delay);
+          timer = setTimeout(run, Math.max(0, delay));
           timer.unref?.();
         };
         settle = () => wait(() => void release(large), lapses() - Date.now());

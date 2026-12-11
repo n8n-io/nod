@@ -6507,11 +6507,15 @@ test(
   },
 );
 
-test('an idle chat compacts once its prompt cache has lapsed, and a new message or a closed gate stops it', async (t) => {
+test('an idle chat on a paid model compacts once its prompt cache has lapsed, kept warm or not, and a new message or a closed gate stops it', async (t) => {
   const { createServer } = await import('node:http');
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
-  const start = async (mode: 'compacts' | 'interrupted' | 'gate closed') => {
+  const start = async (
+    mode: 'compacts' | 'interrupted' | 'gate closed' | 'not kept warm' | 'free model',
+  ) => {
+    const compacts = mode === 'compacts' || mode === 'not kept warm';
+    const unwarmed = mode === 'not kept warm' || mode === 'free model';
     const bodies: string[] = [];
     const summaries: string[] = [];
     let summaryStarted: () => void;
@@ -6576,8 +6580,10 @@ test('an idle chat compacts once its prompt cache has lapsed, and a new message 
       ...catalog,
       spec: {
         ...catalog.spec,
-        cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-        promptCache: { short: 11 },
+        ...(mode === 'free model'
+          ? {}
+          : { cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 } }),
+        ...(unwarmed ? {} : { promptCache: { short: 11 } }),
       },
     };
     const sessionRoot = await mkdtemp(join(tmpdir(), 'nod-pi-idle-'));
@@ -6602,7 +6608,7 @@ test('an idle chat compacts once its prompt cache has lapsed, and a new message 
     const deciding = new Promise<void>((resolve) => {
       decided = resolve;
     });
-    const turn = async (text: string) => {
+    const turn = async (text: string, hold = false) => {
       const session = await agent.open({
         ...execution,
         ...sandbox,
@@ -6619,47 +6625,50 @@ test('an idle chat compacts once its prompt cache has lapsed, and a new message 
         },
       });
       await session.prompt(text, []);
+      if (hold) return () => session.dispose();
       await session.dispose();
     };
+    let rest: (() => void | Promise<void>) | undefined;
     for (const marker of ['FIRST', 'SECOND', 'THIRD'])
-      await turn(`${marker}-MARKER ${'filler words '.repeat(4000)}`);
+      rest = await turn(
+        `${marker}-MARKER ${'filler words '.repeat(4000)}`,
+        marker === 'THIRD' && unwarmed,
+      );
     const compactions = () => usage.filter((row) => row.operation === 'compaction');
     return {
-      deciding,
+      idle: () => (rest ? rest() : deciding),
       async finish() {
-        if (mode !== 'gate closed')
+        if (mode !== 'gate closed' && mode !== 'free model')
           await Promise.race([
             summarising,
             setTimeout(5000, undefined, { ref: false }).then(() =>
               assert.fail(`${mode}: the idle chat sent no summary request.`),
             ),
           ]);
-        if (mode === 'compacts')
+        if (compacts)
           while (!compactions().length) await new Promise((resolve) => setImmediate(resolve));
         await turn('FOURTH-MARKER');
         const next = bodies.at(-1)!;
         assert.equal(bodies.length, 4, mode);
         assert.ok(next.includes('FOURTH-MARKER') && next.includes('THIRD-MARKER'), mode);
         assert.equal(next.split('Owner fixture context').length - 1, 1, mode);
-        assert.equal(next.includes('IDLE-SUMMARY'), mode === 'compacts', mode);
-        assert.equal(next.includes('FIRST-MARKER'), mode !== 'compacts', mode);
+        assert.equal(next.includes('IDLE-SUMMARY'), compacts, mode);
+        assert.equal(next.includes('FIRST-MARKER'), !compacts, mode);
         assert.deepEqual(
           compactions().map((row) => row.status),
-          mode === 'compacts'
-            ? summaries.map(() => 'succeeded')
-            : mode === 'interrupted'
-              ? ['cancelled']
-              : [],
+          compacts ? summaries.map(() => 'succeeded') : mode === 'interrupted' ? ['cancelled'] : [],
           mode,
         );
       },
     };
   };
-  const cases = await Promise.all((['compacts', 'interrupted', 'gate closed'] as const).map(start));
+  const cases = await Promise.all(
+    (['compacts', 'interrupted', 'gate closed', 'not kept warm', 'free model'] as const).map(start),
+  );
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  await Promise.all(cases.map((item) => item.deciding));
+  await Promise.all(cases.map((item) => item.idle()));
   await new Promise((resolve) => setImmediate(resolve));
-  t.mock.timers.tick(60_000);
+  t.mock.timers.tick(31 * 60_000 + 1000);
   t.mock.timers.reset();
   await Promise.all(cases.map((item) => item.finish()));
 });
