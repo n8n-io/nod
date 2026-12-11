@@ -18,14 +18,22 @@ const Seats = lazy(() => import('./presentation-travel').then((m) => ({ default:
 const Places = lazy(() => import('./presentation-places').then((m) => ({ default: m.Places })));
 const PresentationCards = lazy(() =>
   import('./presentation-cards').then((m) => ({
-    default: function PresentationCards({ visual }: { visual: Presentation }) {
+    default: function PresentationCards({
+      visual,
+      preferList,
+    }: {
+      visual: Presentation;
+      preferList?: boolean;
+    }) {
       return (
         <>
           {(visual.type === 'items' ||
             visual.type === 'schedule' ||
             visual.type === 'facts' ||
             visual.type === 'compare') && <m.CardHead visual={visual} />}
-          {visual.type === 'items' && <m.Items key={JSON.stringify(visual)} visual={visual} />}
+          {visual.type === 'items' && (
+            <m.Items key={JSON.stringify(visual)} visual={visual} preferList={preferList} />
+          )}
           {visual.type === 'schedule' && <m.Schedule visual={visual} />}
           {visual.type === 'facts' && <m.FactList visual={visual} />}
           {visual.type === 'compare' && <m.Compare visual={visual} />}
@@ -47,10 +55,12 @@ export function MessagePresentation({
   value,
   messageId,
   analyticsKey,
+  preferList,
 }: {
   value: unknown;
   messageId?: string;
   analyticsKey?: string;
+  preferList?: boolean;
 }) {
   const parsed = presentationSchema.safeParse(value);
   const drawer = useArtifactDrawer();
@@ -122,7 +132,7 @@ export function MessagePresentation({
           visual.type === 'facts' ||
           visual.type === 'compare' ||
           visual.type === 'draft' ||
-          'note' in visual) && <PresentationCards visual={visual} />}
+          'note' in visual) && <PresentationCards visual={visual} preferList={preferList} />}
       </Suspense>
       {visual.type !== 'flights' && (visual.asOf || visual.sources.length > 0) && (
         <details className="presentation-sources">

@@ -253,13 +253,38 @@ export class IntegrationConnectionError extends Error {
           ? 429
           : reason === 'timeout'
             ? 504
-            : 502;
+            : status === 503
+              ? 503
+              : 502;
   }
 }
 export interface IntegrationBackoff {
   until: number;
   status: number;
   code?: IntegrationConnectionError['code'];
+}
+export class ScheduledAppReadError extends Error {}
+export const scheduledReadRetryDelayMinMs = 15_000;
+export const scheduledReadRetryDelayMaxMs = 45_000;
+export function randomScheduledReadRetryDelayMs(random: () => number = Math.random): number {
+  return (
+    scheduledReadRetryDelayMinMs +
+    random() * (scheduledReadRetryDelayMaxMs - scheduledReadRetryDelayMinMs)
+  );
+}
+export async function awaitScheduledReadRetry(delayMs: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, delayMs);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
 }
 export interface SentEmail {
   from: string;
@@ -316,6 +341,7 @@ export interface IntegrationProvider {
     signal?: AbortSignal,
   ): Promise<IntegrationSession>;
   deleteSession(id: string): Promise<void>;
+  supportsReconnect?(service: IntegrationService): boolean;
   reconnectAccount?(
     ownerId: string,
     service: IntegrationService,

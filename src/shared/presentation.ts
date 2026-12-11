@@ -198,11 +198,6 @@ const status = z.strictObject({
       'new for something needing the owner, waiting for an open request, done for settled, failed for blocked or refused.',
     ),
 });
-const pick = z
-  .strictObject({ question: text(300), multiple: z.boolean().optional() })
-  .describe(
-    'Ask the owner to choose from this card. Each row (items) or column (compare) becomes an answer choice below it, and the turn waits for the answer.',
-  );
 const badge = text(24).describe(
   'A two or three word highlight such as Top pick, Cheapest or Closest. At most one or two per card.',
 );
@@ -232,7 +227,6 @@ const tags = z
 const itemsInput = z.strictObject({
   ...common,
   type: z.literal('items'),
-  pick: pick.optional(),
   label: text(80).optional(),
   layout: z
     .enum(['list', 'tiles'])
@@ -407,15 +401,17 @@ const factsPresentation = z.strictObject({
   ...common,
   type: z.literal('facts'),
   status: status
-    .describe('Only a state the evidence establishes, such as Confirmed or Pending.')
+    .describe(
+      'A short 1–2 word state the evidence establishes, such as Confirmed, Active, Scheduled or Pending.',
+    )
     .optional(),
   reference: z
     .strictObject({
       label: text(40).describe('What the code is, e.g. Confirmation, Order, Ticket, Booking ref.'),
-      value: text(80).describe('The exact reference, booking code or ID from the source.'),
+      value: text(80).describe('The exact external reference, booking code or order number.'),
     })
     .describe(
-      'The primary confirmation code, booking reference, order number or record ID so the owner can verify and copy it.',
+      'The primary external confirmation code, booking reference, order number or ticket number to copy; omit internal Nod UUIDs (schedule, task or thread IDs).',
     )
     .optional(),
   stats: z
@@ -434,10 +430,16 @@ const factsPresentation = z.strictObject({
     .array(
       fact.extend({
         strong: z.boolean().describe('A total or the key figure.').optional(),
-        copy: z.boolean().describe('Show a copy button for an ID, code or reference.').optional(),
+        copy: z
+          .boolean()
+          .describe('Show a copy button for an external code or reference.')
+          .optional(),
       }),
     )
     .max(20)
+    .describe(
+      'Short, scannable key-value fields (date, amount, cadence, address). Put multi-sentence findings, summaries and caveats in the message text.',
+    )
     .optional(),
   action: z
     .strictObject({
@@ -457,7 +459,6 @@ const factsPresentation = z.strictObject({
 const comparePresentation = z.strictObject({
   ...common,
   type: z.literal('compare'),
-  pick: pick.optional(),
   columns: z
     .array(
       z.union([
@@ -608,237 +609,244 @@ export const pictureAlt = (value: Presentation, index: number) =>
 export const bugReportReplyHint =
   'Reply "send" to share this summary with the Nod team, or ignore it. To add a diagnostic report, send it from Nod on your computer.';
 
-export const presentationSchema = z
-  .discriminatedUnion('type', [
-    z.strictObject({
-      ...common,
-      type: z.literal('image'),
-      artifactId: z.uuid(),
-      alt: text(500),
-    }),
-    z.strictObject({
-      ...common,
-      type: z.literal('map'),
-      places: z
-        .array(
-          z.strictObject({
-            id,
-            name: text(120),
-            latitude: z.number().finite().min(-90).max(90),
-            longitude: z.number().finite().min(-180).max(180),
-            description: text(400).optional(),
-            url: url.optional(),
-          }),
-        )
-        .min(1)
-        .max(12),
-    }),
-    flightsPresentation,
-    z.strictObject({
-      ...common,
-      type: z.literal('seats'),
-      aircraft: text(120).optional(),
-      flight: text(200).optional(),
-      coverage: z
-        .strictObject({
-          scope: z.enum(['full-aircraft', 'cabin', 'selection']),
-          description: text(240),
-        })
-        .optional(),
-      sections: z
-        .array(
-          z.strictObject({
-            id,
-            name: text(80),
-            deck: text(40).optional(),
-            rows: z
-              .array(
-                z.strictObject({
-                  label: text(12),
-                  groups: z.array(z.array(seat.nullable()).min(1).max(12)).min(1).max(4),
-                }),
-              )
-              .min(1)
-              .max(60),
-          }),
-        )
-        .min(1)
-        .max(8),
-      recommended: z.strictObject({ sectionId: id, seatLabel: text(20) }).optional(),
-    }),
-    z.strictObject({
-      ...common,
-      type: z.literal('booking'),
-      ...booking,
-      alternatives: z.array(z.strictObject(booking)).min(1).max(3).optional(),
-    }),
-    z.strictObject({
-      ...common,
-      type: z.literal('chart'),
-      chart: z.enum(['bar', 'line', 'pie', 'donut']),
-      xLabel: text(80).optional(),
-      yLabel: text(80).optional(),
-      unit: text(32).optional(),
-      series: z
-        .array(
-          z.strictObject({
-            id,
-            label: text(120),
-            points: z
-              .array(
-                z.strictObject({
-                  label: text(80),
-                  value: z.number().finite().min(-1e12).max(1e12),
-                }),
-              )
-              .min(1)
-              .max(24),
-          }),
-        )
-        .min(1)
-        .max(3),
-    }),
-    z.strictObject({
-      ...common,
-      type: z.literal('apps'),
-      services: z
-        .array(z.string().regex(/^[a-z][a-z0-9_]{0,79}$/))
-        .min(1)
-        .max(3),
-    }),
-    z.strictObject({
-      ...common,
-      type: z.literal('diagram'),
-      nodes: z
-        .array(z.strictObject({ id, label: text(120), detail: text(300).optional() }))
-        .min(1)
-        .max(20),
-      edges: z.array(z.strictObject({ from: id, to: id, label: text(120).optional() })).max(32),
-    }),
-    itemsPresentation,
-    schedulePresentation,
-    factsPresentation,
-    comparePresentation,
-    draftPresentation,
-    bugReportPresentation,
-    scheduleRunPresentation,
-  ])
-  .superRefine((value, context) => {
-    const invalid = (message: string) => context.addIssue({ code: 'custom', message });
-    const unique = (values: string[]) => new Set(values).size === values.length;
-    if (new TextEncoder().encode(JSON.stringify(value)).length > 24 * 1024)
-      invalid('A presentation must fit within 24 KB.');
-    if (value.type === 'apps' && !unique(value.services)) invalid('Apps must be unique.');
-    if (value.type === 'map' && !unique(value.places.map((place) => place.id)))
-      invalid('Place IDs must be unique.');
-    if (value.type === 'flights') {
-      if (!unique(value.options.map((option) => option.id))) invalid('Flight IDs must be unique.');
-      for (const option of value.options) {
-        if (!unique(option.journeys.map((journey) => journey.id)))
-          invalid('Journey IDs must be unique within each option.');
-        for (const journey of option.journeys) {
-          for (const [index, segment] of journey.segments.entries()) {
-            if (index < journey.segments.length - 1 && !segment.connectionAfter)
-              invalid('Every connecting segment must describe the following connection.');
-            if (index === journey.segments.length - 1 && segment.connectionAfter)
-              invalid('The final segment cannot have a following connection.');
-          }
+const presentationUnion = z.discriminatedUnion('type', [
+  z.strictObject({
+    ...common,
+    type: z.literal('image'),
+    artifactId: z.uuid(),
+    alt: text(500),
+  }),
+  z.strictObject({
+    ...common,
+    type: z.literal('map'),
+    places: z
+      .array(
+        z.strictObject({
+          id,
+          name: text(120),
+          latitude: z.number().finite().min(-90).max(90),
+          longitude: z.number().finite().min(-180).max(180),
+          description: text(400).optional(),
+          url: url.optional(),
+        }),
+      )
+      .min(1)
+      .max(12),
+  }),
+  flightsPresentation,
+  z.strictObject({
+    ...common,
+    type: z.literal('seats'),
+    aircraft: text(120).optional(),
+    flight: text(200).optional(),
+    coverage: z
+      .strictObject({
+        scope: z.enum(['full-aircraft', 'cabin', 'selection']),
+        description: text(240),
+      })
+      .optional(),
+    sections: z
+      .array(
+        z.strictObject({
+          id,
+          name: text(80),
+          deck: text(40).optional(),
+          rows: z
+            .array(
+              z.strictObject({
+                label: text(12),
+                groups: z.array(z.array(seat.nullable()).min(1).max(12)).min(1).max(4),
+              }),
+            )
+            .min(1)
+            .max(60),
+        }),
+      )
+      .min(1)
+      .max(8),
+    recommended: z.strictObject({ sectionId: id, seatLabel: text(20) }).optional(),
+  }),
+  z.strictObject({
+    ...common,
+    type: z.literal('booking'),
+    ...booking,
+    alternatives: z.array(z.strictObject(booking)).min(1).max(3).optional(),
+  }),
+  z.strictObject({
+    ...common,
+    type: z.literal('chart'),
+    chart: z.enum(['bar', 'line', 'pie', 'donut']),
+    xLabel: text(80).optional(),
+    yLabel: text(80).optional(),
+    unit: text(32).optional(),
+    series: z
+      .array(
+        z.strictObject({
+          id,
+          label: text(120),
+          points: z
+            .array(
+              z.strictObject({
+                label: text(80),
+                value: z.number().finite().min(-1e12).max(1e12),
+              }),
+            )
+            .min(1)
+            .max(24),
+        }),
+      )
+      .min(1)
+      .max(3),
+  }),
+  z.strictObject({
+    ...common,
+    type: z.literal('apps'),
+    services: z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{0,79}$/))
+      .min(1)
+      .max(3),
+  }),
+  z.strictObject({
+    ...common,
+    type: z.literal('diagram'),
+    nodes: z
+      .array(z.strictObject({ id, label: text(120), detail: text(300).optional() }))
+      .min(1)
+      .max(20),
+    edges: z.array(z.strictObject({ from: id, to: id, label: text(120).optional() })).max(32),
+  }),
+  itemsPresentation,
+  schedulePresentation,
+  factsPresentation,
+  comparePresentation,
+  draftPresentation,
+  bugReportPresentation,
+  scheduleRunPresentation,
+]);
+const presentationCore = presentationUnion.superRefine((value, context) => {
+  const invalid = (message: string) => context.addIssue({ code: 'custom', message });
+  const unique = (values: string[]) => new Set(values).size === values.length;
+  if (new TextEncoder().encode(JSON.stringify(value)).length > 24 * 1024)
+    invalid('A presentation must fit within 24 KB.');
+  if (value.type === 'apps' && !unique(value.services)) invalid('Apps must be unique.');
+  if (value.type === 'map' && !unique(value.places.map((place) => place.id)))
+    invalid('Place IDs must be unique.');
+  if (value.type === 'flights') {
+    if (!unique(value.options.map((option) => option.id))) invalid('Flight IDs must be unique.');
+    for (const option of value.options) {
+      if (!unique(option.journeys.map((journey) => journey.id)))
+        invalid('Journey IDs must be unique within each option.');
+      for (const journey of option.journeys) {
+        for (const [index, segment] of journey.segments.entries()) {
+          if (index < journey.segments.length - 1 && !segment.connectionAfter)
+            invalid('Every connecting segment must describe the following connection.');
+          if (index === journey.segments.length - 1 && segment.connectionAfter)
+            invalid('The final segment cannot have a following connection.');
         }
       }
     }
-    if (value.type === 'seats') {
-      if (!unique(value.sections.map((section) => section.id)))
-        invalid('Seat section IDs must be unique.');
-      if (value.sections.reduce((total, section) => total + section.rows.length, 0) > 60)
-        invalid('A seat plan can contain at most 60 rows.');
-      for (const section of value.sections) {
-        const seats = section.rows
-          .flatMap((row) => row.groups.flat())
-          .filter((seat) => seat !== null);
-        if (
-          !unique(section.rows.map((row) => row.label)) ||
-          !unique(seats.map((seat) => seat.label))
-        )
-          invalid('Seat and row labels must be unique within each section.');
-        for (const row of section.rows) {
-          if (!row.groups.some((group) => group.some((seat) => seat !== null)))
-            invalid('Each row must contain a seat.');
-          if (row.groups.reduce((total, group) => total + group.length, row.groups.length - 1) > 12)
-            invalid('Each row can contain at most 12 positions including aisles.');
-        }
-      }
-      if (value.recommended) {
-        const recommended = value.recommended;
-        const section = value.sections.find((section) => section.id === recommended.sectionId);
-        if (
-          !section?.rows.some((row) =>
-            row.groups.some((group) => group.some((seat) => seat?.label === recommended.seatLabel)),
-          )
-        )
-          invalid('The recommended seat must exist in its section.');
+  }
+  if (value.type === 'seats') {
+    if (!unique(value.sections.map((section) => section.id)))
+      invalid('Seat section IDs must be unique.');
+    if (value.sections.reduce((total, section) => total + section.rows.length, 0) > 60)
+      invalid('A seat plan can contain at most 60 rows.');
+    for (const section of value.sections) {
+      const seats = section.rows
+        .flatMap((row) => row.groups.flat())
+        .filter((seat) => seat !== null);
+      if (!unique(section.rows.map((row) => row.label)) || !unique(seats.map((seat) => seat.label)))
+        invalid('Seat and row labels must be unique within each section.');
+      for (const row of section.rows) {
+        if (!row.groups.some((group) => group.some((seat) => seat !== null)))
+          invalid('Each row must contain a seat.');
+        if (row.groups.reduce((total, group) => total + group.length, row.groups.length - 1) > 12)
+          invalid('Each row can contain at most 12 positions including aisles.');
       }
     }
-    if (value.type === 'booking')
-      for (const venue of [value, ...(value.alternatives ?? [])])
-        if (venue.rating && venue.rating.value > venue.rating.scale)
-          invalid('A rating cannot exceed its source scale.');
-    if (value.type === 'chart') {
-      const first = value.series[0];
-      if (!first) return;
-      if (!unique(value.series.map((series) => series.id)))
-        invalid('Chart series IDs must be unique.');
-      if (value.series.some((series) => !unique(series.points.map((point) => point.label))))
-        invalid('Chart point labels must be unique within each series.');
-      if (value.chart === 'line') {
-        const labels = JSON.stringify(first.points.map((point) => point.label));
-        if (
-          value.series.some(
-            (series) => JSON.stringify(series.points.map((point) => point.label)) !== labels,
-          )
+    if (value.recommended) {
+      const recommended = value.recommended;
+      const section = value.sections.find((section) => section.id === recommended.sectionId);
+      if (
+        !section?.rows.some((row) =>
+          row.groups.some((group) => group.some((seat) => seat?.label === recommended.seatLabel)),
         )
-          invalid('Line series must use the same point labels in the same order.');
-      }
-      if (value.chart === 'pie' || value.chart === 'donut') {
-        if (value.series.length !== 1)
-          invalid('A pie or donut chart must contain exactly one series.');
-        if (first.points.length > 12)
-          invalid('A pie or donut chart can contain at most 12 slices.');
-        if (value.series.some((series) => series.points.some((point) => point.value < 0)))
-          invalid('Pie and donut values cannot be negative.');
-        if (!first.points.some((point) => point.value > 0))
-          invalid('A pie or donut chart must contain a positive value.');
-      }
+      )
+        invalid('The recommended seat must exist in its section.');
     }
-    if (
-      value.type === 'facts' &&
-      !value.items?.length &&
-      !value.stats?.length &&
-      !value.reference &&
-      !value.action
-    )
-      invalid('A facts card needs items, stats, a reference or an action.');
-    if (
-      value.type === 'compare' &&
-      value.winner !== undefined &&
-      value.winner >= value.columns.length
-    )
-      invalid('The winner must point to a column.');
-    if (value.type === 'compare')
-      for (const row of value.rows) {
-        if (row.values.length !== value.columns.length)
-          invalid('Each compare row needs one value per column.');
-        if (row.amounts && row.amounts.length !== value.columns.length)
-          invalid('Compare amounts need one number per column.');
-        if (row.best !== undefined && row.best >= value.columns.length)
-          invalid('The best value must point to a column.');
-      }
-    if (value.type === 'diagram') {
-      const nodes = value.nodes.map((node) => node.id);
-      if (!unique(nodes)) invalid('Diagram node IDs must be unique.');
-      if (value.edges.some((edge) => !nodes.includes(edge.from) || !nodes.includes(edge.to)))
-        invalid('Diagram edges must reference existing nodes.');
+  }
+  if (value.type === 'booking')
+    for (const venue of [value, ...(value.alternatives ?? [])])
+      if (venue.rating && venue.rating.value > venue.rating.scale)
+        invalid('A rating cannot exceed its source scale.');
+  if (value.type === 'chart') {
+    const first = value.series[0];
+    if (!first) return;
+    if (!unique(value.series.map((series) => series.id)))
+      invalid('Chart series IDs must be unique.');
+    if (value.series.some((series) => !unique(series.points.map((point) => point.label))))
+      invalid('Chart point labels must be unique within each series.');
+    if (value.chart === 'line') {
+      const labels = JSON.stringify(first.points.map((point) => point.label));
+      if (
+        value.series.some(
+          (series) => JSON.stringify(series.points.map((point) => point.label)) !== labels,
+        )
+      )
+        invalid('Line series must use the same point labels in the same order.');
     }
-  });
+    if (value.chart === 'pie' || value.chart === 'donut') {
+      if (value.series.length !== 1)
+        invalid('A pie or donut chart must contain exactly one series.');
+      if (first.points.length > 12) invalid('A pie or donut chart can contain at most 12 slices.');
+      if (value.series.some((series) => series.points.some((point) => point.value < 0)))
+        invalid('Pie and donut values cannot be negative.');
+      if (!first.points.some((point) => point.value > 0))
+        invalid('A pie or donut chart must contain a positive value.');
+    }
+  }
+  if (
+    value.type === 'facts' &&
+    !value.items?.length &&
+    !value.stats?.length &&
+    !value.reference &&
+    !value.action
+  )
+    invalid('A facts card needs items, stats, a reference or an action.');
+  if (
+    value.type === 'compare' &&
+    value.winner !== undefined &&
+    value.winner >= value.columns.length
+  )
+    invalid('The winner must point to a column.');
+  if (value.type === 'compare')
+    for (const row of value.rows) {
+      if (row.values.length !== value.columns.length)
+        invalid('Each compare row needs one value per column.');
+      if (row.amounts && row.amounts.length !== value.columns.length)
+        invalid('Compare amounts need one number per column.');
+      if (row.best !== undefined && row.best >= value.columns.length)
+        invalid('The best value must point to a column.');
+    }
+  if (value.type === 'diagram') {
+    const nodes = value.nodes.map((node) => node.id);
+    if (!unique(nodes)) invalid('Diagram node IDs must be unique.');
+    if (value.edges.some((edge) => !nodes.includes(edge.from) || !nodes.includes(edge.to)))
+      invalid('Diagram edges must reference existing nodes.');
+  }
+});
+
+const stripLegacyPick = (value: unknown) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if ((record.type === 'items' || record.type === 'compare') && 'pick' in record) {
+    const { pick: _pick, ...rest } = record;
+    return rest;
+  }
+  return value;
+};
+
+export const presentationSchema = z.preprocess(stripLegacyPick, presentationCore);
 
 const notWrittenByPi = new Set([
   'flights',
@@ -852,16 +860,13 @@ const notWrittenByPi = new Set([
 export const presentationInputSchema = z
   .discriminatedUnion('type', [
     itemsInput,
-    ...presentationSchema.options.filter(
+    ...presentationUnion.options.filter(
       (schema) => schema !== itemsPresentation && !notWrittenByPi.has(schema.shape.type.value),
     ),
   ])
-  .pipe(presentationSchema)
-  .refine((value) => !('pick' in value && value.pick) || pickLabels(value).length <= 6, {
-    message: 'A card to pick from holds at most six rows. Show the best six.',
-  });
+  .pipe(presentationCore);
 
-function pickLabels(value: Presentation) {
+export function presentationPickChoices(value: Presentation) {
   if (value.type === 'compare')
     return value.columns.map(compareColumn).map((column) => ({
       label: column.label,
@@ -873,7 +878,29 @@ function pickLabels(value: Presentation) {
         item.route?.from.time && item.route.to.time
           ? `${item.route.from.time} → ${item.route.to.time}`
           : undefined;
-      const description = [times, item.value, item.sub].filter(Boolean).join(' · ');
+      const journeys = item.journeys?.map((journey) => {
+        const first = journey.legs[0]!;
+        const last = journey.legs.at(-1)!;
+        const text = [
+          journey.legs.map((leg) => leg.name).join(', '),
+          [
+            first.from.note,
+            first.from.time && last.to.time && `${first.from.time} → ${last.to.time}`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return item.journeys!.length > 1 ? `${journey.label}: ${text}` : text;
+      });
+      const description = [
+        ...(journeys ?? [[item.route?.from.note, times].filter(Boolean).join(' ')]),
+        item.value,
+        item.sub,
+      ]
+        .filter(Boolean)
+        .join(' · ');
       return {
         label: clip(item.title, 120),
         ...(description ? { description: clip(description, 400) } : {}),
@@ -889,13 +916,7 @@ export function presentationChoices(value: Presentation) {
   return [];
 }
 
-export function presentationPick(value: Presentation) {
-  return (value.type === 'items' || value.type === 'compare') && value.pick
-    ? { ...value.pick, choices: pickLabels(value) }
-    : undefined;
-}
-
-export type Presentation = z.infer<typeof presentationSchema>;
+export type Presentation = z.infer<typeof presentationCore>;
 type FlightsPresentation = z.infer<typeof flightsPresentation>;
 type ItemsPresentation = z.infer<typeof itemsPresentation>;
 type FlightSegment = FlightsPresentation['options'][number]['journeys'][number]['segments'][number];
@@ -1303,11 +1324,12 @@ export function presentationText(value: Presentation) {
           [item.value, item.valueSub].filter(Boolean).join(' '),
           item.route &&
             [
-              `${[item.route.from.time, item.route.from.place].filter(Boolean).join(' ')} → ${[item.route.to.time, item.route.to.place, item.route.to.note].filter(Boolean).join(' ')}`,
+              `${[item.route.from.time, item.route.from.place, item.route.from.note].filter(Boolean).join(' ')} → ${[item.route.to.time, item.route.to.place, item.route.to.note].filter(Boolean).join(' ')}`,
               item.route.middle && `via ${item.route.middle.join(', ')}`,
             ]
               .filter(Boolean)
               .join(' '),
+          item.route?.duration,
           item.location && mapLocationUrl(item.location),
           item.url,
         ]

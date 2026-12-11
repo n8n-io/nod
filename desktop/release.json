@@ -1,10 +1,7 @@
 {
-  "version": "0.10.7",
-  "previousTag": "nod-v0.10.6",
-  "source": "7539e1834292a3eed78fd952db2e0104aadc30f2",
-  "highlights": "## 💬 Chat apps that keep working\n\n- **WhatsApp:** Some accounts now ask you to confirm the new linked device on your phone and scan again. Nod handles that step.\n- **WhatsApp links last:** A working link is no longer removed when WhatsApp can't be reached for a few minutes.\n- **Messages follow you:** Schedule results and reminders go to a chat app as soon as you pair it.\n- **Telegram:** Approval buttons disappear once you answer them.\n\n## 😴 Schedules and sleeping computers\n\nA computer that wakes for a moment no longer starts a due run and then drops it. Nod waits until the computer has stayed awake. If a run still stops partway, you see why and can select **Run now**.\n\nNod also reminds you once that schedules need this computer awake, and offers to turn on **Open at login** and **Keep this computer awake when plugged in**.\n\n## Also in this release\n\n- **Bifrost:** Connect a Bifrost gateway in **Settings → Models**.",
-  "video": {
-    "url": "https://github.com/user-attachments/assets/669e0034-27af-40c1-a27f-4b32c8fee6be",
-    "releaseSha256": "defeb7fbb90b201b1644c4c1fdb8bea673c579b787e61e270a2582ca4cdbbcc7"
-  }
+  "version": "0.10.14",
+  "previousTag": "nod-v0.10.13",
+  "source": "280cc45150a478983dbe671180406061d5e3a7c5",
+  "highlights": "## Fixed in this release\n\n- **Reconnecting a Claude plan:** **Reconnect** now always opens Anthropic's sign-in page, even when Claude Code says you're already signed in. This replaces a Claude Code login that has expired.\n- **Claude plan sign-in that doesn't start:** If Claude Code doesn't start sign-in within 15 seconds, Nod now tells you so. Try connecting again.\n- **Bots and skills:** Bots no longer try to save or change skills and fail. They still read and follow Nod's skills, and only Nod saves or changes them.\n\n## Also in this release\n\n- **Tell your bots apart:** A bot with a 3D avatar now colors its chat in its avatar's color. You can see at a glance whose chat you're in.\n- **Pick the right account:** When you choose a bot's model, the list names the account each model comes from. Two connections to the same provider no longer look alike.",
+  "video": null
 }

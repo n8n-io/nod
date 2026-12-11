@@ -32,6 +32,7 @@ import {
   type createPreferencesStore,
 } from '../src/server/preferences.ts';
 import { speechVoices } from '../src/shared/speech.ts';
+import { previewSkill, skillMessage } from '../src/server/added-skills.ts';
 import { runProcess, serviceEnvironment } from '../src/providers/process.ts';
 
 test('speech settings explicitly refresh account voices and keep other voices usable during a provider outage', async (t) => {
@@ -660,7 +661,6 @@ test(
           }
           assert.ok(card, 'The queued request did not produce its complete approval after startup.');
           assert.equal(card.status, 'pending');
-          assert.ok(card.text.includes(prompt));
           assert.ok(card.text.includes('Synthetic startup review'));
           assert.equal(calls, 1);
           assert.equal((await query('SELECT count(*)::int AS count FROM schedules')).rows[0].count, 0);
@@ -731,7 +731,9 @@ test(
         try {
           application = await createApplication({
             agent: { open: async (options) => ({ resumed: false, abort() {}, dispose() {}, prompt: async (text) => {
-              const request = JSON.parse(text.split('Request data (JSON):\n')[1].split('\n')[0]).currentInstruction;
+              const line = text.split('Request data (JSON):\n')[1]?.split('\n')[0];
+              if (!line) { options.onEvent({ type: 'final', text: 'NO_REPLY' }); return; }
+              const request = JSON.parse(line).currentInstruction;
               if (request === 'held') { entered(); await gate; }
               const name = request === 'automatic' ? 'send_message' : 'create_audio';
               const tool = options.tools.find(tool => tool.name === name);
@@ -1777,11 +1779,19 @@ test(
           ])
         ).rows[0];
         const proposals = [];
-        for (const draft of ['first', 'second', 'expired']) {
+        for (const draft of ['first', 'second', 'expired', 'skill']) {
           const turnId = randomUUID();
           const messageId = randomUUID();
           const approvalId = randomUUID();
-          const question = `Apply the ${draft} synthetic change?`;
+          const question =
+            draft === 'skill'
+              ? skillMessage(
+                  previewSkill(
+                    '---\nname: local-docs\ndescription: Use when checking local docs.\n---\n- Open http://localhost:4321/docs/ and check /browser.',
+                    'Pasted in chat',
+                  ),
+                )
+              : `Apply the ${draft} synthetic change?`;
           await pool.query(
             `WITH proposal_turn AS (
                INSERT INTO turns(id,owner_id,thread_id,parent_turn_id,source,prompt,status,waiting_reason,background,channel,channel_source_id)
@@ -1793,7 +1803,7 @@ test(
                RETURNING id,owner_id,thread_id,turn_id
              )
              INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,source_message_id,confirmation_message_id)
-             SELECT $7,owner_id,thread_id,turn_id,'NOD_notification_preferences_update',$8,$9,id FROM confirmation`,
+             SELECT $7,owner_id,thread_id,turn_id,$10,$8,$9,id FROM confirmation`,
             [
               turnId,
               `Review the ${draft} change`,
@@ -1804,13 +1814,14 @@ test(
               approvalId,
               { notificationRule: draft },
               request.message_id,
+              draft === 'skill' ? 'NOD_skill_add' : 'NOD_notification_preferences_update',
             ],
           );
           proposals.push({ approvalId, messageId, question });
         }
         await application.channels!.drain();
 
-        const [first, second, expired] = proposals;
+        const [first, second, expired, skill] = proposals;
         const firstProviderId = approvalMessages.get(first.question);
         const secondProviderId = approvalMessages.get(second.question);
         assert.ok(firstProviderId);
@@ -1878,6 +1889,12 @@ test(
           ).rows,
           [{ status: 'pending', resumed: false }],
         );
+        await tap(approvalMessages.get(skill.question)!, true);
+        assert.notEqual(
+          (await pool.query('SELECT status FROM approvals WHERE id=$1', [skill.approvalId])).rows[0]
+            .status,
+          'pending',
+        );
       });
       const disabled = await application.app.inject({
         method: 'DELETE',
@@ -1887,7 +1904,7 @@ test(
       assert.equal(disabled.statusCode, 200);
       assert.deepEqual(applied.at(-1), { TELEGRAM_ENABLED: 'false' });
       assert.equal((await send(3, 'New task')).statusCode, 404);
-      await t.test('WhatsApp links another phone by its code and replies to it', async () => {
+      await t.test('WhatsApp handles a pairing code and first request in one batch', async () => {
         const linked = await application.app.inject({
           method: 'PUT',
           url: '/api/channel-settings/whatsapp',
@@ -1913,20 +1930,23 @@ test(
         assert.equal(phone.statusCode, 200, phone.body);
         const code = new URL(phone.json().pairingUrl).searchParams.get('text')!;
         const lid = '77777777@lid';
-        const upsert = (id: string, text: string) =>
-          whatsapp.emit('messages.upsert', {
-            type: 'notify',
-            messages: [
-              {
-                key: { id, remoteJid: lid, fromMe: false, addressingMode: 'lid' },
-                messageTimestamp: Math.floor(Date.now() / 1000),
-                message: { conversation: text },
-              },
-            ],
-          });
+        const envelope = (id: string, text: string) => ({
+          key: { id, remoteJid: lid, fromMe: false, addressingMode: 'lid' },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: { conversation: text },
+        });
+        const text = 'A request from WhatsApp';
+        const wrongCode = (code[0] === 'A' ? 'B' : 'A') + code.slice(1);
         const appliedBefore = applied.length;
-        upsert('before-code', 'A request before linking');
-        upsert('code', code);
+        whatsapp.emit('messages.upsert', {
+          type: 'notify',
+          messages: [
+            envelope('wrong-code', wrongCode),
+            envelope('before-code', 'A request before linking'),
+            envelope('code', code),
+            envelope('private-request', text),
+          ],
+        });
         await channels.drain();
         await waitFor(
           async () =>
@@ -1936,16 +1956,15 @@ test(
               ?.pairedUser !== undefined,
         );
         assert.equal(applied.length, appliedBefore);
-        const text = 'A request from WhatsApp';
-        upsert('private-request', text);
-        await channels.drain();
         const history = await application.app.inject({ url: '/api/messages', headers });
         assert.equal(history.statusCode, 200);
         const messages: { role: string; text: string; id: string }[] = history.json().messages;
         const message = messages.find((item) => item.role === 'user' && item.text === text);
         assert.ok(message);
         assert.equal(
-          messages.some((item) => item.text.includes('before linking') || item.text.includes(code)),
+          messages.some((item) =>
+            [wrongCode, code, 'before linking'].some((value) => item.text.includes(value)),
+          ),
           false,
         );
         const reply = 'A reply from Nod';

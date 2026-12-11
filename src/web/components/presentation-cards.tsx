@@ -10,7 +10,7 @@ import {
 } from '../../shared/presentation';
 import { copyContent } from '../lib/clipboard';
 import { CardPickContext, type CardPick } from './card-pick-context';
-import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, Send } from './icons';
+import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, PenLine, Send } from './icons';
 
 export { CardPickContext, type CardPick };
 
@@ -23,7 +23,7 @@ export function pickLinks(visual: Presentation) {
 }
 
 export function CardPickSend({
-  placeholder = 'Something else',
+  placeholder = 'Type your own answer',
   action,
   links,
   children,
@@ -62,28 +62,40 @@ export function CardPickSend({
   const selectedCount = pick?.chosen.length ?? 0;
   return (
     <div className="card-band card-pick-send">
-      {open && pick.multiple && (
-        <p className="card-pick-hint" aria-live="polite">
-          {selectedCount ? `${selectedCount} selected` : 'Pick one or more'}
-        </p>
+      {open && (
+        <div className="card-pick-input">
+          <span
+            className="choice-card-badge"
+            data-on={written ? true : undefined}
+            aria-hidden="true"
+          >
+            <PenLine size={14} />
+          </span>
+          <input
+            className="card-pick-write"
+            value={pick.written}
+            maxLength={4000}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            readOnly={pick.disabled}
+            onChange={(event) => pick.write(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              send();
+            }}
+          />
+        </div>
       )}
-      <div className="card-pick-bar">
+      <div className="card-pick-footer">
+        {extra}
+        {open && pick.multiple && (
+          <p className="card-pick-hint" aria-live="polite">
+            {selectedCount ? `${selectedCount} selected` : 'Pick one or more'}
+          </p>
+        )}
         {open && (
-          <>
-            <input
-              className="card-pick-write"
-              value={pick.written}
-              maxLength={4000}
-              placeholder={placeholder}
-              aria-label={placeholder}
-              readOnly={pick.disabled}
-              onChange={(event) => pick.write(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                send();
-              }}
-            />
+          <div className="card-pick-actions">
             <button
               type="button"
               className="choice-card-skip"
@@ -109,10 +121,9 @@ export function CardPickSend({
                 'Send'
               )}
             </button>
-          </>
+          </div>
         )}
       </div>
-      {extra}
     </div>
   );
 }
@@ -252,7 +263,7 @@ function Tiles({ visual }: { visual: Visual<'items'> }) {
       )}
       <ul
         className="card-tiles"
-        data-settled={pick?.sent || undefined}
+        data-settled={(pick?.sent && pick.chosen.length > 0) || undefined}
         data-count={visual.items.length % 3 === 0 || visual.items.length === 5 ? 3 : 2}
         data-pictured={gallery || undefined}
       >
@@ -324,35 +335,30 @@ function Tiles({ visual }: { visual: Visual<'items'> }) {
   );
 }
 
-export function Items({ visual }: { visual: Visual<'items'> }) {
+export function Items({
+  visual,
+  preferList = false,
+}: {
+  visual: Visual<'items'>;
+  preferList?: boolean;
+}) {
+  const pick = useContext(CardPickContext);
   const count = visual.items.length;
-  const simple = visual.items.every(
-    (item) =>
-      item.value &&
-      !item.status &&
-      !item.route &&
-      !item.location &&
-      !item.warning &&
-      (item.detail?.length ?? 0) <= 160 &&
-      !item.facts?.length &&
-      !item.journeys,
-  );
   const gallery =
     visual.items.filter(pictured).length >= Math.max(2, count - 1) &&
     visual.items.every(
       (item) => !item.status && !item.route && !item.facts?.length && !item.journeys,
     );
-  if (
-    visual.layout !== 'list' &&
-    count > 1 &&
-    (visual.layout === 'tiles'
-      ? count <= 6 &&
-        visual.items.every(
-          (item) =>
-            !item.status && !item.route && !item.warning && !item.facts?.length && !item.journeys,
-        )
-      : (count <= 4 && simple) || (count <= 6 && gallery))
-  )
+  const explicitTiles =
+    visual.layout === 'tiles' &&
+    !preferList &&
+    !pick &&
+    count <= 6 &&
+    visual.items.every(
+      (item) =>
+        !item.status && !item.route && !item.warning && !item.facts?.length && !item.journeys,
+    );
+  if (visual.layout !== 'list' && count > 1 && (explicitTiles || (count <= 6 && gallery)))
     return <Tiles visual={visual} />;
   return <List visual={visual} />;
 }
@@ -378,7 +384,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
         className="card-items"
         data-gutter={gutter}
         data-pictured={hasImages || undefined}
-        data-settled={pick?.sent || undefined}
+        data-settled={(pick?.sent && pick.chosen.length > 0) || undefined}
       >
         {visual.items.map((item, index) => {
           const expandable = Boolean(item.detail || item.facts || item.journeys);
@@ -804,15 +810,26 @@ function Facts({
 }) {
   return (
     <dl className="card-facts">
-      {items.map((item, index) => (
-        <div key={index} data-strong={item.strong || undefined}>
-          <dt>{item.label}</dt>
-          <dd className={item.copy ? 'card-fact-copy' : undefined}>
-            {item.copy ? <code>{item.value}</code> : item.value}
-            {item.copy && <CopyValueButton value={item.value} label={item.label} />}
-          </dd>
-        </div>
-      ))}
+      {items.map((item, index) => {
+        const stacked =
+          !item.copy &&
+          (item.value.length > 56 ||
+            item.label.length + item.value.length > 72 ||
+            item.value.includes('\n'));
+        return (
+          <div
+            key={index}
+            data-strong={item.strong || undefined}
+            data-stacked={stacked || undefined}
+          >
+            <dt>{item.label}</dt>
+            <dd className={item.copy ? 'card-fact-copy' : undefined}>
+              {item.copy ? <code>{item.value}</code> : item.value}
+              {item.copy && <CopyValueButton value={item.value} label={item.label} />}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -885,7 +902,6 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
         <a className="button button-outline button-sm card-action-link" href={appPath}>
           <span className="card-action-label">{action.label ?? `Open ${pageName}`}</span>
         </a>
-        <span className="card-action-host">{pageName}</span>
       </div>
     );
   }
@@ -937,7 +953,7 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
           <table
             className="card-compare"
             data-columns={visual.columns.length}
-            data-settled={pick?.sent || undefined}
+            data-settled={(pick?.sent && pick.chosen.length > 0) || undefined}
           >
             <thead>
               <tr>

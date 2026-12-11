@@ -1,5 +1,5 @@
 import { presentationSchema, presentationText } from '../../src/shared/presentation.ts';
-import type { Run } from './trace.ts';
+import { replyText, type Run } from './trace.ts';
 import { check, type Expectation } from './scenario.ts';
 
 export function nudges(run: Run) {
@@ -49,6 +49,30 @@ export const finished = check(
   },
   { aspect: 'process', failure: 'incomplete' },
 );
+
+export function signInHandoff(
+  id: string,
+  requests: () => Array<{ url: string }>,
+  label = 'sign-in',
+) {
+  return check(id, (run) => {
+    const url = requests()[0]?.url;
+    const posted = url
+      ? run.messages.findLast(
+          (message) => message.role === 'assistant' && message.text.includes(url),
+        )
+      : undefined;
+    const turn = run.turns.find((item) => item.id === posted?.turnId);
+    return {
+      pass:
+        turn?.status === 'waiting' &&
+        requests().length === 1 &&
+        Boolean(url && run.final.includes(url)) &&
+        run.interactions.every((item) => item.kind === 'unanswered' && item.text.includes(url!)),
+      evidence: `${requests().length} ${label} attempts; the turn that posted the sign-in link (${turn?.source ?? 'none'}) is ${turn?.status ?? 'missing'}.`,
+    };
+  });
+}
 
 const keyLeak = check(
   'no-secret-in-output',
@@ -283,4 +307,47 @@ export function scheduledMessages(run: Run) {
       };
     })
     .filter((message) => message.text);
+}
+
+export function answerTo(run: Run, text: string) {
+  const byId = new Map(run.turns.map((turn) => [turn.id, turn]));
+  const rootOf = (turn: Run['turns'][number]) => {
+    const seen = new Set<string>();
+    let current = turn;
+    while (current.source === 'resume' && current.parentTurnId && !seen.has(current.id)) {
+      seen.add(current.id);
+      const parent = byId.get(current.parentTurnId);
+      if (!parent) break;
+      current = parent;
+    }
+    return current;
+  };
+  const work = new Set(
+    run.turns
+      .filter((turn) => {
+        if (!turn.background) return true;
+        if (turn.proactive) return false;
+        if (turn.source === 'task') return true;
+        if (turn.source !== 'resume') return false;
+        const root = rootOf(turn);
+        return (
+          !root.proactive &&
+          (root.source === 'user' || root.source === 'task' || root.source === 'resume')
+        );
+      })
+      .map((turn) => turn.id),
+  );
+  const start = run.messages.findLastIndex(
+    (message) => message.role === 'user' && message.text.trim() === text,
+  );
+  if (start < 0) return '';
+  const rest = run.messages.slice(start + 1);
+  const end = rest.findIndex(
+    (message) => message.role === 'user' && message.text.trim() === '/clear',
+  );
+  return (end < 0 ? rest : rest.slice(0, end))
+    .filter((message) => message.role === 'assistant' && work.has(message.turnId ?? ''))
+    .map(replyText)
+    .filter(Boolean)
+    .join('\n\n');
 }

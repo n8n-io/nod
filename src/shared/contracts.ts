@@ -3,6 +3,8 @@ import type { TaskSuggestions } from './onboarding';
 import type { TrustBecause } from './trust';
 import type { AnswerChoices } from './answer-choices';
 import type { ModelIssue, ModelSelection, WorkKind } from './models';
+import type { Bot } from './bots';
+import type { ArtifactType } from './attachment-kind';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export interface Artifact {
   id: string;
@@ -11,6 +13,17 @@ export interface Artifact {
   size: number;
   url: string;
   source?: 'browser_screenshot' | 'sticker' | 'sticker-preview' | 'location' | 'contact';
+  version?: { id: string; version: number; title: string; type: ArtifactType };
+}
+export interface ArtifactVersion {
+  version: number;
+  createdAt: string;
+  artifact: Artifact;
+}
+export interface ArtifactEntry extends ArtifactVersion {
+  id: string;
+  title: string;
+  type: ArtifactType;
 }
 export type MessageReaction = string;
 export type AgentReactionResult =
@@ -49,6 +62,8 @@ export interface Message {
   cardChoice?: true;
   retryable?: boolean;
   work?: { kind: 'task' | 'schedule'; id: string; title: string; turnId?: string };
+  scheduleId?: string;
+  botId?: string | null;
 }
 export type ApprovalState = 'pending' | 'working' | 'done' | 'declined' | 'expired' | 'uncertain';
 export interface MessageApproval {
@@ -77,6 +92,7 @@ export interface VerificationRequest {
   id: string;
   turnId: string;
   kind: 'payment';
+  botId?: string | null;
 }
 export interface Turn {
   id: string;
@@ -86,10 +102,12 @@ export interface Turn {
   createdAt: string;
   finishedAt?: string | null;
   error?: string | null;
+  botId?: string | null;
 }
 export interface Activity {
   turnId: string;
   taskId: string | null;
+  botId?: string | null;
   title: string | null;
   step: string | null;
   site: string | null;
@@ -251,6 +269,7 @@ export interface AppState {
   chatRecovery?: { turnId: string };
   chatClearedAt?: string;
   tasks?: Task[];
+  bots?: Bot[];
   threadId: string;
   hasEarlierMessages?: boolean;
   hiddenMessageCount?: number;
@@ -296,6 +315,7 @@ export interface Task {
   status: TaskStatus;
   question: string | null;
   questionMessageId?: string | null;
+  finishMessageId?: string | null;
   browserHandoff?: boolean;
   waitingFor: TaskWait[];
   nextCheck: string | null;
@@ -308,6 +328,7 @@ export interface Task {
   revision?: number;
   appliedRevision?: number;
   model?: ModelSelection | null;
+  botId?: string | null;
   work?: WorkKind;
   scheduleModel?: ModelSelection;
 }
@@ -355,6 +376,8 @@ export interface Schedule {
   watch: string[] | null;
   model: ModelSelection | null;
   monthlyUsd: number | null;
+  runUsd: number | null;
+  botId?: string | null;
 }
 export type ScheduleObservation = {
   sourceUrl: string;
@@ -376,6 +399,7 @@ export interface ScheduleRun {
   messagePreview: string | null;
   messageText: string | null;
   attachmentMessageId: string | null;
+  quiet?: boolean;
   costUsd?: number | null;
 }
 export interface ScheduleHistory {

@@ -466,7 +466,10 @@ export async function createVault(pool: Pool, options: VaultOptions) {
       ciphertext text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS vault_cards_owner ON vault_cards(owner_id);
+    CREATE INDEX IF NOT EXISTS vault_cards_owner_updated ON vault_cards(owner_id,updated_at DESC);
     CREATE INDEX IF NOT EXISTS vault_entries_owner ON vault_entries(owner_id);
+    CREATE INDEX IF NOT EXISTS vault_entries_owner_origin ON vault_entries(owner_id,origin);
+    CREATE INDEX IF NOT EXISTS vault_entries_owner_updated ON vault_entries(owner_id,updated_at DESC);
   `);
   const uses = await createVaultUses(pool, owner, options.analytics, options.signal);
   let keyPromise: Promise<Buffer> | undefined;
@@ -496,17 +499,18 @@ export async function createVault(pool: Pool, options: VaultOptions) {
   }
 
   async function listEntries(): Promise<VaultListEntry[]> {
-    let logins = await pool.query<EntryRow>(
-      'SELECT * FROM vault_entries WHERE owner_id=$1 ORDER BY updated_at DESC',
-      [owner],
-    );
+    const [logins, cards] = await Promise.all([
+      pool.query<EntryRow>(
+        'SELECT * FROM vault_entries WHERE owner_id=$1 ORDER BY updated_at DESC',
+        [owner],
+      ),
+      pool.query<CardRow>('SELECT * FROM vault_cards WHERE owner_id=$1 ORDER BY updated_at DESC', [
+        owner,
+      ]),
+    ]);
     const entries: VaultListEntry[] = [];
     if (logins.rows.length) {
       const credentialKey = await key();
-      logins = await pool.query<EntryRow>(
-        'SELECT * FROM vault_entries WHERE owner_id=$1 ORDER BY updated_at DESC',
-        [owner],
-      );
       for (const entry of logins.rows) {
         try {
           const { username } = openCredential(credentialKey, entry);
@@ -516,10 +520,6 @@ export async function createVault(pool: Pool, options: VaultOptions) {
         }
       }
     }
-    const cards = await pool.query<CardRow>(
-      'SELECT * FROM vault_cards WHERE owner_id=$1 ORDER BY updated_at DESC',
-      [owner],
-    );
     entries.push(...cards.rows.map(cardMetadata));
     return entries.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   }

@@ -14,6 +14,7 @@ export function poolSize(value: string | undefined, fallback: number) {
 export function createPool(config: pg.PoolConfig) {
   const created = new pg.Pool({
     connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 15_000,
     query_timeout: 30_000,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
@@ -25,10 +26,11 @@ export function createPool(config: pg.PoolConfig) {
 
 export const pool = createPool({
   connectionString: databaseUrl,
-  max: poolSize(process.env.DATABASE_POOL_MAX, 12),
+  max: poolSize(process.env.DATABASE_POOL_MAX, 6),
 });
 
 const cancellationQueues = new WeakMap<pg.Pool, Promise<void>>();
+const cancellationPools = new WeakMap<pg.Pool, pg.Pool>();
 
 export async function cancellationTransaction<T>(
   action: (client: pg.PoolClient) => Promise<T>,
@@ -42,17 +44,19 @@ export async function cancellationTransaction<T>(
   cancellationQueues.set(database, queued);
   await previous;
   try {
-    const control = createPool({
-      ...database.options,
-      password: database.options.password,
-      max: 1,
-      min: 0,
-    });
-    try {
-      return await transaction(action, control);
-    } finally {
-      await control.end();
+    let control = cancellationPools.get(database);
+    if (!control || control.ending || control.ended) {
+      control = createPool({
+        ...database.options,
+        password: database.options.password,
+        max: 1,
+        min: 0,
+        idleTimeoutMillis: 15_000,
+        allowExitOnIdle: true,
+      });
+      cancellationPools.set(database, control);
     }
+    return await transaction(action, control);
   } finally {
     resume();
     if (cancellationQueues.get(database) === queued) cancellationQueues.delete(database);
@@ -93,13 +97,25 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS turns_running_lease ON turns(owner_id,lease_expires_at) WHERE status='running';
     CREATE INDEX IF NOT EXISTS turns_withdrawn_message ON turns(message_id) WHERE withdrawn;
     CREATE INDEX IF NOT EXISTS turns_reaction_message ON turns(owner_id,message_id) WHERE starts_with(source_id,'reaction-reply:');
+    ALTER TABLE turns ADD COLUMN IF NOT EXISTS bot_id uuid;
+    CREATE INDEX IF NOT EXISTS turns_session_bot ON turns(session_id) WHERE bot_id IS NOT NULL;
     CREATE OR REPLACE FUNCTION turns_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
       NEW.session_id := COALESCE(NEW.session_id, CASE WHEN NEW.background THEN NEW.id ELSE NEW.thread_id END);
+      IF NEW.bot_id IS NULL AND to_regclass('bots') IS NOT NULL THEN
+        NEW.bot_id := COALESCE(
+          (SELECT p.bot_id FROM turns p WHERE p.id=NEW.parent_turn_id AND p.owner_id=NEW.owner_id),
+          (SELECT b.id FROM bots b WHERE b.id=NEW.session_id AND b.owner_id=NEW.owner_id),
+          (SELECT s.bot_id FROM turns s WHERE s.session_id=NEW.session_id AND s.owner_id=NEW.owner_id
+             AND s.bot_id IS NOT NULL LIMIT 1));
+      END IF;
       RETURN NEW;
     END $$;
     DROP TRIGGER IF EXISTS turns_session ON turns;
     CREATE TRIGGER turns_session BEFORE INSERT ON turns FOR EACH ROW EXECUTE FUNCTION turns_session();
     CREATE INDEX IF NOT EXISTS turns_session_queue ON turns(session_id,status);
+    CREATE INDEX IF NOT EXISTS turns_owner_session_time ON turns(owner_id,session_id,created_at DESC,id DESC);
+    CREATE INDEX IF NOT EXISTS turns_owner_thread_time ON turns(owner_id,thread_id,created_at DESC,id DESC);
+    CREATE INDEX IF NOT EXISTS turns_owner_parent ON turns(owner_id,parent_turn_id) WHERE parent_turn_id IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS turns_owner_source ON turns(owner_id,source_id) WHERE source_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS turns_thread_queue ON turns(thread_id,status,created_at,id);
     CREATE INDEX IF NOT EXISTS turns_owner_time ON turns(owner_id,created_at,id);
@@ -140,6 +156,24 @@ export async function initializeDatabase() {
       hidden_at timestamptz
     );
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_quote text;
+    CREATE TABLE IF NOT EXISTS bots (
+      id uuid PRIMARY KEY, owner_id text NOT NULL, name text NOT NULL, job text NOT NULL DEFAULT '',
+      instructions text NOT NULL DEFAULT '', avatar text NOT NULL DEFAULT '', model jsonb NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+      uid integer NOT NULL CHECK (uid>=100000), archived_at timestamptz, retired_at timestamptz
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS bots_name ON bots(owner_id,lower(name)) WHERE archived_at IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS bots_uid ON bots(owner_id,uid);
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS bot_id uuid;
+    CREATE INDEX IF NOT EXISTS messages_bot ON messages(owner_id,bot_id,created_at) WHERE bot_id IS NOT NULL;
+    CREATE OR REPLACE FUNCTION messages_bot() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.bot_id IS NULL AND NEW.turn_id IS NOT NULL THEN
+        SELECT u.bot_id INTO NEW.bot_id FROM turns u WHERE u.id=NEW.turn_id AND u.owner_id=NEW.owner_id;
+      END IF;
+      RETURN NEW;
+    END $$;
+    DROP TRIGGER IF EXISTS messages_bot ON messages;
+    CREATE TRIGGER messages_bot BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION messages_bot();
     CREATE TABLE IF NOT EXISTS feedback_drafts (
       id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL,
       summary text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
@@ -255,6 +289,15 @@ export async function initializeDatabase() {
       ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS deleting_at timestamptz;
       CREATE INDEX IF NOT EXISTS artifacts_cleanup ON artifacts(owner_id,COALESCE(deleting_at,expires_at),id)
         WHERE expires_at IS NOT NULL OR deleting_at IS NOT NULL;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS artifact_group_id uuid;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS artifact_version integer;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS artifact_title text;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS source_path text;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS artifact_type text;
+      CREATE UNIQUE INDEX IF NOT EXISTS artifacts_versions ON artifacts(owner_id,artifact_group_id,artifact_version)
+        WHERE artifact_group_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS artifacts_sources ON artifacts(owner_id,thread_id,source_path)
+        WHERE artifact_group_id IS NOT NULL;
     `);
     if (!existing.rowCount)
       await artifacts.query(

@@ -405,6 +405,60 @@ async function exists(path: string) {
   }
 }
 
+test('a bot session runs every command as its own user in its own folder', async () => {
+  const bot = { id: randomUUID(), uid: 100_007 };
+  const calls: Array<{ bot?: string; script: string }> = [];
+  const workspace = createCommandWorkspace({
+    workspaceRoot: '/tmp/nod-bot-root',
+    instructions: '',
+    runCommand: async (_id, args, input) => {
+      calls.push({ bot: input.bot?.id, script: args.at(-1)! });
+      return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: 0 };
+    },
+  });
+  const session = workspace.open({
+    threadId: 'thread',
+    workspacePath: '/tmp/nod-bot-root/thread',
+    signal: new AbortController().signal,
+    bot,
+  });
+  assert.equal(session.path, `/workspace/thread/bots/${bot.id}`);
+  await session.exec('echo one');
+  await session.exec('echo two');
+  assert.deepEqual(
+    calls.map((call) => call.bot),
+    [undefined, bot.id, bot.id, bot.id],
+  );
+  assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots /);
+  assert.match(calls[0]!.script, /stat -c %u "\$p"\)" = 100007 \] \|\| mv -- "\$p"/);
+  assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \]/);
+  assert.match(calls[1]!.script, new RegExp(`mkdir -p /workspace/thread/bots/${bot.id}/\\.home`));
+  const launches: string[][] = [];
+  await runWorkspaceCommand({
+    container: 'nod-workspace-fixture',
+    threadId: 'thread',
+    bot,
+    args: ['/bin/true'],
+    spawn: (_command, dockerArgs, options) => {
+      launches.push(dockerArgs);
+      return spawn('/usr/bin/true', [], { ...options, stdio: 'pipe' });
+    },
+  }).catch(() => undefined);
+  const launch = launches[0]!;
+  assert.equal(launch[launch.indexOf('--user') + 1], '100007:1003');
+  assert.ok(launch.includes(`HOME=/workspace/thread/bots/${bot.id}/.home`));
+  assert.throws(
+    () =>
+      workspace.open({
+        threadId: 'thread',
+        workspacePath: '/tmp/nod-bot-root/thread',
+        signal: new AbortController().signal,
+        bot: { id: '../thread', uid: 100_007 },
+      }),
+    /Invalid bot identifier/,
+  );
+});
+
 test('connected CLIs run only their sealed install with a clean environment', async () => {
   const root = await mkdtemp('/tmp/nod-connected-');
   const home = join(root, 'home');
@@ -609,7 +663,7 @@ function fakeDocker(
     workspacePath: '/synthetic/fixture',
     signal: new AbortController().signal,
   });
-  return { launches, workspace, session, exit };
+  return { launches, workspace, session, exit, launch };
 }
 
 test('workspace commands wait for the private computer and fail with its reason', async () => {
@@ -713,6 +767,161 @@ test('a command Nod stops at its output limit names the limit, and a Stop stays 
   }
 });
 
+test('workspace command failures keep supervisor reasons, transport stderr and grace windows', async () => {
+  const docker = fakeDocker(async () => ({ code: 0 }));
+  try {
+    const stopTimeout = docker.session.exec('stop-timeout');
+    await docker.launches[0]!.request;
+    docker.launches[0]!.child.stdout.emit(
+      'data',
+      `${JSON.stringify({ type: 'error', reason: 'stop_timeout' })}\n`,
+    );
+    await assert.rejects(stopTimeout, {
+      uncertain: true,
+      message:
+        'The workspace command did not stop safely: its command did not stop within 6 seconds after cancellation. Its processes are confirmed stopped and its result is unknown. The workspace is available.',
+    });
+
+    const invalidRequest = docker.session.exec('invalid-request');
+    await docker.launches[2]!.request;
+    docker.launches[2]!.child.stdout.emit(
+      'data',
+      `${JSON.stringify({ type: 'error', reason: 'invalid_request', detail: 'JSONDecodeError' })}\n`,
+    );
+    await assert.rejects(invalidRequest, {
+      uncertain: true,
+      message:
+        'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request: JSONDecodeError). Its processes are confirmed stopped and its result is unknown. The workspace is available.',
+    });
+
+    const noisyStdout = docker.session.exec('noisy-stdout');
+    await docker.launches[4]!.request;
+    docker.launches[4]!.child.stderr.emit('data', 'wsl transport warning\n');
+    docker.launches[4]!.child.stdout.emit('data', 'not-json\n');
+    await assert.rejects(noisyStdout, {
+      uncertain: true,
+      message:
+        'The workspace command did not stop safely: its supervisor sent an invalid response (wsl transport warning). Its processes are confirmed stopped and its result is unknown. The workspace is available.',
+    });
+
+    const slowDrain = runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['slow'],
+      timeoutMs: 10,
+      transportGraceMs: 0,
+      drainTimeoutMs: 25,
+      spawn: docker.launch,
+    });
+    const slowIndex = docker.launches.length - 1;
+    await docker.launches[slowIndex]!.request;
+    docker.launches[slowIndex]!.child.stderr.emit('data', 'wsl bridge stalled\n');
+    await assert.rejects(slowDrain, {
+      uncertain: true,
+      message:
+        'The workspace command did not stop safely: it did not confirm it stopped within 0.025 seconds (wsl bridge stalled).',
+    });
+
+    const delayedStart = runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['delayed'],
+      timeoutMs: 20,
+      transportGraceMs: 200,
+      drainTimeoutMs: 25,
+      spawn: docker.launch,
+    });
+    const delayedIndex = docker.launches.length - 1;
+    await docker.launches[delayedIndex]!.request;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    docker.exit(delayedIndex, 0, null);
+    assert.equal((await delayedStart).exitCode, 0);
+  } finally {
+    await docker.workspace.dispose();
+  }
+});
+
+test('workspace command supervisor handles large requests and early cancellation cleanly', async () => {
+  const f = await local();
+  try {
+    const payload = 'x'.repeat(256 * 1024);
+    const result = await f.run(
+      ['/usr/bin/python3', '-c', 'import sys; print(len(sys.stdin.read()))'],
+      {
+        input: payload,
+      },
+    );
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stdout.toString().trim(), String(payload.length));
+
+    const stop = new AbortController();
+    const marker = join(f.directory, 'started');
+    const cancelled = f.run(
+      [
+        '/usr/bin/python3',
+        '-c',
+        `import pathlib, time; pathlib.Path(${JSON.stringify(marker)}).write_text("1"); time.sleep(10)`,
+      ],
+      {
+        signal: stop.signal,
+      },
+    );
+    stop.abort();
+    await assert.rejects(cancelled, { uncertain: false, message: 'Task cancelled.' });
+    assert.equal(await exists(marker), false);
+
+    const oversizedRequest = runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['/usr/bin/python3', '-c', 'print(1)'],
+      spawn: (_command, args, options) => {
+        const child = spawn('python3', ['-u', '-c', args.at(-1)!], {
+          ...options,
+          cwd: f.directory,
+          stdio: 'pipe',
+        });
+        const write = child.stdin.write.bind(child.stdin);
+        child.stdin.write = (() => {
+          write('x'.repeat(1024 * 1024 + 1024));
+          child.stdin.end();
+          return true;
+        }) as typeof child.stdin.write;
+        return child;
+      },
+    });
+    await assert.rejects(oversizedRequest, {
+      uncertain: true,
+      message:
+        'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request: request_too_large).',
+    });
+
+    const emptyRequest = runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['/usr/bin/python3', '-c', 'print(1)'],
+      spawn: (_command, args, options) => {
+        const child = spawn('python3', ['-u', '-c', args.at(-1)!], {
+          ...options,
+          cwd: f.directory,
+          stdio: 'pipe',
+        });
+        child.stdin.write = (() => {
+          child.stdin.end();
+          return true;
+        }) as typeof child.stdin.write;
+        return child;
+      },
+    });
+    await assert.rejects(emptyRequest, {
+      uncertain: true,
+      message:
+        'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request: empty_request).',
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 test('the workspace stays fenced when a live process cannot be read', async () => {
   const proc = await mkdtemp(join(tmpdir(), 'nod-proc-'));
   await mkdir(join(proc, '1'));
@@ -802,6 +1011,77 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
     },
   );
 
+if (process.env.NOD_TEST_WORKSPACE_IMAGE)
+  test(
+    'workspace command cancellation repeats SIGKILL to stop processes forking during teardown',
+    { timeout: 120_000 },
+    async (t) => {
+      const container = `nod-workspace-sigkill-${randomUUID().slice(0, 8)}`;
+      const docker = async (...args: string[]) =>
+        (await promisify(execFile)('docker', args, { timeout: 30_000 })).stdout.trim();
+      t.after(() => docker('rm', '-f', container).catch(() => {}));
+      await docker(
+        'run',
+        '-d',
+        '--init',
+        '--network',
+        'none',
+        '--name',
+        container,
+        '--entrypoint',
+        '/usr/bin/sleep',
+        process.env.NOD_TEST_WORKSPACE_IMAGE!,
+        'infinity',
+      );
+      const threadId = randomUUID();
+      await docker('exec', '--user', 'node', container, 'mkdir', `/workspace/${threadId}`);
+      const forkRace = [
+        'import os, signal, time',
+        'signal.signal(signal.SIGTERM, signal.SIG_IGN)',
+        'for _ in range(12):',
+        '  if os.fork() == 0:',
+        '    os.setsid()',
+        '    signal.signal(signal.SIGTERM, signal.SIG_IGN)',
+        '    end = time.monotonic() + 2.5',
+        '    while time.monotonic() < end:',
+        '      if os.fork() == 0:',
+        '        os.setsid()',
+        '        time.sleep(10)',
+        '        os._exit(0)',
+        '      time.sleep(0.015)',
+        '    os._exit(0)',
+        'time.sleep(10)',
+      ].join('\n');
+      for (let i = 0; i < 3; i++) {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 150);
+        await assert.rejects(
+          runWorkspaceCommand({
+            container,
+            threadId,
+            args: ['python3', '-c', forkRace],
+            signal: controller.signal,
+            timeoutMs: 15_000,
+          }),
+          (error: unknown) =>
+            error instanceof WorkspaceCommandError &&
+            !error.uncertain &&
+            error.message === 'Task cancelled.',
+        );
+      }
+      assert.equal(
+        (
+          await runWorkspaceCommand({
+            container,
+            threadId,
+            args: ['echo', 'available'],
+          })
+        ).stdout.toString(),
+        'available\n',
+      );
+    },
+  );
+
 test('workspace uploads transfer binary chunks atomically and reject symlink directories', async () => {
   const f = await local();
   const outside = await mkdtemp('/tmp/nod-upload-outside-');
@@ -821,9 +1101,24 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     const bytes = Buffer.alloc(16 * 1024 * 1024 + 13);
     for (let i = 0; i < bytes.length; i++) bytes[i] = i % 256;
     await workspace.writeArtifact('fixture', 'nested/file.bin', bytes);
+    assert.equal((await lstat(join(f.directory, 'nested'))).mode & 0o777, 0o755);
+    assert.equal((await lstat(join(f.directory, 'nested/file.bin'))).mode & 0o777, 0o644);
     assert.deepEqual(
       Buffer.from(await workspace.readArtifact('fixture', 'nested/file.bin', bytes.length)),
       bytes,
+    );
+    const { stagedUploadName } = await import('../src/server/thread.ts');
+    const emojiName = stagedUploadName(
+      '00000000-0000-0000-0000-000000000001',
+      `a${'🔥'.repeat(60)}.pdf`,
+    );
+    assert.equal(Buffer.from(emojiName, 'utf8').toString('utf8'), emojiName);
+    assert.ok(Buffer.byteLength(emojiName) <= 255);
+    assert.ok(emojiName.endsWith('.pdf'));
+    await workspace.writeArtifact('fixture', emojiName, Buffer.from('emoji-ok'));
+    assert.equal(
+      Buffer.from(await workspace.readArtifact('fixture', emojiName, 32)).toString(),
+      'emoji-ok',
     );
     await symlink(outside, join(f.directory, 'escape'));
     await assert.rejects(
@@ -974,6 +1269,58 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
         })
       ).status,
       201,
+    );
+    const botThread = randomUUID();
+    const botId = randomUUID();
+    const botHome = `/workspace/${botThread}/bots/${botId}/.home`;
+    const botEnv = [
+      `HOME=${botHome}`,
+      `NPM_CONFIG_PREFIX=${botHome}/.local`,
+      `PIPX_HOME=${botHome}/.local/pipx`,
+      `PIPX_BIN_DIR=${botHome}/.local/bin`,
+      `PATH=${botHome}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+    ];
+    const botCommand = {
+      ...command,
+      User: '100000:1003',
+      WorkingDir: `/workspace/${botThread}`,
+      Env: botEnv,
+    };
+    assert.equal((await call('/containers/nod-workspace-fixture/exec', botCommand)).status, 201);
+    assert.equal(
+      (
+        await call('/containers/nod-workspace-fixture/exec', {
+          ...botCommand,
+          WorkingDir: '/var/tmp',
+        })
+      ).status,
+      201,
+    );
+    for (const change of [
+      { User: '99999:1003' },
+      { User: '1000000001:1003' },
+      { User: '0100000:1003' },
+      { User: '100000:1002' },
+      { WorkingDir: `/workspace/${randomUUID()}` },
+      { WorkingDir: '/' },
+      { Env: [] },
+      { Env: [...botEnv, 'EXTRA=1'] },
+      { Env: [...botEnv.slice(0, 4), 'PATH=/tmp/evil'] },
+      { User: 'node', Env: botEnv },
+    ])
+      assert.equal(
+        (await call('/containers/nod-workspace-fixture/exec', { ...botCommand, ...change })).status,
+        403,
+      );
+    assert.equal(
+      (
+        await call('/containers/nod-browser-fixture/exec', {
+          ...botCommand,
+          WorkingDir: '',
+          Cmd: ['node', '/app/bridge.mjs'],
+        })
+      ).status,
+      403,
     );
     assert.equal(
       (
@@ -3151,3 +3498,214 @@ server.serve_forever()`;
       assert.equal(await captured(), Buffer.byteLength(data));
     },
   );
+
+test('sandbox file tools reject Windows host paths and direct callers to the local files tool', async () => {
+  let execCalls = 0;
+  const tools = createSandbox({
+    path: '/workspace/thread-1',
+    instructions: '',
+    available: () => true,
+    exec: async () => {
+      execCalls++;
+      return { exitCode: 0 };
+    },
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    tools
+      .find((tool) => tool.name === name)!
+      .execute(randomUUID(), args, new AbortController().signal, undefined, {} as never);
+  for (const hostPath of [
+    'C:\\Users\\Synthetic\\Desktop\\project\\package.json',
+    'C:/Users/Synthetic/Desktop/project/package.json',
+    'D:\\work\\notes.md',
+    '\\\\fileserver\\share\\report.csv',
+    '@C:\\Users\\Synthetic\\file.txt',
+  ]) {
+    await assert.rejects(call('read', { path: hostPath }), /Use the files tool/);
+    await assert.rejects(call('write', { path: hostPath, content: 'x' }), /Use the files tool/);
+    await assert.rejects(
+      call('edit', { path: hostPath, oldText: 'a', newText: 'b' }),
+      /Use the files tool/,
+    );
+  }
+  assert.equal(execCalls, 0);
+});
+
+test('docker workspace polls through transient daemon or container restarts without weakening process fencing', async (t) => {
+  for (const failure of [
+    {
+      initial:
+        'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+      stop: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+      withReady: true,
+    },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: container nod-workspace-daemon-drop is not running\n',
+      withReady: false,
+    },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: No such container: nod-workspace-daemon-drop\n',
+      withReady: true,
+    },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: Container deadbeef is restarting, wait until the container is running\n',
+      withReady: false,
+    },
+  ]) {
+    let spawns = 0;
+    const fakeSpawn: WorkspaceCommandLauncher = () => {
+      const attempt = ++spawns;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (attempt <= 3) {
+          child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
+          child.emit('close', 1);
+          return;
+        }
+        const ok = Buffer.from('recovered\n').toString('base64');
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: ok })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    };
+    const workspace = createDockerWorkspace({
+      container: 'nod-workspace-daemon-drop',
+      workspaceRoot: '/workspace',
+      spawn: fakeSpawn,
+      ready: failure.withReady ? async () => {} : undefined,
+      recoveryTimeoutMs: 500,
+      recoveryIntervalMs: 10,
+    });
+    t.after(() => workspace.dispose());
+    const session = workspace.open({
+      threadId: 'thread-1',
+      workspacePath: '/workspace/thread-1',
+      signal: new AbortController().signal,
+    });
+    await assert.rejects(session.exec('echo hi'), /The workspace is available\./);
+    assert.equal(spawns, 4);
+    assert.equal(workspace.available?.(), true);
+    let out = '';
+    const result = await session.exec('echo recovered', {
+      onData: (chunk) => {
+        out += chunk.toString();
+      },
+    });
+    assert.equal(result.exitCode, 0);
+    assert.equal(out, 'recovered\n');
+  }
+
+  let fencedSpawns = 0;
+  const fencedWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-daemon-drop',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 500,
+    recoveryIntervalMs: 10,
+    spawn: () => {
+      const attempt = ++fencedSpawns;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (attempt === 1) {
+          child.stderr!.emit('data', 'write EOF\n');
+          child.emit('close', 1);
+          return;
+        }
+        const err = Buffer.from(
+          '1 workspace processes are still running after SIGKILL (states: D=1).\n',
+        ).toString('base64');
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'stderr', data: err })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 1, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    },
+  });
+  t.after(() => fencedWorkspace.dispose());
+  const fencedSession = fencedWorkspace.open({
+    threadId: 'thread-2',
+    workspacePath: '/workspace/thread-2',
+    signal: new AbortController().signal,
+  });
+  await assert.rejects(fencedSession.exec('echo hi'), /Restart Nod before continuing\./);
+  assert.equal(fencedSpawns, 2);
+  assert.equal(fencedWorkspace.available?.(), false);
+
+  const downWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-daemon-drop',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 60,
+    recoveryIntervalMs: 10,
+    spawn: () => {
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        child.stderr!.emit(
+          'data',
+          'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+        );
+        child.emit('close', 1);
+      });
+      return child;
+    },
+  });
+  t.after(() => downWorkspace.dispose());
+  const downSession = downWorkspace.open({
+    threadId: 'thread-3',
+    workspacePath: '/workspace/thread-3',
+    signal: new AbortController().signal,
+  });
+  const downStarted = Date.now();
+  const concurrentFailures = await Promise.all([
+    assert.rejects(downSession.exec('echo 1'), /Restart Nod before continuing\./),
+    assert.rejects(downSession.exec('echo 2'), /Restart Nod before continuing\./),
+    assert.rejects(downSession.exec('echo 3'), /Restart Nod before continuing\./),
+  ]);
+  assert.equal(concurrentFailures.length, 3);
+  assert.ok(Date.now() - downStarted < 160);
+  assert.equal(downWorkspace.available?.(), false);
+
+  const abortWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-daemon-drop',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 10_000,
+    recoveryIntervalMs: 5_000,
+    spawn: () => {
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        child.stderr!.emit('data', 'write EOF\n');
+        child.emit('close', 1);
+      });
+      return child;
+    },
+  });
+  const abortSession = abortWorkspace.open({
+    threadId: 'thread-4',
+    workspacePath: '/workspace/thread-4',
+    signal: new AbortController().signal,
+  });
+  const started = Date.now();
+  const pending = abortSession.exec('echo hi').catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  await abortWorkspace.dispose();
+  await pending;
+  assert.ok(Date.now() - started < 1_000);
+});

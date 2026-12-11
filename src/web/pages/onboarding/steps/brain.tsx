@@ -42,15 +42,17 @@ import {
   useModels,
   type KeySettings,
 } from '../../../hooks/use-models';
+import { analyticsForCurrentSession } from '../../../lib/analytics';
 import { ApiError, api, errorMessage } from '../../../lib/api';
 import { pageDataCache } from '../../../lib/page-data-cache';
 import type { StepProps } from '..';
 import { Rise } from '../../../components/motion';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
+import { desktopLinksAvailable } from '../../../lib/desktop';
 
 const sequence: RevealStep[] = [{ typing: 450 }, { wait: 200 }, { wait: 300 }];
 
-type SignInProvider = 'openai' | 'openrouter';
+type SignInProvider = 'openai' | 'anthropic' | 'openrouter';
 
 const providers = modelProviders.map((provider) => ({
   provider,
@@ -62,6 +64,7 @@ const common = providers.filter((item) => item.common);
 
 const hints: Partial<Record<ModelProvider, string>> = {
   openai: 'Sign in with your ChatGPT Plus or Pro plan, no extra cost',
+  anthropic: 'Use your Claude Pro or Max plan through Claude Code',
 };
 
 const placeholders: Partial<Record<ModelProvider, string>> = {
@@ -72,10 +75,16 @@ const placeholders: Partial<Record<ModelProvider, string>> = {
 
 const depth = { list: 0, setup: 1, done: 2 } as const;
 
+const checkWaitMs = 20_000;
+
 type View = keyof typeof depth;
 
 function signsIn(provider: ModelProvider): provider is SignInProvider {
-  return provider === 'openai' || provider === 'openrouter';
+  return (
+    provider === 'openai' ||
+    (provider === 'anthropic' && desktopLinksAvailable()) ||
+    provider === 'openrouter'
+  );
 }
 
 function ownerChooses(source: ModelConnection) {
@@ -116,6 +125,18 @@ function useConnect() {
   const ready = modelReady(data) && selected?.id === shown?.id;
   const recommendation = shown?.status === 'connected' ? recommended(shown) : undefined;
   const signingIn = !!flow.signIn || flow.pending;
+  const current = selected && selected.id === shown?.id;
+  const issue = current ? data?.selectionIssue : undefined;
+  const alternative = issue ? data?.selectionAlternative : undefined;
+  const choice = data?.selection ? `${data.selection.connectionId}:${data.selection.modelId}` : '';
+  const verifying = Boolean(current && data?.selectionChecking && !issue);
+  const [waited, setWaited] = useState('');
+
+  useEffect(() => {
+    if (!verifying) return;
+    const timer = setTimeout(() => setWaited(choice), checkWaitMs);
+    return () => clearTimeout(timer);
+  }, [verifying, choice]);
 
   useEffect(() => {
     if (!shown || !recommendation || ready || models.busy || models.error || signingIn || checking)
@@ -185,6 +206,9 @@ function useConnect() {
     ready,
     recommendation,
     signingIn,
+    issue,
+    alternative,
+    verifying: verifying && waited !== choice,
     locked: models.busy || checking || flow.pending,
     checking,
     keyError,
@@ -250,7 +274,11 @@ function Waiting({ c }: { c: Connect }) {
   return (
     <div className="ob-brain-status">
       <Spinner />
-      <p className="ob-brain-wait">Finish signing in, then come back here.</p>
+      <p className="ob-brain-wait">
+        {c.flow.signIn && !c.flow.signIn.url
+          ? 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then come back here.'
+          : 'Finish signing in, then come back here.'}
+      </p>
       <Button
         variant="ghost"
         size="sm"
@@ -259,7 +287,7 @@ function Waiting({ c }: { c: Connect }) {
       >
         Cancel
       </Button>
-      {c.flow.signIn && (
+      {c.flow.signIn?.url && c.flow.signIn.provider !== 'anthropic' && (
         <details className="ob-brain-fallback">
           <summary>Sign-in page didn’t open?</summary>
           <p>
@@ -463,12 +491,18 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
       <div className="ob-brain-oauth">
         <Button disabled={c.locked} autoFocus onClick={() => c.signIn(provider)}>
           <Logo provider={provider} size={18} />
-          {provider === 'openai' ? 'Sign in with ChatGPT' : 'Sign in to OpenRouter'}
+          {provider === 'openai'
+            ? 'Sign in with ChatGPT'
+            : provider === 'anthropic'
+              ? 'Sign in with Claude'
+              : 'Sign in to OpenRouter'}
         </Button>
         <p className="ob-brain-note">
           {provider === 'openai'
             ? 'Uses your ChatGPT Plus or Pro plan.'
-            : 'Creates a key for me and uses your OpenRouter credits.'}
+            : provider === 'anthropic'
+              ? 'Uses your Claude Pro or Max plan through Claude Code on this computer.'
+              : 'Creates a key for me and uses your OpenRouter credits.'}
         </p>
       </div>
       <Problem>{c.models.error}</Problem>
@@ -500,9 +534,50 @@ function Setup({ c, provider }: { c: Connect; provider: ModelProvider }) {
   return <KeyForm c={c} provider={provider} autoFocus />;
 }
 
+function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
+  const model = source.models.find((item) => item.id === c.alternative?.modelId);
+  if (!c.alternative || !model) return null;
+  const alternative = c.alternative;
+  return (
+    <div className="ob-brain-alternative" data-analytics-private>
+      <p className="ob-brain-note">
+        {model.name} answered with this {source.method === 'api_key' ? 'key' : 'connection'}.
+        {source.provider === 'google' && (
+          <>
+            {' '}
+            If your project uses Google’s free tier,{' '}
+            <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
+              different data-use terms
+            </a>{' '}
+            apply.
+          </>
+        )}
+      </p>
+      <Button
+        disabled={c.locked}
+        onClick={() => {
+          const capture = analyticsForCurrentSession();
+          void c.models.change('/api/models/selection', 'PUT', alternative).then((saved) => {
+            if (saved)
+              capture('model_selected', {
+                provider: source.provider in modelProviderNames ? source.provider : 'other',
+                entry: 'onboarding',
+                recommended: model.id === recommended(source)?.id,
+                source: 'alternative',
+              });
+            else capture('ui_error', { area: 'models', action: 'save' });
+          });
+        }}
+      >
+        Use {model.name}
+      </Button>
+    </div>
+  );
+}
+
 function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) {
   const source = c.shown!;
-  const issue = c.data?.selection?.connectionId === source.id ? c.data.selectionIssue : undefined;
+  const issue = c.issue;
   const saved = modelProviderInfo[source.provider]?.catalog === 'bundled';
   const choosing =
     source.status === 'connected' &&
@@ -529,11 +604,13 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
                 ? 'Choose the model I should use.'
                 : missing
                   ? 'No supported models are available for this account.'
-                  : issue
-                    ? 'Choose another model or continue with this one.'
-                    : saved
-                      ? 'I’ll check the connection in the background. You can continue.'
-                      : 'I’ll use this model for every reply. You can change it any time.'}
+                  : c.verifying
+                    ? 'Checking that this model answers…'
+                    : issue
+                      ? 'Choose another model or continue with this one.'
+                      : c.data?.selectionChecking
+                        ? 'I’ll finish checking in the background. You can continue.'
+                        : 'I’ll use this model for every reply. You can change it any time.'}
           </p>
         </div>
       </div>
@@ -587,6 +664,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
           </>
         );
       })()}
+      <Alternative c={c} source={source} />
       <button type="button" className="ob-link ob-brain-another" onClick={c.addAnother}>
         Use a different provider
       </button>
@@ -846,7 +924,8 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
         backLabel={keepCurrent ? 'Keep current' : 'Back'}
         busy={c.locked}
         onNext={onNext}
-        nextDisabled={!c.ready || c.models.busy || c.checking || c.signingIn}
+        nextLabel={view === 'done' && c.issue ? 'Continue anyway' : undefined}
+        nextDisabled={!c.ready || c.models.busy || c.checking || c.signingIn || c.verifying}
       />
     </section>
   );

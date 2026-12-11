@@ -60,7 +60,7 @@ export function guestConfiguration({
     arch,
     images: [{ location: `${assets}/guest.img`, arch, digest: `sha256:${imageDigest}` }],
     cpus,
-    memory: `${memory}GiB`,
+    memory: typeof memory === 'string' ? memory : `${memory}GiB`,
     disk: '24GiB',
     mountType: platform === 'linux' ? '9p' : 'virtiofs',
     mounts: [{ location: assets, mountPoint: '/opt/nod-assets', writable: false }],
@@ -81,8 +81,8 @@ export function guestConfiguration({
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v iptables >/dev/null; then
   apt-get install -y --no-install-recommends /opt/nod-assets/guest-packages/*.deb || {
-    apt-get -o Acquire::Retries=3 update
-    apt-get -o Acquire::Retries=3 install -y --no-install-recommends iptables
+    apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+    apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends iptables
   }
 fi
 `,
@@ -127,6 +127,20 @@ systemctl enable --now nod-docker.service
     ],
   };
 }
+
+export const guestSwap = `#!/bin/bash
+set -euo pipefail
+if grep -q '^/dev/zram0 ' /proc/swaps; then exit 0; fi
+if ! modinfo zram >/dev/null 2>&1; then echo zram-missing; exit 0; fi
+sysctl -qw vm.swappiness=100
+modprobe zram
+if [ "$(cat /sys/block/zram0/disksize)" = 0 ]; then
+  echo zstd > /sys/block/zram0/comp_algorithm
+  echo 2560M > /sys/block/zram0/disksize
+fi
+mkswap /dev/zram0 >/dev/null
+swapon --priority 100 /dev/zram0
+`;
 
 export const protectNetworks = `#!/bin/bash
 set -euo pipefail
