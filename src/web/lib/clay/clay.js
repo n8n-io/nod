@@ -1124,6 +1124,9 @@ void main(){
 let gl = null;
 let glCanvas = null;
 let uni = {};
+let program = null;
+let parallel = null;
+let polling = 0;
 let state = 'untried';
 const MAX = 720;
 const active = new Set();
@@ -1151,6 +1154,8 @@ function failedRecently() {
 }
 
 function fail() {
+  if (polling) cancelAnimationFrame(polling);
+  polling = 0;
   if (!drawn) {
     try {
       window.localStorage.setItem(FAILED_KEY, String(Date.now()));
@@ -1222,13 +1227,19 @@ function setupProgram() {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   };
   const prog = gl.createProgram();
   gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
   gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
   gl.linkProgram(prog);
+  return prog;
+}
+
+function finishProgram(prog) {
+  for (const s of gl.getAttachedShaders(prog)) {
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  }
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
   gl.bindVertexArray(gl.createVertexArray());
@@ -1238,6 +1249,23 @@ function setupProgram() {
     uni[name] = gl.getUniformLocation(prog, name);
   }
   gl.disable(gl.BLEND);
+}
+
+function awaitProgram() {
+  polling = 0;
+  if (state !== 'compiling' || !gl || gl.isContextLost()) return;
+  if (!gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+    polling = requestAnimationFrame(awaitProgram);
+    return;
+  }
+  try {
+    finishProgram(program);
+    program = null;
+    setState('ok');
+  } catch (err) {
+    console.error('Clay renderer unavailable:', err);
+    fail();
+  }
 }
 
 function init() {
@@ -1250,8 +1278,16 @@ function init() {
     gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) return false;
     glCanvas.addEventListener('webglcontextlost', fail);
-    setupProgram();
-    state = 'ok';
+    parallel = gl.getExtension('KHR_parallel_shader_compile');
+    program = setupProgram();
+    if (!parallel) {
+      finishProgram(program);
+      program = null;
+      state = 'ok';
+    } else {
+      state = 'compiling';
+      polling = requestAnimationFrame(awaitProgram);
+    }
   } catch (err) {
     console.error('Clay renderer unavailable:', err);
     fail();
