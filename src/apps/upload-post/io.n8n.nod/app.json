@@ -1,0 +1,27 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Upload-Post",
+  "icon": "./io.n8n.nod/icon.png",
+  "categories": ["Marketing", "Social media"],
+  "connection": {
+    "type": "mcp",
+    "server": "upload-post",
+    "authentication": ["oauth2"],
+    "scopes": ["mcp.full"]
+  },
+  "prompts": [
+    "Post this video to TikTok, Instagram Reels and YouTube Shorts with a caption for each.",
+    "Schedule these three LinkedIn posts for Tuesday, Wednesday and Thursday at 9am.",
+    "Which of my posts from last week got the most views, and on which network?",
+    "Show me the unanswered comments on my latest Instagram post and draft replies."
+  ],
+  "requirements": [
+    "An Upload-Post account. The free plan works for testing; publishing to TikTok needs a paid plan.",
+    "The social accounts you want to use, connected to an Upload-Post profile."
+  ],
+  "limitations": [
+    "Nod can only reach the social accounts connected to your Upload-Post profiles.",
+    "Your Upload-Post plan sets the monthly upload allowance and the daily X allowance.",
+    "Each social network applies its own rules, such as file formats, caption length and daily posting limits."
+  ]
+}
