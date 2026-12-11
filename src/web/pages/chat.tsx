@@ -35,6 +35,7 @@ import type { TrustView } from '../../shared/trust';
 import { describeModelFailure } from '../../shared/model-quota';
 import { appPages } from '../../shared/app-links';
 import { choiceAnswerText, type QuestionAnswer } from '../../shared/answer-choices';
+import { AnswerChoices, ChoiceAnswer } from '../components/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
 import { moreIdeasLead, senderApps, senderOfferClose } from '../../shared/sender-apps';
 import { reconnectable } from '../../shared/onboarding';
@@ -288,6 +289,65 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
     </article>
   ) : (
     content
+  );
+}
+
+const helperQuestion = 'What should I help with most?';
+
+function HelperChoices({
+  id,
+  grouped,
+  suggestions,
+  answer,
+  disabled,
+  onPick,
+}: {
+  id: string;
+  grouped: boolean;
+  suggestions: TaskSuggestions;
+  answer?: string;
+  disabled: boolean;
+  onPick(text: string, position: number): Promise<boolean>;
+}) {
+  const choices = {
+    multiple: false,
+    options: suggestions.tasks.map((task) => ({ id: task.id, label: task.title })),
+  };
+  const chosen = choices.options.find((option) => option.label === answer);
+  return (
+    <article
+      className={`message message-assistant${grouped ? ' message-grouped' : ''}`}
+      aria-label="Nod"
+      data-message-id={id}
+      tabIndex={-1}
+    >
+      <div className="task-suggestions">
+        <p className="task-bubble">{suggestions.intro}</p>
+        {answer === undefined ? (
+          <AnswerChoices
+            choices={choices}
+            question={{ id, text: helperQuestion }}
+            title={helperQuestion}
+            disabled={disabled}
+            track={false}
+            onAnswer={(text, selection) =>
+              onPick(
+                text,
+                'choiceIds' in selection
+                  ? choices.options.findIndex((option) => option.id === selection.choiceIds[0])
+                  : -1,
+              )
+            }
+          />
+        ) : (
+          <ChoiceAnswer
+            choices={choices}
+            answer={chosen ? { choiceIds: [chosen.id] } : { choiceIds: [], text: answer }}
+            title={helperQuestion}
+          />
+        )}
+      </div>
+    </article>
   );
 }
 
@@ -2757,7 +2817,32 @@ export function Chat({
                 <span aria-hidden="true">New messages</span>
               </div>
             )}
-            {message.suggestions && !message.suggestions.offer ? (
+            {message.suggestions?.tasks.length &&
+            message.suggestions.tasks.every((task) => task.origin === 'helper') ? (
+              <HelperChoices
+                id={message.id}
+                grouped={
+                  message.id !== unreadBoundary &&
+                  messagesAreGrouped(visiblePersistedMessages[index - 1], message, dateFormat)
+                }
+                suggestions={message.suggestions}
+                answer={
+                  allMessages
+                    .slice(allMessages.findIndex((item) => item.id === message.id) + 1)
+                    .find((item) => item.role === 'user')?.text
+                }
+                disabled={!state.configuration.llmReady || welcoming || spendingPaused}
+                onPick={async (text, position) => {
+                  if (position >= 0)
+                    captureAnalytics('task_card_started', {
+                      origin: 'helper',
+                      position,
+                    });
+                  return (await send(text, [], null, position >= 0 ? 'task_card' : 'composer'))
+                    .sent;
+                }}
+              />
+            ) : message.suggestions && !message.suggestions.offer ? (
               <TaskCards
                 id={message.id}
                 grouped={
