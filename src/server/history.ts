@@ -5,6 +5,10 @@ export function activeThreadSql(alias = 'm') {
   return `${alias}.thread_id=(SELECT th.id FROM threads th WHERE th.owner_id=${alias}.owner_id AND th.archived_at IS NULL)`;
 }
 
+function beforeSql(alias: string, at: string, id: string) {
+  return `(${at}::timestamptz IS NULL OR (${alias}.created_at,${alias}.id)<(${at},${id}::uuid))`;
+}
+
 const inputSchema = z
   .object({
     query: z.string().trim().min(1).max(4000).optional(),
@@ -71,14 +75,18 @@ export function createHistorySearch({
     }
     const boundary = before
       ? (
-          await pool.query<{ at: Date }>(
-            `SELECT m.created_at AS at FROM messages m WHERE m.id=$2 AND m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-           UNION ALL SELECT u.created_at FROM turns u WHERE u.id=$2 AND u.owner_id=$1 AND ${activeThreadSql('u')} LIMIT 1`,
+          await pool.query<{ at: string }>(
+            `SELECT to_char(hit.at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+             FROM (
+               SELECT m.created_at AS at FROM messages m WHERE m.id=$2 AND m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+               UNION ALL SELECT u.created_at FROM turns u WHERE u.id=$2 AND u.owner_id=$1 AND ${activeThreadSql('u')} LIMIT 1
+             ) hit`,
             [ownerId, before],
           )
         ).rows[0]
       : undefined;
     if (before && !boundary) throw new Error('This history result is unavailable.');
+    const cutoff = [boundary?.at ?? null, before ?? null];
     const terms = `WITH terms AS (SELECT replace(plainto_tsquery('english',coalesce($2,''))::text,'&','|')::tsquery AS q,
       coalesce((SELECT time_zone FROM preferences WHERE owner_id=$1),'UTC') AS zone,
       (SELECT th.id FROM threads th WHERE th.owner_id=$1 AND th.archived_at IS NULL) AS thread_id)`;
@@ -96,14 +104,7 @@ export function createHistorySearch({
       query ? `${scope(alias)} AND to_tsvector('english',${column}) @@ terms.q` : scope(alias);
     const ordered = (alias: string, column: string) =>
       `${query && order === 'relevance' ? `ts_rank_cd(to_tsvector('english',${column}),terms.q,1) DESC,` : ''}${alias}.created_at DESC,${alias}.id DESC`;
-    const values = [
-      ownerId,
-      query ?? null,
-      boundary?.at ?? null,
-      before ?? null,
-      from ?? null,
-      to ?? null,
-    ];
+    const values = [ownerId, query ?? null, ...cutoff, from ?? null, to ?? null];
     const [turns, page] = await Promise.all([
       includeTurns
         ? pool.query(
@@ -161,14 +162,14 @@ export function createHistorySearch({
              FROM picked p CROSS JOIN LATERAL (
                (SELECT b.id,b.owner_id,b.role,b.text,b.turn_id,b.created_at,b.bot_id FROM messages b
                 WHERE b.owner_id=$1 AND b.thread_id=p.thread_id AND b.bot_id IS NOT DISTINCT FROM p.bot_id
-                  AND b.hidden_at IS NULL AND (b.created_at,b.id)<(p.created_at,p.id)
+                  AND b.hidden_at IS NULL AND ${beforeSql('b', '$5', '$6')} AND (b.created_at,b.id)<(p.created_at,p.id)
                 ORDER BY b.created_at DESC,b.id DESC LIMIT $3)
                UNION ALL
                (SELECT c.id,c.owner_id,c.role,c.text,c.turn_id,c.created_at,c.bot_id FROM messages c WHERE c.id=p.id)
                UNION ALL
                (SELECT a.id,a.owner_id,a.role,a.text,a.turn_id,a.created_at,a.bot_id FROM messages a
                 WHERE a.owner_id=$1 AND a.thread_id=p.thread_id AND a.bot_id IS NOT DISTINCT FROM p.bot_id
-                  AND a.hidden_at IS NULL AND (a.created_at,a.id)>(p.created_at,p.id)
+                  AND a.hidden_at IS NULL AND ${beforeSql('a', '$5', '$6')} AND (a.created_at,a.id)>(p.created_at,p.id)
                 ORDER BY a.created_at,a.id LIMIT $3)
              ) n),
            shown AS (
@@ -181,7 +182,7 @@ export function createHistorySearch({
            FROM shown s CROSS JOIN terms LEFT JOIN turns u ON u.id=s.turn_id AND u.owner_id=$1
            LEFT JOIN bots b ON b.id=s.bot_id AND b.owner_id=$1
            WHERE TRUE${kept('s')} ORDER BY s.place,s.created_at,s.id`,
-          [ownerId, picked.map((row) => row.id), query ? 1 : 0, query ?? null],
+          [ownerId, picked.map((row) => row.id), query ? 1 : 0, query ?? null, ...cutoff],
         )
       : { rows: [] as HistoryMessage[] };
     return {

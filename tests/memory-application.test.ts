@@ -3155,6 +3155,28 @@ test(
     await assert.rejects(search({ around: hiddenId }), /unavailable/);
     const datePage = await search({ from: '2026-01-01', to: '2026-01-01' });
     assert.equal(datePage.totalMatches, 45);
+    const historyAnchor = '7c27359a-24be-49b6-8b96-000000000003';
+    const closeHistory = [
+      ['7c27359a-24be-49b6-8b96-000000000001', 'Chromatic scale older context.', '123100'],
+      ['7c27359a-24be-49b6-8b96-000000000002', 'Synthetic glockenspiel note.', '123200'],
+      [historyAnchor, 'Conversation boundary.', '123200'],
+      ['7c27359a-24be-49b6-8b96-000000000004', 'Synthetic glockenspiel reply.', '123200'],
+    ];
+    for (const [id, text, fraction] of closeHistory) {
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,$2,$3,'user',$4,$5)",
+        [id, 'owner-a', active, text, `2026-01-03T00:00:00.${fraction}Z`],
+      );
+    }
+    const beforeAnchor = await search({ query: 'glockenspiel', before: historyAnchor });
+    assert.equal(beforeAnchor.totalMatches, 1);
+    assert.deepEqual(
+      beforeAnchor.messages.map(({ id, match }) => [id, match]),
+      [
+        [closeHistory[0][0], false],
+        [closeHistory[1][0], true],
+      ],
+    );
     const scoped = Array.from({ length: 10 }, (_, index) => ({
       id: randomUUID(),
       text: index === 0 ? 'Quartz.' : index < 8 ? 'Cedar elm.' : 'Slate.',

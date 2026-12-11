@@ -76,7 +76,7 @@ For totals and comparisons, Nod can select up to 100 facts. Other requests use u
 
 On a resumed conversation turn, Nod skips unchanged facts and messages it already sent in that session and notes how many it left out. Items cut by the 32,000-character packet budget stay queued for a later turn. Scheduled, proactive, and other automatic turns always carry the full packet and clear the session record, and compaction, a new session (such as after `/clear`) or a server restart resets it too.
 
-`history_search` returns `totalMatches`, `nextCursor` and `complete`. Continue with `cursor: nextCursor`, keeping the same query, dates and order. `before` limits the message date; it is not a relevance-page cursor. `order` can be `relevance` or `newest`. Dates filter when messages were sent, not when their events happened. A reset conversation is not searched.
+`history_search` returns `totalMatches`, `nextCursor` and `complete`. Continue with `cursor: nextCursor`, keeping the same query, dates and order. Use `before` with a message or turn ID to limit both matches and neighboring messages to positions earlier than that ID. `order` can be `relevance` or `newest`. Dates filter when messages were sent, not when their events happened. A reset conversation is not searched.
 
 Counts need all relevant searches, event dates, duplicate removal and the requested conditions.
 
