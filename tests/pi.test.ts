@@ -10529,6 +10529,40 @@ test('LM Studio servers list tool-trained chat models with their loaded context 
   assert.deepEqual(aliased, definitions);
 });
 
+test('LiteLLM proxies mark models with supports_vision as image capable', async (t) => {
+  const { createServer } = await import('node:http');
+  const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+  const server = createServer((request, response) => {
+    const body =
+      request.url === '/v1/models'
+        ? { data: [{ id: 'fixture/vision-chat' }, { id: 'fixture/text-chat' }] }
+        : request.url === '/model/info'
+          ? {
+              data: [
+                { model_name: 'fixture/vision-chat', model_info: { supports_vision: true } },
+                { model_name: 'fixture/text-chat', model_info: { supports_vision: null } },
+              ],
+            }
+          : undefined;
+    response.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(body ?? {}));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as import('node:net').AddressInfo;
+  const definitions = await createPiModelBackend().catalog('compatible', 'api_key', {
+    type: 'endpoint',
+    url: `http://127.0.0.1:${port}/v1`,
+  });
+  assert.deepEqual(
+    definitions.map(({ choice }) => [choice.id, choice.images]),
+    [
+      ['fixture/vision-chat', true],
+      ['fixture/text-chat', false],
+    ],
+  );
+});
+
 test('native provider discovery uses owned keys, bounded Google pagination and tool-capable account models', async () => {
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const calls: string[] = [];
