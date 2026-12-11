@@ -4,8 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
 import {
+  botAccount,
+  retireWorkspaceBot,
   runWorkspaceCommand,
   WorkspaceCommandError,
+  type BotAccount,
   type WorkspaceCommandLauncher,
 } from './command.ts';
 
@@ -82,6 +85,7 @@ def fail(reason):
  sys.stderr.write(reason)
  sys.exit(1)
 try:
+ os.umask(0o022)
  parts=r['path'].split('/')
  if not parts or any(p in ['', '.', '..'] for p in parts): raise ValueError()
  temporary=r['temporary']
@@ -90,7 +94,7 @@ try:
  except FileNotFoundError: fail('missing_base')
  fds.append(fd)
  for part in parts[:-1]:
-  try: os.mkdir(part,mode=0o700,dir_fd=fd)
+  try: os.mkdir(part,mode=0o755,dir_fd=fd)
   except FileExistsError: pass
   fd=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
   fds.append(fd)
@@ -103,7 +107,7 @@ try:
   if offset<0 or len(data)>524288: raise ValueError()
   flags=os.O_WRONLY|os.O_NOFOLLOW|os.O_NONBLOCK
   flags=flags|(os.O_CREAT|os.O_EXCL if offset==0 else os.O_APPEND)
-  file=os.open(temporary,flags,mode=0o600,dir_fd=fd)
+  file=os.open(temporary,flags,mode=0o644,dir_fd=fd)
   fds.append(file)
   info=os.fstat(file)
   if not stat.S_ISREG(info.st_mode) or info.st_size!=offset: raise ValueError()
@@ -194,6 +198,13 @@ export function createDockerWorkspace(options: {
       'Installed: Node, Python (pypdf, pdfplumber, pillow_heif, openpyxl, python-docx, python-pptx), LibreOffice (soffice), ffmpeg, yt-dlp, poppler-utils, qpdf, Ghostscript, Tesseract OCR, git, curl, ripgrep, jq and pipx. Install trusted Python libraries with pip install <package>, trusted CLIs with npm install -g <package> or pipx install <package>; /home/node persists across tasks and restarts. You have no sudo or display, so use a CLI or a web app in the browser, and IPv4 for internet access. Keep outputs in this workspace and never install on the owner\u2019s device.',
     runCommand: run,
     runConnectedCommand: run,
+    retireBot: (id, bot) =>
+      retireWorkspaceBot({
+        container: options.container,
+        threadId: id,
+        bot,
+        spawn: options.spawn,
+      }),
     available: options.available,
   });
 }
@@ -206,6 +217,7 @@ type CommandInput = {
   maxBytes?: number;
   onData?(chunk: Buffer): void;
   session?: boolean;
+  bot?: BotAccount;
 };
 type CommandResult = { stdout: Buffer; stderr: Buffer; exitCode: number };
 
@@ -218,6 +230,7 @@ export function createCommandWorkspace(options: {
     args: string[],
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
+  retireBot?(id: string, bot: BotAccount): Promise<void>;
   available?(): boolean;
 }): Workspace {
   let unavailable: string | undefined;
@@ -286,6 +299,21 @@ export function createCommandWorkspace(options: {
   const available = () => !disposed && !unavailable && options.available?.() !== false;
   return {
     connectedCliAvailable: Boolean(options.runConnectedCommand),
+    ...(options.retireBot
+      ? {
+          retireBot: async (threadId: string, bot: BotAccount) => {
+            if (disposed)
+              throw new Error('The workspace is unavailable. Restart Nod before continuing.');
+            const operation = options.retireBot!(threadIdentity(threadId), botAccount(bot));
+            pending.add(operation);
+            try {
+              await operation;
+            } finally {
+              pending.delete(operation);
+            }
+          },
+        }
+      : {}),
     available,
     dispose: async () => {
       disposed = true;
@@ -368,12 +396,41 @@ export function createCommandWorkspace(options: {
       const id = threadIdentity(input.threadId);
       if (resolve(input.workspacePath) !== resolve(options.workspaceRoot, id))
         throw new Error('The task workspace does not match its configured root.');
+      const bot = input.bot && botAccount(input.bot);
+      const root = `/workspace/${id}`;
+      const path = bot ? `${root}/bots/${bot.id}` : root;
+      const step = async (script: string, owner?: BotAccount) => {
+        const result = await command(id, ['/bin/sh', '-c', script], {
+          signal: input.signal,
+          timeoutMs: 30_000,
+          ...(owner ? { bot: owner } : {}),
+        });
+        if (result.exitCode)
+          throw new Error(
+            `The bot folders could not be prepared: ${result.stderr.toString().trim() || `exit code ${result.exitCode}`}.`,
+          );
+      };
+      let ready: Promise<void> | undefined;
+      const prepare = () =>
+        (ready ??= (async () => {
+          await step(
+            `chmod 755 ${root} && mkdir -p ${root}/team ${root}/bots && chmod 1777 ${root}/team ${root}/bots && cd ${root} && for p in bots/${bot!.id} team/${bot!.id}.md; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = ${bot!.uid} ] || mv -- "$p" "$(dirname "$p")/.taken-$(date +%s%N)-$(basename "$p")"; fi; done`,
+          );
+          await step(
+            `mkdir -p ${path}/.home && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team`,
+            bot,
+          );
+        })().catch((error) => {
+          ready = undefined;
+          throw error;
+        }));
       const connected = options.runConnectedCommand;
       return {
-        path: `/workspace/${id}`,
+        path,
         instructions: options.instructions,
         available,
         async exec(script, { input: stdin, signal, timeoutMs = 600_000, onData, notices } = {}) {
+          if (bot) await prepare();
           const result = await command(
             id,
             [
@@ -390,6 +447,7 @@ export function createCommandWorkspace(options: {
               timeoutMs: Math.max(1000, timeoutMs),
               onData: onData ?? (() => {}),
               session: notices,
+              ...(bot ? { bot } : {}),
             },
           );
           return { exitCode: result.exitCode };

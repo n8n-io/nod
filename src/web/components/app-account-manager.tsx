@@ -14,6 +14,7 @@ import {
 } from './icons';
 import { ServiceLogo } from './service-logo';
 import {
+  AlertDialog,
   Button,
   Dialog,
   DialogContent,
@@ -322,7 +323,7 @@ export function AppAccountManager({
           )}
         </DialogContent>
       </Dialog>
-      <Dialog
+      <AlertDialog
         open={Boolean(selected)}
         onOpenChange={(open) => {
           if (!open && !disconnecting) setSelected(undefined);
@@ -372,7 +373,7 @@ export function AppAccountManager({
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
     </>
   );
 }

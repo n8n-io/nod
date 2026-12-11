@@ -11,7 +11,14 @@ import {
   Field,
   Input,
   Notice,
+  Select,
 } from './ui';
+
+const authOptions = [
+  { value: 'oauth', label: 'Sign in through your browser' },
+  { value: 'bearer', label: 'Access token' },
+  { value: 'x-api-key', label: 'API key' },
+];
 
 export function ManualMcpDialog({
   onClose,
@@ -95,23 +102,20 @@ export function ManualMcpDialog({
             />
           </Field>
           <Field label="Authentication">
-            <select
+            <Select
               className="input"
               name="auth"
+              options={authOptions}
               value={auth}
-              onChange={(event) => setAuth(event.target.value)}
+              onValueChange={setAuth}
               disabled={saving}
-            >
-              <option value="oauth">Sign in through your browser</option>
-              <option value="bearer">Access token</option>
-              <option value="x-api-key">API key</option>
-            </select>
+            />
           </Field>
           {auth === 'oauth' && (
             <label className="app-discovery-client">
               <Checkbox
                 checked={clientIdRequired}
-                onChange={(event) => setClientIdRequired(event.target.checked)}
+                onCheckedChange={setClientIdRequired}
                 disabled={saving}
               />
               <span>This server requires a client ID</span>

@@ -1,6 +1,6 @@
-import { PageTitle } from '../components/page-title';
 import { useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { Collapsible } from '@base-ui/react/collapsible';
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,6 +23,7 @@ import { telegramState, useChannelSettings } from '../hooks/use-channel-settings
 import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
 import {
+  AlertDialog,
   Button,
   Checkbox,
   Dialog,
@@ -71,26 +72,20 @@ function ExternalLinkText({ href, children }: { href: string; children: React.Re
 }
 
 function TelegramChat({ url }: { url: string }) {
-  const [phone, setPhone] = useState(false);
   const id = useId();
   return (
-    <section className="channel-chat" aria-labelledby={`${id}-title`}>
+    <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
       <h3 id={`${id}-title`}>Chat from Telegram</h3>
       <div className="channel-chat-actions">
         <Button render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
           Open on this computer
           <ExternalLink size={16} aria-hidden="true" />
         </Button>
-        <Button
-          variant="outline"
-          aria-expanded={phone}
-          aria-controls={`${id}-phone`}
-          onClick={() => setPhone((value) => !value)}
-        >
+        <Collapsible.Trigger render={<Button variant="outline" />}>
           Scan on phone
-        </Button>
+        </Collapsible.Trigger>
       </div>
-      <div className="channel-chat-phone" id={`${id}-phone`} hidden={!phone}>
+      <Collapsible.Panel className="channel-chat-phone">
         <div className="channel-chat-qr" data-analytics-private>
           <QRCodeSVG
             value={url}
@@ -102,8 +97,8 @@ function TelegramChat({ url }: { url: string }) {
           />
         </div>
         <p>Scan with your phone camera to open this bot in Telegram.</p>
-      </div>
-    </section>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 
@@ -141,11 +136,7 @@ function ChannelSetupStep({
           supported.
         </p>
         <label className="channel-policy">
-          <Checkbox
-            checked={policy}
-            required
-            onChange={(event) => onPolicy(event.target.checked)}
-          />
+          <Checkbox checked={policy} required onCheckedChange={onPolicy} />
           <span>
             I have checked that my use is allowed under the{' '}
             <ExternalLinkText href="https://www.whatsapp.com/legal/business-solution-terms">
@@ -586,7 +577,6 @@ export function Channels() {
   return (
     <div className="content-page secondary-page channels-page" ref={page}>
       <header className="page-heading secondary-heading">
-        <PageTitle path="/channels" />
         <p className="channel-runtime-note">
           Nod must be running to receive messages. If Nod runs on this computer, keep the computer
           awake.
@@ -624,7 +614,7 @@ export function Channels() {
           )}
         </>
       )}
-      <Dialog
+      <AlertDialog
         open={Boolean(removing)}
         onOpenChange={(value) => {
           if (!value && !busy) setRemoving(null);
@@ -668,7 +658,7 @@ export function Channels() {
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
       <Dialog
         open={Boolean(editing) && !removing}
         onOpenChange={(value) => {

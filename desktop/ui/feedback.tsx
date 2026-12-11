@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FeedbackReceipt, StartupFeedbackContext } from '../../src/shared/feedback';
 import { feedbackLimits } from '../../src/shared/feedback';
-import { Button, Dialog, DialogContent, DialogTitle } from '../../src/web/components/ui';
+import { Button, Checkbox, Dialog, DialogContent, DialogTitle } from '../../src/web/components/ui';
 import './feedback.css';
 
 export type StartupFeedbackDesktop = {
@@ -136,12 +136,11 @@ export function StartupFeedback({
               }}
             />
             <label className="startup-feedback-choice">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={includeReport}
                 disabled={busy}
-                onChange={(event) => {
-                  setIncludeReport(event.target.checked);
+                onCheckedChange={(checked) => {
+                  setIncludeReport(checked);
                   setReview(undefined);
                 }}
               />

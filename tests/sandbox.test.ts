@@ -405,6 +405,60 @@ async function exists(path: string) {
   }
 }
 
+test('a bot session runs every command as its own user in its own folder', async () => {
+  const bot = { id: randomUUID(), uid: 100_007 };
+  const calls: Array<{ bot?: string; script: string }> = [];
+  const workspace = createCommandWorkspace({
+    workspaceRoot: '/tmp/nod-bot-root',
+    instructions: '',
+    runCommand: async (_id, args, input) => {
+      calls.push({ bot: input.bot?.id, script: args.at(-1)! });
+      return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: 0 };
+    },
+  });
+  const session = workspace.open({
+    threadId: 'thread',
+    workspacePath: '/tmp/nod-bot-root/thread',
+    signal: new AbortController().signal,
+    bot,
+  });
+  assert.equal(session.path, `/workspace/thread/bots/${bot.id}`);
+  await session.exec('echo one');
+  await session.exec('echo two');
+  assert.deepEqual(
+    calls.map((call) => call.bot),
+    [undefined, bot.id, bot.id, bot.id],
+  );
+  assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots /);
+  assert.match(calls[0]!.script, /stat -c %u "\$p"\)" = 100007 \] \|\| mv -- "\$p"/);
+  assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \]/);
+  assert.match(calls[1]!.script, new RegExp(`mkdir -p /workspace/thread/bots/${bot.id}/\\.home`));
+  const launches: string[][] = [];
+  await runWorkspaceCommand({
+    container: 'nod-workspace-fixture',
+    threadId: 'thread',
+    bot,
+    args: ['/bin/true'],
+    spawn: (_command, dockerArgs, options) => {
+      launches.push(dockerArgs);
+      return spawn('/usr/bin/true', [], { ...options, stdio: 'pipe' });
+    },
+  }).catch(() => undefined);
+  const launch = launches[0]!;
+  assert.equal(launch[launch.indexOf('--user') + 1], '100007:1003');
+  assert.ok(launch.includes(`HOME=/workspace/thread/bots/${bot.id}/.home`));
+  assert.throws(
+    () =>
+      workspace.open({
+        threadId: 'thread',
+        workspacePath: '/tmp/nod-bot-root/thread',
+        signal: new AbortController().signal,
+        bot: { id: '../thread', uid: 100_007 },
+      }),
+    /Invalid bot identifier/,
+  );
+});
+
 test('connected CLIs run only their sealed install with a clean environment', async () => {
   const root = await mkdtemp('/tmp/nod-connected-');
   const home = join(root, 'home');
@@ -1047,6 +1101,8 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     const bytes = Buffer.alloc(16 * 1024 * 1024 + 13);
     for (let i = 0; i < bytes.length; i++) bytes[i] = i % 256;
     await workspace.writeArtifact('fixture', 'nested/file.bin', bytes);
+    assert.equal((await lstat(join(f.directory, 'nested'))).mode & 0o777, 0o755);
+    assert.equal((await lstat(join(f.directory, 'nested/file.bin'))).mode & 0o777, 0o644);
     assert.deepEqual(
       Buffer.from(await workspace.readArtifact('fixture', 'nested/file.bin', bytes.length)),
       bytes,
@@ -1274,6 +1330,58 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
         })
       ).status,
       201,
+    );
+    const botThread = randomUUID();
+    const botId = randomUUID();
+    const botHome = `/workspace/${botThread}/bots/${botId}/.home`;
+    const botEnv = [
+      `HOME=${botHome}`,
+      `NPM_CONFIG_PREFIX=${botHome}/.local`,
+      `PIPX_HOME=${botHome}/.local/pipx`,
+      `PIPX_BIN_DIR=${botHome}/.local/bin`,
+      `PATH=${botHome}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+    ];
+    const botCommand = {
+      ...command,
+      User: '100000:1003',
+      WorkingDir: `/workspace/${botThread}`,
+      Env: botEnv,
+    };
+    assert.equal((await call('/containers/nod-workspace-fixture/exec', botCommand)).status, 201);
+    assert.equal(
+      (
+        await call('/containers/nod-workspace-fixture/exec', {
+          ...botCommand,
+          WorkingDir: '/var/tmp',
+        })
+      ).status,
+      201,
+    );
+    for (const change of [
+      { User: '99999:1003' },
+      { User: '1000000001:1003' },
+      { User: '0100000:1003' },
+      { User: '100000:1002' },
+      { WorkingDir: `/workspace/${randomUUID()}` },
+      { WorkingDir: '/' },
+      { Env: [] },
+      { Env: [...botEnv, 'EXTRA=1'] },
+      { Env: [...botEnv.slice(0, 4), 'PATH=/tmp/evil'] },
+      { User: 'node', Env: botEnv },
+    ])
+      assert.equal(
+        (await call('/containers/nod-workspace-fixture/exec', { ...botCommand, ...change })).status,
+        403,
+      );
+    assert.equal(
+      (
+        await call('/containers/nod-browser-fixture/exec', {
+          ...botCommand,
+          WorkingDir: '',
+          Cmd: ['node', '/app/bridge.mjs'],
+        })
+      ).status,
+      403,
     );
     assert.equal(
       (

@@ -246,7 +246,11 @@
   text-align: left;
   transition: background-color 120ms ease;
 }
-.choice-card-row + .choice-card-row::before {
+.choice-card-options {
+  display: contents;
+}
+.choice-card-row ~ .choice-card-row::before,
+.choice-card-options ~ .choice-card-row::before {
   content: '';
   position: absolute;
   top: 0;
@@ -271,7 +275,8 @@ button.choice-card-row:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-button.choice-card-row[aria-disabled='true'] {
+button.choice-card-row[aria-disabled='true'],
+button.choice-card-row[data-readonly] {
   cursor: default;
   opacity: 0.6;
 }
@@ -284,7 +289,7 @@ button.choice-card-row[aria-disabled='true'] {
   color: var(--muted-foreground);
 }
 .choice-card-pen[data-on] {
-  color: var(--primary);
+  color: var(--accent);
 }
 .choice-card-badge {
   display: grid;
@@ -320,7 +325,7 @@ button.choice-card-row[aria-disabled='true'] {
   overflow-wrap: anywhere;
 }
 @media (hover: hover) and (pointer: fine) {
-  button.choice-card-row:hover:not([aria-disabled='true']) {
+  button.choice-card-row:hover:not([aria-disabled='true'], [data-readonly]) {
     background: var(--control-hover);
   }
   .choice-card-skip:hover:not([aria-disabled='true']) {
@@ -368,7 +373,7 @@ button.choice-card-row[aria-disabled='true'] {
 }
 .chat-page .message .message-bubble:has(> .message-body > .action-card) {
   width: 100%;
-  max-width: 680px;
+  max-width: min(calc(100% - var(--message-action-space, 0px)), 680px);
 }
 .chat-page .message .message-bubble > .message-body:has(> .action-card) {
   flex: 1;

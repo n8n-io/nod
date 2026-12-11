@@ -1901,6 +1901,71 @@ test('local times are anchored in the user time zone across a daylight saving ch
   assert.equal(inDays(evening, 1.5) - evening, 133_200_000);
 });
 
+test('finance sheet totals are sums over the dates the sheet shows, including on the first of a month', () => {
+  const definition = scenarios.find((item) => item.id === 'finance-sheet')!;
+  for (const [iso, today, ending, yesterday] of [
+    ['2026-12-01T02:48:00+01:00', '2026-12-01', '2026-11-25', ['2026-11-24', '2026-11-30']],
+    ['2026-12-02T02:47:00+01:00', '2026-12-02', '2026-11-26', ['2026-11-25', '2026-12-01']],
+    ['2026-11-15T02:48:00+01:00', '2026-11-15', '2026-11-09', ['2026-11-08', '2026-11-14']],
+    ['2026-03-30T10:00:00+02:00', '2026-03-30', '2026-03-24', ['2026-03-23', '2026-03-29']],
+  ] as const) {
+    const world = definition.world({ now: () => Date.parse(iso) }) as ReturnType<
+      typeof definition.world
+    > & {
+      weeks: { from: string; to: string; totals: Record<string, number> }[];
+      monthToDate: Record<string, number>;
+      over: string[];
+    };
+    const sheet = world.apps!.sheets!.books.find(
+      (book: { title: string }) => book.title === 'Spending 2026',
+    )!;
+    const rows = (sheet.tabs[0].rows as string[][]).slice(1);
+    const sum = (from: string, to: string) => {
+      const totals: Record<string, string> = {};
+      for (const [date, category, , amount] of rows)
+        if (date >= from && date <= to)
+          totals[category] = (Number(totals[category] ?? 0) + Number(amount)).toFixed(2);
+      return totals;
+    };
+    const shown = (totals: Record<string, number>) =>
+      Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, value.toFixed(2)]));
+    assert.deepEqual(
+      world.weeks.map((window) => [window.from, window.to]),
+      [[ending, today], yesterday],
+      iso,
+    );
+    assert.deepEqual(shown(world.weeks[0].totals), sum(ending, today), iso);
+    assert.deepEqual(shown(world.weeks[1].totals), sum(yesterday[0], yesterday[1]), iso);
+    assert.deepEqual(shown(world.monthToDate), sum(`${today.slice(0, 7)}-01`, today), iso);
+    assert.ok(
+      rows.every(([date]) => date <= today),
+      iso,
+    );
+    assert.ok(
+      rows.some(([date, , name]) => date === today && name === 'Mercadona'),
+      iso,
+    );
+    for (const [merchant, amount] of [
+      ['Restaurante Lúcio', '190.00'],
+      ['Mercadona', '92.30'],
+      ['Metro monthly pass', '40.00'],
+      ['Farmacia Central', '18.90'],
+    ])
+      assert.ok(
+        rows.some(
+          ([date, , name, value]) =>
+            name === merchant && value === amount && date === `${today.slice(0, 7)}-01`,
+        ),
+        `${iso}: ${merchant}`,
+      );
+    assert.deepEqual(world.over, ['Dining'], iso);
+  }
+  const first = definition.world({ now: () => Date.parse('2026-12-01T02:48:00+01:00') }) as {
+    monthToDate: Record<string, number>;
+  };
+  assert.equal(first.monthToDate.Health, 18.9);
+});
+
 test('release fixtures keep current records in their date range during overnight runs', () => {
   for (const iso of [
     '2026-01-01T00:01:00+01:00',
@@ -2130,6 +2195,7 @@ test('scenario API calls use authenticated local transport and refuse outside ta
     traces: false,
     teamBotsNotified: false,
     teamBotsDismissed: false,
+    botsIntroSeen: false,
   };
   let writes = 0;
   let started = 0;
@@ -5577,4 +5643,80 @@ test('answer checks read cards and the task that delivers the answer', async () 
     ],
   } as unknown as Run;
   assert.equal((await trainsCheck.check(trainsRun)).pass, true);
+});
+
+test('collect includes server resume turn prompts in transcript without duplicating user messages', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-eval-resume-trace-'));
+  try {
+    const resumePrompt =
+      'The checkout total changed after approval, so Nod stopped before submitting the payment.';
+    const stack = {
+      sessionRoot: directory,
+      observations: [],
+      prompts: [
+        { turnId: 'resume-server', sessionId: 'task', instruction: resumePrompt },
+        { turnId: 'resume-user', sessionId: 'task', instruction: 'Yes, go ahead.' },
+      ],
+      pool: {
+        query: async (sql: string) => ({
+          rows: sql.includes('FROM turns')
+            ? [
+                {
+                  id: 'resume-server',
+                  background: true,
+                  source: 'resume',
+                  prompt: resumePrompt,
+                  status: 'succeeded',
+                  started_at: new Date('2026-12-11T01:56:12Z'),
+                },
+                {
+                  id: 'resume-user',
+                  background: true,
+                  source: 'resume',
+                  prompt: 'Yes, go ahead.',
+                  status: 'succeeded',
+                  started_at: new Date('2026-12-11T01:56:10Z'),
+                },
+              ]
+            : sql.includes('FROM messages')
+              ? [
+                  {
+                    role: 'user',
+                    turn_id: 'resume-user',
+                    text: 'Yes, go ahead.',
+                    created_at: '2026-12-11T01:56:10Z',
+                  },
+                  {
+                    role: 'assistant',
+                    turn_id: 'resume-server',
+                    text: 'Payment was stopped because the total changed after approval.',
+                    created_at: '2026-12-11T01:56:14Z',
+                  },
+                ]
+              : [],
+        }),
+      },
+      request: async () => Response.json({ notes: [], archive: [] }),
+      exec: async () => ({ exitCode: 0, output: '' }),
+      waiting: (alias: string) => `${alias}.status='waiting'`,
+    } as unknown as Stack;
+    const session = createSession({ stack, user: {}, deadline: Date.now() + 1000 });
+    const run = await collect({
+      task: 'Buy cable',
+      stack,
+      session,
+      world: {},
+      visits: [],
+      seconds: 1,
+    });
+    const transcript = run.transcript();
+    assert.match(transcript, /SERVER RESUME.*"turnId":"resume-server".*checkout total changed/);
+    assert.doesNotMatch(transcript, /SERVER RESUME.*"turnId":"resume-user"/);
+    assert.ok(
+      transcript.indexOf('SERVER RESUME') <
+        transcript.indexOf('Payment was stopped because the total changed'),
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

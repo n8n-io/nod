@@ -225,7 +225,12 @@ export function workspaceRelativePath(
   return pathApi.relative(base, target).split(pathApi.sep).join('/');
 }
 
-export function webTarget(name: string, params: unknown, redact: (text: string) => string) {
+export function webTarget(
+  name: string,
+  params: unknown,
+  redact: (text: string) => string,
+  guide: (name: string) => boolean = () => false,
+) {
   const input = (params ?? {}) as Record<string, unknown>;
   const first = (one: unknown, many: unknown) =>
     [one, ...(Array.isArray(many) ? many : [])].find(
@@ -241,6 +246,14 @@ export function webTarget(name: string, params: unknown, redact: (text: string) 
       .trim();
     return text ? { detail: shorten(text, 40) } : {};
   }
+  if (name === 'skills')
+    return typeof input.name === 'string' &&
+      input.name.trim() &&
+      (input.action === 'save' ||
+        input.action === 'patch' ||
+        (input.action === 'read' && !guide(input.name.trim())))
+      ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 40) }
+      : {};
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
   if (!url || !URL.canParse(url)) return {};
@@ -612,7 +625,7 @@ export function createAgentRuntime(dependencies: {
       const name = `${randomUUID()}-error.txt`;
       try {
         await dependencies.workspace.writeArtifact(threadId, name, Buffer.from(text), signal);
-        return `${text.slice(0, 2000)}\nThe full error is saved in the workspace file ${context.taskContext ? `/workspace/${threadId}/${name}` : name}. Read it there.`;
+        return `${text.slice(0, 2000)}\nThe full error is saved in the workspace file ${context.taskContext || context.bot ? `/workspace/${threadId}/${name}` : name}. Read it there.`;
       } catch {
         return text.slice(0, inlineChars);
       }
@@ -748,10 +761,11 @@ export function createAgentRuntime(dependencies: {
         }
         const id = randomUUID();
         const started = performance.now();
+        const action = (params as { action?: unknown } | null)?.action;
         const eventLabel =
-          (name === 'browser' || name === 'computer') &&
-          typeof (params as { action?: unknown })?.action === 'string'
-            ? `${label} ${(params as { action: string }).action}`
+          ((name === 'browser' || name === 'computer') && typeof action === 'string') ||
+          (name === 'skills' && (action === 'save' || action === 'patch'))
+            ? `${label} ${String(action)}`
             : label;
         const redactCommand = name === 'bash' ? dependencies.redactCommand : undefined;
         const commandLine = (params as { command?: unknown } | null)?.command;
@@ -760,7 +774,15 @@ export function createAgentRuntime(dependencies: {
             ? redactCommand(commandLine).slice(0, 4000)
             : undefined;
         const event = (record?: WorkspaceCommandRecord) => {
-          const web = webTarget(name, params, dependencies.redactError ?? String);
+          const web = webTarget(
+            name,
+            params,
+            dependencies.redactError ?? String,
+            (skill) =>
+              skill.startsWith('mcp__') ||
+              Boolean(skills?.core?.includes(skill)) ||
+              Boolean(skills?.catalog.some((item) => item.name === skill)),
+          );
           const site =
             browserTools.has(name) && sites.has(source.browserId)
               ? sites.get(source.browserId)
@@ -803,7 +825,11 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await untilAborted(pendingReplies, signal);
           assertActive();
-          await context.emit('tool_start', label, event({ command }));
+          await context.emit(
+            'tool_start',
+            name === 'skills' ? eventLabel : label,
+            event({ command }),
+          );
           assertActive();
           const reply =
             name === 'send_message'
@@ -859,23 +885,32 @@ export function createAgentRuntime(dependencies: {
             ? output
             : textResult(output);
           result = toolResult;
-          if (!stopped)
+          const notSaved =
+            name === 'skills' &&
+            (action === 'save' || action === 'patch') &&
+            typeof output === 'object' &&
+            output !== null &&
+            (output as { status?: unknown }).status === 'not_saved';
+          if (!stopped) {
+            const completed = event(
+              redactCommand && {
+                ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
+                output: commandOutput(
+                  redactCommand,
+                  fullOutput ??
+                    result.content
+                      .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                      .join('\n'),
+                ),
+              },
+            );
+            const { detail: _detail, ...silentCompleted } = completed;
             await context.emit(
               'tool_complete',
-              eventLabel,
-              event(
-                redactCommand && {
-                  ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
-                  output: commandOutput(
-                    redactCommand,
-                    fullOutput ??
-                      result.content
-                        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-                        .join('\n'),
-                  ),
-                },
-              ),
+              notSaved ? label : eventLabel,
+              notSaved ? silentCompleted : completed,
             );
+          }
           const notice =
             output === confirmationNotice ||
             (name === 'browser_run' &&
@@ -1086,8 +1121,11 @@ export function createAgentRuntime(dependencies: {
         ]
           .filter(
             (tool) =>
-              !context.proactivity ||
-              ['read_source', 'proactive_issue', 'memory', 'task', 'ask_user'].includes(tool.name),
+              (tool.name !== 'bot' || !context.background || Boolean(context.taskContext)) &&
+              (!context.proactivity ||
+                ['read_source', 'proactive_issue', 'memory', 'task', 'ask_user'].includes(
+                  tool.name,
+                )),
           )
           .map((tool): AgentTool => {
             const { name, execute } = tool;
@@ -1205,7 +1243,14 @@ export function createAgentRuntime(dependencies: {
           });
       const system =
         context.proactivity?.instructions ??
-        systemPrompt(workspace, dependencies.skills, context.taskContext, context.background);
+        systemPrompt(
+          workspace,
+          dependencies.skills,
+          context.taskContext,
+          context.background,
+          false,
+          Boolean(context.bot),
+        );
       const compactInstructions = {
         systemPrompt:
           context.proactivity?.instructions ??
@@ -1215,6 +1260,7 @@ export function createAgentRuntime(dependencies: {
             context.taskContext,
             context.background,
             true,
+            Boolean(context.bot),
           ),
         ownerContext: compactOwnerContext(context),
       };
@@ -1991,6 +2037,7 @@ export function createAgentRuntime(dependencies: {
             .catch(() => {});
         if (
           sessionId !== threadId &&
+          sessionId !== context.bot?.id &&
           !context.taskContext &&
           !waitingForUser &&
           (browsed || context.resumed)

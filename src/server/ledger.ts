@@ -7,9 +7,16 @@ import type { Nodes } from 'mdast';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import type { Agent, AgentSessionOptions } from '../ports/agent.ts';
+import { PreparationLimitError, type Agent, type AgentSessionOptions } from '../ports/agent.ts';
 import type { ExecutionScope } from '../shared/execution.ts';
-import type { ModelSelection, WorkKind, WorkUsage, WorkUsageResponse } from '../shared/models.ts';
+import {
+  addWorkUsage,
+  emptyWorkUsage,
+  type ModelSelection,
+  type WorkKind,
+  type WorkUsage,
+  type WorkUsageResponse,
+} from '../shared/models.ts';
 import type { ProviderUsageEvent, UsageTelemetry } from '../ports/provider-usage.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import type { DecisionModel } from '../ports/decisions.ts';
@@ -173,7 +180,12 @@ function presentStep(row: Record<string, any>): TrustStep {
       (Number(usage.cacheReadTokens) || 0) +
       (Number(usage.cacheWriteTokens) || 0);
     const output = Number(usage.outputTokens) || 0;
-    const plan = row.cost === null && Number(usage.estimateUsd) > 0 ? 'ChatGPT plan' : '';
+    const plan =
+      row.cost === null && Number(usage.estimateUsd) > 0
+        ? usage.provider === 'anthropic'
+          ? 'Claude plan'
+          : 'ChatGPT plan'
+        : '';
     return {
       at,
       kind: 'model',
@@ -431,7 +443,7 @@ export function createLedger({
         COALESCE((SELECT sum(GREATEST(0,r.maximum_usd-COALESCE((SELECT sum(COALESCE(m.cost_usd::text::numeric,(m.details->>'estimateUsd')::numeric,0))
           FROM model_usage m WHERE m.owner_id=$1 AND m.details->>'preparationId'=r.id::text AND m.created_at>=r.month),0)))
           FROM preparation_reservations r WHERE r.owner_id=$1 AND r.month=${monthStart}),0) AS reserved)
-        SELECT maximum::float8,spent::float8,reserved::float8,
+        SELECT maximum::float8,spent::float8,reserved::float8,spent+reserved>=maximum AS exhausted,
           spent+reserved>=maximum OR (COALESCE(month=$2::timestamptz,false) AND spent+reserved+$3::numeric>maximum) AS reached
         FROM budget`,
       [
@@ -445,6 +457,7 @@ export function createLedger({
       spentUsd: rows[0].spent as number,
       reservedUsd: rows[0].reserved as number,
       reached: rows[0].reached as boolean,
+      exhausted: rows[0].exhausted as boolean,
     };
   }
 
@@ -483,12 +496,19 @@ export function createLedger({
         throw new Error('Automatic preparation is paused.');
       month = rows[0].month;
       if (rows[0].exceeded) {
-        preparationDeclined = { month: rows[0].month.getTime(), maximumUsd };
-        throw new Error(
+        const declinedMonth = rows[0].month.getTime();
+        if (
+          !preparationDeclined ||
+          preparationDeclined.month !== declinedMonth ||
+          maximumUsd > preparationDeclined.maximumUsd
+        )
+          preparationDeclined = { month: declinedMonth, maximumUsd };
+        throw new PreparationLimitError(
           `The next model request does not fit the $${rows[0].maximum} monthly preparation allowance. Change the preparation limit in Usage to continue.`,
         );
       }
-      preparationDeclined = undefined;
+      if (preparationDeclined && maximumUsd >= preparationDeclined.maximumUsd)
+        preparationDeclined = undefined;
       await client.query(
         `INSERT INTO preparation_reservations(owner_id,id,month,maximum_usd) VALUES($1,$2,$3,$4)
           ON CONFLICT(owner_id,id,month) DO UPDATE SET maximum_usd=preparation_reservations.maximum_usd+EXCLUDED.maximum_usd`,
@@ -962,53 +982,10 @@ export function createLedger({
        GROUP BY x.kind,x.schedule_id,x.task_id,x.task_model,x.schedule_model`,
       [ownerId, ...thresholds],
     );
-    const empty = (): WorkUsage => ({
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      cacheWrite1h: 0,
-      agentUsd: 0,
-      otherUsd: 0,
-      models: [],
-      pricingSignatures: [],
-      tokensAbove: [],
-    });
-    const add = (target: WorkUsage, usage: WorkUsage) => {
-      for (const key of [
-        'input',
-        'output',
-        'cacheRead',
-        'cacheWrite',
-        'agentUsd',
-        'otherUsd',
-      ] as const)
-        target[key] += Number(usage[key]);
-      target.cacheWrite1h = (target.cacheWrite1h ?? 0) + (usage.cacheWrite1h ?? 0);
-      target.models = [...new Set([...target.models, ...usage.models])].sort();
-      target.pricingSignatures = [
-        ...new Set([...(target.pricingSignatures ?? []), ...(usage.pricingSignatures ?? [])]),
-      ];
-      const bands = (target.tokensAbove ??= []);
-      for (const [index, band] of (usage.tokensAbove ?? []).entries()) {
-        const previous = bands[index];
-        const [threshold, input, output, cacheRead, cacheWrite, cacheWrite1h] = band;
-        bands[index] = previous
-          ? [
-              threshold,
-              input + previous[1],
-              output + previous[2],
-              cacheRead + previous[3],
-              cacheWrite + previous[4],
-              cacheWrite1h + previous[5],
-            ]
-          : band;
-      }
-    };
     const lanes: Record<WorkKind, WorkUsage> = {
-      chat: empty(),
-      schedule: empty(),
-      background: empty(),
+      chat: emptyWorkUsage(),
+      schedule: emptyWorkUsage(),
+      background: emptyWorkUsage(),
     };
     const schedules: Record<string, WorkUsage> = {};
     const tasks: Record<string, WorkUsage> = {};
@@ -1019,11 +996,11 @@ export function createLedger({
       if (taskModel || scheduleModel) {
         const key = JSON.stringify([kind, choice(taskModel), choice(scheduleModel)]);
         if (!own.has(key))
-          own.set(key, { ...empty(), kind, task: taskModel, schedule: scheduleModel });
-        add(own.get(key)!, usage);
-      } else add(lanes[kind], usage);
-      if (scheduleId) add((schedules[scheduleId] ??= empty()), usage);
-      if (taskId) add((tasks[taskId] ??= empty()), usage);
+          own.set(key, { ...emptyWorkUsage(), kind, task: taskModel, schedule: scheduleModel });
+        addWorkUsage(own.get(key)!, usage);
+      } else addWorkUsage(lanes[kind], usage);
+      if (scheduleId) addWorkUsage((schedules[scheduleId] ??= emptyWorkUsage()), usage);
+      if (taskId) addWorkUsage((tasks[taskId] ??= emptyWorkUsage()), usage);
     }
     return { lanes, schedules, tasks, own: [...own.values()] };
   }

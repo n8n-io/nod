@@ -1,12 +1,19 @@
 import * as React from 'react';
+import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
+import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
+import { Select as SelectPrimitive } from '@base-ui/react/select';
+import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
+import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
+import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
 import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { LoaderCircle, Search, X } from './icons';
+import { Check, ChevronDown, LoaderCircle, Search, X } from './icons';
 import { cn } from '../lib/utils';
 import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
+import { useUnmountOnClose } from './unmount-on-close';
 
 const buttonVariants = cva('button', {
   variants: {
@@ -98,42 +105,34 @@ export const Input = React.forwardRef<
   );
 });
 Input.displayName = 'Input';
-function useUnmountOnClose(open: boolean | undefined) {
-  const actions = React.useRef<DialogPrimitive.Root.Actions & Popover.Root.Actions>(null);
-  React.useLayoutEffect(() => {
-    if (open === false) actions.current?.unmount();
-  }, [open]);
-  return actions;
+
+function useClosingRoot<Details>(
+  open: boolean | undefined,
+  onOpenChange: ((open: boolean, details: Details) => void) | undefined,
+) {
+  const actions = useUnmountOnClose(open);
+  return {
+    actionsRef: actions,
+    onOpenChange(next: boolean, details: Details) {
+      onOpenChange?.(next, details);
+      if (!next) actions.current?.unmount();
+    },
+  };
 }
 
 export function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
-  const actions = useUnmountOnClose(props.open);
-  return (
-    <DialogPrimitive.Root
-      {...props}
-      actionsRef={actions}
-      onOpenChange={(open, details) => {
-        onOpenChange?.(open, details);
-        if (!open) actions.current?.unmount();
-      }}
-    />
-  );
+  return <DialogPrimitive.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;
+}
+
+export function AlertDialog({ onOpenChange, ...props }: AlertDialogPrimitive.Root.Props) {
+  return <AlertDialogPrimitive.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;
 }
 
 export function PopoverRoot({ onOpenChange, ...props }: Popover.Root.Props) {
-  const actions = useUnmountOnClose(props.open);
-  return (
-    <Popover.Root
-      {...props}
-      actionsRef={actions}
-      onOpenChange={(open, details) => {
-        onOpenChange?.(open, details);
-        if (!open) actions.current?.unmount();
-      }}
-    />
-  );
+  return <Popover.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;
 }
 
+export const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
@@ -259,7 +258,7 @@ export function Field({
   const controls = React.Children.map(children, (child) => {
     if (
       !React.isValidElement<React.AriaAttributes & { id?: string }>(child) ||
-      !['input', 'select', 'textarea'].includes(String(child.type))
+      !['input', 'textarea'].includes(String(child.type))
     )
       return child;
     const attributes = fieldAttributes(child.props, field);
@@ -280,6 +279,96 @@ export function Field({
         )}
       </div>
     </FieldLabelContext.Provider>
+  );
+}
+
+export interface SelectOption<Value extends string = string> {
+  value: Value;
+  label: string;
+}
+
+export function Select<Value extends string>({
+  options,
+  value,
+  onValueChange,
+  placeholder,
+  className,
+  title,
+  id,
+  'aria-label': ariaLabel,
+  ...props
+}: Omit<
+  SelectPrimitive.Root.Props<Value>,
+  'items' | 'value' | 'onValueChange' | 'multiple' | 'children' | 'open' | 'onOpenChange'
+> & {
+  options: readonly SelectOption<Value>[];
+  value: Value | '';
+  onValueChange(value: NoInfer<Value>): void;
+  placeholder?: string;
+  className?: string;
+  title?: string;
+  'aria-label'?: string;
+}) {
+  const field = React.useContext(FieldLabelContext);
+  const attributes = fieldAttributes({ id, 'aria-label': ariaLabel }, field);
+  React.useLayoutEffect(() => {
+    if (attributes.id) field?.setControlId(attributes.id);
+  }, [attributes.id, field?.setControlId]);
+  const [open, setOpen] = React.useState(false);
+  const actions = useUnmountOnClose(open);
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      items={options}
+      value={value === '' ? null : value}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next);
+      }}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) actions.current?.unmount();
+      }}
+      actionsRef={actions}
+    >
+      <Tooltip content={title}>
+        <SelectPrimitive.Trigger
+          className={cn('select-trigger', className)}
+          aria-label={ariaLabel}
+          {...attributes}
+        >
+          <SelectPrimitive.Value placeholder={placeholder} />
+          <ChevronDown size={12} aria-hidden="true" />
+        </SelectPrimitive.Trigger>
+      </Tooltip>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Positioner
+          className="action-menu-positioner"
+          alignItemWithTrigger={false}
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          collisionAvoidance={popoverCollisionAvoidance}
+        >
+          <SelectPrimitive.Popup className="menu action-menu-surface select-popup">
+            {options.map((option) => (
+              <SelectPrimitive.Item
+                key={option.value}
+                value={option.value}
+                className="menu-item action-menu-item select-option"
+              >
+                <SelectPrimitive.ItemText className="select-option-label">
+                  {option.label}
+                </SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator className="select-option-check">
+                  <Check size={16} aria-hidden="true" />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Popup>
+        </SelectPrimitive.Positioner>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
   );
 }
 
@@ -308,31 +397,54 @@ export function SearchField({
 }
 export function Switch({
   className,
-  checked,
-  onCheckedChange,
   ...props
-}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
+}: Omit<SwitchPrimitive.Root.Props, 'className' | 'render' | 'nativeButton' | 'checked'> & {
+  className?: string;
   checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
+  onCheckedChange(checked: boolean): void;
 }) {
   return (
-    <button
+    <SwitchPrimitive.Root
       {...props}
-      type="button"
-      role="switch"
-      aria-checked={checked}
+      nativeButton
+      render={<button />}
       className={cn('switch', className)}
-      onClick={(event) => {
-        props.onClick?.(event);
-        if (!event.defaultPrevented) onCheckedChange(!checked);
-      }}
     >
-      <span />
-    </button>
+      <SwitchPrimitive.Thumb />
+    </SwitchPrimitive.Root>
   );
 }
-export function Checkbox({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} type="checkbox" className={cn('checkbox', className)} />;
+export function Checkbox({
+  className,
+  ...props
+}: Omit<CheckboxPrimitive.Root.Props, 'className'> & { className?: string }) {
+  return (
+    <CheckboxPrimitive.Root {...props} className={cn('checkbox', className)}>
+      <CheckboxPrimitive.Indicator>
+        <Check size={12} />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  );
+}
+
+const ToggleGroupValue = React.createContext<readonly string[]>([]);
+
+export function ToggleGroup<Value extends string>(props: ToggleGroupPrimitive.Props<Value>) {
+  return (
+    <ToggleGroupValue.Provider value={props.value ?? []}>
+      <ToggleGroupPrimitive {...props} />
+    </ToggleGroupValue.Provider>
+  );
+}
+
+export function Toggle<Value extends string>(props: TogglePrimitive.Props<Value>) {
+  const pressed = React.useContext(ToggleGroupValue);
+  return (
+    <TogglePrimitive
+      {...props}
+      data-composite-item-active={props.value && pressed.includes(props.value) ? '' : undefined}
+    />
+  );
 }
 
 export function Notice({

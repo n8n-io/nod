@@ -41,7 +41,7 @@ A schedule forecast cannot use a run if a successful model request has no known 
 
 Older cache writes without a saved duration use the standard cache-write rate. The usage record combines text and audio tokens, which have different input rates. Native audio forecasts therefore need matching recorded rates. The original amounts are available in Usage and schedule history.
 
-To spend less on work you don't watch, choose a lighter model for schedules or for work Nod starts on its own. See [Models for each kind of work](/connect/models/#models-for-each-kind-of-work).
+To spend less on work you don't watch, choose a lighter model for schedules and work Nod starts on its own. See [Models for each kind of work](/connect/models/#models-for-each-kind-of-work).
 
 ## How each model is priced
 
@@ -104,7 +104,9 @@ The allowance covers email privacy checks, source reviews, the observer, and tas
 
 Nod reserves an estimated maximum before each model request. Parallel requests share the same allowance. A request that cannot fit does not start. Usage shows held funds when the final cost is not yet recorded. An unknown model price blocks automatic preparation. All-zero prices also block it, because those values can mean that the price is unknown. While a model it would use has no price, preparation doesn't start, and **Settings → Notifications** names that model. To turn it back on, choose a priced model in **Settings → Models**. Automatic preparation cannot generate speech. Request audio in chat.
 
-Conservative bounds can pause preparation before its recorded spending reaches the allowance. Preparation can continue next month, or after you raise the allowance. Your normal monthly limit and task check-ins still apply.
+The reservation counts the request's output limit. Observer requests set an output limit of 16,000 tokens, so they hold less of the allowance. Models that count thinking separately add their thinking budget to that limit, and the reservation includes it.
+
+Conservative bounds can pause preparation before its recorded spending reaches the allowance. When an observer request does not fit, new observer runs wait until a request of that size fits. That happens next month, or after you raise the allowance. Background email checks keep running until the allowance itself is used up. Your normal monthly limit and task check-ins still apply.
 
 ## Task check-ins
 

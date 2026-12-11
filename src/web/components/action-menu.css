@@ -24,6 +24,10 @@
 .action-menu-surface[data-match-trigger] {
   width: max(220px, var(--anchor-width, 220px));
 }
+.action-menu-surface.select-popup {
+  width: max-content;
+  min-width: var(--anchor-width);
+}
 .action-menu-compact {
   width: 194px;
 }
@@ -62,7 +66,7 @@
 .action-menu-item[aria-checked='true'] > svg {
   color: var(--accent);
 }
-.action-menu-item[aria-disabled='true'] {
+.action-menu-item[data-disabled] {
   opacity: 0.5;
   cursor: default;
 }

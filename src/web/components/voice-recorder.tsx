@@ -1,16 +1,13 @@
 import { Tooltip } from './tooltip';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
+import { Meter } from '@base-ui/react/meter';
+import { Slider } from '@base-ui/react/slider';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from './icons';
 import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from './ui';
-import {
-  ActionMenuItem,
-  actionMenuTabTarget,
-  focusActionMenuItem,
-  useActionMenuNavigation,
-  useActionMenuViewport,
-} from './action-menu';
+import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from './action-menu';
 
 export function MicrophonePicker({
   recorder,
@@ -34,12 +31,8 @@ export function MicrophonePicker({
   onSetupOpenChange?(open: boolean): void;
 }) {
   const [open, setOpen] = useState(false);
-  const navigateMenu = useActionMenuNavigation(open && !setupOpen);
   const anchor = useRef<HTMLSpanElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const observePanel = useActionMenuViewport(panel);
-  const restoreAnchorFocus = useRef(true);
-  const tabTarget = useRef<HTMLElement | null>(null);
+  const restoreSetupFocus = useRef(true);
   const awaitSelected = useRef(false);
   const currentlyDisabled = useRef(disabled);
   currentlyDisabled.current = disabled;
@@ -54,13 +47,30 @@ export function MicrophonePicker({
         })),
       ]
     : [];
+  const recordButton = () => anchor.current?.querySelector('button');
   function changeOpen(value: boolean) {
     awaitSelected.current = value;
-    if (value) tabTarget.current = null;
     setOpen(value);
     if (value) void recorder.refreshMicrophones();
     else recorder.cancelMicrophoneDiscovery();
   }
+  const menu = useActionMenu({
+    open,
+    onOpenChange: changeOpen,
+    control: recordButton,
+    restoreFocus: () => !currentlyDisabled.current,
+    onOpened(popup) {
+      focusMenuItem(
+        popup.querySelector<HTMLElement>(
+          '[aria-checked="true"], [aria-label="Allow microphone access"]',
+        ),
+      );
+      if (microphoneAccess && (!recorder.microphoneId || selected)) awaitSelected.current = false;
+    },
+  });
+  const stopWaiting = () => {
+    awaitSelected.current = false;
+  };
   useEffect(() => {
     if (disabled) changeOpen(false);
   }, [disabled]);
@@ -72,35 +82,22 @@ export function MicrophonePicker({
       anchor.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   }, [triggerDisabled]);
   useEffect(() => {
+    const popup = menu.popup.ref.current;
     if (
       !open ||
-      setupOpen ||
       !awaitSelected.current ||
       !microphoneAccess ||
-      (recorder.microphoneId && !selected)
-    )
-      return;
-    if (
-      !panel.current ||
-      (!panel.current.contains(document.activeElement) && document.activeElement !== document.body)
+      (recorder.microphoneId && !selected) ||
+      !popup ||
+      (!popup.contains(document.activeElement) && document.activeElement !== document.body)
     )
       return;
     awaitSelected.current = false;
-    focusActionMenuItem(panel.current.querySelector<HTMLElement>('[aria-checked="true"]'));
-  }, [open, setupOpen, recorder.microphoneId, selected?.deviceId, microphoneAccess]);
+    focusMenuItem(popup.querySelector<HTMLElement>('[aria-checked="true"]'));
+  }, [open, recorder.microphoneId, selected?.deviceId, microphoneAccess]);
   useEffect(() => () => recorder.cancelMicrophoneDiscovery(), []);
   return (
-    <PopoverRoot
-      open={open || setupOpen}
-      onOpenChange={(value, details) => {
-        if (!value && ['outside-press', 'focus-out'].includes(details.reason)) {
-          restoreAnchorFocus.current = false;
-          tabTarget.current = null;
-        }
-        if (setupOpen) onSetupOpenChange?.(value);
-        else changeOpen(value);
-      }}
-    >
+    <>
       <Tooltip content={hint} shortcut={shortcut}>
         <span
           ref={anchor}
@@ -129,118 +126,91 @@ export function MicrophonePicker({
           {children}
         </span>
       </Tooltip>
-      <Popover.Portal>
-        <PopoverPositioner
-          className={setupOpen ? 'microphone-setup-positioner' : 'action-menu-positioner'}
+      <Menu.Root {...menu.root}>
+        <ActionMenuPopup
+          menu={menu}
+          label="Microphone"
+          className="microphone-picker"
           anchor={anchor}
-          align="end"
           side="top"
-          sideOffset={8}
-          collisionPadding={12}
+          data-analytics-private
+          onKeyDown={stopWaiting}
+          onPointerDownCapture={stopWaiting}
+          onWheelCapture={stopWaiting}
         >
-          <Popover.Popup
-            ref={observePanel}
-            className={
-              setupOpen ? 'microphone-setup' : 'microphone-picker menu action-menu-surface'
-            }
-            data-analytics-private
-            role={setupOpen ? 'dialog' : 'menu'}
-            aria-label={setupOpen ? 'Audio messages' : 'Microphone'}
-            initialFocus={() => {
-              if (panel.current?.contains(document.activeElement)) return false;
-              restoreAnchorFocus.current = true;
-              tabTarget.current = null;
-              focusActionMenuItem(
-                panel.current?.querySelector<HTMLButtonElement>(
-                  setupOpen
-                    ? 'button'
-                    : '[aria-checked="true"], [aria-label="Allow microphone access"]',
-                ),
-              );
-              if (setupOpen || (microphoneAccess && (!recorder.microphoneId || selected)))
-                awaitSelected.current = false;
-              return false;
-            }}
-            finalFocus={() => {
-              if (!restoreAnchorFocus.current) return false;
-              const target = tabTarget.current;
-              if (target?.isConnected) return target;
-              if (currentlyDisabled.current) return false;
-              return anchor.current?.querySelector('button') ?? false;
-            }}
-            onKeyDownCapture={(event) => {
-              if (setupOpen) return;
-              awaitSelected.current = false;
-              if (
-                event.key !== 'Tab' ||
-                event.altKey ||
-                event.ctrlKey ||
-                event.metaKey ||
-                event.nativeEvent.isComposing
-              )
-                return;
-              event.preventDefault();
-              event.stopPropagation();
-              tabTarget.current = actionMenuTabTarget(
-                anchor.current?.querySelector('button'),
-                event.shiftKey,
-                panel.current,
-              );
-              changeOpen(false);
-            }}
-            onKeyDown={setupOpen ? keepFocusInside : navigateMenu}
-            onPointerDownCapture={() => {
-              awaitSelected.current = false;
-            }}
-            onWheelCapture={() => {
-              awaitSelected.current = false;
-            }}
+          <p className="microphone-picker-heading">Microphone</p>
+          {choices.map((choice) => (
+            <ActionMenuItem
+              key={choice.id}
+              aria-label={choice.label}
+              checked={choice.id === (selected?.deviceId ?? '')}
+              onClick={() => {
+                recorder.selectMicrophone(choice.id);
+                changeOpen(false);
+              }}
+            >
+              <span>{choice.label}</span>
+              {choice.id === (selected?.deviceId ?? '') && <Check size={14} aria-hidden="true" />}
+            </ActionMenuItem>
+          ))}
+          {!microphoneAccess && (
+            <ActionMenuItem
+              aria-label="Allow microphone access"
+              aria-disabled={recorder.discovering}
+              onClick={() => {
+                awaitSelected.current = true;
+                void recorder.discoverMicrophones();
+              }}
+            >
+              {recorder.discovering ? (
+                <LoaderCircle size={14} className="spin" />
+              ) : (
+                <Mic size={14} />
+              )}
+              {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
+            </ActionMenuItem>
+          )}
+          {recorder.microphoneFailure && <p role="alert">{recorder.microphoneFailure}</p>}
+        </ActionMenuPopup>
+      </Menu.Root>
+      <PopoverRoot
+        open={setupOpen}
+        onOpenChange={(value, details) => {
+          if (!value && (details.reason === 'outside-press' || details.reason === 'focus-out'))
+            restoreSetupFocus.current = false;
+          onSetupOpenChange?.(value);
+        }}
+      >
+        <Popover.Portal>
+          <PopoverPositioner
+            className="microphone-setup-positioner"
+            anchor={anchor}
+            align="end"
+            side="top"
+            sideOffset={8}
+            collisionPadding={12}
           >
-            {setupOpen ? (
-              setup
-            ) : (
-              <>
-                <p className="microphone-picker-heading">Microphone</p>
-                {choices.map((choice) => (
-                  <ActionMenuItem
-                    key={choice.id}
-                    aria-label={choice.label}
-                    checked={choice.id === (selected?.deviceId ?? '')}
-                    onClick={() => {
-                      recorder.selectMicrophone(choice.id);
-                      changeOpen(false);
-                    }}
-                  >
-                    <span>{choice.label}</span>
-                    {choice.id === (selected?.deviceId ?? '') && (
-                      <Check size={14} aria-hidden="true" />
-                    )}
-                  </ActionMenuItem>
-                ))}
-                {!microphoneAccess && (
-                  <ActionMenuItem
-                    aria-label="Allow microphone access"
-                    aria-disabled={recorder.discovering}
-                    onClick={() => {
-                      awaitSelected.current = true;
-                      void recorder.discoverMicrophones();
-                    }}
-                  >
-                    {recorder.discovering ? (
-                      <LoaderCircle size={14} className="spin" />
-                    ) : (
-                      <Mic size={14} />
-                    )}
-                    {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
-                  </ActionMenuItem>
-                )}
-                {recorder.microphoneFailure && <p role="alert">{recorder.microphoneFailure}</p>}
-              </>
-            )}
-          </Popover.Popup>
-        </PopoverPositioner>
-      </Popover.Portal>
-    </PopoverRoot>
+            <Popover.Popup
+              className="microphone-setup"
+              data-analytics-private
+              aria-label="Audio messages"
+              initialFocus={() => {
+                restoreSetupFocus.current = true;
+                return true;
+              }}
+              finalFocus={() =>
+                restoreSetupFocus.current && !currentlyDisabled.current
+                  ? (recordButton() ?? false)
+                  : false
+              }
+              onKeyDown={keepFocusInside}
+            >
+              {setup}
+            </Popover.Popup>
+          </PopoverPositioner>
+        </Popover.Portal>
+      </PopoverRoot>
+    </>
   );
 }
 
@@ -379,24 +349,28 @@ function RecordingPreview({
           {recordingTime((current > 0 || playing ? current : Math.ceil(duration)) * 1000)}
         </span>
       </Tooltip>
-      <div className="recording-preview-position">
-        <RecordingWaveform levels={levels} progress={progress} />
-        <input
-          type="range"
-          min={0}
-          max={duration || 1}
-          step={0.05}
-          value={Math.min(current, duration)}
-          disabled={sending || !duration || failed}
-          aria-label="Seek recording"
-          aria-valuetext={`${recordingTime(current * 1000)} of ${recordingTime(Math.ceil(duration) * 1000)}`}
-          onChange={(event) => {
-            if (!audio.current) return;
-            audio.current.currentTime = Number(event.target.value);
-            setCurrent(audio.current.currentTime);
-          }}
-        />
-      </div>
+      <Slider.Root
+        className="recording-preview-position"
+        value={Math.min(current, duration)}
+        max={duration || 1}
+        step={0.05}
+        disabled={sending || !duration || failed}
+        onValueChange={(value) => {
+          if (!audio.current) return;
+          audio.current.currentTime = value;
+          setCurrent(audio.current.currentTime);
+        }}
+      >
+        <Slider.Control className="recording-preview-seek">
+          <RecordingWaveform levels={levels} progress={progress} />
+          <Slider.Thumb
+            aria-label="Seek recording"
+            getAriaValueText={() =>
+              `${recordingTime(current * 1000)} of ${recordingTime(Math.ceil(duration) * 1000)}`
+            }
+          />
+        </Slider.Control>
+      </Slider.Root>
       {failed && <p role="alert">Preview unavailable. You can still send this recording.</p>}
     </div>
   );
@@ -454,16 +428,13 @@ export function VoiceRecorder({
             <span className="voice-recorder-time" role="timer" aria-label="Recording duration">
               {recordingTime(elapsed)}
             </span>
-            <div
+            <Meter.Root
               className="voice-recorder-level"
-              role="meter"
               aria-label="Microphone input level"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(level * 100)}
+              value={Math.round(level * 100)}
             >
               <RecordingWaveform levels={[...Array<number>(64).fill(0), ...levels].slice(-64)} />
-            </div>
+            </Meter.Root>
           </div>
         ) : (
           <div className="voice-recorder-status" role="status">

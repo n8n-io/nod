@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from './icons';
 import {
+  AlertDialog,
+  AlertDialogTrigger,
   Button,
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
-  DialogTrigger,
   Notice,
 } from './ui';
 import type { Schedule } from '../../shared/contracts';
@@ -113,7 +113,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
     setRetryable(false);
   }
   return (
-    <Dialog
+    <AlertDialog
       open={open}
       onOpenChange={(value) => {
         if (busy) return;
@@ -121,7 +121,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
         else close();
       }}
     >
-      <DialogTrigger
+      <AlertDialogTrigger
         render={
           <Button
             variant="ghost"
@@ -133,7 +133,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
         }
       >
         <Trash2 size={16} aria-hidden="true" />
-      </DialogTrigger>
+      </AlertDialogTrigger>
       <DialogContent
         className="delete-plan-dialog"
         initialFocus={() => document.querySelector<HTMLButtonElement>('[data-keep-plan]')}
@@ -165,6 +165,6 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
           </Button>
         </div>
       </DialogContent>
-    </Dialog>
+    </AlertDialog>
   );
 }

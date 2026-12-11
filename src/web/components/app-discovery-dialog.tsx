@@ -442,6 +442,7 @@ export function AppDiscoveryDialog({
       onOpenChange={(open) => {
         if (!open && !saving) onClose();
       }}
+      disablePointerDismissal
     >
       <DialogContent
         className="app-discovery-dialog"
@@ -451,7 +452,6 @@ export function AppDiscoveryDialog({
           const target = returnFocus?.();
           return target?.isConnected ? target : true;
         }}
-        onPointerDownOutside={(event) => event.preventDefault()}
       >
         <div className="app-discovery-heading">
           <span className="app-discovery-logo">

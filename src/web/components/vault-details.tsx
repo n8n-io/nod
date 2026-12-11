@@ -18,8 +18,8 @@ import {
 } from './vault-item-form';
 import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
 import {
+  AlertDialog,
   Button,
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -632,7 +632,7 @@ export function VaultDetails({
           Delete {item}
         </button>
       )}
-      <Dialog
+      <AlertDialog
         open={deleting}
         onOpenChange={(open) => {
           if (!open && !saving) {
@@ -665,7 +665,7 @@ export function VaultDetails({
             </Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </AlertDialog>
     </VaultSurface>
   );
 }
