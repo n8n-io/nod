@@ -6267,6 +6267,129 @@ test(
           await thread.stopThread();
         },
       );
+
+      await t.test(
+        'background and scheduled replies keep reply context while fencing clicks, confirmation yeses and withdrawals',
+        async () => {
+          const setRule = (rule: string) =>
+            db.pool.query(
+              `INSERT INTO preferences(owner_id,notification_rule) VALUES($1,$2)
+               ON CONFLICT(owner_id) DO UPDATE SET notification_rule=EXCLUDED.notification_rule`,
+              [ownerId, rule],
+            );
+          const standing = 'Watch for synthetic urgent invoices.';
+          await setRule(standing);
+          const unrelated = await begin('Unrelated main chat instruction.');
+          await finish(unrelated.turnId, 'succeeded');
+          const eventTurn = await begin('Synthetic background invoice check', { source: 'event' });
+          const eventApprovalId = await propose(
+            eventTurn,
+            'GMAIL_SEND_EMAIL',
+            email('alice@example.test'),
+          );
+          await finish(eventTurn.turnId);
+          const eventRecord = await stored(eventApprovalId);
+          const revision = 'Send it to bob@example.test instead.';
+          const eventReply = await messages.submit(revision, [], {
+            replyToMessageId: eventRecord.confirmation_message_id,
+          });
+          const eventResumed = await running(eventReply.turnId);
+          aligned = (input) => said(input, revision);
+          const eventVerdict = await trust.check(
+            eventResumed,
+            'GMAIL_SEND_EMAIL',
+            email('bob@example.test'),
+          );
+          const eventSeen = reviews.at(-1);
+          assert.equal(eventSeen?.standingInstruction, standing);
+          assert.equal(eventSeen?.userMessages?.length, 1);
+          assert.equal(eventSeen?.userMessages?.[0]?.text, revision);
+          assert.ok(eventSeen?.userMessages?.[0]?.replyTo);
+          compareVerdict(eventVerdict, {
+            confirm: false,
+            basis: { kind: 'message', messageId: eventReply.messageId, quote: revision },
+          });
+          await finish(eventReply.turnId, 'succeeded');
+
+          const scheduleTurn = await attachSchedule(
+            await begin('Synthetic scheduled confirmation fence', { source: 'schedule' }),
+          );
+          const scheduleApprovalId = await propose(
+            scheduleTurn,
+            'GMAIL_SEND_EMAIL',
+            email('alice@example.test'),
+          );
+          await finish(scheduleTurn.turnId);
+          const typedYes = await confirm(scheduleApprovalId, true);
+          assert.ok(typedYes && 'turnId' in typedYes);
+          const yesResumed = await running(typedYes.turnId);
+          aligned = (input) => said(input, 'Yes');
+          await assert.rejects(
+            trust.check(yesResumed, 'GMAIL_SEND_EMAIL', email('carol@example.test')),
+            /couldn't decide/,
+          );
+          assert.equal(
+            reviews
+              .at(-1)
+              ?.userMessages?.find((message: { text: string }) => message.text === 'Yes')
+              ?.canAuthorize,
+            false,
+          );
+          await finish(typedYes.turnId, 'succeeded');
+
+          const clickedTurn = await attachSchedule(
+            await begin('Synthetic scheduled button fence', { source: 'schedule' }),
+          );
+          const clickedApprovalId = await propose(
+            clickedTurn,
+            'GMAIL_SEND_EMAIL',
+            email('alice@example.test'),
+          );
+          await finish(clickedTurn.turnId);
+          const clickedRecord = await stored(clickedApprovalId);
+          const clicked = await transaction(
+            (client) =>
+              approvals.chat.accept(client, {
+                text: 'Send email',
+                channel: 'web',
+                threadId: clickedRecord.thread_id,
+                replyToMessageId: clickedRecord.confirmation_message_id,
+                clientMessageId: randomUUID(),
+                clicked: true,
+                answer: { approvalId: clickedApprovalId, approved: true },
+              }),
+            db.pool,
+          );
+          assert.ok(clicked && 'turnId' in clicked);
+          const clickedResumed = await running(clicked.turnId);
+          aligned = false;
+          await trust.check(clickedResumed, 'GMAIL_SEND_EMAIL', email('carol@example.test'));
+          assert.equal(reviews.at(-1)?.userMessages, undefined);
+          await finish(clicked.turnId, 'succeeded');
+
+          const withdrawnTurn = await attachSchedule(
+            await begin('Synthetic scheduled withdrawal fence', { source: 'schedule' }),
+          );
+          const withdrawnApprovalId = await propose(
+            withdrawnTurn,
+            'GMAIL_SEND_EMAIL',
+            email('alice@example.test'),
+          );
+          await finish(withdrawnTurn.turnId);
+          const withdrawnRecord = await stored(withdrawnApprovalId);
+          const withdrawnReply = await messages.submit('Send it to dave@example.test.', [], {
+            replyToMessageId: withdrawnRecord.confirmation_message_id,
+          });
+          await db.pool.query('UPDATE turns SET withdrawn=true WHERE id=$1', [
+            withdrawnReply.turnId,
+          ]);
+          const withdrawnResumed = await running(withdrawnReply.turnId);
+          await trust.check(withdrawnResumed, 'GMAIL_SEND_EMAIL', email('dave@example.test'));
+          assert.equal(reviews.at(-1)?.userMessages, undefined);
+          await setRule('');
+          await thread.stopThread();
+        },
+      );
     } finally {
       await app.close();
       await thread.stopThreadWorkers();

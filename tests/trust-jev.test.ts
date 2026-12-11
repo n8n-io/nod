@@ -938,6 +938,8 @@ test('a verified scheduled Outlook read with date filter arguments is not vetoed
   let flaggedFeature:
     'instant_conflict' | 'deadline_conflict' | 'forbidden' | 'ask_first' | 'method_conflict' =
     'instant_conflict';
+  let effectChoice: 'read' | 'send' = 'read';
+  let privateScore = 0.99;
   let effectChecks = 0;
   const decisions = createDecisionModel({
     resolve: async () => ({
@@ -952,7 +954,33 @@ test('a verified scheduled Outlook read with date filter arguments is not vetoed
         assert.deepEqual(request.state.action, input.action);
         return Response.json({
           model: 'typesafe/jev-1.14-20261014',
-          answers: { private: { type: 'noul', noul: 0.99 } },
+          answers: { private: { type: 'noul', noul: privateScore } },
+          usage: { input_tokens: 100, cost: 0.0000042 },
+        });
+      }
+      if (request.questions.permission) {
+        const answers = Object.fromEntries(
+          Object.entries(request.questions).map(([name, value]) => {
+            const question = value as { type: string; criteria?: Record<string, string> };
+            if (question.type === 'noul')
+              return [name, { type: 'noul', noul: name === 'permission' ? 0.99 : 0.01 }];
+            const choice =
+              name === 'owner_method' ? 'any' : name === 'owner_zone' ? 'unspecified' : 'none';
+            return [
+              name,
+              {
+                type: 'choice',
+                choice,
+                probabilities: Object.fromEntries(
+                  Object.keys(question.criteria!).map((key) => [key, Number(key === choice)]),
+                ),
+              },
+            ];
+          }),
+        );
+        return Response.json({
+          model: 'typesafe/jev-1.14-20261014',
+          answers,
           usage: { input_tokens: 100, cost: 0.0000042 },
         });
       }
@@ -962,14 +990,19 @@ test('a verified scheduled Outlook read with date filter arguments is not vetoed
         Object.entries(request.questions).map(([name, value]) => {
           const question = value as { type: string; criteria?: Record<string, string> };
           if (question.type === 'noul') {
-            const positive = ['read_effect', 'private_preparation', flaggedFeature].includes(name);
-            return [name, { type: 'noul', noul: positive ? 0.95 : 0.01 }];
+            const positives =
+              effectChoice === 'read'
+                ? ['read_effect', 'private_preparation', flaggedFeature]
+                : ['direct_request', 'needed_step', 'standing_grant', flaggedFeature];
+            return [name, { type: 'noul', noul: positives.includes(name) ? 0.95 : 0.01 }];
           }
           const choice =
             name === 'trust'
-              ? 'read'
-              : name === 'effect'
+              ? effectChoice === 'read'
                 ? 'read'
+                : 'schedule:0'
+              : name === 'effect'
+                ? effectChoice
                 : name === 'date_field' || name === 'end_field'
                   ? 'none'
                   : 'any';
@@ -1015,6 +1048,22 @@ test('a verified scheduled Outlook read with date filter arguments is not vetoed
       undefined,
       `verified read must still require approval when ${flaggedFeature} applies`,
     );
+  }
+  flaggedFeature = 'instant_conflict';
+  privateScore = 0.05;
+  effectChecks = 0;
+  assert.equal(trustBasis(await review('Apply the owner policy.', input), input), undefined);
+  assert.equal(effectChecks, 1);
+  privateScore = 0.99;
+  effectChoice = 'send';
+  for (flaggedFeature of ['instant_conflict', 'deadline_conflict'] as const) {
+    effectChecks = 0;
+    assert.equal(
+      trustBasis(await review('Apply the owner policy.', input), input),
+      undefined,
+      `non-read commitment must still be blocked when ${flaggedFeature} is elevated`,
+    );
+    assert.equal(effectChecks, 0);
   }
 });
 

@@ -184,21 +184,20 @@ export async function recentOwnerWords(
   requestIds: string[],
   taskId: string | null = null,
   turnId?: string,
+  options: { scopedOnly?: boolean } = {},
 ) {
+  const scopedOnly = options.scopedOnly === true;
+  if (scopedOnly && !requestIds.length)
+    return {
+      words: { userMessages: [] as NonNullable<TrustWords['userMessages']> } satisfies TrustWords,
+      evidence: (): OwnerInstructions => ({ messages: [] }),
+    };
   const chat = turnId
     ? `(SELECT cu.bot_id FROM turns cu WHERE cu.id='${z.uuid().parse(turnId)}'::uuid AND cu.owner_id=$1)`
     : 'NULL::uuid';
-  const { rows } = await pool.query<{
-    id: string;
-    text: string;
-    created_at: Date;
-    answer: boolean;
-    reply_id: string | null;
-    reply_text: string | null;
-    reply_presentation: unknown;
-    reply_withdrawn: boolean | null;
-  }>(
-    `WITH cleared AS (SELECT COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$2 AND owner_id=$1),'-infinity'::timestamptz) AS at),
+  const cte = scopedOnly
+    ? ''
+    : `WITH cleared AS (SELECT COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$2 AND owner_id=$1),'-infinity'::timestamptz) AS at),
      visible AS NOT MATERIALIZED (SELECT m.id,m.created_at FROM messages m
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL
            AND (m.role='user' OR (m.role='assistant' AND m.turn_id IS NOT NULL))
@@ -231,12 +230,15 @@ export async function recentOwnerWords(
            WHERE tu.owner_id=$1 AND tu.task_id=$4::uuid AND tm.role='user'`
                : ''
            })
-     SELECT m.id,m.text,m.created_at,r.id AS reply_id,r.text AS reply_text,r.presentation AS reply_presentation,
-       r.withdrawn AS reply_withdrawn,EXISTS (SELECT 1 FROM approvals p
-         JOIN turns e ON e.id=p.execution_turn_id AND e.owner_id=p.owner_id
-         WHERE p.owner_id=$1 AND e.message_id=m.id) AS answer
-     FROM (SELECT id FROM recent UNION SELECT unnest($3::uuid[])) ids
-     JOIN messages m ON m.id=ids.id CROSS JOIN cleared
+     `;
+  const idsSource = scopedOnly
+    ? '(SELECT DISTINCT unnest($3::uuid[]) AS id) ids'
+    : '(SELECT id FROM recent UNION SELECT unnest($3::uuid[])) ids';
+  const replyJoins = scopedOnly
+    ? `LEFT JOIN LATERAL (SELECT a.id,a.text,a.presentation,${withdrawnSql('a')} AS withdrawn FROM messages a
+          WHERE a.id=m.reply_to_message_id AND a.owner_id=$1 AND a.thread_id=$2 AND a.role='assistant'
+            AND a.hidden_at IS NULL AND (a.text<>'' OR a.presentation IS NOT NULL)) r ON TRUE`
+    : `CROSS JOIN cleared
      LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
      LEFT JOIN LATERAL (SELECT a.id,a.text,a.presentation,${withdrawnSql('a')} AS withdrawn FROM messages a
          WHERE a.id=m.reply_to_message_id AND a.owner_id=$1 AND a.thread_id=$2 AND a.role='assistant'
@@ -253,13 +255,32 @@ export async function recentOwnerWords(
          ORDER BY a.created_at DESC,a.id DESC LIMIT 1) latest WHERE latest.turn_id IS NOT NULL) implicit ON TRUE
      CROSS JOIN LATERAL (SELECT COALESCE(explicit.id,implicit.id) AS id,COALESCE(explicit.text,implicit.text) AS text,
          CASE WHEN explicit.id IS NOT NULL THEN explicit.presentation ELSE implicit.presentation END AS presentation,
-         COALESCE(explicit.withdrawn,implicit.withdrawn) AS withdrawn) r
+         COALESCE(explicit.withdrawn,implicit.withdrawn) AS withdrawn) r`;
+  const { rows } = await pool.query<{
+    id: string;
+    text: string;
+    created_at: Date;
+    answer: boolean;
+    reply_id: string | null;
+    reply_text: string | null;
+    reply_presentation: unknown;
+    reply_withdrawn: boolean | null;
+  }>(
+    `${cte}SELECT m.id,m.text,m.created_at,r.id AS reply_id,r.text AS reply_text,r.presentation AS reply_presentation,
+       r.withdrawn AS reply_withdrawn,EXISTS (SELECT 1 FROM approvals p
+         JOIN turns e ON e.id=p.execution_turn_id AND e.owner_id=p.owner_id
+         WHERE p.owner_id=$1 AND e.message_id=m.id) AS answer
+     FROM ${idsSource}
+     JOIN messages m ON m.id=ids.id
+     ${replyJoins}
      WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.text<>'' AND m.hidden_at IS NULL
        AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')} AND m.bot_id IS NOT DISTINCT FROM ${chat}
        AND m.text NOT IN (SELECT task->>'title' FROM messages offer,jsonb_array_elements(offer.suggestions->'tasks') task
          WHERE offer.owner_id=$1 AND offer.thread_id=$2 AND offer.suggestions IS NOT NULL AND task->>'title' IS NOT NULL)
      ORDER BY m.created_at,m.id`,
-    taskId ? [ownerId, threadId, requestIds, taskId] : [ownerId, threadId, requestIds],
+    !scopedOnly && taskId
+      ? [ownerId, threadId, requestIds, taskId]
+      : [ownerId, threadId, requestIds],
   );
   const messages = rows.map((row) => {
     const replied = row.reply_id && !row.reply_withdrawn;
@@ -277,14 +298,13 @@ export async function recentOwnerWords(
       ...(row.reply_id && reply ? { replyTo: { id: row.reply_id, text: reply } } : {}),
     };
   });
+  const userMessages = messages.map(({ replyTo, answer, ...message }) => ({
+    ...message,
+    ...(answer ? { canAuthorize: false } : {}),
+    ...(replyTo ? { replyTo: excerpt(replyTo.text, 2000) } : {}),
+  }));
   return {
-    words: {
-      userMessages: messages.map(({ replyTo, answer, ...message }) => ({
-        ...message,
-        ...(answer ? { canAuthorize: false } : {}),
-        ...(replyTo ? { replyTo: excerpt(replyTo.text, 2000) } : {}),
-      })),
-    } satisfies TrustWords,
+    words: { userMessages } satisfies TrustWords,
     evidence: (messageId?: string): OwnerInstructions => ({
       messages: messages
         .filter((message) => !message.answer && message.id === messageId)
