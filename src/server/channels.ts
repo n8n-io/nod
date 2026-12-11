@@ -1071,7 +1071,19 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         void drain();
         return;
       }
-      if (verificationReply && options.acceptVerification) {
+      const acceptVerification = options.acceptVerification;
+      const verificationPending =
+        verificationReply &&
+        Boolean(acceptVerification) &&
+        Boolean(
+          (
+            await pool.query(
+              "SELECT 1 FROM vault_payments WHERE owner_id=$1 AND status='pending' LIMIT 1",
+              [ownerId],
+            )
+          ).rowCount,
+        );
+      if (verificationPending && acceptVerification) {
         try {
           const target = replyToMessageId
             ? await nativeReply(identity, threadId, replyToMessageId)
@@ -1080,7 +1092,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             throw Object.assign(new Error('The verification reply is unavailable.'), {
               statusCode: 409,
             });
-          verification = await options.acceptVerification(text, {
+          verification = await acceptVerification(text, {
             clientMessageId: acceptedMessageId,
             channel: conversationChannel(identity),
             ...(mediaThreadId ? { threadId: mediaThreadId } : {}),
