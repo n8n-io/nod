@@ -97,6 +97,11 @@ export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string) {
   const decoder = await codec.decoder();
   const chunks: Float32Array[] = [];
   let count = 0;
+  let rate = 0;
+  let rateStart = 0;
+  let sourceFrames = 0;
+  let duration = 0;
+  let lastSample = 0;
   const append = ({
     channelData,
     sampleRate,
@@ -114,19 +119,34 @@ export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string) {
       throw new Error('format');
     const frames = channelData[0].length;
     if (channelData.some((channel) => channel.length !== frames)) throw new Error('format');
-    const size = Math.round((frames * 16000) / sampleRate);
-    count += size;
-    if (count > 16000 * 300) throw new Error('length');
-    const mono = new Float32Array(size);
-    for (let i = 0; i < size; i++) {
-      const position = (i * sampleRate) / 16000;
-      const left = Math.min(Math.floor(position), frames - 1);
+    const start = duration;
+    const previousRate = rate;
+    if (sampleRate !== rate) {
+      rateStart = start;
+      sourceFrames = 0;
+      rate = sampleRate;
+    }
+    const chunkStart = sourceFrames;
+    sourceFrames += frames;
+    duration = rateStart + (sourceFrames * 16000) / rate;
+    if (duration > 16000 * 300) throw new Error('length');
+    const end = Math.floor(rateStart + ((sourceFrames - 1) * 16000) / rate) + 1;
+    const mono = new Float32Array(end - count);
+    for (let i = 0; i < mono.length; i++) {
+      const position = ((count + i - rateStart) * rate) / 16000 - chunkStart;
+      const left = Math.max(-1, Math.min(Math.floor(position), frames - 1));
       const right = Math.min(left + 1, frames - 1);
-      const weight = position - left;
-      for (const channel of channelData)
-        mono[i] += (channel[left] * (1 - weight) + channel[right] * weight) / channelData.length;
+      const weight = left < 0 ? 1 + ((count + i - start) * previousRate) / 16000 : position - left;
+      for (const channel of channelData) {
+        const first = left < 0 ? lastSample : channel[left];
+        mono[i] += (first * (1 - weight) + channel[right] * weight) / channelData.length;
+      }
       if (!Number.isFinite(mono[i])) throw new Error('format');
     }
+    lastSample =
+      channelData.reduce((sum, channel) => sum + channel[frames - 1], 0) / channelData.length;
+    if (!Number.isFinite(lastSample)) throw new Error('format');
+    count = end;
     chunks.push(mono);
   };
   try {
@@ -136,13 +156,16 @@ export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string) {
   } finally {
     decoder.free();
   }
-  if (!count) throw new Error('format');
-  const samples = new Float32Array(count);
+  const length = Math.round(duration);
+  if (!length) throw new Error('format');
+  const samples = new Float32Array(length);
   let offset = 0;
   for (const chunk of chunks) {
-    samples.set(chunk, offset);
-    offset += chunk.length;
+    const part = chunk.subarray(0, length - offset);
+    samples.set(part, offset);
+    offset += part.length;
   }
+  samples.fill(lastSample, offset);
   if (!samples.some((value) => Math.abs(value) > 0.0001)) throw new Error('silence');
   return samples;
 }

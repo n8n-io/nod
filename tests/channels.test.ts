@@ -3752,7 +3752,30 @@ test('on-device speech decodes a real WAV into bounded mono samples and refuses 
     wav.writeInt16LE(value, 46 + i * 4);
   }
   const decoded = await decodeLocalAudio(wav, 'audio/wav');
-  assert.ok(Math.abs(decoded.length - 16000) < 4);
+  assert.equal(decoded.length, 16000);
+  for (let i = 0; i < decoded.length; i++)
+    assert.equal(decoded[i], wav.readInt16LE(44 + i * 3 * 4) / 32768);
+  await t.test(
+    'resamples a recording just under five minutes and rejects a longer one',
+    async () => {
+      const rate = 24000;
+      const frames = rate * 300 - 24;
+      const recording = Buffer.alloc(44 + frames, 160);
+      wav.copy(recording, 0, 0, 44);
+      recording.writeUInt32LE(recording.length - 8, 4);
+      recording.writeUInt16LE(1, 22);
+      recording.writeUInt32LE(rate, 24);
+      recording.writeUInt32LE(rate, 28);
+      recording.writeUInt16LE(1, 32);
+      recording.writeUInt16LE(8, 34);
+      recording.writeUInt32LE(frames, 40);
+      assert.equal((await decodeLocalAudio(recording, 'audio/wav')).length, 4_799_984);
+      const longer = Buffer.concat([recording, Buffer.alloc(48, 160)]);
+      longer.writeUInt32LE(longer.length - 8, 4);
+      longer.writeUInt32LE(longer.length - 44, 40);
+      await assert.rejects(decodeLocalAudio(longer, 'audio/wav'), { message: 'length' });
+    },
+  );
   const rms = Math.sqrt(decoded.reduce((sum, value) => sum + value * value, 0) / decoded.length);
   assert.ok(rms > 0.2 && rms < 0.3);
   const transported = Buffer.alloc(wav.length + 1);
