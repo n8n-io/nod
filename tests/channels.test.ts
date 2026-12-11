@@ -15,6 +15,7 @@ import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
+import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
 import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
@@ -4797,6 +4798,33 @@ test('channel presentation keeps punctuated local addresses out of delivery word
   }
   const publicText = 'Read https://records.example.test:443.';
   assert.equal(await channelReply(publicText, { threadId: 'owned-thread' }), publicText);
+});
+
+test('bare www addresses reach channels once and unwrapped', () => {
+  for (const [markdown, expected] of [
+    ['Visit www.example.com for details', 'Visit www.example.com for details'],
+    ['See www.example.com/report.', 'See www.example.com/report.'],
+    ['Visit "www.example.com" for details.', 'Visit "www.example.com" for details.'],
+    ['Website—www.example.com', 'Website—www.example.com'],
+    ['See www.example.com/wiki/Help_(FAQ).', 'See www.example.com/wiki/Help_(FAQ).'],
+    ['[www.example.com](https://other.example.com)', 'www.example.com (https://other.example.com)'],
+    ['[example.com](https://example.com)', 'example.com (https://example.com)'],
+    ['[intranet](http://intranet)', 'intranet (http://intranet)'],
+    ['[`www.example.com`](http://www.example.com)', '`www.example.com` (http://www.example.com)'],
+    [
+      '[www.example.com/report.](http://www.example.com/report.)',
+      'www.example.com/report. (http://www.example.com/report.)',
+    ],
+    [
+      'Go to [www.example.com](http://www.example.com)/docs.',
+      'Go to www.example.com (http://www.example.com)/docs.',
+    ],
+  ])
+    assert.equal(whatsappText(markdown), expected, markdown);
+  assert.equal(
+    telegramText('Visit www.example.com for details'),
+    'Visit www\\.example\\.com for details',
+  );
 });
 
 test('channel presentation isolates private links from the model and rejects unsafe generated output', async () => {
