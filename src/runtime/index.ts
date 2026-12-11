@@ -610,7 +610,7 @@ export function createAgentRuntime(dependencies: {
       const name = `${randomUUID()}-error.txt`;
       try {
         await dependencies.workspace.writeArtifact(threadId, name, Buffer.from(text), signal);
-        return `${text.slice(0, 2000)}\nThe full error is saved in the workspace file ${context.taskContext ? `/workspace/${threadId}/${name}` : name}. Read it there.`;
+        return `${text.slice(0, 2000)}\nThe full error is saved in the workspace file ${context.taskContext || context.bot ? `/workspace/${threadId}/${name}` : name}. Read it there.`;
       } catch {
         return text.slice(0, inlineChars);
       }
@@ -1228,7 +1228,14 @@ export function createAgentRuntime(dependencies: {
           });
       const system =
         context.proactivity?.instructions ??
-        systemPrompt(workspace, dependencies.skills, context.taskContext, context.background);
+        systemPrompt(
+          workspace,
+          dependencies.skills,
+          context.taskContext,
+          context.background,
+          false,
+          Boolean(context.bot),
+        );
       const compactInstructions = {
         systemPrompt:
           context.proactivity?.instructions ??
@@ -1238,6 +1245,7 @@ export function createAgentRuntime(dependencies: {
             context.taskContext,
             context.background,
             true,
+            Boolean(context.bot),
           ),
         ownerContext: compactOwnerContext(context),
       };

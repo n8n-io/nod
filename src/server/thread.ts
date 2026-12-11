@@ -1840,7 +1840,7 @@ async function failTurn(
     type,
   }: {
     next?: string;
-    failure?: 'model' | 'offline' | 'connection_service' | 'unknown';
+    failure?: 'model' | 'offline' | 'connection_service' | 'preparation_limit' | 'unknown';
     contextExhausted?: boolean;
     cause?: Pick<ScheduleRunPresentation, 'reason' | 'code' | 'link'>;
     onlyExpired?: boolean;
@@ -1896,7 +1896,7 @@ async function failTurn(
     ).rows[0];
     if (!turn) return;
     await finishTurn(client, turnId, 'failed', { error, contextExhausted });
-    if (modelFailure) await withdraw(client, [turnId], false);
+    if (modelFailure || failure === 'preparation_limit') await withdraw(client, [turnId], false);
     const task = turn.task_id
       ? (
           await client.query(
@@ -2476,8 +2476,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     'failed';
   let waitingReason: 'question' | 'approval' | 'credentials' | undefined;
   let limited = false;
-  let failure: 'model' | 'offline' | 'connection_service' | 'unknown' = 'unknown';
-  let modelFailure: ModelFailure = { kind: 'unknown' };
+  let failure: 'model' | 'offline' | 'connection_service' | 'preparation_limit' | 'unknown' =
+    'unknown';
+  let modelFailure: { kind: Exclude<ModelFailure['kind'], 'preparation_limit'>; status?: number } =
+    {
+      kind: 'unknown',
+    };
   let modelOutput = false;
   let settledTurn = false;
   if (work)
@@ -2790,7 +2794,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const workspacePath = join(dataRoot, 'workspaces', threadId);
     await mkdir(workspacePath, { recursive: true });
     const workspaceReference = (path: string) =>
-      taskContext ? `/workspace/${threadId}/${path}` : path;
+      taskContext || turn.bot_id ? `/workspace/${threadId}/${path}` : path;
     const stage = async (
       id: string,
       fileName: string,
@@ -2803,7 +2807,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         await dependencies.writeArtifact(threadId, name, bytes, operation);
       else
         await writeFile(join(workspacePath, name), bytes, {
-          mode: 0o600,
+          mode: 0o644,
           flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
           signal: operation,
         });
@@ -3107,7 +3111,16 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       },
       delta: (text, streamId, done) => {
         if (!signal.aborted && !turn.background && turn.channel === 'web')
-          delta({ ownerId, channel: turn.channel, threadId, turnId, text, streamId, done });
+          delta({
+            ownerId,
+            channel: turn.channel,
+            threadId,
+            turnId,
+            botId: turn.bot_id ?? null,
+            text,
+            streamId,
+            done,
+          });
       },
       reactToMessage:
         reactToMessage &&
@@ -3612,16 +3625,28 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       limited = true;
       const limit = await dependencies.spendingLimit?.().catch(() => null);
       await failAtLimit(turnId, limit?.monthlyUsd);
+    } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
+      failure = 'preparation_limit';
+      settledTurn = true;
+      const text = failureText(error);
+      await failTurn(turnId, dependencies.present, text, {
+        failure,
+        expected: true,
+        cause: { reason: text, link: 'usage' },
+      });
     } else {
       const offline = offlineFailure(error, selectedModel?.provider);
       failure = offline ? 'offline' : error instanceof ModelRequestError ? 'model' : 'unknown';
       if (error instanceof ModelRequestError) {
         const status = Number(error.failure?.status);
+        const kind = error.failure?.kind;
         modelFailure = {
           kind:
             error instanceof ContextLimitError
               ? 'context_too_large'
-              : (error.failure?.kind ?? 'unknown'),
+              : kind === undefined || kind === 'preparation_limit'
+                ? 'unknown'
+                : kind,
           ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {}),
         };
       }

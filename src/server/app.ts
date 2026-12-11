@@ -819,9 +819,17 @@ export async function createApp(dependencies: AppDependencies = {}) {
       if (!outcome.ok) return outcome;
       if (outcome.alreadySelected) return outcome;
       const text = choiceAnswerText(outcome.selected);
+      const botId = (
+        await client.query<{ bot_id: string | null }>(
+          'SELECT bot_id FROM messages WHERE id=$1 AND owner_id=$2',
+          [outcome.interaction.messageId, ownerId],
+        )
+      ).rows[0]?.bot_id;
       const submitted = await (dependencies.submitMessage ?? submitUserMessage)(text, [], {
+        ...(botId ? { botId } : {}),
         replyToMessageId: outcome.interaction.messageId,
         questionAnswer: { choiceIds: outcome.selected.map((opt) => opt.id) },
+        botId: outcome.interaction.botId ?? undefined,
         channel: 'web',
         client,
       });
@@ -1099,6 +1107,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
                 type: 'delta',
                 threadId: event.threadId,
                 turnId: event.turnId,
+                ...(event.botId ? { botId: event.botId } : {}),
                 text: event.text,
                 streamId: event.streamId,
                 done: event.done,

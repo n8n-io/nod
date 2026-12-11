@@ -15,7 +15,9 @@ import { BotChat } from './pages/bot-chat';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, Toasts } from './components/bots';
 import { SettingsNav } from './components/settings-nav';
 import { chatUnread, readChatCursors, botIdOf, botPath, writeChatCursor } from './lib/bots';
+import { streamsForChat } from './lib/streams';
 import { useAppState } from './hooks/use-app-state';
+import type { Artifact } from '../shared/contracts';
 import { useChatUnread } from './hooks/use-chat-unread';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
 import { prefetchPageData } from './hooks/use-page-data';
@@ -32,6 +34,7 @@ import { FeedbackDialog } from './components/feedback';
 import { createFeedbackCapture } from './lib/feedback-capture';
 import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
 import { appPagePath, preparedWorkId } from '../shared/app-links';
+import { parseClayAvatar } from '../shared/clay-avatar';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, AccountUpdate, SessionResponse } from '../shared/account';
 import type { useSession } from './hooks/use-session';
@@ -174,6 +177,7 @@ function Workspace({
   const bots = state?.bots ?? [];
   const openBot = bots.find((bot) => bot.id === openBotId);
   const inSettings = path.startsWith('/settings') || path === '/usage' || path === '/vault';
+  const chatTone = openBot ? parseClayAvatar(openBot.avatar)?.color : undefined;
   useEffect(() => {
     const changed = () => void refresh();
     window.addEventListener('nod:bots-changed', changed);
@@ -181,16 +185,7 @@ function Workspace({
   }, [refresh]);
   const lastSettings = useRef('/settings');
   if (inSettings) lastSettings.current = path;
-  const botTurns = new Set(
-    (state?.activity ?? []).filter((item) => item.botId).map((item) => item.turnId),
-  );
-  const mainStreams = botTurns.size
-    ? Object.fromEntries(
-        Object.entries(streams).filter(
-          ([id]) => ![...botTurns].some((turnId) => id.includes(turnId)),
-        ),
-      )
-    : streams;
+  const mainStreams = useMemo(() => streamsForChat(streams, null), [streams]);
   const mainState = useMemo(
     () =>
       state && {
@@ -210,6 +205,15 @@ function Workspace({
     connected && state?.activity?.some((item) => !item.background && !item.botId),
   );
   const [introClosed, setIntroClosed] = useState(false);
+  const [attachmentRequests, setAttachmentRequests] = useState<
+    Array<{ id: string; artifact: Artifact; botId?: string }>
+  >([]);
+  const attachInChat = (artifact: Artifact, botId?: string) => {
+    setAttachmentRequests((current) => [...current, { id: crypto.randomUUID(), artifact, botId }]);
+    navigate(botId ? botPath(botId) : '/');
+  };
+  const handleAttachmentRequest = (id: string) =>
+    setAttachmentRequests((current) => current.filter((request) => request.id !== id));
   const askInChat = (text: string, botId?: string) => {
     setChatRequests((current) => [...current, { id: crypto.randomUUID(), text, botId }]);
     navigate(botId ? botPath(botId) : '/');
@@ -282,6 +286,7 @@ function Workspace({
   return (
     <div
       ref={shell}
+      data-tone={chatTone}
       className={`app-shell${entering ? ' shell-entering' : ''}${inSettings ? ' settings-open' : ''}`}
     >
       <PanelProvider
@@ -354,6 +359,8 @@ function Workspace({
                     onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
                     requestedMessage={chatRequests.find((request) => !request.botId)}
                     onRequestHandled={handleRequest}
+                    requestedAttachment={attachmentRequests.find((request) => !request.botId)}
+                    onAttachmentHandled={handleAttachmentRequest}
                   />
                 ) : error ? (
                   <div className="initial-loading">
@@ -383,6 +390,10 @@ function Workspace({
                   onFeedback={onFeedback}
                   requestedMessage={chatRequests.find((request) => request.botId === openBot.id)}
                   onRequestHandled={handleRequest}
+                  requestedAttachment={attachmentRequests.find(
+                    (request) => request.botId === openBot.id,
+                  )}
+                  onAttachmentHandled={handleAttachmentRequest}
                 />
               )}
               <Suspense fallback={null}>
@@ -396,7 +407,7 @@ function Workspace({
                   <Apps key={ownerId} configuration={state?.configuration} onAsk={askInChat} />
                 )}
                 {path === '/channels' && <Channels />}
-                {path === '/artifacts' && <Artifacts />}
+                {path === '/artifacts' && <Artifacts bots={bots} onAttach={attachInChat} />}
                 {path === '/tasks' && (
                   <Scheduled onAsk={askInChat} activity={connected ? state?.activity : undefined} />
                 )}

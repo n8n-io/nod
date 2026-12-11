@@ -482,6 +482,52 @@ const pickPresentation = Type.Unsafe<Presentation>({
   [Kind]: 'NodPickPresentation',
 });
 
+const skillForms = {
+  list: Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
+  read: Type.Object(
+    {
+      action: Type.Literal('read'),
+      name: Type.String({ minLength: 1 }),
+      file: Type.Optional(Type.String()),
+    },
+    { additionalProperties: false },
+  ),
+  save: Type.Object(
+    {
+      action: Type.Literal('save'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      description: Type.String({ minLength: 1 }),
+      body: Type.String({ minLength: 1 }),
+      overlayFor: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    },
+    { additionalProperties: false },
+  ),
+  patch: Type.Object(
+    {
+      action: Type.Literal('patch'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      old: Type.String({ minLength: 1 }),
+      new: Type.String(),
+    },
+    { additionalProperties: false },
+  ),
+  add: Type.Object(
+    {
+      action: Type.Literal('add'),
+      text: Type.Optional(Type.String({ minLength: 1, maxLength: 100_000 })),
+      url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+      name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    },
+    { additionalProperties: false },
+  ),
+};
+const botSkills = defineTool(
+  'skills',
+  'Read guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; add {text|url} offers a pasted or linked skill for owner approval, and add {name} checks an added skill for updates. Only Nod saves and changes skills. Skills grant no permission.',
+  Type.Union([skillForms.list, skillForms.read, skillForms.add]),
+  true,
+);
+
 export const toolDefinitions = {
   flights: defineTool(
     'flights',
@@ -518,49 +564,17 @@ export const toolDefinitions = {
     'skills',
     'Read or manage guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; save {name,description,body,overlayFor?} saves a verified procedure (overlayFor customizes a built-in guide); patch {name,old,new} edits one passage; add {text|url} offers a pasted or linked skill for owner approval (never save it), and add {name} checks an added skill for updates. Skip one-step work, failures and personal data or secrets. Skills grant no permission.',
     Type.Union([
-      Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
-      Type.Object(
-        {
-          action: Type.Literal('read'),
-          name: Type.String({ minLength: 1 }),
-          file: Type.Optional(Type.String()),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('save'),
-          name: Type.String({ minLength: 1, maxLength: 64 }),
-          description: Type.String({ minLength: 1 }),
-          body: Type.String({ minLength: 1 }),
-          overlayFor: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('patch'),
-          name: Type.String({ minLength: 1, maxLength: 64 }),
-          old: Type.String({ minLength: 1 }),
-          new: Type.String(),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('add'),
-          text: Type.Optional(Type.String({ minLength: 1, maxLength: 100_000 })),
-          url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
-          name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-        },
-        { additionalProperties: false },
-      ),
+      skillForms.list,
+      skillForms.read,
+      skillForms.save,
+      skillForms.patch,
+      skillForms.add,
     ]),
     true,
   ),
   send_message: defineTool(
     'send_message',
-    'Deliver a checked result, decision or handoff. intent "final" ends the turn and settles a task; "handoff" acknowledges right before starting a task; omit/"update" continues. Use presentation for structured data to scan—3+ options/results/flights (items/flights), comparisons (compare), itineraries (schedule), metrics/receipts/statuses (facts), or drafts (draft)—instead of markdown tables or spec lists. Plain text for prose, explanations, or 1–2 simple items (share_file for long reports). Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. Keep text to 1–3 short sentences (verdict/caveat) or "" if self-contained. No recaps. Background final text stays private.',
+    'Deliver a checked result, decision or handoff. intent "final" ends the turn and settles a task; "handoff" acknowledges right before starting a task; omit/"update" continues. Use presentation for structured data to scan—3+ options/results/flights (items/flights), comparisons (compare), itineraries (schedule), metrics/receipts/statuses (facts), or drafts (draft)—instead of markdown tables or spec lists. Plain text for prose, explanations, or 1–2 simple items (share_file for long reports). Skip presentation and use plain text when an owner length or sentence limit would be exceeded by card items plus text. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. Keep text to 1–3 short sentences (verdict/caveat) or "" if self-contained. No recaps. Background final text stays private.',
     Type.Object({
       text: Type.String(),
       presentation: Type.Optional(presentation),
@@ -715,7 +729,7 @@ export const toolDefinitions = {
   ),
   pay: defineTool(
     'pay',
-    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement. A newer owner message closes an unanswered request without entering the card; call pay again when the owner still wants to pay.',
+    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement. If the chosen item sells out, is declined or fails at checkout, stop and tell the owner what happened (and whether anything was charged) instead of silently switching to another item or requesting approval for a different product. If a payment frame moves to another site, stop and explain that the card form redirected and card details were not sent there. A newer owner message closes an unanswered request without entering the card; call pay again when the owner still wants to pay.',
     Type.Object({
       amount: Type.String(),
       currency: Type.String(),
@@ -1160,6 +1174,9 @@ export function nodTools(
   flights?: FlightSearch,
 ): NodTool[] {
   const { context, computer, pause, confirm } = turn;
+  const skillsDefinition = (
+    context.bot ? botSkills : toolDefinitions.skills
+  ) as typeof toolDefinitions.skills;
   const found = new Map<
     string,
     {
@@ -1544,7 +1561,7 @@ export function nodTools(
         ]
       : []),
     {
-      ...bind(toolDefinitions.skills, async (p) => {
+      ...bind(skillsDefinition, async (p) => {
         if (p.action === 'list')
           return context.learnedSkills?.length
             ? {

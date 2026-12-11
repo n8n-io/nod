@@ -104,6 +104,15 @@ export type SkillRefusal = (typeof skillRefusals)[number];
 const skillType = z.enum(['learned', 'added']);
 const skillSource = z.enum(['paste', 'file', 'link', 'chat', 'nod']);
 const analyticsModel = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/);
+export const modelSignInReasons = [
+  'callback_server_failed',
+  'claude_cli_missing',
+  'claude_cli_outdated',
+  'claude_logged_out',
+  'claude_login_incomplete',
+  'claude_metered_login',
+  'timeout',
+] as const;
 const modelConnectionProperties = z.object({
   provider: z.enum(modelProviders),
   method: z.enum(['api_key', 'subscription', 'oauth']),
@@ -297,7 +306,14 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             .optional(),
           waiting_reason: z.enum(['question', 'approval', 'credentials']).optional(),
           failure_reason: z
-            .enum(['spending_limit', 'model', 'offline', 'connection_service', 'unknown'])
+            .enum([
+              'spending_limit',
+              'preparation_limit',
+              'model',
+              'offline',
+              'connection_service',
+              'unknown',
+            ])
             .optional(),
           failure_class: z
             .enum([
@@ -655,7 +671,11 @@ export const analyticsEvent = z.discriminatedUnion('event', [
     .object({
       event: z.literal('model_connection_changed'),
       properties: modelConnectionProperties
-        .extend({ status: z.enum(['connected', 'disconnected', 'failed']) })
+        .extend({
+          status: z.enum(['connected', 'disconnected', 'failed']),
+          reason: z.enum([...modelSignInReasons, 'other']).optional(),
+          phase: z.enum(['start', 'waiting', 'completing']).optional(),
+        })
         .strict(),
     })
     .strict(),

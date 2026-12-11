@@ -1396,7 +1396,7 @@ button.task-chip:is(:hover, :focus-visible) {
   stroke-width: 4;
 }
 .task-mark-dot {
-  fill: var(--brand-pink);
+  fill: var(--primary);
 }
 .task-mark-orbit {
   transform-box: view-box;

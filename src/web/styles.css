@@ -123,8 +123,8 @@ a {
   background: var(--selection);
 }
 .message-user .message-body ::selection {
-  background: var(--brand-pink);
-  color: var(--black);
+  background: var(--chat-sent-selection, var(--primary));
+  color: var(--chat-sent-foreground);
 }
 h1,
 h2,
