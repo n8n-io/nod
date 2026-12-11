@@ -3347,6 +3347,259 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
 });
 
+test('computer use on macOS captures or reports missing permission for Preview when global window inventory times out', async (t) => {
+  const { createComputerHelper } = (await import(
+    '../desktop/main/computer-helper.mjs' as string
+  )) as {
+    createComputerHelper(options: Record<string, unknown>): {
+      cancel(): Promise<void>;
+      request(request: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+  };
+  const root = await mkdtemp(join(tmpdir(), 'nod-preview-repro-'));
+  const binary = join(root, 'agent-desktop');
+  const statePath = join(root, 'state.json');
+  const state = { accessibility: 'granted', screen: 'granted', secureFocus: false };
+  const writeState = () => writeFile(statePath, JSON.stringify(state));
+  await writeState();
+  await writeFile(
+    binary,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(statePath)}, 'utf8'));
+const cmd = args[0];
+const appIndex = args.indexOf('--app');
+const appTarget = appIndex >= 0 ? args[appIndex + 1] : undefined;
+const matchesPreview = appTarget === 'com.apple.Preview' || appTarget === 'Preview';
+const send = (payload) => process.stdout.write(JSON.stringify(payload));
+if (cmd === 'list-apps') {
+  send({
+    ok: true,
+    data: {
+      apps: [
+        {
+          pid: 501,
+          bundle_id: 'com.apple.Preview',
+          name: 'Preview',
+          presentation: 'foreground',
+        },
+      ],
+    },
+  });
+} else if (cmd === 'list-windows') {
+  send({
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: { kind: 'global_window_inventory_unstable' },
+    },
+  });
+} else if (cmd === 'status') {
+  send({
+    ok: true,
+    data: {
+      supported_surfaces: ['window', 'menubar'],
+      permissions: {
+        accessibility: { state: state.accessibility },
+        screen_recording: { state: state.screen },
+      },
+    },
+  });
+} else if (cmd === 'find') {
+  if (!matchesPreview) {
+    send({ ok: false, error: { code: 'APP_NOT_FOUND', message: 'Missing Preview --app target' } });
+  } else if (state.accessibility !== 'granted') {
+    send({ ok: false, error: { code: 'PERM_DENIED', message: 'Accessibility permission denied' } });
+  } else if (args.includes('--state') && args.includes('focused')) {
+    send({
+      ok: true,
+      data: {
+        matches: [
+          {
+            role: state.secureFocus ? 'textfield' : 'scrollarea',
+            name: state.secureFocus ? 'Password' : 'Quarterly.pdf',
+            states: state.secureFocus ? ['focused', 'secure'] : ['focused'],
+            path: ['window'],
+          },
+        ],
+        truncated: false,
+      },
+    });
+  } else {
+    send({
+      ok: true,
+      data: {
+        matches: [{ role: 'statictext', name: 'Quarterly summary', ref_id: '@sprev01:e1' }],
+        truncated: false,
+      },
+    });
+  }
+} else if (cmd === 'snapshot') {
+  if (!matchesPreview) {
+    send({ ok: false, error: { code: 'APP_NOT_FOUND', message: 'Missing Preview --app target' } });
+  } else if (state.accessibility !== 'granted') {
+    send({ ok: false, error: { code: 'PERM_DENIED', message: 'Accessibility permission denied' } });
+  } else {
+    send({
+      ok: true,
+      data: {
+        complete: true,
+        tree: {
+          role: 'window',
+          name: 'Quarterly.pdf',
+          children: [{ role: 'statictext', name: 'Quarterly summary', ref_id: '@sprev01:e1' }],
+        },
+      },
+    });
+  }
+} else if (cmd === 'screenshot') {
+  if (!matchesPreview || args.includes('--screen')) {
+    send({ ok: false, error: { code: 'INVALID_ARGS', message: 'Screenshot must target Preview' } });
+  } else if (state.screen !== 'granted') {
+    send({
+      ok: false,
+      error: { code: 'PERM_DENIED', message: 'Screen Recording permission denied' },
+    });
+  } else {
+    fs.writeFileSync(args.at(-1), Buffer.from('synthetic-preview-png'));
+    send({ ok: true, data: {} });
+  }
+} else {
+  send({ ok: false, error: { code: 'ACTION_NOT_SUPPORTED', message: 'Unexpected command ' + cmd } });
+}
+`,
+    { mode: 0o755 },
+  );
+  const helper = createComputerHelper({
+    binary,
+    home: join(root, 'home'),
+    platform: 'darwin',
+    ownerWaitMs: 300,
+    lingerMs: 20,
+    backgroundLingerMs: 20,
+    presence: {
+      ownPid: -1,
+      idleSeconds: () => 5,
+      show: () => {},
+      hide: () => {},
+      focusSelf: () => {},
+      clipboard: { save: () => '', write: () => {}, restore: () => {} },
+    },
+  });
+  t.after(async () => {
+    await helper.cancel();
+    await rm(root, { recursive: true, force: true });
+  });
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: helper,
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+
+  const listed = (await computer.execute(
+    turn,
+    'COMPUTER_APPS',
+    await computer.prepare(turn, 'COMPUTER_APPS', {}),
+  )) as { apps: Array<{ pid: number; bundle: string; name: string }> };
+  assert.ok(
+    listed.apps.some(
+      (app) => app.pid === 501 && app.bundle === 'com.apple.Preview' && app.name === 'Preview',
+    ),
+  );
+
+  const opened = (await computer.execute(
+    turn,
+    'COMPUTER_OPEN',
+    await computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'com.apple.Preview' }),
+  )) as { pid: number; bundle: string; name: string };
+  assert.equal(opened.pid, 501);
+
+  await t.test(
+    'captures Preview window when permissions are granted despite global window inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      const prepared = await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 501 });
+      const captured = (await computer.execute(turn, 'COMPUTER_SCREENSHOT', prepared)) as {
+        image?: string;
+      };
+      assert.equal(captured.image, Buffer.from('synthetic-preview-png').toString('base64'));
+    },
+  );
+
+  await t.test(
+    'reads Preview window snapshot when Accessibility is granted despite global window inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      const prepared = await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 });
+      const snapshot = (await computer.execute(turn, 'COMPUTER_SNAPSHOT', prepared)) as {
+        tree: string;
+      };
+      assert.match(snapshot.tree, /Quarterly summary/);
+    },
+  );
+
+  await t.test(
+    'refuses Preview capture when a password field has focus despite global window inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = true;
+      await writeState();
+      await assert.rejects(async () => {
+        const prepared = await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 501 });
+        return computer.execute(turn, 'COMPUTER_SCREENSHOT', prepared);
+      }, /password field has focus/i);
+    },
+  );
+
+  await t.test(
+    'reports missing Screen Recording permission instead of opaque inventory timeout on Preview capture',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'denied';
+      state.secureFocus = false;
+      await writeState();
+      await assert.rejects(async () => {
+        const prepared = await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 501 });
+        return computer.execute(turn, 'COMPUTER_SCREENSHOT', prepared);
+      }, /screen recording/i);
+    },
+  );
+
+  await t.test(
+    'reports missing Accessibility permission instead of opaque inventory timeout on Preview read',
+    async () => {
+      state.accessibility = 'denied';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      await assert.rejects(async () => {
+        const prepared = await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 });
+        return computer.execute(turn, 'COMPUTER_SNAPSHOT', prepared);
+      }, /accessibility/i);
+    },
+  );
+});
+
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
   test(
     'workspace egress through native helpers ignores user startup and PATH hooks',
