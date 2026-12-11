@@ -1,0 +1,40 @@
+{
+  "name": "nod",
+  "version": "0.1.0",
+  "description": "Skills for Nod: local setup, trust and approvals, sandboxed browsing, and custom MCP/HTTP/CLI app connectors.",
+  "author": {
+    "name": "n8n",
+    "url": "https://n8n.io"
+  },
+  "homepage": "https://nod.n8n.io",
+  "repository": "https://github.com/n8n-io/nod",
+  "license": "Apache-2.0",
+  "keywords": [
+    "nod",
+    "n8n",
+    "personal-agent",
+    "trust",
+    "approvals",
+    "browser",
+    "sandbox",
+    "mcp",
+    "connectors",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Nod",
+    "shortDescription": "Nod setup, trust, browser",
+    "longDescription": "Agent skills for Nod, the open-source personal agent from n8n. Use them to run Nod from source, reason about its trust check and approvals, plan work that uses Nod's sandboxed browser and workspace, and add custom app connectors over MCP, HTTP, or CLI. Nod consumes MCP servers from apps; this plugin ships no MCP server of its own. Ground every step in the docs under docs/src/content/docs and https://nod.n8n.io/docs/.",
+    "category": "Productivity",
+    "developerName": "n8n",
+    "websiteURL": "https://nod.n8n.io",
+    "logo": "./assets/logo.svg",
+    "capabilities": [],
+    "defaultPrompt": [
+      "Set up Nod from source and open the access link.",
+      "Explain when Nod asks for approval before an app or browser action.",
+      "Plan a sandboxed browser task that stays inside Nod's trust rules."
+    ]
+  }
+}
