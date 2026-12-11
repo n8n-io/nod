@@ -487,7 +487,7 @@ const host = (origin: unknown) => {
 const quoted = (text: string) => `“${shorten(text, 80)}”`;
 
 const dollarsOrNone = (value: unknown, label: string) =>
-  value === null ? `no ${label}` : `${label} $${String(value)}`;
+  value === null ? `no ${label}` : `${label} $${String(value).replace(/\.(\d)$/, '.$10')}`;
 
 export function objectIds(value: unknown, key = 'id') {
   const ids = new Set<string>();
