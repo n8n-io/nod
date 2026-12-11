@@ -26,8 +26,17 @@ const enabled = (paths) =>
 
 test('text and media changes do not select application tests or native checks', () => {
   assert.deepEqual(enabled(['README.md', 'AGENTS.md', 'docs/src/content/docs/use/chat.md']), []);
-  assert.deepEqual(enabled(['public/logos/nod.svg', 'src/web/styles.css']), ['build', 'types']);
-  assert.deepEqual(enabled(['src/web/components/message.tsx']), ['build', 'integration', 'types']);
+  assert.deepEqual(enabled(['public/logos/nod.svg', 'src/web/styles.css']), [
+    'build',
+    'types',
+    'ui',
+  ]);
+  assert.deepEqual(enabled(['src/web/components/message.tsx']), [
+    'build',
+    'integration',
+    'types',
+    'ui',
+  ]);
   assert.equal(selectChecks(['src/web/components/message.tsx']).testMode, 'all');
 });
 
@@ -40,7 +49,7 @@ test('test-only changes select those files without image or platform checks', ()
 });
 
 test('server changes select affected Linux tests without native checks', () => {
-  assert.deepEqual(enabled(['src/server/thread.ts']), ['evals', 'integration', 'types']);
+  assert.deepEqual(enabled(['src/server/thread.ts']), ['evals', 'integration', 'types', 'ui']);
   assert.equal(selectChecks(['src/server/thread.ts', 'tests/pi.test.ts']).testMode, 'affected');
   assert.equal(selectChecks(['src/web/app.tsx', 'src/server/thread.ts']).testMode, 'all');
   assert.equal(selectChecks(['src/server/thread.ts', 'src/web/app.tsx']).testMode, 'all');
@@ -54,6 +63,7 @@ test('container and native checks follow their inputs', () => {
   assert.equal(selectChecks(['desktop/main/settings.mjs']).macos, true);
   assert.equal(selectChecks(['desktop/main/settings.mjs']).windows, true);
   assert.equal(selectChecks(['desktop/runtime/database.mjs']).windows, true);
+  assert.deepEqual(enabled(['.github/actions/test-ui/action.yml']), ['ci', 'ui']);
   assert.equal(selectChecks(['desktop/ui/setup.tsx']).macos, false);
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).network, true);
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).desktop, true);

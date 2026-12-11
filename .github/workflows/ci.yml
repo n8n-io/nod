@@ -42,6 +42,7 @@ jobs:
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 15
     outputs:
+      ui: ${{ steps.scope.outputs.ui }}
       types: ${{ steps.scope.outputs.types }}
       build: ${{ steps.scope.outputs.build }}
       integration: ${{ steps.scope.outputs.integration }}
@@ -106,7 +107,7 @@ jobs:
           if (process.env.CI_SCOPE_RESULT !== 'success')
             throw new Error('CI could not select the required checks.');
           const scope = JSON.parse(process.env.CI_SCOPE);
-          for (const name of ['types', 'build', 'integration', 'desktop', 'macos', 'windows', 'n8n', 'evals', 'images', 'network', 'ci']) {
+          for (const name of ['ui', 'types', 'build', 'integration', 'desktop', 'macos', 'windows', 'n8n', 'evals', 'images', 'network', 'ci']) {
             if (!['true', 'false'].includes(scope[name]))
               throw new Error(`The ${name} scope is missing or invalid.`);
           }
@@ -136,6 +137,9 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: pnpm --dir desktop install --frozen-lockfile
+      - name: Run web UI journeys
+        if: steps.scope.outputs.ui == 'true'
+        uses: ./.github/actions/test-ui
       - name: Run checks in parallel with shared setup
         shell: bash
         env:

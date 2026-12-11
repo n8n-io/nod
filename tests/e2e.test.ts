@@ -138,28 +138,16 @@ test(
     await t.test('Stop on one task leaves the others running', async () => {
       await nod.send('task: hold: watch the parcel');
       await nod.send('task: hold: check the train');
-      const [parcel, train] = await Promise.all(
-        ['hold: watch the parcel', 'hold: check the train'].map(async (title) => {
-          await nod.until(
-            async () =>
-              (
-                await nod.query(
-                  "SELECT 1 FROM tasks t JOIN turns u ON u.task_id=t.id WHERE t.title=$1 AND u.status='running'",
-                  [title],
-                )
-              ).length > 0,
-          );
-          return (
-            await nod.query<{ id: string }>('SELECT id FROM tasks WHERE title=$1', [title])
-          )[0]!;
-        }),
-      );
-      await nod.stopTask(parcel!.id);
+      const [parcelId, trainId] = await Promise.all([
+        nod.runningTaskId('hold: watch the parcel'),
+        nod.runningTaskId('hold: check the train'),
+      ]);
+      await nod.stopTask(parcelId);
       await nod.release('task: hold: check the train');
       await nod.settle();
       const states = await nod.query<{ title: string; state: string }>(
         'SELECT title,state FROM tasks WHERE id=ANY($1::uuid[]) ORDER BY created_at',
-        [[parcel!.id, train!.id]],
+        [[parcelId, trainId]],
       );
       assert.deepEqual(states, [
         { title: 'hold: watch the parcel', state: 'cancelled' },
