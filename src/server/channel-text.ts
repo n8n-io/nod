@@ -1,7 +1,33 @@
+import type { Nodes } from 'mdast';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkGfm from 'remark-gfm';
+import remarkInlineLinks from 'remark-inline-links';
+import remarkStringify from 'remark-stringify';
 import { loopbackHost } from '../shared/loopback.ts';
 import { appPagePath, appPages, appPageUrl } from '../shared/app-links.ts';
 
+const markdown = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkStringify, { bullet: '-', emphasis: '*', fences: true });
+
+function hasReference(node: Nodes): boolean {
+  return (
+    node.type === 'linkReference' ||
+    node.type === 'imageReference' ||
+    ('children' in node && node.children.some(hasReference))
+  );
+}
+
 export function channelText(text: string) {
+  if (text.includes(']:')) {
+    const tree = markdown.parse(text);
+    if (hasReference(tree)) {
+      remarkInlineLinks()(tree);
+      text = markdown.stringify(tree);
+    }
+  }
   let secureAction = false;
   let artifact = false;
   const privateUrl = (value: string) => {

@@ -5400,11 +5400,17 @@ test(
       const paragraphs = Array.from({ length: 30 }, (_, index) =>
         `Paragraph ${index} ${'detail '.repeat(40)}`.trim(),
       );
-      await addReply('channel:telegram:987:123456:10', paragraphs.join('\n\n'));
+      await addReply(
+        'channel:telegram:987:123456:10',
+        ['[Summary][report]', ...paragraphs, '[report]: https://example.com/reports/annual'].join(
+          '\n\n',
+        ),
+      );
       await channels.drain();
       const parts = sent.slice(5).map((message) => String(message.body.text));
       assert.ok(parts.length > 1 && parts.every((part) => part.length <= 4096));
       assert.ok(paragraphs.every((paragraph) => parts.some((part) => part.includes(paragraph))));
+      assert.ok(parts[0]?.includes('[Summary](https://example.com/reports/annual)'));
 
       const captionText =
         'Flight (economy) - 123.45 EUR. '.repeat(30) + '\nFinal cancellation deadline: 2026-10-31.';
@@ -5491,12 +5497,14 @@ test(
       assert.ok(unicodeParts.at(-1)!.includes('Final Unicode deadline: 2026-10-31.'));
 
       const formatted = [
-        '**Call:** today at 17:30. [Join call](https://meet.example.com/a).',
+        '**Call:** today at 17:30. [Join call][meeting]. ![Map][map]',
         'Goal first.\nThen details.',
         '- **Integration:** approval\n- **Pilot:** a date',
         '1. Ask\n2. Decide',
         '| Flight | Price |\n| --- | --- |\n| LH 1 | €120.50 |',
         'Saved to outputs/report.md. Type \\*text\\* to bold, 5*3*2 stays.',
+        '[Meeting]: https://meet.example.com/a',
+        '[map]: https://meet.example.com/map.png',
       ].join('\n\n');
       const beforeFormatted = sent.length;
       await addReply('channel:telegram:987:123456:10', formatted);
@@ -5506,7 +5514,7 @@ test(
         [
           [
             'MarkdownV2',
-            '*Call:* today at 17:30\\. [Join call](https://meet.example.com/a)\\.\n\nGoal first\\.\nThen details\\.\n\n• *Integration:* approval\n• *Pilot:* a date\n\n1\\. Ask\n2\\. Decide\n\n*LH 1*\n• Price: €120\\.50\n\nSaved to `outputs/report.md`\\. Type \\*text\\* to bold, 5\\*3\\*2 stays\\.',
+            '*Call:* today at 17:30\\. [Join call](https://meet.example.com/a)\\. [Map](https://meet.example.com/map.png)\n\nGoal first\\.\nThen details\\.\n\n• *Integration:* approval\n• *Pilot:* a date\n\n1\\. Ask\n2\\. Decide\n\n*LH 1*\n• Price: €120\\.50\n\nSaved to `outputs/report.md`\\. Type \\*text\\* to bold, 5\\*3\\*2 stays\\.',
           ],
         ],
       );
@@ -5533,7 +5541,7 @@ test(
       assert.deepEqual(
         sent.slice(beforeFormattedWhatsApp).map(({ body }) => (body.text as { body: string }).body),
         [
-          '*Call:* today at 17:30. Join call (https://meet.example.com/a).\n\nGoal first.\nThen details.\n\n- *Integration:* approval\n- *Pilot:* a date\n\n1. Ask\n2. Decide\n\n*LH 1*\n- Price: €120.50\n\nSaved to outputs/report.md. Type `*text*` to bold, 5*3*2 stays.',
+          '*Call:* today at 17:30. Join call (https://meet.example.com/a). Map (https://meet.example.com/map.png)\n\nGoal first.\nThen details.\n\n- *Integration:* approval\n- *Pilot:* a date\n\n1. Ask\n2. Decide\n\n*LH 1*\n- Price: €120.50\n\nSaved to outputs/report.md. Type `*text*` to bold, 5*3*2 stays.',
         ],
       );
       const beforeWhatsApp = sent.length;
