@@ -87,11 +87,9 @@ type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; 
 type UnreadVisit = {
   ownerId: string;
   threadId: string;
-  hiddenCount: number;
   cursor: ChatReadCursor | null;
   messages: Message[];
   hasEarlier: boolean;
-  messageId?: string | null;
 };
 
 function verificationFailure(
@@ -124,10 +122,27 @@ function restoreScrollPosition(element: HTMLElement, position: ReturnType<typeof
   const anchor = Array.from(element.querySelectorAll<HTMLElement>('[data-message-id]')).find(
     (message) => message.dataset.messageId === position.id,
   );
-  if (anchor)
+  if (anchor) {
     element.scrollTop +=
       anchor.getBoundingClientRect().top - element.getBoundingClientRect().top - position.offset;
-  else element.scrollTop = position.top;
+    return true;
+  }
+  element.scrollTop = Math.max(0, position.top);
+  return false;
+}
+function hasBlockingDialog() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [role="alertdialog"]'),
+  ).some((dialog) => {
+    if (
+      dialog.closest('[hidden], [inert]') ||
+      dialog.hasAttribute('data-closed') ||
+      !dialog.getClientRects().length
+    )
+      return false;
+    const style = getComputedStyle(dialog);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  });
 }
 function positionInView(element: HTMLElement, position: ReturnType<typeof scrollPosition>) {
   const anchor = Array.from(element.querySelectorAll<HTMLElement>('[data-message-id]')).find(
@@ -795,25 +810,18 @@ export function Chat({
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (
-      previous?.ownerId === ownerId &&
-      previous.threadId === threadId &&
-      previous.hiddenCount === hiddenCount
-    ) {
-      if (previous.messageId || !foreground) return previous;
-    }
+    if (previous?.ownerId === ownerId && previous.threadId === threadId) return previous;
     const visit: UnreadVisit | null = foreground
       ? {
           ownerId,
           threadId,
-          hiddenCount,
           cursor: readCursor,
           messages: state.messages,
           hasEarlier: state.hasEarlierMessages === true,
         }
       : null;
     return visit;
-  }, [ownerId, threadId, visible, foreground, readCursor !== undefined, hiddenCount]);
+  }, [ownerId, threadId, visible, foreground, readCursor !== undefined]);
   retainedUnreadVisit.current = unreadVisit;
   if (unreadVisit && !unreadVisit.cursor && readCursor) unreadVisit.cursor = readCursor;
   const currentUnreadVisit = useRef(unreadVisit);
@@ -823,7 +831,7 @@ export function Chat({
   );
   const [unreadHistory, setUnreadHistory] = useState<{
     visit: NonNullable<typeof unreadVisit>;
-    messageId: string | null;
+    messages: Message[];
   } | null>(null);
   const [unreadFailure, setUnreadFailure] = useState<{
     visit: NonNullable<typeof unreadVisit>;
@@ -831,14 +839,19 @@ export function Chat({
   } | null>(null);
   const [unreadAttempt, setUnreadAttempt] = useState(0);
   const unreadBoundary =
-    unreadHistory?.visit === unreadVisit
-      ? unreadHistory.messageId
-      : unreadVisit?.cursor &&
-          !hasUnreadHistory(unreadVisit.messages, unreadVisit.hasEarlier, unreadVisit.cursor)
-        ? (unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor).values().next().value ??
-          null)
-        : undefined;
-  if (unreadVisit && unreadBoundary !== undefined) unreadVisit.messageId = unreadBoundary;
+    unreadVisit?.cursor &&
+    (unreadHistory?.visit === unreadVisit ||
+      !hasUnreadHistory(unreadVisit.messages, unreadVisit.hasEarlier, unreadVisit.cursor))
+      ? (unreadChatMessageIds(
+          (unreadHistory?.visit === unreadVisit
+            ? unreadHistory.messages
+            : unreadVisit.messages
+          ).filter((message) => !hiddenIds.has(message.id)),
+          unreadVisit.cursor,
+        )
+          .values()
+          .next().value ?? null)
+      : undefined;
   const unreadPending = !!unreadVisit && unreadBoundary === undefined && !readUnavailable;
   const unreadError = unreadFailure?.visit === unreadVisit ? unreadFailure.error : '';
   const unreadDivider = useRef<HTMLDivElement>(null);
@@ -870,6 +883,12 @@ export function Chat({
     height: number;
     following: boolean;
   } | null>(null);
+  const historyReloadAnchor = useRef<{
+    threadId: string;
+    epoch: number;
+    position: ReturnType<typeof scrollPosition>;
+    height: number;
+  } | null>(null);
   const focusLoading = useRef(false);
   const [away, setAway] = useState<{ since: number } | null>(null);
   const returning = useRef(false);
@@ -882,6 +901,10 @@ export function Chat({
   const scrollSize = useRef({ content: 0, viewport: 0 });
   const latestScrollUpdate = useRef(updateAway);
   latestScrollUpdate.current = updateAway;
+  const latestReportRead = useRef(reportRead);
+  latestReportRead.current = reportRead;
+  const reportReadFrame = useRef(0);
+  const dialogObserver = useRef<MutationObserver | null>(null);
   const streamTimes = useRef(new Map<string, string>());
   const known = useRef<{ threadId: string; messages: Message[] }>({ threadId, messages: [] });
   const hiddenHistory = useRef<{
@@ -895,6 +918,7 @@ export function Chat({
     clearedHistory.current = { threadId, at: state.chatClearedAt };
   else if (clearedHistory.current.at !== state.chatClearedAt) {
     clearedHistory.current = { threadId, at: state.chatClearedAt };
+    historyReloadAnchor.current = null;
     hiddenHistory.current = {
       threadId,
       count: hiddenCount,
@@ -914,9 +938,10 @@ export function Chat({
       retry.current = null;
     } else if (previous) retry.current = { ...previous, warned: true };
   }, [threadId, state.chatClearedAt]);
-  if (hiddenHistory.current.threadId !== threadId)
+  if (hiddenHistory.current.threadId !== threadId) {
+    historyReloadAnchor.current = null;
     hiddenHistory.current = { threadId, count: hiddenCount, epoch: 0, oldest: null };
-  else if (hiddenHistory.current.count !== hiddenCount) {
+  } else if (hiddenHistory.current.count !== hiddenCount) {
     const capped = hiddenCount > (state.hiddenMessageIds?.length ?? 0);
     const currentIds = new Set(state.messages.map((message) => message.id));
     hiddenHistory.current = {
@@ -932,7 +957,10 @@ export function Chat({
           }
         : {}),
     };
-    if (capped) known.current = { threadId, messages: [] };
+    if (capped) {
+      captureHistoryAnchor();
+      known.current = { threadId, messages: [] };
+    }
   }
   const historyEpoch = hiddenHistory.current.epoch;
   const [failedReplyValidation, setFailedReplyValidation] = useState<{
@@ -1038,7 +1066,6 @@ export function Chat({
       return;
     retiredHistoryEpoch.current = { threadId, epoch: historyEpoch };
     if (historyEpoch === 0) return;
-    setUnreadHistory(null);
     setUnreadFailure(null);
   }, [threadId, historyEpoch]);
   const allMessages = useMemo(
@@ -1328,34 +1355,55 @@ export function Chat({
     const element = scroll.current;
     const page = element?.parentElement;
     if (!element || !page) return;
-    const update = () =>
-      page.style.setProperty(
-        '--chat-scrollbar-width',
-        `${Math.max(0, element.offsetWidth - element.clientWidth)}px`,
-      );
-    update();
+    let frame = 0;
+    let width = '';
+    const apply = () => {
+      const next = `${Math.max(0, element.offsetWidth - element.clientWidth)}px`;
+      if (next === width) return;
+      width = next;
+      page.style.setProperty('--chat-scrollbar-width', next);
+    };
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(apply);
+    };
+    apply();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(element);
     window.addEventListener('resize', update);
     return () => {
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [visible]);
+  }, [visible, ownerId, threadId]);
   useLayoutEffect(() => {
     const anchor = historyAnchor.current;
     const element = scroll.current;
     historyAnchor.current = null;
     if (!anchor || !element || anchor.version !== historyVersion.current) return;
     if (anchor.following || returning.current) element.scrollTop = element.scrollHeight;
-    else
-      restoreScrollPosition(element, {
+    else {
+      const restored = restoreScrollPosition(element, {
         ...anchor.position,
         top: anchor.position.top + element.scrollHeight - anchor.height,
       });
+      if (
+        !restored &&
+        anchor.position.id &&
+        historyPage.epoch !== historyEpoch &&
+        hiddenHistory.current.oldest
+      )
+        historyReloadAnchor.current = {
+          threadId,
+          epoch: historyEpoch,
+          position: anchor.position,
+          height: anchor.height,
+        };
+    }
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
-  }, [historyPage]);
+  }, [historyPage, historyEpoch]);
   useLayoutEffect(() => {
     if (!foreground) return;
     if (
@@ -1390,9 +1438,14 @@ export function Chat({
   ]);
   useLayoutEffect(() => {
     if (unreadPending && unreadPositioned.current !== unreadVisit) return;
-    if (stickToBottom.current && !window.getSelection()?.toString())
+    if (stickToBottom.current && !window.getSelection()?.toString()) {
       bottom.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
-    else updateAway();
+      if (scroll.current)
+        scrollSize.current = {
+          content: scroll.current.scrollHeight,
+          viewport: scroll.current.clientHeight,
+        };
+    } else updateAway();
     reportRead();
   }, [
     state.messages,
@@ -1406,20 +1459,32 @@ export function Chat({
     unreadPending,
   ]);
   useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(reportRead);
-    };
-    update();
+    if (!visible || !onReadLatest) {
+      cancelAnimationFrame(reportReadFrame.current);
+      stopDialogWatch();
+      return;
+    }
+    const update = () => scheduleReportRead();
     window.addEventListener('focus', update);
     document.addEventListener('visibilitychange', update);
     return () => {
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(reportReadFrame.current);
+      stopDialogWatch();
       window.removeEventListener('focus', update);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [visible, threadId, onReadLatest, focusTarget]);
+  }, [visible, Boolean(onReadLatest)]);
+  useEffect(() => {
+    if (visible && onReadLatest) scheduleReportRead();
+  }, [
+    visible,
+    threadId,
+    onReadLatest,
+    focusTarget,
+    readCursor !== null,
+    readUnavailable,
+    unreadPending,
+  ]);
   useEffect(() => {
     const ids = new Set(state.messages.map((message) => message.id));
     setOptimistic((current) => {
@@ -1458,6 +1523,7 @@ export function Chat({
     cancelHistory();
     historyReload.current?.controller.abort();
     historyReload.current = null;
+    historyReloadAnchor.current = null;
     historyCursor.current = null;
     focusLoading.current = false;
     setHistoryError('');
@@ -1525,6 +1591,7 @@ export function Chat({
       if ((detail?.botId ?? undefined) !== chat?.id) return;
       if (typeof detail?.messageId === 'string') {
         unreadPositioned.current = 'target';
+        historyReloadAnchor.current = null;
         const shown = Boolean(scroll.current?.getClientRects().length);
         returnPosition.current = shown ? scrollPosition(scroll.current) : null;
         cancelHistory();
@@ -1545,22 +1612,24 @@ export function Chat({
             )
               return;
             focusLoading.current = false;
-            setHistoryPage((current) => ({
-              threadId: expectedThread,
-              epoch: expectedEpoch,
-              messages: mergeMessages(
-                current.threadId === expectedThread && current.epoch === expectedEpoch
-                  ? current.messages
-                  : [],
-                messages,
-                hiddenMessageIds.current,
-              ),
-              hasMore:
-                current.threadId === expectedThread && current.epoch === expectedEpoch
-                  ? current.hasMore
-                  : undefined,
-            }));
-            setFocusTarget({ id, pages: 0, taskId });
+            commitHistory(() => {
+              setHistoryPage((current) => ({
+                threadId: expectedThread,
+                epoch: expectedEpoch,
+                messages: mergeMessages(
+                  current.threadId === expectedThread && current.epoch === expectedEpoch
+                    ? current.messages
+                    : [],
+                  messages,
+                  hiddenMessageIds.current,
+                ),
+                hasMore:
+                  current.threadId === expectedThread && current.epoch === expectedEpoch
+                    ? current.hasMore
+                    : undefined,
+              }));
+              setFocusTarget({ id, pages: 0, taskId });
+            });
           })
           .catch((cause) => {
             if (
@@ -1809,6 +1878,7 @@ export function Chat({
       { threadId: sentThread, message, audio },
     ]);
     historyVersion.current++;
+    historyReloadAnchor.current = null;
     setLoadingHistory(false);
     setSending(true);
     if (!directAnswer) setError('');
@@ -2132,6 +2202,27 @@ export function Chat({
     historyAnchor.current = null;
     setLoadingHistory(false);
   }
+  function captureHistoryAnchor(
+    saved?: { position: ReturnType<typeof scrollPosition>; height: number } | null,
+  ) {
+    const element = scroll.current;
+    if (!element) return;
+    historyAnchor.current = {
+      version: historyVersion.current,
+      position: saved?.position ?? scrollPosition(element),
+      height: saved?.height ?? element.scrollHeight,
+      following: saved ? false : stickToBottom.current,
+    };
+  }
+  function commitHistory(
+    update: () => void,
+    saved?: { position: ReturnType<typeof scrollPosition>; height: number } | null,
+  ) {
+    flushSync(() => {
+      captureHistoryAnchor(saved);
+      update();
+    });
+  }
   useEffect(() => {
     if (historyEpoch === 0 || hiddenHistory.current.threadId !== threadId) return;
     historyVersion.current++;
@@ -2139,13 +2230,16 @@ export function Chat({
     historyReload.current?.controller.abort();
     historyReload.current = null;
     historyCursor.current = null;
-    historyAnchor.current = null;
     focusRequest.current++;
     focusLoading.current = false;
     setHistoryError('');
+    captureHistoryAnchor();
     setHistoryPage({ threadId, epoch: historyEpoch, messages: [] });
     const oldest = hiddenHistory.current.oldest;
-    if (!oldest) return;
+    if (!oldest) {
+      historyReloadAnchor.current = null;
+      return;
+    }
     const controller = new AbortController();
     const request = { epoch: historyEpoch, controller };
     historyReload.current = request;
@@ -2171,16 +2265,26 @@ export function Chat({
         before = first;
       }
       if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
-      setHistoryPage((current) => ({
-        threadId,
-        epoch: historyEpoch,
-        messages: mergeMessages(
-          current.threadId === threadId && current.epoch === historyEpoch ? current.messages : [],
-          messages,
-          hiddenMessageIds.current,
-        ),
-        hasMore,
-      }));
+      const saved =
+        historyReloadAnchor.current?.threadId === threadId &&
+        historyReloadAnchor.current.epoch === historyEpoch
+          ? historyReloadAnchor.current
+          : null;
+      historyReloadAnchor.current = null;
+      if (historyReload.current === request) historyReload.current = null;
+      commitHistory(() => {
+        setHistoryPage((current) => ({
+          threadId,
+          epoch: historyEpoch,
+          messages: mergeMessages(
+            current.threadId === threadId && current.epoch === historyEpoch ? current.messages : [],
+            messages,
+            hiddenMessageIds.current,
+          ),
+          hasMore,
+        }));
+        setLoadingHistory(false);
+      }, saved);
     })()
       .catch((cause) => {
         if (!controller.signal.aborted && hiddenHistory.current.epoch === historyEpoch)
@@ -2189,6 +2293,7 @@ export function Chat({
       .finally(() => {
         if (historyReload.current !== request) return;
         historyReload.current = null;
+        historyReloadAnchor.current = null;
         if (hiddenHistory.current.epoch === historyEpoch) setLoadingHistory(false);
       });
     return () => controller.abort();
@@ -2229,22 +2334,25 @@ export function Chat({
           if (
             (focusTarget?.id === id && focusRequest.current === focusVersion) ||
             replyTo?.id === id
-          )
-            setHistoryPage((current) => ({
-              threadId,
-              epoch: historyEpoch,
-              messages: mergeMessages(
-                current.threadId === threadId && current.epoch === historyEpoch
-                  ? current.messages
-                  : [],
-                messages,
-                hiddenMessageIds.current,
-              ),
-              hasMore:
-                current.threadId === threadId && current.epoch === historyEpoch
-                  ? current.hasMore
-                  : undefined,
-            }));
+          ) {
+            commitHistory(() => {
+              setHistoryPage((current) => ({
+                threadId,
+                epoch: historyEpoch,
+                messages: mergeMessages(
+                  current.threadId === threadId && current.epoch === historyEpoch
+                    ? current.messages
+                    : [],
+                  messages,
+                  hiddenMessageIds.current,
+                ),
+                hasMore:
+                  current.threadId === threadId && current.epoch === historyEpoch
+                    ? current.hasMore
+                    : undefined,
+              }));
+            });
+          }
         })
         .catch((cause) => {
           if (
@@ -2306,15 +2414,7 @@ export function Chat({
           hiddenHistory.current.epoch !== epoch
         )
           return;
-        const element = scroll.current;
-        if (element)
-          historyAnchor.current = {
-            version: historyVersion.current,
-            position: scrollPosition(element),
-            height: element.scrollHeight,
-            following: stickToBottom.current,
-          };
-        flushSync(() => {
+        commitHistory(() => {
           setHistoryPage((current) => {
             const previous =
               current.threadId === threadId && current.epoch === epoch ? current.messages : [];
@@ -2331,7 +2431,7 @@ export function Chat({
                     : undefined,
             };
           });
-          setUnreadHistory({ visit: unreadVisit, messageId: result.messageId });
+          setUnreadHistory({ visit: unreadVisit, messages: result.messages });
         });
       })
       .catch((cause) => {
@@ -2406,17 +2506,11 @@ export function Chat({
         threadRef.current !== threadId
       )
         return;
-      historyAnchor.current = {
-        version: request.version,
-        position: scrollPosition(element),
-        height: element.scrollHeight,
-        following: stickToBottom.current,
-      };
       const progressed =
         mergeMessages(persistedMessages, result.messages, hiddenMessageIds.current)[0]?.id !==
         first.id;
       historyRequest.current = null;
-      flushSync(() => {
+      commitHistory(() => {
         setHistoryPage((current) => ({
           threadId,
           epoch,
@@ -2464,6 +2558,7 @@ export function Chat({
   }
   function cancelReturn() {
     returning.current = false;
+    historyReloadAnchor.current = null;
     unreadPositioned.current = currentUnreadVisit.current;
   }
   function cancelFocusedMessage() {
@@ -2475,11 +2570,45 @@ export function Chat({
     unreadPositioned.current = currentUnreadVisit.current;
     setCanReturn(false);
   }
+  function stopDialogWatch() {
+    dialogObserver.current?.disconnect();
+    dialogObserver.current = null;
+  }
+  function scheduleReportRead() {
+    cancelAnimationFrame(reportReadFrame.current);
+    reportReadFrame.current = requestAnimationFrame(() => latestReportRead.current());
+  }
+  function watchBlockingDialogs() {
+    if (dialogObserver.current || typeof MutationObserver === 'undefined' || !document.body) return;
+    const observer = new MutationObserver(() => {
+      if (hasBlockingDialog()) return;
+      stopDialogWatch();
+      scheduleReportRead();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'open',
+        'hidden',
+        'inert',
+        'data-open',
+        'data-closed',
+        'role',
+        'style',
+        'class',
+      ],
+    });
+    dialogObserver.current = observer;
+  }
   function reportRead() {
     const element = scroll.current;
     if (
+      !onReadLatest ||
       !visible ||
       focusTarget ||
+      historyReloadAnchor.current ||
       (readCursor === null && !readUnavailable) ||
       (unreadPending && unreadPositioned.current !== unreadVisit) ||
       !element ||
@@ -2487,16 +2616,17 @@ export function Chat({
       !element.getClientRects().length ||
       document.visibilityState !== 'visible' ||
       !document.hasFocus()
-    )
+    ) {
+      stopDialogWatch();
       return;
-    if (
-      Array.from(
-        document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]'),
-      ).some((dialog) => dialog.getClientRects().length)
-    )
+    }
+    if (hasBlockingDialog()) {
+      watchBlockingDialogs();
       return;
+    }
+    stopDialogWatch();
     if (element.scrollHeight - element.scrollTop - element.clientHeight <= 24)
-      onReadLatest?.(threadId);
+      onReadLatest(threadId);
   }
   function updateAway() {
     const element = scroll.current;
@@ -2521,17 +2651,28 @@ export function Chat({
     loadHistoryNearTop();
   }
   useEffect(() => {
-    const frame = requestAnimationFrame(updateAway);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateAway);
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => latestScrollUpdate.current());
+    };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     if (scroll.current) observer?.observe(scroll.current);
     if (scroll.current?.firstElementChild) observer?.observe(scroll.current.firstElementChild);
-    window.addEventListener('resize', updateAway);
+    window.addEventListener('resize', update);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('resize', updateAway);
+      window.removeEventListener('resize', update);
     };
+  }, [visible, ownerId, threadId]);
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => latestScrollUpdate.current());
+    return () => cancelAnimationFrame(frame);
   }, [
+    streams,
     state.messages,
     historyPage,
     optimistic,
@@ -2543,13 +2684,6 @@ export function Chat({
     hasEarlier,
     unreadPending,
   ]);
-  const updateAwayRef = useRef(updateAway);
-  updateAwayRef.current = updateAway;
-  useEffect(() => {
-    if (!visible) return;
-    const frame = requestAnimationFrame(() => updateAwayRef.current());
-    return () => cancelAnimationFrame(frame);
-  }, [streams, visible]);
   const ensureNoReplyDraft = (messageId: string) => {
     if (replyTo?.id === messageId && composer.current?.hasDraft()) {
       composer.current.focus();
@@ -3158,6 +3292,7 @@ export function Chat({
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
+                    historyReloadAnchor.current = null;
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);

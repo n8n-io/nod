@@ -9182,6 +9182,360 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat preserves scroll position and read cursor across dialogs, focus, history reloads and resets', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      const observers = new Set();
+      globalThis.ResizeObserver = class {
+        constructor(callback) { this.callback = callback; this.targets = new Set(); }
+        observe(target) { this.targets.add(target); observers.add(this); }
+        unobserve(target) { this.targets.delete(target); }
+        disconnect() { this.targets.clear(); observers.delete(this); }
+      };
+      let focused = true;
+      document.hasFocus = () => focused;
+      let scrollbarWidth = 15;
+      let extraContentHeight = 0;
+      let dividerScrolls = 0;
+      const itemHeight = 100;
+      const viewportHeight = 500;
+      const listMessages = () => [...document.querySelectorAll('.conversation-scroll [data-message-id]')];
+      const unreadDividerIndex = () => {
+        const divider = document.querySelector('.unread-divider');
+        const nextId = divider?.nextElementSibling?.getAttribute('data-message-id');
+        return nextId ? listMessages().findIndex(node => node.dataset.messageId === nextId) : -1;
+      };
+      const computeScrollHeight = () => {
+        const count = listMessages().length;
+        const header = document.querySelector('.history-control') ? 40 : 0;
+        const divider = document.querySelector('.unread-divider') ? 36 : 0;
+        return count * itemHeight + header + divider + extraContentHeight;
+      };
+      const rect = { x: 0, y: 0, left: 0, top: 0, right: 700, bottom: 40, width: 700, height: 40 };
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.getClientRects = function() {
+        return this.closest('[hidden]') ? [] : [rect];
+      };
+      HTMLElement.prototype.getBoundingClientRect = function() {
+        if (this.classList?.contains('conversation-scroll'))
+          return { x: 0, y: 0, left: 0, top: 0, right: 800 - scrollbarWidth, bottom: viewportHeight,
+            width: 800 - scrollbarWidth, height: viewportHeight };
+        if (this.dataset?.messageId) {
+          const nodes = listMessages();
+          const index = nodes.indexOf(this);
+          const scroll = document.querySelector('.conversation-scroll');
+          const header = document.querySelector('.history-control') ? 40 : 0;
+          const dividerIndex = unreadDividerIndex();
+          const dividerOffset = dividerIndex >= 0 && index >= dividerIndex ? 36 : 0;
+          const top = index * itemHeight + header + dividerOffset - (scroll?.scrollTop ?? 0);
+          return { x: 0, y: top, left: 0, top, right: 700, bottom: top + itemHeight, width: 700, height: itemHeight };
+        }
+        return rect;
+      };
+      HTMLElement.prototype.scrollIntoView = function() {
+        const scroll = document.querySelector('.conversation-scroll');
+        if (!scroll) return;
+        if (this.classList?.contains('unread-divider')) {
+          dividerScrolls++;
+          const index = unreadDividerIndex();
+          const header = document.querySelector('.history-control') ? 40 : 0;
+          scroll.scrollTop = Math.max(0, index * itemHeight + header);
+          return;
+        }
+        if (this.parentElement?.classList?.contains('conversation-column') && !this.className)
+          scroll.scrollTop = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+      };
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      const makeMessage = (index, role = 'assistant') => ({
+        id: '00000000-0000-4000-8000-' + String(index).padStart(12, '0'),
+        role,
+        text: 'Synthetic scroll message ' + index,
+        attachments: [],
+        turnId: 'synthetic-turn-' + index,
+        createdAt: new Date(Date.parse('2026-12-01T10:00:00.000Z') + index * 60_000).toISOString(),
+      });
+      const earlier = Array.from({ length: 5 }, (_, i) => makeMessage(i + 1, i % 2 === 0 ? 'user' : 'assistant'));
+      let recent = Array.from({ length: 10 }, (_, i) => makeMessage(i + 6, i % 2 === 0 ? 'user' : 'assistant'));
+      const ownerId = 'synthetic-owner';
+      let threadId = '00000000-0000-4000-8000-000000009001';
+      let reloadGate = null;
+      globalThis.fetch = async (path) => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: false });
+        if (String(path).startsWith('/api/messages?')) {
+          if (reloadGate) {
+            const release = reloadGate;
+            reloadGate = null;
+            return new Promise(resolve => release(() => resolve(Response.json({ messages: earlier, hasMore: false }))));
+          }
+          return Response.json({ messages: earlier, hasMore: false });
+        }
+        throw new Error('Unexpected fixture request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      const { useChatUnread } = await import('./src/web/hooks/use-chat-unread.ts');
+      let latestUnread = null;
+      function Harness({ state, visible }) {
+        const unread = useChatUnread(ownerId, state);
+        latestUnread = unread;
+        return createElement('div', { hidden: !visible }, createElement(Chat, {
+          ownerId, state, streams: {}, refresh: async () => {}, visible,
+          readCursor: unread.cursor, readUnavailable: unread.unavailable, onReadLatest: unread.markRead,
+        }));
+      }
+      let state = {
+        threadId, turns: [], activity: [], tasks: [], verificationRequests: [],
+        configuration: { llmReady: true }, messages: recent, hasEarlierMessages: true,
+        hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      let visible = true;
+      const scrollTops = new WeakMap();
+      for (const [prop, getter] of [
+        ['clientHeight', () => viewportHeight],
+        ['scrollHeight', () => computeScrollHeight()],
+        ['offsetWidth', () => 800],
+        ['clientWidth', () => 800 - scrollbarWidth],
+      ]) {
+        const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+        Object.defineProperty(HTMLElement.prototype, prop, {
+          configurable: true,
+          get() {
+            return this.classList?.contains('conversation-scroll') ? getter() : original?.get?.call(this) ?? 0;
+          },
+        });
+      }
+      const originalScrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+      Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+        configurable: true,
+        get() {
+          return this.classList?.contains('conversation-scroll')
+            ? scrollTops.get(this) ?? 0
+            : originalScrollTop?.get?.call(this) ?? 0;
+        },
+        set(value) {
+          if (this.classList?.contains('conversation-scroll')) {
+            const max = Math.max(0, this.scrollHeight - this.clientHeight);
+            scrollTops.set(this, Math.max(0, Math.min(Number(value) || 0, max)));
+            return;
+          }
+          originalScrollTop?.set?.call(this, value);
+        },
+      });
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Harness, { state, visible })));
+      const nextFrame = () => act(async () => new Promise(resolve => requestAnimationFrame(() => resolve())));
+      const settle = async (check, label) => {
+        for (let i = 0; i < 80 && !check(); i++)
+          await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected condition to settle: ' + label);
+      };
+      const scrollEl = () => document.querySelector('.conversation-scroll');
+      const distanceFromBottom = () => {
+        const el = scrollEl();
+        return el.scrollHeight - el.scrollTop - el.clientHeight;
+      };
+      try {
+        await render();
+        await settle(() => latestUnread?.cursor?.messageIds.includes(recent.at(-1).id), 'initial cursor');
+        assert.equal(distanceFromBottom(), 0);
+        assert.equal(latestUnread.count, 0);
+
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        document.body.append(dialog);
+        recent = [...recent, makeMessage(16, 'assistant')];
+        state = { ...state, messages: recent };
+        await render();
+        await nextFrame();
+        assert.equal(distanceFromBottom(), 0);
+        assert.equal(latestUnread.count, 1);
+
+        dialog.remove();
+        await settle(() => latestUnread.count === 0, 'read cursor advances after dialog closes');
+        assert.ok(latestUnread.cursor.messageIds.includes(makeMessage(16, 'assistant').id));
+
+        const closingDialog = document.createElement('div');
+        closingDialog.setAttribute('role', 'dialog');
+        document.body.append(closingDialog);
+        recent = [...recent, makeMessage(17, 'assistant')];
+        state = { ...state, messages: recent };
+        await render();
+        await nextFrame();
+        assert.equal(latestUnread.count, 1);
+        closingDialog.setAttribute('data-closed', '');
+        await settle(() => latestUnread.count === 0, 'read cursor advances on data-closed');
+        closingDialog.remove();
+
+        const nativeDialog = document.createElement('dialog');
+        nativeDialog.setAttribute('open', '');
+        document.body.append(nativeDialog);
+        recent = [...recent, makeMessage(18, 'assistant')];
+        state = { ...state, messages: recent };
+        await render();
+        await nextFrame();
+        assert.equal(latestUnread.count, 1);
+        nativeDialog.removeAttribute('open');
+        await settle(() => latestUnread.count === 0, 'read cursor advances when native dialog closes');
+        nativeDialog.remove();
+
+        visible = false;
+        await render();
+        visible = true;
+        await render();
+        await nextFrame();
+        assert.equal(document.querySelector('.unread-divider'), null);
+        assert.equal(dividerScrolls, 0);
+        assert.equal(distanceFromBottom(), 0);
+        assert.equal(document.querySelector('.jump-latest'), null);
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        const blurredReplies = Array.from({ length: 6 }, (_, i) => makeMessage(19 + i, 'assistant'));
+        recent = [...recent, ...blurredReplies];
+        state = {
+          ...state,
+          messages: recent,
+          hiddenMessageCount: 1,
+          hiddenMessageIds: ['00000000-0000-4000-8000-000000007001'],
+        };
+        await render();
+        await nextFrame();
+        assert.equal(distanceFromBottom(), 0);
+        assert.equal(latestUnread.count, 6);
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await settle(() => latestUnread.count === 0, 'read cursor advances on refocus');
+        assert.equal(document.querySelector('.unread-divider'), null);
+        assert.equal(dividerScrolls, 0);
+        assert.equal(distanceFromBottom(), 0);
+
+        visible = false;
+        await render();
+        const awayReplies = Array.from({ length: 5 }, (_, i) => makeMessage(25 + i, 'assistant'));
+        recent = [...recent, ...awayReplies];
+        state = { ...state, messages: recent };
+        await render();
+        assert.equal(latestUnread.count, 5);
+        visible = true;
+        await render();
+        await nextFrame();
+        assert.equal(dividerScrolls, 1);
+        assert.equal(
+          document.querySelector('.unread-divider')?.nextElementSibling?.getAttribute('data-message-id'),
+          awayReplies[0].id,
+        );
+        state = {
+          ...state,
+          hiddenMessageCount: 2,
+          hiddenMessageIds: [
+            '00000000-0000-4000-8000-000000007001',
+            '00000000-0000-4000-8000-000000007002',
+          ],
+        };
+        await render();
+        await nextFrame();
+        assert.equal(dividerScrolls, 1);
+
+        await act(async () => {
+          scrollEl().scrollTop = 0;
+          scrollEl().dispatchEvent(new Event('scroll', { bubbles: true }));
+        });
+        await settle(() => Boolean(document.querySelector('[data-message-id="' + earlier[0].id + '"]')), 'earlier page loaded');
+        await act(async () => {
+          scrollEl().scrollTop = 135;
+          scrollEl().dispatchEvent(new Event('scroll', { bubbles: true }));
+        });
+        const anchorNode = () => document.querySelector('[data-message-id="' + earlier[1].id + '"]');
+        const offsetBeforeEpoch = anchorNode().getBoundingClientRect().top;
+        let finishReload = null;
+        reloadGate = (resolve) => { finishReload = resolve; };
+        const cappedIds = Array.from({ length: 150 }, (_, i) =>
+          '00000000-0000-4000-8000-' + String(5000 + i).padStart(12, '0'));
+        state = { ...state, hiddenMessageCount: 152, hiddenMessageIds: cappedIds };
+        await render();
+        await settle(() => Boolean(finishReload), 'capped epoch reload started');
+        await act(async () => finishReload());
+        await settle(() => Boolean(anchorNode()) && !document.querySelector('.history-loading'), 'capped epoch reload finished');
+        assert.equal(anchorNode().getBoundingClientRect().top, offsetBeforeEpoch);
+        assert.ok(distanceFromBottom() > 24);
+
+        const recentAnchor = () => document.querySelector('[data-message-id="' + recent[0].id + '"]');
+        await act(async () => {
+          scrollEl().scrollTop = 520;
+          scrollEl().dispatchEvent(new Event('scroll', { bubbles: true }));
+        });
+        const recentOffsetBeforeDrop = recentAnchor().getBoundingClientRect().top;
+        let finishSecondReload = null;
+        reloadGate = (resolve) => { finishSecondReload = resolve; };
+        state = { ...state, hiddenMessageCount: 153, hiddenMessageIds: cappedIds };
+        await render();
+        await settle(() => Boolean(finishSecondReload), 'second capped epoch reload started');
+        assert.equal(recentAnchor().getBoundingClientRect().top, recentOffsetBeforeDrop);
+        await act(async () => finishSecondReload());
+        await settle(() => Boolean(anchorNode()) && !document.querySelector('.history-loading'), 'second capped epoch reload finished');
+        assert.equal(recentAnchor().getBoundingClientRect().top, recentOffsetBeforeDrop);
+
+        const page = scrollEl().parentElement;
+        assert.equal(page.style.getPropertyValue('--chat-scrollbar-width'), '15px');
+        scrollbarWidth = 22;
+        for (const observer of observers) {
+          if (observer.targets.has(scrollEl())) observer.callback([], observer);
+        }
+        assert.equal(page.style.getPropertyValue('--chat-scrollbar-width'), '15px');
+        await nextFrame();
+        assert.equal(page.style.getPropertyValue('--chat-scrollbar-width'), '22px');
+
+        threadId = '00000000-0000-4000-8000-000000009002';
+        recent = Array.from({ length: 8 }, (_, i) => makeMessage(40 + i, i % 2 === 0 ? 'user' : 'assistant'));
+        state = {
+          ...state,
+          threadId,
+          messages: recent,
+          hasEarlierMessages: false,
+          hiddenMessageCount: 0,
+          hiddenMessageIds: [],
+        };
+        await render();
+        await nextFrame();
+        assert.equal(distanceFromBottom(), 0);
+        extraContentHeight = 300;
+        const column = scrollEl().firstElementChild;
+        for (const observer of observers) {
+          if (observer.targets.has(column)) observer.callback([], observer);
+        }
+        await nextFrame();
+        assert.equal(distanceFromBottom(), 0);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat removes a cached older reply quote when its target becomes hidden', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
