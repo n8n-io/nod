@@ -239,7 +239,9 @@ function providerDescription(provider: ModelProvider) {
     case 'openai':
       return 'ChatGPT Plus or Pro plan, or an API key';
     case 'anthropic':
-      return 'Claude Pro or Max plan through Claude Code, or an API key';
+      return offersSignIn('anthropic')
+        ? 'Claude Pro or Max plan through Claude Code, or an API key'
+        : 'Claude with an Anthropic API key';
     case 'google':
       return 'Gemini with an AI Studio key · Argon requires paid access';
     case 'openrouter':
@@ -753,6 +755,15 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     setKeyForm(!offersSignIn(provider));
     setPanel({ type: 'connect', provider, connectionId });
   }
+  const manageRefreshShown =
+    panel?.type === 'manage' &&
+    Boolean(models.error) &&
+    connections.some(
+      (connection) =>
+        connection.provider === panel.provider &&
+        models.errorPath === `/api/models/connections/${connection.id}/refresh` &&
+        connection.issue?.reason === models.error,
+    );
   const panelProvider = panel && 'provider' in panel ? panel.provider : null;
   return (
     <div className="model-settings">
@@ -905,9 +916,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                             {connection.managed
                               ? 'Server settings'
                               : connection.method === 'subscription'
-                                ? connection.provider === 'anthropic'
-                                  ? 'Claude plan'
-                                  : 'ChatGPT plan'
+                                ? modelSource(connection)
                                 : connection.method === 'oauth'
                                   ? 'Connected with sign-in'
                                   : usesServerAddress(connection.provider)
@@ -1212,9 +1221,9 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               )}
             </div>
           )}
-          {models.error && !(panel?.type === 'connect' && keyForm && !flow.signIn && keyError) && (
-            <Notice>{models.error}</Notice>
-          )}
+          {models.error &&
+            !(panel?.type === 'connect' && keyForm && !flow.signIn && keyError) &&
+            !manageRefreshShown && <Notice>{models.error}</Notice>}
         </DialogContent>
       </Dialog>
       <AlertDialog open={discard} onOpenChange={setDiscard}>

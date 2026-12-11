@@ -487,7 +487,8 @@ export function createModelService(options: {
       const value = row.managed ? options.bootstrap?.credentials[row.provider] : saved;
       const tag = credentialTag(value);
       const failed = failures(row, tag).sort(([, a], [, b]) => b.retryAt - a.retryAt);
-      const managedIssue = row.managed ? managedIssues.get(row.provider) : undefined;
+      const managedIssue =
+        row.managed && row.status !== 'connected' ? managedIssues.get(row.provider) : undefined;
       return {
         ...row,
         credentialTag: tag,
@@ -500,12 +501,14 @@ export function createModelService(options: {
           : {}),
         ...(failed.length
           ? {
-              issue: { reason: failed[0]![1].reason },
               issues: Object.fromEntries(failed.map(([id, item]) => [id, { reason: item.reason }])),
               retry: Object.fromEntries(failed.map(([id, item]) => [id, item.retryAt])),
             }
-          : managedIssue
-            ? { issue: managedIssue }
+          : {}),
+        ...(managedIssue
+          ? { issue: managedIssue }
+          : failed.length
+            ? { issue: { reason: failed[0]![1].reason } }
             : {}),
       };
     });
@@ -1093,11 +1096,20 @@ export function createModelService(options: {
     const value = credential(snapshot);
     if (!value) throw new ConnectionError('This model connection is unavailable.');
     const previous = JSON.stringify(snapshot);
-    const definitions = await catalog(snapshot.provider, snapshot.method, value, () =>
-      needsReconnect(id, snapshot),
-    );
-    if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
-      throw new ConnectionError('This connection has no supported models.');
+    let definitions: ModelDefinition[];
+    try {
+      definitions = await catalog(snapshot.provider, snapshot.method, value, () =>
+        needsReconnect(id, snapshot),
+      );
+      if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
+        throw new ConnectionError('This connection has no supported models.');
+    } catch (error) {
+      if (snapshot.managed && snapshot.status !== 'connected' && error instanceof ConnectionError) {
+        managedIssues.set(snapshot.provider, { reason: error.message });
+        await reload();
+      }
+      throw error;
+    }
     await store.change((state) => {
       const row = state.connections.find((item) => item.id === id);
       if (!row || JSON.stringify(row) !== previous)
@@ -1108,27 +1120,14 @@ export function createModelService(options: {
       row.label = connectionLabel(row.provider, row.method, value);
       selectDefault(state, row);
     }, signal);
+    if (snapshot.managed) managedIssues.delete(snapshot.provider);
     await reload();
   }
   async function refreshCatalog(id: string) {
     const row = rows.find((row) => row.id === id);
     if (!row) throw new ConnectionError('This model connection is unavailable.');
-    if (!row.managed) {
-      await read(id);
-      return updateCatalog(id);
-    }
-    try {
-      await updateCatalog(id);
-      managedIssues.delete(row.provider);
-    } catch (error) {
-      if (row.status !== 'connected')
-        managedIssues.set(row.provider, {
-          reason: error instanceof Error ? error.message : String(error),
-        });
-      throw error;
-    } finally {
-      await reload();
-    }
+    if (!row.managed) await read(id);
+    return updateCatalog(id);
   }
   function signInStatus(state: string) {
     const attempt = attempts.get(state);

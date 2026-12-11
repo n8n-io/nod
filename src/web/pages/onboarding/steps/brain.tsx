@@ -62,10 +62,12 @@ const providers = modelProviders.map((provider) => ({
 
 const common = providers.filter((item) => item.common);
 
-const hints: Partial<Record<ModelProvider, string>> = {
-  openai: 'Sign in with your ChatGPT Plus or Pro plan, no extra cost',
-  anthropic: 'Use your Claude Pro or Max plan through Claude Code',
-};
+function providerHint(provider: ModelProvider) {
+  if (provider === 'openai') return 'Sign in with your ChatGPT Plus or Pro plan, no extra cost';
+  if (provider === 'anthropic' && signsIn('anthropic'))
+    return 'Use your Claude Pro or Max plan through Claude Code';
+  return undefined;
+}
 
 const placeholders: Partial<Record<ModelProvider, string>> = {
   openai: 'sk-…',
@@ -781,8 +783,8 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                 <Logo provider={item.provider} />
                 <span className="ob-brain-provider-name">
                   {item.name}
-                  {!existing && hints[item.provider] && (
-                    <span className="ob-brain-provider-hint">{hints[item.provider]}</span>
+                  {!existing && providerHint(item.provider) && (
+                    <span className="ob-brain-provider-hint">{providerHint(item.provider)}</span>
                   )}
                 </span>
                 {existing && (
