@@ -3036,6 +3036,78 @@ test(
         assert.ok(!written[0]?.languageContext.userMessages.some((m) => m.text === pending));
       });
 
+      await t.test('a task check respects a pause committed during evaluation', async (t) => {
+        await waitFor(settledThread);
+        const previousChecks = dependencies.taskChecks;
+        dependencies.taskChecks = undefined;
+        const preferences = createPreferencesStore(db.pool, ownerId);
+        const before = await preferences.get();
+        await preferences.update({ proactivePaused: false });
+        const id = randomUUID();
+        const turnId = randomUUID();
+        const due = '2020-05-01T12:15:20.123Z';
+        const wakeCheck = { kind: 'file_exists', target: 'fixture.txt' };
+        t.after(async () => {
+          dependencies.taskChecks = previousChecks;
+          await preferences.update({ proactivePaused: before.proactivePaused });
+          await request('POST', `/api/tasks/${id}/stop`);
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE session_id=$1', [id]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [id]);
+        });
+        let enter!: () => void;
+        const entered = new Promise<void>((resolve) => {
+          enter = resolve;
+        });
+        let finish!: () => void;
+        const finished = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        const checker = createTasks({
+          pool: db.pool,
+          ownerId,
+          async evaluateWakeCheck() {
+            enter();
+            await finished;
+            return { changed: true };
+          },
+        });
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,finished_at) VALUES($1,$2,$3,$4,'task','Synthetic task','succeeded',true,now(),now())",
+          [turnId, ownerId, threadId, id],
+        );
+        await db.pool.query(
+          `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text,next_check,wake_check,activity_key)
+           VALUES($1,$2,$3,$1,'Synthetic task','File arrived','Waiting',$4,$5::jsonb,$6)`,
+          [id, ownerId, turnId, due, JSON.stringify(wakeCheck), `synthetic:${id}`],
+        );
+        const pending = checker.resumeDue(threadId);
+        try {
+          await Promise.race([
+            entered,
+            pending.then(() => assert.fail('Expected an in-flight check.')),
+          ]);
+          await preferences.update({ proactivePaused: true });
+        } finally {
+          finish();
+          await pending;
+        }
+        const stored = (
+          await db.pool.query('SELECT next_check,wake_check FROM tasks WHERE id=$1', [id])
+        ).rows[0];
+        assert.deepEqual(stored, { next_check: new Date(due), wake_check: wakeCheck });
+        const checks = () =>
+          db.pool.query(
+            "SELECT id FROM turns WHERE session_id=$1 AND source_id LIKE 'task-check:%'",
+            [id],
+          );
+        assert.equal((await checks()).rowCount, 0);
+        await preferences.update({ proactivePaused: false });
+        await checker.resumeDue(threadId);
+        const resumed = await checks();
+        assert.equal(resumed.rowCount, 1);
+        await waitFor(settled(resumed.rows[0].id));
+      });
+
       await t.test('a failed task check enqueue keeps its planned time', async (t) => {
         await waitFor(settledThread);
         const previousChecks = dependencies.taskChecks;

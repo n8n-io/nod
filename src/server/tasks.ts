@@ -56,6 +56,10 @@ const wakeCheck = z
     failures: z.number().int().min(0).max(10).optional(),
   })
   .strict();
+const taskCheckAllowed = (task: string) =>
+  `(${task}.activity_key IS NULL OR NOT EXISTS (
+    SELECT 1 FROM preferences p WHERE p.owner_id=${task}.owner_id AND p.proactive_paused
+  ))`;
 const credentialUrl = /(?<![\w/])(?:[a-z][a-z\d+.-]*:)?\/\/[^/\s?#<>]*@/iu;
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list') }).strict(),
@@ -780,7 +784,7 @@ export function createTasks(options: {
            SELECT t.id,t.next_check,t.wake_check,(SELECT u.id FROM turns u WHERE u.owner_id=t.owner_id AND u.session_id=t.session_id
              ORDER BY u.started_at DESC NULLS LAST,u.created_at DESC,u.id DESC LIMIT 1) AS turn_id
            FROM tasks t WHERE t.owner_id=$1 AND t.state='open' AND t.next_check<=now()
-             AND (t.activity_key IS NULL OR NOT EXISTS (SELECT 1 FROM preferences p WHERE p.owner_id=t.owner_id AND p.proactive_paused))
+             AND ${taskCheckAllowed('t')}
              AND EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=t.owner_id AND u.session_id=t.session_id AND u.thread_id=$2)
              AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=t.owner_id AND u.session_id=t.session_id
                AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))
@@ -840,6 +844,7 @@ export function createTasks(options: {
             const res = await client.query(
               `UPDATE tasks SET next_check=$3,wake_check=$4::jsonb,updated_at=now()
                WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$5
+                 AND ${taskCheckAllowed('tasks')}
                  AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
                    AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`,
               [row.id, ownerId, nextAt, JSON.stringify(nextWake), row.next_check],
@@ -861,6 +866,7 @@ export function createTasks(options: {
           const res = await client.query(
             `UPDATE tasks SET next_check=$3,wake_check=$4::jsonb,updated_at=now()
              WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$5
+               AND ${taskCheckAllowed('tasks')}
                AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
                  AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`,
             [row.id, ownerId, nextAt, JSON.stringify(nextWake), row.next_check],
@@ -875,6 +881,7 @@ export function createTasks(options: {
         const claimed = await client.query(
           `UPDATE tasks SET next_check=NULL,wake_check=NULL,updated_at=now()
            WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$3
+             AND ${taskCheckAllowed('tasks')}
              AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
                AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`,
           [row.id, ownerId, row.next_check],
