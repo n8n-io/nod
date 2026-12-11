@@ -19,16 +19,105 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { availablePort, execute } from './assets.mjs';
 
 const stateVersion = 1;
+const statusDllNotFound = 0xc0000135;
+const signedStatusDllNotFound = -1073741515;
 
-function toolEnvironment() {
+export const windowsVisualRuntimeFiles = Object.freeze([
+  'vcruntime140.dll',
+  'vcruntime140_1.dll',
+  'msvcp140.dll',
+]);
+
+export const windowsPostgresRequiredFiles = Object.freeze([
+  'initdb.exe',
+  'pg_ctl.exe',
+  'postgres.exe',
+  'libpq.dll',
+  'libintl-9.dll',
+  'libiconv-2.dll',
+  'icuuc67.dll',
+  'icuin67.dll',
+  'icudt67.dll',
+  'libssl-3-x64.dll',
+  'libcrypto-3-x64.dll',
+  'libxml2.dll',
+  'liblz4.dll',
+  'libzstd.dll',
+  'zlib1.dll',
+  ...windowsVisualRuntimeFiles,
+]);
+
+export function toolEnvironment(tools) {
   if (process.platform !== 'win32') return { PATH: '/usr/bin:/bin', HOME: homedir() };
   const environment = Object.fromEntries(
     ['SYSTEMROOT', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP'].flatMap((key) =>
       process.env[key] ? [[key, process.env[key]]] : [],
     ),
   );
-  environment.PATH = join(environment.SYSTEMROOT || 'C:\\Windows', 'System32');
+  const system32 = join(environment.SYSTEMROOT || 'C:\\Windows', 'System32');
+  environment.PATH = tools ? `${tools};${system32}` : system32;
   return environment;
+}
+
+function isDllNotFound(cause) {
+  return cause?.exitCode === statusDllNotFound || cause?.exitCode === signedStatusDllNotFound;
+}
+
+export async function missingWindowsPostgresFiles(tools, required = windowsPostgresRequiredFiles) {
+  let entries;
+  try {
+    entries = await readdir(tools, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return [...required];
+    return undefined;
+  }
+  const present = new Set(
+    entries
+      .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+      .map((entry) => entry.name.toLowerCase()),
+  );
+  return required.filter((file) => !present.has(file.toLowerCase()));
+}
+
+async function windowsRuntimeDiagnostic(tools, cause) {
+  if (process.platform !== 'win32' || !tools) return undefined;
+  const dllNotFound = isDllNotFound(cause);
+  const missing = await missingWindowsPostgresFiles(tools);
+  if (dllNotFound) {
+    if (missing?.length) {
+      const missingVisual = missing.some((file) => windowsVisualRuntimeFiles.includes(file));
+      return {
+        reason: `Required Windows runtime files are missing from postgres/bin (${missing.join(', ')}; 0xC0000135 STATUS_DLL_NOT_FOUND). Reinstall Nod and try again.`,
+        details: `Windows exit code 0xC0000135 (STATUS_DLL_NOT_FOUND): missing files in postgres/bin: ${missing.join(', ')}.${missingVisual ? ' Reinstall Nod or install the Microsoft Visual C++ Redistributable (x64), then retry.' : ' Reinstall Nod or check whether security software quarantined files in the Nod folder.'}`,
+      };
+    }
+    if (missing === undefined)
+      return {
+        reason:
+          'Windows could not load a required library (0xC0000135, STATUS_DLL_NOT_FOUND). Reinstall Nod and try again.',
+        details:
+          'Windows exit code 0xC0000135 (STATUS_DLL_NOT_FOUND): Windows could not load a required DLL and Nod could not inspect postgres/bin. Reinstall Nod or check folder permissions and security software.',
+      };
+    return {
+      reason:
+        'Windows could not load a required library (0xC0000135, STATUS_DLL_NOT_FOUND). Check whether security software blocked files in the Nod folder, or reinstall Nod and try again.',
+      details:
+        'Windows exit code 0xC0000135 (STATUS_DLL_NOT_FOUND): all required files are present in postgres/bin, but Windows could not load a required DLL. Check whether antivirus or security software blocked a library, or reinstall Nod.',
+    };
+  }
+  if (!missing?.length) return undefined;
+  const missingCore = missing.filter((file) => !windowsVisualRuntimeFiles.includes(file));
+  const missingVisual = missing.filter((file) => windowsVisualRuntimeFiles.includes(file));
+  const system32 = join(process.env.SYSTEMROOT || 'C:\\Windows', 'System32');
+  const unavailableVisual = missingVisual.length
+    ? ((await missingWindowsPostgresFiles(system32, missingVisual)) ?? [])
+    : [];
+  const effectiveMissing = [...missingCore, ...unavailableVisual];
+  if (!effectiveMissing.length) return undefined;
+  return {
+    reason: `Required Windows runtime files are missing from postgres/bin (${effectiveMissing.join(', ')}). Reinstall Nod and try again.`,
+    details: `Missing required Windows PostgreSQL files in postgres/bin: ${effectiveMissing.join(', ')}.${unavailableVisual.length ? ' Reinstall Nod or install the Microsoft Visual C++ Redistributable (x64), then retry.' : ' Reinstall Nod or check whether security software quarantined files in the Nod folder.'}`,
+  };
 }
 
 async function exists(path) {
@@ -89,8 +178,17 @@ const requiredSpace = 256 * 1024 * 1024;
 function failure(code, message, cause, details) {
   return Object.assign(new Error(message, { cause }), {
     code,
-    details: [cause?.details || cause?.stack || cause?.message, details].filter(Boolean).join('\n'),
+    ...(details ? { details } : {}),
   });
+}
+
+function databaseFailure(code, message, cause, { diagnostic, details } = {}) {
+  return failure(
+    code,
+    diagnostic ? `${message} ${diagnostic.reason}` : message,
+    cause,
+    [diagnostic?.details, details].filter(Boolean).join('\n') || undefined,
+  );
 }
 
 async function checkSpace(path, bytes = 0, purpose = 'for its database') {
@@ -189,7 +287,6 @@ async function stopLeftover({ data, password, pgCtl, env, signal }) {
 export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
   const root = join(resolve(dataRoot), 'database');
   const statePath = join(root, 'state.json');
-  const env = toolEnvironment();
   await mkdir(root, { recursive: true, mode: 0o700 });
   for (const entry of await readdir(root))
     if (/\.[a-f0-9]{12}\.(?:tmp|password)$/.test(entry))
@@ -208,6 +305,7 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
   const data = join(nativeRoot, 'data');
   const log = join(nativeRoot, 'postgres.log');
   const tools = await nativePath(join(resolve(resourcesPath), 'postgres', 'bin'));
+  const env = toolEnvironment(tools);
   const tool = (name) => join(tools, process.platform === 'win32' ? `${name}.exe` : name);
   const pgCtl = tool('pg_ctl');
   if (!(await exists(join(data, 'PG_VERSION')))) {
@@ -249,7 +347,13 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
       await rm(temporary, { recursive: true, force: true }).catch(() => {});
       signal?.throwIfAborted();
       await checkSpace(root);
-      throw failure('NOD_DATABASE_SETUP_FAILED', 'Nod could not create its database.', cause);
+      const diagnostic = await windowsRuntimeDiagnostic(tools, cause);
+      throw databaseFailure(
+        'NOD_DATABASE_SETUP_FAILED',
+        'Nod could not create its database.',
+        cause,
+        { diagnostic },
+      );
     } finally {
       await rm(passwordFile, { force: true });
     }
@@ -313,16 +417,17 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
     } catch (cause) {
       signal?.throwIfAborted();
       const details = await logTail(log);
-      if (attempt < 3) {
+      const diagnostic = await windowsRuntimeDiagnostic(tools, cause);
+      if (!diagnostic && attempt < 3) {
         await stopLeftover({ data, password: state.password, pgCtl, env, signal }).catch(() => {});
         continue;
       }
       await checkSpace(root);
-      throw failure(
+      throw databaseFailure(
         'NOD_DATABASE_START_FAILED',
         'Nod could not start its database.',
         cause,
-        details,
+        { diagnostic, details },
       );
     }
   }
