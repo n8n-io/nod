@@ -33,6 +33,7 @@ const boundedToken = /^[A-Za-z0-9_.:-]{1,64}$/;
 const boundedDetailKeys = ['last_code', 'last_kind', 'last_operation', 'last_status', 'attempts'];
 const permissionStates = new Set(['granted', 'denied', 'not_required', 'unknown']);
 const permissionState = (value) => (permissionStates.has(value) ? value : 'unknown');
+const validPid = (value) => Number.isInteger(value) && value > 0;
 const needsFocus = (error) =>
   focusRefusal.test(error.message) ||
   (error.delivery === 'not_delivered' &&
@@ -395,6 +396,7 @@ export function createComputerHelper({
   platform = process.platform,
   sandboxed = false,
   requestPermission,
+  processCommand = (pid) => output('/bin/ps', ['-o', 'comm=', '-p', String(pid)]),
   ownerIdleSeconds = 1,
   ownerWaitMs = 15_000,
   lingerMs = 2000,
@@ -654,16 +656,22 @@ export function createComputerHelper({
   let session;
 
   function chromium(pid) {
-    if (platform !== 'darwin') return false;
+    if (platform !== 'darwin' || !validPid(pid)) return false;
     if (!chromiumApps.has(pid))
       chromiumApps.set(
         pid,
-        output('/bin/ps', ['-o', 'comm=', '-p', String(pid)]).then(async (path) => {
-          const bundle = path.trim().match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1];
-          if (!bundle) return false;
-          const frameworks = await readdir(join(bundle, 'Contents', 'Frameworks')).catch(() => []);
-          return frameworks.some((name) => chromiumFrameworks.test(name));
-        }),
+        Promise.resolve()
+          .then(() => processCommand(pid))
+          .then(async (path) => {
+            const bundle = String(path ?? '')
+              .trim()
+              .match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1];
+            if (!bundle) return false;
+            const frameworks = await readdir(join(bundle, 'Contents', 'Frameworks')).catch(
+              () => [],
+            );
+            return frameworks.some((name) => chromiumFrameworks.test(name));
+          }),
       );
     return chromiumApps.get(pid);
   }
@@ -834,24 +842,37 @@ export function createComputerHelper({
     else unframe();
   }
 
-  async function optionalWindow(target, required) {
+  async function optionalWindow(request, target, required) {
     try {
       return { window: await windowOf(target) };
     } catch (error) {
-      if (required || !inventoryUnstableError(error)) throw error;
+      if (!inventoryUnstableError(error)) throw error;
+      if (
+        required ||
+        (platform === 'darwin' && (!validPid(request.pid) || (await chromium(request.pid))))
+      )
+        throw error;
       return { windowError: error };
     }
   }
 
   async function act(request, args, { input, found, front = false, ready } = {}) {
     const target = { app: request.app, bundle: request.bundle, window: request.window };
-    const { window, windowError } = found ?? (await optionalWindow(target, front));
+    const { window, windowError } = found ?? (await optionalWindow(request, target, front));
     const inFront = window && (front || (await chromium(window.pid)));
     if (!inFront)
       try {
         return await guarded(request, args, input);
       } catch (error) {
-        if (!window) throw windowError && needsFocus(error) ? windowError : error;
+        if (!window) {
+          if (windowError && needsFocus(error))
+            throw Object.assign(new Error(`${error.message} (${windowError.message})`), {
+              kind: error.kind,
+              delivery: error.delivery,
+              details: windowError.details,
+            });
+          throw error;
+        }
         if (!needsFocus(error)) throw error;
       }
     if (inFront) stale.add(target.window);
@@ -913,6 +934,7 @@ export function createComputerHelper({
     const target = { app: request.app, bundle: request.bundle, window: request.window };
     const field = request.role === 'textfield';
     const resolved = await optionalWindow(
+      request,
       target,
       platform === 'win32' ||
         pasteRoles.has(request.role) ||

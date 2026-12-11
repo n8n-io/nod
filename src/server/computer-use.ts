@@ -478,7 +478,7 @@ export function createComputerUse(
       const existing = current.get(key);
       current.set(
         key,
-        existing && !value.windowId && existing.windowId
+        existing && !value.menu && !existing.menu && !value.windowId && existing.windowId
           ? { ...value, windowId: existing.windowId, window: value.window || existing.window }
           : value,
       );
@@ -674,13 +674,14 @@ export function createComputerUse(
     }
     if (targeted.has(action)) {
       const found = targetOf(root, input.ref!, keptOut);
+      if (!found.menu && !found.windowId)
+        throw new IntegrationError(
+          `Nod does not know which window holds that ${found.app} control. Take a new snapshot.`,
+          409,
+        );
       const node = await live(found, input.ref!, signal);
       const app = await appFor(root, found.pid!, keptOut, true, signal);
-      const chosen = found.menu
-        ? undefined
-        : (found.windowId ?? shownWindow(await windowsOf(app, signal))?.id);
-      if (!chosen && !found.menu)
-        throw new IntegrationError(`${found.app} has no open window.`, 409);
+      const chosen = found.menu ? undefined : found.windowId;
       return {
         ...input,
         app: { bundle: found.bundle, name: found.app },
@@ -689,7 +690,7 @@ export function createComputerUse(
           ? { replacesText: replacesText(action, node, selectedByNod(root, found.bundle)) }
           : {}),
         ...(action !== 'COMPUTER_FOCUS'
-          ? await windowContext(app, chosen, signal, false, !chosen && found.menu, {
+          ? await windowContext(app, chosen, signal, false, found.menu, {
               role: found.role,
               name: found.name,
             })
@@ -972,6 +973,7 @@ export function createComputerUse(
             ref: prepared.ref,
             app: found.app,
             bundle: found.bundle,
+            ...(found.pid !== undefined ? { pid: found.pid } : {}),
             role: found.role,
             control: { role: found.role, name: found.name },
             ...(prepared.windowBinding
@@ -1017,6 +1019,7 @@ export function createComputerUse(
           op: 'key',
           keys: prepared.keys,
           ...scope,
+          pid: app.pid,
           expected: prepared.windowBinding!.state,
           expectedFocus: prepared.windowBinding!.focus,
           noSecureFocus: true,
