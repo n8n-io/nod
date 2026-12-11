@@ -39,8 +39,31 @@ export const messageInput = z
     threadId: z.uuid().optional(),
     chatClearedAt: z.iso.datetime().nullable().optional(),
     verificationRequestId: z.uuid().optional(),
+    replyIn: z.enum(['web', 'chat']).optional(),
   })
   .strict();
+
+export function checkReplyIn(
+  replyIn: 'web' | 'chat' | undefined,
+  input: { questionAnswer?: unknown; approvalAnswer?: unknown; cardChoice?: unknown },
+) {
+  if (replyIn === 'chat' && (input.questionAnswer || input.approvalAnswer || input.cardChoice))
+    throw invalid('Send answers, approvals and choices without replyIn.');
+}
+
+export async function replyChannel(
+  dependencies: Pick<AppDependencies, 'ownerChannel'>,
+  replyIn: 'web' | 'chat' | undefined,
+) {
+  if (replyIn !== 'chat') return 'web';
+  const channel = await dependencies.ownerChannel?.();
+  if (!channel || channel === 'web')
+    throw Object.assign(
+      new Error('Write to Nod from Telegram or WhatsApp first, so it knows where to reply.'),
+      { statusCode: 409, retryable: false },
+    );
+  return channel;
+}
 
 const conflict = () =>
   Object.assign(
@@ -121,7 +144,7 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
       }
       if (!recording) throw invalid('Choose an audio recording.');
       validateRequestText(rawMessage);
-      const input = messageInput
+      const { replyIn, ...input } = messageInput
         .extend({ clientMessageId: z.uuid(), threadId: z.uuid() })
         .refine((value) => !value.approvalAnswer && !value.cardChoice)
         .refine(
@@ -132,6 +155,7 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
               !value.verificationRequestId),
         )
         .parse(rawMessage);
+      checkReplyIn(replyIn, input);
       active.set(controller, input.threadId);
       if (input.text.trim().toLowerCase() === '/clear')
         throw invalid('Send /clear as a text message without a recording.');
@@ -261,6 +285,7 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
           `Connect an AI provider in ${appPages['/settings/models']} before sending a message.`,
         );
       signal.throwIfAborted();
+      const channel = await replyChannel(dependencies, replyIn);
       submitting = true;
       const submitted = await (dependencies.submitMessage ?? submitUserMessage)(
         text,
@@ -269,7 +294,7 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
           ...input,
           displayText,
           audioCaption: input.text,
-          channel: 'web',
+          channel,
           stopSignal: arrival,
           prepareAttachments: async (client, threadId) => {
             signal.throwIfAborted();
