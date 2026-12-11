@@ -34,6 +34,9 @@ import {
   feishuChoiceCard,
   feishuChosenLabel,
   feishuLocale,
+  feishuProgressCard,
+  feishuProgressDone,
+  feishuProgressOpen,
   feishuTap,
   feishuTapText,
   type FeishuLocale,
@@ -86,6 +89,30 @@ export type FeishuChannel = {
   rawClient: {
     im: {
       v1: {
+        message: {
+          list(payload: {
+            params: {
+              container_id_type: 'chat';
+              container_id: string;
+              sort_type: 'ByCreateTimeDesc';
+              page_size: number;
+              card_msg_content_type: 'user_card_content';
+            };
+          }): Promise<
+            | {
+                data?: {
+                  items?: {
+                    message_id?: string;
+                    parent_id?: string;
+                    msg_type?: string;
+                    sender?: { sender_type: string };
+                    body?: { content: string };
+                  }[];
+                };
+              }
+            | undefined
+          >;
+        };
         messageResource: {
           get(payload: {
             params: { type: string };
@@ -275,7 +302,7 @@ export function createFeishuTransport(options: {
     ...(configured ? { accountId: values.appId } : {}),
     allowedSenderIds: configured ? [values.allowedOpenId] : [],
     ...(configured ? { available: false } : {}),
-    ...(upgraded ? { buttons: true, supportsAttachments: true } : {}),
+    ...(upgraded ? { buttons: true, supportsAttachments: true, liveProgress: true } : {}),
   };
   const incoming: (
     | { kind: 'message'; value: InboundMessage }
@@ -287,6 +314,7 @@ export function createFeishuTransport(options: {
   const secrets = [values.appSecret];
   const reactions = upgraded;
   const cards = new Map<string, object>();
+  const progressCards = new Map<string, string>();
   const createChannel: (options: LarkChannelOptions) => FeishuChannel =
     options.createChannel ?? createLarkChannel;
   let client: FeishuChannel | undefined;
@@ -663,6 +691,70 @@ export function createFeishuTransport(options: {
       }
       if (!ids[0]) throw new Error('Feishu delivery was not confirmed.');
       return { id: ids[0], ids };
+    },
+    async progress(input) {
+      target(input);
+      if (!/^om_[A-Za-z0-9_-]+$/.test(input.messageId))
+        throw new Error('The Feishu message is unavailable.');
+      if (!upgraded) throw new Error('Feishu progress is unavailable.');
+      const current = sender();
+      try {
+        input.signal.throwIfAborted();
+        let card = progressCards.get(input.messageId);
+        if (!card) {
+          const items =
+            (
+              await current.rawClient.im.v1.message.list({
+                params: {
+                  container_id_type: 'chat',
+                  container_id: input.threadId,
+                  sort_type: 'ByCreateTimeDesc',
+                  page_size: 20,
+                  card_msg_content_type: 'user_card_content',
+                },
+              })
+            )?.data?.items ?? [];
+          card = items.find((item) => {
+            if (
+              item.sender?.sender_type !== 'app' ||
+              item.msg_type !== 'interactive' ||
+              item.parent_id !== input.messageId ||
+              !item.message_id
+            )
+              return false;
+            try {
+              return feishuProgressOpen(JSON.parse(item.body?.content ?? ''));
+            } catch {
+              return false;
+            }
+          })?.message_id;
+        }
+        input.signal.throwIfAborted();
+        if (input.status === null) {
+          if (!card) return;
+          const locale = feishuLocale(await options.locale?.().catch(() => undefined));
+          input.signal.throwIfAborted();
+          await current.updateCard(card, feishuProgressDone(locale));
+          progressCards.delete(input.messageId);
+          return;
+        }
+        if (card) await current.updateCard(card, feishuProgressCard(input.status));
+        else {
+          const sent = await current.send(
+            input.threadId,
+            { card: feishuProgressCard(input.status) },
+            { replyTo: input.messageId },
+          );
+          if (!sent.messageId) throw new Error('Feishu progress was not confirmed.');
+          card = sent.messageId;
+        }
+        progressCards.delete(input.messageId);
+        progressCards.set(input.messageId, card);
+        if (progressCards.size > 200) progressCards.delete(progressCards.keys().next().value!);
+      } catch (error) {
+        if (input.signal.aborted) throw error;
+        throw feishuFailure('Feishu progress', error, secrets);
+      }
     },
     async react(input) {
       target(input);

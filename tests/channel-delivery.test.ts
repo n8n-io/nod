@@ -34,6 +34,7 @@ import {
   feishuChoiceCard,
   feishuChosenLabel,
   feishuLocale,
+  feishuProgressCard,
   feishuTap,
   feishuTapText,
 } from '../src/providers/feishu/cards.ts';
@@ -2074,6 +2075,13 @@ function feishuFixture(
   const handlers = new Map<string, (event: unknown) => unknown>();
   const updates: { messageId: string; card: object }[] = [];
   const fetched: Record<string, object> = {};
+  const listed: {
+    message_id: string;
+    parent_id: string;
+    msg_type: string;
+    sender: { sender_type: string };
+    body: { content: string };
+  }[] = [];
   type Item = {
     message: string;
     reaction_id: string;
@@ -2136,6 +2144,12 @@ function feishuFixture(
         rawClient: {
           im: {
             v1: {
+              message: {
+                list: async () => {
+                  requests.push('history');
+                  return { data: { items: listed } };
+                },
+              },
               messageReaction: {
                 list: async ({ path }: { path: { message_id: string } }) => {
                   requests.push('list');
@@ -2201,7 +2215,19 @@ function feishuFixture(
     }) as Promise<
       { toast?: { content: string }; card?: { type: string; data: object } } | undefined
     >;
-  return { transport, receive, react, bot, reactions, requests, store, tap, updates, fetched };
+  return {
+    transport,
+    receive,
+    react,
+    bot,
+    reactions,
+    requests,
+    store,
+    tap,
+    updates,
+    fetched,
+    listed,
+  };
 }
 
 test('only Feishu THUMBSUP and ThumbsDown become the reactions that answer approvals', () => {
@@ -2253,6 +2279,86 @@ test('Feishu buttons carry only the answer, never the approval, and follow the o
   assert.doesNotMatch(JSON.stringify(answered), /"tag":"button"/);
   assert.match(JSON.stringify(answered), /已选择：Submit form/);
   assert.match(JSON.stringify(answered), /\*\*synthetic\*\*/);
+});
+
+test('Feishu shows progress in its own card under the first message and closes it when work stops', async () => {
+  const sent: { card?: object; replyTo?: string }[] = [];
+  const send: FeishuChannel['send'] = async (_to, input, options) => {
+    sent.push({ card: 'card' in input ? input.card : undefined, replyTo: options?.replyTo });
+    return { messageId: `om_progress_${sent.length}` };
+  };
+  const target = {
+    channelId: 'feishu',
+    accountId: 'cli_fixture',
+    threadId: 'oc_private',
+    messageId: 'om_first',
+    text: 'I will check the form.',
+    signal: new AbortController().signal,
+  };
+  const feishu = feishuFixture(send, undefined, '2', { locale: async () => 'zh-CN' });
+  assert.equal(feishu.transport.channels[0]!.liveProgress, true);
+  await feishu.transport.progress!({ ...target, status: 'Checking the **form**' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.replyTo, 'om_first');
+  assert.match(
+    JSON.stringify(sent[0]!.card),
+    /"tag":"plain_text","content":"⏳ Checking the \*\*form\*\*"/,
+  );
+  await feishu.transport.progress!({ ...target, status: 'Using Gmail' });
+  assert.equal(sent.length, 1);
+  assert.equal(feishu.updates.at(-1)!.messageId, 'om_progress_1');
+  assert.match(JSON.stringify(feishu.updates.at(-1)!.card), /Using Gmail/);
+  await feishu.transport.progress!({ ...target, status: null });
+  assert.equal(sent.length, 1);
+  assert.match(JSON.stringify(feishu.updates.at(-1)!.card), /已结束/);
+  assert.equal(feishuFixture(send).transport.channels[0]!.liveProgress, undefined);
+});
+
+test('a restarted Feishu transport finds its open progress card instead of sending another', async () => {
+  const sent: object[] = [];
+  const send: FeishuChannel['send'] = async (_to, input) => {
+    sent.push(input);
+    return { messageId: 'om_new_card' };
+  };
+  const target = {
+    channelId: 'feishu',
+    accountId: 'cli_fixture',
+    threadId: 'oc_private',
+    messageId: 'om_first',
+    text: 'I will check the form.',
+    signal: new AbortController().signal,
+  };
+  const open = (fixture: ReturnType<typeof feishuFixture>) =>
+    fixture.listed.push(
+      {
+        message_id: 'om_reply',
+        parent_id: 'om_first',
+        msg_type: 'post',
+        sender: { sender_type: 'app' },
+        body: { content: '{}' },
+      },
+      {
+        message_id: 'om_old_card',
+        parent_id: 'om_first',
+        msg_type: 'interactive',
+        sender: { sender_type: 'app' },
+        body: { content: JSON.stringify(feishuProgressCard('Old step')) },
+      },
+    );
+  const closing = feishuFixture(send, undefined, '2');
+  open(closing);
+  await closing.transport.progress!({ ...target, status: null });
+  assert.equal(closing.updates[0]!.messageId, 'om_old_card');
+  assert.match(JSON.stringify(closing.updates[0]!.card), /Finished/);
+  const continuing = feishuFixture(send, undefined, '2');
+  open(continuing);
+  await continuing.transport.progress!({ ...target, status: 'New step' });
+  assert.equal(continuing.updates[0]!.messageId, 'om_old_card');
+  assert.match(JSON.stringify(continuing.updates[0]!.card), /New step/);
+  const empty = feishuFixture(send, undefined, '2');
+  await empty.transport.progress!({ ...target, status: null });
+  assert.deepEqual(empty.updates, []);
+  assert.deepEqual(sent, []);
 });
 
 test('Feishu sends reply files after the text and reports the ones Feishu refuses', async () => {
@@ -2705,6 +2811,73 @@ test(
     });
     await channels.drain();
     assert.deepEqual(reacted, [[question, '👍']]);
+    await channels.close();
+  },
+);
+
+test(
+  'the service shows Feishu progress under a short first message and closes it when work stops',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { pool, create, reply } = await outboxFixture(t, undefined, 'feishu');
+    const cards: { card: object; replyTo?: string }[] = [];
+    let sent = 0;
+    const feishu = feishuFixture(
+      async (_to, input, options) => {
+        sent++;
+        if ('card' in input) cards.push({ card: input.card, replyTo: options?.replyTo });
+        return { messageId: `om_nod_${sent}` };
+      },
+      undefined,
+      '2',
+    );
+    let work: LiveWork[] = [];
+    const channels = await create({ transport: feishu.transport, activity: async () => work });
+    await channels.drain();
+    feishu.receive('om_request', 'Check the synthetic form');
+    await channels.drain();
+    const { turn_id: turnId, channel } = (
+      await pool.query(
+        'SELECT i.turn_id,u.channel FROM channel_inbox i JOIN turns u ON u.id=i.turn_id WHERE i.source_id=$1',
+        ['channel:feishu:cli_fixture:om_request'],
+      )
+    ).rows[0];
+    await pool.query("UPDATE turns SET status='running' WHERE id=$1", [turnId]);
+    const first = randomUUID();
+    await reply(turnId, 'I will check the synthetic form.', first, 0);
+    await channels.drain();
+    await until(
+      async () =>
+        (
+          await pool.query("SELECT 1 FROM channel_outbox WHERE message_id=$1 AND state='sent'", [
+            first,
+          ])
+        ).rowCount === 1,
+    );
+    const now = new Date().toISOString();
+    work = [
+      {
+        messageId: first,
+        turnId,
+        channel,
+        taskId: null,
+        title: null,
+        step: 'Checking the form',
+        site: null,
+        since: now,
+        quietSince: now,
+        doing: 'model',
+      },
+    ];
+    await channels.drain();
+    await until(() => cards.length === 1);
+    assert.equal(cards[0]!.replyTo, 'om_nod_1');
+    assert.match(JSON.stringify(cards[0]!.card), /Checking the form/);
+    work = [];
+    await channels.drain();
+    await until(() => feishu.updates.length === 1);
+    assert.match(JSON.stringify(feishu.updates[0]!.card), /Finished/);
+    assert.equal(cards.length, 1);
     await channels.close();
   },
 );

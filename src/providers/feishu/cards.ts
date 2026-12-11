@@ -24,7 +24,50 @@ const notes = {
   chosen: { zh: '已选择：', en: 'Chosen: ' },
   answered: { zh: '已在别处回答', en: 'Answered elsewhere' },
   expired: { zh: '已过期', en: 'Expired' },
+  finished: { zh: '已结束', en: 'Finished' },
 };
+
+export function feishuProgressCard(status: string) {
+  return {
+    schema: '2.0',
+    config: { update_multi: true },
+    body: {
+      elements: [
+        {
+          tag: 'div',
+          element_id: 'nod_progress',
+          text: { tag: 'plain_text', content: `⏳ ${status}` },
+        },
+      ],
+    },
+  };
+}
+
+export function feishuProgressDone(locale: FeishuLocale) {
+  return {
+    schema: '2.0',
+    config: { update_multi: true },
+    body: {
+      elements: [
+        {
+          tag: 'div',
+          element_id: 'nod_progress_done',
+          text: {
+            tag: 'plain_text',
+            content: notes.finished[locale],
+            text_color: 'grey',
+            text_size: 'notation',
+          },
+        },
+      ],
+    },
+  };
+}
+
+export function feishuProgressOpen(card: unknown) {
+  const elements = (card as Partial<Card> | undefined)?.body?.elements;
+  return Array.isArray(elements) && elements.some((item) => item.element_id === 'nod_progress');
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function feishuLocale(locale: string | null | undefined): FeishuLocale {
