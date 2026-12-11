@@ -38,6 +38,24 @@ const artifactReadFailures = new Map([
   ['missing_base', 'The workspace file operation failed (workspace directory missing).'],
 ]);
 
+function artifactReadRequest(id: string, path: string, maxBytes: number) {
+  const base = `/workspace/${threadIdentity(id)}`;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
+    throw new Error('The artifact size limit is invalid.');
+  return { base, path: posix.relative(base, workspaceFile(id, path)), maxBytes };
+}
+
+function artifactReadResult(stdout: Buffer, maxBytes: number, identity?: string) {
+  const line = stdout.indexOf(10);
+  const header = stdout.subarray(0, Math.max(line, 0)).toString();
+  if (line < 0 || line > 1024 || (identity !== undefined && header !== identity))
+    throw new Error('The workspace file changed while it was read.');
+  const size = Number(header.split(':')[2]);
+  if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes)
+    throw new Error('The workspace file operation failed.');
+  return { header, size, data: stdout.subarray(line + 1) };
+}
+
 export const artifactReadProgram = `import os,sys,json,stat
 r=json.load(sys.stdin)
 fds=[]
@@ -63,7 +81,7 @@ try:
  if offset>info.st_size: raise ValueError()
  identity='%d:%d:%d:%d:%d'%(info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
  if r.get('identity') not in (None,identity): raise ValueError()
- want=min(${artifactChunk},info.st_size-offset)
+ want=0 if r.get('sizeOnly') else min(${artifactChunk},info.st_size-offset)
  data=bytearray()
  while len(data)<want:
   chunk=os.pread(fd,want-len(data),offset+len(data))
@@ -353,12 +371,20 @@ export function createCommandWorkspace(options: {
         throw error;
       }
     },
+    async artifactSize(id, path, maxBytes) {
+      const request = artifactReadRequest(id, path, maxBytes);
+      const { stdout } = await helper(
+        id,
+        artifactReadProgram,
+        { ...request, offset: 0, sizeOnly: true },
+        { maxBytes: 1024 },
+      );
+      const { size, data } = artifactReadResult(stdout, maxBytes);
+      if (data.byteLength) throw new Error('The workspace file operation failed.');
+      return size;
+    },
     async readArtifact(id, path, maxBytes) {
-      threadIdentity(id);
-      if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
-        throw new Error('The artifact size limit is invalid.');
-      const base = `/workspace/${id}`;
-      const target = posix.relative(base, workspaceFile(id, path));
+      const request = artifactReadRequest(id, path, maxBytes);
       const chunks: Buffer[] = [];
       let identity: string | undefined;
       let offset = 0;
@@ -367,20 +393,13 @@ export function createCommandWorkspace(options: {
         const { stdout } = await helper(
           id,
           artifactReadProgram,
-          { base, path: target, maxBytes, offset, identity },
+          { ...request, offset, identity },
           { maxBytes: artifactChunk + 1024 },
         );
-        const line = stdout.indexOf(10);
-        const header = stdout.subarray(0, Math.max(line, 0)).toString();
-        if (line < 0 || line > 1024 || (identity !== undefined && header !== identity))
-          throw new Error('The workspace file changed while it was read.');
+        const { header, size: total, data } = artifactReadResult(stdout, maxBytes, identity);
         identity = header;
-        size = Number(header.split(':')[2]);
-        const data = stdout.subarray(line + 1);
+        size = total;
         if (
-          !Number.isSafeInteger(size) ||
-          size < 0 ||
-          size > maxBytes ||
           data.byteLength > Math.min(artifactChunk, size - offset, maxBytes - offset) ||
           (!data.byteLength && offset < size)
         )

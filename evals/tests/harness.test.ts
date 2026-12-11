@@ -3696,7 +3696,12 @@ test('the stack records tool calls, model usage and the main prompts of every tu
     ['tool_end', 'memory', 'succeeded', '-'],
     ['tool_start', 'delegate', { title: 'Part', instruction: 'Do one part.' }],
     ['model_usage', 'child'],
-    ['tool_end', 'delegate', 'succeeded', 'The subagent finished without an answer.'],
+    [
+      'tool_end',
+      'delegate',
+      'succeeded',
+      { verifiedFile: null, answer: 'The subagent finished without an answer.' },
+    ],
   ]);
 });
 

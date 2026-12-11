@@ -57,6 +57,7 @@ import {
 } from './prompt.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { shorten } from '../shared/text.ts';
+import { fileBytes } from '../shared/files.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
 import { connectedTools, mcpNamespaces, nodTools, normalizePresentationInput } from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
@@ -1336,8 +1337,15 @@ export function createAgentRuntime(dependencies: {
           if (host) sites.set(browserId, host);
         },
       };
-      const delegate = async (title: string, instruction: string) => {
+      const delegate = async (title: string, instruction: string, outputFile?: string) => {
         assertActive();
+        if (
+          outputFile !== undefined &&
+          (outputFile.includes('\\') ||
+            outputFile.includes('\0') ||
+            outputFile.split('/').some((part) => !part || part === '.' || part === '..'))
+        )
+          throw new Error('Use a relative file path inside the subagent workspace.');
         const runId = randomUUID();
         const childBrowser = runId;
         const source: ExecutionScope = {
@@ -1347,6 +1355,7 @@ export function createAgentRuntime(dependencies: {
           browserId: childBrowser,
         };
         const childPath = `${workspace.path}/.nod/runs/${runId}`;
+        const requestedPath = outputFile === undefined ? undefined : `${childPath}/${outputFile}`;
         const childWorkspace = withFolders(workspace, workspace.path, [childPath]);
         let browsed = false;
         let answer = '';
@@ -1473,21 +1482,16 @@ export function createAgentRuntime(dependencies: {
           children.add(child);
           assertActive();
           await child.prompt(
-            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps. When fetch_content cannot read a site the task names, open it in the browser before you report; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
+            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps. When fetch_content cannot read a site the task names, open it in the browser before you report; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there.${requestedPath ? ` Save the requested file at ${JSON.stringify(requestedPath)} before answering.` : ''} The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
             [],
           );
           const childFailure = childProgress.failure(dependencies.redactError ?? String);
           if (childFailure) throw childFailure;
-          if (childTimedOut && !stopped) {
-            completed = true;
-            return (
-              collectedAnswer() ||
-              `Timed out after ${Math.round(childTimeoutMs / 1000)}s while working on "${title}". Use what other subagents found or try one quick lookup.`
-            );
+          if (!childTimedOut || stopped) {
+            if (failure) throw new Error(`The subagent model request failed: ${failure}`);
+            if (incomplete) throw new Error('The subagent response was incomplete.');
+            assertActive();
           }
-          if (failure) throw new Error(`The subagent model request failed: ${failure}`);
-          if (incomplete) throw new Error('The subagent response was incomplete.');
-          assertActive();
           completed = true;
         } finally {
           clearTimeout(childTimer);
@@ -1505,7 +1509,33 @@ export function createAgentRuntime(dependencies: {
             .catch(() => {});
         }
         signal.throwIfAborted();
-        return collectedAnswer() || 'The subagent finished without an answer.';
+        const report =
+          collectedAnswer() ||
+          (childTimedOut
+            ? `Timed out after ${Math.round(childTimeoutMs / 1000)}s while working on "${title}". Use what other subagents found or try one quick lookup.`
+            : 'The subagent finished without an answer.');
+        if (!requestedPath) return { verifiedFile: null, answer: report };
+        assertActive();
+        let bytes: number;
+        try {
+          const { workspace } = dependencies;
+          bytes = workspace.artifactSize
+            ? await workspace.artifactSize(threadId, requestedPath, fileBytes)
+            : (await workspace.readArtifact(threadId, requestedPath, fileBytes)).byteLength;
+          if (bytes === 0) throw new Error('The workspace file is empty.');
+        } catch (error) {
+          assertActive();
+          const reason = (dependencies.redactError ?? String)(
+            error instanceof Error ? error.message : String(error),
+          );
+          return {
+            verifiedFile: null,
+            fileError: `Could not verify ${requestedPath}: ${reason}`,
+            answer: report,
+          };
+        }
+        assertActive();
+        return { verifiedFile: { path: requestedPath, bytes }, answer: report };
       };
       const tools = bind(
         {
