@@ -56,6 +56,10 @@ const wakeCheck = z
     failures: z.number().int().min(0).max(10).optional(),
   })
   .strict();
+const pendingWakeCheck = `
+  WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$3 AND wake_check=$4::jsonb
+    AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
+      AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`;
 const credentialUrl = /(?<![\w/])(?:[a-z][a-z\d+.-]*:)?\/\/[^/\s?#<>]*@/iu;
 const input = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list') }).strict(),
@@ -818,6 +822,7 @@ export function createTasks(options: {
     let resumed = immediate;
     for (const row of prechecks) {
       const parsedCheck = wakeCheck.parse(row.wake_check);
+      const pending = [row.id, ownerId, row.next_check, JSON.stringify(row.wake_check)];
       let outcome: { changed: boolean; baseline?: string; summary?: string };
       let failedReason: string | undefined;
       try {
@@ -838,11 +843,9 @@ export function createTasks(options: {
             if ((await lockThread(client)).id !== threadId) return;
             const nextWake = { ...parsedCheck, failures };
             const res = await client.query(
-              `UPDATE tasks SET next_check=$3,wake_check=$4::jsonb,updated_at=now()
-               WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$5
-                 AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
-                   AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`,
-              [row.id, ownerId, nextAt, JSON.stringify(nextWake), row.next_check],
+              `UPDATE tasks SET next_check=$5,wake_check=$6::jsonb,updated_at=now()
+               ${pendingWakeCheck}`,
+              [...pending, nextAt, JSON.stringify(nextWake)],
             );
             if (res.rowCount) await wakeThreadAt(client, nextAt);
           }, pool);
@@ -859,11 +862,9 @@ export function createTasks(options: {
             ? { ...restCheck, baseline: outcome.baseline }
             : restCheck;
           const res = await client.query(
-            `UPDATE tasks SET next_check=$3,wake_check=$4::jsonb,updated_at=now()
-             WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$5
-               AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
-                 AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`,
-            [row.id, ownerId, nextAt, JSON.stringify(nextWake), row.next_check],
+            `UPDATE tasks SET next_check=$5,wake_check=$6::jsonb,updated_at=now()
+             ${pendingWakeCheck}`,
+            [...pending, nextAt, JSON.stringify(nextWake)],
           );
           if (res.rowCount) await wakeThreadAt(client, nextAt);
         }, pool);
@@ -874,10 +875,8 @@ export function createTasks(options: {
         if ((await lockThread(client)).id !== threadId) return false;
         const claimed = await client.query(
           `UPDATE tasks SET next_check=NULL,wake_check=NULL,updated_at=now()
-           WHERE id=$1 AND owner_id=$2 AND state='open' AND next_check=$3
-             AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=tasks.owner_id AND u.session_id=tasks.session_id
-               AND (u.status IN ('queued','running') OR (${waitingTurnSql('u')})))`,
-          [row.id, ownerId, row.next_check],
+           ${pendingWakeCheck}`,
+          pending,
         );
         if (!claimed.rowCount) return false;
         await resumeTurn(

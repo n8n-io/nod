@@ -108,6 +108,8 @@ See [Track tasks](/use/tasks/) for controls and screenshots.
 
 ## Stop, restart and reset
 
+For a durable wait, changing a check's target or options while it is running leaves the updated wait in place for the next check.
+
 - **Stop one task** cancels that session's running, queued and waiting turns and its helpers. Other tasks continue. Only the owner or the main chat acting on an owner message can stop a task; scheduled and background runs can't. An outside action that already started can still finish.
 - **Main Stop** stops active work and closes all open tasks. Schedules stay configured.
 - **Stop everything from chat** (`task stop` without an ID) cancels the running, queued and waiting turns of every session except the main chat, which includes tasks, scheduled runs and app checks, and closes all open tasks. The chat turn that asked keeps running to report, and later chat messages stay queued. Schedules stay configured.

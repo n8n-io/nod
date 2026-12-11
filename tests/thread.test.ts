@@ -2735,6 +2735,81 @@ test(
         );
       });
 
+      await t.test('task checks preserve settings replaced during an evaluation', async (t) => {
+        await waitFor(settledThread);
+        const previousChecks = dependencies.taskChecks;
+        dependencies.taskChecks = undefined;
+        t.after(() => {
+          dependencies.taskChecks = previousChecks;
+        });
+        const id = randomUUID();
+        const turnId = randomUUID();
+        const due = '2020-05-01T12:15:20.123Z';
+        const before = { kind: 'file_exists', target: 'old-fixture.txt' };
+        const after = { kind: 'file_exists', target: 'new-fixture.txt' };
+        let enter!: () => void;
+        const entered = new Promise<void>((resolve) => {
+          enter = resolve;
+        });
+        let finish!: () => void;
+        const finished = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        const checker = createTasks({
+          pool: db.pool,
+          ownerId,
+          evaluateWakeCheck: async (_, __, check) => {
+            if (check.target === before.target) {
+              enter();
+              await finished;
+            }
+            return { changed: true, summary: check.target };
+          },
+        });
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,finished_at) VALUES($1,$2,$3,$4,'task','Synthetic task','succeeded',true,now(),now())",
+          [turnId, ownerId, threadId, id],
+        );
+        await db.pool.query(
+          `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text,next_check,wake_check)
+           VALUES($1,$2,$3,$1,'Synthetic task','Current file arrived','Waiting',$4,$5::jsonb)`,
+          [id, ownerId, turnId, due, JSON.stringify(before)],
+        );
+        t.after(async () => {
+          await request('POST', `/api/tasks/${id}/stop`);
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE session_id=$1', [id]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [id]);
+        });
+        const pending = checker.resumeDue(threadId);
+        try {
+          await Promise.race([
+            entered,
+            pending.then(() => assert.fail('Expected an in-flight check.')),
+          ]);
+          await db.pool.query('UPDATE tasks SET wake_check=$2::jsonb WHERE id=$1', [
+            id,
+            JSON.stringify(after),
+          ]);
+        } finally {
+          finish();
+          await pending;
+        }
+        const task = (
+          await db.pool.query('SELECT next_check,wake_check FROM tasks WHERE id=$1', [id])
+        ).rows[0];
+        assert.deepEqual(task, { next_check: new Date(due), wake_check: after });
+        await checker.resumeDue(threadId);
+        const checks = (
+          await db.pool.query(
+            "SELECT id,prompt FROM turns WHERE session_id=$1 AND source_id LIKE 'task-check:%'",
+            [id],
+          )
+        ).rows;
+        assert.equal(checks.length, 1);
+        assert.match(checks[0].prompt, /new-fixture\.txt/);
+        await waitFor(settled(checks[0].id));
+      });
+
       await t.test('task checks read committed changes before they start work', async (t) => {
         await waitFor(settledThread);
         const previousChecks = dependencies.taskChecks;
