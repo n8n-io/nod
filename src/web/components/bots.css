@@ -2291,9 +2291,27 @@ button.work-empty {
 }
 .pass-button {
   padding-left: 4px;
+  text-decoration: none;
+}
+.pass-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pass-button:disabled:hover {
+    background: var(--accent-soft);
+  }
+}
+.pass-button.pass-sent,
+.message-presentation a.pass-button {
+  color: var(--accent);
+  text-decoration: none;
 }
 .pass-button .av {
   flex: none;
+}
+.presentation-pass .notice {
+  margin-top: 8px;
 }
 .pass-gone {
   margin: 12px 0 0;

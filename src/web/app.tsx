@@ -174,7 +174,7 @@ function Workspace({
     botId?: string;
   } | null>();
   const [chatRequests, setChatRequests] = useState<
-    Array<{ id: string; text: string; botId?: string; source?: 'pass' }>
+    Array<{ id: string; text: string; botId?: string }>
   >([]);
   const ownerId = session.user!.id;
   const openBotId = botIdOf(path);
@@ -225,18 +225,6 @@ function Workspace({
     setChatRequests((current) => [...current, { id: crypto.randomUUID(), text, botId }]);
     navigate(botId ? botPath(botId) : '/');
   };
-  useEffect(() => {
-    const pass = (event: Event) => {
-      const { botId, text } = (event as CustomEvent<{ botId: string; text: string }>).detail;
-      setChatRequests((current) => [
-        ...current,
-        { id: crypto.randomUUID(), text, botId, source: 'pass' },
-      ]);
-      navigate(botPath(botId));
-    };
-    window.addEventListener('nod:pass-to-bot', pass);
-    return () => window.removeEventListener('nod:pass-to-bot', pass);
-  }, []);
   const handleRequest = (id: string) =>
     setChatRequests((current) => current.filter((request) => request.id !== id));
   useEffect(() => subscribeDesktopFocusMessage(setNotificationTarget), []);

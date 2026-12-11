@@ -324,13 +324,23 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       void renewAttachments(saved.attachments.map((item) => item.id));
     }
     if (pendingPrepend.current.length) {
-      const next = [...pendingPrepend.current, saved && !text ? saved.text : text]
-        .filter(Boolean)
-        .join('\n\n');
+      const prepended = pendingPrepend.current;
       pendingPrepend.current = [];
-      editor.commands.setContent(parseComposerMarkdown(next), { emitUpdate: false });
+      const currentText = saved && !text ? saved.text : text;
+      const next = [...prepended, currentText].filter(Boolean).join('\n\n');
+      const existingContent =
+        currentText && !editor.isEmpty
+          ? (editor.state.doc.toJSON().content ?? [])
+          : currentText
+            ? (parseComposerMarkdown(currentText).content ?? [])
+            : [];
+      const content = [
+        ...prepended.flatMap((value) => parseComposerMarkdown(value).content ?? []),
+        ...existingContent,
+      ];
+      editor.commands.setContent({ type: 'doc', content }, { emitUpdate: false });
       lastText.current = next;
-      restoringText.current = false;
+      restoringText.current = true;
       setText(next);
       editor.commands.focus('end');
     }

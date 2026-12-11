@@ -427,6 +427,7 @@ type MessageRowActions = {
   answer(message: Message, value: string, answer: QuestionAnswer): Promise<boolean | 'unavailable'>;
   dismiss(message: Message): Promise<boolean>;
   approve(message: Message, approved: boolean, label: string): Promise<boolean | 'unavailable'>;
+  pass(message: Message): Promise<{ botId: string; alreadySent: boolean }>;
   reply(message: Message, quote?: string): void;
   openTask(taskId: string, messageId: string): void;
 };
@@ -451,6 +452,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   recovery,
   chosenText,
   canChoose,
+  canPass,
   canReply,
   codeRequest,
   pendingAudio,
@@ -480,6 +482,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   recovery?: { tryAgain: boolean; alternative?: string; disabled: boolean };
   chosenText?: string;
   canChoose: boolean;
+  canPass: boolean;
   canReply: boolean;
   codeRequest: boolean;
   pendingAudio?: ImagePreview;
@@ -541,6 +544,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
       }
       chosenText={chosenText}
       onChoose={canChoose ? (value) => actionsRef.current.choose(message, value) : undefined}
+      onPass={canPass ? () => actionsRef.current.pass(message) : undefined}
       onAnswer={(value, answer) => actionsRef.current.answer(message, value, answer)}
       onDismiss={() => actionsRef.current.dismiss(message)}
       onApprove={
@@ -621,7 +625,7 @@ export function Chat({
   readCursor?: ChatReadCursor | null;
   readUnavailable?: boolean;
   onReadLatest?(threadId: string): void;
-  requestedMessage?: { id: string; text: string; source?: 'pass' };
+  requestedMessage?: { id: string; text: string };
   onRequestHandled?(id: string): void;
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;
@@ -2102,8 +2106,8 @@ export function Chat({
     }
   }
   useEffect(() => {
-    if (!requestedMessage || handledRequest.current === requestedMessage.id) return;
-    if (!state.configuration.llmReady || welcoming) return;
+    if (!requestedMessage || !state.configuration.llmReady || welcoming) return;
+    if (handledRequest.current === requestedMessage.id) return;
     handledRequest.current = requestedMessage.id;
     onRequestHandled?.(requestedMessage.id);
     setReplyTo(null);
@@ -2112,19 +2116,17 @@ export function Chat({
       text: requestedMessage.text,
     };
     requestedSends.current.push(request);
-    void send(requestedMessage.text, [], null, requestedMessage.source ?? 'ask_nod').then(
-      (result) => {
-        if (threadRef.current !== requestedThread) return;
-        request.result = result;
-        if (requestedSends.current.some((item) => !item.result)) return;
-        const unsent = requestedSends.current
-          .filter((item) => item.result && !item.result.sent && item.result.restoreText)
-          .map((item) => item.text);
-        requestedSends.current = [];
-        if (unsent.length) composer.current?.prependText(unsent.join('\n\n'));
-        composer.current?.focus();
-      },
-    );
+    void send(requestedMessage.text, [], null, 'ask_nod').then((result) => {
+      if (threadRef.current !== requestedThread) return;
+      request.result = result;
+      if (requestedSends.current.some((item) => !item.result)) return;
+      const unsent = requestedSends.current
+        .filter((item) => item.result && !item.result.sent && item.result.restoreText)
+        .map((item) => item.text);
+      requestedSends.current = [];
+      if (unsent.length) composer.current?.prependText(unsent.join('\n\n'));
+      composer.current?.focus();
+    });
   }, [requestedMessage, state.configuration.llmReady, welcoming]);
   function cancelHistory() {
     const request = historyRequest.current;
@@ -2681,6 +2683,28 @@ export function Chat({
       if (!result.sent && result.error) throw new Error(result.error);
       return result.sent;
     },
+    async pass(message) {
+      const capture = analyticsForCurrentSession();
+      const result = await post<{ botId: string; alreadySent: boolean }>(
+        `/api/messages/${message.id}/pass`,
+        {},
+      );
+      if (!result.alreadySent) {
+        capture('presentation_action', {
+          kind: 'pass',
+          location: 'message',
+          action: 'pass',
+        });
+        capture('chat_message_sent', {
+          has_attachments: false,
+          input: 'text',
+          is_reply: false,
+          source: 'pass',
+        });
+      }
+      await refresh().catch(() => {});
+      return result;
+    },
     reply(message, quote) {
       taskReply.current = null;
       const preview =
@@ -2826,6 +2850,9 @@ export function Chat({
                   message.presentation?.type !== 'draft' ||
                   index > lastOwnerIndex ||
                   cardChoices.has(message.id)
+                }
+                canPass={
+                  message.presentation?.type === 'pass' && !message.passed && index > lastOwnerIndex
                 }
                 canReply={Boolean(message.turnId || persistedIds.has(message.id))}
                 codeRequest={codeRequests.has(message.id)}

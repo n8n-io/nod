@@ -586,23 +586,68 @@ test(
       const ivy = await nod.api<{ id: string }>('POST', '/api/bots', { name: 'Ivy', model });
       await nod.send(pass(penny.id), { botId: ivy.id });
       await nod.settle();
+      const [card] = await nod.query<{ id: string; bot_id: string; presentation: unknown }>(
+        "SELECT id,bot_id,presentation FROM messages WHERE text='Draft below.'",
+      );
       assert.deepEqual(
-        await nod.query("SELECT bot_id,presentation FROM messages WHERE text='Draft below.'"),
-        [
-          {
-            bot_id: ivy.id,
-            presentation: {
-              version: 1,
-              type: 'pass',
-              title: 'Draft for Penny',
-              sources: [],
-              botId: penny.id,
-              body: 'Synthetic draft to polish',
-            },
+        { bot_id: card!.bot_id, presentation: card!.presentation },
+        {
+          bot_id: ivy.id,
+          presentation: {
+            version: 1,
+            type: 'pass',
+            title: 'Draft for Penny',
+            sources: [],
+            botId: penny.id,
+            body: 'Synthetic draft to polish',
           },
-        ],
+        },
       );
       assert.ok(!(await chat(penny.id)).some(({ text }) => text.includes('Synthetic draft')));
+
+      await nod.send('call: ask_user {"question":"Which bill next?"}', { botId: penny.id });
+      await nod.settle();
+      await assert.rejects(nod.api('POST', `/api/messages/${card!.id}/pass`, {}), /409/);
+      assert.ok(!(await chat(penny.id)).some(({ text }) => text.includes('Synthetic draft')));
+
+      await nod.send('Water', { botId: penny.id });
+      await nod.settle();
+
+      const firstPass = await nod.api<{
+        botId: string;
+        alreadySent: boolean;
+        submitted: { messageId: string };
+      }>('POST', `/api/messages/${card!.id}/pass`, {});
+      assert.equal(firstPass.botId, penny.id);
+      assert.equal(firstPass.alreadySent, false);
+      await nod.settle();
+      assert.ok((await chat(penny.id)).some(({ text }) => text === 'Synthetic draft to polish'));
+
+      const secondPass = await nod.api<{
+        botId: string;
+        alreadySent: boolean;
+        submitted: { messageId: string };
+      }>('POST', `/api/messages/${card!.id}/pass`, {});
+      assert.equal(secondPass.alreadySent, true);
+      assert.equal(secondPass.submitted.messageId, firstPass.submitted.messageId);
+      assert.equal(
+        (await chat(penny.id)).filter(({ text }) => text === 'Synthetic draft to polish').length,
+        1,
+      );
+
+      const ivyMessages = (
+        await nod.api<{ messages: Array<{ id: string; passed?: true }> }>(
+          'GET',
+          `/api/bots/${ivy.id}/messages`,
+        )
+      ).messages;
+      assert.equal(ivyMessages.find(({ id }) => id === card!.id)?.passed, true);
+
+      const searchByBotId = await nod.api<Array<{ id: string }>>(
+        'GET',
+        `/api/messages/search?q=${encodeURIComponent(penny.id)}&botId=${ivy.id}`,
+      );
+      assert.ok(!searchByBotId.some(({ id }) => id === card!.id));
 
       await nod.send(pass(penny.id), { botId: penny.id });
       await nod.settle();
