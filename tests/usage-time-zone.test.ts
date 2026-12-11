@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { VaultActivity } from '../src/shared/contracts.ts';
 import type { TrustView } from '../src/shared/trust.ts';
 import type { ModelsResponse } from '../src/shared/models.ts';
-import { VaultUse } from '../src/web/components/vault-activity.tsx';
 import {
   browserDateFormat,
   dayKey,
@@ -28,8 +27,13 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
     window: dom.window,
     document: dom.window.document,
     HTMLElement: dom.window.HTMLElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
     Element: dom.window.Element,
     Node: dom.window.Node,
+    NodeFilter: dom.window.NodeFilter,
+    MutationObserver: dom.window.MutationObserver,
+    CustomEvent: dom.window.CustomEvent,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     Event: dom.window.Event,
     MouseEvent: dom.window.MouseEvent,
     IS_REACT_ACT_ENVIRONMENT: true,
@@ -139,6 +143,7 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
     return Response.json(data.get(path));
   });
   const { createRoot } = await import('react-dom/client');
+  const { VaultUse } = await import('../src/web/components/vault-activity.tsx');
   const { Usage } = await import('../src/web/pages/usage.tsx');
   const root = createRoot(dom.window.document.getElementById('root')!);
   unmount = () => root.unmount();
@@ -159,6 +164,40 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
   const step = dom.window.document.querySelector('.usage-log-rows time');
   assert.equal(step?.textContent, formatTime(at, local, { seconds: true }));
   assert.notEqual(step?.textContent, formatTime(at, saved, { seconds: true }));
+
+  const start = '2027-03-01T08:00:00Z';
+  const now = '2027-03-20T07:30:00Z';
+  await act(async () =>
+    pageDataCache.update('/api/trust', () => ({
+      ...view,
+      month: {
+        ...view.month,
+        start,
+        days: 31,
+        elapsedDays: (Date.parse(now) - Date.parse(start)) / 86_400_000,
+        daily: [...Array(18).fill(0), 2, 3],
+        spentUsd: 5,
+      },
+    })),
+  );
+  const spending = dom.window.document.querySelector<HTMLButtonElement>(
+    '.usage-overview .statement-value',
+  );
+  assert.ok(spending);
+  await act(async () => spending.click());
+  const chart = dom.window.document.querySelector('[role="slider"][aria-label="Daily spending"]');
+  assert.ok(chart);
+  assert.equal(chart.getAttribute('aria-valuemax'), '20');
+  for (const [key, selectedDay] of [
+    ['Home', '1'],
+    ['End', '20'],
+  ]) {
+    await act(async () => {
+      chart.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true }));
+    });
+    assert.equal(chart.getAttribute('aria-valuenow'), selectedDay);
+  }
+  assert.match(chart.getAttribute('aria-valuetext') ?? '', /20 March.*\$3.*\$5 total/);
 });
 
 test(

@@ -74,7 +74,7 @@ function saveLimits(body: { monthlyUsd?: number | null; preparationUsd?: number 
 
 function Chart({ month, limit }: { month: TrustView['month']; limit: number | undefined }) {
   const format = useDateFormat();
-  const count = Math.max(1, Math.min(month.daily.length, Math.ceil(month.elapsedDays)));
+  const count = Math.max(1, month.daily.length);
   const [selected, setSelected] = useState(count - 1);
   const current = Math.min(selected, count - 1);
   const spent = month.daily[current] ?? 0;
