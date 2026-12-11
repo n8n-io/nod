@@ -361,8 +361,8 @@ export interface IntegrationProvider {
   }>;
   deleteAccount(id: string, ownerId?: string): Promise<void>;
   sentEmails?(accountId: string, signal: AbortSignal): Promise<SentEmail[]>;
-  inboxSnippets?(accountId: string, signal: AbortSignal): Promise<InboxSnippet[]>;
-  inboxThreads?(accountId: string, signal: AbortSignal): Promise<InboxThread[]>;
+  inboxSnippets?(accountId: string, signal: AbortSignal, query?: string): Promise<InboxSnippet[]>;
+  inboxThreads?(accountId: string, signal: AbortSignal, query?: string): Promise<InboxThread[]>;
   activity?: Readonly<Record<string, ActivityReader>>;
   pollInbox?(
     accountId: string,

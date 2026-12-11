@@ -54,11 +54,12 @@ export async function readInboxSnippets(
   client: Client,
   accountId: string,
   signal: AbortSignal,
+  query?: string,
 ): Promise<InboxSnippet[]> {
   const get = gmail(client, accountId, signal);
   const list = messageList(15).parse(
     await get('messages', [
-      ['q', 'in:inbox newer_than:14d -category:promotions -category:social -category:forums'],
+      ['q', query?.trim() || 'in:inbox newer_than:14d -category:promotions -category:social -category:forums'],
       ['maxResults', 15],
       ['fields', 'messages/id'],
     ]),
@@ -102,11 +103,12 @@ export async function readInboxThreads(
   client: Client,
   accountId: string,
   signal: AbortSignal,
+  query?: string,
 ): Promise<InboxThread[]> {
   const get = gmail(client, accountId, signal);
   const list = threadList.parse(
     await get('threads', [
-      ['q', 'in:inbox newer_than:30d -category:promotions -category:social -category:forums'],
+      ['q', query?.trim() || 'in:inbox newer_than:30d -category:promotions -category:social -category:forums'],
       ['maxResults', 40],
       ['fields', 'threads/id'],
     ]),

@@ -758,8 +758,10 @@ export function createComposioProvider(options: {
       return options.proxy.connectionStatus(url, signal);
     },
     sentEmails: (accountId, signal) => readSentEmails(client.tools, accountId, signal),
-    inboxSnippets: (accountId, signal) => readInboxSnippets(client.tools, accountId, signal),
-    inboxThreads: (accountId, signal) => readInboxThreads(client.tools, accountId, signal),
+    inboxSnippets: (accountId, signal, query) =>
+      readInboxSnippets(client.tools, accountId, signal, query),
+    inboxThreads: (accountId, signal, query) =>
+      readInboxThreads(client.tools, accountId, signal, query),
     activity: composioActivity(client.tools),
     async pollInbox(accountId, cursor, signal) {
       const deadline = AbortSignal.timeout(25_000);
