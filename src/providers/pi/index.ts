@@ -363,23 +363,12 @@ function isOwnerContext(message: { role: string }) {
   );
 }
 
-function ownerContextCopies(ownerContext: string | undefined) {
+function ownerContextCopies(
+  ownerContext: string | undefined,
+  manager: SessionManager,
+  refresh: () => void,
+) {
   return (pi: ExtensionAPI) => {
-    pi.on('context', ({ messages }) => {
-      if (!ownerContext || messages.some(isOwnerContext)) return;
-      return {
-        messages: [
-          ...messages,
-          {
-            role: 'custom' as const,
-            customType: ownerContextType,
-            content: ownerContext,
-            display: false,
-            timestamp: Date.now(),
-          },
-        ],
-      };
-    });
     pi.on('session_before_compact', ({ preparation }) => {
       preparation.messagesToSummarize = preparation.messagesToSummarize.filter(
         (message) => !isOwnerContext(message),
@@ -387,6 +376,11 @@ function ownerContextCopies(ownerContext: string | undefined) {
       preparation.turnPrefixMessages = preparation.turnPrefixMessages.filter(
         (message) => !isOwnerContext(message),
       );
+    });
+    pi.on('session_compact', () => {
+      if (!ownerContext || manager.buildSessionContext().messages.some(isOwnerContext)) return;
+      manager.appendCustomMessageEntry(ownerContextType, ownerContext, false);
+      refresh();
     });
   };
 }
@@ -962,7 +956,7 @@ export function createPiAgent(options: {
                 ),
               ]
             : []),
-          ownerContextCopies(input.ownerContext),
+          ownerContextCopies(input.ownerContext, manager, () => session.refreshContext()),
           (pi: ExtensionAPI) =>
             pi.on('session_before_compact', async ({ preparation, customInstructions, signal }) => {
               const selected = readsNativeAudio(model)

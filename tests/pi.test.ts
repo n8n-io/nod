@@ -7709,6 +7709,7 @@ test('a long turn extends the previous request unchanged until Pi compacts, so p
     ...fakeExecution(randomUUID()),
     restricted: true,
     systemPrompt: 'Synthetic fixture instructions.',
+    ownerContext: 'Synthetic owner context.',
     workspace: recordingWorkspace().workspace,
     runTool: async (_name, _params, run) => run(),
     tools: [
@@ -7742,6 +7743,13 @@ test('a long turn extends the previous request unchanged until Pi compacts, so p
   });
   assert.ok(bodies.some(summary));
   assert.deepEqual(rewritten, []);
+  assert.ok(
+    bodies.every(
+      (body) =>
+        summary(body) ||
+        JSON.stringify(body.messages).split('Synthetic owner context.').length === 2,
+    ),
+  );
 });
 
 test('parallel tool results share the remaining model context', async (t) => {

@@ -272,7 +272,7 @@ The owner context is a message of its own, never part of the system prompt, so a
 
 - A session gets the full current owner context with its first turn, and again with the first turn after it changes. The newest copy gives the current values.
 - Earlier copies stay where they are, so the cached conversation after them stays valid.
-- Compaction summaries leave the owner context out. A session that compacts it away gets it again with its next request.
+- Compaction summaries leave the owner context out. A session that compacts it away gets one new copy, saved right after the compaction. It stays in that place, so later requests in the same turn extend the request before them and keep reading the cache.
 
 Providers that take a prompt cache key, such as OpenAI, get the same one from every session of a thread: a keyed hash of the thread ID that changes when Nod restarts. When a session's system prompt and tools match a recent request from the same thread, as they do for back-to-back background runs even after memory changes, the provider reads them from its cache and bills them at its cheaper cache-read rate. The code is in [`src/providers/pi/index.ts`](https://github.com/n8n-io/nod/blob/main/src/providers/pi/index.ts).
 
