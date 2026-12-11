@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "anyvideototext",
+  "version": "1.0.0",
+  "description": "Get transcripts, summaries and answers from TikTok, YouTube, Instagram, Facebook and X videos.",
+  "homepage": "https://anyvideototext.com/mcp-server",
+  "license": "Apache-2.0",
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  },
+  "author": {
+    "name": "Any Video to Text",
+    "url": "https://anyvideototext.com"
+  }
+}
