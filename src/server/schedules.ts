@@ -22,6 +22,7 @@ import {
   type ModelSelection,
   type WorkUsage,
 } from '../shared/models.ts';
+import { localTimestamp } from '../shared/date-locale.ts';
 import { scheduleLateAfterMs } from '../shared/presentation.ts';
 import { shorten } from '../shared/text.ts';
 import { activeThreadSql } from './history.ts';
@@ -242,6 +243,24 @@ function preview(text: string) {
   return shorten(text.replace(/\s+/g, ' ').trim(), 160);
 }
 
+function nextZoneOffsetChange(timeZone: string, after: Date) {
+  const week = 7 * 86_400_000;
+  const offset = (at: number) => localTimestamp(timeZone, new Date(at)).slice(-6);
+  const start = after.getTime();
+  const initial = offset(start);
+  for (let high = start + week; high <= start + 58 * week; high += week) {
+    if (offset(high) === initial) continue;
+    let low = high - week;
+    while (high - low > 1) {
+      const middle = low + Math.floor((high - low) / 2);
+      if (offset(middle) === initial) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+  return null;
+}
+
 function cadenceOf(kind: string, cron: string | null | undefined) {
   const [minute, hour, day, month, weekday] = cron?.trim().split(/\s+/) ?? [];
   const numeric = (value: string | undefined) => value !== undefined && /^\d+$/.test(value);
@@ -319,21 +338,30 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       if (!input.cron || input.runAt || input.cron.split(/\s+/).length !== 5)
         throw invalid('Use a five-field cron schedule for recurring work.');
       try {
-        scheduler.previewSchedule(input.cron, { tz: input.timeZone, count: 1 });
+        previewNext(input.cron, input.timeZone, now());
       } catch {
         throw invalid('Check the schedule and time zone.');
       }
     }
   }
 
+  function previewNext(cron: string, timeZone: string, from: Date) {
+    const previewFrom = (at: Date) =>
+      scheduler.previewSchedule(cron, { tz: timeZone, count: 1, from: at })[0];
+    try {
+      return previewFrom(from);
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('loop limit exceeded')) throw error;
+      const change = nextZoneOffsetChange(timeZone, from);
+      if (change === null) throw error;
+      return previewFrom(new Date(change - 1));
+    }
+  }
+
   function nextOccurrence(schedule: ScheduleRow, after = now()) {
     if (!schedule.enabled) return null;
     if (schedule.kind === 'once') return schedule.runAt;
-    return scheduler.previewSchedule(schedule.cron!, {
-      tz: schedule.timeZone,
-      count: 1,
-      from: after,
-    })[0]!;
+    return previewNext(schedule.cron!, schedule.timeZone, after)!;
   }
 
   async function scheduleDefault(turnId: string, client: Pool | PoolClient = pool) {

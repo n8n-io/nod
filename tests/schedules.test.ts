@@ -2943,6 +2943,53 @@ test(
           clock = before;
         }
       });
+      await t.test(
+        'a due run in a zone whose clocks change by half an hour queues its next run when daylight saving ends',
+        async () => {
+          const before = clock;
+          try {
+            for (const [cron, saved, due] of [
+              ['0 8 * * *', '2027-04-02T12:00:00.000Z', '2027-04-02T21:00:00.000Z'],
+              ['0 8 * * 0', '2027-03-27T12:00:00.000Z', '2027-03-27T21:00:00.000Z'],
+            ] as const) {
+              clock = new Date(saved);
+              const schedule = await create({ cron, timeZone: 'Australia/Lord_Howe' });
+              const job = await jobFor(schedule.id);
+              assert.equal(job.data.scheduledFor, due);
+              clock = new Date(due);
+              await deliver([job]);
+              assert.equal((await runs(schedule.id)).length, 1);
+              assert.equal(
+                (await jobFor(schedule.id)).data.scheduledFor,
+                '2027-04-03T21:30:00.000Z',
+              );
+              assert.equal(
+                (await request('DELETE', `/api/schedules/${schedule.id}`)).statusCode,
+                200,
+              );
+            }
+          } finally {
+            clock = before;
+          }
+        },
+      );
+      await t.test(
+        'a schedule saved while daylight saving ends in such a zone gets its next run',
+        async () => {
+          const before = clock;
+          try {
+            clock = new Date('2027-04-03T02:00:00.000Z');
+            const schedule = await create({ cron: '0 8 * * *', timeZone: 'Australia/Lord_Howe' });
+            assert.equal(schedule.nextRun, '2027-04-03T21:30:00.000Z');
+            assert.equal(
+              (await request('DELETE', `/api/schedules/${schedule.id}`)).statusCode,
+              200,
+            );
+          } finally {
+            clock = before;
+          }
+        },
+      );
     } finally {
       await channels?.close();
       await app.close();
