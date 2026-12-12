@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { cp, readFile, readlink } from 'node:fs/promises';
+import { cp, readFile, readdir, readlink } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { copySpeechSources } from './speech-sources.mjs';
 
@@ -171,4 +171,21 @@ export async function copyEngineDependencies({
     [...packages.keys()].some((path) => path.endsWith(`${sep}@spelling-creator${sep}spellophone`))
   )
     await copySpeechSources({ root, target });
+}
+
+export async function copyInferenceVisualRuntime({ target, arch, runtime }) {
+  const directories = [];
+  for (const entry of await readdir(join(target, 'node_modules'), {
+    recursive: true,
+    withFileTypes: true,
+  }))
+    if (
+      entry.isFile() &&
+      entry.name === 'onnxruntime_binding.node' &&
+      basename(entry.parentPath) === arch &&
+      /[\\/]onnxruntime-node[\\/]bin[\\/]napi-v\d+[\\/]win32[\\/][^\\/]+$/.test(entry.parentPath)
+    )
+      directories.push(entry.parentPath);
+  if (!directories.length) throw new Error('The Windows build has no ONNX Runtime binding.');
+  for (const directory of directories) await cp(runtime, directory, { recursive: true });
 }

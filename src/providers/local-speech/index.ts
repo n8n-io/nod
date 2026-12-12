@@ -1,6 +1,9 @@
 import { fork, type ChildProcess, type ForkOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   SpeechProviderError,
@@ -37,6 +40,47 @@ type Preparation = {
   controller: AbortController;
   callers: number;
 };
+
+function inferenceRuntimes() {
+  if (process.platform !== 'win32') return {};
+  let bindings = 0;
+  let missing = 0;
+  for (const importer of ['@huggingface/transformers', '@pedrobef/vozz/g2p']) {
+    let binding: string;
+    try {
+      const entry = createRequire(createRequire(import.meta.url).resolve(importer)).resolve(
+        'onnxruntime-node',
+      );
+      binding = join(dirname(entry), '..', 'bin', 'napi-v6', 'win32', process.arch);
+    } catch {
+      continue;
+    }
+    if (!existsSync(join(binding, 'onnxruntime_binding.node'))) continue;
+    bindings++;
+    if (!existsSync(join(binding, 'onnxruntime.dll'))) missing++;
+  }
+  return { inferenceBindings: bindings, inferenceRuntimeMissing: missing };
+}
+
+function workerFailure(stderr: string) {
+  const load = stderr.match(/\b(ERR_DLOPEN_FAILED|MODULE_NOT_FOUND)\b/)?.[1];
+  const windowsError =
+    stderr.match(/\berror: (\d{1,5})\b/)?.[1] ??
+    (/The specified module could not be found/.test(stderr) ? '126' : undefined);
+  const module = stderr.match(/([\w.-]+\.node)\b/)?.[1];
+  const api = stderr.match(
+    /requested API version \[(\d{1,3})\] is not available, only API versions \[1,\s*(\d{1,3})\]/,
+  );
+  const version = stderr.match(/Current ORT Version is: (\d{1,3}\.\d{1,3}\.\d{1,3})\b/)?.[1];
+  return {
+    ...(load ? { load } : {}),
+    ...(windowsError ? { windowsError: Number(windowsError) } : {}),
+    ...(module ? { nativeModule: module === 'onnxruntime_binding.node' ? module : 'other' } : {}),
+    ...(api ? { inferenceApi: Number(api[1]), inferenceApiSupported: Number(api[2]) } : {}),
+    ...(version ? { inferenceVersion: version } : {}),
+    ...(load || windowsError || api ? inferenceRuntimes() : {}),
+  };
+}
 
 export function createLocalSpeechProvider(options: {
   cacheDir: string;
@@ -361,6 +405,7 @@ export function createLocalSpeechProvider(options: {
               signal: failed.last?.signal,
               provider: 'local',
               transcription,
+              ...workerFailure(stderr),
             },
           );
         if (preparing === preparation)

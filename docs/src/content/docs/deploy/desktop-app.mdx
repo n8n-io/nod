@@ -127,7 +127,7 @@ After the computer wakes from sleep, Nod checks its local service once, and chec
 
 ## Your database
 
-The app includes PostgreSQL 17 for Mac, Windows and Linux. The Windows app also includes the Microsoft Visual C++ runtime that PostgreSQL needs, so nothing has to be installed first. Nod creates the database in the profile's `database` folder on first launch, which takes about a second. It listens only on `127.0.0.1`, on a port Nod picks at each launch, and needs a password that stays in the profile folder. Nod starts it before the server and stops it when you turn Nod off. If Nod quit unexpectedly, the next launch stops the old database process first.
+The app includes PostgreSQL 17 for Mac, Windows and Linux. The Windows app also includes the Microsoft Visual C++ runtime that PostgreSQL and free voices need, so nothing has to be installed first. Nod creates the database in the profile's `database` folder on first launch, which takes about a second. It listens only on `127.0.0.1`, on a port Nod picks at each launch, and needs a password that stays in the profile folder. Nod starts it before the server and stops it when you turn Nod off. If Nod quit unexpectedly, the next launch stops the old database process first.
 
 If a profile's data is still inside the private computer, Nod moves it once. It starts the private computer, copies every table into the new database in one transaction, and checks that each table has the same number of rows. Only then does Nod use the new database. Before copying, Nod checks for free disk space of about twice the data's size plus 256 MB. If the copy fails, nothing changes; select **Try again** or open Nod again to retry. The old database stays on the private computer's disk.
 
