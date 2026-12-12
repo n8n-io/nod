@@ -1,0 +1,25 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "type": "mcp",
+  "source": "https://getfloo.com/docs/guides/mcp",
+  "tool": {
+    "name": "list_orgs",
+    "description": "List the orgs the authenticated user belongs to.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {},
+  "output": {
+    "orgs": [
+      {
+        "id": "synthetic-org",
+        "name": "Sample Org"
+      }
+    ]
+  }
+}
