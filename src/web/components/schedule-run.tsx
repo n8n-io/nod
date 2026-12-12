@@ -127,7 +127,8 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
       : formatDateTime(value, format, { timeZone: run.timeZone, weekday: true });
   const skipped = skippedText(run);
   const settled = !failed || restarted;
-  const modelFailure = failed && run.reason ? describeModelFailure(run.reason) : undefined;
+  const modelFailure =
+    failed && run.link === 'models' && run.reason ? describeModelFailure(run.reason) : undefined;
   const reason = !failed
     ? ''
     : modelFailure

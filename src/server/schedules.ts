@@ -53,7 +53,7 @@ const runTurn = `JOIN LATERAL (
 ) u ON true`;
 const runColumns = `r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "turnId",
   r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
-  u.status,u.error,r.observation,r.observed_at AS "observedAt",
+  u.status,u.error,r.model_failed AS "modelFailed",r.observation,r.observed_at AS "observedAt",
   m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
   (u.status='succeeded' AND u.error IS NULL AND r.observation IS NULL AND NOT EXISTS (
     SELECT 1 FROM turns st JOIN messages sm ON sm.turn_id=st.id AND sm.owner_id=st.owner_id
@@ -225,6 +225,7 @@ interface RunRow {
   createdAt: Date;
   status: TurnStatus;
   error: string | null;
+  modelFailed: boolean;
   messageId: string | null;
   messageText: string | null;
   attachmentMessageId: string | null;
@@ -277,6 +278,7 @@ function runValue(row: RunRow): ScheduleRun {
     createdAt: row.createdAt.toISOString(),
     status: row.status,
     error: row.error,
+    modelFailed: row.modelFailed,
     observation: row.observation
       ? { ...row.observation, checkedAt: row.observedAt!.toISOString() }
       : null,
