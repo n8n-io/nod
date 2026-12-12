@@ -1184,6 +1184,7 @@ async function initializeApplication(
     pool,
     ownerId,
     store: memoryStore,
+    timeZone: async () => (await getPreferences()).timeZone,
     analytics: captureAnalytics,
   });
   const onboardingProfile = createOnboardingProfile({
@@ -1251,13 +1252,8 @@ async function initializeApplication(
     ownerId,
     review,
     preferences: async () =>
-      (await memory.load()).entries
-        .filter(
-          (entry) =>
-            entry.area === 'preferences' &&
-            entry.origin === 'stated' &&
-            (!entry.expires || entry.expires >= new Date().toISOString().slice(0, 10)),
-        )
+      (await memory.loadActive()).entries
+        .filter((entry) => entry.area === 'preferences' && entry.origin === 'stated')
         .map((entry) => entry.text),
   });
   const learning = createMemoryLearning({

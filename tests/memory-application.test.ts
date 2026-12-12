@@ -12,11 +12,13 @@ import { createPostgresObjectStore } from '../src/server/object-storage.ts';
 import { memoryObjectStore } from './fixtures/object-store.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
 import { repair } from '../src/server/memory-lint.ts';
+import { createMemoryLearning } from '../src/server/memory-learning.ts';
 import { applyOps } from '../src/server/memory-ops.ts';
 import {
   emptyTree,
   fits,
   parse,
+  pathOf,
   render,
   unsafe,
   type Entry,
@@ -1262,6 +1264,64 @@ test('a memory import matches notes across the batch and the saved notes', async
   const entries = (await memory.load()).entries;
   assert.equal(entries.find((entry) => entry.slug === 'jazz')?.origin, 'stated');
   assert.equal(entries.length, 3);
+});
+
+test('note end dates govern recall, memory tools, and maintenance in the owner’s time zone', async (t) => {
+  for (const fixture of [
+    { timeZone: 'America/Los_Angeles', now: '2026-07-02T01:00:00Z', active: true },
+    { timeZone: 'Asia/Tokyo', now: '2026-07-01T23:00:00Z', active: false },
+    { timeZone: undefined, now: '2026-07-02T00:00:00Z', active: false },
+  ]) {
+    await t.test(fixture.timeZone ?? 'UTC fallback', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: new Date(fixture.now) });
+      const pool = { query: async () => ({ rows: [] }) } as unknown as pg.Pool;
+      const memory = createMemoryService({
+        pool,
+        ownerId: 'owner',
+        store: memoryObjectStore(),
+        timeZone: async () => fixture.timeZone ?? null,
+      });
+      const path = await memory.add({
+        area: 'about',
+        text: 'Commutes by train.',
+        expires: '2026-07-01',
+      });
+      const curator: MemoryCurator = {
+        id: 'fixture',
+        configured: false,
+        async curate() {
+          assert.fail('The test uses local memory lookup.');
+        },
+      };
+      const recall = createMemoryRecall({ pool, ownerId: 'owner', memory, curator });
+      const brief = await recall.prepare({
+        prompt: 'Commutes by train',
+        history: [],
+        signal: new AbortController().signal,
+        timeZone: fixture.timeZone,
+      } as unknown as Parameters<typeof recall.prepare>[0]);
+      assert.deepEqual(brief?.facts.map((note) => note.path) ?? [], fixture.active ? [path] : []);
+      assert.equal((await memory.context()).includes(path), fixture.active);
+      assert.deepEqual(
+        (await memory.find({ query: 'train' })).map((note) => note.path),
+        fixture.active ? [path] : [],
+      );
+      if (fixture.active) await memory.read({ path });
+      else await assert.rejects(memory.read({ path }), /not found/);
+      await createMemoryLearning({ pool, ownerId: 'owner', memory, curator }).run();
+      const after = await memory.load();
+      assert.equal(after.entries.length, fixture.active ? 1 : 0);
+      assert.deepEqual(
+        after.archive.map((note) => note.reason),
+        fixture.active ? [] : ['expired'],
+      );
+      if (fixture.active) await memory.archiveNote(path);
+      const [archived] = (await memory.load()).archive;
+      const restored = await memory.restore({ path, archived: archived.archived });
+      const note = (await memory.load()).entries.find((entry) => pathOf(entry) === restored);
+      assert.equal(note?.expires, fixture.active ? '2026-07-01' : undefined);
+    });
+  }
 });
 
 test('repair archives expired, stale and duplicate entries, keeps distinct numbers and never deletes', () => {

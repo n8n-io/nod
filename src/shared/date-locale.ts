@@ -76,3 +76,7 @@ export function localTimestamp(timeZone: string, at: Date) {
   const offset = parts.timeZoneName === 'GMT' ? '+00:00' : parts.timeZoneName!.slice(3);
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${offset}`;
 }
+
+export function localCalendarDate(at: Date, timeZone?: string | null) {
+  return (timeZone ? localTimestamp(timeZone, at) : at.toISOString()).slice(0, 10);
+}
