@@ -2619,13 +2619,49 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     ]);
     return { pictures, map };
   };
+  const withAssets = (
+    presentation: Presentation,
+    assets: Awaited<ReturnType<typeof fetchPresentationAssets>>,
+    pictures: Array<{ artifactId: string; alt: string } | null>,
+    tiles: Array<{ artifactId: string; alt: string }>,
+  ) => {
+    const next = withPictures(presentation, pictures);
+    if (next.type !== 'items') return next;
+    const { map: _map, ...card } = next;
+    return {
+      ...card,
+      ...(assets.map && {
+        map: {
+          zoom: assets.map.frame.zoom,
+          x: assets.map.frame.x,
+          y: assets.map.frame.y,
+          columns: assets.map.frame.columns,
+          tiles,
+        },
+      }),
+    };
+  };
   const storePresentationAssets = async (
     client: PoolClient,
     presentation: Presentation | undefined,
-    assets: Awaited<ReturnType<typeof fetchPresentationAssets>>,
+    fetched: Awaited<ReturnType<typeof fetchPresentationAssets>>,
     cleanup: Array<() => Promise<void>>,
   ) => {
     if (!presentation) return undefined;
+    const placeholder = randomUUID();
+    const assets = [fetched, { ...fetched, map: null }, { ...fetched, pictures: [] }].find(
+      (candidate) =>
+        presentationSchema.safeParse(
+          withAssets(
+            presentation,
+            candidate,
+            candidate.pictures.map((picture, index) =>
+              picture ? { artifactId: placeholder, alt: pictureAlt(presentation, index) } : null,
+            ),
+            (candidate.map?.tiles ?? []).map(() => ({ artifactId: placeholder, alt: 'Map tile' })),
+          ),
+        ).success,
+    ) ?? { pictures: [], map: null };
     const stored = [];
     for (const [index, picture] of assets.pictures.entries()) {
       if (!picture) {
@@ -2643,10 +2679,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       );
       stored.push({ artifactId: artifact.id, alt });
     }
-    let next = withPictures(presentation, stored);
-    if (next.type === 'items') {
-      const { map: _map, ...card } = next;
-      const tiles = [];
+    const tiles = [];
+    if (presentation.type === 'items')
       for (const [index, tile] of (assets.map?.tiles ?? []).entries()) {
         const storedTile = await artifacts.storeArtifact(
           Buffer.from(tile.bytes),
@@ -2658,20 +2692,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         );
         tiles.push({ artifactId: storedTile.id, alt: 'Map tile' });
       }
-      next = {
-        ...card,
-        ...(assets.map && {
-          map: {
-            zoom: assets.map.frame.zoom,
-            x: assets.map.frame.x,
-            y: assets.map.frame.y,
-            columns: assets.map.frame.columns,
-            tiles,
-          },
-        }),
-      };
-    }
-    return next;
+    return withAssets(presentation, assets, stored, tiles);
   };
   const post = async (
     text: string,
