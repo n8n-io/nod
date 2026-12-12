@@ -65,21 +65,16 @@ const directed = new Set([
   'th',
 ]);
 
-function letters(node: Root | Element, count = { rtl: 0, ltr: 0 }) {
+function firstLetter(node: Root | Element): string | undefined {
   for (const child of node.children) {
-    if (child.type === 'text') {
-      for (const letter of child.value.match(/\p{L}/gu) ?? [])
-        if (
-          /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
-            letter,
-          )
-        )
-          count.rtl++;
-        else count.ltr++;
-    } else if (child.type === 'element' && child.tagName !== 'code' && child.tagName !== 'pre')
-      letters(child, count);
+    const letter =
+      child.type === 'text'
+        ? child.value.match(/\p{L}/u)?.[0]
+        : child.type === 'element' && child.tagName !== 'code' && child.tagName !== 'pre'
+          ? firstLetter(child)
+          : undefined;
+    if (letter) return letter;
   }
-  return count;
 }
 
 export function rehypeTextDirection() {
@@ -87,8 +82,12 @@ export function rehypeTextDirection() {
     visit(tree, 'element', (node) => {
       if (node.tagName === 'pre' || node.tagName === 'code') return SKIP;
       if (!directed.has(node.tagName)) return;
-      const { rtl, ltr } = letters(node);
-      if (rtl > ltr) node.properties = { ...node.properties, dir: 'rtl' };
+      if (
+        /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
+          firstLetter(node) ?? '',
+        )
+      )
+        node.properties = { ...node.properties, dir: 'rtl' };
     });
   };
 }
