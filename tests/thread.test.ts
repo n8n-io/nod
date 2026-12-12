@@ -14268,6 +14268,56 @@ test(
       assert.equal(await memory.note(billPath, null), bill.text);
       await memory.forget(billPath, undefined, null);
       assert.deepEqual(await owners(), { 'Lives in Barcelona.': 'nod' });
+      const quill = randomUUID();
+      const said = randomUUID();
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,role,text,bot_id) VALUES($1,$2,'user','I live in Barcelona and work as a nurse.',$3)",
+        [said, ownerId, quill],
+      );
+      const learning = createMemoryLearning({
+        pool,
+        ownerId,
+        memory,
+        curator: {
+          id: 'fixture',
+          configured: true,
+          curate: async () => ({
+            ops: [
+              {
+                op: 'archive',
+                path: home,
+                reason: 'obsolete',
+                m: [1],
+                quote: 'I live in Barcelona',
+              },
+              {
+                op: 'add',
+                sensitive: false,
+                area: 'about',
+                slug: 'home',
+                text: 'Lives in Barcelona.',
+                m: [1],
+                quote: 'I live in Barcelona',
+              },
+              {
+                op: 'add',
+                sensitive: false,
+                area: 'about',
+                slug: 'job',
+                text: 'Works as a nurse.',
+                m: [1],
+                quote: 'work as a nurse',
+              },
+            ],
+          }),
+        },
+      });
+      const learned = await learning.remember({}, said, undefined, undefined, quill);
+      assert.deepEqual(learned.archived, []);
+      assert.deepEqual(await owners(), {
+        'Lives in Barcelona.': 'nod',
+        'Works as a nurse.': quill,
+      });
     } finally {
       await close();
     }

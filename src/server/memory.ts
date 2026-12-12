@@ -112,11 +112,13 @@ export function createMemoryService(options: {
       chat,
       client,
       retired,
+      restore,
     }: {
       allowDisabled?: boolean;
       chat?: string | null;
       client?: Pick<Pool, 'query'>;
       retired?: ReadonlySet<string>;
+      restore?: boolean;
     } = {},
   ): Promise<T> {
     const activeStore = storeFor(client);
@@ -124,7 +126,9 @@ export function createMemoryService(options: {
       const current = await load(client, true);
       if (!current.tree.enabled && !allowDisabled) throw new Error('Memory is turned off.');
       const result =
-        chat === undefined ? change(current.tree) : within(current.tree, chat, change, retired);
+        chat === undefined
+          ? change(current.tree)
+          : within(current.tree, chat, change, retired, restore);
       const bytes = render(current.tree);
       if (current.bytes ? Buffer.from(current.bytes).equals(bytes) : isEmpty(current.tree))
         return result;
@@ -143,6 +147,7 @@ export function createMemoryService(options: {
     chat: string | null,
     change: (tree: Tree) => T,
     retired: ReadonlySet<string> = new Set(),
+    restore = false,
   ) {
     const mine = (entry: Entry) =>
       (entry.bot ?? null) === chat || (entry.bot !== undefined && retired.has(entry.bot));
@@ -160,10 +165,11 @@ export function createMemoryService(options: {
       return previous !== undefined && previous !== JSON.stringify(entry);
     });
     if (
-      edited ||
-      tree.archive.some(
-        (entry) => before.has(pathOf(entry)) && !filed.has(`${pathOf(entry)}@${entry.archived}`),
-      )
+      !restore &&
+      (edited ||
+        tree.archive.some(
+          (entry) => before.has(pathOf(entry)) && !filed.has(`${pathOf(entry)}@${entry.archived}`),
+        ))
     )
       throw new Error(
         'That note was saved in another chat. You can change only your own notes. Nothing was saved.',
