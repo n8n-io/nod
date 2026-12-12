@@ -17,6 +17,8 @@ App events, source change tokens, and due matters feed one observer for your act
 
 For app events with enough detail, one small model checks the whole batch before Nod reads the app. A notice that lacks detail reaches the observer.
 
+When a changed Gmail thread has only a preview, the observer can read the message body before deciding whether the reply needs attention. A watched Gmail account with an active native source and a usable live binding also exposes its own read tools for details beyond the native thread reader. Both paths use the existing read and email privacy checks.
+
 For sources with native readers, the server reads a bounded batch through the normal Trust check. It collects source pages before the model assessment, within 12 page reads and a 96 KB soft input bound. Each source gets a share of the read allowance. Saved cursors keep the remaining pages for later checks. It compares record versions with the last successful assessment. One small model checks the changed records together. It skips only clearly routine activity. Possible needs and uncertain cases reach the observer. There is no separate model assessment for each record. Source content stays untrusted data. Failed reads remain unknown and do not start a larger model. A later check can retry them.
 
 The observer reads current facts and relevant memory, then saves useful work. It keeps its context while the provider cache is warm. Saved matters carry the state between sessions. Events that arrive during a read stay pending for the next check.
