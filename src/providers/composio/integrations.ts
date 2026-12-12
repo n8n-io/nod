@@ -537,7 +537,7 @@ export function createComposioProvider(options: {
           throw new Error('This app is not available for connection.');
         return options.proxy.authorize(slug, callbackUrl, { app: serviceName(slug) });
       },
-      async search(query, signal) {
+      async search(query, signal, schemaLimit = 3) {
         try {
           signal?.throwIfAborted();
           const result = await value.search({ query, toolkits: [...enabled] }, { signal });
@@ -580,7 +580,7 @@ export function createComposioProvider(options: {
           const exact = entries.filter(([slug]) => requested.has(slug.toLowerCase()));
           const exactMatch = exact.length === requested.size;
           const visible = exactMatch ? exact : entries;
-          const full = !exactMatch && visible.length > 6 ? visible.slice(0, 3) : visible;
+          const full = !exactMatch && visible.length > 6 ? visible.slice(0, schemaLimit) : visible;
           const fullNames = new Set(full.map(([slug]) => slug));
           const hydrate =
             enabled.size > 0 && [...enabled].every((slug) => toolkits.includes(slug))

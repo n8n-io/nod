@@ -10317,6 +10317,13 @@ test(
               endOfDay,
               startOfDay,
             ]);
+            const from = '2019-01-16T00:30:00+09:00';
+            const to = '2019-01-15T15:30:00Z';
+            assert.deepEqual(await search({ from, to }), [startOfDay]);
+            assert.deepEqual(await search({ from, to: '2019-01-16T14:29:59.999Z' }), [startOfDay]);
+            await assert.rejects(search({ from: '2019-01-15T15:30:01Z', to: from }));
+            await assert.rejects(search({ from: '2019-01-15T15:30:01' }));
+            await assert.rejects(search({ from, to: '2019-01-16' }));
           } finally {
             if (previousZone)
               await db.pool.query('UPDATE preferences SET time_zone=$2 WHERE owner_id=$1', [
@@ -11672,11 +11679,30 @@ test(
                 try {
                   const context = await paged.context({ turnId: id, threadId: currentThread });
                   assert.ok(context?.screen);
-                  const result = await context.screen!({}, new AbortController().signal);
+                  const signal = new AbortController().signal;
+                  const result = await context.screen!({}, signal);
                   assert.ok(Array.isArray(result));
                   assert.equal(result.length, 4);
                   assert.deepEqual(pages, [undefined, '1', '2', '3']);
-                  assert.match(JSON.stringify(result), /needs_owner_choice/);
+                  const observed = result as Array<{
+                    read: { sourceId: string };
+                    result: {
+                      sourceId: string;
+                      checkedAt: string;
+                      remainingReads: number;
+                      records: Array<{ id: string; data: { state: string } }>;
+                    };
+                  }>;
+                  for (const [page, { read, result: batch }] of observed.entries()) {
+                    assert.equal(batch.sourceId, sourceId);
+                    assert.equal(read.sourceId, batch.sourceId);
+                    assert.ok(Number.isFinite(Date.parse(batch.checkedAt)));
+                    assert.ok(!('sourceId' in batch.records[0]));
+                    assert.equal(batch.records[0].id, `fixture-page-${page}`);
+                  }
+                  const last = observed[3]!.result;
+                  assert.equal(last.records[0].data.state, 'needs_owner_choice');
+                  assert.ok(last.remainingReads >= 0);
                 } finally {
                   await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [id]);
                 }

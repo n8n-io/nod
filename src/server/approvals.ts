@@ -160,7 +160,7 @@ function confirmedOutcome(
       schedule?.enabled === false &&
       (schedule.kind === 'recurring' ||
         (schedule.kind === 'once' && schedule.lastRun?.scheduledFor !== schedule.runAt));
-    return `The exact action confirmed by the user was executed once by the trusted worker. Do not repeat it.${resumed ? ' Continue from its result.' : ''}${paused ? ' The schedule is paused, remains in Scheduled, and can be resumed.' : ''}\n${untrustedBlock(`${legacyPause ? 'NOD_schedule_pause' : action} result`, JSON.stringify(result))}`;
+    return `The exact action confirmed by the user was executed once by the trusted worker. Do not repeat it.${resumed ? ' Continue from this result. Report only what the action set or the service verified. For a reply, omit the subject in the title, card and text unless the send action set it or this result confirms it.' : ''}${paused ? ' The schedule is paused, remains in Scheduled, and can be resumed.' : ''}\n${untrustedBlock(`${legacyPause ? 'NOD_schedule_pause' : action} result`, JSON.stringify(result))}`;
   }
   const reason =
     error ??

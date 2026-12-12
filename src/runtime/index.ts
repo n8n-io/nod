@@ -49,6 +49,7 @@ import {
   firstInstruction,
   languageInstruction,
   observerInstruction,
+  observerGuide,
   scheduledInstruction,
   ownerContext,
   steeredInstruction,
@@ -913,7 +914,6 @@ export function createAgentRuntime(dependencies: {
               result,
               name === 'apps' ||
                 name === 'computer' ||
-                name === 'read_source' ||
                 name === 'proactive_issue' ||
                 name === 'codemode' ||
                 name.startsWith('mcp__')
@@ -1007,7 +1007,7 @@ export function createAgentRuntime(dependencies: {
         signal,
       );
       const sourceReads = Array.isArray(screening)
-        ? delimit('read_source', textResult(screening), context.timeZone)
+        ? delimit('read_source', textResult(screening))
             .content.map((part) => (part.type === 'text' ? part.text : ''))
             .join('\n')
         : undefined;
@@ -1116,7 +1116,7 @@ export function createAgentRuntime(dependencies: {
             const { name, execute } = tool;
             const description =
               context.proactivity && name === 'memory'
-                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?}, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
+                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
                 : tool.description;
             const parameters =
               context.proactivity && name === 'memory'
@@ -1226,27 +1226,20 @@ export function createAgentRuntime(dependencies: {
               },
             };
           });
-      const system =
-        context.proactivity?.instructions ??
-        systemPrompt(
-          workspace,
-          dependencies.skills,
-          context.taskContext,
-          context.background,
-          false,
-          Boolean(context.bot),
-        );
+      const instructions = (compact: boolean) =>
+        context.proactivity
+          ? { systemPrompt: context.proactivity.instructions + '\n' + observerGuide }
+          : systemPrompt(
+              workspace,
+              dependencies.skills,
+              context.taskContext,
+              context.background,
+              compact,
+              Boolean(context.bot),
+            );
+      const system = instructions(false);
       const compactInstructions = {
-        systemPrompt:
-          context.proactivity?.instructions ??
-          systemPrompt(
-            workspace,
-            dependencies.skills,
-            context.taskContext,
-            context.background,
-            true,
-            Boolean(context.bot),
-          ),
+        ...instructions(true),
         ownerContext: compactOwnerContext(context),
       };
       const ownerGate = () =>
@@ -1407,7 +1400,7 @@ export function createAgentRuntime(dependencies: {
             ...(context.modelChosen ? {} : { lighterEffort: true }),
             automatic: Boolean(context.automatic),
             ephemeral: true,
-            systemPrompt: system,
+            ...system,
             ownerContext: ownerContext(context),
             compactInstructions,
             tools: bind({ ...shared, execution: source }, async () => {
@@ -1626,7 +1619,7 @@ export function createAgentRuntime(dependencies: {
         ...(sessionId === threadId && !context.proactivity && dependencies.keepWarm
           ? { keepWarm: () => dependencies.keepWarm!(threadId) }
           : {}),
-        systemPrompt: system,
+        ...system,
         ownerContext: ownerContext(context),
         compactInstructions,
         tools,
@@ -1811,7 +1804,13 @@ export function createAgentRuntime(dependencies: {
       if (compact || !resumed) forgetSentMemory(sessionId, sentMemory);
       const preparedMemory =
         !compact && context.memoryBrief
-          ? prepareSentMemory(sessionId, context.memoryBrief, memoryMode, sentMemory)
+          ? prepareSentMemory(
+              sessionId,
+              context.memoryBrief,
+              memoryMode,
+              sentMemory,
+              context.history,
+            )
           : undefined;
       const requestContext = compact
         ? {
@@ -1848,7 +1847,7 @@ export function createAgentRuntime(dependencies: {
       const fallback =
         observer?.text ??
         scheduled?.text ??
-        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis));
+        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact));
       const audio = nativeAudio(context.attachments, fallback);
       const nativeContext = audio
         ? {
@@ -1888,7 +1887,9 @@ export function createAgentRuntime(dependencies: {
       };
       await session!.prompt(
         audio
-          ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
+          ? instruct(
+              firstInstruction(nativeContext, resumed && !compact, omitted, analysis, compact),
+            )
           : fallback,
         images,
         audio,

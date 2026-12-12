@@ -12797,6 +12797,15 @@ test('large Gmail searches hydrate visible schemas and exact names without loadi
   assert.ok(slugs.slice(3).every((slug) => broad[slug]?.hasFullSchema === false));
 
   requests.length = 0;
+  const discovery = (await session.search('Find recent messages', undefined, 20)).tools as Record<
+    string,
+    { inputSchema?: unknown }
+  >;
+  assert.deepEqual(requests, [slugs.slice(0, 20)]);
+  assert.deepEqual(discovery[slugs[18]!]!.inputSchema, { type: 'object' });
+  assert.equal(discovery[slugs[20]!]!.inputSchema, undefined);
+
+  requests.length = 0;
   const exact = (await session.search(slugs[18]!)).tools as Record<
     string,
     { hasFullSchema?: boolean }

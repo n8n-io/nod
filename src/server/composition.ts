@@ -2101,7 +2101,7 @@ async function initializeApplication(
       );
       return accounts.filter((account) => account !== undefined);
     },
-    search: async (account: AppAccount, query: string, signal: AbortSignal) => {
+    search: async (account: AppAccount, query: string, signal: AbortSignal, discovery = false) => {
       signal.throwIfAborted();
       if ((await integrations.binding(account.connectionId)) !== account.binding)
         throw new Error('This connected account changed.');
@@ -2113,6 +2113,7 @@ async function initializeApplication(
         signal,
         undefined,
         'background',
+        discovery,
       );
     },
     read: async (
@@ -2177,6 +2178,7 @@ async function initializeApplication(
           account,
           `${account.name} recent activity messages events tasks projects documents`,
           signal,
+          true,
         ),
     },
     telegram: async () =>
@@ -2345,7 +2347,11 @@ async function initializeApplication(
               instructions,
               input,
               responseSchema,
-              ...(question ? {} : { varies: 'action' }),
+              varies: !question
+                ? 'action'
+                : question.name === 'readOnly'
+                  ? 'action.arguments'
+                  : undefined,
             },
             signal,
           )

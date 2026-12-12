@@ -12,6 +12,7 @@ import {
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry';
 import { createPiModelRuntime } from './models.ts';
+import { cacheInput } from './prompt-cache.ts';
 import { failedBeforeAnswer } from './fallback.ts';
 import type { ModelAccess } from '../../ports/models.ts';
 import { lightestEffort, modelPricingSignature, type ModelSelection } from '../../shared/models.ts';
@@ -52,8 +53,20 @@ function keepInstructions(key: string) {
 const sharedCache = 270_000;
 const sharedReplies = new Map<string, { at?: number; started?: Promise<void> }>();
 
+function appReadInput(input: object) {
+  if (!('action' in input)) return;
+  const { action, ...rules } = input;
+  if (!action || typeof action !== 'object' || !('arguments' in action)) return;
+  const { arguments: args, ...operation } = action;
+  const full = JSON.stringify({ ...rules, action: { ...operation, arguments: args } });
+  const tail = JSON.stringify({ arguments: args }).slice(1) + '}';
+  const end = full.length - tail.length;
+  if (end >= 2048 && full.endsWith(tail)) return [full.slice(0, end), tail] as const;
+}
+
 function sharedInput(input: object, varies: string | undefined) {
   if (!varies) return undefined;
+  if (varies === 'action.arguments') return appReadInput(input);
   const entries = Object.entries(input).flatMap(([key, value]) => {
     const text = JSON.stringify(value);
     return text === undefined ? [] : [{ key, text: `${JSON.stringify(key)}:${text}` }];
@@ -103,11 +116,27 @@ async function afterSharedReply(key: string, signal: AbortSignal | undefined) {
   }
 }
 
-function cachedInput(payload: unknown, shared: boolean) {
+function reviewInput(input: object, shared: readonly [string, string]) {
+  const messages = 'userMessages' in input && input.userMessages;
+  if (!Array.isArray(messages) || !messages.length || messages.length > 64) return shared;
+  const history = JSON.stringify(messages);
+  if (history.length < 4096) return shared;
+  const [prefix, tail] = shared;
+  const at = prefix.indexOf(history);
+  if (at < 0) return shared;
+  const parts = messages.map(
+    (message, index) => (index ? ',' : prefix.slice(0, at + 1)) + JSON.stringify(message),
+  );
+  parts.push(prefix.slice(at + history.length - 1));
+  return parts.join('') === prefix ? [...parts, tail] : shared;
+}
+
+function cachedInput(payload: unknown, parts: number) {
   const request = payload as {
     messages?: Array<{ content?: unknown }>;
   } | null;
   if (!Array.isArray(request?.messages)) return undefined;
+  const lastShared = parts - 2;
   return {
     ...request,
     messages: request.messages.map((message, at) =>
@@ -116,7 +145,7 @@ function cachedInput(payload: unknown, shared: boolean) {
             ...message,
             content: message.content.map((block: Record<string, unknown>, index: number) => {
               const { cache_control: _, ...rest } = block;
-              return shared && at === 0 && index === 0
+              return at === 0 && (index === lastShared || index === lastShared - 1)
                 ? { ...rest, cache_control: { type: 'ephemeral' } }
                 : rest;
             }),
@@ -249,16 +278,20 @@ export function createPiMemoryCurator(options: {
         ? crypto.randomUUID()
         : undefined;
       const explicitCache =
-        model.provider === 'openai' &&
         !subscription &&
         hasApi(model, 'openai-responses') &&
         Boolean(model.compat?.supportsExplicitPromptCacheMode);
-      const shared =
-        task !== 'vision' && (model.api === 'anthropic-messages' || explicitCache)
-          ? sharedInput(input, varies)
-          : undefined;
+      const stable = task !== 'vision' ? sharedInput(input, varies) : undefined;
+      const shared = model.api === 'anthropic-messages' || explicitCache ? stable : undefined;
+      const parts =
+        shared && task === 'review' && !subscription && model.api === 'anthropic-messages'
+          ? reviewInput(input, shared)
+          : shared;
       const sharedKey =
-        shared && shared[0].length >= instructions.length
+        task === 'review' &&
+        varies === 'action' &&
+        shared &&
+        shared[0].length >= instructions.length
           ? createHash('sha256')
               .update(`${model.provider}\n${model.id}\n${instructions}\n${shared[0]}`)
               .digest('base64')
@@ -276,9 +309,9 @@ export function createPiMemoryCurator(options: {
               content:
                 task === 'vision'
                   ? [{ type: 'text', text: JSON.stringify(input) }, ...(images ?? [])]
-                  : shared
-                    ? shared.map((text) => ({ type: 'text' as const, text }))
-                    : JSON.stringify(input),
+                  : parts
+                    ? parts.map((text) => ({ type: 'text' as const, text }))
+                    : (stable?.join('') ?? JSON.stringify(input)),
               timestamp: Date.now(),
             },
           ],
@@ -312,59 +345,29 @@ export function createPiMemoryCurator(options: {
               ? { cacheRetention: 'long' as const }
               : {}),
             onPayload: (payload: unknown, target: Model<Api>) => {
-              if (target.api === 'anthropic-messages') return cachedInput(payload, Boolean(shared));
-              if (target.provider !== 'openai' || target.api !== 'openai-responses')
-                return undefined;
+              if (target.api === 'anthropic-messages')
+                return cachedInput(payload, parts?.length ?? 0);
+              const cached =
+                explicitCache &&
+                hasApi(target, 'openai-responses') &&
+                target.compat?.supportsExplicitPromptCacheMode
+                  ? cacheInput(payload, shared, task === 'review' ? instructions : undefined)
+                  : undefined;
+              if (target.provider !== 'openai' || target.api !== 'openai-responses') return cached;
               const strict = responseSchema && /^gpt-(?:5|6)(?:[.-]|$)/.test(target.id);
-              if (!strict && !shared) return undefined;
-              const body = payload as {
-                text?: Record<string, unknown>;
-                input?: unknown;
-                prompt_cache_options?: Record<string, unknown>;
-              };
-              const input = Array.isArray(body.input)
-                ? (body.input as Array<{ role?: string; content?: unknown }>)
-                : undefined;
-              const at = shared
-                ? (input?.findIndex(
-                    (message) =>
-                      message.role === 'user' &&
-                      Array.isArray(message.content) &&
-                      message.content.length === shared.length,
-                  ) ?? -1)
-                : -1;
+              if (!strict) return cached;
+              const body = (cached ?? payload) as { text?: Record<string, unknown> };
               return {
                 ...body,
-                ...(input && at !== -1
-                  ? {
-                      prompt_cache_options: { ...body.prompt_cache_options, mode: 'explicit' },
-                      input: input.map((message, index) =>
-                        index === at
-                          ? {
-                              ...message,
-                              content: (message.content as object[]).map((part, first) =>
-                                first === 0
-                                  ? { ...part, prompt_cache_breakpoint: { mode: 'explicit' } }
-                                  : part,
-                              ),
-                            }
-                          : message,
-                      ),
-                    }
-                  : {}),
-                ...(strict
-                  ? {
-                      text: {
-                        ...body.text,
-                        format: {
-                          type: 'json_schema',
-                          name: 'response',
-                          strict: true,
-                          schema: responseSchema,
-                        },
-                      },
-                    }
-                  : {}),
+                text: {
+                  ...body.text,
+                  format: {
+                    type: 'json_schema',
+                    name: 'response',
+                    strict: true,
+                    schema: responseSchema,
+                  },
+                },
               };
             },
             signal: turnBound

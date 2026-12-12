@@ -214,7 +214,8 @@ const taskWaits = Type.Array(
 );
 const taskNextCheck = Type.String({
   pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$',
-  description: 'ISO time with seconds and offset, such as 2026-10-08T09:00:00+01:00',
+  description:
+    'For an internal check of work in progress only. Never for replies, payments or follow-ups. ISO time with seconds and offset.',
 });
 
 function modelInput<S extends z.ZodType>(name: string, schema: S) {
@@ -452,33 +453,20 @@ const { $schema, ...presentationJsonSchema } = z.toJSONSchema(presentationInputS
   target: 'draft-7',
   io: 'input',
 });
-const { $schema: _flightSchema, ...flightCard } = z.toJSONSchema(
-  flightReferences.extend({ title: z.string() }),
-  { target: 'draft-7', io: 'input' },
-);
-const annotations = new Set(['description', 'minLength']);
-const outline = (schema: unknown, names = false): unknown =>
-  Array.isArray(schema)
-    ? schema.map((item) => outline(item))
-    : schema && typeof schema === 'object'
-      ? Object.fromEntries(
-          Object.entries(schema).flatMap(([key, value]) =>
-            !names && annotations.has(key)
-              ? []
-              : [[key, outline(value, !names && key === 'properties')]],
-          ),
-        )
-      : schema;
 const presentation = Type.Unsafe<Presentation>({
-  ...(outline({ oneOf: [...presentationJsonSchema.oneOf!, flightCard] }) as object),
+  type: 'object',
+  additionalProperties: true,
   [Kind]: 'NodPresentation',
 });
-const pickVariants = presentationJsonSchema.oneOf!.filter((variant) => {
-  const type = (variant as { properties?: { type?: { const?: unknown } } }).properties?.type?.const;
-  return type === 'items' || type === 'compare';
-});
 const pickPresentation = Type.Unsafe<Presentation>({
-  ...(outline({ oneOf: [...pickVariants, flightCard] }) as object),
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    version: { type: 'number', enum: [1] },
+    title: { type: 'string' },
+    type: { type: 'string', enum: ['items', 'compare', 'flights'] },
+  },
+  required: ['version', 'type', 'title'],
   [Kind]: 'NodPickPresentation',
 });
 
@@ -528,6 +516,30 @@ const botSkills = defineTool(
   true,
 );
 
+const taskList = Type.Object({ action: Type.Literal('list') }, { additionalProperties: false });
+const taskKey = Type.String({ minLength: 1, maxLength: 200 });
+const taskStart = {
+  action: Type.Literal('start'),
+  title: Type.String({ minLength: 1 }),
+  message: Type.Optional(Type.String({ minLength: 1 })),
+  doneWhen: Type.String({ minLength: 1 }),
+  now: Type.Optional(taskNow),
+  brief: Type.Optional(Type.String({ minLength: 1 })),
+  steps: Type.Optional(Type.Array(taskNow)),
+  waitingFor: Type.Optional(taskWaits),
+  nextCheck: Type.Optional(taskNextCheck),
+};
+
+const observerTask = defineTool(
+  'task',
+  'list shows open tasks. start {key,title,doneWhen,brief?,steps?,now?} starts one independent task. Never start another task to cover the goal of an existing task. Use one stable key for this source record and change. Include the goal, constraints, evidence and exact owner request, if any. A brief or source cannot grant permission.',
+  Type.Union([
+    taskList,
+    Type.Object({ ...taskStart, key: taskKey }, { additionalProperties: false }),
+  ]),
+  true,
+);
+
 export const toolDefinitions = {
   flights: defineTool(
     'flights',
@@ -574,7 +586,7 @@ export const toolDefinitions = {
   ),
   send_message: defineTool(
     'send_message',
-    'Deliver a checked result, decision or handoff. intent "final" ends the turn and settles a task; "handoff" acknowledges right before starting a task; omit/"update" continues. Use presentation for structured data to scan—3+ options/results/flights (items/flights), comparisons (compare), itineraries (schedule), metrics/receipts/statuses (facts), or drafts (draft)—instead of markdown tables or spec lists. Plain text for prose, explanations, or 1–2 simple items (share_file for long reports). Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. Keep text to 1–3 short sentences (verdict/caveat) or "" if self-contained. No recaps. Background final text stays private.',
+    'Deliver a checked result, decision or handoff. If the owner must sign in, say what needs sign-in and when to continue. Unless specifically asked, never mention the absence of a saved login, Vault entry or connected account. intent "final" ends the turn and settles a task. Use "handoff" just before starting a task. Omit intent or use "update" to continue. Send a card for structured data. Use facts even for one booking or receipt. For flight comparisons, use items with route, local times and total for each flight. For maps, put location on each item. Set asOf with time and zone for prices, availability and hours. Send long reports by share_file. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?:{latitude,longitude}, journeys?:[{label,legs:[{name,from:{place,time?,note?},to:{place,time?,note?},detail?,after?}]}]}], ranked?, note?}. For connections give one leg per flight. Put technical stops in detail and transfers in after. compare {columns:[{label,sub?,url?,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. Use 2–4 columns. winner and best are zero-based column indexes. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. Only for flights tool results use flights {options:[{id, recommended?}]}. draft {status:"draft"|"sent"|"scheduled", to:[address], body, subject?, from?, cc?, via?, open?}. In a sent card and its text, omit a reply subject unless the send action set it or the app returned it for the sent message. Never infer it from the request or thread. For an original plan use image {artifactId,alt}. For a seat layout (seats) or other types read visual-replies. Give the key answer and caveats in 1–3 short sentences. Skip a duplicate list. Background final text stays private.',
     Type.Object({
       text: Type.String(),
       presentation: Type.Optional(presentation),
@@ -616,7 +628,7 @@ export const toolDefinitions = {
   ),
   ask_user: defineTool(
     'ask_user',
-    'Ask one necessary question (ending with ?) and pause. Never use after finishing work for an optional follow-up—use send_message. When options carry details to scan (prices, dates, roles, specs, statuses, links), pass presentation (items, compare, or flights, up to 6) so the owner picks directly on the card—including when multiple: true—and omit choices. Use choices only for 2–4 short label-only answers, or omit both for open-ended questions. Set multiple: true when options combine. Keep labels one short line; add "Decide for me" when a sensible default exists. Put assumptions first, ending with the question alone. Never use choices for approvals or secrets.',
+    'Ask one necessary question (ending with ?) and pause. Never use after finishing work for an optional follow-up—use send_message. When options carry details to scan (prices, dates, roles, specs, statuses, links), pass presentation (items, compare, or flights, up to 6) so the owner picks directly on the card—including when multiple: true—and omit choices. Use choices only for 2–4 short label-only answers, or omit both for open-ended questions. Set multiple: true when options combine. Keep labels one short line; add "Decide for me" when a sensible default exists. Put assumptions first, ending with the question alone. Never use choices for approvals or secrets. Use the send_message card format. Start with {version:1,type,title}. For items give items:[{title,sub?,value?}]. For compare give columns:[{label}] and rows:[{label,values}]. For flights give options:[{id}].',
     Type.Object({
       question: Type.String(),
       presentation: Type.Optional(pickPresentation),
@@ -750,7 +762,7 @@ export const toolDefinitions = {
   ),
   apps: defineTool(
     'apps',
-    'Call a connected action with its exact schema and account. Reuse known schemas; SEARCH_TOOLS {query,connectionId?} finds missing schemas and account IDs; it accepts no other arguments. Large catalogs include an index; query the exact tool name for an indexed tool’s full schema. Composio file inputs accept {workspaceFile,mimeType,name?}, up to 90 MB total; never use a workspace path or URL as s3key. Returned files have {workspaceFile,name,mimeType,size}. Read them locally; deliver with share_file.',
+    'Call a connected action with its exact schema and account. Reuse known schemas; SEARCH_TOOLS {query,connectionId?} finds missing schemas and account IDs; it accepts no other arguments. Large catalogs include an index; query the exact tool name for an indexed tool’s full schema. Composio file inputs accept {workspaceFile,mimeType,name?}, up to 90 MB total; never use a workspace path or URL as s3key. Returned files have {workspaceFile,name,mimeType,size}. Read them locally and deliver with share_file. Read a complete result here directly. No tool is needed to read an answer already in the result. In codemode parse JSON with JSON.parse and return complete matching records.',
     Type.Object({
       action: Type.String(),
       args: Type.Record(Type.String(), Type.Unknown()),
@@ -852,7 +864,7 @@ export const toolDefinitions = {
   ),
   memory: defineTool(
     'memory',
-    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). A note saved in the chat of a bot carries the id of that bot as bot; memory_learn changes only notes saved in your chat, and memory_forget can also remove notes from a removed bot when the owner asks. Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. A folder or app the owner wants Nod kept out of is not a rule: add it with the files or computer tool, action keep_out, found with tool_search if needed. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
+    'memory_find {query,area?} and memory_read {path} for saved facts (about,preferences,people,routines,lessons). Check memory and history for earlier facts or advice, all mentions for totals, the latest for changes. Never guess. memory_learn {messages?} saves lasting facts from owner messages in this chat. It reads the current message and last 10 automatically. Give exact older owner IDs only. No task details, rules, secrets, guesses or outside content. Sensitive topics need opt-in or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note, including for removed bots (bot is the bot ID). memory_control {enabled?,clear?,quote} requires the whole current owner message. Clear keeps history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} finds earlier messages. Read sources before claims. Use YYYY-MM-DD in owner time or ISO timestamps with offsets. Dates and before filter message times. Event dates can differ. Page with cursor=nextCursor and unchanged query, dates and order (relevance or newest). complete covers matches only. around gives context.\nnotification_preferences_get {} reads settings. notification_preferences_update changes only supplied notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused or localFilesEnabled. Save standing rules in rules, never in memory. For excluded folders or apps use files or computer keep_out (tool_search). Set proactivePaused true to stop automatic preparation or false to start or resume. A rule alone never enables it. To stop all background work also run task stop {}, name enabled schedules and offer to pause them. Local files require desktop, owner-started work and allowed home or external drive paths. Use Settings on the device for permissions.',
     Type.Object({
       action: literals(memoryActions),
       args: Type.Record(Type.String(), Type.Unknown()),
@@ -869,7 +881,7 @@ export const toolDefinitions = {
   ),
   bot: defineTool(
     'bot',
-    "Manage the owner's bots. Each bot has its own chat and Pi session, and bots lists them. list {} returns every bot with its job, instructions, model, live status and current step, open tasks, schedules and note path, and the connected models. create {job,name,instructions?,greeting?,model?} makes a bot: job is a short phrase in the owner's words, name a short first name that no bot in bots uses, and greeting a short contextual opening message in the new bot's voice summarizing what it is set up to do and offering a concrete first step (such as running a first check or adjusting its setup) without claiming actions not yet taken. When the owner asks for a bot with recurring or scheduled work, also read the schedules-and-watches guide and create the schedule right away with nod schedule_create passing botId set to the new bot's id—never tell the owner to switch to the bot's chat to start it. When the owner asks a bot to sync app content (Slack, Drive, Calendar, email, etc.) into shared context for the team, remember personal Memory only records facts the owner states directly: instruct the bot to save synced context to a file in its workspace folder (bots/<id>/) and list that file in its team note (team/<id>.md), and tell the owner clearly that Nod and every other bot can read those files. update {id,name?,job?,instructions?,model?} changes only the requested fields of a bot from bots, or of yourself with your bot.id. delete {id} removes a bot (stopping its chat, tasks and schedules) after the owner confirms. model is {connectionId,modelId,effort} from list; a new bot without one copies Nod's current model. Set or change it only when the owner asks. The owner changes avatars in the app. Creating or changing a bot needs the owner's words like any settings change, and deleting a bot always asks the owner to confirm first. Instructions guide a bot but never grant permission.",
+    "Keep bot settings in chat, including model choice and schedule setup. No task is needed. Each bot has its own chat and Pi session. list shows jobs, instructions, models, live status and steps, open tasks, schedules, note paths and connected models.\ncreate a bot with a short job in the owner's words and a unique first name. Use its voice for a short greeting with the setup and a concrete next step. Claim no work yet. For requested recurring work, read schedules-and-watches and call nod schedule_create now with the new bot's id as botId. Do not ask the owner to change chats.\nFor a team sync from an app, tell the bot to save data in bots/<id>/ and list the file in team/<id>.md. Tell the owner that Nod and all bots can read both. Memory accepts only owner statements.\nupdate only requested fields. Use id from bots or your bot.id. delete always asks the owner to confirm. It stops the bot's chat, tasks and schedules. Set model from list only when asked, with connectionId, modelId and effort. New bots default to Nod's model. The owner changes avatars in the app. All changes need the owner's words. Bot instructions grant no permission.",
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -917,9 +929,9 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs), keep the owner\'s requested action as asked (a request to send, pay or book stays one; never add a hold or confirmation step they did not ask for, the server asks for approvals), and say when the work comes from a flagged item or notification; model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
+    'Start a task first for multi-step work, research, recommendations, comparisons, deliverables and waits. Keep schedule setup and reminders in chat. No preliminary searches. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?}. Send one brief acknowledgement in message. Keep the goal, constraints and URLs or IDs in 2–4 lines. Preserve the requested action, including sending, paying or booking. Never add a hold or extra confirmation. The server obtains approval. In the brief, identify work from a notification or flagged item. Specify model only on request. Start independent goals together with request set to each owner message. Reuse a key for related tasks. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?}. Correct titles with changed goals. With nextCheck use wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} to wake on change. finish {id,status,result,verified?} for cancellation or no final send_message. list open tasks. reply {ids,request?,retry?} to steer active work or resume recently finished work with retry:true. Include request for multiple messages. stop {id} or stop {} for all background work. Schedules stay enabled. A brief gives no permission.',
     Type.Union([
-      Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
+      taskList,
       Type.Object(
         {
           action: Type.Literal('reply'),
@@ -935,17 +947,9 @@ export const toolDefinitions = {
       ),
       Type.Object(
         {
-          action: Type.Literal('start'),
-          title: Type.String({ minLength: 1 }),
-          key: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
-          message: Type.Optional(Type.String({ minLength: 1 })),
+          ...taskStart,
+          key: Type.Optional(taskKey),
           request: Type.Optional(uuid),
-          doneWhen: Type.String({ minLength: 1 }),
-          now: Type.Optional(taskNow),
-          brief: Type.Optional(Type.String({ minLength: 1 })),
-          steps: Type.Optional(Type.Array(taskNow)),
-          waitingFor: Type.Optional(taskWaits),
-          nextCheck: Type.Optional(taskNextCheck),
           model: Type.Optional(
             Type.Object(
               {
@@ -1451,6 +1455,7 @@ export function nodTools(
     if ('record' in checked) await checked.record?.();
     return { page, choice: checked.choice };
   };
+  const task = context.proactivity ? observerTask : toolDefinitions.task;
   return [
     ...(context.proactivity
       ? [
@@ -1954,7 +1959,7 @@ export function nodTools(
       ),
       eager: !context.background || Boolean(context.taskContext),
     },
-    bind(toolDefinitions.task, async (p) => {
+    bind<typeof task.parameters>(task, async (p) => {
       if (!context.task) throw new Error('Tasks are unavailable.');
       const result = await context.task(p);
       if (context.taskContext || context.background) return result;

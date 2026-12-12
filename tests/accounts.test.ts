@@ -1400,9 +1400,11 @@ test('trust decisions select only owner evidence and keep reply evidence separat
     [],
   );
   const schema = trustResponseSchema(validTrustSources(owner));
-  assert.deepEqual((schema.properties as Record<string, Record<string, unknown>>).source, {
-    anyOf: [{ type: 'string', enum: ['read', 'message:0'] }, { type: 'null' }],
-  });
+  const { source } = schema.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(source.anyOf, [
+    { type: 'string', enum: ['read', 'message:0'] },
+    { type: 'null' },
+  ]);
   assert.deepEqual(evaluateTrustBasis({ run: true, source: 'message:9' }, owner), {
     basis: undefined,
     reason: 'out_of_range',
