@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Task, TaskDetail, TaskStatus } from '../shared/contracts.ts';
 import type { ModelSelection, WorkKind } from '../shared/models.ts';
@@ -601,13 +601,27 @@ export function createTasks(options: {
         ).rows[0];
         if (existing) return (await read(client, { id: existing.id, closed: true }))[0];
       }
-      id = randomUUID();
       const independent = current.proactive || chatSession;
       if (request.model && (current.proactive || !independent || !sourceMessageId))
         throw failure('Only a task you start from chat can have its own model.');
-      const model = request.model && validateModel(request.model);
       if (independent && !current.proactive && !sourceMessageId)
         throw failure('A new task needs an owner request.');
+      const startSourceId =
+        independent && !current.proactive && sourceMessageId && request.key
+          ? `task-start:${sourceMessageId}:${createHash('sha256').update(request.key, 'utf16le').digest('hex')}`
+          : undefined;
+      if (startSourceId) {
+        const existing = (
+          await client.query<{ id: string }>(
+            `SELECT t.id FROM turns u JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
+             WHERE u.owner_id=$1 AND u.thread_id=$2 AND u.source='task' AND u.source_id=$3`,
+            [ownerId, turn.threadId, startSourceId],
+          )
+        ).rows[0];
+        if (existing) return (await read(client, { id: existing.id, closed: true }))[0];
+      }
+      const model = request.model && validateModel(request.model);
+      id = randomUUID();
       const prior =
         priorMessageId && sourceMessageId
           ? (
@@ -677,6 +691,7 @@ export function createTasks(options: {
           current.proactive ? (request.brief ?? request.doneWhen) : (sourcePrompt ?? source!.text),
           {
             source: current.proactive ? 'event' : 'task',
+            sourceId: startSourceId,
             proactive: false,
             sessionId: id,
             botId: current.bot_id ?? null,
