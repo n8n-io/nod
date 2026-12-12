@@ -43,7 +43,7 @@
     "@chat-adapter/whatsapp": "^4.45.0",
     "@composio/client": "2.1.33",
     "@composio/core": "0.30.0",
-    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@fastify/middie": "^9.3.8",
     "@fastify/multipart": "^10.1.9",
