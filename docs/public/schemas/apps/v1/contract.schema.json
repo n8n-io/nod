@@ -25,6 +25,88 @@
           "$ref": "#/$defs/__schema0"
         },
         "type": {
+          "type": "string",
+          "enum": ["imap"]
+        },
+        "tool": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^(?!replace_)"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "object"
+                }
+              },
+              "required": ["type"],
+              "additionalProperties": {
+                "$ref": "#/$defs/__schema1"
+              }
+            },
+            "annotations": {
+              "type": "object",
+              "properties": {
+                "readOnlyHint": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": ["readOnlyHint"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["name", "description", "inputSchema", "annotations"],
+          "additionalProperties": false
+        },
+        "input": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema2"
+          }
+        }
+      },
+      "required": ["$schema", "source", "output", "type", "tool", "input"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string",
+          "const": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json"
+        },
+        "source": {
+          "allOf": [
+            {
+              "type": "string",
+              "format": "uri"
+            },
+            {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[hH][tT][tT][pP][sS]:\\/\\/"
+            }
+          ]
+        },
+        "output": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "type": {
           "default": "mcp",
           "type": "string",
           "const": "mcp"
@@ -77,7 +159,7 @@
             "type": "string"
           },
           "additionalProperties": {
-            "$ref": "#/$defs/__schema2"
+            "$ref": "#/$defs/__schema3"
           }
         }
       },
@@ -144,7 +226,7 @@
                   "pattern": "^(?!\\/\\/|[a-zA-Z][a-zA-Z0-9+.-]*:)[^\\\\#]+$"
                 },
                 "body": {
-                  "$ref": "#/$defs/__schema3"
+                  "$ref": "#/$defs/__schema4"
                 }
               },
               "required": ["method", "path", "body"],
@@ -417,6 +499,37 @@
           },
           "additionalProperties": {
             "$ref": "#/$defs/__schema3"
+          }
+        }
+      ]
+    },
+    "__schema4": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema4"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema4"
           }
         }
       ]

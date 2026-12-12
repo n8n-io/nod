@@ -1,3 +1,4 @@
+import type { appServerProtocols } from './app-definitions.ts';
 import type { Presentation } from './presentation';
 import type { TaskSuggestions } from './onboarding';
 import type { TrustBecause } from './trust';
@@ -239,7 +240,11 @@ export interface Connection {
   triggersEnabled: boolean;
   description?: string;
   supportsTriggers?: boolean;
-  accessPaths?: Array<{ id: string; kind: 'http' | 'mcp' | 'browser' | 'cli'; endpoint: string }>;
+  accessPaths?: Array<{
+    id: string;
+    kind: 'http' | 'mcp' | 'browser' | 'cli' | (typeof appServerProtocols)[number];
+    endpoint: string;
+  }>;
   checkedAt?: string;
   browserUrl?: string;
 }

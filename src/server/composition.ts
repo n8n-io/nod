@@ -92,6 +92,7 @@ import { createN8nTraces } from '../providers/n8n/traces.ts';
 import { createOtlpTelemetry } from '../providers/otlp/telemetry.ts';
 import type { UsageTelemetry } from '../ports/provider-usage.ts';
 import { agentModels, defaultEffort, defaultModel } from '../shared/model-defaults.ts';
+import { createImapProvider } from '../providers/imap/index.ts';
 import { createContainerBrowserComputer } from '../providers/container-browser/index.ts';
 import {
   createDiscoveredTransport,
@@ -1613,6 +1614,7 @@ async function initializeApplication(
         ),
       };
     },
+    serverAccounts: new Map([['imap', createImapProvider()]]),
     runCli: runConnectedCli,
     verifyCli: runConnectedCli
       ? async (cli, args, environment, timeoutSeconds, signal) =>
