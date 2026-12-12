@@ -44,6 +44,11 @@ export function openAIModels(region: OpenAIRegion = 'global'): Model<'openai-res
       name: 'GPT-6.2 Astra',
       cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
     },
+    {
+      id: 'gpt-6.3-astra',
+      name: 'GPT-6.3 Astra',
+      cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+    },
   ].map((model) => ({
     ...model,
     provider: 'openai',
