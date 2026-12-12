@@ -2664,6 +2664,49 @@ test('browser checks retain successful named checkbox choices only on their page
   assert.deepEqual(seen.find(({ selector }) => selector === '@other-save')?.typed, []);
 });
 
+test('browser trust inputs do not carry a previous draft across hash or query routes', async (t) => {
+  for (const route of ['#thread/first', '?thread=first'])
+    await t.test(route.startsWith('#') ? 'hash routing' : 'query routing', async () => {
+      let url = `https://mail.example.test/mail/u/0/${route}`;
+      const seen: string[][] = [];
+      await taskFixture(
+        async (tools) => {
+          await call(tools, 'browser', { action: 'open', url });
+          await call(tools, 'browser', {
+            action: 'fill',
+            selector: '@body',
+            text: 'First synthetic draft for Alex.',
+          });
+          url = url.replace('first', 'second');
+          await call(tools, 'browser', { action: 'open', url });
+          await call(tools, 'browser', {
+            action: 'fill',
+            selector: '@body',
+            text: 'Second synthetic draft for Blair.',
+          });
+          await call(tools, 'browser', { action: 'click', selector: '@draft-options' });
+        },
+        {
+          browserStep: async ({ typed }) => {
+            seen.push([...typed]);
+            return 'run';
+          },
+        },
+        {
+          computer: fakeComputer({
+            currentPage: async () => ({
+              origin: new URL(url).origin,
+              url,
+              controls: [{ role: 'button', name: 'Draft options' }],
+            }),
+            act: async () => ({ url, text: 'Synthetic draft' }),
+          }),
+        },
+      );
+      assert.deepEqual(seen, [['Second synthetic draft for Blair.']]);
+    });
+});
+
 test('links navigate without a check unless they send a known form', async () => {
   const seen: string[] = [];
   const url = 'https://example.com/results';
