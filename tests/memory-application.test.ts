@@ -2784,7 +2784,7 @@ test('a full memory file still saves a new skill by letting go of an idle one', 
   await learn('flow-b');
   await memory.edit(
     (tree) => {
-      for (let index = 0; fits(tree, { preserveArchive: true }); index++)
+      for (let index = 0; fits(tree); index++)
         tree.entries.push(entry({ slug: `fill-${index}`, text: `${index} `.padEnd(600, 'x') }));
       tree.entries.pop();
     },

@@ -349,8 +349,7 @@ export function render(tree: Tree) {
   return bytes;
 }
 
-export function fits(tree: Tree, { preserveArchive = false }: { preserveArchive?: boolean } = {}) {
-  if (preserveArchive) return write(tree, tree.archive, tree.skillArchive).length <= maxBytes;
+export function fits(tree: Tree) {
   try {
     render(tree);
     return true;

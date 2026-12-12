@@ -120,7 +120,7 @@ function fail(message: string, statusCode = 400): never {
 }
 
 function makeRoom(tree: Tree, keep: Skill) {
-  while (!fits(tree, { preserveArchive: true })) {
+  while (!fits(tree)) {
     const withHistory = tree.skills
       .filter((skill) => skill.history?.length)
       .toSorted((a, b) => (a.used ?? a.updated).localeCompare(b.used ?? b.updated))[0];
