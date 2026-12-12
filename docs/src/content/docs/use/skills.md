@@ -51,4 +51,4 @@ Skill edits appear in the Settings save review. Save or discard them before sele
 | Add a skill from another agent | Select **Import** and paste it, or paste it or its link in the chat       |
 | Download your skills           | Select **Export** in **Settings → Memory**; the file includes every skill |
 
-Clearing memory also clears your skills, the ones under **Let go** and the skills you added. See [Memory](/use/memory/).
+Clearing memory in Nod's chat also clears your skills, the ones under **Let go** and the skills you added. Clearing memory in a bot's chat keeps them. See [Memory](/use/memory/).
