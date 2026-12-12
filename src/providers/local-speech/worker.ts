@@ -219,7 +219,7 @@ async function detectLanguage(samples: Float32Array) {
     const value = logits[id];
     if (value > score) {
       score = value;
-      language = token;
+      language = token.slice(2, -2);
     }
   }
   if (!language) throw new Error('format');
