@@ -1,4 +1,4 @@
-export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string) {
+export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string, seconds = 300) {
   let input = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const mime = mimeType.split(';')[0].trim();
   if (mime === 'audio/wav' || mime === 'audio/x-wav') {
@@ -67,7 +67,7 @@ export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string) {
         formatView.setUint16(8, format, true);
       } else if (chunk === 0x64617461) {
         if (!formatChunk || !size || size % alignment) throw new Error('format');
-        if (size / byteRate > 300) throw new Error('length');
+        if (size / byteRate > seconds) throw new Error('length');
         dataChunk = input.subarray(offset, end);
         break;
       }
@@ -116,7 +116,7 @@ export async function decodeLocalAudio(bytes: Uint8Array, mimeType: string) {
     if (channelData.some((channel) => channel.length !== frames)) throw new Error('format');
     const size = Math.round((frames * 16000) / sampleRate);
     count += size;
-    if (count > 16000 * 300) throw new Error('length');
+    if (count > 16000 * seconds) throw new Error('length');
     const mono = new Float32Array(size);
     for (let i = 0; i < size; i++) {
       const position = (i * sampleRate) / 16000;

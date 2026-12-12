@@ -83,6 +83,7 @@ import { createDecisionModel, createOpenRouterDecisionCatalog } from '../provide
 import type { SpeechProvider, LocalSpeechControls } from '../ports/speech.ts';
 import { createSpeechRouter } from './speech-router.ts';
 import { createLocalSpeechProvider } from '../providers/local-speech/index.ts';
+import { createCompatibleTranscriptionProvider } from '../providers/compatible/speech.ts';
 import type { MessagingTransport } from '../ports/messaging.ts';
 import type { ChannelSetupVerifier } from '../ports/channel-settings.ts';
 import type { LinkPreviewProvider } from '../ports/link-preview.ts';
@@ -604,6 +605,10 @@ export function createDefaultAdapters(
     model:
       env.STT_MODEL && (env.STT_MODEL.includes('/') ? env.STT_MODEL : `openai/${env.STT_MODEL}`),
   });
+  const compatibleTranscription = createCompatibleTranscriptionProvider({
+    connection: () => models.transcriptionServer(),
+    configured: () => models.hasTranscriptionServer(),
+  });
   const traces = createModelTraces(
     createN8nTraces({
       url: env.NOD_TRACES_URL ?? 'https://internal.users.n8n.cloud/webhook/nod/traces',
@@ -755,10 +760,11 @@ export function createDefaultAdapters(
         .find((connection) => connection.id === selection?.connectionId)
         ?.models.find((model) => model.id === selection?.modelId);
       return selected?.audio ||
-        voice?.startsWith('local:') ||
-        (!openAISpeech.configured &&
-          !openRouterTranscription.configured &&
-          !elevenLabsSpeech.configured)
+        (!compatibleTranscription.configured &&
+          (voice?.startsWith('local:') ||
+            (!openAISpeech.configured &&
+              !openRouterTranscription.configured &&
+              !elevenLabsSpeech.configured)))
         ? 'wav'
         : undefined;
     },
@@ -766,6 +772,7 @@ export function createDefaultAdapters(
       openAISpeech,
       openRouterSpeech,
       openRouterTranscription,
+      compatibleTranscription,
       elevenLabsSpeech,
       localSpeech,
       selectedVoice: async () => (await voicePreferences.get()).speechVoice,
@@ -3361,6 +3368,7 @@ async function initializeApplication(
     preferences: speechPreferences,
     local: adapters.localSpeech,
     inputFormat: adapters.speechInputFormat,
+    transcriptionServer: () => adapters.models?.hasTranscriptionServer() ?? false,
   });
   registerLinkOpened(app);
   vault.registerRoutes(app);

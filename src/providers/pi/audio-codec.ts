@@ -6,6 +6,7 @@ export async function normalizeAgentAudio(
   bytes: Uint8Array,
   mimeType: string,
   signal?: AbortSignal,
+  seconds = 300,
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
   if (!bytes.byteLength || bytes.byteLength > 25 * 1024 * 1024)
@@ -67,7 +68,7 @@ export async function normalizeAgentAudio(
         if (
           reply.bytes instanceof Uint8Array &&
           reply.bytes.byteLength > 44 &&
-          reply.bytes.byteLength <= 44 + 16_000 * 300 * 2
+          reply.bytes.byteLength <= 44 + 16_000 * seconds * 2
         )
           return finish(undefined, reply.bytes);
         if (reply.reason === 'length')
@@ -76,7 +77,7 @@ export async function normalizeAgentAudio(
           return finish(new Error('No sound was detected. Try recording again.'));
         failed();
       });
-      child.send({ bytes, mimeType: mime }, (error) => {
+      child.send({ bytes, mimeType: mime, seconds }, (error) => {
         if (error) failed();
       });
     } catch {
