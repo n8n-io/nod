@@ -355,7 +355,7 @@ export function previewSkill(raw: string, source: string, folder = ''): AddedSki
   if (!text) fail('empty', 'Paste the text of the skill.');
   const { fields, rest } = frontmatter(text);
   const name = skillName.safeParse(
-    skillSlug(fields.get('name') || /^#\s+(.+)$/m.exec(rest)?.[1] || folder),
+    skillSlug(fields.get('name') || folder || /^#\s+(.+)$/m.exec(rest)?.[1] || ''),
   );
   if (!name.success) fail('missing_name', 'The skill needs a name. Add a name: line at the top.');
   const described = fields.get('description') ?? '';
