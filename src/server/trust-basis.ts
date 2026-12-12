@@ -21,7 +21,6 @@ export interface TrustWords {
   scheduledInstructions?: ReadonlyArray<
     Omit<OwnerInput, 'id' | 'replyTo'> & { id?: string | null; replyTo?: { text: string } }
   >;
-  scheduledApproval?: { id?: string; at?: string; definition: Record<string, unknown> };
   scheduledFor?: string;
   timeZone?: string;
   standingInstruction?: string;
@@ -36,7 +35,6 @@ export function trustDecision(words: TrustWords) {
   words.scheduledInstructions?.forEach(({ text, canAuthorize }, index) => {
     if (canAuthorize !== false && text) sources.set(`schedule:${index}`, text);
   });
-  if (words.scheduledApproval) sources.set('scheduleApproval', 'schedule approval');
   if (words.standingInstruction) sources.set('standing', words.standingInstruction);
   if (words.userRules) sources.set('rules', words.userRules);
   const question: DecisionQuestion = {
@@ -66,7 +64,7 @@ export function trustDecision(words: TrustWords) {
         value,
         description: value.startsWith('message:')
           ? `The applicable owner words are in userMessages[${value.slice(8)}].text.`
-          : `The applicable owner words are in ${value.startsWith('schedule:') ? `scheduledInstructions[${value.slice(9)}].text` : value === 'scheduleApproval' ? 'scheduledApproval' : value === 'standing' ? 'standingInstruction' : 'userRules'}.`,
+          : `The applicable owner words are in ${value.startsWith('schedule:') ? `scheduledInstructions[${value.slice(9)}].text` : value === 'standing' ? 'standingInstruction' : 'userRules'}.`,
       })),
     ],
   };
@@ -80,9 +78,7 @@ export function trustDecision(words: TrustWords) {
       if (value === 'read') return { run: true, because: 'read', ...details };
       if (value === 'rule' && words.userRules) return { run: false, rule: true, ...details };
       const quote = typeof value === 'string' ? sources.get(value) : undefined;
-      return quote
-        ? { run: true, because: quote, source: value, terms: [], ...details }
-        : undefined;
+      return quote ? { run: true, because: quote, source: value, ...details } : undefined;
     },
   };
 }
@@ -98,34 +94,23 @@ const ownSettings = new Set([
   'NOD_memory_forget',
   'NOD_memory_control',
   'NOD_model_select',
+  'NOD_bot_create',
+  'NOD_bot_update',
+  'NOD_bot_delete',
 ]);
 
-export function trustBasis(
-  answer: unknown,
-  words: TrustWords & { action?: { name: string; arguments?: Record<string, unknown> } },
-): TrustBasis | undefined {
-  if (!answer || typeof answer !== 'object') return undefined;
-  const { run, because, source, terms } = answer as {
-    run?: unknown;
-    because?: unknown;
-    source?: unknown;
-    terms?: unknown;
-  };
-  if ([terms].flat().some((term) => (term as { same?: unknown } | null)?.same === false))
-    return undefined;
-  const cited =
-    typeof source === 'string'
-      ? source
-      : because === 'read'
-        ? 'read'
-        : because === 'schedule approval'
-          ? 'scheduleApproval'
-          : undefined;
-  if (run !== true || !cited) return undefined;
-  const name = words.action?.name ?? '';
-  const args = words.action?.arguments ?? {};
+export type TrustBasisRejection =
+  | 'missing_source'
+  | 'invalid_source'
+  | 'out_of_range'
+  | 'not_authorizable'
+  | 'read_disallowed'
+  | 'source_unavailable'
+  | 'replacement_requires_message';
+
+function isOpenAction(name: string, args: Record<string, unknown>) {
   const command = args.command;
-  const opens =
+  return (
     opensContent(name) ||
     ['NOD_sign_in', 'NOD_vault_allow'].includes(name) ||
     (name === 'NOD_browser' &&
@@ -133,44 +118,130 @@ export function trustBasis(
         (command &&
           typeof command === 'object' &&
           'action' in command &&
-          command.action === 'upload')));
+          command.action === 'upload')))
+  );
+}
+
+function rulesAllowed(name: string, args: Record<string, unknown>) {
+  return (
+    name !== 'NOD_bug_report_send' &&
+    !(
+      name === 'NOD_notification_preferences_update' &&
+      ['rules', 'currentRules', 'notificationRule', 'currentNotificationRule'].some(
+        (key) => key in args,
+      )
+    )
+  );
+}
+
+export function validTrustSources(
+  words: TrustWords & { action?: { name: string; arguments?: Record<string, unknown> } },
+  options?: { replacesInstruction?: boolean },
+): string[] {
+  const name = words.action?.name ?? '';
+  const args = words.action?.arguments ?? {};
+  const opens = isOpenAction(name, args);
   const settings = ownSettings.has(name);
+  const replaces = Boolean(options?.replacesInstruction);
+  const sources: string[] = [];
+  if (!replaces && !opens && !settings) sources.push('read');
+  words.userMessages?.forEach((entry, index) => {
+    if (entry.id && entry.canAuthorize !== false && entry.text.trim())
+      sources.push(`message:${index}`);
+  });
+  if (!replaces)
+    words.scheduledInstructions?.forEach((entry, index) => {
+      if (entry.canAuthorize !== false && entry.text.trim()) sources.push(`schedule:${index}`);
+    });
+  if (!replaces && !settings && words.standingInstruction) sources.push('standing');
+  if (!replaces && words.userRules && rulesAllowed(name, args)) sources.push('rules');
+  return sources;
+}
+
+export function trustResponseSchema(sources: string[]): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['run', 'source', 'rule'],
+    properties: {
+      run: { type: 'boolean' },
+      source: sources.length
+        ? { anyOf: [{ type: 'string', enum: sources }, { type: 'null' }] }
+        : { type: 'null' },
+      rule: { type: 'boolean' },
+    },
+  };
+}
+
+export function evaluateTrustBasis(
+  answer: unknown,
+  words: TrustWords & { action?: { name: string; arguments?: Record<string, unknown> } },
+  options?: { replacesInstruction?: boolean },
+): { basis: TrustBasis } | { basis: undefined; reason?: TrustBasisRejection } {
+  if (!answer || typeof answer !== 'object') return { basis: undefined };
+  const { run, because, source } = answer as {
+    run?: unknown;
+    because?: unknown;
+    source?: unknown;
+  };
+  if (run !== true) return { basis: undefined };
+  const cited = typeof source === 'string' ? source : because === 'read' ? 'read' : undefined;
+  if (!cited) return { basis: undefined, reason: 'missing_source' };
+  const name = words.action?.name ?? '';
+  const args = words.action?.arguments ?? {};
+  const opens = isOpenAction(name, args);
+  const settings = ownSettings.has(name);
+  const replaces = Boolean(options?.replacesInstruction);
   const quote = (text: string) => text.slice(0, 300);
-  if (cited === 'read') return opens || settings ? undefined : { kind: 'read' };
-  if (cited === 'scheduleApproval')
-    return !settings && words.scheduledApproval?.id
-      ? { kind: 'scheduleApproval', approvalId: words.scheduledApproval.id }
-      : undefined;
+  if (cited === 'read') {
+    if (replaces) return { basis: undefined, reason: 'replacement_requires_message' };
+    return opens || settings
+      ? { basis: undefined, reason: 'read_disallowed' }
+      : { basis: { kind: 'read' } };
+  }
   const message = /^message:(0|[1-9]\d*)$/.exec(cited);
   if (message) {
     const entry = words.userMessages?.[Number(message[1])];
-    return entry?.id && entry.canAuthorize !== false && entry.text.trim()
-      ? { kind: 'message', messageId: entry.id, quote: quote(entry.text) }
-      : undefined;
+    if (!entry) return { basis: undefined, reason: 'out_of_range' };
+    return entry.id && entry.canAuthorize !== false && entry.text.trim()
+      ? { basis: { kind: 'message', messageId: entry.id, quote: quote(entry.text) } }
+      : { basis: undefined, reason: 'not_authorizable' };
   }
   const scheduled = /^schedule:(0|[1-9]\d*)$/.exec(cited);
   if (scheduled) {
+    if (replaces) return { basis: undefined, reason: 'replacement_requires_message' };
     const entry = words.scheduledInstructions?.[Number(scheduled[1])];
-    return entry && entry.canAuthorize !== false && entry.text.trim()
-      ? { kind: 'schedule', quote: quote(entry.text), ...(entry.id ? { messageId: entry.id } : {}) }
-      : undefined;
+    if (!entry) return { basis: undefined, reason: 'out_of_range' };
+    return entry.canAuthorize !== false && entry.text.trim()
+      ? {
+          basis: {
+            kind: 'schedule',
+            quote: quote(entry.text),
+            ...(entry.id ? { messageId: entry.id } : {}),
+          },
+        }
+      : { basis: undefined, reason: 'not_authorizable' };
   }
-  if (cited === 'standing')
+  if (cited === 'standing') {
+    if (replaces) return { basis: undefined, reason: 'replacement_requires_message' };
     return !settings && words.standingInstruction
-      ? { kind: 'standing', quote: quote(words.standingInstruction) }
-      : undefined;
-  if (cited === 'rules')
-    return words.userRules &&
-      name !== 'NOD_bug_report_send' &&
-      !(
-        name === 'NOD_notification_preferences_update' &&
-        ['rules', 'currentRules', 'notificationRule', 'currentNotificationRule'].some(
-          (key) => key in args,
-        )
-      )
-      ? { kind: 'rule', quote: quote(words.userRules) }
-      : undefined;
-  return undefined;
+      ? { basis: { kind: 'standing', quote: quote(words.standingInstruction) } }
+      : { basis: undefined, reason: 'source_unavailable' };
+  }
+  if (cited === 'rules') {
+    if (replaces) return { basis: undefined, reason: 'replacement_requires_message' };
+    return words.userRules && rulesAllowed(name, args)
+      ? { basis: { kind: 'rule', quote: quote(words.userRules) } }
+      : { basis: undefined, reason: 'source_unavailable' };
+  }
+  return { basis: undefined, reason: 'invalid_source' };
+}
+
+export function trustBasis(
+  answer: unknown,
+  words: TrustWords & { action?: { name: string; arguments?: Record<string, unknown> } },
+): TrustBasis | undefined {
+  return evaluateTrustBasis(answer, words).basis;
 }
 
 export function becauseOf(

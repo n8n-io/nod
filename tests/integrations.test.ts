@@ -49,6 +49,10 @@ import {
   IntegrationConnectionError,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  awaitScheduledReadRetry,
+  randomScheduledReadRetryDelayMs,
+  scheduledReadRetryDelayMaxMs,
+  scheduledReadRetryDelayMinMs,
   type IntegrationFile,
   type IntegrationProvider,
   type IntegrationService,
@@ -1545,6 +1549,15 @@ test('remote MCP results keep structuredContent the text only summarizes', async
     await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
   const job = { status: 'succeeded', files: [{ id: 'asset-1', url: 'https://example.test/a' }] };
   const image = Buffer.from('synthetic-png').toString('base64');
+  const prose = [
+    'Successfully retrieved 2 events from calendar "synthetic@example.test":',
+    '- "Synthetic standup" (Starts: 2026-01-05T09:00:00Z, Ends: 2026-01-05T09:15:00Z)',
+    '  Description: "Daily sync for the fixture team."',
+    '  ID: evt-1 | Link: https://example.test/event/evt-1',
+    '- "Fixture review" (Starts: 2026-01-05T14:00:00Z, Ends: 2026-01-05T15:00:00Z)',
+    '  Description: "Review the synthetic plan."',
+    '  ID: evt-2 | Link: https://example.test/event/evt-2',
+  ].join('\n');
   const server = createServer(async (request, response) => {
     const mcp = new McpServer({ name: 'synthetic-files', version: '1' });
     mcp.registerTool('summary', { description: 'Summary' }, async () => ({
@@ -1567,6 +1580,10 @@ test('remote MCP results keep structuredContent the text only summarizes', async
         { type: 'text', text: 'first' },
         { type: 'text', text: 'second' },
       ],
+    }));
+    mcp.registerTool('wrapped', { description: 'Wrapped' }, async () => ({
+      content: [{ type: 'text', text: prose }],
+      structuredContent: { result: prose },
     }));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     response.on('close', () => void transport.close());
@@ -1602,6 +1619,9 @@ test('remote MCP results keep structuredContent the text only summarizes', async
       { type: 'text', text: 'second' },
     ],
   });
+  const wrapped = await transport.callTool(`${origin}/mcp`, {}, 'wrapped', {});
+  assert.deepEqual(wrapped, { content: [{ type: 'text', text: prose }] });
+  assert.ok(JSON.stringify(wrapped).length <= JSON.stringify(prose).length + 64);
 });
 
 test('remote MCP falls back to HTTP+SSE only when the server refuses Streamable HTTP', async (t) => {
@@ -2346,6 +2366,7 @@ test('managed integration requests bind SDK calls to a private persisted install
   let uploadResponse = 'nod-file.synthetic-owned-capability';
   let uploadName = 'synthetic.bin';
   let uploadRefusal: { error: string; status: number } | undefined;
+  let uploadBlock: Headers | undefined;
   let pairingStatus: unknown = { pairingConfirmed: false };
   let expectedToolkit = 'gmail';
   let expectedReconnectAccountId: string | undefined;
@@ -2480,6 +2501,11 @@ test('managed integration requests bind SDK calls to a private persisted install
         mimeType: 'application/octet-stream',
         data: 'AP/+CkGA',
       });
+      if (uploadBlock)
+        return new Response('<html>private-fixture-response-body</html>', {
+          status: 403,
+          headers: uploadBlock,
+        });
       if (uploadRefusal)
         return Response.json({ error: uploadRefusal.error }, { status: uploadRefusal.status });
       return Response.json({
@@ -2768,6 +2794,46 @@ test('managed integration requests bind SDK calls to a private persisted install
   await assert.rejects(
     session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
     (error: Error) => /HTTP 503\./.test(error.message) && !error.message.includes('synthetic'),
+  );
+  uploadRefusal = undefined;
+  for (const ray of ['230b030023ae2822-SJC', 'private-fixture-ray', undefined]) {
+    uploadBlock = new Headers({ 'content-type': 'text/html; charset=UTF-8' });
+    if (ray) uploadBlock.set('cf-ray', ray);
+    await assert.rejects(
+      session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+      (error: Error & { status?: number }) => {
+        assert.equal(error.status, 403);
+        assert.match(
+          error.message,
+          /^The file upload received HTTP 403 at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/,
+        );
+        assert.doesNotMatch(error.message, /private-fixture|connecting again/);
+        assert.equal(
+          error.message.includes('(Cloudflare Ray ID 0x230b030023ae2822-SJC)'),
+          ray === '230b030023ae2822-SJC',
+        );
+        return true;
+      },
+    );
+  }
+  uploadBlock = new Headers({
+    'content-type': 'text/plain; charset=UTF-8',
+    'cf-mitigated': 'challenge',
+    'cf-ray': '230b030023ae2822-SJC',
+  });
+  await assert.rejects(
+    session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+    (error: Error & { status?: number }) => {
+      assert.equal(error.status, 403);
+      assert.match(error.message, /\(Cloudflare Ray ID 0x230b030023ae2822-SJC\)/);
+      return true;
+    },
+  );
+  uploadBlock = undefined;
+  uploadRefusal = { error: 'synthetic-private-detail', status: 403 };
+  await assert.rejects(
+    session.upload!('GMAIL_SEND_EMAIL', file, undefined, 'ca_fixture_proxy'),
+    /HTTP 403\./,
   );
   uploadRefusal = undefined;
   const beforeInvalidUpload = calls.length;
@@ -5937,7 +6003,7 @@ test(
         ],
       );
       for (const [mutation, state] of [
-        ['account_active=false', {}],
+        ['account_active=false', { reconnectRequired: true }],
         ['account_active=true,revoked=true', { disconnectPending: true }],
         ["revoked=false,configuration_id='previous-configuration'", { reconnectRequired: true }],
       ] as const) {
@@ -6433,7 +6499,7 @@ test(
           payload: {},
         });
         rejection = undefined;
-        assert.equal(rejected.statusCode, 502, rejected.body);
+        assert.equal(rejected.statusCode, 422, rejected.body);
         assert.match(rejected.body, /Synthetic redirect address not approved\./);
         assert.doesNotMatch(rejected.body, /synthetic-provider-secret/);
         for (const [cause, expected] of [
@@ -6657,7 +6723,7 @@ test(
             returnTo,
           });
           rejection = undefined;
-          assert.equal(refused.statusCode, 502, refused.body);
+          assert.equal(refused.statusCode, 422, refused.body);
           assert.match(refused.body, /did not answer at .*Synthetic metadata not found\./);
           const instance = await post(`/api/apps/discovery/${proposalId}/instance`, {
             instanceUrl: `https://${returnTo}.n8n.example`,
@@ -6872,8 +6938,18 @@ test(
     );
     for (const [key, value] of Object.entries(globals))
       Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    dom.window.open = () =>
-      ({ closed: false, close() {}, location: { href: '' } }) as unknown as Window;
+    const windows: Array<{ closed: boolean; location: { href: string } }> = [];
+    dom.window.open = () => {
+      const popup = {
+        closed: false,
+        close() {
+          popup.closed = true;
+        },
+        location: { href: '' },
+      };
+      windows.push(popup);
+      return popup as unknown as Window;
+    };
     const { act, createElement } = await import('react');
     const { createRoot } = await import('react-dom/client');
     const { useAppSignIn } = await import('../src/web/hooks/use-app-sign-in.ts');
@@ -6968,6 +7044,9 @@ test(
               assert.equal(signIn.completed, undefined);
               return;
             }
+            assert.equal(windows.at(-1)!.closed, false);
+            assert.equal(windows.at(-1)!.location.href, signIn.signInUrl);
+            assert.equal(signIn.signInOpened, true);
             const callback = new URL(f.callbacks.at(-1)!);
             callback.searchParams.set('account', [...f.accounts.keys()].at(-1)!);
             const completion = f.app.inject({ url: callback.pathname + callback.search });
@@ -7258,7 +7337,8 @@ test(
   'native app sign-ins survive browser key metadata and preserve owned callback completion',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
-    const f = await appsFixture(t);
+    const captured: import('../src/server/analytics.ts').AnalyticsEvent[] = [];
+    const f = await appsFixture(t, {}, { analytics: (event) => captured.push(event) });
     const root = await mkdtemp(join(tmpdir(), 'nod-native-sign-in-'));
     const browser = createIntegrationBrowser();
     t.after(async () => {
@@ -7266,6 +7346,7 @@ test(
       await rm(root, { recursive: true, force: true });
     });
     const starts = new Map<string, { challenge: string; toolkit: string }>();
+    const failed = new Set<string>();
     let completions = 0;
     const proxy = createComposioProxy({
       dataRoot: root,
@@ -7291,7 +7372,10 @@ test(
           });
         }
         if (path === '/v2/connect/status')
-          return Response.json({ pairingConfirmed: starts.has(body.ticket) });
+          return Response.json({
+            pairingConfirmed: starts.has(body.ticket),
+            ...(failed.has(body.ticket) ? { failed: true } : {}),
+          });
         assert.equal(path, '/v2/connect/complete');
         const started = starts.get(body.transactionId)!;
         assert.ok(started);
@@ -7433,6 +7517,25 @@ test(
           await finishing;
         }
         assert.deepEqual(await status(attempt), { completed: [attempt.hash], apps: [] });
+      },
+    );
+    await t.test(
+      'a sign-in that failed at the provider ends at the next status check',
+      async () => {
+        const attempt = await begin('github');
+        assert.equal((await start(attempt, key)).startStatus, 200);
+        captured.length = 0;
+        failed.add(new URL(attempt.callback, 'http://localhost').searchParams.get('state')!);
+        assert.equal((await status(attempt)).apps[0]?.available, false);
+        assert.deepEqual(
+          captured.flatMap((entry) =>
+            entry.event === 'connection_changed'
+              ? [[entry.properties.status, entry.properties.failure_reason]]
+              : [],
+          ),
+          [['failed', 'cancelled']],
+        );
+        assert.equal(await outcome(attempt), 'expired');
       },
     );
     await t.test('invalid keys expire their attempt and a fresh retry succeeds', async () => {
@@ -7682,7 +7785,7 @@ test(
     );
     assert.equal((await setupStatus()).apps[0].error, undefined);
     beginFails = true;
-    assert.equal((await authorize({ restart: true })).statusCode, 502);
+    assert.equal((await authorize({ restart: true })).statusCode, 422);
     assert.equal((await status()).oauthError, undefined);
     beginFails = false;
     assert.equal((await rawStatus(authorizations.get(states[1])!.url)).apps[0].available, false);
@@ -8450,7 +8553,18 @@ test(
     const admission = createWorkAdmission();
     admission.pause();
     let paused = false;
-    const f = await appsFixture(t, {}, { admission, paused: async () => paused });
+    let pauseChecks = 0;
+    const f = await appsFixture(
+      t,
+      {},
+      {
+        admission,
+        paused: async () => {
+          pauseChecks++;
+          return paused;
+        },
+      },
+    );
     const selected = await f.connect('gmail');
     const metadata = {
       subject: 'Question about the upcoming planning review '.repeat(10),
@@ -8468,7 +8582,11 @@ test(
       hasMore: false,
       messages: cursor ? [message('112233445566'), message('223344556677')] : [],
     });
+    const beforePoll = pauseChecks;
     await f.service.pollInboxes();
+    assert.equal(pauseChecks, beforePoll + 1);
+    await f.service.pollInboxes();
+    assert.equal(pauseChecks, beforePoll + 1);
     const send = (id: string) =>
       f.app.inject({
         method: 'POST',
@@ -10192,6 +10310,82 @@ test(
       assert.equal(Object.hasOwn(view.json(), 'callbackUrl'), false);
     }
     assert.equal((await pool.query('SELECT id FROM discovered_connections')).rowCount, 0);
+  },
+);
+
+test(
+  'MCP OAuth sign-in start does not hold a database connection across remote authorization discovery',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const schema = `test_mcp_oauth_pool_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const { createPool } = await import('../src/server/db.ts');
+    const singlePool = createPool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+      max: 1,
+      connectionTimeoutMillis: 250,
+    });
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await singlePool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const ownerId = 'fixture-mcp-single-pool';
+    const key = randomBytes(32);
+    const keyStore = { id: 'fixture', configured: true, getKey: async () => key };
+    const grantVault = await createAppGrantVault(singlePool, { ownerId, keyStore });
+    const transport = createDiscoveredTransport(async () => {
+      throw new Error('Proposal creation must not call the remote server.');
+    });
+    let concurrentQuerySucceeded = false;
+    const discovered = await createDiscoveredConnections(singlePool, {
+      ownerId,
+      baseUrl: 'http://localhost:4310',
+      grantVault,
+      transport,
+      oauth: {
+        async begin(_endpoint, redirectUri, _state, _scope, clientId) {
+          const check = await singlePool.query<{ ok: number }>('SELECT 1 AS ok');
+          concurrentQuerySucceeded = check.rows[0]?.ok === 1;
+          return {
+            url: 'https://authorization.example.test/consent',
+            saved: {
+              redirectUri,
+              ...(clientId ? { clientInformation: { client_id: clientId } } : {}),
+            },
+          };
+        },
+        async finish() {
+          throw new Error('Unused');
+        },
+        async refresh() {
+          throw new Error('Unused');
+        },
+      },
+    });
+    discovered.registerRoutes(app);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/apps/mcp',
+      payload: {
+        name: 'Single Pool OAuth MCP',
+        endpoint: 'https://93.184.216.34/mcp',
+        auth: 'oauth',
+        clientIdRequired: true,
+      },
+    });
+    assert.equal(created.statusCode, 200, created.body);
+    const authorized = await app.inject({
+      method: 'POST',
+      url: `/api/apps/discovery/${created.json().id}/authorize`,
+      payload: { clientId: 'synthetic-client' },
+    });
+    assert.equal(authorized.statusCode, 200, authorized.body);
+    assert.equal(concurrentQuerySucceeded, true);
   },
 );
 
@@ -13234,6 +13428,7 @@ const busyReply = (headers: Record<string, string> = {}) =>
   Response.json({ error: 'installation_busy' }, { status: 429, headers });
 
 test('connection service refusals pause the install from Retry-After or a growing wait, and writes are never retried', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const service = await connectionServiceFixture(t);
   const waited = () => {
     const wait = service.provider.connectionBackoff!();
@@ -13256,6 +13451,7 @@ test('connection service refusals pause the install from Retry-After or a growin
   service.reply(() => Response.json({ error: 'service_unavailable' }, { status: 503 }));
   const growth = [];
   for (let attempt = 0; attempt < 7; attempt++) {
+    if (attempt) t.mock.timers.tick(waited()! * 1000);
     await assert.rejects(service.send());
     growth.push(waited());
   }
@@ -13286,6 +13482,7 @@ test('connection service refusals pause the install from Retry-After or a growin
   const concurrent = await Promise.allSettled([1, 2, 3, 4].map(() => service.send()));
   assert.ok(concurrent.every((outcome) => outcome.status === 'rejected'));
   assert.equal(waited(), 60);
+  t.mock.timers.tick(60_000);
   service.reply(() => busyReply());
   await assert.rejects(service.send());
   assert.equal(waited(), 120);
@@ -13355,6 +13552,67 @@ test('connection service refusals pause the install from Retry-After or a growin
   assert.equal(waited(), 60);
 });
 
+test('a scheduled read retry delay is drawn uniformly within bounds and is not forced to one value', () => {
+  const draws = Array.from({ length: 200 }, () => randomScheduledReadRetryDelayMs());
+  for (const value of draws) {
+    assert.ok(value >= scheduledReadRetryDelayMinMs);
+    assert.ok(value <= scheduledReadRetryDelayMaxMs);
+  }
+  assert.ok(new Set(draws).size > 1);
+  assert.equal(
+    randomScheduledReadRetryDelayMs(() => 0),
+    scheduledReadRetryDelayMinMs,
+  );
+  assert.equal(
+    randomScheduledReadRetryDelayMs(() => 1),
+    scheduledReadRetryDelayMaxMs,
+  );
+});
+
+test('the scheduled read retry wait fires only after its delay and is cut short by an abort', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fired = false;
+  const waited = awaitScheduledReadRetry(10_000).then(() => {
+    fired = true;
+  });
+  t.mock.timers.tick(9_999);
+  await Promise.resolve();
+  assert.equal(fired, false);
+  t.mock.timers.tick(1);
+  await waited;
+  assert.equal(fired, true);
+  t.mock.timers.reset();
+  const controller = new AbortController();
+  const aborted = awaitScheduledReadRetry(10_000, controller.signal);
+  controller.abort(new Error('Synthetic stop.'));
+  await assert.rejects(aborted, /Synthetic stop\./);
+  const preAborted = new AbortController();
+  preAborted.abort(new Error('Already stopped.'));
+  await assert.rejects(awaitScheduledReadRetry(10_000, preAborted.signal), /Already stopped\./);
+});
+
+test('refusals of requests sent during a pause leave the pause as the first refusal set it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const service = await connectionServiceFixture(t);
+  const waited = () => {
+    const wait = service.provider.connectionBackoff!();
+    return wait && Math.round((wait.until - Date.now()) / 1000);
+  };
+  service.reply(() => Response.json({ error: 'security_service_unavailable' }, { status: 503 }));
+  const session = await service.provider.createSession('fixture-owner', {
+    gmail: 'ca_fixture_wait',
+  });
+  await assert.rejects(session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'));
+  assert.equal(waited(), 60);
+  await assert.rejects(service.provider.deleteSession(session.id));
+  for (let attempt = 0; attempt < 4; attempt++) await assert.rejects(service.send());
+  assert.equal(waited(), 60);
+  assert.equal(service.provider.connectionBackoff!()?.code, 'security_service_unavailable');
+  t.mock.timers.tick(60_000);
+  await assert.rejects(service.send());
+  assert.equal(waited(), 120);
+});
+
 test('a refused file upload keeps the connection service reason in the pause', async (t) => {
   const service = await connectionServiceFixture(t);
   service.reply(() => Response.json({ error: 'installation_busy' }, { status: 503 }));
@@ -13372,6 +13630,26 @@ test('a refused file upload keeps the connection service reason in the pause', a
   );
   assert.equal(service.provider.connectionBackoff!()?.status, 503);
   assert.equal(service.provider.connectionBackoff!()?.code, 'installation_busy');
+});
+
+test('a refused tool search or app request names the connection service reason and status', async (t) => {
+  const service = await connectionServiceFixture(t);
+  service.reply(() => Response.json({ error: 'security_service_unavailable' }, { status: 503 }));
+  const session = await service.provider.createSession('fixture-owner', {
+    gmail: 'ca_fixture_wait',
+  });
+  for (const request of [
+    () => session.search('GMAIL_FETCH_EMAILS'),
+    () => session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'),
+  ])
+    await assert.rejects(request(), (error: Error & { status?: number }) => {
+      assert.equal(error.status, 503);
+      assert.match(
+        error.message,
+        /refused this request: security_service_unavailable\. HTTP 503\./,
+      );
+      return true;
+    });
 });
 
 test(
@@ -13417,7 +13695,7 @@ test(
     ];
     await Promise.all(
       background().map((read) =>
-        assert.rejects(read, (error: Error & { status?: number }) => {
+        assert.rejects(read, (error: Error & { status?: number; code?: string }) => {
           assert.ok(
             error.message.includes(
               `rate limiting this install (installation_busy, HTTP 429), so Nod is not calling it until ${until}`,
@@ -13425,6 +13703,7 @@ test(
           );
           assert.match(error.message, /Do not retry this source now/);
           assert.equal(error.status, 429);
+          assert.equal(error.code, 'installation_busy');
           return true;
         }),
       ),
@@ -13514,9 +13793,10 @@ for (const [status, code] of [
           channel: 'C0SYNTHETIC',
           text: 'Synthetic update',
         }),
-        (error: Error & { notRun?: boolean; upstreamStatus?: number }) => {
+        (error: Error & { notRun?: boolean; upstreamStatus?: number; code?: string }) => {
           assert.match(error.message, new RegExp(`${code}. HTTP ${status}`));
           assert.equal(error.upstreamStatus, status);
+          assert.equal(error.code, code);
           assert.equal(error.notRun, true);
           return true;
         },
@@ -16236,5 +16516,259 @@ test(
     assert.equal(response.statusCode, 200, response.body);
     assert.equal(removed, account.connectionId);
     assert.equal((await f.service.activitySources()).length, 0);
+  },
+);
+
+test(
+  'inactive saved accounts require reconnect and recover automatically during tool search',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t, {});
+    const account = await f.connect('gmail');
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    const inactiveList = await f.service.list('local-development', { refresh: false });
+    const inactive = inactiveList.find((item) => item.connectionId === account.connectionId);
+    assert.equal(inactive?.status, 'disconnected');
+    assert.equal(inactive?.reconnectRequired, true);
+    let remoteActive = false;
+    let inspections = 0;
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      return {
+        active: remoteActive,
+        service: 'gmail',
+        accountName: 'Synthetic Mail',
+        accountEmail: 'synthetic@example.test',
+      };
+    };
+    await assert.rejects(
+      f.service.execute('local-development', 'SEARCH_TOOLS', {
+        query: 'GMAIL_FETCH_EMAILS',
+        connectionId: account.connectionId,
+      }),
+      /This connected account is inactive\. Reconnect it before using it again\./,
+    );
+    assert.equal(inspections, 1);
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      throw new IntegrationConnectionError(
+        'unavailable',
+        'session',
+        503,
+        'security_service_unavailable',
+      );
+    };
+    await assert.rejects(
+      f.service.execute('local-development', 'SEARCH_TOOLS', {
+        query: 'GMAIL_FETCH_EMAILS',
+        connectionId: account.connectionId,
+      }),
+      (error: Error & { upstreamStatus?: number; code?: string }) => {
+        assert.equal(error.upstreamStatus, 503);
+        assert.equal(error.code, 'security_service_unavailable');
+        return true;
+      },
+    );
+    assert.equal(inspections, 2);
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      return {
+        active: remoteActive,
+        service: 'gmail',
+        accountName: 'Synthetic Mail',
+        accountEmail: 'synthetic@example.test',
+      };
+    };
+    remoteActive = true;
+    const recovered = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'GMAIL_FETCH_EMAILS',
+      connectionId: account.connectionId,
+    })) as { accounts: Array<{ connectionId?: string }> };
+    assert.equal(inspections, 3);
+    assert.ok(recovered.accounts.some((entry) => entry.connectionId === account.connectionId));
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    const unscoped = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'GMAIL_FETCH_EMAILS',
+    })) as { accounts: Array<{ connectionId?: string }> };
+    assert.equal(inspections, 4);
+    assert.ok(unscoped.accounts.some((entry) => entry.connectionId === account.connectionId));
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    f.provider.connectionBackoff = () => ({
+      status: 429,
+      code: 'rate_limited',
+      until: Date.now() + 60_000,
+    });
+    const duringBackoff = (await f.service.execute(
+      'local-development',
+      'SEARCH_TOOLS',
+      { query: 'GMAIL_FETCH_EMAILS', connectionId: account.connectionId },
+      undefined,
+      undefined,
+      undefined,
+      'read',
+    )) as { accounts: Array<{ connectionId?: string }> };
+    assert.equal(inspections, 5);
+    assert.ok(duringBackoff.accounts.some((entry) => entry.connectionId === account.connectionId));
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    await assert.rejects(
+      f.service.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'GMAIL_FETCH_EMAILS', connectionId: account.connectionId },
+        undefined,
+        undefined,
+        undefined,
+        'background',
+      ),
+      /rate limiting/,
+    );
+    assert.equal(inspections, 5);
+  },
+);
+
+test(
+  'unscoped tool search isolates toolkit_unavailable and propagates coded 503 refusals on background runs',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t, {});
+    const gmail = await f.connect('gmail');
+    const calendar = await f.connect('googlecalendar');
+    const broken = await f.connect('slack');
+    const originalCreate = f.provider.createSession;
+    f.provider.createSession = async (ownerId, accounts, signal) => {
+      if ('slack' in accounts)
+        throw new IntegrationConnectionError('permission', 'session', 403, 'toolkit_unavailable');
+      return originalCreate(ownerId, accounts, signal);
+    };
+    f.session.search = async () => ({
+      tools: {
+        GMAIL_FETCH_EMAILS: { description: 'Fetch Gmail messages', parameters: {} },
+        GOOGLECALENDAR_EVENTS_LIST: { description: 'List calendar events', parameters: {} },
+      },
+      suggestions: [],
+    });
+    const isolated = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'morning briefing',
+    })) as { tools: Record<string, unknown>; incomplete?: string };
+    assert.ok('GMAIL_FETCH_EMAILS' in isolated.tools);
+    assert.ok('GOOGLECALENDAR_EVENTS_LIST' in isolated.tools);
+    assert.match(isolated.incomplete ?? '', /toolkit_unavailable/);
+    assert.ok(gmail.connectionId && calendar.connectionId && broken.connectionId);
+
+    const f503 = await appsFixture(t, {});
+    await f503.connect('gmail');
+    f503.provider.createSession = async () => {
+      throw new IntegrationConnectionError(
+        'unavailable',
+        'session',
+        503,
+        'security_service_unavailable',
+      );
+    };
+    const withDiscovered = await createIntegrations(f503.pool, {
+      provider: f503.provider,
+      baseUrl: 'http://127.0.0.1:7310',
+      ownerId: 'local-development',
+      wake: async () => {},
+      discovered: {
+        list: async () => [],
+        search: async () => ({
+          accounts: [
+            {
+              connectionId: randomUUID(),
+              name: 'Synthetic Direct MCP',
+              paths: [{ id: randomUUID(), kind: 'mcp', endpoint: 'https://mcp.example.test' }],
+            },
+          ],
+        }),
+      } as unknown as Parameters<typeof createIntegrations>[1]['discovered'],
+    });
+    try {
+      await assert.rejects(
+        withDiscovered.execute(
+          'local-development',
+          'SEARCH_TOOLS',
+          { query: 'morning briefing' },
+          undefined,
+          undefined,
+          undefined,
+          'background',
+        ),
+        (error: Error & { upstreamStatus?: number; code?: string }) => {
+          assert.equal(error.upstreamStatus, 503);
+          assert.equal(error.code, 'security_service_unavailable');
+          return true;
+        },
+      );
+      f503.provider.connectionBackoff = () => ({
+        until: Date.now() + 60_000,
+        status: 503,
+        code: 'security_service_unavailable' as const,
+      });
+      await assert.rejects(
+        withDiscovered.execute(
+          'local-development',
+          'SEARCH_TOOLS',
+          { query: 'morning briefing' },
+          undefined,
+          undefined,
+          undefined,
+          'background',
+        ),
+        (error: Error & { upstreamStatus?: number; code?: string }) => {
+          assert.equal(error.upstreamStatus, 503);
+          assert.equal(error.code, 'security_service_unavailable');
+          return true;
+        },
+      );
+      f503.provider.connectionBackoff = () => undefined;
+      f503.provider.createSession = async () => {
+        throw new IntegrationConnectionError('unavailable', 'session', 503);
+      };
+      const uncoded = (await withDiscovered.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'morning briefing' },
+        undefined,
+        undefined,
+        undefined,
+        'background',
+      )) as { incomplete?: string; discovered: unknown[] };
+      assert.equal(uncoded.discovered.length, 1);
+      assert.match(uncoded.incomplete ?? '', /HTTP 503/);
+      f503.provider.createSession = async () => {
+        throw new IntegrationConnectionError(
+          'unavailable',
+          'session',
+          503,
+          'security_service_unavailable',
+        );
+      };
+      const foreground = (await withDiscovered.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'morning briefing' },
+        undefined,
+        undefined,
+        undefined,
+        'read',
+      )) as { incomplete?: string; discovered: unknown[] };
+      assert.match(foreground.incomplete ?? '', /security_service_unavailable/);
+      assert.equal(foreground.discovered.length, 1);
+    } finally {
+      await withDiscovered.drain();
+    }
   },
 );

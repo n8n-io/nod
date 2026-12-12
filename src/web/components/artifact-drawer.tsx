@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,7 +13,6 @@ import {
 } from 'react';
 import {
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CodeXml,
@@ -31,11 +32,13 @@ import {
   type AttachmentTrigger,
   type ImagePreview,
 } from './attachment-images';
-import AttachmentData, { PreviewUnavailable } from './attachment-data';
-import PdfPreview from './attachment-pdf';
+import { PreviewLoading, PreviewUnavailable } from './attachment-status';
+
+const AttachmentData = lazy(() => import('./attachment-data'));
+const PdfPreview = lazy(() => import('./attachment-pdf'));
 import { FileActions, fileDrag, prepareFile } from './file-actions';
-import { apiResponse } from '../lib/api';
-import { Button } from './ui';
+import { apiResponse, errorMessage, responseError } from '../lib/api';
+import { Button, Select, Toggle, ToggleGroup } from './ui';
 import { Tooltip } from './tooltip';
 import { SharedMessageCard } from './shared-message-card';
 import { StickerPlayer } from './sticker-player';
@@ -190,7 +193,11 @@ const ArtifactView = memo(function ArtifactView({
       </div>
     );
   if (kind === 'image' && mode === 'code' && ownedArtifactUrl(item.url))
-    return <AttachmentData item={item} kind="text" mode="code" stage={stage} onDetail={onDetail} />;
+    return (
+      <Suspense fallback={<PreviewLoading />}>
+        <AttachmentData item={item} kind="text" mode="code" stage={stage} onDetail={onDetail} />
+      </Suspense>
+    );
   if (kind === 'image') return <ImageView item={item} onDetail={onDetail} onError={fail} />;
   if (kind === 'video') return <VideoView item={item} onDetail={onDetail} onError={fail} />;
   if (kind === 'audio')
@@ -199,14 +206,25 @@ const ArtifactView = memo(function ArtifactView({
         <AudioPlayer item={item} onDuration={(seconds) => onDetail(duration(seconds))} />
       </div>
     );
-  if (kind === 'pdf') return <PdfPreview url={item.url} onDetail={onDetail} />;
-  return <AttachmentData item={item} kind={kind} mode={mode} stage={stage} onDetail={onDetail} />;
+  if (kind === 'pdf')
+    return (
+      <Suspense fallback={<PreviewLoading />}>
+        <PdfPreview url={item.url} onDetail={onDetail} />
+      </Suspense>
+    );
+  return (
+    <Suspense fallback={<PreviewLoading />}>
+      <AttachmentData item={item} kind={kind} mode={mode} stage={stage} onDetail={onDetail} />
+    </Suspense>
+  );
 });
 
 function storedWidth() {
   const value = Number(readUiPreference('nod.artifact-width'));
   return Number.isFinite(value) && value >= minimumWidth ? value : null;
 }
+
+const byId = (left: ImagePreview, right: ImagePreview) => (left.id < right.id ? -1 : 1);
 
 function RetainedArtifact({
   item,
@@ -441,13 +459,13 @@ function ArtifactDrawer({
         });
       } else {
         const response = await apiResponse(current.url);
-        if (!response.ok) throw new Error('The file could not be loaded.');
+        if (!response.ok) throw await responseError(response);
         await navigator.clipboard.writeText(await response.text());
         capture('artifact_action', { kind: kind ?? 'file', location: 'drawer', action: 'copy' });
       }
       setCopied(true);
-    } catch {
-      setCopyError('Could not copy. Select the text or download the file.');
+    } catch (cause) {
+      setCopyError(`Could not copy. ${errorMessage(cause)} Select the text or download the file.`);
     }
   }
   const meta = current.presentation
@@ -507,23 +525,14 @@ function ArtifactDrawer({
           <div className="artifact-drawer-title">
             <h2>
               {items.length > 1 ? (
-                <span className="artifact-drawer-picker">
-                  <span aria-hidden="true">{current.name}</span>
-                  <ChevronDown size={12} aria-hidden="true" />
-                  <Tooltip content={current.name}>
-                    <select
-                      aria-label="Choose a file"
-                      value={current.id}
-                      onChange={(event) => onSelect(event.target.value)}
-                    >
-                      {items.map((item) => (
-                        <option value={item.id} key={item.id}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Tooltip>
-                </span>
+                <Select
+                  className="artifact-drawer-picker"
+                  aria-label="Choose a file"
+                  title={current.name}
+                  options={items.map((item) => ({ value: item.id, label: item.name }))}
+                  value={current.id}
+                  onValueChange={onSelect}
+                />
               ) : (
                 <Tooltip content={current.name}>
                   <span>{current.name}</span>
@@ -534,20 +543,20 @@ function ArtifactDrawer({
           </div>
           <div className="artifact-drawer-actions">
             {modes && (
-              <div className="artifact-segmented" role="group" aria-label="View">
+              <ToggleGroup
+                className="artifact-segmented"
+                aria-label="View"
+                value={[mode]}
+                onValueChange={([value]) => value && setMode(value)}
+              >
                 {(['preview', 'code'] as const).map((value) => (
                   <Tooltip content={value === 'preview' ? 'Preview' : 'Code'} key={value}>
-                    <button
-                      type="button"
-                      aria-pressed={mode === value}
-                      aria-label={value === 'preview' ? 'Preview' : 'Code'}
-                      onClick={() => setMode(value)}
-                    >
+                    <Toggle value={value} aria-label={value === 'preview' ? 'Preview' : 'Code'}>
                       {value === 'preview' ? <Eye size={16} /> : <CodeXml size={16} />}
-                    </button>
+                    </Toggle>
                   </Tooltip>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
             {items.length > 1 && (
               <div className="artifact-drawer-nav">
@@ -615,7 +624,7 @@ function ArtifactDrawer({
         </header>
         {copyError && <p role="status">{copyError}</p>}
         <div className="artifact-drawer-body">
-          {viewed.current.map((item) => (
+          {viewed.current.toSorted(byId).map((item) => (
             <div
               key={`${item.id}:${item.url}`}
               hidden={item.id !== current.id}

@@ -1,21 +1,50 @@
-import {
-  auth,
-  refreshAuthorization,
-  type OAuthClientProvider,
+import type {
+  OAuthClientProvider,
+  OAuthDiscoveryState,
 } from '@modelcontextprotocol/sdk/client/auth.js';
+import type {
+  OAuthClientInformationMixed,
+  OAuthMetadata,
+  OAuthTokens,
+} from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
-import {
-  OAuthError,
-  ServerError,
-  TemporarilyUnavailableError,
-  TooManyRequestsError,
-} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import {
   DiscoveredSignInRequired,
   type DiscoveredOAuth,
   type DiscoveredOAuthState,
 } from '../../ports/discovered.ts';
 import { publicHttps, safeRemoteFetch } from './remote.ts';
+
+let mcpAuthPromise:
+  | Promise<{
+      auth: typeof import('@modelcontextprotocol/sdk/client/auth.js').auth;
+      refreshAuthorization: typeof import('@modelcontextprotocol/sdk/client/auth.js').refreshAuthorization;
+      OAuthError: typeof import('@modelcontextprotocol/sdk/server/auth/errors.js').OAuthError;
+      ServerError: typeof import('@modelcontextprotocol/sdk/server/auth/errors.js').ServerError;
+      TemporarilyUnavailableError: typeof import('@modelcontextprotocol/sdk/server/auth/errors.js').TemporarilyUnavailableError;
+      TooManyRequestsError: typeof import('@modelcontextprotocol/sdk/server/auth/errors.js').TooManyRequestsError;
+    }>
+  | undefined;
+
+function loadMcpAuth() {
+  mcpAuthPromise ??= Promise.all([
+    import('@modelcontextprotocol/sdk/client/auth.js'),
+    import('@modelcontextprotocol/sdk/server/auth/errors.js'),
+  ])
+    .then(([clientAuth, errors]) => ({
+      auth: clientAuth.auth,
+      refreshAuthorization: clientAuth.refreshAuthorization,
+      OAuthError: errors.OAuthError,
+      ServerError: errors.ServerError,
+      TemporarilyUnavailableError: errors.TemporarilyUnavailableError,
+      TooManyRequestsError: errors.TooManyRequestsError,
+    }))
+    .catch((error) => {
+      mcpAuthPromise = undefined;
+      throw error;
+    });
+  return mcpAuthPromise;
+}
 
 const publicSignIn = async (link: string) => (await publicHttps(link)).url.href;
 
@@ -53,13 +82,13 @@ export function createDiscoveredOAuth(
         ...(saved.scope ? { scope: saved.scope } : {}),
       },
       state: () => options.state ?? '',
-      clientInformation: () => saved.clientInformation,
+      clientInformation: () => saved.clientInformation as OAuthClientInformationMixed | undefined,
       saveClientInformation: (value) => {
-        saved.clientInformation = value;
+        saved.clientInformation = value as DiscoveredOAuthState['clientInformation'];
       },
-      tokens: () => saved.tokens,
+      tokens: () => saved.tokens as OAuthTokens | undefined,
       saveTokens: (value) => {
-        saved.tokens = value;
+        saved.tokens = value as DiscoveredOAuthState['tokens'];
         saved.expiresAt =
           value.expires_in === undefined ? undefined : Date.now() + value.expires_in * 1000;
       },
@@ -74,10 +103,11 @@ export function createDiscoveredOAuth(
         return saved.verifier;
       },
       saveDiscoveryState: (value) => {
-        saved.discovery = value;
+        saved.discovery = value as unknown as DiscoveredOAuthState['discovery'];
       },
-      discoveryState: () => saved.discovery,
+      discoveryState: () => saved.discovery as unknown as OAuthDiscoveryState | undefined,
     };
+    const { auth } = await loadMcpAuth();
     const result = await auth(provider, {
       serverUrl: endpoint,
       ...(options.code ? { authorizationCode: options.code } : {}),
@@ -125,12 +155,21 @@ export function createDiscoveredOAuth(
       const { clientInformation, discovery } = saved;
       if (!refreshToken || !clientInformation || !discovery) throw new DiscoveredSignInRequired();
       signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(30_000);
+      const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const {
+        refreshAuthorization,
+        OAuthError,
+        ServerError,
+        TemporarilyUnavailableError,
+        TooManyRequestsError,
+      } = await loadMcpAuth();
       const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
-        metadata: discovery.authorizationServerMetadata,
-        clientInformation,
+        metadata: discovery.authorizationServerMetadata as OAuthMetadata | undefined,
+        clientInformation: clientInformation as OAuthClientInformationMixed,
         refreshToken,
-        resource: discovery.resourceMetadata?.resource,
-        fetchFn: bound(signal),
+        resource: discovery.resourceMetadata?.resource as URL | undefined,
+        fetchFn: bound(deadline),
       }).catch((cause: unknown) => {
         if (!(cause instanceof OAuthError)) throw cause;
         const reason = [cause.errorCode, cause.message].filter(Boolean).join(': ').slice(0, 500);

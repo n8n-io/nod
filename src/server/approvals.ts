@@ -8,6 +8,7 @@ import {
   abortTurns,
   enqueueTurn,
   lockThread,
+  turnChat,
   withTurnLock,
   type SubmitUserMessageResult,
   type TurnRef,
@@ -71,6 +72,9 @@ export interface ApprovalRepeat {
   question: string;
 }
 
+const sameChatSql = `(SELECT cm.bot_id FROM messages cm WHERE cm.id=a.confirmation_message_id AND cm.owner_id=a.owner_id)
+  IS NOT DISTINCT FROM $6::uuid`;
+
 export interface ChatConfirmationInput {
   text: string;
   displayText?: string;
@@ -78,9 +82,11 @@ export interface ChatConfirmationInput {
   threadId: string;
   replyToMessageId?: string;
   seenMessageId?: string;
+  botId?: string;
   clientMessageId?: string;
   sourceId?: string;
   hasAttachments?: boolean;
+  signal?: AbortSignal;
   answer?: { approvalId: string; approved?: boolean };
   clicked?: true;
 }
@@ -94,8 +100,10 @@ const deliveredSql = (message: string, owner: string, channel: string) =>
   `EXISTS (SELECT 1 FROM channel_outbox o JOIN channel_inbox ci ON ci.source_id=o.source_id
     WHERE o.message_id=${message} AND o.state='sent' AND ci.owner_id=${owner} AND ci.channel=${channel})`;
 
-async function channelsReady() {
-  return Boolean((await pool.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name);
+async function channelsReady(connection: Pick<PoolClient, 'query'> = pool) {
+  return Boolean(
+    (await connection.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name,
+  );
 }
 
 function chatConfirmationSql(match: string, delivered = false) {
@@ -103,7 +111,7 @@ function chatConfirmationSql(match: string, delivered = false) {
   FROM approvals a JOIN turns u ON u.id=a.turn_id
   WHERE ${match}
     AND a.owner_id=$2 AND u.owner_id=$2 AND a.thread_id=$3 AND u.thread_id=$3
-    AND (u.channel=$4 OR a.confirmation_message_id=COALESCE((SELECT m.reply_to_message_id FROM messages m
+    AND ($4='web' OR u.channel=$4 OR a.confirmation_message_id=COALESCE((SELECT m.reply_to_message_id FROM messages m
       WHERE m.id=$5::uuid AND m.owner_id=$2 AND m.thread_id=$3 AND m.role='assistant' AND m.turn_id IS NULL AND m.hidden_at IS NULL),$5::uuid)${
         delivered ? ` OR ${deliveredSql('a.confirmation_message_id', '$2', '$4')}` : ''
       })
@@ -296,6 +304,47 @@ export async function turnOrigin(turnId: string) {
   }
 }
 
+export async function turnStartedSideEffect(turnId: string) {
+  return Boolean(
+    (
+      await pool.query<{ started: boolean }>(
+        `SELECT
+           EXISTS (SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND outside_action_at IS NOT NULL)
+           OR EXISTS (SELECT 1 FROM approvals WHERE owner_id=$2 AND (turn_id=$1 OR execution_turn_id=$1)
+             AND status IN ('confirmed','executing','uncertain','completed'))
+           OR EXISTS (SELECT 1 FROM messages WHERE owner_id=$2 AND turn_id=$1 AND role='assistant')
+           AS started`,
+        [turnId, ownerId],
+      )
+    ).rows[0]?.started,
+  );
+}
+
+export function confirmationChangedEvent(
+  status: 'asked' | 'approved' | 'declined' | 'executed' | 'expired' | 'uncertain',
+  action: string,
+  source: string,
+) {
+  if (!['user', 'schedule', 'event', 'resume', 'task'].includes(source)) return null;
+  return {
+    event: 'confirmation_changed' as const,
+    properties: {
+      status,
+      action_kind:
+        action === 'NOD_browser'
+          ? ('browser' as const)
+          : action === 'NOD_vault_allow'
+            ? ('sign_in' as const)
+            : action.startsWith('NOD_memory_') || action === 'NOD_skill_add'
+              ? ('memory' as const)
+              : action.startsWith('NOD_')
+                ? ('settings' as const)
+                : ('app' as const),
+      source: source as TurnSource,
+    },
+  };
+}
+
 export async function createApprovals(
   execute: (
     action: string,
@@ -307,8 +356,9 @@ export async function createApprovals(
     args: Record<string, unknown>,
     expectedRevision?: number,
     client?: PoolClient,
+    answered?: boolean,
   ) => Promise<void>,
-  interpret?: (reply: string) => Promise<boolean | undefined>,
+  interpret?: (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>,
   describe?: (
     proposal: ApprovalDescription,
     signal?: AbortSignal,
@@ -335,24 +385,8 @@ export async function createApprovals(
     action: string,
     source: string,
   ) => {
-    if (!['user', 'schedule', 'event', 'resume', 'task'].includes(source)) return;
-    analytics?.({
-      event: 'confirmation_changed',
-      properties: {
-        status,
-        action_kind:
-          action === 'NOD_browser'
-            ? 'browser'
-            : action === 'NOD_vault_allow'
-              ? 'sign_in'
-              : action.startsWith('NOD_memory_')
-                ? 'memory'
-                : action.startsWith('NOD_')
-                  ? 'settings'
-                  : 'app',
-        source: source as TurnSource,
-      },
-    });
+    const event = confirmationChangedEvent(status, action, source);
+    if (event) analytics?.(event);
   };
   await pool.query(`${locksTable};
     UPDATE approvals SET status='uncertain' WHERE status='executing';
@@ -374,6 +408,7 @@ export async function createApprovals(
       expectedRevision?: number;
       basis?: TrustBasis;
       instructionChange?: InstructionChange;
+      presentation?: ApprovalPresentation;
     } = {},
   ) {
     const instructionChange = options.instructionChange
@@ -489,7 +524,7 @@ export async function createApprovals(
                 [current.task_id, ownerId, turn.threadId],
               )
             ).rows[0]
-          : await ownerChatRevision(client, ownerId, turn.threadId);
+          : await ownerChatRevision(client, ownerId, turn.threadId, reply.id);
         if (
           current.task_id
             ? !revision ||
@@ -740,27 +775,30 @@ export async function createApprovals(
             ...(await options.prepareConfirmation()),
           });
         options.signal?.throwIfAborted();
-        if (!describe) throw new Error('The confirmation formatter is unavailable.');
-        const presentation = await describe(
-          {
-            turn: { ...turn },
-            ...(replacesInstruction && instructionChange ? { channel: existing.channel } : {}),
-            action,
-            args: JSON.parse(encoded),
-            ...(details || (replacesInstruction && instructionChange)
-              ? {
-                  details: {
-                    ...(details ? JSON.parse(details) : {}),
-                    ...(replacesInstruction && instructionChange
-                      ? { scheduleDefinition: instructionChange.after }
-                      : {}),
-                  },
-                }
-              : {}),
-            ...(existing.work ? { work: existing.work } : {}),
-          },
-          options.signal,
-        );
+        if (!describe && !options.presentation)
+          throw new Error('The confirmation formatter is unavailable.');
+        const presentation =
+          options.presentation ??
+          (await describe!(
+            {
+              turn: { ...turn },
+              ...(replacesInstruction && instructionChange ? { channel: existing.channel } : {}),
+              action,
+              args: JSON.parse(encoded),
+              ...(details || (replacesInstruction && instructionChange)
+                ? {
+                    details: {
+                      ...(details ? JSON.parse(details) : {}),
+                      ...(replacesInstruction && instructionChange
+                        ? { scheduleDefinition: instructionChange.after }
+                        : {}),
+                    },
+                  }
+                : {}),
+              ...(existing.work ? { work: existing.work } : {}),
+            },
+            options.signal,
+          ));
         question = typeof presentation === 'string' ? presentation : presentation.question;
         title = typeof presentation === 'string' ? undefined : presentation.action;
         decline = typeof presentation === 'string' ? undefined : presentation.decline;
@@ -804,9 +842,10 @@ export async function createApprovals(
         return { cached: false as const, authorMessageId: inspected.authorMessageId };
       }
       const messageId = randomUUID();
+      const botId = turn.chat !== undefined ? turn.chat : await turnChat(turn.turnId, client);
       await client.query(
-        "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,$2,$3,$4,'assistant',$5)",
-        [messageId, ownerId, turn.threadId, turn.turnId, question],
+        "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,bot_id) VALUES($1,$2,$3,$4,'assistant',$5,$6)",
+        [messageId, ownerId, turn.threadId, turn.turnId, question, botId],
       );
       const approval = (
         await client.query(
@@ -867,13 +906,20 @@ export async function createApprovals(
       (
         await pool.query(
           `SELECT m.id FROM messages m JOIN turns u ON u.id=m.turn_id WHERE m.owner_id=$1 AND u.owner_id=$1 AND m.thread_id=$2 AND m.role='assistant' AND m.hidden_at IS NULL
-           AND (u.channel=$3${delivered ? ` OR ${deliveredSql('m.id', '$1', '$3')}` : ''})
+           AND ($3='web' OR u.channel=$3${delivered ? ` OR ${deliveredSql('m.id', '$1', '$3')}` : ''})
+           AND m.bot_id IS NOT DISTINCT FROM $5::uuid
            AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.id=$4 AND s.owner_id=$1 AND s.thread_id=$2 AND date_trunc('milliseconds',s.created_at)<date_trunc('milliseconds',m.created_at))
-           AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.owner_id=$1 AND n.thread_id=$2 AND n.role='assistant' AND n.turn_id IS NULL AND n.delivered_channel=$3 AND n.hidden_at IS NULL
-             AND (n.created_at,n.id)>(m.created_at,m.id)
+           AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.owner_id=$1 AND n.thread_id=$2 AND n.role='assistant' AND n.turn_id IS NULL AND ($3='web' OR n.delivered_channel=$3) AND n.hidden_at IS NULL
+             AND n.bot_id IS NOT DISTINCT FROM $5::uuid AND (n.created_at,n.id)>(m.created_at,m.id)
              AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.id=$4 AND s.owner_id=$1 AND s.thread_id=$2 AND date_trunc('milliseconds',s.created_at)<date_trunc('milliseconds',n.created_at)))
            ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,
-          [ownerId, input.threadId, input.channel, input.seenMessageId ?? null],
+          [
+            ownerId,
+            input.threadId,
+            input.channel,
+            input.seenMessageId ?? null,
+            input.botId ?? null,
+          ],
         )
       ).rows[0]?.id;
     if (!target) return undefined;
@@ -881,10 +927,18 @@ export async function createApprovals(
       await pool.query(
         chatConfirmationSql(
           `a.confirmation_message_id=COALESCE((SELECT m.reply_to_message_id FROM messages m
-         WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.role='assistant' AND m.turn_id IS NULL AND m.hidden_at IS NULL),$1)`,
+         WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.role='assistant' AND m.turn_id IS NULL AND m.hidden_at IS NULL),$1)
+           AND ${sameChatSql}`,
           delivered,
         ),
-        [target, ownerId, input.threadId, input.channel, input.replyToMessageId ?? null],
+        [
+          target,
+          ownerId,
+          input.threadId,
+          input.channel,
+          input.replyToMessageId ?? null,
+          input.botId ?? null,
+        ],
       )
     ).rows[0];
   }
@@ -896,9 +950,10 @@ export async function createApprovals(
     const approvalId = approval.id as string;
     if (input.hasAttachments) return { approvalId };
     try {
-      const approved = await interpret(input.text);
+      const approved = await interpret(input.text, input.signal);
       return approved === undefined ? { approvalId } : { approvalId, approved };
-    } catch {
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
       return undefined;
     }
   }
@@ -912,8 +967,8 @@ export async function createApprovals(
     const approval = (
       await client.query(
         `${chatConfirmationSql(
-          input.clicked ? 'a.id=$1 AND a.confirmation_message_id=$5' : 'a.id=$1',
-          await channelsReady(),
+          `${input.clicked ? 'a.id=$1 AND a.confirmation_message_id=$5' : 'a.id=$1'} AND ${sameChatSql}`,
+          await channelsReady(client),
         )} FOR UPDATE OF a`,
         [
           input.answer.approvalId,
@@ -921,6 +976,7 @@ export async function createApprovals(
           input.threadId,
           input.channel,
           input.replyToMessageId ?? null,
+          input.botId ?? null,
         ],
       )
     ).rows[0];
@@ -945,6 +1001,7 @@ export async function createApprovals(
         ? 'The user declined the saved action. Do not execute it or ask for it again. Continue only other already-authorized work, or finish quietly.'
         : `The user declined the saved action with the reply below. Do not execute it or ask for it again. Their reply decides the rest of this work: when it asks you to stop, stop now and finish your task as cancelled if you are running one. A reply that only declines lets you continue other already-authorized work, or finish quietly.\nReply: ${JSON.stringify(input.text)}`;
     const background = Boolean(approval.turn_background);
+    const botId = input.botId ?? null;
     const turnId = await enqueueTurn(
       background ? `${prompt}\nThe request was: ${approval.turn_prompt}` : prompt,
       {
@@ -955,6 +1012,7 @@ export async function createApprovals(
         background,
         sessionId: approval.turn_session_id,
         parentTurnId: approval.turn_id,
+        botId,
         client,
       },
     );
@@ -965,7 +1023,7 @@ export async function createApprovals(
       ownerId,
     ]);
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,reply_to_message_id,approval_answer) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,reply_to_message_id,approval_answer,bot_id) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9)",
       [
         messageId,
         ownerId,
@@ -975,6 +1033,7 @@ export async function createApprovals(
         turnId,
         input.replyToMessageId ?? null,
         input.clicked ? approved : null,
+        botId,
       ],
     );
     await client.query('UPDATE approvals SET status=$2,execution_turn_id=$3 WHERE id=$1', [
@@ -1007,6 +1066,7 @@ export async function createApprovals(
           selected.args,
           selected.expected_revision ?? undefined,
           client,
+          true,
         );
       })().then(
         () => undefined,
@@ -1174,11 +1234,16 @@ export async function createApprovals(
         'UPDATE messages SET hidden_at=now() WHERE owner_id=$1 AND id=ANY($2::uuid[])',
         [ownerId, messageIds],
       );
-    let tasks: Array<{ id: string; turn_id: string; thread_id: string }>;
+    let tasks: Array<{ id: string; turn_id: string; thread_id: string; bot_id: string | null }>;
     try {
       tasks = (
-        await client.query<{ id: string; turn_id: string; thread_id: string }>(
-          `SELECT t.id,t.turn_id,u.thread_id FROM tasks t
+        await client.query<{
+          id: string;
+          turn_id: string;
+          thread_id: string;
+          bot_id: string | null;
+        }>(
+          `SELECT t.id,t.turn_id,u.thread_id,u.bot_id FROM tasks t
            JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id AND u.task_id=t.id
            WHERE t.owner_id=$1 AND t.state='open' AND u.id=ANY($2::uuid[])
            ORDER BY t.id FOR UPDATE OF t NOWAIT`,
@@ -1196,14 +1261,15 @@ export async function createApprovals(
     for (const task of tasks) {
       const messageId = randomUUID();
       await client.query(
-        `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text)
-         VALUES($1,$2,$3,$4,'assistant',$5)`,
+        `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,bot_id)
+         VALUES($1,$2,$3,$4,'assistant',$5,$6)`,
         [
           messageId,
           ownerId,
           task.thread_id,
           task.turn_id,
           'The schedule has changed. This task is still open. Reply here if you want to continue it.',
+          task.bot_id ?? null,
         ],
       );
       await client.query(

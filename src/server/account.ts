@@ -8,6 +8,22 @@ import { captureSettingChanges } from './analytics-settings.ts';
 import { redactSecretText } from './redaction.ts';
 
 const surveyActiveDays = 3;
+const notifyActiveDaysCap = 14;
+
+export interface AccountUsageContext {
+  connectedApps: number;
+  schedules: number;
+  completedTasks: number;
+  connectedChannels: number;
+}
+
+function activeDaysBucket(days: number): '0' | '1-2' | '3-6' | '7-13' | '14+' {
+  if (days <= 0) return '0';
+  if (days <= 2) return '1-2';
+  if (days <= 6) return '3-6';
+  if (days <= 13) return '7-13';
+  return '14+';
+}
 
 const accountUpdate = z
   .object({
@@ -15,6 +31,9 @@ const accountUpdate = z
     onboardingCompleted: z.literal(true).optional(),
     usageData: z.boolean().optional(),
     traces: z.boolean().optional(),
+    teamBotsNotified: z.literal(true).optional(),
+    teamBotsDismissed: z.literal(true).optional(),
+    botsIntroSeen: z.literal(true).optional(),
   })
   .strict();
 
@@ -24,13 +43,13 @@ export function createAccountSession(options: {
   developerIds?: ReadonlySet<string>;
   turnTraceIds?: ReadonlySet<string>;
   analytics?: Analytics;
-  model?(): { provider: string; name: string; configured: boolean };
+  model?(): { provider: string; name: string; configured: boolean; issue?: unknown };
   start?(): Promise<void>;
   onboardingMissing?(): Promise<'brain' | 'email' | null>;
   traces?: boolean;
   onTraces?(enabled: boolean): void;
   updatesEmail?: boolean;
-  prepare?(signal: AbortSignal): Promise<void>;
+  usageContext?(): Promise<AccountUsageContext>;
 }) {
   const user = options.localUser;
   const owner = user.id;
@@ -103,7 +122,13 @@ export function createAccountSession(options: {
           theme: 'theme',
           traces: 'conversation_traces',
         });
-        return { ...account, usageData: consent.enabled };
+        return {
+          ...account,
+          usageData: consent.enabled,
+          teamBotsNotifiedNow: Boolean(
+            input.teamBotsNotified && !before.teamBotsNotified && account.teamBotsNotified,
+          ),
+        };
       });
     pending = update;
     return update.finally(() => {
@@ -128,6 +153,9 @@ export function createAccountSession(options: {
           usageData: account.usageData,
           usageDataRevision: account.usageDataRevision,
           traces: account.traces,
+          teamBotsNotified: account.teamBotsNotified,
+          teamBotsDismissed: account.teamBotsDismissed,
+          botsIntroSeen: account.botsIntroSeen,
         },
         capabilities: {
           developer: Boolean(options.developerIds?.has(owner)),
@@ -149,17 +177,6 @@ export function createAccountSession(options: {
     }
     return true;
   }
-  async function prepare(reply: FastifyReply) {
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    reply.raw.once('close', abort);
-    try {
-      if (reply.raw.destroyed) controller.abort();
-      await options.prepare?.(controller.signal);
-    } finally {
-      reply.raw.off('close', abort);
-    }
-  }
   function setupFailed(reply: FastifyReply, error: unknown, what: string) {
     logFailure('setup_failed', error);
     const reason =
@@ -168,7 +185,6 @@ export function createAccountSession(options: {
   }
   async function start(reply: FastifyReply, complete?: () => Promise<unknown>) {
     try {
-      await prepare(reply);
       await options.start?.();
       await complete?.();
       return true;
@@ -181,19 +197,6 @@ export function createAccountSession(options: {
     app.get('/api/session', async (_request, reply) => {
       reply.header('cache-control', 'no-store');
       return response();
-    });
-    app.post('/api/account/prepare', async (request, reply) => {
-      if (!guard(request, reply)) return;
-      z.object({})
-        .strict()
-        .parse(request.body ?? {});
-      reply.header('cache-control', 'no-store');
-      try {
-        await prepare(reply);
-      } catch (error) {
-        return setupFailed(reply, error, 'Setup could not be completed.');
-      }
-      return { ok: true };
     });
     app.post('/api/account/model-setup', async (request, reply) => {
       if (!guard(request, reply)) return;
@@ -210,7 +213,11 @@ export function createAccountSession(options: {
         return reply.code(409).send({ error: 'Choose an AI model before continuing.' });
       snapshotAnalytics(options.analytics?.forOwner(owner))?.({
         event: 'model_setup_completed',
-        properties: { provider: selected.provider, model: selected.model },
+        properties: {
+          provider: selected.provider,
+          model: selected.model,
+          check_failed: Boolean(model.issue),
+        },
       });
       reply.header('cache-control', 'no-store');
       return { ok: true };
@@ -222,6 +229,7 @@ export function createAccountSession(options: {
       if (input.traces === true && options.traces !== true)
         return reply.code(400).send({ error: 'Conversation traces are not available here.' });
       let onboardingCompletedNow = false;
+      let teamBotsNotifiedNow = false;
       if (input.onboardingCompleted) {
         if (
           options.onboardingMissing &&
@@ -245,10 +253,14 @@ export function createAccountSession(options: {
           !(await start(reply, async () => {
             const account = await updateAccount(input);
             onboardingCompletedNow = account.onboardingCompletedNow === true;
+            teamBotsNotifiedNow = account.teamBotsNotifiedNow === true;
           }))
         )
           return;
-      } else await updateAccount(input);
+      } else {
+        const account = await updateAccount(input);
+        teamBotsNotifiedNow = account.teamBotsNotifiedNow === true;
+      }
       if (onboardingCompletedNow) {
         const model = options.model?.();
         const selected = model?.configured ? analyticsModel(model.provider, model.name) : undefined;
@@ -256,12 +268,44 @@ export function createAccountSession(options: {
         if (selected?.model)
           completed?.({
             event: 'model_setup_completed',
-            properties: { provider: selected.provider, model: selected.model },
+            properties: {
+              provider: selected.provider,
+              model: selected.model,
+              check_failed: Boolean(model?.issue),
+            },
           });
         completed?.({
           event: 'onboarding_completed',
           ...(selected ? { properties: { provider: selected.provider } } : {}),
         });
+      }
+      if (teamBotsNotifiedNow) {
+        const notifyConsent = options.analytics?.consent(owner);
+        if (notifyConsent?.enabled) {
+          const [days, usage] = await Promise.all([
+            options.accounts.activeDays(owner, notifyActiveDaysCap).catch(() => undefined),
+            options.usageContext?.().catch(() => undefined),
+          ]);
+          capture?.({
+            event: 'team_bots_notify_requested',
+            properties: {
+              ...(usage
+                ? {
+                    connected_app_count: usage.connectedApps,
+                    schedule_count: usage.schedules,
+                    completed_task_count: usage.completedTasks,
+                    connected_channel_count: usage.connectedChannels,
+                  }
+                : {}),
+              ...(days !== undefined ? { active_days_bucket: activeDaysBucket(days) } : {}),
+            },
+          });
+          void options.analytics?.setTeamBotsNotifyRequested(
+            owner,
+            new Date().toISOString(),
+            notifyConsent,
+          );
+        }
       }
       if (input.theme !== undefined)
         capture?.({

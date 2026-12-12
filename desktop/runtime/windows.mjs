@@ -18,8 +18,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
-import { assetHash, resumableDownload, timeLeft } from './assets.mjs';
-import { execute, finishRuntime } from './index.mjs';
+import { assetHash, execute, resumableDownload, timeLeft } from './assets.mjs';
 import { startupWslCode } from '../../src/shared/startup-feedback-facts.mjs';
 
 const holders = new Map();
@@ -98,6 +97,8 @@ const unrepairableWslCodes = new Set([
   'WSL_E_IMPORT_FAILED',
   '0x80072747',
   '0x800705b4',
+  'ERROR_TIMEOUT',
+  'WSAETIMEDOUT',
 ]);
 
 async function runWsl(wsl, args, options, source = 'host') {
@@ -107,6 +108,8 @@ async function runWsl(wsl, args, options, source = 'host') {
     options.signal?.throwIfAborted();
     const wslCode = startupWslCode(error.details?.match(/\bWsl\/(?:\w+\/)*(\w+)\b/)?.[1]);
     if (wslCode) error.wslCode = wslCode;
+    if (wslCode === 'E_ACCESSDENIED' && /\bWsl\/CallMsi\//.test(error.details))
+      error.message = `Windows denied WSL access while WSL was installing or updating itself (E_ACCESSDENIED). A device policy or missing administrator rights can cause this. Run wsl.exe --update in a terminal opened as administrator, or ask whoever manages this PC. Then select Try again. ${error.message}`;
     if (
       unrepairableWslCodes.has(wslCode) ||
       (source === 'guest'
@@ -148,7 +151,7 @@ export async function installWsl({ signal } = {}) {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath (Join-Path $env:SYSTEMROOT 'System32/wsl.exe') -ArgumentList '--install','--no-distribution','--web-download' -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+      "$ErrorActionPreference='Stop'; try { $p=Start-Process -FilePath (Join-Path $env:SYSTEMROOT 'System32/wsl.exe') -ArgumentList '--install','--no-distribution','--web-download' -Verb RunAs -Wait -PassThru } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1223 }; exit $p.ExitCode",
     ],
     { env, signal, timeout: 1_200_000 },
   );
@@ -541,12 +544,7 @@ async function prepareWindows(options, onComputerStart, progress) {
     timeout: 900_000,
   });
   if (!holders.has(distribution)) {
-    const holder = spawn(wsl, [...guestArgs, '/usr/bin/sleep', 'infinity'], {
-      env: hostEnvironment,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    holder.on('error', () => {});
+    const holder = spawnDistributionHolder(wsl, guestArgs, hostEnvironment);
     holder.on('exit', () => {
       if (holders.get(distribution) === holder) holders.delete(distribution);
     });
@@ -565,7 +563,9 @@ async function prepareWindows(options, onComputerStart, progress) {
   };
   await mkdir(dockerEnvironment.TEMP, { recursive: true });
   await mkdir(dockerEnvironment.DOCKER_CONFIG, { recursive: true });
-  return finishRuntime({
+  if (typeof options.finishRuntime !== 'function')
+    throw new Error('Nod runtime finisher is unavailable.');
+  return options.finishRuntime({
     dataRoot,
     resourcesPath,
     assets,
@@ -590,7 +590,8 @@ async function prepareWindows(options, onComputerStart, progress) {
         timeout: 600_000,
       });
     },
-    onStorageReady: options.onStorageReady,
+    database: options.database,
+    onMoved: options.onMoved,
   });
 }
 
@@ -622,7 +623,9 @@ export async function stopWindowsRuntime(options) {
       ).catch(() => {});
       await execute(wsl, ['--terminate', distribution], { env, timeout: 90_000 });
     }
-    holders.get(distribution)?.kill();
+    const holder = holders.get(distribution);
+    holder?.stdin?.end();
+    holder?.kill();
     holders.delete(distribution);
   } catch (error) {
     if (error.code === 'ENOENT') return;
@@ -651,4 +654,16 @@ export async function removeWindowsComputer(dataRoot) {
       generatedComputerPath(saved.computerPath, distribution))
   )
     await rm(saved.computerPath, { recursive: true, force: true });
+}
+
+export function spawnDistributionHolder(wsl, guestArgs, env, spawnFn = spawn) {
+  const holder = spawnFn(wsl, [...guestArgs, '/bin/cat'], {
+    env,
+    stdio: ['pipe', 'ignore', 'ignore'],
+    windowsHide: true,
+  });
+  holder.on('error', () => {});
+  holder.stdin?.on('error', () => {});
+  holder.unref?.();
+  return holder;
 }

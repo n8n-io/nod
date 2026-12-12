@@ -50,6 +50,8 @@ export interface InboundReaction {
   reaction: string | null;
 }
 
+export type TapResult = 'recorded' | 'answered' | 'expired' | 'unavailable' | 'retry';
+
 export interface InboundApproval {
   channelId: string;
   accountId: string;
@@ -57,7 +59,7 @@ export interface InboundApproval {
   threadId: string;
   messageId: string;
   approved: boolean;
-  acknowledge(result: 'recorded' | 'unavailable' | 'retry'): Promise<void>;
+  acknowledge(result: TapResult): Promise<void>;
 }
 
 export interface InboundInteraction {
@@ -104,7 +106,6 @@ export interface MessagingWebhookResult {
 
 export interface MessagingTransport {
   channels: MessagingChannel[];
-  canDeliverLiteral?(input: { channelId: string; text: string; literal: string }): boolean;
   onInput?(listener: () => void): void;
   link?(request: ChannelPairingRequest): void;
   pairing?(): Promise<ChannelLinkStatus>;

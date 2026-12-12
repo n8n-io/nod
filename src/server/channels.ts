@@ -28,6 +28,7 @@ import type {
   MessagingAttachment,
   MessagingChannel,
   MessagingTransport,
+  TapResult,
 } from '../ports/messaging.ts';
 import { createCardInteractions } from './card-interactions.ts';
 import type { ChatConfirmationInput } from './approvals.ts';
@@ -53,7 +54,6 @@ export type ChannelPresentation =
       fileLimitMb?: number;
       languageMessage?: { at: string; text: string };
     }
-  | { kind: 'verification_failure'; verification: 'otp' }
   | { kind: 'paired'; channel: string }
   | {
       kind: 'command';
@@ -76,7 +76,6 @@ interface ChannelOptions {
       replyToMessageId?: string;
       receiptOnly?: boolean;
       persistOrdinary: (client: PoolClient) => Promise<void>;
-      persistVerification?: (client: PoolClient, response: SubmitMessageResponse) => Promise<void>;
     },
   ) => Promise<
     | {
@@ -150,9 +149,12 @@ interface ChannelOptions {
   activity?: () => Promise<LiveWork[]>;
   commandReply?: (
     command: 'memory' | 'usage',
-    client: PoolClient,
-    threadId: string | null,
-  ) => Promise<{ text: string; attachments: Artifact[]; presentation?: ChannelPresentation }>;
+  ) => Promise<
+    (
+      client: PoolClient,
+      threadId: string | null,
+    ) => Promise<{ text: string; attachments: Artifact[]; presentation?: ChannelPresentation }>
+  >;
   taskCommand?: (
     client: PoolClient,
     command: 'tasks' | 'status' | 'stop' | 'clear',
@@ -373,6 +375,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS live_status text;
   CREATE INDEX IF NOT EXISTS channel_inbox_pending ON channel_inbox(state,created_at);
   CREATE INDEX IF NOT EXISTS channel_outbox_pending ON channel_outbox(state,created_at);
+  CREATE INDEX IF NOT EXISTS channel_outbox_source ON channel_outbox(source_id);
   CREATE INDEX IF NOT EXISTS channel_inbox_turn ON channel_inbox(turn_id);
   CREATE INDEX IF NOT EXISTS channel_inbox_channel ON channel_inbox(owner_id,channel,state,received_at DESC)`);
   await pool.query(
@@ -537,18 +540,18 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       : channel.status === 'setup_required';
   }
 
-  async function recentOwners(client: Pool | PoolClient, submitted: boolean) {
+  async function recentOwners(client: Pool | PoolClient, handled: boolean) {
     const rows = await client.query<ChannelIdentity & { channel: string; at: Date }>(
       `SELECT provider,account_id,sender_id,channel,max(created_at) AS at FROM channel_inbox
-       WHERE owner_id=$1 AND channel IS NOT NULL ${submitted ? "AND state='submitted'" : ''}
+       WHERE owner_id=$1 AND channel IS NOT NULL ${handled ? "AND state<>'pending'" : ''}
        GROUP BY provider,account_id,sender_id,channel ORDER BY max(created_at) DESC LIMIT 20`,
       [ownerId],
     );
     return rows.rows.filter(owned);
   }
 
-  async function status() {
-    const recent = await recentOwners(pool, false);
+  async function status(client: Pool | PoolClient = pool) {
+    const recent = await recentOwners(client, false);
     return configuration.map((channel) => ({
       ...channel,
       ownerLinked: Boolean(
@@ -627,6 +630,22 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     );
     const approval = rows[0];
     if (approval && channelText(approval.text).text === approval.text.trim()) return approval;
+  }
+
+  async function settledTelegramApproval(database: Pool | PoolClient, messageId: string) {
+    const row = (
+      await database.query<{ status: string; active: boolean }>(
+        `SELECT a.status,u.status IN ('running','waiting') AS active FROM approvals a
+         JOIN turns u ON u.id=a.turn_id AND u.owner_id=a.owner_id
+         WHERE a.confirmation_message_id=$1 AND a.owner_id=$2
+         ORDER BY (a.status='pending' AND u.status IN ('running','waiting')) DESC,a.id LIMIT 1`,
+        [messageId, ownerId],
+      )
+    ).rows[0];
+    if (!row || (row.status === 'pending' && row.active)) return undefined;
+    return row.status === 'pending' || row.status === 'expired'
+      ? ('expired' as const)
+      : ('answered' as const);
   }
 
   async function pendingTelegramInteraction(database: Pool | PoolClient, messageId: string) {
@@ -764,9 +783,9 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       !options.admission?.closed &&
       permitted(identity);
     const record = options.acceptApproval;
-    let result: Parameters<InboundApproval['acknowledge']>[0] = 'unavailable';
+    let result: TapResult = 'unavailable';
     if (record && active()) {
-      result = await transaction<Parameters<InboundApproval['acknowledge']>[0]>(
+      result = await transaction<TapResult>(
         async (client) => {
           const route = [ownerId, input.accountId, input.senderId, input.threadId];
           const { rows } = await client.query<{ message_id: string; state: 'sent' | 'sending' }>(
@@ -784,8 +803,9 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           if (target.state === 'sending') return 'retry';
           const current = await options.activeThread?.(client);
           const approval = await pendingTelegramApproval(client, target.message_id);
-          if (!approval || (current && current.id !== approval.thread_id) || !active())
-            return 'unavailable';
+          if (!approval)
+            return (await settledTelegramApproval(client, target.message_id)) ?? 'unavailable';
+          if ((current && current.id !== approval.thread_id) || !active()) return 'unavailable';
           const earlier = await client.query(
             `SELECT 1 FROM channel_inbox WHERE owner_id=$1 AND provider='telegram' AND account_id=$2
            AND sender_id=$3 AND thread_id=$4 AND state='pending' LIMIT 1`,
@@ -975,7 +995,6 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       const acceptedMessageId = inboundMessageId(ownerId, sourceId);
       let verification: Awaited<ReturnType<NonNullable<ChannelOptions['acceptVerification']>>>;
       let ordinaryPersisted = false;
-      let verificationPersisted = false;
       const persist = async (database: PoolClient, strict = true) => {
         if (closed || replacing || receiveSignal.aborted || !permitted(identity)) {
           if (!strict) return false;
@@ -1030,13 +1049,24 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       const command = replyCommand.exec(text.trim())?.[1]?.toLowerCase();
       if (command && commandReply && !hasMedia) {
         const name = command === 'usage' ? 'usage' : 'memory';
-        await transaction(
-          (client) =>
-            replyWithoutTurn(client, { ...identity, sourceId, threadId, sentAt, text }, (thread) =>
-              commandReply(name, client, thread),
-            ),
-          pool,
+        if (closed || replacing || receiveSignal.aborted || !permitted(identity))
+          throw new Error('Channel configuration changed.');
+        const existing = await pool.query(
+          'SELECT 1 FROM channel_inbox WHERE source_id=$1 AND owner_id=$2',
+          [sourceId, ownerId],
         );
+        if (!existing.rowCount) {
+          const compose = await commandReply(name);
+          await transaction(
+            (client) =>
+              replyWithoutTurn(
+                client,
+                { ...identity, sourceId, threadId, sentAt, text },
+                (thread) => compose(client, thread),
+              ),
+            pool,
+          );
+        }
         options.refresh?.();
         void drain();
         return;
@@ -1065,75 +1095,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
               await persist(client);
               ordinaryPersisted = true;
             },
-            persistVerification: async (client, response) => {
-              verification = response;
-              verificationPersisted = true;
-              if (
-                closed ||
-                replacing ||
-                !permitted(identity) ||
-                response.messageId !== acceptedMessageId
-              )
-                return;
-              if (!(await currentConversation(client))) return;
-              const current = await client.query(
-                `SELECT 1 FROM messages m JOIN turns u ON u.id=m.turn_id JOIN threads th ON th.id=m.thread_id
-                 WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.turn_id=$4
-                   AND u.owner_id=$2 AND u.thread_id=m.thread_id AND u.channel=$5
-                   AND th.owner_id=$2 AND th.archived_at IS NULL FOR SHARE OF th`,
-                [
-                  acceptedMessageId,
-                  ownerId,
-                  response.threadId,
-                  response.turnId,
-                  conversationChannel(identity),
-                ],
-              );
-              if (!current.rowCount) return;
-              await client.query('SAVEPOINT channel_verification_receipt');
-              const persisted = await persist(client, false);
-              if (
-                persisted &&
-                response.verificationStatus === 'unavailable' &&
-                !closed &&
-                !replacing &&
-                permitted(identity)
-              ) {
-                const noticeId = inboundMessageId(
-                  ownerId,
-                  `verification-failure:${acceptedMessageId}`,
-                );
-                await client.query(
-                  `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
-                   VALUES($1,$2,'assistant','',$3,$4) ON CONFLICT(id) DO NOTHING`,
-                  [noticeId, ownerId, response.threadId, response.turnId],
-                );
-                await client.query(
-                  `INSERT INTO channel_outbox(message_id,source_id,presentation)
-                   SELECT id,$2,$3 FROM messages WHERE id=$1 AND owner_id=$4 AND thread_id=$5 AND turn_id=$6
-                   ON CONFLICT(message_id) DO NOTHING`,
-                  [
-                    noticeId,
-                    sourceId,
-                    JSON.stringify({ kind: 'verification_failure', verification: 'otp' }),
-                    ownerId,
-                    response.threadId,
-                    response.turnId,
-                  ],
-                );
-              }
-              if (closed || replacing || !permitted(identity))
-                await client.query('ROLLBACK TO SAVEPOINT channel_verification_receipt');
-              await client.query('RELEASE SAVEPOINT channel_verification_receipt');
-            },
           });
-          if (!verification && !ordinaryPersisted && !recorded) {
-            if (hasMedia && (modelMissingAtIntake || options.modelConfigured?.() === false)) {
-              await requestModelSetup();
-              return;
-            }
-            throw new Error('Verification did not persist its receipt.');
-          }
         } catch (cause) {
           const conflict =
             cause instanceof Error && 'statusCode' in cause && cause.statusCode === 409;
@@ -1164,7 +1126,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         await requestModelSetup();
         return;
       }
-      if (!ordinaryPersisted && !verificationPersisted) await transaction(persist, pool);
+      if (!ordinaryPersisted) await transaction(persist, pool);
     } catch (cause) {
       logFailure('channel_accept_failed', cause);
       throw Object.assign(new Error('Channel processing is temporarily unavailable. Try again.'), {
@@ -1391,8 +1353,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
       JOIN channel_inbox i ON i.channel=u.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
         AND (u.channel_source_id IS NULL OR i.source_id=u.channel_source_id)
-      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state='submitted' AND u.channel<>'web'
-        AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
+      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND u.channel<>'web'
+        AND m.bot_id IS NULL AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,(i.turn_id IS NOT DISTINCT FROM m.turn_id) DESC,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,
       [ownerId],
@@ -1407,11 +1369,11 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       CROSS JOIN LATERAL (SELECT lu.channel FROM messages lm
           JOIN turns lu ON lu.id=lm.turn_id AND lu.owner_id=lm.owner_id
           WHERE lm.owner_id=m.owner_id AND lm.thread_id=m.thread_id AND lm.role='user'
-            AND lm.created_at<=m.created_at
+            AND lm.bot_id IS NULL AND lm.created_at<=m.created_at
           ORDER BY lm.created_at DESC,lm.id DESC LIMIT 1) owner
       JOIN channel_inbox i ON i.channel=owner.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
       WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state='submitted'
-        AND owner.channel<>'web'
+        AND owner.channel<>'web' AND m.bot_id IS NULL
         AND (m.id IN (SELECT q.id FROM turns u CROSS JOIN LATERAL (SELECT q.id FROM messages q
               WHERE q.turn_id=u.id AND q.owner_id=u.owner_id AND q.role='assistant'
               ORDER BY q.created_at DESC,q.id DESC LIMIT 1) q
@@ -2218,14 +2180,6 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     drain,
     close,
     replaceTransport,
-    canDeliverLiteral(channel: string, text: string, literal: string) {
-      const channelId = channel.split(':')[0]!;
-      return (
-        !closed &&
-        !replacing &&
-        (transport.canDeliverLiteral?.({ channelId, text, literal }) ?? false)
-      );
-    },
     ownerChannel,
     status,
     react,

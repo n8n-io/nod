@@ -28,12 +28,7 @@ import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { IntegrationConnectionError } from '../src/ports/integrations.ts';
 import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
-import {
-  accessCookie,
-  accessKey,
-  credentialRequestKey,
-  registerLocalAccess,
-} from '../src/server/access.ts';
+import { accessCookie, accessKey, registerLocalAccess } from '../src/server/access.ts';
 import { appConfirmation } from '../src/ports/agent.ts';
 import type {
   ApprovalDescription,
@@ -241,20 +236,15 @@ test('browser confirmation uses the page as context without displaying its actio
   );
 });
 
-test('schedule confirmations keep literal instructions, checked timing and enabled state', async (t) => {
-  const prompt = [
-    'Review inbox@example.test.',
-    '',
-    'Keep [the source](https://records.example.test/item) and `literal values`.',
-    '    Keep this indentation.',
-    '```',
-    '{"synthetic":"Never send email"}',
-    '```',
-    'Synthetic text. '.repeat(350),
-    'Final limit: do not change any source.',
-  ].join('\n');
+test('schedule confirmations show the checked name and timing, never the instruction', async (t) => {
+  const prompt = 'Review inbox@example.test and draft replies. Final limit: never send email.';
   for (const timing of [
     { kind: 'recurring', cron: '5 15 * * 1-5', expected: 'Every weekday at 15:05' },
+    {
+      kind: 'recurring',
+      cron: '0 8,12,16 * * 1-5',
+      expected: 'Every weekday at 08:00, 12:00 and 16:00',
+    },
     { kind: 'recurring', cron: '7 11 2,9 * *', expected: 'Custom timing: 7 11 2,9 * *' },
     ...[29, 30, 31].map((day) => ({
       kind: 'recurring',
@@ -266,16 +256,11 @@ test('schedule confirmations keep literal instructions, checked timing and enabl
       runAt: '2030-11-24T15:00:00+01:00',
       expected: '24 November 2030 at 14:00',
     },
-    {
-      kind: 'once',
-      runAt: '2030-11-24T15:00:59.123+01:00',
-      expected: '24 November 2030 at 14:00:59',
-    },
   ]) {
     await t.test(timing.expected, async () => {
       const { expected, ...fields } = timing;
       const definition = {
-        title: 'Synthetic literal instruction',
+        title: 'Synthetic inbox check',
         prompt,
         timeZone: 'Europe/London',
         enabled: false,
@@ -296,15 +281,11 @@ test('schedule confirmations keep literal instructions, checked timing and enabl
         args: { id: randomUUID(), prompt },
         details: { scheduleDefinition: definition },
       });
-      const tree = unified().use(remarkParse).use(remarkGfm).parse(result.question);
-      const blocks = tree.children.filter((node) => node.type === 'code');
-      assert.equal(blocks.length, 1);
-      assert.equal(blocks[0]!.value, prompt);
       const visible = visibleMarkdownText(result.question);
+      assert.ok(visible.includes('Synthetic inbox check'));
       assert.ok(visible.includes(expected));
-      if (fields.runAt?.includes('.123')) assert.ok(visible.includes(fields.runAt));
-      assert.match(visible, /Enabled: No/);
-      assert.doesNotMatch(visible, /Status: (Paused|Completed)/);
+      assert.ok(visible.includes('Europe/London'));
+      assert.doesNotMatch(visible, /inbox@example\.test|never send email/i);
       assert.equal(result.action, 'Save schedule');
     });
   }
@@ -344,128 +325,6 @@ test('schedule confirmations refuse names that add summary lines', async (t) => 
       );
       assert.equal(calls, 0);
     });
-});
-
-test('schedule confirmations preserve chat delivery or refuse before facts can change', async (t) => {
-  let calls = 0;
-  let presentations = 0;
-  let question = 'Create this schedule?';
-  const transport = createChatSdkTransport({} as pg.Pool, {
-    TELEGRAM_ENABLED: 'true',
-    TELEGRAM_BOT_TOKEN: '987:fixture-not-live',
-    TELEGRAM_ALLOWED_USER_ID: '123456',
-    TELEGRAM_WEBHOOK_SECRET_TOKEN: 'fixture-webhook-secret-32-characters',
-    WHATSAPP_ENABLED: 'true',
-    WHATSAPP_ACCESS_TOKEN: 'fixture-not-live',
-    WHATSAPP_APP_SECRET: 'fixture-app-secret',
-    WHATSAPP_PHONE_NUMBER_ID: '555000',
-    WHATSAPP_VERIFY_TOKEN: 'fixture-verify-token',
-    WHATSAPP_ALLOWED_NUMBER: '351910000000',
-    WHATSAPP_POLICY_CONFIRMED: 'true',
-  });
-  const communication = createCommunication({
-    pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
-    ownerId: 'synthetic-owner',
-    canDeliverLiteral: (channelId, text, literal) =>
-      transport.canDeliverLiteral!({ channelId, text, literal }),
-    review: async (_instructions, value) => {
-      calls++;
-      return Object(value).purpose === 'confirmation_review'
-        ? { valid: true }
-        : { text: question, action: 'Create schedule' };
-    },
-  });
-  const proposal = {
-    turn: { threadId: 'synthetic-thread', turnId: 'synthetic-turn' },
-    action: 'NOD_schedule_create',
-    args: {},
-    details: {
-      scheduleDefinition: {
-        title: 'Synthetic local review',
-        prompt: 'Read https://records.example.test/item. Never send email.',
-        kind: 'recurring',
-        cron: '0 15 * * *',
-        timeZone: 'UTC',
-        enabled: true,
-      },
-    },
-  };
-  for (const channel of ['telegram', 'whatsapp']) {
-    const result = await communication.describe({ ...proposal, channel });
-    const delivered = await channelReply(result.question, {
-      threadId: proposal.turn.threadId,
-      present: async () => {
-        presentations++;
-        return 'This must not replace the checked facts.';
-      },
-    });
-    assert.equal(delivered, result.question);
-  }
-  assert.equal(presentations, 0);
-  for (const [channel, title] of [
-    ['telegram', '{{emoji:smile}}'],
-    ['whatsapp', '```'],
-  ] as const) {
-    await t.test(`${channel} refuses a title that changes its visible facts`, async () => {
-      proposal.details.scheduleDefinition.title = title;
-      const before = calls;
-      await assert.rejects(
-        communication.describe({ ...proposal, channel }),
-        /cannot show the complete schedule confirmation in this channel/,
-      );
-      assert.equal(calls, before);
-    });
-  }
-  proposal.details.scheduleDefinition.title = 'Synthetic local review';
-  for (const [channel, text] of [
-    ['telegram', 'Create {{emoji:smile}} this schedule?'],
-    ['whatsapp', 'Create ``` this schedule?'],
-  ] as const) {
-    await t.test(`${channel} also checks the reviewed model question`, async () => {
-      question = text;
-      const before = calls;
-      await assert.rejects(
-        communication.describe({ ...proposal, channel }),
-        /cannot show the complete schedule confirmation in this channel/,
-      );
-      assert.equal(calls, before + 1);
-    });
-  }
-  question = 'Create this schedule?';
-  for (const prompt of [
-    `${'Synthetic text. '.repeat(350)}\n[Review](https://records.example.test/item)\n    Never send email.`,
-    'Keep {{emoji:smile}} as literal text. Never send email.',
-  ]) {
-    proposal.details.scheduleDefinition.prompt = prompt;
-    const before = calls;
-    for (const channel of ['telegram', 'whatsapp'])
-      await assert.rejects(
-        communication.describe({ ...proposal, channel }),
-        /cannot show the complete schedule confirmation in this channel/,
-      );
-    assert.equal(calls, before);
-  }
-  proposal.details.scheduleDefinition.prompt = 'Keep ``` as literal text. Never send email.';
-  await communication.describe({ ...proposal, channel: 'telegram' });
-  await assert.rejects(
-    communication.describe({ ...proposal, channel: 'whatsapp' }),
-    /cannot show the complete schedule confirmation in this channel/,
-  );
-  proposal.details.scheduleDefinition.prompt = 'Read http://localhost:5678. Never send email.';
-  const web = await communication.describe({ ...proposal, channel: 'web' });
-  assert.ok(web.question.includes(proposal.details.scheduleDefinition.prompt));
-  const before = calls;
-  for (const channel of ['telegram', 'whatsapp'])
-    await assert.rejects(
-      communication.describe({ ...proposal, channel }),
-      /cannot show the complete schedule confirmation in this channel/,
-    );
-  await assert.rejects(communication.describe(proposal), /no verified delivery channel/);
-  await assert.rejects(
-    communication.describe({ ...proposal, channel: 'unknown' }),
-    /cannot show the complete schedule confirmation in this channel/,
-  );
-  assert.equal(calls, before);
 });
 
 test('a complete schedule approval refuses a definition with hidden values', async () => {
@@ -1393,6 +1252,32 @@ test('a server token alone keeps every local address and still refuses a foreign
     ).statusCode,
     200,
   );
+  const loopback = Fastify({ trustProxy: false });
+  t.after(() => loopback.close());
+  registerLocalAccess(loopback, 4310, { key, origin: 'http://localhost:8080', bearer: true });
+  loopback.get('/api/apps/callback', async () => ({ ok: true }));
+  const state = randomBytes(32).toString('base64url');
+  for (const [host, status] of [
+    ['localhost:8080', 200],
+    ['127.0.0.1:8080', 200],
+    ['[::1]:8080', 200],
+    ['127.0.0.1:4310', 403],
+    ['nod.example', 403],
+  ] as const)
+    assert.equal(
+      (await loopback.inject({ url: `/api/apps/callback?state=${state}`, headers: { host } }))
+        .statusCode,
+      status,
+    );
+  assert.equal(
+    (
+      await loopback.inject({
+        url: `/api/apps/callback?state=${state}`,
+        headers: { host: '127.0.0.1:8080', origin: 'https://127.0.0.1:8080' },
+      })
+    ).statusCode,
+    403,
+  );
 });
 test('localhost access requires the owner key and rejects foreign Host, Origin and cross-site requests', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nod-access-'));
@@ -1404,12 +1289,6 @@ test('localhost access requires the owner key and rejects foreign Host, Origin a
     await chmod(join(root, 'access-key'), 0o644);
     assert.equal(await accessKey(root), key);
     assert.equal((await stat(join(root, 'access-key'))).mode & 0o777, 0o600);
-    const requestKeys = await Promise.all(
-      Array.from({ length: 4 }, () => credentialRequestKey(root)),
-    );
-    assert.equal(new Set(requestKeys).size, 1);
-    assert.equal(requestKeys[0] === key, false);
-    assert.equal((await stat(join(root, 'credential-request-key'))).mode & 0o777, 0o600);
     registerLocalAccess(app, 4310, { key });
     app.post('/api/fixture', async () => ({ ok: true }));
     app.get('/api/privacy', async () => ({ content: null }));
@@ -1463,7 +1342,6 @@ test('localhost access requires the owner key and rejects foreign Host, Origin a
         cookie: `nod-access-4310=${randomBytes(32).toString('base64url')}`,
       },
       { host: 'localhost:4310', cookie: `nod-access-4311=${key}` },
-      { host: 'localhost:4310', cookie: `nod-access-4310=${requestKeys[0]}` },
       { host: 'localhost:4310', 'x-nod-desktop-token': key },
     ])
       assert.equal(
@@ -1631,7 +1509,7 @@ test(
     const { createTasks } = await import('../src/server/tasks.ts');
     const artifacts = (await import('../src/server/artifacts.ts')).localArtifacts;
     const { createApp } = await import('../src/server/app.ts');
-    const { createApprovals } = await import('../src/server/approvals.ts');
+    const { createApprovals, turnStartedSideEffect } = await import('../src/server/approvals.ts');
     const { dataRoot, ownerId, port, configuration } = await import('../src/server/config.ts');
     assert.equal(dataRoot, join(fixtureRoot, '.local'));
     let messages: ReturnType<typeof thread.createUserMessageService>;
@@ -1883,7 +1761,7 @@ test(
         const index = (input.userMessages ?? []).findLastIndex(
           (message: { text: string }) => message.text === text,
         );
-        return index < 0 ? { run: false } : { run: true, source: `message:${index}`, terms: [] };
+        return index < 0 ? { run: false } : { run: true, source: `message:${index}` };
       };
       t.beforeEach(() => {
         aligned = false;
@@ -1929,7 +1807,7 @@ test(
           if (yes && typeof yes === 'object') return yes;
           return {
             run: yes,
-            ...(yes === true ? { source: cite(input), terms: [] } : {}),
+            ...(yes === true ? { source: cite(input) } : {}),
             ...(ruled ? { rule: true } : {}),
           };
         },
@@ -2401,9 +2279,11 @@ test(
         await finish(empty.turnId, 'cancelled');
 
         const invented = await begin('Email Ana the synthetic invoice.');
-        aligned = () => ({ run: true, source: 'message:99', terms: [] });
+        aligned = () => ({ run: true, source: 'message:99' });
         await checkWith(invented);
-        assert.deepEqual(unusable(), [{ name: 'TrustCheckUnusable', code: 'basis_rejected' }]);
+        assert.deepEqual(unusable(), [
+          { name: 'TrustCheckUnusable', code: 'basis_rejected:out_of_range' },
+        ]);
         await finish(invented.turnId, 'cancelled');
 
         const declined = await begin('Email Ana the synthetic invoice.');
@@ -2439,7 +2319,7 @@ test(
               args.step === 'click' &&
               args.control?.[0]?.name === 'Create' &&
               index >= 0
-              ? { run: true, source: `message:${index}`, terms: [] }
+              ? { run: true, source: `message:${index}` }
               : false;
           };
 
@@ -2665,7 +2545,6 @@ test(
             review: async (_instructions, input) => ({
               run: true,
               source: cite(input),
-              terms: [],
             }),
           });
           const args = email('ana@example.test');
@@ -3405,7 +3284,7 @@ test(
             () => {
               throw new Error('Synthetic checker failure.');
             },
-            () => ({ run: true, source: 'schedule:9', terms: [] }),
+            () => ({ run: true, source: 'schedule:9' }),
           ]) {
             aligned = undecided;
             for (const turn of [event, authorized])
@@ -3657,19 +3536,13 @@ test(
           for (const input of inputs.filter((value) => value.scheduledInstructions)) {
             assert.equal(input.scheduledInstructions[0].canAuthorize, false);
             assert.equal(input.scheduledInstructions[1].at, '2026-11-14T09:00:00Z');
-            assert.deepEqual(input.scheduledApproval, {
-              definition: authority.approvals[0].definition,
-              at: authority.approvals[0].at,
-            });
+            assert.ok(!JSON.stringify(input).includes('Read Documents/board/todo.md.'));
             assert.ok(!JSON.stringify(input).includes(ownerMessage));
             assert.ok(!JSON.stringify(input).includes(contextMessage));
             assert.ok(!JSON.stringify(input).includes(authority.approvals[0].id));
           }
           for (const input of inputs.filter((value) => value.instructionChange)) {
-            assert.deepEqual(input.instructionChange.previousApproval, {
-              definition: authority.approvals[0].definition,
-              at: authority.approvals[0].at,
-            });
+            assert.equal(input.instructionChange.previousApproval, undefined);
             assert.equal(input.instructionChange.previousInstructions[0].canAuthorize, false);
             assert.ok(!JSON.stringify(input).includes(authority.approvals[0].id));
             assert.ok(!JSON.stringify(input).includes(ownerMessage));
@@ -5821,6 +5694,215 @@ test(
         await writeFile(join(workspace, 'alert.n8n.json'), '{"nodes":[],"connections":{}}');
         const workflow = await artifacts.publishArtifact(id, 'alert.n8n.json', 'Rain alert', read);
         assert.equal(workflow.name, 'Rain alert.n8n.json');
+        assert.deepEqual(
+          [workflow.version?.type, workflow.version?.title],
+          ['files', 'Rain alert'],
+        );
+        assert.deepEqual([published.version?.version, published.version?.title], [1, 'report']);
+        const entry = published.version!.id;
+        const share = (path: string, target?: string) =>
+          artifacts.publishArtifact(id, path, undefined, read, undefined, undefined, target);
+        assert.equal((await share('report.html')).id, published.id);
+        await writeFile(
+          join(workspace, 'report.html'),
+          '<title>Fixture  report &amp; notes</title><p>2</p>',
+        );
+        const second = await share('report.html');
+        assert.deepEqual(
+          [second.version?.id, second.version?.version, second.version?.title],
+          [entry, 2, 'Fixture report & notes'],
+        );
+        await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>3</p>');
+        const copy = await share('copy.html');
+        assert.notEqual(copy.version?.id, entry);
+        await writeFile(join(workspace, 'copy.html'), '<title>Fixture report</title><p>4</p>');
+        const third = await share('copy.html', entry);
+        assert.deepEqual(third.version, {
+          id: entry,
+          version: 3,
+          title: 'Fixture report',
+          type: 'docs',
+        });
+        const owner = (await db.pool.query('SELECT owner_id FROM artifacts WHERE id=$1', [copy.id]))
+          .rows[0].owner_id;
+        const archivedThread = randomUUID();
+        await db.pool.query('INSERT INTO threads(id,owner_id,archived_at) VALUES($1,$2,now())', [
+          archivedThread,
+          owner,
+        ]);
+        assert.equal(
+          (
+            await artifacts.publishArtifact(
+              archivedThread,
+              'copy.html',
+              undefined,
+              async (_threadId, path, maxBytes) => read(id, path, maxBytes),
+              undefined,
+              undefined,
+              entry,
+            )
+          ).id,
+          third.id,
+        );
+        await writeFile(join(workspace, 'deck.pptx'), 'synthetic deck 1');
+        const deck = await share('deck.pptx');
+        assert.deepEqual(
+          [deck.version?.type, deck.version?.title, deck.version?.version],
+          ['slides', 'deck', 1],
+        );
+        await writeFile(join(workspace, 'deck.pptx'), 'synthetic deck 2');
+        assert.equal((await share('deck.pptx')).version?.version, 2);
+        await assert.rejects(share('deck.pptx', entry), /kept under docs/);
+        await writeFile(join(workspace, 'figures.csv'), 'name,count\nsynthetic,2\n');
+        await writeFile(join(workspace, 'chart.png'), 'synthetic image');
+        await writeFile(join(workspace, 'card.vcf'), 'BEGIN:VCARD\nFN:Synthetic\nEND:VCARD\n');
+        assert.equal((await share('figures.csv')).version?.type, 'data');
+        assert.equal((await share('chart.png')).version?.type, 'images');
+        assert.equal((await share('card.vcf')).version, undefined);
+        const typed = async (type: string) =>
+          JSON.parse((await request('GET', `/api/artifacts?type=${type}`)).body).artifacts.map(
+            (item: { id: string }) => item.id,
+          );
+        assert.deepEqual(await typed('slides'), [deck.version!.id]);
+        assert.equal((await typed('docs')).includes(deck.version!.id), false);
+        assert.equal((await request('GET', '/api/artifacts?type=other')).statusCode, 400);
+        await assert.rejects(share('copy.html', randomUUID()), /artifact is unavailable/);
+        await assert.rejects(share('alert.n8n.json', entry), /kept under docs/);
+        await assert.rejects(share('card.vcf', entry), /cannot update an artifact/);
+        const listed = JSON.parse((await request('GET', '/api/artifacts')).body).artifacts;
+        const found = async (q: string) =>
+          JSON.parse((await request('GET', `/api/artifacts?q=${q}`)).body).artifacts.map(
+            (item: { id: string }) => item.id,
+          );
+        assert.deepEqual((await found('FIXTURE%20rep')).sort(), [entry, copy.version!.id].sort());
+        assert.deepEqual(await found('100%25'), []);
+        for (const sort of ['newest', 'oldest', 'title'] as const) {
+          const all = (await artifacts.listArtifacts(undefined, undefined, 50, undefined, sort))
+            .artifacts;
+          const walked: string[] = [];
+          let cursor: string | undefined;
+          do {
+            const part = await artifacts.listArtifacts(cursor, undefined, 2, undefined, sort);
+            walked.push(...part.artifacts.map((item) => item.id));
+            cursor = part.next;
+          } while (cursor);
+          assert.deepEqual(
+            walked,
+            all.map((item) => item.id),
+          );
+          const times = all.map((item) => item.createdAt);
+          const titles = all.map((item) => item.title.toLowerCase());
+          if (sort === 'title') assert.deepEqual(titles, titles.toSorted());
+          else
+            assert.deepEqual(
+              times,
+              sort === 'newest' ? times.toSorted().reverse() : times.toSorted(),
+            );
+        }
+        assert.equal((await request('GET', '/api/artifacts?sort=size')).statusCode, 400);
+        assert.equal(
+          (
+            await request(
+              'GET',
+              `/api/artifacts?sort=title&before=${encodeURIComponent(`${'i\u0307'.repeat(200)}_${entry}`)}`,
+            )
+          ).statusCode,
+          200,
+        );
+        const first = await artifacts.listArtifacts(undefined, undefined, 1);
+        const rest = await artifacts.listArtifacts(first.next, undefined, 50);
+        assert.equal(first.artifacts.length, 1);
+        assert.equal(
+          rest.artifacts.some((item) => item.id === first.artifacts[0].id),
+          false,
+        );
+        assert.equal(first.artifacts.length + rest.artifacts.length, listed.length);
+        assert.equal((await request('GET', '/api/artifacts?before=synthetic')).statusCode, 400);
+        assert.equal(listed.find((item: { id: string }) => item.id === entry).version, 3);
+        const versions = JSON.parse(
+          (await request('GET', `/api/artifacts/${entry}/versions`)).body,
+        ).versions;
+        assert.deepEqual(
+          versions.map((item: { version: number }) => item.version),
+          [3, 2, 1],
+        );
+        const { createArtifactService } = await import('../src/server/artifacts.ts');
+        const foreign = createArtifactService({
+          database: db.pool,
+          ownerId: 'another-owner',
+          localRoot: dataRoot,
+        });
+        assert.deepEqual((await foreign.listArtifacts()).artifacts, []);
+        assert.deepEqual(await foreign.readArtifactVersions(entry), []);
+        await assert.rejects(
+          foreign.publishArtifact(id, 'copy.html', undefined, read, undefined, undefined, entry),
+          /artifact is unavailable/,
+        );
+        assert.equal(
+          (await request('GET', `/api/artifacts/${randomUUID()}/versions`)).statusCode,
+          404,
+        );
+        const note = randomUUID();
+        const emptyNote = randomUUID();
+        await db.pool.query(
+          'INSERT INTO messages(id,owner_id,role,text,thread_id,attachments) VALUES($1,$2,$3,$4,$5,$6),($7,$2,$3,$8,$5,$9)',
+          [
+            note,
+            owner,
+            'assistant',
+            `Open [copy.html](${copy.url})`,
+            id,
+            JSON.stringify([copy, workflow]),
+            emptyNote,
+            '',
+            JSON.stringify([copy]),
+          ],
+        );
+        assert.equal(
+          (await foreign.deleteArtifact(copy.version!.id).then(() => request('GET', copy.url)))
+            .statusCode,
+          200,
+        );
+        assert.equal(
+          (await request('DELETE', `/api/artifacts/${copy.version!.id}`)).statusCode,
+          200,
+        );
+        assert.equal((await request('GET', copy.url)).statusCode, 404);
+        assert.equal(
+          (await request('GET', `/api/artifacts/${copy.version!.id}/versions`)).statusCode,
+          404,
+        );
+        assert.equal(
+          (await request('DELETE', `/api/artifacts/${copy.version!.id}`)).statusCode,
+          404,
+        );
+        const updatedNote = (
+          await db.pool.query('SELECT text,attachments,hidden_at FROM messages WHERE id=$1', [note])
+        ).rows[0];
+        assert.equal(updatedNote.text, 'Open copy.html');
+        assert.equal(updatedNote.hidden_at, null);
+        assert.deepEqual(
+          updatedNote.attachments.map((item: { id: string }) => item.id),
+          [workflow.id],
+        );
+        assert.notEqual(
+          (await db.pool.query('SELECT hidden_at FROM messages WHERE id=$1', [emptyNote])).rows[0]
+            .hidden_at,
+          null,
+        );
+        assert.equal(
+          (
+            await db.pool.query('SELECT 1 FROM artifacts WHERE artifact_group_id=$1', [
+              copy.version!.id,
+            ])
+          ).rowCount,
+          0,
+        );
+        assert.equal((await request('GET', `/api/artifacts/${entry}/versions`)).statusCode, 200);
+        await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [[note, emptyNote]]);
+        await assert.rejects(share('copy.html', copy.version!.id), /artifact is unavailable/);
+        const again = await share('copy.html');
+        assert.notEqual(again.version?.id, copy.version!.id);
         const response = await request('GET', published.url);
         assert.equal(response.statusCode, 200);
         await db.pool.query('UPDATE artifacts SET owner_id=$2 WHERE id=$1', [
@@ -6012,6 +6094,102 @@ test(
           await thread.stopThread();
         },
       );
+
+      await t.test(
+        'turnStartedSideEffect reports a delivered reply, a confirmed approval or an outside action, scoped to its own turn',
+        async () => {
+          const fresh = await begin('Synthetic side-effect check one', { source: 'schedule' });
+          assert.equal(await turnStartedSideEffect(fresh.turnId), false);
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id) VALUES($1,$2,'assistant','Already replied.',$3,$4)",
+            [randomUUID(), ownerId, fresh.threadId, fresh.turnId],
+          );
+          assert.equal(await turnStartedSideEffect(fresh.turnId), true);
+
+          const outsideAction = await begin('Synthetic side-effect check two', {
+            source: 'schedule',
+          });
+          assert.equal(await turnStartedSideEffect(outsideAction.turnId), false);
+          await db.pool.query('UPDATE turns SET outside_action_at=now() WHERE id=$1', [
+            outsideAction.turnId,
+          ]);
+          assert.equal(await turnStartedSideEffect(outsideAction.turnId), true);
+
+          const confirmedApproval = await begin('Synthetic side-effect check three', {
+            source: 'schedule',
+          });
+          assert.equal(await turnStartedSideEffect(confirmedApproval.turnId), false);
+          await db.pool.query(
+            `INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,status)
+             VALUES($1,$2,$3,$4,'GMAIL_SEND_EMAIL','{}'::jsonb,'confirmed')`,
+            [randomUUID(), ownerId, confirmedApproval.threadId, confirmedApproval.turnId],
+          );
+          assert.equal(await turnStartedSideEffect(confirmedApproval.turnId), true);
+
+          const pendingApproval = await begin('Synthetic side-effect check four', {
+            source: 'schedule',
+          });
+          await db.pool.query(
+            `INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,status)
+             VALUES($1,$2,$3,$4,'GMAIL_SEND_EMAIL','{}'::jsonb,'pending')`,
+            [randomUUID(), ownerId, pendingApproval.threadId, pendingApproval.turnId],
+          );
+          assert.equal(await turnStartedSideEffect(pendingApproval.turnId), false);
+        },
+      );
+
+      await t.test(
+        'web chat replies match a waiting scheduled confirmation from another channel unless a newer assistant message intervened',
+        async () => {
+          const scheduled = await begin('Synthetic Outlook morning brief', {
+            source: 'schedule',
+            channel: 'telegram',
+          });
+          await approvals.request(
+            scheduled,
+            'OUTLOOK_LIST_MESSAGES',
+            { top: 200 },
+            { allowed: false },
+          );
+          const approvalId = (await proposal(scheduled.turnId)).id as string;
+          await finish(scheduled.turnId);
+          assert.equal(await turnStatus(scheduled.turnId), 'waiting');
+          const matched = await approvals.chat.answer({
+            threadId: scheduled.threadId,
+            channel: 'web',
+            text: 'Yes',
+          });
+          assert.deepEqual(matched, { approvalId, approved: true });
+          const otherTurn = await begin('Later unrelated brief', {
+            source: 'schedule',
+            channel: 'telegram',
+          });
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,$2,$3,$4,'assistant','A newer assistant message.')",
+            [randomUUID(), ownerId, scheduled.threadId, otherTurn.turnId],
+          );
+          await finish(otherTurn.turnId, 'succeeded');
+          assert.equal(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes',
+            }),
+            undefined,
+          );
+          const record = await stored(approvalId);
+          assert.deepEqual(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              replyToMessageId: record.confirmation_message_id,
+              text: 'Yes',
+            }),
+            { approvalId, approved: true },
+          );
+          await thread.stopThread();
+        },
+      );
     } finally {
       await app.close();
       await thread.stopThreadWorkers();
@@ -6027,3 +6205,79 @@ test(
     }
   },
 );
+
+test('trust.answer bounds reply interpretation with a timeout and honors caller cancellation', async () => {
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createTrust } = await import('../src/server/trust.ts');
+  let receivedSignal: AbortSignal | undefined;
+  let releaseCurate = () => {};
+  const trust = createTrust({
+    review: (_instructions: string, _input: unknown, signal?: AbortSignal) => {
+      receivedSignal = signal;
+      return new Promise((_resolve, reject) => {
+        const onAbort = () => reject(signal?.reason ?? new DOMException('Cancelled', 'AbortError'));
+        releaseCurate = onAbort;
+        if (signal?.aborted) return onAbort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+    ownerWords: async () => ({ current: '', recent: [], rules: '', schedule: null }),
+  } as unknown as Parameters<typeof createTrust>[0]);
+
+  const stop = new AbortController();
+  const pending = (
+    trust.answer as (reply: string, signal?: AbortSignal) => Promise<boolean | undefined>
+  )('Yes, send the synthetic report now.', stop.signal);
+  pending.catch(() => {});
+  try {
+    await delay(10);
+    assert.ok(receivedSignal);
+    stop.abort(new DOMException('Stopped by owner', 'AbortError'));
+    const outcome = await Promise.race([
+      pending.then(
+        () => 'resolved',
+        () => 'aborted',
+      ),
+      delay(200).then(() => 'hung'),
+    ]);
+    assert.equal(outcome, 'aborted');
+  } finally {
+    releaseCurate();
+  }
+});
+
+test('scheduled instructions cannot authorize replacing a schedule instruction', async () => {
+  const { validTrustSources, evaluateTrustBasis } = await import('../src/server/trust-basis.ts');
+  const words = {
+    action: {
+      name: 'manageSchedules',
+      arguments: { action: 'update', id: 's1', instruction: 'new prompt' },
+    },
+    userMessages: [
+      { id: 'm1', at: '2026-12-09T00:00:00Z', text: 'Update my schedule', canAuthorize: true },
+    ],
+    scheduledInstructions: [
+      {
+        id: 'sched1',
+        at: '2026-12-09T00:00:00Z',
+        text: 'Check email every morning',
+        canAuthorize: true,
+      },
+    ],
+    standingInstruction: 'Always be helpful',
+    userRules: 'Allow schedule updates',
+  };
+  assert.deepEqual(validTrustSources(words, { replacesInstruction: true }), ['message:0']);
+  assert.deepEqual(
+    evaluateTrustBasis({ run: true, source: 'schedule:0', rule: false }, words, {
+      replacesInstruction: true,
+    }),
+    { basis: undefined, reason: 'replacement_requires_message' },
+  );
+  assert.equal(
+    evaluateTrustBasis({ run: true, source: 'message:0', rule: false }, words, {
+      replacesInstruction: true,
+    }).basis?.kind,
+    'message',
+  );
+});

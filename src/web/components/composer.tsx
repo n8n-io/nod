@@ -6,8 +6,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type SetStateAction,
 } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { Progress } from '@base-ui/react/progress';
 import type { JSONContent } from '@tiptap/core';
 import {
   ArrowUp,
@@ -67,7 +69,8 @@ interface DraftAttachment {
 export interface ComposerHandle {
   focus(): void;
   hasDraft(): boolean;
-  prependText(value: string): boolean;
+  clearText(): void;
+  prependText(value: string): void;
   upload(files: File[]): void;
 }
 
@@ -76,14 +79,18 @@ export type ComposerSendResult =
 
 interface ComposerProps {
   active?: boolean;
+  name?: string;
+  placeholder?: string;
   draftKey?: string;
   privateReply?: boolean;
   restoreReply?(reply: Message['replyTo']): void;
   ready: boolean;
+  allowClearWithoutModel?: boolean;
   busy?: boolean;
-  text: string;
-  setText(value: string): void;
-  replyTo: Message['replyTo'];
+  text?: string;
+  setText?(value: SetStateAction<string>): void;
+  onEdit?(): void;
+  replyTo: (NonNullable<Message['replyTo']> & { from?: string }) | null | undefined;
   replyPreviewPending?: boolean;
   retryReplyPreview?(): void;
   clearReply(): void;
@@ -95,15 +102,21 @@ interface ComposerProps {
   ): Promise<ComposerSendResult>;
   onStop?(): void;
   stopping?: boolean;
+  requestedAttachment?: { id: string; artifact: Artifact };
+  onAttachmentHandled?(id: string): void;
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
   {
     active = true,
-    ready,
+    name = 'Nod',
+    placeholder: emptyPlaceholder,
+    ready: readyProp,
+    allowClearWithoutModel = false,
     busy = false,
-    text,
-    setText,
+    text: controlledText,
+    setText: controlledSetText,
+    onEdit,
     replyTo,
     clearReply,
     onSend,
@@ -114,9 +127,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     replyPreviewPending = false,
     retryReplyPreview,
     privateReply = false,
+    requestedAttachment,
+    onAttachmentHandled,
   },
   ref,
 ) {
+  const [internalText, setInternalText] = useState(controlledText ?? '');
+  const text = controlledText !== undefined ? controlledText : internalText;
+  const setText = (value: SetStateAction<string>) => {
+    onEdit?.();
+    if (controlledSetText) controlledSetText(value);
+    else setInternalText(value);
+  };
+  const ready = readyProp || (allowClearWithoutModel && text.trim().toLowerCase() === '/clear');
   const [restored] = useState(() => (draftKey ? readChatDraft(draftKey) : null));
   const restoredOnce = useRef(false);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
@@ -167,7 +190,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const uploadQueue = useRef(Promise.resolve());
   const previewUrls = useRef(new Set<string>());
   const lastText = useRef(text);
+  const lastDocMarkdown = useRef<{ doc: unknown; markdown: string } | null>(null);
   const restoringText = useRef(false);
+  const pendingPrepend = useRef<string[]>([]);
+  const pendingDraft = useRef<(() => void) | null>(null);
+  function flushDraft() {
+    pendingDraft.current?.();
+    pendingDraft.current = null;
+  }
   const sends = useRef(0);
   const pendingSends = useRef(0);
   const unsent = useRef<
@@ -177,7 +207,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     submit: () => {},
     upload: (_files: File[], _method: 'paste') => {},
   });
-  const placeholder = busy ? 'Send another message to Nod…' : 'Message Nod…';
+  const placeholder = busy
+    ? `Send another message to ${name}…`
+    : (emptyPlaceholder ?? `Message ${name}…`);
   const currentPlaceholder = useRef(placeholder);
   currentPlaceholder.current = placeholder;
   const extensions = useMemo(
@@ -194,10 +226,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     extensions,
     content: parseComposerMarkdown(text),
     immediatelyRender: false,
+    textDirection: 'auto',
     editorProps: {
       attributes: {
         role: 'textbox',
-        'aria-label': 'Message Nod',
+        'aria-label': `Message ${name}`,
         'aria-multiline': 'true',
         'aria-describedby': 'composer-keyboard-hint',
         class: 'composer-editor message-text',
@@ -205,15 +238,18 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     },
     onUpdate: ({ editor: current }) => {
       const value = composerMarkdown(current.state.doc);
+      lastDocMarkdown.current = { doc: current.state.doc, markdown: value };
       lastText.current = value;
       setText(value);
     },
+    onBlur: flushDraft,
   });
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
   }, [editor, placeholder]);
   function focus() {
-    if (editor && !editor.isDestroyed) editor.commands.focus(undefined, { scrollIntoView: false });
+    if (editor && !editor.isDestroyed)
+      editor.commands.focus(editor.isEmpty ? 'end' : undefined, { scrollIntoView: false });
   }
   function restoreFocus() {
     if (document.activeElement === document.body || form.current?.contains(document.activeElement))
@@ -233,13 +269,32 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           pendingSends.current ||
           unsent.current.length,
         ),
+      clearText: () => {
+        lastText.current = '';
+        if (editor && !editor.isDestroyed) editor.commands.clearContent(false);
+        setText('');
+      },
       prependText: (value) => {
-        if (!editor || editor.isDestroyed) return false;
-        const content = [
-          ...(parseComposerMarkdown(value).content ?? []),
-          ...(composerMarkdown(editor.state.doc) ? (editor.state.doc.toJSON().content ?? []) : []),
-        ];
-        return editor.commands.setContent({ type: 'doc', content });
+        if (!editor) {
+          pendingPrepend.current.push(value);
+          return;
+        }
+        if (!editor.isDestroyed) {
+          const currentMarkdown =
+            lastDocMarkdown.current?.doc === editor.state.doc
+              ? lastDocMarkdown.current.markdown
+              : composerMarkdown(editor.state.doc);
+          const content = [
+            ...(parseComposerMarkdown(value).content ?? []),
+            ...(currentMarkdown ? (editor.state.doc.toJSON().content ?? []) : []),
+          ];
+          if (editor.commands.setContent({ type: 'doc', content })) return;
+        }
+        setText((current) => {
+          const next = [value, current].filter(Boolean).join('\n\n');
+          lastText.current = next;
+          return next;
+        });
       },
       upload: (files) => upload(files, 'drop'),
     }),
@@ -268,32 +323,84 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       if (saved.missing.length) setError(`Attach these files again: ${saved.missing.join(', ')}`);
       void renewAttachments(saved.attachments.map((item) => item.id));
     }
+    if (pendingPrepend.current.length) {
+      const prepended = pendingPrepend.current;
+      pendingPrepend.current = [];
+      const currentText = saved && !text ? saved.text : text;
+      const next = [...prepended, currentText].filter(Boolean).join('\n\n');
+      const existingContent =
+        currentText && !editor.isEmpty
+          ? (editor.state.doc.toJSON().content ?? [])
+          : currentText
+            ? (parseComposerMarkdown(currentText).content ?? [])
+            : [];
+      const content = [
+        ...prepended.flatMap((value) => parseComposerMarkdown(value).content ?? []),
+        ...existingContent,
+      ];
+      editor.commands.setContent({ type: 'doc', content }, { emitUpdate: false });
+      lastText.current = next;
+      restoringText.current = true;
+      setText(next);
+      editor.commands.focus('end');
+    }
   }, [editor]);
   useEffect(() => {
     if (restoringText.current && !text) return;
     if (draftKey && restoredOnce.current) {
-      let content: JSONContent | undefined;
-      if (
-        editor &&
-        composerMarkdown(editor.state.doc) === text &&
-        composerDisplayMarkdown(editor.state.doc) !== text
-      )
-        content = editor.state.doc.toJSON();
-      writeChatDraft(
-        draftKey,
-        {
-          text,
-          reply: replyTo,
-          attachments: attachments.flatMap((item) => (item.artifact ? [item.artifact] : [])),
-          missing: attachments.filter((item) => !item.artifact).map((item) => item.name),
-          content,
-        },
-        privateReply,
-      );
+      const doc = editor?.state.doc;
+      pendingDraft.current = () => {
+        const currentMarkdown = doc
+          ? lastDocMarkdown.current?.doc === doc
+            ? lastDocMarkdown.current.markdown
+            : composerMarkdown(doc)
+          : undefined;
+        const content =
+          doc && currentMarkdown === text && composerDisplayMarkdown(doc) !== text
+            ? doc.toJSON()
+            : undefined;
+        writeChatDraft(
+          draftKey,
+          {
+            text,
+            reply: replyTo,
+            attachments: attachments.flatMap((item) => (item.artifact ? [item.artifact] : [])),
+            missing: attachments.filter((item) => !item.artifact).map((item) => item.name),
+            content,
+          },
+          privateReply,
+        );
+      };
+      if (!text) return flushDraft();
+      const timer = window.setTimeout(flushDraft, 400);
+      return () => window.clearTimeout(timer);
     }
   }, [draftKey, text, replyTo, attachments, privateReply, editor]);
+  useEffect(flushDraft, [draftKey, replyTo, attachments, privateReply, editor]);
+  const handledAttachment = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedAttachment || !active || !editor || !restoredOnce.current) return;
+    if (handledAttachment.current === requestedAttachment.id) return;
+    handledAttachment.current = requestedAttachment.id;
+    onAttachmentHandled?.(requestedAttachment.id);
+    const { artifact } = requestedAttachment;
+    if (!validArtifact(artifact.url)) return;
+    if (
+      !attachmentValues.current.some(
+        (value) => value.id === artifact.id || value.artifact?.id === artifact.id,
+      )
+    ) {
+      updateAttachments([
+        ...attachmentValues.current,
+        { ...artifact, artifact, state: 'checking' },
+      ]);
+      void renewAttachments([artifact.id]);
+    }
+    focus();
+  }, [requestedAttachment, active, editor]);
   useEffect(() => {
     const receive = (event: Event) => {
+      if (!active && window.location.pathname !== '/artifacts') return;
       const item = (event as CustomEvent<ImagePreview>).detail;
       if (!item || !validArtifact(item.url)) return;
       const artifact = artifactFromPreview(item);
@@ -312,15 +419,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     };
     window.addEventListener('nod:attach-artifact', receive);
     return () => window.removeEventListener('nod:attach-artifact', receive);
-  }, [editor]);
+  }, [editor, active]);
   useEffect(() => {
     mounted.current = true;
     const refresh = () => void renewAttachments();
     const visible = () => {
       if (document.visibilityState === 'visible') refresh();
+      else flushDraft();
     };
     const interval = window.setInterval(refresh, 5 * 60 * 1000);
     window.addEventListener('focus', refresh);
+    window.addEventListener('pagehide', flushDraft);
     document.addEventListener('visibilitychange', visible);
     refresh();
     return () => {
@@ -329,7 +438,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       renewal.current = null;
       window.clearInterval(interval);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('pagehide', flushDraft);
       document.removeEventListener('visibilitychange', visible);
+      flushDraft();
       for (const controller of uploads.current) controller.abort();
       uploads.current.clear();
       audioSetup.current?.abort();
@@ -649,6 +760,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const sequence = ++sends.current;
     pendingSends.current++;
     setError('');
+    pendingDraft.current = null;
     if (draftKey) writeChatDraft(draftKey, null);
     editor.commands.clearContent();
     updateAttachments([]);
@@ -698,6 +810,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     upload: (files, method) => void upload(files, method),
   };
   useEffect(() => {
+    if (!active) return;
     const drop = (event: DragEvent) => {
       if (
         event.defaultPrevented ||
@@ -725,7 +838,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       window.removeEventListener('drop', drop);
       window.removeEventListener('dragover', over);
     };
-  }, [editor]);
+  }, [editor, active]);
   const pendingUploads = attachments.filter((item) => item.state !== 'ready').length;
   const images = useMemo(
     () =>
@@ -1064,13 +1177,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                     </button>
                   </Tooltip>
                   {uploading && (
-                    <span
+                    <Progress.Root
+                      render={<span />}
                       className={`composer-file-progress${item.state === 'queued' ? ' is-queued' : ''}`}
-                      role="progressbar"
                       aria-label={`${item.state === 'queued' ? 'Waiting to upload' : 'Uploading'} ${item.name}`}
+                      value={null}
                     >
-                      <span />
-                    </span>
+                      <span className="composer-file-progress-bar" />
+                    </Progress.Root>
                   )}
                 </div>
               );

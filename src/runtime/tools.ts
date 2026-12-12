@@ -13,15 +13,17 @@ import { answerChoiceInputSchema, answerChoicesSchema } from '../shared/answer-c
 import {
   flightItems,
   presentationInputSchema,
-  presentationPick,
+  presentationPickChoices,
   presentationSchema,
   type Presentation,
 } from '../shared/presentation.ts';
-import { previewableUrl } from '../shared/link-preview.ts';
+import { appPagePath } from '../shared/app-links.ts';
+import { previewableUrl, publicActionUrl } from '../shared/link-preview.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { Value } from '@sinclair/typebox/value';
 import {
   appConfirmation,
+  MessageRejectedError,
   type AgentToolMetadata,
   type BrowserStep,
   type Documentation,
@@ -36,12 +38,7 @@ import {
 import { fileBytes } from '../shared/files.ts';
 import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
-import {
-  actionLink,
-  paymentExplanation,
-  paymentInvitation,
-  vaultInvitation,
-} from './communication.ts';
+import { actionLink, paymentExplanation, paymentInvitation } from './communication.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { withoutSchemaPatterns } from '../shared/json-schema.ts';
 import type { Turn } from './turn.ts';
@@ -261,7 +258,13 @@ const safeHttpsUrl = (value: unknown) =>
   typeof value === 'string' && Boolean(previewableUrl(value)?.startsWith('https://'))
     ? value
     : undefined;
-const normalizePresentationInput = (value: unknown) => {
+const safeActionUrl = (value: unknown) => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return appPagePath(trimmed) ?? publicActionUrl(trimmed) ?? undefined;
+};
+const internalApiPathPattern = /^\/api(?:\/|$)/i;
+export const normalizePresentationInput = (value: unknown) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = { ...(value as Record<string, unknown>) };
   if (!('sources' in record)) record.sources = [];
@@ -283,36 +286,154 @@ const normalizePresentationInput = (value: unknown) => {
       }));
   }
   if (typeof record.title === 'string') record.title = clip(record.title.trim(), 120);
-  if (typeof record.caption === 'string') record.caption = clip(record.caption.trim(), 600);
+  if (typeof record.caption === 'string') {
+    const trimmed = record.caption.trim();
+    if (trimmed) record.caption = clip(trimmed, 600);
+    else delete record.caption;
+  }
+  if (typeof record.asOf === 'string') {
+    const trimmed = record.asOf.trim();
+    if (trimmed) record.asOf = clip(trimmed, 120);
+    else delete record.asOf;
+  }
   if (typeof record.status === 'string' && record.type === 'facts') {
     const coerced = coerceStatus(record.status);
     if (coerced) record.status = coerced;
     else delete record.status;
   }
-  if (typeof record.note === 'string') record.note = clip(record.note.trim(), 220);
-  if (typeof record.verdict === 'string') record.verdict = clip(record.verdict.trim(), 240);
+  if (record.type === 'facts' && record.reference && typeof record.reference === 'object') {
+    const reference = { ...(record.reference as Record<string, unknown>) };
+    if (typeof reference.label === 'string') reference.label = clip(reference.label.trim(), 40);
+    if (typeof reference.value === 'string') reference.value = reference.value.trim();
+    record.reference = reference;
+  }
+  if (record.type === 'facts' && 'action' in record) {
+    if (typeof record.action === 'string') {
+      const trimmed = record.action.trim();
+      const safe = safeActionUrl(trimmed);
+      record.action = { url: safe ?? trimmed };
+    } else if (
+      record.action &&
+      typeof record.action === 'object' &&
+      !Array.isArray(record.action)
+    ) {
+      const action = { ...(record.action as Record<string, unknown>) };
+      if (typeof action.url === 'string') {
+        const trimmed = action.url.trim();
+        action.url = safeActionUrl(trimmed) ?? trimmed;
+      }
+      if (typeof action.label === 'string') {
+        const trimmed = action.label.trim();
+        if (trimmed) action.label = clip(trimmed, 60);
+        else delete action.label;
+      }
+      record.action = action;
+    }
+  }
+  if (record.type === 'draft')
+    for (const key of ['to', 'cc']) {
+      const value = record[key];
+      const list = typeof value === 'string' ? [value] : value;
+      if (!Array.isArray(list)) continue;
+      const kept = list
+        .map((entry) => (typeof entry === 'string' ? entry.trim() : entry))
+        .filter((entry) => entry !== '');
+      if (kept.length) record[key] = kept;
+      else delete record[key];
+    }
+  if (typeof record.note === 'string') {
+    const trimmed = record.note.trim();
+    if (trimmed) record.note = clip(trimmed, 220);
+    else delete record.note;
+  }
+  if (typeof record.verdict === 'string') {
+    const trimmed = record.verdict.trim();
+    if (trimmed) record.verdict = clip(trimmed, 240);
+    else delete record.verdict;
+  }
+  if (Array.isArray(record.columns)) {
+    record.columns = record.columns.map((entry) => {
+      if (typeof entry === 'string') return clip(entry.trim(), 60);
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+      const column = { ...(entry as Record<string, unknown>) };
+      if (typeof column.label === 'string') column.label = clip(column.label.trim(), 60);
+      if (typeof column.sub === 'string') {
+        const trimmed = column.sub.trim();
+        if (trimmed) column.sub = clip(trimmed, 60);
+        else delete column.sub;
+      }
+      if ('url' in column && !safeHttpsUrl(column.url)) delete column.url;
+      if (typeof column.image === 'string' && !safeHttpsUrl(column.image)) delete column.image;
+      return column;
+    });
+  }
   if (Array.isArray(record.items)) {
     record.items = record.items.map((entry) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
       const item = { ...(entry as Record<string, unknown>) };
       if (typeof item.title === 'string') item.title = clip(item.title.trim(), 120);
-      if (typeof item.sub === 'string') item.sub = clip(item.sub.trim(), 160);
-      if (typeof item.badge === 'string') item.badge = clip(item.badge.trim(), 24);
-      if (Array.isArray(item.tags))
-        item.tags = item.tags
+      if (typeof item.sub === 'string') {
+        const trimmed = item.sub.trim();
+        if (trimmed) item.sub = clip(trimmed, 160);
+        else delete item.sub;
+      }
+      if (typeof item.badge === 'string') {
+        const trimmed = item.badge.trim();
+        if (trimmed) item.badge = clip(trimmed, 24);
+        else delete item.badge;
+      }
+      if (Array.isArray(item.tags)) {
+        const tags = item.tags
           .filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim()))
           .slice(0, 3)
           .map((tag) => clip(tag.trim(), 24));
-      if (typeof item.detail === 'string')
-        item.detail = clip(item.detail.trim(), record.type === 'schedule' ? 180 : 360);
+        if (tags.length) item.tags = tags;
+        else delete item.tags;
+      }
+      if (typeof item.detail === 'string') {
+        const trimmed = item.detail.trim();
+        if (trimmed) item.detail = clip(trimmed, record.type === 'schedule' ? 180 : 360);
+        else delete item.detail;
+      }
       if (typeof item.status === 'string') {
         const coerced = coerceStatus(item.status);
         if (coerced) item.status = coerced;
         else delete item.status;
       }
       if ('url' in item && !safeHttpsUrl(item.url)) delete item.url;
+      if (typeof item.image === 'string' && !safeHttpsUrl(item.image)) delete item.image;
       return item;
     });
+    if (record.type === 'facts') {
+      const refValue =
+        record.reference &&
+        typeof record.reference === 'object' &&
+        typeof (record.reference as { value?: unknown }).value === 'string'
+          ? (record.reference as { value: string }).value.trim().toLowerCase()
+          : undefined;
+      const actionHref =
+        record.action &&
+        typeof record.action === 'object' &&
+        !Array.isArray(record.action) &&
+        typeof (record.action as { url?: unknown }).url === 'string'
+          ? safeActionUrl((record.action as { url: string }).url)?.toLowerCase()
+          : undefined;
+      record.items = (record.items as unknown[]).filter((entry) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return true;
+        const val = (entry as { value?: unknown }).value;
+        if (typeof val !== 'string') return true;
+        const trimmed = val.trim();
+        const lower = trimmed.toLowerCase();
+        if (refValue && lower === refValue) return false;
+        if (
+          actionHref &&
+          (lower === actionHref || safeActionUrl(trimmed)?.toLowerCase() === actionHref)
+        )
+          return false;
+        if (internalApiPathPattern.test(trimmed)) return false;
+        return true;
+      });
+    }
   }
   return record;
 };
@@ -322,19 +443,88 @@ TypeRegistry.Set(
     presentationInputSchema.safeParse(normalizePresentationInput(value)).success ||
     flightReferences.safeParse(value).success,
 );
+TypeRegistry.Set('NodPickPresentation', (_schema, value) => {
+  if (flightReferences.safeParse(value).success) return true;
+  const parsed = presentationInputSchema.safeParse(normalizePresentationInput(value));
+  return parsed.success && (parsed.data.type === 'items' || parsed.data.type === 'compare');
+});
 const { $schema, ...presentationJsonSchema } = z.toJSONSchema(presentationInputSchema, {
   target: 'draft-7',
   io: 'input',
 });
+const { $schema: _flightSchema, ...flightCard } = z.toJSONSchema(
+  flightReferences.extend({ title: z.string() }),
+  { target: 'draft-7', io: 'input' },
+);
+const annotations = new Set(['description', 'minLength']);
+const outline = (schema: unknown, names = false): unknown =>
+  Array.isArray(schema)
+    ? schema.map((item) => outline(item))
+    : schema && typeof schema === 'object'
+      ? Object.fromEntries(
+          Object.entries(schema).flatMap(([key, value]) =>
+            !names && annotations.has(key)
+              ? []
+              : [[key, outline(value, !names && key === 'properties')]],
+          ),
+        )
+      : schema;
 const presentation = Type.Unsafe<Presentation>({
-  ...presentationJsonSchema,
+  ...(outline({ oneOf: [...presentationJsonSchema.oneOf!, flightCard] }) as object),
   [Kind]: 'NodPresentation',
 });
+const pickVariants = presentationJsonSchema.oneOf!.filter((variant) => {
+  const type = (variant as { properties?: { type?: { const?: unknown } } }).properties?.type?.const;
+  return type === 'items' || type === 'compare';
+});
+const pickPresentation = Type.Unsafe<Presentation>({
+  ...(outline({ oneOf: [...pickVariants, flightCard] }) as object),
+  [Kind]: 'NodPickPresentation',
+});
 
+const skillForms = {
+  list: Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
+  read: Type.Object(
+    {
+      action: Type.Literal('read'),
+      name: Type.String({ minLength: 1 }),
+      file: Type.Optional(Type.String()),
+    },
+    { additionalProperties: false },
+  ),
+  save: Type.Object(
+    {
+      action: Type.Literal('save'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      description: Type.String({ minLength: 1 }),
+      body: Type.String({ minLength: 1 }),
+      overlayFor: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    },
+    { additionalProperties: false },
+  ),
+  patch: Type.Object(
+    {
+      action: Type.Literal('patch'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+      old: Type.String({ minLength: 1 }),
+      new: Type.String(),
+    },
+    { additionalProperties: false },
+  ),
+  add: Type.Object(
+    {
+      action: Type.Literal('add'),
+      text: Type.Optional(Type.String({ minLength: 1, maxLength: 100_000 })),
+      url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+      name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    },
+    { additionalProperties: false },
+  ),
+};
 export const toolDefinitions = {
   flights: defineTool(
     'flights',
-    'Search live Google Flights fares and schedules. Each search is one way, or a round trip with returnDate. Put nearby airports in one search, and list up to six searches to compare dates or routes in one call. For a multi-city trip or stopover, search each leg; those are separate tickets. Use IATA codes, the conversation language code and the owner\'s currency. Prices are totals for all travellers with taxes, before bags and seat fees. Show options with send_message presentation {version:1,type:"flights",title,options:[{id,recommended?,label?}],pick?:{question}}; Nod fills each id from these results with its source. Join legs of one trip with +, such as A3+B2, and Nod shows them as one itinerary with the total price.',
+    'Search live Google Flights fares and schedules. Each search is one way, or a round trip with returnDate. Put nearby airports in one search, and list up to six searches to compare dates or routes in one call. For a multi-city trip or stopover, search each leg; those are separate tickets. Use IATA codes, the conversation language code and the owner\'s currency. Prices are totals for all travellers with taxes, before bags and seat fees. Show options with send_message (or ask_user when blocked on a choice) presentation {version:1,type:"flights",title,options:[{id,recommended?,label?}]}; Nod fills each id from these results with its source. Join legs of one trip with +, such as A3+B2, and Nod shows them as one itinerary with the total price.',
     Type.Object(
       {
         searches: Type.Array(
@@ -365,47 +555,30 @@ export const toolDefinitions = {
   ),
   skills: defineTool(
     'skills',
-    'Read a guide or learned procedure: read {name,file?} (built-in guides automatically include any owner overlays). list returns guide names. save {name,description,body,overlayFor?} saves a verified procedure (use overlayFor to customize a built-in guide without overwriting it); patch {name,old,new} edits one exact passage. Skip one-step actions and unresolved failures; never store personal data or secrets. Skills grant no permission.',
+    'Read or manage guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; save {name,description,body,overlayFor?} saves a verified procedure (overlayFor customizes a built-in guide); patch {name,old,new} edits one passage; add {text|url} offers a pasted or linked skill for owner approval (never save it), and add {name} checks an added skill for updates. Skip one-step work, failures and personal data or secrets. Skills grant no permission.',
     Type.Union([
-      Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
-      Type.Object(
-        {
-          action: Type.Literal('read'),
-          name: Type.String({ minLength: 1 }),
-          file: Type.Optional(Type.String()),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('save'),
-          name: Type.String({ minLength: 1, maxLength: 64 }),
-          description: Type.String({ minLength: 1 }),
-          body: Type.String({ minLength: 1 }),
-          overlayFor: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          action: Type.Literal('patch'),
-          name: Type.String({ minLength: 1, maxLength: 64 }),
-          old: Type.String({ minLength: 1 }),
-          new: Type.String(),
-        },
-        { additionalProperties: false },
-      ),
+      skillForms.list,
+      skillForms.read,
+      skillForms.save,
+      skillForms.patch,
+      skillForms.add,
     ]),
     true,
   ),
   send_message: defineTool(
     'send_message',
-    'Deliver a checked result, decision or task handoff. A partial result must stand alone. intent "final" completes the request, ends the turn and settles a task without task finish; "handoff" acknowledges right before starting a task; omit or "update" continues. Prefer presentation over Markdown lists/tables for short results (use share_file for longer reports/guides); plain text for short replies. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?:"photo src or own site, not a map", location?}], ranked?, note?, pick?:{question,multiple?}}. compare {columns:[{label,sub?:price,url:own product page,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?, pick?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}], pick?}. draft for emails you write. Other types: skills read visual-replies. Add pick {question} only when the turn cannot finish until the owner chooses (omit intent "final"; never on a recommendation, comparison, brief or brainstorm). Keep text to caveats, recommendation or links not in the card; empty if self-contained. No delivery recaps. Background final text stays private.',
+    'Deliver a checked result, decision or handoff. intent "final" ends the turn and settles a task; "handoff" acknowledges right before starting a task; omit/"update" continues. Use presentation for structured data to scan—3+ options/results/flights (items/flights), comparisons (compare), itineraries (schedule), metrics/receipts/statuses (facts), or drafts (draft)—instead of markdown tables or spec lists. Plain text for prose, explanations, or 1–2 simple items (share_file for long reports). Skip presentation and use plain text when an owner length or sentence limit would be exceeded by card items plus text. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. Keep text to 1–3 short sentences (verdict/caveat) or "" if self-contained. No recaps. Background final text stays private.',
     Type.Object({
       text: Type.String(),
       presentation: Type.Optional(presentation),
       replyToMessageId: Type.Optional(Type.String({ pattern: '^[0-9a-fA-F-]{36}$' })),
       intent: Type.Optional(literals(['update', 'final', 'handoff'])),
+      scheduleCompleted: Type.Optional(
+        Type.Literal(true, {
+          description:
+            'Use with final when a fallback fulfills a schedule after a connection refusal.',
+        }),
+      ),
     }),
     true,
   ),
@@ -436,9 +609,10 @@ export const toolDefinitions = {
   ),
   ask_user: defineTool(
     'ask_user',
-    'Ask one necessary question, ending with a question mark, and pause. Supply choices whenever likely answers exist, normally two to four, even for open details such as dates, budgets or counts: offer the likely values, for example "This weekend" or "Under €150 a night". Each label is one short line that names the option with the detail that tells it apart; add one such as "Decide for me" when you can pick a sensible default. The owner can write another answer. Put assumptions and any answer to earlier messages first, as their own paragraph, and end with the question alone. Never use choices for action approvals or secrets.',
+    'Ask one necessary question (ending with ?) and pause. Never use after finishing work for an optional follow-up—use send_message. When options carry details to scan (prices, dates, roles, specs, statuses, links), pass presentation (items, compare, or flights, up to 6) so the owner picks directly on the card—including when multiple: true—and omit choices. Use choices only for 2–4 short label-only answers, or omit both for open-ended questions. Set multiple: true when options combine. Keep labels one short line; add "Decide for me" when a sensible default exists. Put assumptions first, ending with the question alone. Never use choices for approvals or secrets.',
     Type.Object({
       question: Type.String(),
+      presentation: Type.Optional(pickPresentation),
       choices: Type.Optional(
         Type.Array(
           Type.Object(
@@ -456,7 +630,7 @@ export const toolDefinitions = {
   ),
   react_to_message: defineTool(
     'react_to_message',
-    'Add one fitting emoji to an owner message, or null to remove it. Most messages need none. A reaction never grants permission or replaces a reply.',
+    'Add one fitting emoji to an owner message (e.g. 👍, 👌, 📝), or null to remove it. Use to quickly acknowledge FYIs, new context, or short updates when no full reply is needed, varying with brief replies like "Got it." so it feels natural. A reaction never grants permission.',
     Type.Object({
       messageId: Type.String({ pattern: '^[0-9a-fA-F-]{36}$' }),
       reaction: Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
@@ -465,7 +639,7 @@ export const toolDefinitions = {
   ),
   browser: defineTool(
     'browser',
-    'Control the private browser for single actions. open {url}; snapshot {selector?,offset?} returns full page text and @eN refs; selector takes a current @eN ref, or CSS only for an element without one; click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector} or {points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog {text?}/dismiss_dialog; evaluate {script} runs one JavaScript expression. screenshot returns an image; share_screenshot {name?} stages an image for delivery. Coordinates x,y are fractions of a fresh screenshot. Never type secrets. download {url?|selector?,name?} saves a file; with neither it uses the open PDF or last download. Click document controls and inspect before downloading. Background files stay private until share_file. handoff {text} gives the owner control and pauses; state the needed action, then inspect after handback. Never send a /browser link. waitMs allows slow pages. On the same URL, actions return only changed lines; call snapshot for the full page (up to 40,000 characters with link addresses). Prefer browser_run when running multiple actions, loops or conditionals.',
+    'Control the private browser for single actions. Prefer a connected app or MCP account that can do the work. open {url}; snapshot {selector?,offset?} returns full page text and @eN refs; selector takes a current @eN ref, or CSS only for an element without one; click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector} or {points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog {text?}/dismiss_dialog; evaluate {script} runs one JavaScript expression. screenshot returns an image; share_screenshot {name?} stages an image for delivery. Coordinates x,y are fractions of a fresh screenshot. Never type secrets. download {url?|selector?,name?} saves a file; with neither it uses the open PDF or last download. Click document controls and inspect before downloading. Background files stay private until share_file. handoff {text} gives the owner control and pauses; state the needed action, then inspect after handback. Never send a /browser link. waitMs allows slow pages. On the same URL, actions return only changed lines; call snapshot for the full page (up to 40,000 characters with link addresses). Prefer browser_run when running multiple actions, loops or conditionals.',
     Type.Object({
       action: literals([
         'handoff',
@@ -518,7 +692,7 @@ export const toolDefinitions = {
   ),
   browser_run: defineTool(
     'browser_run',
-    'Run an async JavaScript snippet against the private browser in one call (up to 20 actions, 30s timeout). Prefer this over repeated browser calls for multi-step flows: open and extract, fill a form and submit, paginate, or branch on page state. Available in scope: `page` with async methods open(url, {waitMs?}), snapshot({selector?, offset?}), click(selector, {waitMs?}), fill(selector, text, {waitMs?}), type(selector, text, {waitMs?}), press(key, {waitMs?}), select(selector, text, {waitMs?}), check(selector), uncheck(selector), hover(selector), drag(selector, targetSelector), scroll(direction?, {amount?, selector?}), back(), forward(), reload(), wait({text|url|load, waitMs?}), evaluate(script), tabList(), tabSwitch(tabId), acceptDialog(text?), dismissDialog(), screenshot(). Intermediate actions skip snapshots for speed, so @eN refs from before an open/back/forward/reload/click that changes the page are stale: call await page.snapshot() first and read fresh @eN refs from its text before clicking or filling on the new page, or use a loop that calls page.snapshot() on each page to find the next @eN ref and act without returning to the model. Never guess CSS selectors before inspecting a snapshot. Return a value directly or end without a return value to get the final page view. Every committing action still goes through trust checks and pauses cleanly if approval is needed.',
+    'Run an async JavaScript snippet against the private browser in one call (up to 20 actions, 60s timeout). Prefer this over repeated browser calls for multi-step flows: open and extract, fill a form and submit, paginate, or branch on page state. Call browser_run directly rather than wrapping it in codemode. Available in scope: `page` with async methods open(url, {waitMs?}), snapshot({selector?, offset?}), click(selector, {waitMs?}), fill(selector, text, {waitMs?}), type(selector, text, {waitMs?}), press(key, {waitMs?}), select(selector, text, {waitMs?}), check(selector), uncheck(selector), hover(selector), drag(selector, targetSelector), scroll(direction?, {amount?, selector?}), back(), forward(), reload(), wait({text|url|load, waitMs?}), evaluate(script), tabList(), tabSwitch(tabId), acceptDialog(text?), dismissDialog(), screenshot(). snapshot() returns `{ url, text }` (read `snap.text`, not `snap` directly). Intermediate actions skip snapshots for speed, so @eN refs from before an open/back/forward/reload/click that changes the page are stale: call `const snap = await page.snapshot()` first and read fresh @eN refs from `snap.text` before clicking or filling on the new page, or use a loop that calls page.snapshot() on each page to find the next @eN ref and act without returning to the model. Never guess CSS selectors before inspecting a snapshot. Return a value directly to receive only your return value without the full snapshot appended, or end without a return value to get the final page view. Every committing action still goes through trust checks and pauses cleanly if approval is needed.',
     Type.Object(
       {
         code: Type.String({ minLength: 1 }),
@@ -530,51 +704,25 @@ export const toolDefinitions = {
   ),
   sign_in: defineTool(
     'sign_in',
-    "Private sign-in on the current exact origin. Inspect the page and saved account metadata first. Use the owner's method or a unique matching saved login, which selects password sign-in. For ambiguous methods use kind:method with one {label,selector} per visible method control, by current @eN ref or CSS. Ask only for an ambiguous account. Otherwise pass the sign-in fields visible on the page as current refs or CSS selectors: usernameSelector, passwordSelector or both, and submitSelector if required; omit it for automatic submission. For a verification code use kind:otp with its field as passwordSelector, which can be an ordered array for split codes. savedLoginId selects a Vault login from manage_apps list; one matching Vault login is used automatically. Otherwise the owner enters values privately. Use emailCode:true and the page's emailRecipient only for a code sent by email; Nod retrieves it privately. Omit emailCode for an authenticator code. Never read codes with apps or ask in chat. message describes private entry without repeating the button label; action is that short button label; label names the login. The server checks consent, fills and submits once; the result includes the page when available. Inspect it without submitting again. Read-only scripts need no reload; reload only when entry was refused because a script changed the document.",
-    Type.Union([
-      Type.Object(
-        {
-          origin: Type.String({ minLength: 1 }),
-          label: Type.String({ minLength: 1 }),
-          savedLoginId: Type.Optional(uuid),
-          message: Type.String({ minLength: 1 }),
-          action: Type.String({ minLength: 1 }),
-          kind: Type.Optional(Type.Literal('otp')),
-          usernameSelector: Type.Optional(fieldSelector),
-          passwordSelector: Type.Optional(
-            Type.Union([fieldSelector, Type.Array(fieldSelector, { minItems: 1 })]),
-          ),
-          submitSelector: Type.Optional(fieldSelector),
-          emailCode: Type.Optional(Type.Boolean()),
-          emailRecipient: Type.Optional(Type.String()),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Object(
-        {
-          origin: Type.String({ minLength: 1 }),
-          label: Type.String({ minLength: 1 }),
-          message: Type.String({ minLength: 1 }),
-          action: Type.String({ minLength: 1 }),
-          kind: Type.Literal('method'),
-          methods: Type.Array(
-            Type.Object(
-              {
-                label: Type.String({ minLength: 1, maxLength: 100 }),
-                selector: Type.String({ minLength: 1, maxLength: 2048 }),
-              },
-              { additionalProperties: false },
-            ),
-            { minItems: 1, maxItems: 10 },
-          ),
-        },
-        { additionalProperties: false },
-      ),
-    ]),
+    'Sign in on the current exact origin. When a saved Vault login applies (savedLoginId from manage_apps list, or the only saved login for this site), the server checks consent and types it privately: choose the password method on the page first, then pass the visible fields as current refs or CSS selectors: usernameSelector, passwordSelector or both, and submitSelector if required; omit it for automatic submission. For an authenticator-app code after Nod entered a saved login, use kind:otp with its field as passwordSelector, an ordered array for split codes; Nod enters the code itself. For a code sent by email or text, hand off. Otherwise, or when the saved login is already used or fails, Nod hands the real page to the owner to sign in or enter the code, and message tells them in one short sentence why. Never read codes with apps or ask for passwords or codes in chat. The result includes the page when available; inspect it without submitting again. Reload only when entry was refused because a script changed the document.',
+    Type.Object(
+      {
+        origin: Type.String({ minLength: 1 }),
+        savedLoginId: Type.Optional(uuid),
+        message: Type.String({ minLength: 1 }),
+        kind: Type.Optional(Type.Literal('otp')),
+        usernameSelector: Type.Optional(fieldSelector),
+        passwordSelector: Type.Optional(
+          Type.Union([fieldSelector, Type.Array(fieldSelector, { minItems: 1 })]),
+        ),
+        submitSelector: Type.Optional(fieldSelector),
+      },
+      { additionalProperties: false },
+    ),
   ),
   pay: defineTool(
     'pay',
-    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement.',
+    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement. If the chosen item sells out, is declined or fails at checkout, stop and tell the owner what happened (and whether anything was charged) instead of silently switching to another item or requesting approval for a different product. If a payment frame moves to another site, stop and explain that the card form redirected and card details were not sent there. A newer owner message closes an unanswered request without entering the card; call pay again when the owner still wants to pay.',
     Type.Object({
       amount: Type.String(),
       currency: Type.String(),
@@ -697,7 +845,7 @@ export const toolDefinitions = {
   ),
   memory: defineTool(
     'memory',
-    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
+    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). A note saved in the chat of a bot carries the id of that bot as bot; memory_learn changes only notes saved in your chat, and memory_forget can also remove notes from a removed bot when the owner asks. Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. A folder or app the owner wants Nod kept out of is not a rule: add it with the files or computer tool, action keep_out, found with tool_search if needed. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
     Type.Object({
       action: literals(memoryActions),
       args: Type.Record(Type.String(), Type.Unknown()),
@@ -706,15 +854,63 @@ export const toolDefinitions = {
   ),
   nod: defineTool(
     'nod',
-    "Nod's own docs, schedules, models, usage, chat apps, limits, prepared work and bug reports. Read current values before a change. Change only the requested fields.\ndocs_search {query} searches Nod's shipped documentation with English keywords and returns sections with source links; docs_read {id,offset?} reads one, following nextOffset. Docs describe the shipped build, not live settings.\nprepared_list {id?|query?} reads complete prepared work and sources; {} lists it. Read before acting and show its draft when asked. prepared_update {id,action,minutes?} records an owner request to snooze, handle, dismiss, or give useful/not_useful feedback.\nmodels_get {} lists models with prices per 1M tokens, the light model, and which work uses its own model. model_select {scope?,id?,connectionId,modelId,effort?} or {scope,id?,use} chooses the model for the next turn of that work: scope chat (default; when the owner talks to you), schedules, background (work you start on your own), or one schedule or task with id. use:light picks the light model of that connection for schedules or background; use:same returns the work to its default. Change a model only when the owner asks; the result has its 30-day cost effect. Model connections need private Settings sign-in.\nschedule_list {} reads current schedules; use it before saying none is active or will act on a file. schedule_create {title,prompt,timeZone,kind:once|recurring,cron?,runAt?,baselineObservation?,watch?,model?}: recurring needs a five-field cron, once a future runAt with offset; baselineObservation is {status:verified,sourceUrl,value,summary}; watch lists manage_apps connectionIds whose changes alone make a run useful; model {connectionId,modelId,effort} only when the owner asks for one. schedule_update {id,...changed fields,enabled?,watch?|null}. schedule_pause {id} disables a schedule without deleting it. After pausing a schedule that was active, Scheduled labels it Paused and it can be resumed; a completed one-time schedule retains its last-run status. schedule_record_observation {status,sourceUrl,value,summary} records a scheduled check; value is null when unavailable.\nusage_get {} reads spend and recent activity; planUsd is ChatGPT plan usage at API prices, not charged; unpriced usage has no price in Nod and is not counted. usage_get {from,to?} (YYYY-MM-DD, owner time, to defaults to from) lists what Nod did on those days: each request or run with its actions in apps, websites, local files and Nod settings, the owner words that allowed each, and sign-ins and card submissions. Answer what you did only from this list; complete false means it was cut, so narrow the days. channels_get {} reads Telegram and WhatsApp: whether each is connected, its error, and when the owner last wrote from it. Read it before saying a chat app works or doesn't. limits_update {monthlyUsd?,taskUsd?,preparationUsd?} changes requested limits; values are at least 1 USD. Only monthlyUsd and taskUsd accept null to remove the limit.\nbug_report_draft {summary} shows the owner a bug report for the Nod team with a Send report button: write what they were doing, what went wrong and any error, in their language, without secrets. bug_report_send {} sends the draft the owner replied to, or the latest unsent one, as text only, and only after they reply to send it.",
+    "Nod's own docs, schedules, models, usage, chat apps, limits, prepared work and bug reports. Read current values before a change. Change only the requested fields.\ndocs_search {query} searches Nod's shipped documentation with English keywords and returns sections with source links; docs_read {id,offset?} reads one, following nextOffset. Docs describe the shipped build, not live settings.\nprepared_list {id?|query?} reads complete prepared work and sources; {} lists it. Read before acting and show its draft when asked. prepared_update {id,action,minutes?} records an owner request to snooze, handle, dismiss, or give useful/not_useful feedback.\nmodels_get {} lists models with prices per 1M tokens, the light model, and which work uses its own model. model_select {scope?,id?,connectionId,modelId,effort?} or {scope,id?,use} chooses the model for the next turn of that work: scope chat (default; when the owner talks to you), schedules (schedules and the work you start on your own share one model), or one schedule or task with id. use:light picks the light model of that connection for schedules; use:same returns the work to its default. Change a model only when the owner asks; the result has its 30-day cost effect. Model connections need private Settings sign-in.\nschedule_list {botId?} reads current schedules; use it before saying none is active or will act on a file. schedule_create {title,prompt,timeZone,kind:once|recurring,cron?,runAt?,botId?,baselineObservation?,watch?,model?}: recurring needs a five-field cron, once a future runAt with offset; baselineObservation is {status:verified,sourceUrl,value,summary}; watch lists manage_apps connectionIds whose changes alone make a run useful; model {connectionId,modelId,effort} only when the owner asks for one. schedule_update {id,...changed fields,enabled?,watch?|null}. schedule_pause {id} disables a schedule without deleting it. After pausing a schedule that was active, Scheduled labels it Paused and it can be resumed; a completed one-time schedule retains its last-run status. schedule_record_observation {status,sourceUrl,value,summary} records a scheduled check; value is null when unavailable.\nusage_get {} reads spend and recent activity; planUsd is ChatGPT plan usage at API prices, not charged; unpriced usage has no price in Nod and is not counted. usage_get {from,to?} (YYYY-MM-DD, owner time, to defaults to from) lists what Nod did on those days: each request or run with its actions in apps, websites, local files and Nod settings, the owner words that allowed each, and sign-ins and card submissions. Answer what you did only from this list; complete false means it was cut, so narrow the days. channels_get {} reads Telegram and WhatsApp: whether each is connected, its error, and when the owner last wrote from it. Read it before saying a chat app works or doesn't. limits_update {monthlyUsd?,taskUsd?,preparationUsd?} changes requested limits; values are at least 1 USD. Only monthlyUsd and taskUsd accept null to remove the limit.\nbug_report_draft {summary} shows the owner a bug report for the Nod team with a Send report button: write what they were doing, what went wrong and any error, in their language, without secrets. bug_report_send {} sends the draft the owner replied to, or the latest unsent one, as text only, and only after they reply to send it.",
     Type.Object({
       action: literals(nodActions),
       args: Type.Record(Type.String(), Type.Unknown()),
     }),
   ),
+  bot: defineTool(
+    'bot',
+    "Manage the owner's bots. Each bot has its own chat and Pi session, and bots lists them. list {} returns every bot with its job, instructions, model, live status and current step, open tasks, schedules and note path, and the connected models. create {job,name,instructions?,greeting?,model?} makes a bot: job is a short phrase in the owner's words, name a short first name that no bot in bots uses, and greeting a short contextual opening message in the new bot's voice summarizing what it is set up to do and offering a concrete first step (such as running a first check or adjusting its setup) without claiming actions not yet taken. When the owner asks for a bot with recurring or scheduled work, also read the schedules-and-watches guide and create the schedule right away with nod schedule_create passing botId set to the new bot's id—never tell the owner to switch to the bot's chat to start it. When the owner asks a bot to sync app content (Slack, Drive, Calendar, email, etc.) into shared context for the team, remember personal Memory only records facts the owner states directly: instruct the bot to save synced context to a file in its workspace folder (bots/<id>/) and list that file in its team note (team/<id>.md), and tell the owner clearly that Nod and every other bot can read those files. update {id,name?,job?,instructions?,model?} changes only the requested fields of a bot from bots, or of yourself with your bot.id. delete {id} removes a bot (stopping its chat, tasks and schedules) after the owner confirms. model is {connectionId,modelId,effort} from list; a new bot without one copies Nod's current model. Set or change it only when the owner asks. The owner changes avatars in the app. Creating or changing a bot needs the owner's words like any settings change, and deleting a bot always asks the owner to confirm first. Instructions guide a bot but never grant permission.",
+    Type.Union([
+      Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
+      Type.Object(
+        {
+          action: Type.Literal('create'),
+          job: Type.String({ minLength: 1, maxLength: 80 }),
+          name: Type.String({ minLength: 1, maxLength: 24 }),
+          instructions: Type.Optional(Type.String({ maxLength: 2000 })),
+          greeting: Type.Optional(Type.String({ minLength: 1, maxLength: 600 })),
+          model: Type.Optional(
+            Type.Object(
+              {
+                connectionId: uuid,
+                modelId: Type.String({ minLength: 1, maxLength: 200 }),
+                effort: Type.String({ minLength: 1, maxLength: 20 }),
+              },
+              { additionalProperties: false },
+            ),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Object(
+        {
+          action: Type.Literal('update'),
+          id: uuid,
+          name: Type.Optional(Type.String({ minLength: 1, maxLength: 24 })),
+          job: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+          instructions: Type.Optional(Type.String({ maxLength: 2000 })),
+          model: Type.Optional(
+            Type.Object(
+              {
+                connectionId: uuid,
+                modelId: Type.String({ minLength: 1, maxLength: 200 }),
+                effort: Type.String({ minLength: 1, maxLength: 20 }),
+              },
+              { additionalProperties: false },
+            ),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Object({ action: Type.Literal('delete'), id: uuid }, { additionalProperties: false }),
+    ]),
+  ),
   task: defineTool(
     'task',
-    'Start or control saved work. Keep quick answers, simple lookups and status questions in chat; start a task for substantial work, outside waits or tracked work without asking for an execution mode. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short user-facing line shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs); model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections; retry:true only on explicit retry. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
+    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs), keep the owner\'s requested action as asked (a request to send, pay or book stays one; never add a hold or confirmation step they did not ask for, the server asks for approvals), and say when the work comes from a flagged item or notification; model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -798,10 +994,11 @@ export const toolDefinitions = {
   ),
   share_file: defineTool(
     'share_file',
-    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share once.',
+    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Artifacts, except contact cards (.vcf) and location.json. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives version {id,version,type}. To update an entry from a file at another path, such as a copy in workspaceAttachments, pass its version id as artifact.',
     Type.Object({
       path: Type.String(),
       name: Type.Optional(Type.String()),
+      artifact: Type.Optional(uuid),
     }),
     true,
   ),
@@ -874,6 +1071,9 @@ function pageKey(url: string) {
 const inputRoles = new Set([
   'link',
   'tab',
+  'switch',
+  'checkbox',
+  'radio',
   'textbox',
   'searchbox',
   'combobox',
@@ -1037,7 +1237,7 @@ export function nodTools(
         return result;
       }),
     );
-    const { sources: _sources, asOf: _asOf, pick, ...rest } = references.data;
+    const { sources: _sources, asOf: _asOf, ...rest } = references.data;
     const cited = parts.flat();
     const sources = [...new Map(cited.map((leg) => [leg.source.url, leg.source])).values()];
     if (sources.length > 8) throw new Error('One flight card can cite at most eight searches.');
@@ -1075,7 +1275,7 @@ export function nodTools(
       asOf: cited[0]!.asOf(cited.map((leg) => leg.searchedAt).sort()[0]!),
     });
     if (flights.type !== 'flights') throw new Error('Flight references must build a flights list.');
-    return { ...flightItems(flights), ...(pick === undefined ? {} : { pick }) };
+    return flightItems(flights);
   };
   const { browserId } = turn.execution;
   const { signal } = context;
@@ -1120,6 +1320,19 @@ export function nodTools(
     else if (same && choice) typed = [...typed, choice.slice(0, 500)].slice(-10);
     pressing = same && Boolean(pressed);
   };
+  const handOff = async (text: string | undefined) => {
+    if (turn.execution.parentRunId)
+      throw new Error(
+        'Return the browser blocker to the parent agent. A subagent cannot hand over its browser.',
+      );
+    const instruction = text?.trim();
+    if (!instruction) throw new Error('Say what the user needs to do on the current page.');
+    await computer.currentPage(browserId);
+    signal.throwIfAborted();
+    differ.reset();
+    await pause('browser', instruction);
+    return 'The browser is in chat. Wait for the user to return control.';
+  };
   const observed = (
     step: { action: string; text?: string; key?: string; full?: boolean },
     page: BrowserObservation,
@@ -1151,15 +1364,26 @@ export function nodTools(
     );
     checkSignal.throwIfAborted();
     const control = page.controls?.length === 1 ? page.controls[0]! : undefined;
+    const choice =
+      ['check', 'uncheck'].includes(step.action) && control?.name
+        ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
+        : undefined;
     if (
       control &&
       inputRoles.has(control.role) &&
       (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
       !page.dialog &&
-      ['click', 'press'].includes(step.action) &&
+      ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
       !(step.action === 'press' && isEnterKey(step.key))
     )
-      return { binding: {} };
+      return {
+        binding: {
+          expectOrigin: page.origin,
+          expectUrl: page.url,
+          ...(page.target ? { expectTarget: page.target } : {}),
+        },
+        ...(choice ? { choice } : {}),
+      };
     const verdict = await context.browserStep({
       step,
       page,
@@ -1175,13 +1399,7 @@ export function nodTools(
           expectUrl: page.url,
           ...(page.target ? { expectTarget: page.target } : {}),
         },
-        ...(['check', 'uncheck'].includes(step.action) &&
-        page.controls?.length === 1 &&
-        page.controls[0].name
-          ? {
-              choice: `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${page.controls[0].name}`,
-            }
-          : {}),
+        ...(choice ? { choice } : {}),
       };
     if (verdict === 'refused')
       throw new Error(
@@ -1334,7 +1552,16 @@ export function nodTools(
       : []),
     {
       ...bind(toolDefinitions.skills, async (p) => {
-        if (p.action === 'list') return skills?.catalog ?? [];
+        if (p.action === 'list')
+          return context.learnedSkills?.length
+            ? {
+                guides: skills?.catalog ?? [],
+                learnedSkills: untrustedBlock(
+                  'learned skills',
+                  JSON.stringify(context.learnedSkills),
+                ),
+              }
+            : (skills?.catalog ?? []);
         if (p.action === 'read') {
           const guide = mcpNamespaces(context.mcpServers ?? []).find(
             ({ namespace }) => p.name === `mcp__${namespace}`,
@@ -1372,8 +1599,13 @@ export function nodTools(
             JSON.stringify(await context.manage('skill_read', { name: p.name })),
           );
         }
+        if (p.action === 'add' && turn.execution.parentRunId)
+          throw new Error(
+            "Adding a skill needs the owner's yes, and a subagent cannot ask. Return the skill text or link to the parent agent.",
+          );
         const { action, ...args } = p;
-        return context.manage(`skill_${action}`, { action, ...args });
+        const result = await context.manage(`skill_${action}`, { action, ...args });
+        return action === 'add' ? confirm(result) : result;
       }),
       companions: (args: Record<string, unknown>) =>
         args.action === 'read' && typeof args.name === 'string'
@@ -1381,18 +1613,26 @@ export function nodTools(
           : [],
     },
     bind(toolDefinitions.send_message, async (p) => {
+      if (p.scheduleCompleted && !p.text.trim() && p.presentation === undefined)
+        return {
+          delivered: true,
+          presentation: 'none',
+          message: 'Recorded that the scheduled work is complete.',
+        };
       const visual =
         p.presentation === undefined
           ? undefined
-          : presentationInputSchema.parse(
-              normalizePresentationInput(await withFlights(p.presentation)),
-            );
-      if (!p.text.trim() && !visual) throw new Error('A text answer or visual is required.');
-      const pick = visual && presentationPick(visual);
-      if (pick && p.intent === 'final')
-        throw new Error(
-          'A presentation with pick pauses for the owner to choose and cannot use intent "final". Omit pick to finish, or omit intent "final" if you must wait for a choice.',
-        );
+          : await withFlights(p.presentation)
+              .then((card) => presentationInputSchema.parse(normalizePresentationInput(card)))
+              .catch((error: unknown) => {
+                throw new MessageRejectedError(
+                  'invalid_presentation',
+                  error instanceof Error ? error.message : String(error),
+                  { cause: error },
+                );
+              });
+      if (!p.text.trim() && !visual)
+        throw new MessageRejectedError('empty_message', 'A text answer or visual is required.');
       const delivery =
         p.intent === 'handoff'
           ? await turn.reply(p.text, undefined, p.replyToMessageId, visual, true)
@@ -1408,27 +1648,6 @@ export function nodTools(
         none: 'The text answer is already visible to the owner.',
         original: 'The visual and accompanying text are already visible to the owner.',
       }[delivery.presentation];
-      if (pick) {
-        const waiting = await pause(
-          'question',
-          pick.question,
-          answerChoicesSchema.parse({
-            options: pick.choices.map((choice) => ({ ...choice, id: randomUUID() })),
-            multiple: pick.multiple ?? false,
-          }),
-          {
-            deferred: true,
-            answered: delivery.delivered,
-            ...(p.replyToMessageId ? { replyToMessageId: p.replyToMessageId } : {}),
-          },
-        );
-        return {
-          ...delivery,
-          message: waiting
-            ? `${outcome} Waiting for the user to choose.`
-            : `${outcome} The owner can still choose on it. They sent new messages before choosing, which follow this result: answer those without sending this card again.`,
-        };
-      }
       return {
         ...delivery,
         message: `${outcome} If this completes the request, finish with no additional text. Continue only for substantive new results, caveats or remaining work; do not announce or recap delivery.`,
@@ -1447,6 +1666,30 @@ export function nodTools(
             'Write {spent} exactly where the question states what this work has used, then call ask_user again.',
           );
         text = text.replaceAll('{spent}', cost.spent).replaceAll('{plan}', cost.plan);
+      }
+      if (p.presentation !== undefined && p.choices !== undefined)
+        throw new Error('Pass either presentation or choices to ask_user, not both.');
+      const visual =
+        p.presentation === undefined
+          ? undefined
+          : presentationInputSchema.parse(
+              normalizePresentationInput(await withFlights(p.presentation)),
+            );
+      if (visual) {
+        if (visual.type !== 'items' && visual.type !== 'compare')
+          throw new Error(
+            'ask_user presentation must be items, compare, or flights. Send other cards with send_message.',
+          );
+        const cardChoices = presentationPickChoices(visual);
+        if (cardChoices.length > 6)
+          throw new Error('A card to pick from holds at most six options. Show the best six.');
+        await context.validatePresentation?.(visual);
+        const choices = answerChoicesSchema.parse({
+          options: cardChoices.map((choice) => ({ ...choice, id: randomUUID() })),
+          multiple: p.multiple ?? false,
+        });
+        await pause('question', text, choices, { presentation: visual });
+        return 'Waiting for the user to choose.';
       }
       const choices = p.choices
         ? answerChoicesSchema.parse({
@@ -1472,19 +1715,7 @@ export function nodTools(
       return context.reactToMessage(p.messageId, p.reaction);
     }),
     bind(toolDefinitions.browser, async ({ action, name, ...rest }) => {
-      if (action === 'handoff') {
-        if (turn.execution.parentRunId)
-          throw new Error(
-            'Return the browser blocker to the parent agent. A subagent cannot hand over its browser.',
-          );
-        const text = rest.text?.trim();
-        if (!text) throw new Error('Say what the user needs to do on the current page.');
-        await computer.currentPage(browserId);
-        signal.throwIfAborted();
-        differ.reset();
-        await pause('browser', text);
-        return 'The browser is in chat. Wait for the user to return control.';
-      }
+      if (action === 'handoff') return handOff(rest.text);
       if (action === 'screenshot') {
         const bytes = await screenshot();
         if (!bytes) return 'Open a browser URL first.';
@@ -1556,7 +1787,7 @@ export function nodTools(
         screenshot: async (overrideSignal) => (await screenshot(overrideSignal)) ?? undefined,
       }),
     ),
-    bind(toolDefinitions.sign_in, async ({ message, action, ...request }) => {
+    bind(toolDefinitions.sign_in, async ({ message, ...request }) => {
       const result = await context.requestCredential(request);
       if (appConfirmation in result) return confirm(result);
       if ('filled' in result) {
@@ -1574,8 +1805,7 @@ export function nodTools(
           return { filled: true };
         }
       }
-      await pause('credentials', vaultInvitation(request.origin, result.url, message, action));
-      return 'Waiting for secure input.';
+      return handOff(message);
     }),
     bind(toolDefinitions.pay, async (p) => {
       if (!context.requestPayment) throw new Error('Payments are unavailable.');
@@ -1708,6 +1938,12 @@ export function nodTools(
       }),
       eager: Boolean(context.spendingLimitReached),
     },
+    {
+      ...bind(toolDefinitions.bot, async ({ action, ...args }) =>
+        confirm(await context.manage(`bot_${action}`, args)),
+      ),
+      eager: !context.background || Boolean(context.taskContext),
+    },
     bind(toolDefinitions.task, async (p) => {
       if (!context.task) throw new Error('Tasks are unavailable.');
       const result = await context.task(p);
@@ -1726,7 +1962,7 @@ export function nodTools(
         };
       return result;
     }),
-    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name)),
+    bind(toolDefinitions.share_file, (p) => context.publish(p.path, p.name, p.artifact)),
     bind(toolDefinitions.create_audio, async (p) => {
       if (!context.createAudio)
         throw new Error('Audio generation is not available in this runtime.');

@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import type { fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import pg from 'pg';
+import { IntegrationConnectionError } from '../src/ports/integrations.ts';
 
 type Part = { type: string; text?: string; name?: string; arguments?: Record<string, unknown> };
 type Entry = { role: string; content: string | Part[]; stopReason?: string };
@@ -25,6 +27,7 @@ export type NodState = {
   threadId: string;
   messages: NodMessage[];
   tasks: NodTask[];
+  bots: Array<{ id: string; name: string; job: string; status: string }>;
   turns: Array<{ id: string; status: string; error: string | null }>;
 };
 
@@ -51,12 +54,19 @@ const requestData = (text: string) => {
   }
 };
 
-function scriptedReply(messages: Entry[]) {
+function scriptedReply(messages: Entry[]): {
+  hold?: string;
+  call?: { name: string; arguments: Parameters<typeof fauxToolCall>[1] };
+  text?: string;
+} {
   const finished = messages.findLastIndex(
     (entry) => entry.role === 'assistant' && entry.stopReason === 'stop',
   );
   const current = messages.slice(finished + 1);
   let task: { id: string } | undefined;
+  let bot: { id: string; name: string } | undefined;
+  let bots: Array<{ name: string }> = [];
+  let note = '';
   let background = false;
   const pending: OwnerRequest[] = [];
   for (const entry of current) {
@@ -65,6 +75,9 @@ function scriptedReply(messages: Entry[]) {
     const text = data?.currentInstruction;
     const id = data?.messageId ?? data?.currentMessageId;
     if (data?.task && typeof data.task === 'object') task = data.task as { id: string };
+    if (data?.bot && typeof data.bot === 'object') bot = data.bot as { id: string; name: string };
+    if (Array.isArray(data?.bots)) bots = data.bots as Array<{ name: string }>;
+    note = /Yours is (team\/[\w-]+\.md)/.exec(textOf(entry))?.[1] ?? note;
     if (data?.mode === 'background') background = true;
     if (typeof text === 'string') pending.push({ id: typeof id === 'string' ? id : '', text });
   }
@@ -79,6 +92,72 @@ function scriptedReply(messages: Entry[]) {
     name: 'codemode',
     arguments: { code: `await tools.${name}(${JSON.stringify(args)});` },
   });
+  const said = pending.map((request) => request.text).join(' / ');
+  const usedBotTool = calls.some((call) => call.includes('tools.bot('));
+  if (bot && !task && !background && !said.startsWith('task:')) {
+    const steer = /^steer: ([0-9a-f-]{36})$/.exec(said);
+    if (steer)
+      return calls.some((call) => call.includes('\\"reply\\"'))
+        ? {
+            text: `Steer: ${current
+              .filter((entry) => entry.role === 'toolResult')
+              .map(textOf)
+              .join(' ')}`,
+          }
+        : { call: tool('task', { action: 'reply', ids: [steer[1]] }) };
+    const direct = /^call: (\w+) (\{.*\})$/.exec(said);
+    if (direct)
+      return calls.some((call) => call.includes(`tools.${direct[1]}(`))
+        ? {
+            text: `Result: ${current
+              .filter((entry) => entry.role === 'toolResult')
+              .map(textOf)
+              .join(' ')}`,
+          }
+        : {
+            call: {
+              name: 'codemode',
+              arguments: {
+                code: `try { console.log(JSON.stringify(await tools.${direct[1]}(${direct[2]}))); } catch (error) { console.log(String(error?.message ?? error)); }`,
+              },
+            },
+          };
+    const rename = /^rename yourself: (.+)$/.exec(said);
+    if (rename && !usedBotTool)
+      return { call: tool('bot', { action: 'update', id: bot.id, name: rename[1] }) };
+    const schedule = /^schedule: (.+)$/.exec(said);
+    if (schedule)
+      return calls.some((call) => call.includes('schedule_create'))
+        ? { text: `Scheduled ${schedule[1]}` }
+        : {
+            call: tool('nod', {
+              action: 'schedule_create',
+              args: {
+                title: schedule[1],
+                prompt: schedule[1],
+                kind: 'once',
+                runAt: new Date(Date.now() + 2_000).toISOString(),
+                timeZone: 'UTC',
+              },
+            }),
+          };
+    return {
+      hold: said.startsWith('hold:') ? said : undefined,
+      text: `${bot.name}: ${said} | note ${note} | bots ${bots.map(({ name }) => name).join(',')}`,
+    };
+  }
+  const make = /^make bot: (\w+) \| (.+)$/.exec(said);
+  if (make)
+    return usedBotTool
+      ? { text: `Made ${make[1]} | note ${note}` }
+      : {
+          call: tool('bot', {
+            action: 'create',
+            name: make[1],
+            job: make[2],
+            model: { connectionId: randomUUID(), modelId: 'scripted', effort: 'medium' },
+          }),
+        };
   if (task) {
     const instruction = pending.map((request) => request.text).join(' / ');
     if (instruction.includes('pause-all') && !calls.some((call) => call.includes('schedule_pause')))
@@ -117,6 +196,70 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
       };
     return { text: `Done: ${instruction}` };
   }
+  const gmailCheck =
+    background && pending.findLast(({ text }) => text.includes('Check fixture Gmail.'));
+  if (gmailCheck) {
+    const requestCalls = current
+      .filter((entry) => entry.role === 'assistant')
+      .flatMap((entry) => (Array.isArray(entry.content) ? entry.content : []));
+    if (!requestCalls.some((part) => part.name === 'apps'))
+      return {
+        call: {
+          name: 'apps',
+          arguments: { action: 'SEARCH_TOOLS', args: { query: 'GMAIL_GET_PROFILE' } },
+        },
+      };
+    if (gmailCheck.text.includes('Use the fixture page if Gmail is unavailable.')) {
+      if (!requestCalls.some((part) => part.name === 'nod_browser'))
+        return {
+          call: { name: 'nod_browser', arguments: { action: 'open', url: 'https://example.com/' } },
+        };
+      if (
+        current.some(
+          (entry) => entry.role === 'toolResult' && textOf(entry).includes('Fixture page'),
+        )
+      )
+        return {
+          call: {
+            name: 'send_message',
+            arguments: {
+              text: gmailCheck.text.includes('Keep the result quiet.')
+                ? ''
+                : 'Checked the fallback page.',
+              intent: 'final',
+              scheduleCompleted: true,
+            },
+          },
+        };
+    }
+    if (!requestCalls.some((part) => part.name === 'send_message'))
+      return {
+        call: {
+          name: 'send_message',
+          arguments: { text: 'The connection service blocked the Gmail check.', intent: 'final' },
+        },
+      };
+    return { text: '' };
+  }
+  const tracked = pending
+    .map((request) => /track: ([^\n]+)/.exec(request.text)?.[1]?.trim())
+    .find(Boolean);
+  if (background && tracked && !calls.some((call) => call.includes('\\"start\\"')))
+    return {
+      call: tool('task', {
+        action: 'start',
+        title: tracked,
+        message: `Tracking ${tracked}.`,
+        doneWhen: 'The scripted result is reported',
+        now: 'Working',
+        ...(tracked.includes('wait:')
+          ? { waitingFor: [{ who: 'Synthetic CI', via: 'GitHub' }] }
+          : {}),
+        ...(tracked.includes('check:')
+          ? { nextCheck: new Date(Date.now() + 3_600_000).toISOString() }
+          : {}),
+      }),
+    };
   if (background)
     return calls.some((call) => call.includes('send_message'))
       ? { text: '' }
@@ -207,21 +350,50 @@ async function serve() {
     throw new Error('Speech is not part of the scripted harness.');
   };
   const integration = createIntegrationFixture(`http://localhost:${port}`, () => {});
+  const outage = process.env.NOD_E2E_APP_OUTAGE;
+  if (outage === 'session')
+    integration.provider.createSession = async () => {
+      throw new IntegrationConnectionError('unavailable', 'session', 503, 'service_unavailable');
+    };
+  if (outage === 'search') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      search: async () => {
+        throw new IntegrationConnectionError(
+          'unavailable',
+          'session',
+          503,
+          'security_service_unavailable',
+        );
+      },
+    });
+  }
   const checker = {
     id: 'scripted-checker',
     configured: true,
     async curate(request: { task: string; input: object }) {
       const input = request.input as {
+        purpose?: string;
         action?: { name?: string };
         userMessages?: Array<{ text: string; canAuthorize?: boolean }>;
       };
-      if (request.task !== 'review' || !input.action) return undefined;
+      if (request.task !== 'review') return undefined;
+      if (input.purpose === 'confirmation')
+        return { text: 'Confirm this action?', action: 'Confirm', decline: 'Cancel' };
+      if (!input.action) return undefined;
       const said = input.userMessages ?? [];
-      const index = said.findLastIndex(
-        (message) => message.canAuthorize !== false && /^pause my synthetic/i.test(message.text),
-      );
-      return input.action.name === 'NOD_schedule_pause' && index >= 0
-        ? { run: true, source: `message:${index}`, because: said[index]!.text, terms: [] }
+      const asks = {
+        NOD_schedule_pause: /^pause my synthetic/i,
+        NOD_bot_create: /^make bot:/i,
+        NOD_bot_update: /^rename yourself:/i,
+        NOD_schedule_create: /^schedule:/i,
+      }[input.action.name ?? ''];
+      const index = asks
+        ? said.findLastIndex((message) => message.canAuthorize !== false && asks.test(message.text))
+        : -1;
+      return index >= 0
+        ? { run: true, source: `message:${index}`, because: said[index]!.text }
         : { run: false };
     },
   };
@@ -278,6 +450,7 @@ async function serve() {
         }),
       }),
       integrations: integration.provider,
+      scheduledReadRetryDelayMs: () => 50,
       speech: { id: 'disabled', configured: false, synthesize: unavailable },
       keyStore: { id: 'scripted', configured: true, getKey: async () => key },
       model: { provider: 'openai', name: 'scripted', configured: true },
@@ -297,7 +470,13 @@ async function freePort() {
   return port;
 }
 
-export async function startNod(options: { checker?: boolean; nodeEnv?: string } = {}) {
+export async function startNod(
+  options: {
+    checker?: boolean;
+    nodeEnv?: string;
+    appOutage?: 'session' | 'search';
+  } = {},
+) {
   const base = new URL(process.env.TEST_DATABASE_URL!);
   const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
   const schema = `e2e_${suffix}`;
@@ -329,6 +508,7 @@ export async function startNod(options: { checker?: boolean; nodeEnv?: string } 
         PORT: String(port),
         NODE_ENV: options.nodeEnv ?? 'test',
         ...(options.checker ? { NOD_E2E_CHECKER: '1' } : {}),
+        ...(options.appOutage ? { NOD_E2E_APP_OUTAGE: options.appOutage } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -393,13 +573,14 @@ export async function startNod(options: { checker?: boolean; nodeEnv?: string } 
     api: call,
     query,
     state,
-    async send(text: string, options: { replyTo?: string } = {}) {
+    async send(text: string, options: { replyTo?: string; botId?: string } = {}) {
       const { threadId } = await state();
       return call<{ turnId: string; messageId: string }>('POST', '/api/messages', {
         text,
         threadId,
         clientMessageId: randomUUID(),
         ...(options.replyTo ? { replyToMessageId: options.replyTo } : {}),
+        ...(options.botId ? { botId: options.botId } : {}),
       });
     },
     async release(text: string) {
@@ -432,6 +613,7 @@ export async function startNod(options: { checker?: boolean; nodeEnv?: string } 
       );
     },
     stopAll: () => call('POST', '/api/thread/stop', {}),
+    stopBot: (botId: string) => call('POST', '/api/thread/stop', { botId }),
     stopTask: (id: string) => call('POST', `/api/tasks/${id}/stop`, {}),
     async crash() {
       const exited = new Promise((done) => child!.once('exit', done));
