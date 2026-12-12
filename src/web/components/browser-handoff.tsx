@@ -24,6 +24,13 @@ const namedKeys = new Set([
   'PageUp',
   'PageDown',
 ]);
+const macCommandKeys: Record<string, [boolean, string]> = {
+  ArrowLeft: [false, 'Home'],
+  ArrowRight: [false, 'End'],
+  ArrowUp: [true, 'Home'],
+  ArrowDown: [true, 'End'],
+  Enter: [true, 'Enter'],
+};
 const buttons = ['left', 'middle', 'right'] as const;
 const batchBytes = 64 * 1024;
 const textPiece = 2000;
@@ -332,6 +339,21 @@ export function BrowserHandoff({
       event.preventDefault();
       return queue({ type: 'text', text: event.key });
     }
+    if (namedKeys.has(event.key)) {
+      const { altKey, ctrlKey, metaKey } = event;
+      const [control, name] =
+        mac && metaKey ? (macCommandKeys[event.key] ?? []) : [mac ? altKey : ctrlKey, event.key];
+      if (
+        name &&
+        !(mac ? ctrlKey || (altKey && (metaKey || event.key === 'Enter')) : altKey || metaKey)
+      ) {
+        event.preventDefault();
+        return queue({
+          type: 'key',
+          key: `${control ? 'Control+' : ''}${event.shiftKey ? 'Shift+' : ''}${name}`,
+        });
+      }
+    }
     if (event.altKey) return;
     const letter = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
@@ -357,13 +379,6 @@ export function BrowserHandoff({
       event.preventDefault();
       if (letter === 'c' && !event.shiftKey) return copy();
       return queue({ type: 'key', key: `Control+${event.shiftKey ? 'Shift+' : ''}${letter}` });
-    }
-    if (namedKeys.has(event.key)) {
-      event.preventDefault();
-      return queue({
-        type: 'key',
-        key: `${event.shiftKey ? 'Shift+' : ''}${event.key}`,
-      });
     }
   }
 
