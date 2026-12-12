@@ -602,7 +602,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
       messageRows,
       hiddenMetadata,
       pool.query(
-        `SELECT ${turnFields} FROM turns u WHERE u.owner_id=$1 AND u.thread_id=$2 ORDER BY u.created_at DESC LIMIT 50`,
+        `SELECT * FROM ((SELECT ${turnFields} FROM turns u WHERE u.owner_id=$1 AND u.thread_id=$2 ORDER BY u.created_at DESC LIMIT 50)
+         UNION SELECT ${turnFields} FROM turns u WHERE u.owner_id=$1 AND u.thread_id=$2
+           AND (u.status IN ('queued','running') OR (u.status='waiting' AND NOT ${laterSupersedingTurnSql}))) recent
+         ORDER BY "createdAt" DESC`,
         [ownerId, thread.id],
       ),
       pool.query<{ id: string }>(
