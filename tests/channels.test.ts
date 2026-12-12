@@ -51,6 +51,8 @@ import { contactAttachment } from '../src/providers/chat-sdk/content.ts';
 import { gzipSync } from 'node:zlib';
 import { decodeSticker } from '../src/web/lib/sticker.ts';
 import { runProcess } from '../src/providers/process.ts';
+import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
+import { questionWithChoices } from '../src/shared/answer-choices.ts';
 
 test('TGS previews decode vector animation and refuse expansion, expression and external asset input', async () => {
   const animation = { v: '5.7.4', w: 512, h: 512, fr: 60, ip: 0, op: 180, layers: [], assets: [] };
@@ -1781,6 +1783,26 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
     accepted.map(({ messageId }) => messageId),
     ['from-owner', 'after-reverification'],
   );
+});
+
+test('chat-app choice numbers match the buttons when the question ends with a numbered list', () => {
+  const choices = {
+    multiple: false,
+    options: ['Lufthansa', 'KLM', 'Neither'].map((label, index) => ({
+      id: `00000000-0000-4000-8000-00000000000${index + 1}`,
+      label,
+    })),
+  };
+  for (const question of [
+    'Which flight should I book?',
+    'Which flight should I book?\n\n1. Lufthansa 9:00\n2. KLM 11:00',
+    'Which flight should I book?\n\n1) Lufthansa 9:00\n\n2) KLM 11:00',
+  ])
+    for (const render of [telegramText, whatsappText])
+      assert.deepEqual(
+        render(questionWithChoices(question, choices)).replaceAll('\\', '').split('\n').slice(-3),
+        ['1. Lufthansa', '2. KLM', '3. Neither'],
+      );
 });
 
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {

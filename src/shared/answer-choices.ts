@@ -48,10 +48,16 @@ export function writtenAnswer(options: AnswerChoice[], text: string) {
 }
 
 export function questionWithChoices(question: string, choices: AnswerChoices) {
+  const last =
+    question
+      .trimEnd()
+      .split(/\n[ \t]*\n/)
+      .at(-1) ?? '';
+  const delimiter = /^ {0,3}\d{1,9}\.(?:[ \t]|$)/m.test(last) ? ')' : '.';
   return [
     question,
     choices.options
-      .map((option, index) => `${index + 1}. ${choiceAnswerText([option])}`)
+      .map((option, index) => `${index + 1}${delimiter} ${choiceAnswerText([option])}`)
       .join('\n'),
   ].join('\n\n');
 }
