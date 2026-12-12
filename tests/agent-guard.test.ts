@@ -2664,6 +2664,554 @@ test('browser checks retain successful named checkbox choices only on their page
   assert.deepEqual(seen.find(({ selector }) => selector === '@other-save')?.typed, []);
 });
 
+test('browser checks clear earlier typed text across hash and query routes on the same path', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox/thread-cedar';
+  const seen: Array<{ url: string; step: string; typed: string[] }> = [];
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hi Sam, following up on Cedar.',
+      });
+      url = 'https://mail.example.test/mail/u/0/#inbox/thread-maple';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hi Jordan,\n\nFollowing up on Maple.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      url = 'https://mail.example.test/mail?thread=cedar';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'fill',
+        selector: '@body',
+        text: 'Synthetic Cedar query draft.',
+      });
+      url = 'https://mail.example.test/mail?thread=maple';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hi Jordan,\n\nFollowing up via query route.',
+      });
+    },
+    {
+      browserStep: async ({ step, page, typed }) => {
+        seen.push({ url: page.url, step: step.action, typed: [...typed] });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls:
+            step?.selector === '@send'
+              ? [{ role: 'button', name: 'Send' }]
+              : [{ role: 'textbox', name: 'Message Body' }],
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail thread' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    {
+      url: 'https://mail.example.test/mail/u/0/#inbox/thread-maple',
+      step: 'type',
+      typed: [],
+    },
+    {
+      url: 'https://mail.example.test/mail/u/0/#inbox/thread-maple',
+      step: 'click',
+      typed: ['Hi Jordan,\n\nFollowing up on Maple.'],
+    },
+    {
+      url: 'https://mail.example.test/mail?thread=maple',
+      step: 'type',
+      typed: [],
+    },
+  ]);
+});
+
+test('non-Enter keys and clicks on a non-submitting textbox skip the trust check when ancestor containers are present', async () => {
+  const url = 'https://mail.example.test/mail/u/0/#inbox/thread-maple';
+  const seen: Array<{ action: string; key?: string; selector?: string }> = [];
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'click', selector: '#compose-body' });
+      await call(tools, 'browser', { action: 'press', key: 'Home' });
+      await call(tools, 'browser', { action: 'press', key: 'ArrowUp' });
+      await call(tools, 'browser', { action: 'press', key: 'a' });
+      await call(tools, 'browser', { action: 'press', key: 'Backspace' });
+      await call(tools, 'browser', { action: 'press', key: 'Enter' });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '#compose-body',
+        text: 'Hi Jordan,\n\nFollowing up on Maple.',
+      });
+    },
+    {
+      browserStep: async ({ step }) => {
+        seen.push({
+          action: step.action,
+          ...('key' in step && step.key ? { key: step.key } : {}),
+          ...(step.selector ? { selector: step.selector } : {}),
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async () => ({
+          origin: 'https://mail.example.test',
+          url,
+          controls: [
+            { role: 'textbox', name: 'Message Body' },
+            { role: 'region', name: 'Reply' },
+            { role: 'RootWebArea', name: 'Maple - Inbox - Mail' },
+          ],
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail compose' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { action: 'press', key: 'Enter' },
+    { action: 'type', selector: '#compose-body' },
+  ]);
+});
+
+test('interactive ancestors still trigger the trust check while container-wrapped checkboxes retain choices and navigations clear typed text', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox/thread-birch';
+  const seen: Array<{ action: string; selector?: string; typed: string[] }> = [];
+  const controls = new Map([
+    [
+      '#wrapped-checkbox',
+      [
+        { role: 'checkbox', name: 'Attach signature' },
+        { role: 'group', name: 'Options' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    [
+      '#button-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Note' },
+        { role: 'button', name: 'Delete account' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    [
+      '#button-wrapped-link',
+      [
+        { role: 'link', name: 'Details' },
+        { role: 'button', name: 'Delete account' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    [
+      '#combobox-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Search' },
+        { role: 'region', name: 'Wrap' },
+        { role: 'combobox', name: 'Recipients' },
+      ],
+    ],
+    [
+      '#listbox-wrapped-option',
+      [
+        { role: 'option', name: 'Drafts' },
+        { role: 'group', name: 'Folders' },
+        { role: 'listbox', name: 'Mailbox' },
+      ],
+    ],
+    [
+      '#summary-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Note' },
+        { role: 'region', name: 'Wrap' },
+        { role: 'DisclosureTriangle', name: 'Toggle section' },
+      ],
+    ],
+    [
+      '#label-wrapped-textbox',
+      [
+        { role: 'textbox', name: 'Labeled note' },
+        { role: 'LabelText', name: '' },
+        { role: 'RootWebArea', name: 'Birch - Inbox - Mail' },
+      ],
+    ],
+    ['#send', [{ role: 'button', name: 'Send' }]],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'check', selector: '#wrapped-checkbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#combobox-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#listbox-wrapped-option' });
+      await call(tools, 'browser', { action: 'click', selector: '#button-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#button-wrapped-link' });
+      await call(tools, 'browser', { action: 'click', selector: '#summary-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'click', selector: '#label-wrapped-textbox' });
+      await call(tools, 'browser', { action: 'reload' });
+      await call(tools, 'browser', { action: 'click', selector: '#send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@body', text: 'Birch draft.' });
+      url = 'https://mail.example.test/mail/u/0/#inbox/thread-spruce';
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Spruce line 1\nSpruce line 2',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '#send' });
+      await call(tools, 'browser', { action: 'tab_switch', tabId: 'tab-2' });
+      await call(tools, 'browser', { action: 'click', selector: '#send' });
+    },
+    {
+      browserStep: async ({ step, typed }) => {
+        seen.push({
+          action: step.action,
+          ...(step.selector ? { selector: step.selector } : {}),
+          typed: [...typed],
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? '') ?? [
+            { role: 'textbox', name: 'Message Body' },
+          ],
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail thread' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    {
+      action: 'click',
+      selector: '#button-wrapped-textbox',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#button-wrapped-link',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#summary-wrapped-textbox',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#label-wrapped-textbox',
+      typed: ['Checked: Attach signature'],
+    },
+    {
+      action: 'click',
+      selector: '#send',
+      typed: [],
+    },
+    {
+      action: 'type',
+      selector: '@body',
+      typed: [],
+    },
+    {
+      action: 'click',
+      selector: '#send',
+      typed: ['Spruce line 1\nSpruce line 2'],
+    },
+    {
+      action: 'click',
+      selector: '#send',
+      typed: [],
+    },
+  ]);
+});
+
+test('press checks skip only typing and caret keys on textbox or searchbox controls', async () => {
+  const url = 'https://mail.example.test/mail/u/0/#inbox/thread-maple';
+  let focused = [
+    { role: 'textbox', name: 'Message Body' },
+    { role: 'region', name: 'Reply' },
+    { role: 'RootWebArea', name: 'Maple - Inbox - Mail' },
+  ];
+  const seen: Array<{ role?: string; key?: string }> = [];
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      for (const key of [
+        'Home',
+        'End',
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        'PageUp',
+        'PageDown',
+        'Backspace',
+        'Delete',
+        'Space',
+        'a',
+        '+',
+        'Shift+a',
+        'Shift++',
+        'Shift+ArrowRight',
+      ])
+        await call(tools, 'browser', { action: 'press', key });
+      for (const key of [
+        'Enter',
+        'Shift+Enter',
+        'Control+Enter',
+        'ControlOrMeta+Enter',
+        'Control+s',
+        'Meta+s',
+        'Control+Shift+d',
+        'Alt+ArrowLeft',
+        'Tab',
+        'Shift+Tab',
+        'Escape',
+      ])
+        await call(tools, 'browser', { action: 'press', key });
+      focused = [
+        { role: 'searchbox', name: 'Search mail' },
+        { role: 'combobox', name: 'Search' },
+        { role: 'RootWebArea', name: 'Maple - Inbox - Mail' },
+      ];
+      await call(tools, 'browser', { action: 'press', key: 'q' });
+      await call(tools, 'browser', { action: 'press', key: 'ArrowLeft' });
+      await call(tools, 'browser', { action: 'press', key: 'Control+k' });
+      for (const controls of [
+        [
+          { role: 'option', name: 'Maple thread' },
+          { role: 'listbox', name: 'Inbox' },
+          { role: 'RootWebArea', name: 'Inbox - Mail' },
+        ],
+        [
+          { role: 'checkbox', name: 'Select Maple thread' },
+          { role: 'gridcell', name: '' },
+          { role: 'RootWebArea', name: 'Inbox - Mail' },
+        ],
+        [
+          { role: 'link', name: 'Open Maple thread' },
+          { role: 'main', name: 'Inbox' },
+          { role: 'RootWebArea', name: 'Inbox - Mail' },
+        ],
+        [
+          { role: 'combobox', name: 'Move to' },
+          { role: 'toolbar', name: 'Actions' },
+          { role: 'RootWebArea', name: 'Inbox - Mail' },
+        ],
+      ]) {
+        focused = controls;
+        for (const key of ['Delete', '#', 'e', 'Space', 'ArrowDown'])
+          await call(tools, 'browser', { action: 'press', key });
+      }
+    },
+    {
+      browserStep: async ({ step, page }) => {
+        seen.push({
+          role: page.controls?.[0]?.role,
+          ...('key' in step && step.key ? { key: step.key } : {}),
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async () => ({
+          origin: 'https://mail.example.test',
+          url,
+          controls: focused,
+        }),
+        act: async () => ({ url, text: 'Synthetic webmail list' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { role: 'textbox', key: 'Enter' },
+    { role: 'textbox', key: 'Shift+Enter' },
+    { role: 'textbox', key: 'Control+Enter' },
+    { role: 'textbox', key: 'ControlOrMeta+Enter' },
+    { role: 'textbox', key: 'Control+s' },
+    { role: 'textbox', key: 'Meta+s' },
+    { role: 'textbox', key: 'Control+Shift+d' },
+    { role: 'textbox', key: 'Alt+ArrowLeft' },
+    { role: 'textbox', key: 'Tab' },
+    { role: 'textbox', key: 'Shift+Tab' },
+    { role: 'textbox', key: 'Escape' },
+    { role: 'searchbox', key: 'Control+k' },
+    { role: 'option', key: 'Delete' },
+    { role: 'option', key: '#' },
+    { role: 'option', key: 'e' },
+    { role: 'option', key: 'Space' },
+    { role: 'option', key: 'ArrowDown' },
+    { role: 'checkbox', key: 'Delete' },
+    { role: 'checkbox', key: '#' },
+    { role: 'checkbox', key: 'e' },
+    { role: 'checkbox', key: 'Space' },
+    { role: 'checkbox', key: 'ArrowDown' },
+    { role: 'link', key: 'Delete' },
+    { role: 'link', key: '#' },
+    { role: 'link', key: 'e' },
+    { role: 'link', key: 'Space' },
+    { role: 'link', key: 'ArrowDown' },
+    { role: 'combobox', key: 'Delete' },
+    { role: 'combobox', key: '#' },
+    { role: 'combobox', key: 'e' },
+    { role: 'combobox', key: 'Space' },
+    { role: 'combobox', key: 'ArrowDown' },
+  ]);
+});
+
+test('native dialogs on hash and query routes keep typed text for accept_dialog without leaking across routes', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox/thread-maple';
+  let dialog: string | undefined;
+  const seen: Array<{ action: string; url: string; dialog?: string; typed: string[] }> = [];
+  const stripped = (value: string) => {
+    const parsed = new URL(value);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.href;
+  };
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '#compose-body',
+        text: 'Hi Jordan, ready for Maple sign-off.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '#send-confirm' });
+      await call(tools, 'browser', { action: 'snapshot' });
+      await call(tools, 'browser', { action: 'accept_dialog' });
+      url = 'https://mail.example.test/mail?thread=cedar';
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', {
+        action: 'fill',
+        selector: '#compose-body',
+        text: 'Synthetic Cedar query draft.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '#send-confirm' });
+      await call(tools, 'browser', { action: 'accept_dialog' });
+      await call(tools, 'browser', {
+        action: 'fill',
+        selector: '#compose-body',
+        text: 'Draft before cross-route dialog.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '#jump-and-confirm' });
+      await call(tools, 'browser', { action: 'accept_dialog' });
+      await call(tools, 'browser', {
+        action: 'fill',
+        selector: '#compose-body',
+        text: 'Draft before reload dialog.',
+      });
+      await call(tools, 'browser', { action: 'reload' });
+      await call(tools, 'browser', { action: 'accept_dialog' });
+    },
+    {
+      browserStep: async ({ step, page, typed }) => {
+        seen.push({
+          action: step.action,
+          url: page.url,
+          ...(page.dialog ? { dialog: page.dialog } : {}),
+          typed: [...typed],
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          ...(step?.action === 'accept_dialog' && dialog
+            ? { dialog }
+            : {
+                controls:
+                  step?.selector === '#compose-body'
+                    ? [{ role: 'textbox', name: 'Message Body' }]
+                    : [{ role: 'button', name: 'Send' }],
+              }),
+        }),
+        act: async (_id, step) => {
+          if (step.action === 'click' && step.selector === '#send-confirm') {
+            dialog = 'Send this draft?';
+            return {
+              text: 'A confirm dialog blocks the page: "Send this draft?". Use accept_dialog {text?} or dismiss_dialog.',
+              url: stripped(url),
+              dialog: true as const,
+            };
+          }
+          if (step.action === 'click' && step.selector === '#jump-and-confirm') {
+            url = 'https://mail.example.test/mail?thread=other';
+            dialog = 'Delete other thread?';
+            return {
+              text: 'A confirm dialog blocks the page: "Delete other thread?". Use accept_dialog {text?} or dismiss_dialog.',
+              url: stripped(url),
+              dialog: true as const,
+            };
+          }
+          if (step.action === 'reload') {
+            dialog = 'Reload confirmed?';
+            return {
+              text: 'A confirm dialog blocks the page: "Reload confirmed?". Use accept_dialog {text?} or dismiss_dialog.',
+              url: stripped(url),
+              dialog: true as const,
+            };
+          }
+          if (step.action === 'snapshot' && dialog)
+            return {
+              text: `A confirm dialog blocks the page: "${dialog}". Use accept_dialog {text?} or dismiss_dialog.`,
+              url: stripped(url),
+              dialog: true as const,
+            };
+          if (step.action === 'accept_dialog') dialog = undefined;
+          return { url, text: 'Synthetic webmail thread' };
+        },
+      }),
+    },
+  );
+  assert.deepEqual(
+    seen.filter((entry) => entry.action === 'accept_dialog'),
+    [
+      {
+        action: 'accept_dialog',
+        url: 'https://mail.example.test/mail/u/0/#inbox/thread-maple',
+        dialog: 'Send this draft?',
+        typed: ['Hi Jordan, ready for Maple sign-off.'],
+      },
+      {
+        action: 'accept_dialog',
+        url: 'https://mail.example.test/mail?thread=cedar',
+        dialog: 'Send this draft?',
+        typed: ['Synthetic Cedar query draft.'],
+      },
+      {
+        action: 'accept_dialog',
+        url: 'https://mail.example.test/mail?thread=other',
+        dialog: 'Delete other thread?',
+        typed: [],
+      },
+      {
+        action: 'accept_dialog',
+        url: 'https://mail.example.test/mail?thread=other',
+        dialog: 'Reload confirmed?',
+        typed: [],
+      },
+    ],
+  );
+});
+
 test('links navigate without a check unless they send a known form', async () => {
   const seen: string[] = [];
   const url = 'https://example.com/results';

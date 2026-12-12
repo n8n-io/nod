@@ -1,4 +1,4 @@
-import { isEnterKey } from '../shared/browser-keys.ts';
+import { isTextEntryKey } from '../shared/browser-keys.ts';
 import {
   Kind,
   Type,
@@ -35,6 +35,11 @@ import {
   type BrowserAction,
   type BrowserObservation,
 } from '../ports/computer.ts';
+import {
+  browserInputRoles,
+  browserTextEntryRoles,
+  primaryBrowserControl,
+} from '../shared/browser-controls.ts';
 import { fileBytes } from '../shared/files.ts';
 import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
@@ -1062,25 +1067,13 @@ function bind<P extends TSchema>(
 function pageKey(url: string) {
   try {
     const page = new URL(url);
-    return `${page.origin}${page.pathname}`;
+    return `${page.origin}${page.pathname}${page.search}${page.hash}`;
   } catch {
     return url;
   }
 }
 
-const inputRoles = new Set([
-  'link',
-  'tab',
-  'switch',
-  'checkbox',
-  'radio',
-  'textbox',
-  'searchbox',
-  'combobox',
-  'spinbutton',
-  'listbox',
-  'option',
-]);
+const navigationActions = new Set(['open', 'reload', 'back', 'forward', 'tab_switch']);
 
 const commits = (step: BrowserAction) =>
   ['click', 'press', 'drag', 'accept_dialog', 'evaluate', 'select', 'check', 'uncheck'].includes(
@@ -1297,18 +1290,24 @@ export function nodTools(
   let typed: string[] = [];
   let pressing = false;
   const differ = createPageDiffer();
+  const syncTypedPage = (url: string, reset = false) => {
+    const key = pageKey(url);
+    const same = !reset && (typedPage === key || !typedPage);
+    if (reset || key !== typedPage) {
+      typedPage = key;
+      typed = [];
+      pressing = false;
+    }
+    return same;
+  };
   const recordObservation = (
     step: { action: string; text?: string; key?: string },
     page: BrowserObservation,
     choice?: string,
   ) => {
     turn.visited(browserId, page.url);
-    const key = pageKey(page.url);
-    const same = typedPage === key || !typedPage;
-    if (key !== typedPage) {
-      typedPage = key;
-      typed = [];
-    }
+    const reset = navigationActions.has(step.action);
+    const same = page.dialog && !reset && typedPage ? true : syncTypedPage(page.url, reset);
     const pressed =
       step.action === 'press' && [...(step.key ?? '')].length === 1 ? step.key : undefined;
     if (same && pressed)
@@ -1363,19 +1362,21 @@ export function nodTools(
       step.action === 'upload' ? { action: 'click', selector: step.selector } : step,
     );
     checkSignal.throwIfAborted();
-    const control = page.controls?.length === 1 ? page.controls[0]! : undefined;
+    syncTypedPage(page.url);
+    const control = primaryBrowserControl(page.controls);
     const choice =
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
         : undefined;
-    if (
+    const skipCheck =
       control &&
-      inputRoles.has(control.role) &&
-      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
       !page.dialog &&
-      ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
-      !(step.action === 'press' && isEnterKey(step.key))
-    )
+      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
+      (step.action === 'press'
+        ? browserTextEntryRoles.has(control.role) && isTextEntryKey(step.key)
+        : browserInputRoles.has(control.role) &&
+          ['click', 'select', 'check', 'uncheck'].includes(step.action));
+    if (skipCheck)
       return {
         binding: {
           expectOrigin: page.origin,
@@ -1387,7 +1388,7 @@ export function nodTools(
     const verdict = await context.browserStep({
       step,
       page,
-      typed: pageKey(page.url) === typedPage ? typed : [],
+      typed: [...typed],
       subagent: Boolean(turn.execution.parentRunId),
     });
     checkSignal.throwIfAborted();

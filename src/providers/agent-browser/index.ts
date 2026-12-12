@@ -1100,6 +1100,25 @@ export function createAgentBrowserComputer(options: {
       return `A ${dialog.type} dialog blocks the page: "${dialog.message}". Use accept_dialog {text?} or dismiss_dialog.`;
   }
 
+  async function dialogObservation(
+    state: BrowserState,
+    error: unknown,
+    signal?: AbortSignal,
+  ): Promise<BrowserObservation | undefined> {
+    const dialog =
+      error instanceof BrowserActionError &&
+      error.code === 'browser_dialog_open' &&
+      (await pendingDialog(state, signal));
+    if (!dialog) return undefined;
+    const url = await dialogPageUrl(state, signal)
+      .then((active) => {
+        if (['http:', 'https:'].includes(new URL(active).protocol)) browserUrl(active);
+        return redactBrowserUrl(active, state.secrets);
+      })
+      .catch(() => state.saved.url);
+    return { text: dialog, url, dialog: true };
+  }
+
   async function currentUrl(state: BrowserState, signal?: AbortSignal): Promise<string> {
     if (await pendingDialog(state, signal)) throw new BrowserActionError('browser_dialog_open');
     const data = await observationCommand(state, { action: 'url' }, { signal });
@@ -1171,11 +1190,8 @@ export function createAgentBrowserComputer(options: {
     try {
       url = await currentUrl(state, signal);
     } catch (error) {
-      const dialog =
-        error instanceof BrowserActionError &&
-        error.code === 'browser_dialog_open' &&
-        (await pendingDialog(state, signal));
-      if (dialog) return { text: dialog, url: state.saved.url };
+      const blocked = await dialogObservation(state, error, signal);
+      if (blocked) return blocked;
       throw error;
     }
     if (url === 'about:blank')
@@ -1683,11 +1699,8 @@ export function createAgentBrowserComputer(options: {
           const url = await currentUrl(state, signal);
           return { text: '', url: redactBrowserUrl(url, state.secrets) };
         } catch (error) {
-          const dialog =
-            error instanceof BrowserActionError &&
-            error.code === 'browser_dialog_open' &&
-            (await pendingDialog(state, signal));
-          if (dialog) return { text: dialog, url: state.saved.url };
+          const blocked = await dialogObservation(state, error, signal);
+          if (blocked) return blocked;
           throw error;
         }
       }

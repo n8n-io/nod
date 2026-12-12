@@ -70,6 +70,7 @@ export interface BrowserObservation {
   text: string;
   url: string;
   unmet?: true;
+  dialog?: true;
 }
 export const browserRequestBytes = 16 * 1024 * 1024;
 export interface BrowserDownloadInput {
