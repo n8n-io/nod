@@ -1,0 +1,68 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'zhgqthomas/nod' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: upstream-sync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Plan a history-preserving merge without checking out upstream files
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/upstream-sync.mjs
+      - name: Request write access for this fork only
+        if: steps.plan.outputs.target != ''
+        id: app
+        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b
+        with:
+          app-id: ${{ vars.SYNC_APP_ID }}
+          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Create the sync branch and open a draft for PR checks
+        if: steps.plan.outputs.target != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          TARGET: ${{ steps.plan.outputs.target }}
+          TITLE: ${{ steps.plan.outputs.title }}
+        run: |
+          : "${GH_TOKEN:?Missing sync App token}"
+          if [[ -n "$COMMIT" ]]; then
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+              push --no-follow-tags origin "$COMMIT:refs/heads/$BRANCH"
+          fi
+          body=$(cat <<EOF
+          Upstream release: [$TAG](https://github.com/n8n-io/nod/releases/tag/$TAG)
+          Target: https://github.com/n8n-io/nod/commit/$TARGET
+
+          Review automation and fork-specific changes. Verify CI, security, PR title, and applicable Docs checks on this revision before marking it ready. Use **Create a merge commit** to preserve upstream history.
+          EOF
+          )
+          gh api "repos/$GITHUB_REPOSITORY/pulls" --method POST \
+            -f base=main -f head="$BRANCH" -f title="$TITLE" -f body="$body" -F draft=true --jq .html_url

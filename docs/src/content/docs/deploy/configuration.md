@@ -10,7 +10,7 @@ Configure a source install or self-hosted server through environment variables. 
 ## How settings work
 
 - A source install reads `.env` in the repository folder. Git ignores it. `pnpm start` creates it from `.env.example`, readable only by you.
-- The [self-hosting stack](/deploy/self-host/) has its own `.env` in `deployment/self-host/`. Keep it private and include it in your backup.
+- The [self-hosting stack](/deploy/self-host/) has its own `.env` beside `compose.yaml`. Keep it private and include it in your backup.
 - For a direct source install, a variable set in your shell wins over the same variable in the repository `.env`.
 - For the self-hosting stack, put application settings in its private `.env`. Compose passes all supported model variables from this file through `env_file`; no edits to `compose.yaml` are needed. It does not forward arbitrary variables from your host shell. Keep `NOD_AUTH_TOKEN`, `NOD_VAULT_KEY`, and `NOD_POSTGRES_PASSWORD` in `.env` and unset shell overrides before setup or Compose.
 - Nod reads settings when it starts. After editing `.env`, [apply the configuration changes](#apply-configuration-changes).
@@ -28,7 +28,7 @@ flowchart LR
 
 ## Apply configuration changes
 
-For a Docker installation, run this from the folder containing its `.env` and `compose.yaml`:
+For a GHCR installation, run `sh registry.sh` or `sh registry.sh --https` without a tag to reuse the locked images. For other Docker installations, run this from the folder containing `.env` and `compose.yaml`:
 
 ```sh title="Terminal"
 docker compose up -d --wait
@@ -187,7 +187,7 @@ To switch to polling, remove the webhook with Telegram's [deleteWebhook method](
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NOD_ANALYTICS_ENABLED`           | `false` turns off usage data for everyone. `true` turns them on in development too. Each owner can still turn it off.                                                           | On with `pnpm start`, off with `pnpm run dev`                                                                                               |
 | `NOD_ANALYTICS_ENVIRONMENT`       | The label on events: `production` or `development`.                                                                                                                             | `production` with `NODE_ENV=production`, unless `NOD_APP_VERSION` is a pre-release; desktop sets it to `production` only for release builds |
-| `NOD_APP_VERSION`                 | Release `x.y.z` (optional `-`/`+` suffix) or lowercase hex source revision (7–64 characters) in analytics events and feedback reports. Other values are omitted from analytics. | Packaged app version, verified private-bundle revision, or clean Nod repository-root revision with `pnpm start`; otherwise omitted          |
+| `NOD_APP_VERSION`                 | Release `x.y.z` (optional `-`/`+` suffix) or lowercase hex source revision (7–64 characters) in analytics events and feedback reports. Other values are omitted from analytics. | Packaged app version, verified GHCR or bundle revision, or clean repository revision with `pnpm start`; otherwise omitted                   |
 | `NOD_FEEDBACK_ENABLED`            | `false` disables feedback submissions and status checks, regardless of the configured collector.                                                                                | Enabled                                                                                                                                     |
 | `NOD_FEEDBACK_URL`                | The HTTPS address that receives reports and feedback sent from **Report bug**. An empty value turns submission off.                                                             | The Nod team at n8n                                                                                                                         |
 | `NOD_FEEDBACK_RECEIPT_URL_PREFIX` | Required with a custom collector. An HTTPS issue collection URL ending in `/`; receipts must belong to that origin and path.                                                    | n8n's Linear `LAB` issues for the default collector                                                                                         |
@@ -258,13 +258,19 @@ Local audio has a five-minute limit. A short passage can also exceed a local voi
 
 ## Docker stack settings
 
-These values belong in `deployment/self-host/.env` and control Compose. They are separate from the application settings above.
+Keep Compose settings in the installation's `.env`. For [GHCR installs](/deploy/self-host/#install-from-ghcr), pass `NOD_IMAGE_TAG` on the command line only when installing or updating:
+
+- `1.0.0` selects a fixed fork release. Omit the Git tag's `v`.
+- `sha-<full-commit>` selects a fixed build by its 40-character lowercase fork commit.
+- `latest` selects the highest published stable fork version. `edge` tracks verified main builds.
+
+Use a fixed version for predictable updates. `sh registry.sh` without a tag reuses the digests in `compose.override.yaml`. Keep this file with `registry-revision`. After setup, unset `COMPOSE_PROJECT_NAME` in your shell so the script uses the project in `.env`. Publishing a new tag doesn't update a running server.
 
 | Variable               | What it does                                                                                                                             | Default                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `COMPOSE_PROJECT_NAME` | Names this installation's containers and volumes. Changing it selects different data; use the restore procedure to move an installation. | Generated once by `setup.sh`; existing values are kept |
 | `NOD_BIND_ADDRESS`     | Host interface for the backend port. Keep loopback when using Caddy or another local proxy.                                              | `127.0.0.1`                                            |
-| `NOD_IMAGE_TAG`        | Tag assigned to the images built from your checked-out source. It does not download a published release.                                 | `local`                                                |
+| `NOD_IMAGE_TAG`        | Selects all three GHCR images with `registry.sh`. For source builds, it only names local images.                                         | Locked images for GHCR, `local` for source builds      |
 | `NOD_SERVER_MEMORY`    | Server container's memory limit.                                                                                                         | `2g`                                                   |
 | `NOD_BROWSER_MEMORY`   | Browser container's memory limit.                                                                                                        | `3g`                                                   |
 | `NOD_WORKSPACE_MEMORY` | Workspace container's memory limit.                                                                                                      | `2g`                                                   |

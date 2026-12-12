@@ -57,7 +57,7 @@ On every pull request that changes the site, the **Docs** workflow builds it as 
 
 The Cloudflare Pages project **nod-n8n**, at [nod.n8n.io](https://nod.n8n.io/), serves the landing page, `src/pages/next.astro`, at its root and these docs under `/docs/`. Its production branch is `main`. The build puts the docs under `/docs/`, then copies the landing page and the 404 page to the root. Without a root `404.html`, Pages serves the landing page for every unknown address.
 
-Every push to `main` that changes the site runs the **Docs** workflow, which builds the site and deploys it. To redeploy without a change, run the workflow on `main` from the **Actions** tab. The deploy job runs in the `nod-n8n` GitHub environment, which only `main` can use, and reads its `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. The token needs **Cloudflare Pages: Edit** on the project's account. That permission covers every Pages project in the account, so keep the token in that environment only.
+On this fork, **Docs** stops after uploading the site. Pushes to `main` and manual runs don't deploy to Cloudflare Pages. You don't need Cloudflare credentials.
 
 ### Site security settings
 
@@ -67,7 +67,7 @@ The headers set HSTS for one year, block framing, prevent content type guessing,
 
 When you add a script, font, embed, or external request, update the policy only for the source it needs. Check the built site in a browser for blocked resources. After deployment, use `curl -sI https://nod.n8n.io/` and `curl -sI https://nod.n8n.io/docs/` to check the headers. Cloudflare zone settings can change the final response. Check that HSTS has `max-age=31536000` or a longer lifetime.
 
-`docs/public/.well-known/security.txt` lists the private reporting routes and security policy. The workflow publishes it at `/.well-known/security.txt` and `/security.txt`. The site artifact includes hidden files so the `.well-known` folder reaches the deploy job. Keep the reporting links current and renew `Expires` before it passes, with a date less than one year ahead.
+`docs/public/.well-known/security.txt` lists the private reporting routes and security policy. The site artifact includes it at `/.well-known/security.txt` and `/security.txt`. The site artifact includes hidden files so the `.well-known` folder reaches the deploy job. Keep the reporting links current and renew `Expires` before it passes, with a date less than one year ahead.
 
 ## Where pages live
 

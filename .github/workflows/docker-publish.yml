@@ -1,0 +1,182 @@
+name: Publish containers
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.repository == 'zhgqthomas/nod' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.source.outputs.build }}
+      version: ${{ steps.source.outputs.version }}
+      upstream: ${{ steps.source.outputs.upstream }}
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Require both main push checks and find the incorporated upstream release
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/docker-source.mjs
+
+  build:
+    needs: source
+    if: needs.source.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      ARCH: ${{ matrix.arch }}
+      NOD_IMAGE_TAG: ${{ github.sha }}
+      UPSTREAM_VERSION: ${{ needs.source.outputs.upstream }}
+      UPSTREAM_SHA: ${{ needs.source.outputs.revision }}
+    steps:
+      - *checkout
+      - *node
+      - name: Enable the Buildx Actions cache
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            core.setSecret(process.env.ACTIONS_RUNTIME_TOKEN)
+            for (const key of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL'])
+              core.exportVariable(key, process.env[key])
+      - name: Load and export the same native images
+        run: |
+          docker buildx create --driver docker-container --use
+          mkdir "$RUNNER_TEMP/images"
+          for name in nod-server nod-browser nod-workspace; do
+            file="Dockerfile.${name#nod-}"
+            if [[ "$name" == nod-server ]]; then file=deployment/self-host/Dockerfile; fi
+            out="$RUNNER_TEMP/images/$name"
+            docker buildx build --file "$file" --platform "linux/$ARCH" \
+              --cache-from "type=gha,version=2,scope=$name-$ARCH" \
+              --cache-to "type=gha,version=2,scope=$name-$ARCH,mode=max,ignore-error=true" \
+              --label "org.opencontainers.image.title=$name" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "io.github.zhgqthomas.nod.upstream.version=$UPSTREAM_VERSION" \
+              --label "io.github.zhgqthomas.nod.upstream.revision=$UPSTREAM_SHA" \
+              --tag "$name:$GITHUB_SHA" --provenance=false --load \
+              --output "type=oci,dest=$out.tar" --metadata-file "$RUNNER_TEMP/meta.json" .
+            jq -e '{digest: ."containerimage.digest", config: ."containerimage.config.digest"}' \
+              "$RUNNER_TEMP/meta.json" > "$out.json"
+            docker image inspect "$name:$GITHUB_SHA" | jq -e --slurpfile meta "$out.json" \
+              '.[0] | .Os == "linux" and .Architecture == env.ARCH and
+              (.Id == $meta[0].config or .Id == $meta[0].digest) and
+              .Config.Labels["org.opencontainers.image.revision"] == env.GITHUB_SHA'
+          done
+      - name: Check the native stack
+        run: node deployment/self-host/check.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.arch }}
+          path: ${{ runner.temp }}/images
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [source, build]
+    if: >-
+      !cancelled() && needs.source.result == 'success' &&
+      (needs.build.result == 'success' ||
+      (needs.source.outputs.build == 'false' && needs.build.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: nod-container-tags
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    env: &provenance
+      UPSTREAM_VERSION: ${{ needs.source.outputs.upstream }}
+      UPSTREAM_SHA: ${{ needs.source.outputs.revision }}
+    steps:
+      - *checkout
+      - *node
+      - name: Install the registry client
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/regclient/regclient/cmd/regctl@v0.9.2
+      - name: Restore tested images or the previous publication plan
+        if: needs.source.outputs.version == '' || github.run_attempt != '1'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: ${{ runner.temp }}/nod-images
+      - name: Authenticate only the publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "REGCTL_CONFIG=$RUNNER_TEMP/registry.json" >> "$GITHUB_ENV"
+          printf '%s' "$GH_TOKEN" | REGCTL_CONFIG="$RUNNER_TEMP/registry.json" \
+            "$RUNNER_TEMP/bin/regctl" registry login ghcr.io -u "$GITHUB_ACTOR" --pass-stdin
+      - name: Stage by digest and verify all six images
+        id: plan
+        run: |
+          mkdir -p "$RUNNER_TEMP/nod-images/publication"
+          node .github/scripts/docker-publish.mjs prepare
+      - name: Save old and target digests before moving any tag
+        if: steps.plan.outputs.created == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: publication
+          path: ${{ runner.temp }}/nod-images/publication/plan.json
+          if-no-files-found: error
+      - name: Recheck main, promote fixed then rolling tags and read back
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/docker-publish.mjs publish
+      - name: Verify anonymous access to every index and platform
+        env:
+          REGCTL_CONFIG: ${{ runner.temp }}/anonymous.json
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous
+        run: node .github/scripts/docker-publish.mjs public
+
+  release:
+    needs: [source, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.source.outputs.version != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env: *provenance
+    steps:
+      - *checkout
+      - *node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: publication
+          path: ${{ runner.temp }}/nod-images/publication
+      - name: Record both revisions and all three index digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/docker-publish.mjs release

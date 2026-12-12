@@ -38,4 +38,8 @@ else
 fi
 chmod 600 .env
 docker compose --file compose.yaml --env-file .env config --quiet
+if [ -f registry-revision ]; then
+  printf '%s\n' 'Ready. Run: NOD_IMAGE_TAG=<tag> sh registry.sh' 'For public HTTPS, set NOD_PUBLIC_URL and add --https.'
+  exit 0
+fi
 printf '%s\n' 'Ready. Run: docker compose --file compose.yaml --env-file .env up -d --build --wait' 'Open the configured NOD_PUBLIC_URL and enter NOD_AUTH_TOKEN from .env. For a remote server, open an SSH tunnel first.' 'For HTTPS on port 443, set NOD_PUBLIC_URL and run: docker compose --file compose.yaml --env-file .env --profile https up -d --build --wait'

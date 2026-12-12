@@ -8,6 +8,7 @@ import test from 'node:test';
 import { parse } from 'yaml';
 import { selectChecks, selectDesktopTests } from './ci-scope.mjs';
 import { readTimings, orderTests } from './ci-tests.mjs';
+import { prepareSync, releaseTags } from './upstream-sync.mjs';
 
 const ciWorkflow = parse(await readFile(new URL('../workflows/ci.yml', import.meta.url), 'utf8'));
 const requireChecks = (needs) =>
@@ -46,15 +47,7 @@ test('server changes select affected Linux tests without native checks', () => {
   assert.equal(selectChecks(['src/server/thread.ts', 'src/web/app.tsx']).testMode, 'all');
 });
 
-test('container and native checks follow their inputs', () => {
-  assert.equal(selectChecks(['src/providers/docker/index.ts']).images, true);
-  assert.equal(selectChecks(['src/providers/agent-browser/index.ts']).images, true);
-  assert.equal(selectChecks(['src/providers/composio/identity.ts']).macos, true);
-  assert.equal(selectChecks(['src/server/vault-crypto.ts']).windows, true);
-  assert.equal(selectChecks(['desktop/main/settings.mjs']).macos, true);
-  assert.equal(selectChecks(['desktop/main/settings.mjs']).windows, true);
-  assert.equal(selectChecks(['desktop/runtime/database.mjs']).windows, true);
-  assert.equal(selectChecks(['desktop/ui/setup.tsx']).macos, false);
+test('runtime and worker changes select their Linux checks', () => {
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).network, true);
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).desktop, true);
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).integration, false);
@@ -62,7 +55,7 @@ test('container and native checks follow their inputs', () => {
     assert.equal(selectChecks([`src/providers/synthetic/${name}`]).testMode, 'all');
   for (const name of ['workerpool.ts', 'workerless.ts', 'networkworker.ts'])
     assert.equal(selectChecks([`src/providers/synthetic/${name}`]).testMode, 'affected');
-  assert.equal(selectChecks(['deployment/n8n/install.ps1']).windows, true);
+  assert.equal(selectChecks(['deployment/n8n/install.ps1']).n8n, true);
   assert.deepEqual(enabled(['evals/src/cli.ts']), ['evals']);
 });
 
@@ -138,40 +131,6 @@ test('the required result rejects failed selection and missing scope flags', () 
     needs.scope.outputs[name] = 'invalid';
     assert.throws(() => requireChecks(needs), /scope is missing or invalid/);
   }
-});
-
-test('PRs keep release acceptance off the merge path and retain it on main', () => {
-  for (const event of ['pull_request', 'merge_group']) {
-    const scope = selectChecks(null, event);
-    assert.equal(scope.integration, true);
-    assert.equal(scope.testMode, 'all');
-    for (const name of ['macos', 'windows', 'images']) assert.equal(scope[name], false);
-  }
-  for (const event of ['push', 'schedule', 'workflow_dispatch'])
-    for (const name of ['macos', 'windows', 'images'])
-      assert.equal(selectChecks(null, event)[name], true);
-});
-
-test('the shared runner and qualification jobs use the selected scope', async () => {
-  const jobs = ciWorkflow.jobs;
-  assert.equal(jobs.checks.name, 'Checks, tests and build');
-  assert.equal(jobs.checks.needs, undefined);
-  for (const name of ['macos', 'windows', 'images']) {
-    assert.equal(jobs[name].needs, 'checks');
-    assert.equal(jobs[name].if, `needs.checks.outputs.${name} == 'true'`);
-  }
-  for (const name of enabled(null))
-    assert.equal(jobs.checks.outputs[name], '${{ steps.scope.outputs.' + name + ' }}');
-  assert.ok(ciWorkflow.on.schedule.length);
-  assert.ok(ciWorkflow.on.merge_group);
-  const bundle = parse(
-    await readFile(new URL('../workflows/self-host-bundle.yml', import.meta.url), 'utf8'),
-  );
-  assert.equal(bundle.on.pull_request, undefined);
-  const titles = parse(
-    await readFile(new URL('../workflows/pr-title.yml', import.meta.url), 'utf8'),
-  );
-  assert.ok(titles.on.merge_group);
 });
 
 test('shared checks start in parallel and preserve a failure from any command', async (t) => {
@@ -353,7 +312,7 @@ test('Git diffs handle renamed files, removed tests, release metadata and missin
     JSON.stringify({ version: '1.1.0', name: 'synthetic' }),
   );
   const release = commit();
-  assert.equal(run(removed).macos, false);
+  assert.equal(run(removed).desktop, false);
   await mkdir(join(root, 'src/web'), { recursive: true });
   await writeFile(join(root, 'src/web/app.tsx'), 'Synthetic web fixture.\n');
   commit();
@@ -361,8 +320,7 @@ test('Git diffs handle renamed files, removed tests, release metadata and missin
   await writeFile(join(root, 'tests/new.test.ts'), 'Synthetic new test.\n');
   commit();
   assert.deepEqual(JSON.parse(run(release).test_files), ['tests/a.test.ts', 'tests/new.test.ts']);
-  assert.equal(run('').macos, false);
-  assert.equal(run('', 'workflow_dispatch').macos, true);
+  assert.equal(run('', 'workflow_dispatch').integration, true);
   assert.equal(run('0'.repeat(40)).integration, true);
   assert.equal(run('f'.repeat(40)).integration, true);
   assert.throws(() => run('not-a-commit'), /base revision is invalid/);
@@ -371,6 +329,104 @@ test('Git diffs handle renamed files, removed tests, release metadata and missin
   await writeFile(join(root, 'pnpm-lock.yaml'), 'synthetic: true\n');
   commit();
   assert.ok(JSON.parse(run(beforeLock).quality_checks).includes('lint'));
+});
+
+async function syncHistory(t) {
+  const root = await mkdtemp(join(tmpdir(), 'nod-upstream-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const remote = join(root, 'upstream');
+  const cwd = join(root, 'fork');
+  const git = (dir, ...args) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null' },
+    }).trim();
+  const configure = (dir) => {
+    git(dir, 'config', 'user.name', 'Synthetic sync');
+    git(dir, 'config', 'user.email', 'sync@example.test');
+    git(dir, 'config', 'core.hooksPath', '/dev/null');
+  };
+  const change = async (dir, file, text) => {
+    await mkdir(join(dir, file, '..'), { recursive: true });
+    await writeFile(join(dir, file), text);
+    git(dir, 'add', file);
+    git(dir, 'commit', '-qm', 'Synthetic change');
+    return git(dir, 'rev-parse', 'HEAD');
+  };
+  git(root, 'init', '--template=', '-q', '-b', 'main', remote);
+  configure(remote);
+  await change(remote, 'shared file', 'base');
+  git(root, 'clone', '--template=', '-q', '--no-tags', remote, cwd);
+  configure(cwd);
+  const base = await change(cwd, 'shared file', 'fork');
+  git(cwd, 'update-ref', 'refs/remotes/origin/main', base);
+  return {
+    base,
+    fork: (...args) => git(cwd, ...args),
+    upstream: (...args) => git(remote, ...args),
+    release: (file) => change(remote, file, 'upstream'),
+    plan: (tags, findPull = () => undefined) => prepareSync({ cwd, remote, tags, findPull }),
+  };
+}
+
+test('upstream sync pins the highest stable release, preserves revisions and recognizes a merge', async (t) => {
+  const { base, fork, upstream, release, plan } = await syncHistory(t);
+  const stable = (tag_name) => ({ tag_name, draft: false, prerelease: false });
+  const tags = releaseTags([
+    stable('nod-v1.9.0'),
+    { ...stable('nod-v3.0.0'), draft: true },
+    stable('nod-v1.10.0'),
+    { ...stable('nod-v2.0.0'), prerelease: true },
+    stable('nod-v4.0.0-rc.1'),
+    stable('v5.0.0'),
+  ]);
+  const target = await release('release');
+  upstream('tag', '-a', 'nod-v1.10.0', '-m', 'Release');
+  fork('tag', 'nod-v1.10.0', base);
+  await release('unreleased');
+  const { commit, branch } = plan(tags);
+  assert.equal(fork('show', '-s', '--format=%P', commit), `${base} ${target}`);
+  assert.equal(fork('show', `${commit}:shared file`), 'fork');
+  assert.equal(fork('show', `${commit}:release`), 'upstream');
+  assert.equal(fork('rev-parse', 'main'), base);
+  assert.equal(fork('status', '--porcelain'), '');
+  const ref = `refs/remotes/origin/${branch}`;
+  const revision = fork('commit-tree', `${commit}^{tree}`, '-p', commit, '-m', 'Review revision');
+  fork('update-ref', ref, revision);
+  upstream('tag', 'nod-v1.10.1', target);
+  const alias = ['nod-v1.10.1'];
+  assert.equal(plan(alias).commit, '');
+  assert.equal(
+    plan(alias, () => ({ html_url: 'https://example.test/pull/1' })),
+    undefined,
+  );
+  assert.equal(fork('rev-parse', ref), revision);
+  const merged = fork(
+    'commit-tree',
+    `${revision}^{tree}`,
+    '-p',
+    base,
+    '-p',
+    revision,
+    '-m',
+    'Merge PR',
+  );
+  fork('update-ref', 'refs/remotes/origin/main', merged);
+  assert.equal(plan(tags), undefined);
+});
+
+test('upstream sync stops on unresolved releases, workflow changes and conflicting paths', async (t) => {
+  const { base, fork, upstream, release, plan } = await syncHistory(t);
+  await release('.github/workflows/new.yml');
+  upstream('tag', 'nod-v1.0.0');
+  assert.throws(() => plan(['nod-v1.1.0', 'nod-v1.0.0']), /fetch.*nod-v1\.1\.0/);
+  assert.throws(() => plan(['nod-v1.0.0']), /workflow.*new\.yml/);
+  await release('shared file');
+  upstream('tag', 'nod-v1.1.0');
+  assert.throws(() => plan(['nod-v1.1.0']), /nod-v1\.1\.0.*shared file/);
+  assert.equal(fork('rev-parse', 'main'), base);
+  assert.equal(fork('status', '--porcelain'), '');
 });
 
 test('slow test files start first and every selected file stays in the queue', async () => {

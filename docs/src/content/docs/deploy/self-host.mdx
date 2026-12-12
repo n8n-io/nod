@@ -29,6 +29,50 @@ One server belongs to one person. Its access token grants full access to that pe
 
 Choose a [cloud server](/deploy/providers/) or prepare a [Mac mini](/deploy/mac-mini/). For the cloud steps in order, see [Run Nod on a cloud VM](/deploy/cloud-vm/). The suggested size is a starting point; simultaneous browser tasks and local models need more capacity.
 
+## Install from GHCR
+
+Use the fork's public GitHub Container Registry (GHCR) images to run Nod without a checkout, local build, or registry login. Install `curl`, Docker Buildx, and Compose 2.24.4 or newer.
+
+<Steps>
+
+1. Choose a published version from the [fork releases](https://github.com/zhgqthomas/nod/releases). Copy the full fork commit from its release notes. The examples use `1.0.0` for Git tag `v1.0.0`, not an upstream desktop version.
+
+2. Download the deployment files for that exact commit into a new folder. Replace the placeholder with the 40-character commit.
+
+   ```sh title="Server"
+   revision='<full-fork-commit>'
+   (
+     set -eu
+     mkdir -m 700 "nod-$revision"
+     cd "nod-$revision"
+     for file in compose.yaml .env.example docker-proxy.mjs Caddyfile setup.sh registry.sh backup.sh restore.sh; do
+       curl -fsS "https://raw.githubusercontent.com/zhgqthomas/nod/$revision/deployment/self-host/$file" -o "$file"
+     done
+     printf '%s\n' "$revision" > registry-revision
+   )
+   ```
+
+3. Enter the new folder and generate your private `.env`. For an [update](/deploy/server-operations/#update-a-ghcr-installation) or [restore](/deploy/server-operations/#restore-into-a-fresh-installation), follow those instructions instead.
+
+   ```sh title="Server"
+   cd "nod-$revision"
+   sh setup.sh
+   ```
+
+4. Start the stack. For [public HTTPS](#add-public-https), set `NOD_PUBLIC_URL` in `.env` first and append `--https`.
+
+   ```sh title="Server"
+   NOD_IMAGE_TAG=1.0.0 sh registry.sh
+   ```
+
+5. Open `http://localhost:4310` directly or through an [SSH tunnel](#open-a-remote-server-without-a-domain), or use your HTTPS address. Enter `NOD_AUTH_TOKEN` from `.env`.
+
+</Steps>
+
+The script resolves `nod-server`, `nod-browser`, and `nod-workspace` under `ghcr.io/zhgqthomas` and pulls each by digest for `linux/amd64` or `linux/arm64`. It checks each image's platform and revision against `registry-revision` before replacing containers. The workspace and its firewall share one image. Compose starts with `--no-build`. Only a healthy start saves the revision and digests in `compose.override.yaml`.
+
+For [other image tags](/deploy/configuration/#docker-stack-settings), use the matching commit from the fork's publishing run. If a rolling tag moved, download the new files or use the original `sha-<full-commit>` tag.
+
 ## Install a prebuilt bundle
 
 Download a prebuilt bundle from a successful **Self-host bundle** [workflow run](https://github.com/n8n-io/nod/actions/workflows/self-host-bundle.yml). Open the run and check that the `nod-server-linux-<architecture>-<commit>` artifact is still listed. Workflow artifacts expire after 14 days. If none is available, [build from source](#build-from-source). The Self-host bundle workflow builds and validates each architecture natively before uploading its artifact. Its private server release job runs only after both architecture jobs succeed. Keep the downloaded bundle with your backups.
@@ -73,7 +117,7 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
 1. Get Nod's source and open the server folder.
 
    ```sh title="Terminal"
-   git clone https://github.com/n8n-io/nod.git
+   git clone https://github.com/zhgqthomas/nod.git
    cd nod/deployment/self-host
    ```
 
@@ -122,7 +166,9 @@ To use another port, change `PORT` in `.env` and use that port in the tunnel and
    NOD_PUBLIC_URL=https://nod.example.com
    ```
 
-3. Start the HTTPS profile. For a bundle, run:
+3. Start the HTTPS profile. For a first GHCR install, run `NOD_IMAGE_TAG=1.0.0 sh registry.sh --https` with your chosen version. For a locked GHCR installation, run `sh registry.sh --https` without a tag.
+
+   For a bundle, run:
 
    ```sh title="Bundle installation"
    sh install.sh --https

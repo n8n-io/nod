@@ -57,17 +57,14 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 ## Checks for affected areas
 
-| If you change                           | Also run                                                                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `desktop/`                              | `pnpm run desktop:test`                                                                                                                       |
-| Windows desktop code or the installer   | CI started by hand on your branch. See [Test on Windows runners](/windows/runners/#run-ci-on-your-branch).                                    |
-| `deployment/self-host/`                 | The server and standalone bundle checks in [Self-host bundle](https://github.com/n8n-io/nod/blob/main/.github/workflows/self-host-bundle.yml) |
-| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                                      |
-| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                                       |
+| If you change                           | Also run                                                                                                                           |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `desktop/`                              | `pnpm run desktop:test`                                                                                                            |
+| `deployment/self-host/`                 | `node deployment/self-host/check.mjs` with the three local images. See [Publish server images](/contribute/container-publishing/). |
+| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                           |
+| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                            |
 
-For Linux release packaging, run **Build Linux desktop** in Actions. It builds the x64 runtime and Flatpak, installs the bundle, and checks the engine inside it. It also sends and releases sleep prevention requests through the installed sandbox to private D-Bus services. Removing either power-service permission must block its request. These checks do not suspend the runner. The workflow saves the checked bundle as `desktop-linux-x64`. The desktop release workflow requires this build. Full KVM startup and desktop integration still need a Linux desktop check. See [Linux builds](/contribute/desktop-releases/#build-a-linux-flatpak).
-
-The [capability evals](/contribute/evals/) call live models, so they aren't part of these checks. They run nightly and on request.
+The fork doesn't run native desktop releases or [live capability evals](/contribute/evals/). Run desktop checks locally if you change desktop code.
 
 When the evaluation harness changes, CI starts PostgreSQL for its database checks. These checks use synthetic data and disposable schemas.
 
@@ -83,7 +80,7 @@ CodeQL checks JavaScript, TypeScript, and Python when the repository is public. 
 
 CI also runs Gitleaks on all fetched Git refs and the checkout. It downloads the pinned scanner through the authenticated GitHub API and checks its SHA-256 before extraction. The exceptions in `.gitleaks.toml` name exact public values, source hashes, or synthetic fixtures. Do not add an exception for a live credential.
 
-Windows CI downloads Electron through the authenticated GitHub API. The download, cached archives, native fixtures and release build use the checksums shipped with the pinned Electron package. The download token is scoped to its preparation step and is not passed to the test apps.
+Upstream Windows CI downloads Electron through the authenticated GitHub API. The download, cached archives, native fixtures and release build use the checksums shipped with the pinned Electron package. The download token is scoped to its preparation step and is not passed to the test apps.
 
 Windows CI and release builds download NSIS 3.13 from its publisher and check the pinned SHA-256 before installation. Every Windows job uses this compiler, so none of them needs the Chocolatey package feed.
 
@@ -173,7 +170,7 @@ docker run -d --rm --name nod-e2e-db -p 127.0.0.1:55432:5432 -e POSTGRES_USER=no
 TEST_DATABASE_URL=postgres://nod:nod@127.0.0.1:55432/nod pnpm exec tsx --test tests/e2e.test.ts
 ```
 
-CI runs it with the other tests whenever a change reaches the code it imports. Capability evals grade related outcomes with a real model every night, such as `two-requests-flight-then-tickets` for two requests in a row and `send-it-after-a-draft` for a send that needs no second question. See [evals](/contribute/evals/).
+CI runs it with the other tests whenever a change reaches the code it imports. Upstream capability evals grade related outcomes with a real model every night, such as `two-requests-flight-then-tickets` for two requests in a row and `send-it-after-a-draft` for a send that needs no second question. See [evals](/contribute/evals/).
 
 ## Manual acceptance harness
 
@@ -228,11 +225,11 @@ To compare with an image built without RTK, run `--phase baseline --baseline <co
 
 CI reads the changed files on pull requests, merge queue checks and pushes to `main`. Formatting, CI selection tests and secret scanning always run. Formatting checks changed files. A change to formatter settings or root dependencies checks all files. The run summary lists the selected checks and the number of integration test files.
 
-The required **Checks, tests and build** result keeps its existing name. One Linux runner installs dependencies once. It runs formatting, Oxlint, type checks, desktop contracts, eval contracts and application tests in parallel. A failed command fails the result. Failed or incomplete check selection also fails the result. No branch protection change is needed.
+**Checks, tests and build** runs on a standard GitHub Ubuntu runner. It installs dependencies once and starts independent checks in parallel. Invalid check selection or a failed command fails the job.
 
-The runner builds the clients before application tests. It uses the runner's Google Chrome and a disposable PostgreSQL service that keeps its data in memory. CI uses Chromium only when Google Chrome is missing. Each test file has its own process. Half the runner's processors set how many files run at once, which is eight on CI. Independent native browser control cases and interface cases also run in parallel inside their file, with separate profiles, servers and processes. Recorded file times put the slowest files first. Without recorded times, file size sets the order. Successful runs cache file paths and times. Test results and private content do not enter this cache.
+The runner builds the clients before the Linux integration tests. Tests use Chrome or Chromium and a disposable PostgreSQL service. Half the available processors determine test file concurrency. CI caches file timings, not results or private content.
 
-Pull requests and merge queue checks run the selected Linux checks and security scans. Native Mac, Windows installer and container deployment acceptance run on `main` when their inputs change. Daily and manual runs use every check. The desktop publication rehearsal also runs outside pull requests and the merge queue. Other selected desktop contracts stay on the PR path. Release packaging requires successful CI for the exact source revision. Release workflows also check the packaged apps before publication.
+Run CI by hand for the full Linux checks. A newer PR commit cancels the previous PR run. Main checks stay separate for each commit. Only successful CI and Security analysis push runs for that revision count for [image publishing](/contribute/container-publishing/).
 
 On a pull request, Vitest lists files with `--changed` against the merge base. It follows imports and does not execute the tests. The existing Node.js runner executes the selected files with PostgreSQL and Chromium. A failed selection runs all files. Merge queue checks and pushes to `main` always run the full Linux suite.
 
@@ -240,44 +237,29 @@ Inputs outside the import graph force a full test run. These include lockfiles, 
 
 ```mermaid
 flowchart TD
-  files[Changed files] --> scope{{Select checks}}:::accent
-  scope -- text only --> light[Formatting and secrets]:::muted
-  scope -- web --> web[Client build and Linux tests]:::go
-  scope -- tests only --> tests[Changed test files]
-  scope -- server --> core[Tests reached through imports]:::go
-  scope -- platform or container --> area[Linux contracts for that area]
-  scope -- unknown input --> all[Every check for this stage]:::go
+  files[Changed files] --> main{{Main or merge queue?}}
+  main -- yes --> full[Full Linux suite]:::go
+  main -- no --> scope{{Known impact?}}:::accent
+  scope -- no --> full
+  scope -- yes --> selected[Checks for affected areas]:::go
 ```
 
-| You change                                                                  | CI also runs                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `docs/`, Markdown files, `LICENSE` or `NOTICE`                              | No application checks. Docs changes also run the **Docs** workflow.                                                                                                                                                                                                                                                                                                      |
-| Only a release's version, manifest and changelog                            | The release metadata and source check. Installers are built after merge.                                                                                                                                                                                                                                                                                                 |
-| Web code or public HTML and JavaScript                                      | The client build and full Linux suite. Web source changes also run type, lint and import checks.                                                                                                                                                                                                                                                                         |
-| Web CSS or public images and fonts                                          | The client build. Web source changes also run type and import checks.                                                                                                                                                                                                                                                                                                    |
-| Test files only                                                             | Type, lint, import and formatting checks, plus the changed test files that still exist. A renamed test runs under its new name. A change to a shared test fixture runs the full Linux suite.                                                                                                                                                                             |
-| Server, runtime, provider, shared or port code                              | Type, lint and import checks, tests reached through imports, and eval harness checks. Shared and port code also select client and desktop checks.                                                                                                                                                                                                                        |
-| Container recipes, container provider code or self-host deployment files    | Desktop contracts and affected Linux tests. Self-host files select the full Linux suite. Main also runs container build and deployment acceptance.                                                                                                                                                                                                                       |
-| Desktop files                                                               | Desktop contracts. Desktop main, preload and UI changes also select the full Linux suite. Runtime changes select desktop and network checks. UI changes select the client build and type checks. Application-only changes skip desktop release and runtime fixtures. Main selects native Mac and Windows acceptance for their source, package, fixture and build inputs. |
-| `evals/`                                                                    | Eval harness type and contract checks with disposable PostgreSQL schemas.                                                                                                                                                                                                                                                                                                |
-| `deployment/n8n/`                                                           | n8n delivery contracts. Main also selects Windows acceptance when installer inputs change.                                                                                                                                                                                                                                                                               |
-| Root package files, dependency patches, CI selection code or unknown inputs | Every check for the current stage.                                                                                                                                                                                                                                                                                                                                       |
+CI tests the [selection rules](https://github.com/zhgqthomas/nod/blob/main/.github/scripts/ci-scope.mjs) with disposable Git histories for removed tests and renames. Workflow changes run actionlint. CI scans Git history without deleting Git notes.
 
-A daily CI run at 03:17 UTC uses every check, including both Mac architectures and full Windows update acceptance. A manual CI run also uses every check, except a run on `release/desktop`, which compares that branch with `main`. The shared runner fetches two commits to read the merge base. A manual run on `release/desktop` fetches full history. If that base is unavailable, CI runs every check. New pull request commits cancel older runs for that pull request. Main runs stay bound to each commit because releases require CI to pass on their exact source. Daily runs have a separate group so a push cannot cancel them.
+## Enable the fork workflows
 
-The daily and manual Windows startup job also tests WSL errors, unfinished registrations, occupied disk folders, and a computer that lost its WSL registration but kept its disk.
+Keep default workflow permissions read-only. In **Actions**, check each workflow individually. Forks can start with scheduled workflows disabled.
 
-The **Self-host bundle** workflow builds and checks both Linux architectures on `main` when package, container, deployment, or bundled documentation inputs change. Pull requests do not export these release bundles. It also runs each Sunday at 04:47 UTC and on request. Ordinary web and server changes do not create both bundles. To get a bundle for a specific revision, run that workflow on the revision. Draft release creation still needs its separate manual input.
+1. Disable **Build desktop release**, **Release desktop**, **Recover desktop release**, **Build Linux desktop**, **Self-host bundle**, **Evals**, **PR author label**, and **Dependabot auto-merge**. Do this before merging upstream metadata. Review new workflows on every sync.
+2. Enable **CI**, **Security analysis**, **PR title**, and **Docs**. Only CodeQL needs permission to upload security events. Docs checks links and attaches the site without deploying it.
+3. On a test PR, check the job names before requiring **Checks, tests and build**, **Secret scanning**, **Conventional PR title**, **Semgrep**, **CodeQL (javascript-typescript)**, and **CodeQL (python)** on `main`. Don't require path-filtered Docs on every PR. Keep merge commits available for syncs.
+4. Configure [Sync upstream](/contribute/upstream-sync/) and [Publish containers](/contribute/container-publishing/) before enabling them. Restrict the sync App to this fork. Protect release tags and review package access. Enabling these workflows allows future runs to create draft PRs and publish images.
 
-The selection rules are in [`.github/scripts/ci-scope.mjs`](https://github.com/n8n-io/nod/blob/main/.github/scripts/ci-scope.mjs). The shared runner selects checks and affected tests after installing the tools. It starts without waiting for a separate selection job. CI tests these rules with disposable Git repositories, including renames, removed tests and version-only releases. Workflow changes also run a pinned, checksum-verified actionlint to check syntax and expressions.
+## Verify the rollout
 
-Actionlint 1.7.12 [does not yet accept GitHub's `queue` key](https://github.com/rhysd/actionlint/issues/657). CI ignores that specific parser error and checks the queue values and cancellation settings in its own tests.
+Locally, run `node --test .github/scripts/ci-scope.test.mjs`, check the six workflows with actionlint, and run `pnpm --dir docs build`. These checks don't grant permissions, publish images, or update a server.
 
-Nod keeps no Git notes. Push and manual CI runs on `main` delete any `refs/notes/*` ref on GitHub, such as the AI authorship notes that [git-ai](https://usegitai.com) pushes after each `git push`. GitHub can't block notes refs, and git-ai skips Git hooks, so don't run tools that push notes in this repository.
-
-Pull requests that change Linux build inputs also run **Build Linux desktop**. It builds and installs the Linux x64 Flatpak preview, checks the engine and the bundle, builds, installs and uploads the Fedora RPM, and uploads the Flatpak files.
-
-**Build desktop release** packages all desktop apps before publication. It checks Mac updates, signature rejection and profile preservation on both Mac architectures. It also checks Windows workspace paths, installation, startup and updates, and requires the Linux build to pass. A failed check blocks publication. See [Desktop releases](/contribute/desktop-releases/).
+After approval, verify the first sync draft starts the required checks. Check disk use and elapsed time on both native runners. Verify anonymous pulls of all three images on both platforms before using a release. To pause, disable **Publish containers** and **Sync upstream**, then inspect running jobs and [recover partial updates](/contribute/container-publishing/#recover-a-partial-update) before resuming.
 
 ## Related resources
 

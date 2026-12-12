@@ -12,7 +12,9 @@ case "$project" in ''|*[!a-z0-9_-]*|[-_]*) echo 'Use a new project name beginnin
 for file in .env source-commit complete postgres.dump server-data.tar.gz workspace-data.tar.gz workspace-tools.tar.gz browser-data.tar.gz; do
   [ -f "$backup/$file" ] || { echo "Backup is missing $file." >&2; exit 1; }
 done
-[ "$(cat "$backup/complete")" = nod-self-host-backup-v1 ] || { echo 'Unsupported or incomplete backup.' >&2; exit 1; }
+format=nod-self-host-backup-v1
+if [ -f registry-revision ]; then format=nod-registry-backup-v1; fi
+[ "$(cat "$backup/complete")" = "$format" ] || { echo 'Unsupported or incomplete backup. Use the original installation method.' >&2; exit 1; }
 if grep -Eq '^[[:space:]]*(export[[:space:]]+)?NOD_ENV_FILE[[:space:]]*=' "$backup/.env"; then
   echo 'Restore requires the saved .env; remove NOD_ENV_FILE from the backup configuration.' >&2
   exit 1
@@ -21,9 +23,15 @@ if env | grep -Eq '^(NOD_AUTH_TOKEN|NOD_VAULT_KEY|NOD_POSTGRES_PASSWORD)='; then
   echo 'Unset shell secret overrides before restoring the saved .env.' >&2
   exit 1
 fi
-if [ -f source-revision ]; then revision=$(cat source-revision); else revision=$(git -C ../.. rev-parse HEAD); fi
+if [ -f registry-revision ]; then
+  revision=$(cat registry-revision)
+elif [ -f source-revision ]; then
+  revision=$(cat source-revision)
+else
+  revision=$(git -C ../.. rev-parse HEAD)
+fi
 [ "${#revision}" -eq 40 ] && printf '%s\n' "$revision" | grep -Eq '^[a-f0-9]{40}$' || { echo 'Invalid installation source revision.' >&2; exit 1; }
-[ "$revision" = "$(cat "$backup/source-commit")" ] || { echo 'Use the bundle or source checkout recorded in source-commit before restoring.' >&2; exit 1; }
+[ "$revision" = "$(cat "$backup/source-commit")" ] || { echo 'Use the deployment files, bundle or source checkout recorded in source-commit before restoring.' >&2; exit 1; }
 if [ -n "${DATABASE_URL:-}" ] || grep -Eq '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL[[:space:]]*=[[:space:]]*[^[:space:]]' "$backup/.env"; then
   echo 'This restore command supports the bundled database only. Use your external database restore procedure.' >&2
   exit 1
@@ -36,6 +44,7 @@ for volume in server-data workspace-data workspace-tools browser-data postgres-d
     exit 1
   fi
 done
+if [ -f registry-revision ]; then sh registry.sh --restore "$backup"; fi
 helper_image=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
 docker image inspect "$helper_image" >/dev/null 2>&1 || docker pull "$helper_image" >/dev/null
 (
@@ -56,6 +65,8 @@ cleanup() {
   docker compose --file compose.yaml --env-file .env stop postgres >/dev/null || result=1
   if [ "$result" -ne 0 ]; then
     echo 'Restore incomplete. The new project was kept for inspection; no assistant was started.' >&2
+  elif [ -f registry-revision ]; then
+    printf '%s\n' 'Restored into a new project. Review .env, then run sh registry.sh or sh registry.sh --https with no tag.'
   else
     printf '%s\n' 'Restored into a new project. Review .env before starting Nod.' \
       'Start with: docker compose --file compose.yaml --env-file .env up -d --build --wait' \
@@ -77,3 +88,4 @@ for volume in server-data workspace-data workspace-tools browser-data; do
 done
 docker compose --file compose.yaml --env-file .env up -d --wait postgres
 docker compose --file compose.yaml --env-file .env exec -T postgres pg_restore --exit-on-error --no-owner --no-privileges -U nod -d nod < "$backup/postgres.dump"
+if [ -f registry-revision ]; then cp "$backup/compose.override.yaml" .; fi

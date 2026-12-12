@@ -7,7 +7,7 @@ sidebar:
 
 Keep your server configuration and data together, and make a backup before updating Nod.
 
-Run the commands below from your bundle directory or `nod/deployment/self-host` source checkout. If you use the HTTPS profile, include `--profile https` in Compose start, stop, and status commands.
+Run the commands below from the installation folder containing `.env` and `compose.yaml`. If you use the HTTPS profile, include `--profile https` in Compose start, stop, and status commands.
 
 ## Check and stop the server
 
@@ -22,7 +22,7 @@ To stop the stack without deleting data:
 docker compose stop
 ```
 
-Start it again with `docker compose up -d --wait`. Don't use `docker compose down --volumes` or delete the installation's volumes unless you intend to remove its data.
+For GHCR, restart with `sh registry.sh` or `sh registry.sh --https` without a tag. For other installations, use `docker compose up -d --wait`. Don't use `docker compose down --volumes` or delete the installation's volumes unless you intend to remove its data.
 
 ## Back up
 
@@ -44,10 +44,13 @@ The command stops the server, browser, and workspace while it copies data. It re
 | `workspace-data.tar.gz`  | Files created in Nod's workspace.                                                             |
 | `workspace-tools.tar.gz` | Installed workspace tools and their files.                                                    |
 | `browser-data.tar.gz`    | Browser profiles and saved browser state.                                                     |
-| `source-commit`          | The bundle or source checkout revision to restore before starting Nod.                        |
+| `source-commit`          | The deployed GHCR commit, bundle revision, or source checkout revision.                       |
+| `compose.override.yaml`  | For GHCR only, the verified image digests and server revision.                                |
 | `complete`               | The marker required by the restore command.                                                   |
 
 The destination must not exist. The command creates private files and refuses a custom `DATABASE_URL`. For an external database, coordinate its backup with copies of the four data volumes while Nod is stopped.
+
+For GHCR, the backup checks all four application containers against the installed lock and `registry-revision`. If they disagree, check which installation folder you're using. Keep the matching deployment files with your backup. The backup doesn't include image layers.
 
 :::danger[The backup contains secrets]
 Store it encrypted and restrict who can read it. Without the original Vault key, the database cannot recover saved credentials.
@@ -59,12 +62,16 @@ Copy the backup off the server. TLS certificates are not included; Caddy obtains
 
 Keep the original installation until you have checked the restore. The restore command refuses an existing `.env`, project containers, or project volumes.
 
-1. Unpack your saved bundle into a new folder. Its `source-revision` must match the backup's `source-commit`. Don't run the installer yet.
+1. Prepare a new folder using the backup's `source-commit`. Don't run the installer yet.
+
+   For GHCR, [download the deployment files](/deploy/self-host/#install-from-ghcr) for that commit and enter the new folder. Restore checks `registry-revision` and pulls the saved digests before writing configuration or data. It doesn't resolve a rolling tag.
+
+   For a bundle, unpack your saved archive. Its `source-revision` must match `source-commit`.
 
    For a source installation, clone Nod into a new folder and check out that commit:
 
    ```sh title="Terminal"
-   git clone https://github.com/n8n-io/nod.git nod-restored
+   git clone https://github.com/zhgqthomas/nod.git nod-restored
    cd nod-restored
    git checkout <commit-from-source-commit>
    cd deployment/self-host
@@ -78,7 +85,9 @@ Keep the original installation until you have checked the restore. The restore c
 
 3. Review the restored `.env`. Set the new public address if it changed. If the original server still runs on this machine, select another `PORT`.
 4. Stop the original server before starting the restored one. Two copies can run the same schedules or receive messages for the same bot.
-5. Start the restored bundle:
+5. Start the restored installation. For GHCR, unset `NOD_IMAGE_TAG` and run `sh registry.sh` or `sh registry.sh --https` to reuse the restored lock.
+
+   For a bundle, run:
 
    ```sh title="Bundle installation"
    sh install.sh
@@ -100,6 +109,25 @@ Open Nod with the saved token. Check conversation history, workspace files, mode
 
 A restore returns data to the backup's point in time. It does not undo messages or actions that happened afterwards.
 
+## Update a GHCR installation
+
+1. [Back up](#back-up) the running installation. Keep its folder until you've checked the update.
+2. [Download the new deployment files](/deploy/self-host/#install-from-ghcr) into a separate folder for the new commit. Enter the folder without running setup.
+3. Copy the old `.env` unchanged, including `COMPOSE_PROJECT_NAME`. It selects your existing volumes. Use the new fixed version in place of `1.0.1`. Append `--https` if you use Caddy.
+
+   ```sh title="New installation folder"
+   cp -p /path/to/previous-installation/.env .env
+   NOD_IMAGE_TAG=1.0.1 sh registry.sh
+   ```
+
+4. Check `docker compose ps`, history, files, and channel status. Compare `compose.override.yaml` with the release's three index digests. Use this new folder for future operations.
+
+A missing image, wrong platform, or mismatched revision stops the update before Compose replaces containers. If startup fails after replacement begins, check `docker compose ps` and the server logs. The last successful lock doesn't prove that the old containers still run.
+
+:::caution[Changing a tag doesn't undo database migrations]
+Never start an older version on upgraded volumes. [Restore the pre-update backup](#restore-into-a-fresh-installation) with its original files and digests in a new project.
+:::
+
 ## Update a bundle
 
 1. Download the new [private bundle](/deploy/self-host/#install-a-prebuilt-bundle) for the same architecture. Check the source commit in its release tag or workflow run, and verify the archive checksum.
@@ -120,6 +148,8 @@ A restore returns data to the backup's point in time. It does not undo messages 
 The `source-revision` file records the installed bundle revision. Don't change `COMPOSE_PROJECT_NAME` during an update: it selects your existing data volumes.
 
 ## Prepare a private server release
+
+These instructions apply to the upstream private bundle workflow. The fork uses [public GHCR images](/deploy/self-host/#install-from-ghcr) instead.
 
 After maintainer approval, run the **Self-host bundle** workflow on `main` with **draft_release** selected. Package, container and deployment changes start bundle checks on pushes to `main`. The workflow also runs each week and on request. These runs leave the release option off and only create temporary workflow artifacts.
 
@@ -156,7 +186,7 @@ Generate a replacement token on the server:
 openssl rand -hex 32
 ```
 
-Replace `NOD_AUTH_TOKEN` in `.env`, then recreate the server:
+Replace `NOD_AUTH_TOKEN` in `.env`, then [apply the configuration changes](/deploy/configuration/#apply-configuration-changes). For a source or bundle installation, you can recreate just the server:
 
 ```sh title="Terminal"
 docker compose up -d --wait server

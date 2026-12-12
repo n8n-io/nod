@@ -4,22 +4,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { affectedTests, orderTests, readTimings } from './ci-tests.mjs';
 
-const checks = [
-  'types',
-  'build',
-  'integration',
-  'desktop',
-  'macos',
-  'windows',
-  'n8n',
-  'evals',
-  'images',
-  'network',
-  'ci',
-];
+const checks = ['types', 'build', 'integration', 'desktop', 'n8n', 'evals', 'network', 'ci'];
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 
-export function selectChecks(paths, event = 'workflow_dispatch') {
+export function selectChecks(paths) {
   const scope = Object.fromEntries(checks.map((name) => [name, false]));
   let testMode = 'changed';
   const testFiles = [];
@@ -81,24 +69,15 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
       )
         testMode = 'all';
       if (/^src\/(shared|ports)\//.test(path)) enable('build', 'desktop');
-      if (/^src\/providers\/(docker|container-browser|agent-browser)\//.test(path))
-        enable('images', 'desktop');
-      if (['src/shared/public-address.ts', 'src/providers/process.ts'].includes(path))
-        enable('images');
-      if (path === 'src/providers/composio/identity.ts') enable('desktop', 'macos');
       if (
-        [
-          'src/server/vault-crypto.ts',
-          'src/server/local-files.ts',
-          'src/server/integration-browser.ts',
-        ].includes(path)
+        /^src\/providers\/(docker|container-browser|agent-browser)\//.test(path) ||
+        path === 'src/providers/composio/identity.ts'
       )
-        enable('windows');
+        enable('desktop');
       continue;
     }
     if (path.startsWith('tests/')) {
       enable('types', 'integration');
-      if (path === 'tests/desktop-database.test.ts') enable('windows');
       if (/^tests\/[^/]+\.test\.ts$/.test(path)) testFiles.push(path);
       else testMode = 'all';
       continue;
@@ -118,32 +97,13 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
         enable('types', 'build', 'integration');
         testMode = 'all';
       }
-      if (
-        /^desktop\/(package\.json|pnpm-(lock|workspace)\.yaml|main\/(settings|mac-encryption|artifact-files|artifact-file-handlers|updates)\.mjs|scripts\/(check-native-updates|release-tools|patch-osx-sign|build-app|runtime-inputs)\.mjs)$/.test(
-          path,
-        )
-      )
-        enable('macos');
-      if (
-        /^desktop\/(package\.json|pnpm-(lock|workspace)\.yaml|main\/(settings|system-awake|windows-update)\.mjs|runtime\/(index\.mjs|windows\.mjs|database\.mjs|protect-profile\.ps1)|scripts\/(drop-admin-privileges\.ps1|check-windows-updates\.mjs|postgres-binaries\.mjs|prepare-windows-electron\.mjs|windows-installer\.nsi)|test\/settings\.test\.mjs)$/.test(
-          path,
-        )
-      )
-        enable('windows');
       if (/^desktop\/runtime\/|^desktop\/test\/runtime-assets\.test\.mjs$/.test(path))
         enable('network');
       if (path === 'desktop/main/updates.mjs') enable('n8n');
-      if (path === 'desktop/scripts/check-browser-image.mjs') enable('images');
       continue;
     }
     if (path.startsWith('deployment/n8n/')) {
       enable('n8n');
-      if (
-        /^deployment\/n8n\/(install\.ps1|(install\.test|install-workflow|desktop-releases)\.mjs)$/.test(
-          path,
-        )
-      )
-        enable('windows');
       continue;
     }
     if (path.startsWith('evals/')) {
@@ -151,7 +111,7 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
       continue;
     }
     if (path.startsWith('deployment/self-host/') || /^(\.dockerignore|Dockerfile\.)/.test(path)) {
-      enable('images', 'desktop');
+      enable('desktop');
       if (path.startsWith('deployment/self-host/')) {
         enable('integration');
         testMode = 'all';
@@ -171,7 +131,7 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
       continue;
     }
     if (/^scripts\/eval-rtk(?:-report)?\.(ts|mjs)$/.test(path)) {
-      enable('images');
+      enable('types');
       continue;
     }
     if (
@@ -180,7 +140,6 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
       )
     ) {
       enable('desktop', 'ci');
-      if (path.endsWith('/with-apple-signing.mjs')) enable('macos');
       continue;
     }
     if (path.startsWith('.github/scripts/ci-') || path === '.github/workflows/ci.yml') {
@@ -202,11 +161,6 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
     }
     if (/^(\.gitignore|\.prettierignore|\.prettierrc(?:\.json)?)$/.test(path)) continue;
     full();
-  }
-  if (['pull_request', 'merge_group'].includes(event)) {
-    scope.macos = false;
-    scope.windows = false;
-    scope.images = false;
   }
   return { ...scope, testMode, testFiles };
 }
@@ -253,8 +207,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
   } else {
     let base = process.env.CI_DIFF_BASE;
-    if (!base && process.env.GITHUB_REF === 'refs/heads/release/desktop')
-      base = git('merge-base', 'HEAD', 'origin/main').trim();
     let paths = null;
     if (base && !/^0+$/.test(base)) {
       if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('The CI base revision is invalid.');
@@ -283,7 +235,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           paths = paths.filter((path) => path !== 'desktop/package.json');
       }
     }
-    let { testMode, testFiles, ...scope } = selectChecks(paths, process.env.GITHUB_EVENT_NAME);
+    let { testMode, testFiles, ...scope } = selectChecks(paths);
     if (['push', 'merge_group'].includes(process.env.GITHUB_EVENT_NAME)) {
       scope.integration = true;
       testMode = 'all';
