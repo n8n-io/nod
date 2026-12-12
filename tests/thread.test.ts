@@ -5131,6 +5131,7 @@ test(
             assert.equal((await request('POST', '/api/thread/stop')).statusCode, 200);
             const later = await thread.submitUserMessage('stop-race-delete');
             await waitFor(settled(later.turnId));
+            globalThis.gc?.();
             releaseReview();
             const answered = await late;
             assert.equal(await turnStatus(answered.turnId), 'cancelled');

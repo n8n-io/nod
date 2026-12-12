@@ -117,6 +117,8 @@ Before changing repository visibility, scan all branches and tags. Review existi
 
 ## Integration tests
 
+The test runner enables garbage collection in test processes. The Stop test pauses a reply while Nod checks a confirmation. It runs garbage collection after Stop and before the check finishes. The reply must stay cancelled and must not answer a later confirmation.
+
 `pnpm run test:integration` runs every test file in Linux, with Chromium and a throwaway PostgreSQL database. It never uses your local database or credentials.
 
 ```mermaid
