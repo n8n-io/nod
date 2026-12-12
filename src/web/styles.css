@@ -885,7 +885,7 @@ select.input {
 .message-text td {
   padding: 8px 12px;
   border: 1px solid var(--border);
-  text-align: left;
+  text-align: start;
 }
 .message-text th {
   background: var(--surface-subtle);
