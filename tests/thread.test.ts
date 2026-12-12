@@ -9033,6 +9033,19 @@ test(
           const earlierPrompt = 'Synthetic earlier chat before clear';
           const earlier = await thread.submitUserMessage(earlierPrompt);
           await waitFor(settled(earlier.turnId));
+          const botPrompt = 'Synthetic bot chat before clear';
+          const bot = randomUUID();
+          const botTurn = randomUUID();
+          const botMessage = randomUUID();
+          await db.pool.query(
+            `INSERT INTO turns(id,owner_id,thread_id,source,prompt,channel,session_id,status,finished_at,bot_id)
+             VALUES($1,$2,$3,'user',$4,'web',$5,'succeeded',now(),$5)`,
+            [botTurn, ownerId, threadId, botPrompt, bot],
+          );
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id) VALUES($1,$2,'user',$3,$4,$5)",
+            [botMessage, ownerId, botPrompt, threadId, botTurn],
+          );
           const backgroundPrompt = 'Synthetic independent work during clear';
           const runningPrompt = 'Synthetic current chat before clear';
           const nextPrompt = 'Synthetic new request after clear';
@@ -9097,6 +9110,19 @@ test(
               ),
               false,
             );
+            assert.equal(
+              (await personal.recall(botPrompt, undefined, null, bot)).some(
+                ({ id }) => id === botMessage,
+              ),
+              true,
+            );
+            const { recentOwnerWords } = await import('../src/server/owner-instructions.ts');
+            const words = async (turnId?: string) =>
+              JSON.stringify(await recentOwnerWords(db.pool, ownerId, threadId, [], null, turnId));
+            assert.match(await words(botTurn), new RegExp(botPrompt));
+            assert.doesNotMatch(await words(), new RegExp(earlierPrompt));
+            await db.pool.query('DELETE FROM messages WHERE id=$1', [botMessage]);
+            await db.pool.query('DELETE FROM turns WHERE id=$1', [botTurn]);
             block(nextPrompt);
             const next = await thread.submitUserMessage(nextPrompt);
             await waitFor(() => Boolean(ran(next.turnId)));
