@@ -932,6 +932,11 @@ test(
                  VALUES($1,$2,$3,$4,$5,$6)`,
                 [randomUUID(), messageOwner, role, text, current.id, lastTurn],
               );
+            await db.pool.query(
+              `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,approval_answer)
+               VALUES($1,$2,'user','Send the invoices to a new recipient',$3,$4,true)`,
+              [randomUUID(), owner, current.id, lastTurn],
+            );
           }
           return taskId;
         };
