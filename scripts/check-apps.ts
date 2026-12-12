@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { Compile } from 'typebox/compile';
-import { bundledApps, type BundledApp } from '../src/server/app-catalog.ts';
+import { bundledApps, isServerApp, type BundledApp } from '../src/server/app-catalog.ts';
+import { createImapProvider } from '../src/providers/imap/index.ts';
+import { createCaldavProvider } from '../src/providers/caldav/index.ts';
+import { createCarddavProvider } from '../src/providers/carddav/index.ts';
+import type { ServerAccountProvider, ServerProtocol } from '../src/ports/server-accounts.ts';
 import { createDiscoveredTransport } from '../src/providers/discovered/remote.ts';
 import { createSkillLibrary } from '../src/providers/pi/skills.ts';
 import { coreSkills } from '../src/runtime/prompt.ts';
@@ -17,7 +21,14 @@ import { Meta } from 'typebox/schema';
 
 const schemaCheck = Compile(Meta['https://json-schema.org/draft/2020-12/schema']);
 
+const serverProviders: Record<ServerProtocol, ServerAccountProvider> = {
+  imap: createImapProvider(),
+  caldav: createCaldavProvider(),
+  carddav: createCarddavProvider(),
+};
+
 export async function checkAppContract(app: BundledApp) {
+  if (isServerApp(app)) return checkServerContract(app);
   if (app.kind === 'http') return checkHttpContract(app);
   if (app.kind === 'cli') return checkCliContract(app);
   const { contract } = app;
@@ -119,6 +130,38 @@ export async function checkAppContract(app: BundledApp) {
     /synthetic_stop/,
   );
   assert.equal(calls, before, `${app.slug}: a stopped call reached the provider.`);
+}
+
+function checkServerContract(app: Extract<BundledApp, { auth: 'password' }>) {
+  const provider = serverProviders[app.kind];
+  assert(provider, `${app.slug}: no server provider handles ${app.kind}.`);
+  const tool = provider.tools.find((item) => item.name === app.contract.tool.name);
+  assert(tool, `${app.slug}: the read tool is not offered by the ${app.kind} provider.`);
+  for (const offered of provider.tools) {
+    assert.equal(
+      Object(offered.inputSchema).type,
+      'object',
+      `${app.slug}: ${offered.name} needs an object input schema.`,
+    );
+    assert(
+      schemaCheck.Check(offered.inputSchema),
+      `${app.slug}: the ${offered.name} schema is not valid JSON Schema 2020-12.`,
+    );
+  }
+  assert.equal(
+    tool.annotations?.readOnlyHint,
+    true,
+    `${app.slug}: the read tool must be read-only.`,
+  );
+  assert.deepEqual(
+    app.contract.tool.inputSchema,
+    tool.inputSchema,
+    `${app.slug}: the read tool schema differs from the provider's.`,
+  );
+  assert(
+    Compile(tool.inputSchema as Parameters<typeof Compile>[0]).Check(app.contract.input),
+    `${app.slug}: the sample input does not match the tool schema.`,
+  );
 }
 
 async function checkHttpContract(app: Extract<BundledApp, { kind: 'http' }>) {
@@ -279,6 +322,10 @@ if (import.meta.main) {
   }
   for (const app of apps as BundledApp[]) {
     await checkAppContract(app);
-    console.log(`${app.slug}: format, read, authentication, errors, rate limit, and Stop passed.`);
+    console.log(
+      isServerApp(app)
+        ? `${app.slug}: format and read tool passed.`
+        : `${app.slug}: format, read, authentication, errors, rate limit, and Stop passed.`,
+    );
   }
 }
