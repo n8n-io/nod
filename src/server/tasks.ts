@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Task, TaskDetail, TaskStatus } from '../shared/contracts.ts';
 import type { ModelSelection, WorkKind } from '../shared/models.ts';
 import { modelSelectionInput } from './models.ts';
+import { workRoutes } from './work-api.ts';
 import { recordedAction, toolTitle } from './action-presentation.ts';
 import { workspaceCommandsSql, workspaceCommand } from './workspace-commands.ts';
 import type { ChannelPresentation } from './channels.ts';
@@ -1061,7 +1062,7 @@ export function createTasks(options: {
   }
 
   function registerRoutes(app: FastifyInstance) {
-    app.get('/api/tasks', () => read(pool, { closed: true }));
+    app.route({ ...workRoutes.listTasks, handler: () => read(pool, { closed: true }) });
     app.patch<{ Params: { id: string } }>('/api/tasks/:id', async (request) => {
       const id = z.uuid().parse(request.params.id);
       const { title } = z
@@ -1085,13 +1086,15 @@ export function createTasks(options: {
       if (await setModel(pool, id, model && validateModel(model), 'owner')) refresh();
       return (await read(pool, { id, closed: true }))[0];
     });
-    app.get<{ Params: { id: string } }>('/api/tasks/:id', async (request) => {
-      const id = z.uuid().parse(request.params.id);
-      const task = (await read(pool, { id, closed: true }))[0];
-      if (!task) throw failure('Task not found.', 404);
-      const events = (
-        await pool.query<TaskDetail['events'][number]>(
-          `SELECT e.id,e.type,e.summary,e.site,e.run_id AS "runId",e.parent_run_id AS "parentRunId",e.created_at AS "createdAt"
+    app.route<{ Params: { id: string } }>({
+      ...workRoutes.getTask,
+      handler: async (request) => {
+        const id = z.uuid().parse(request.params.id);
+        const task = (await read(pool, { id, closed: true }))[0];
+        if (!task) throw failure('Task not found.', 404);
+        const events = (
+          await pool.query<TaskDetail['events'][number]>(
+            `SELECT e.id,e.type,e.summary,e.site,e.run_id AS "runId",e.parent_run_id AS "parentRunId",e.created_at AS "createdAt"
          FROM turn_events e JOIN turns u ON u.id=e.turn_id
          WHERE u.task_id=$1 AND u.owner_id=$2 AND e.type IN ('step','tool_complete','tool_failed')
            AND NOT (e.type='tool_complete' AND e.summary='apps')
@@ -1104,18 +1107,19 @@ export function createTasks(options: {
          FROM messages m JOIN turns u ON u.id=m.turn_id
          WHERE u.task_id=$1 AND u.owner_id=$2 AND m.owner_id=$2 AND m.role='assistant' AND m.text<>'' AND m.hidden_at IS NULL
          ORDER BY 7,1`,
-          [id, ownerId],
-        )
-      ).rows.map((event) => {
-        if (event.type === 'action') {
-          const { label, target } = recordedAction(event.summary, event.site);
-          return { ...event, type: 'tool_complete', summary: label, site: target ?? null };
-        }
-        return event.type === 'message' || event.type === 'step'
-          ? event
-          : { ...event, summary: toolTitle(event.summary) };
-      });
-      return { task, events };
+            [id, ownerId],
+          )
+        ).rows.map((event) => {
+          if (event.type === 'action') {
+            const { label, target } = recordedAction(event.summary, event.site);
+            return { ...event, type: 'tool_complete', summary: label, site: target ?? null };
+          }
+          return event.type === 'message' || event.type === 'step'
+            ? event
+            : { ...event, summary: toolTitle(event.summary) };
+        });
+        return { task, events };
+      },
     });
     app.get<{ Params: { id: string } }>('/api/tasks/:id/commands', async (request) => {
       const id = z.uuid().parse(request.params.id);
