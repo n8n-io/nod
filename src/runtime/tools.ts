@@ -238,6 +238,10 @@ const flightReferences = z.looseObject({
 });
 const clip = (value: unknown, max: number) =>
   typeof value === 'string' && value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+const doneStatus = /done|paid|sent|confirm|approv|complet|resolv|deliver|closed|settled/;
+const negatedDoneStatus = new RegExp(
+  `(?:\\b(?:un|in|not\\s+(?:yet\\s+)?)|n't\\s+(?:been\\s+|yet\\s+)*)(?:${doneStatus.source})`,
+);
 const coerceStatus = (value: unknown) => {
   if (typeof value !== 'string') return value;
   const label = value.trim();
@@ -247,7 +251,7 @@ const coerceStatus = (value: unknown) => {
     ? 'failed'
     : /wait|pend|hold/.test(lower)
       ? 'waiting'
-      : /done|paid|sent|confirm|approv|complet|resolv|deliver|closed|settled/.test(lower)
+      : doneStatus.test(lower) && !negatedDoneStatus.test(lower)
         ? 'done'
         : /open|schedul|review|progress/.test(lower)
           ? 'waiting'
