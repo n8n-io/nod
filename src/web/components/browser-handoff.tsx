@@ -261,7 +261,10 @@ export function BrowserHandoff({
     const [line, ...rest] = field.value.split('\n');
     retype(line);
     if (rest.length) {
-      queue({ type: 'key', key: 'Enter' });
+      for (const next of rest) {
+        queue({ type: 'key', key: 'Enter' });
+        if (next) queue({ type: 'text', text: next });
+      }
       return forget();
     }
     if (!(event.nativeEvent as InputEvent).isComposing && line.length > 64) forget();
