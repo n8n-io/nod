@@ -159,6 +159,7 @@ export function SearchPicker(props: SearchPickerProps) {
                 event.key !== 'Tab' ||
                 event.defaultPrevented ||
                 event.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
                 event.altKey ||
                 event.ctrlKey ||
                 event.metaKey
