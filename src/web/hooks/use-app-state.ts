@@ -98,7 +98,7 @@ export function useAppState(accountId?: string) {
             message.streamId ? [message.streamId] : [],
           ),
           discardedTurnIds: next.turns
-            .filter((turn) => turn.status === 'failed' || turn.status === 'cancelled')
+            .filter((turn) => turn.status !== 'queued' && turn.status !== 'running')
             .map((turn) => turn.id),
           activeBotIds: (next.bots ?? []).map((bot) => bot.id),
         });
