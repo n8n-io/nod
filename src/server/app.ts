@@ -75,7 +75,7 @@ import type {
 import type { createChatVerification } from './chat-verification.ts';
 import { registerWorkAdmission, type WorkAdmission } from './work-admission.ts';
 import { registerAnalyticsRoutes, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
-import { messagePreview } from './message-preview.ts';
+import { messagePreview, plainPreview } from './message-preview.ts';
 import { validateRequestText } from './request-text.ts';
 import { confirmationChangedEvent } from './approvals.ts';
 import { createCardInteractions } from './card-interactions.ts';
@@ -637,6 +637,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
       messageViews(visibleMessages),
     ]);
     const planning = dependencies.planningTasks?.();
+    const latest = renderedMessages.findLast((message) => message.role === 'assistant');
+    if (latest) latest.previewText = plainPreview(latest.text);
     return {
       threadId: thread.id,
       ...(cleared ? { chatClearedAt: cleared } : {}),

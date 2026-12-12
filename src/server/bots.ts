@@ -23,6 +23,7 @@ import { activeThread, cancelTurns, lockThread } from './thread.ts';
 import { refresh } from './events.ts';
 import { localArtifacts } from './artifacts.ts';
 import { logFailure } from './failure-log.ts';
+import { plainPreview } from './message-preview.ts';
 
 type Queryable = Pick<PoolClient, 'query'>;
 
@@ -150,7 +151,17 @@ export function createBots(options: {
           : null,
         latestReply:
           row.latest_id && row.latest_at
-            ? { id: row.latest_id, at: row.latest_at.toISOString() }
+            ? {
+                id: row.latest_id,
+                at: row.latest_at.toISOString(),
+                previewText: plainPreview(
+                  status === 'needs_you' && row.question
+                    ? row.question
+                    : row.last_role === 'assistant'
+                      ? (row.last_text ?? '')
+                      : '',
+                ),
+              }
             : null,
       };
     });

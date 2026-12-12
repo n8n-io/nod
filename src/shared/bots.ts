@@ -66,7 +66,7 @@ export interface Bot {
   status: BotStatus;
   question: string | null;
   lastMessage: { from: 'owner' | 'bot'; text: string; at: string } | null;
-  latestReply: { id: string; at: string } | null;
+  latestReply: { id: string; at: string; previewText?: string } | null;
 }
 
 export function botName(value: string) {
