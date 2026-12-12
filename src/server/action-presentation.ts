@@ -418,6 +418,10 @@ const tools: Record<string, string> = {
   computer: 'Used an app',
   'manage apps': 'Checked connected apps',
   'manage personal context': 'Checked schedules or memory',
+  memory: 'Used memory and settings',
+  nod: 'Managed Nod settings',
+  bot: 'Managed bots',
+  'proactive issue': 'Prepared an update',
   skills: 'Used a skill',
   'skills save': 'Saved a skill',
   'skills patch': 'Updated a skill',
@@ -474,6 +478,7 @@ const settingNames: Record<string, string> = {
   quietStart: 'quiet hours',
   quietEnd: 'quiet hours',
   proactivePaused: 'preparation',
+  localFilesEnabled: 'local files',
 };
 
 const host = (origin: unknown) => {
