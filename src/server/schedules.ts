@@ -66,7 +66,8 @@ const runJoins = `${runTurn}
     FROM turns st JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id
     WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
       AND m.role='assistant' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-    ORDER BY (m.text<>'') DESC,st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
+    ORDER BY m.presentation->>'type' IS NOT DISTINCT FROM 'schedule-run',(m.text<>'') DESC,
+      st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
   ) m ON true
   LEFT JOIN LATERAL (
     SELECT m.id
