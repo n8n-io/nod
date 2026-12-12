@@ -839,7 +839,7 @@ export function createWhatsAppLinkedTransport(options: {
         const opus = 27 + (bytes[26] ?? 0);
         const media = file.mimeType.startsWith('image/')
           ? { image: bytes, mimetype: file.mimeType }
-          : file.mimeType.startsWith('video/')
+          : /^video\/(?:mp4|3gpp)\s*(?:;|$)/i.test(file.mimeType)
             ? { video: bytes, mimetype: file.mimeType }
             : file.mimeType.startsWith('audio/') &&
                 bytes.subarray(0, 4).toString('latin1') === 'OggS' &&

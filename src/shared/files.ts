@@ -34,7 +34,7 @@ const mimeTypes: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
-  '.webm': 'audio/webm',
+  '.webm': 'video/webm',
   '.ogg': 'audio/ogg',
   '.m4a': 'audio/mp4',
   '.aac': 'audio/aac',
