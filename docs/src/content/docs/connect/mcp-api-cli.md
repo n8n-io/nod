@@ -47,6 +47,8 @@ Nod connects to MCP servers over Streamable HTTP. When a server refuses it with 
 
 A failed tool request keeps the server's status and reason. Nod does not retry it. If the SSE stream closes, the next request opens a new connection.
 
+Nod reads a server's tool list page by page, up to 100 pages. If the list hasn't ended by then, Nod treats the tool list as failed and doesn't use the pages it read. Connecting the server shows that reason.
+
 Ask Nod to connect a service it can't find in the app catalog. Nod proposes a way in, called an access path, and sends you a link to a private setup page. There, you paste a token or sign in. The model never sees the token.
 
 | Access path | What Nod calls                                                 | How it signs in                                    |
