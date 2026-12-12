@@ -32,7 +32,9 @@ export function localResultTimes(texts: string[], timeZone: string | undefined, 
     const value = values.pop();
     if (typeof value === 'string') {
       if (
-        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(
+          value,
+        )
       ) {
         const at = new Date(value);
         const date = new Date(`${value.slice(0, 10)}T00:00:00Z`);

@@ -3447,6 +3447,24 @@ test('time annotations read nested JSON outputs, keep source values and bound ad
   for (const key of Object.keys(converted)) assert.ok(source.includes(key));
 });
 
+test('time annotations read offsets written without a colon', () => {
+  const values = [
+    '2026-12-03T09:30:00-05:00',
+    '2026-12-03T09:30:00-0500',
+    '2026-12-03T09:30:00.123+0530',
+    '2026-12-03T09:30-0500',
+    '2026-12-03T09:30:00+05',
+    '2026-12-03T09:30:00+2500',
+  ];
+  const times = localResultTimes([JSON.stringify({ values })], 'Europe/Lisbon');
+  assert.deepEqual(JSON.parse(times.slice(times.indexOf('{'))), {
+    '2026-12-03T09:30:00-05:00': '2026-12-03T14:30:00+00:00',
+    '2026-12-03T09:30:00-0500': '2026-12-03T14:30:00+00:00',
+    '2026-12-03T09:30:00.123+0530': '2026-12-03T04:00:00.123+00:00',
+    '2026-12-03T09:30-0500': '2026-12-03T14:30:00+00:00',
+  });
+});
+
 test('external tool schemas drop regex constraints before argument validation', () => {
   const expression = '^(a+)+$';
   const schema = {
