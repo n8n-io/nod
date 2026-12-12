@@ -45,6 +45,7 @@ import { join } from 'node:path';
 import type { Artifact } from '../src/shared/contracts.ts';
 import type { InboundMessage } from '../src/ports/messaging.ts';
 import { ChannelMediaFailure } from '../src/server/channel-media.ts';
+import { withFailureLog } from '../src/ports/failure-log.ts';
 import { loadAudioWaveform } from '../src/web/lib/audio-waveform.ts';
 import { contactCards } from '../src/shared/channel-content.ts';
 import { contactAttachment } from '../src/providers/chat-sdk/content.ts';
@@ -3620,6 +3621,77 @@ test('local speech failures stay within their preparation mode and do not block 
         await provider.close();
       }
     });
+});
+
+test('a local speech worker that cannot load its inference runtime reports why without its path', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-speech-load-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const worker = join(root, 'worker.mjs');
+  const privatePath = 'C:\\Users\\synthetic-owner\\AppData\\Local\\Programs\\nod';
+  await writeFile(
+    join(root, 'load.txt'),
+    `node:internal/electron/js2c/node_init:3 ${'var e=Object.create;'.repeat(120)}\r\nError: The specified module could not be found.\r\n\\\\?\\${privatePath}\\resources\\engine\\node_modules\\onnxruntime-node\\bin\\napi-v6\\win32\\x64\\onnxruntime_binding.node\r\n${Array.from({ length: 10 }, (_, frame) => `    at frame${frame} (${privatePath}\\resources\\engine\\node_modules\\@huggingface\\transformers\\dist\\transformers.node.mjs:${frame}:1)\r\n`).join('')}  code: 'ERR_DLOPEN_FAILED'\r\n`,
+  );
+  await writeFile(
+    join(root, 'version.txt'),
+    'The requested API version [30] is not available, only API versions [1, 17] are supported in this build. Current ORT Version is: 1.17.1\n[E:onnxruntime:, synthetic]\n',
+  );
+  await writeFile(
+    worker,
+    `
+    import { readFileSync } from 'node:fs';
+    const scenario = process.argv[3];
+    process.on('message', () => {
+      process.stderr.write(readFileSync(new URL(scenario + '.txt', import.meta.url)), () => process.exit(1));
+    });
+  `,
+  );
+  const failures: Array<{ event: string; error: unknown; context?: Record<string, unknown> }> = [];
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  t.after(() => platform && Object.defineProperty(process, 'platform', platform));
+  for (const scenario of ['load', 'version', 'version']) {
+    if (failures.length === 2) Object.defineProperty(process, 'platform', { value: 'win32' });
+    const provider = createLocalSpeechProvider({
+      cacheDir: join(root, scenario),
+      fork: (_path, args, options) => fork(worker, [...args, scenario], options),
+    });
+    try {
+      await withFailureLog(
+        (event, error, context) => {
+          failures.push({ event, error, context });
+        },
+        () => assert.rejects(provider.prepare(), /Local speech stopped/),
+      );
+    } finally {
+      await provider.close();
+    }
+  }
+  const [load, version, windows] = failures.filter(
+    ({ event }) => event === 'speech_prepare_failed',
+  );
+  assert.deepEqual(load?.context, {
+    stage: 'worker_exit',
+    exitCode: 1,
+    signal: null,
+    provider: 'local',
+    transcription: false,
+    load: 'ERR_DLOPEN_FAILED',
+    windowsError: 126,
+    nativeModule: 'onnxruntime_binding.node',
+  });
+  assert.doesNotMatch(JSON.stringify(load?.context), /synthetic-owner/);
+  assert.deepEqual(version?.context, {
+    stage: 'worker_exit',
+    exitCode: 1,
+    signal: null,
+    provider: 'local',
+    transcription: false,
+    inferenceApi: 30,
+    inferenceApiSupported: 17,
+    inferenceVersion: '1.17.1',
+  });
+  assert.equal(windows?.context?.inferenceBindings, 2);
+  assert.equal(windows?.context?.inferenceRuntimeMissing, 0);
 });
 
 test('on-device speech starts only when enabled, isolates the worker environment, and kills cancelled work without replay', async (t) => {

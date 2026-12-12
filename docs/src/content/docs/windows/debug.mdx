@@ -86,11 +86,22 @@ flowchart TD
 
 </Steps>
 
+## Free voices stop on Windows
+
+When **Free voices** shows **Local speech stopped. Try again.**, the speech worker exited before it was ready. The failure in the diagnostic report is `speech_prepare_failed` with the stage `worker_exit`. Its context names the cause:
+
+| Context                                                                        | Likely cause                                                                                                                                                                                                              | What to check                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inferenceApi` above `inferenceApiSupported`, with `inferenceVersion` `1.17.1` | Nod's `onnxruntime.dll` was missing or did not load, so Windows loaded its own older copy from `System32`.                                                                                                                | `inferenceRuntimeMissing` counts the binding folders of `inferenceBindings` that have no `onnxruntime.dll`. Above 0, something removed the file, for example antivirus. At 0, the file is there but did not load. |
+| `windowsError` `126` with `nativeModule` `onnxruntime_binding.node`            | A DLL that the ONNX Runtime binding needs is missing: the Visual C++ runtime, or `onnxruntime.dll` on a PC without a copy in `System32`. Nod 0.10.9 and earlier don't include the Visual C++ runtime next to the binding. | `inferenceRuntimeMissing`, and whether the binding's folder has `vcruntime140_1.dll` and `msvcp140.dll`.                                                                                                          |
+| `load` `MODULE_NOT_FOUND` on an Intel Mac                                      | The ONNX Runtime package has no binding for Intel Macs.                                                                                                                                                                   | The Mac's processor.                                                                                                                                                                                              |
+
 ## Lessons from earlier Windows bugs
 
 - **Runners run everything elevated. Real PCs don't.** On a real PC, Nod runs without elevation, even for administrators. Locking the profile once failed on every launch after the first, because it needed a privilege only elevated processes have. CI missed it until the check dropped those privileges.
 - **Runners don't scan files.** With Defender scanning on, an idle runner took 56 to 85 seconds to load the background service, instead of 11. A fixed two-minute wait failed on slower PCs, so Nod now waits up to 10 minutes for loading.
 - **PostgreSQL refuses some settings on Windows.** It rejects `client_connection_check_interval`, so every chat turn failed in Nod 0.10.1 and 0.10.2. The Windows check now runs the same kind of stoppable transaction a chat turn uses, not only setup.
+- **Windows has its own older ONNX Runtime.** Some Windows versions have `onnxruntime.dll` 1.17 in `System32`. Windows loads the copy next to Nod's binding first. When that copy is missing, Windows loads the older one and the binding fails with an API version error, not a missing-file error.
 - **A detached PowerShell started by Nod exits before it runs.** Start PowerShell without `detached: true`, and let it call `Start-Process`. Until this was fixed, Windows updates never installed.
 
 ## Related resources

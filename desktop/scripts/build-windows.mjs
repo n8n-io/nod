@@ -4,7 +4,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { assetHash } from '../runtime/assets.mjs';
-import { copyBundleSource, copyEngineDependencies } from './engine-dependencies.mjs';
+import {
+  copyBundleSource,
+  copyEngineDependencies,
+  copyInferenceVisualRuntime,
+} from './engine-dependencies.mjs';
 import { buildDesktopUI } from './build-ui.mjs';
 import { copyPostgres } from './postgres-binaries.mjs';
 import { copyAgentDesktop, desktopBuildOptions, hardenElectron, run } from './release-tools.mjs';
@@ -70,6 +74,7 @@ const visualRuntime = (
 if (!visualRuntime)
   throw new Error('The Windows build needs the Visual C++ runtime files from Visual Studio.');
 await cp(dirname(visualRuntime), join(engine, 'postgres/bin'), { recursive: true });
+await copyInferenceVisualRuntime({ target: engine, arch: 'x64', runtime: dirname(visualRuntime) });
 console.log('Windows engine files prepared.');
 for (const path of ['main', 'preload'])
   await copyBundleSource(join(root, 'desktop', path), join(source, path));

@@ -33,7 +33,11 @@ import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.m
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { create } from 'tar';
-import { copyBundleSource, copyEngineDependencies } from '../scripts/engine-dependencies.mjs';
+import {
+  copyBundleSource,
+  copyEngineDependencies,
+  copyInferenceVisualRuntime,
+} from '../scripts/engine-dependencies.mjs';
 import { copyEngineSource } from '../scripts/engine-source.mjs';
 import { copySpeechSources } from '../scripts/speech-sources.mjs';
 import {
@@ -2398,6 +2402,7 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
         'synthetic-linux': '1.0.0',
         '@synthetic/intel': '1.0.0',
         'onnxruntime-node': '1.0.0',
+        '@synthetic/voice': '1.0.0',
       },
       devDependencies: { 'synthetic-tool': '1.0.0' },
     }),
@@ -2429,13 +2434,24 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
     );
   }
   const inference = join(source, 'node_modules', 'onnxruntime-node');
-  await mkdir(inference, { recursive: true });
-  await writeFile(join(inference, 'package.json'), JSON.stringify({ name: 'onnxruntime-node' }));
-  for (const platform of ['darwin', 'linux', 'win32']) {
-    for (const arch of ['arm64', 'x64']) {
-      const directory = join(inference, 'bin', 'napi-v3', platform, arch);
-      await mkdir(directory, { recursive: true });
-      await writeFile(join(directory, 'onnxruntime_binding.node'), 'synthetic native binary');
+  const voiceInference = join(
+    source,
+    'node_modules/@synthetic/voice/node_modules/onnxruntime-node',
+  );
+  await mkdir(join(source, 'node_modules/@synthetic/voice'), { recursive: true });
+  await writeFile(
+    join(source, 'node_modules/@synthetic/voice/package.json'),
+    JSON.stringify({ name: '@synthetic/voice', dependencies: { 'onnxruntime-node': '2.0.0' } }),
+  );
+  for (const runtime of [inference, voiceInference]) {
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'package.json'), JSON.stringify({ name: 'onnxruntime-node' }));
+    for (const platform of ['darwin', 'linux', 'win32']) {
+      for (const arch of ['arm64', 'x64']) {
+        const directory = join(runtime, 'bin', 'napi-v3', platform, arch);
+        await mkdir(directory, { recursive: true });
+        await writeFile(join(directory, 'onnxruntime_binding.node'), 'synthetic native binary');
+      }
     }
   }
   await copyEngineDependencies({ root: source, target });
@@ -2499,6 +2515,21 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
     stat(join(windowsTarget, 'node_modules/onnxruntime-node/bin/napi-v3/darwin')),
     { code: 'ENOENT' },
   );
+  const visualRuntime = join(root, 'visual-runtime');
+  await mkdir(visualRuntime);
+  await writeFile(join(visualRuntime, 'vcruntime140_1.dll'), 'synthetic visual runtime');
+  await copyInferenceVisualRuntime({ target: windowsTarget, arch: 'x64', runtime: visualRuntime });
+  for (const binding of ['', '@synthetic/voice/node_modules/'])
+    assert.equal(
+      await readFile(
+        join(
+          windowsTarget,
+          `node_modules/${binding}onnxruntime-node/bin/napi-v3/win32/x64/vcruntime140_1.dll`,
+        ),
+        'utf8',
+      ),
+      'synthetic visual runtime',
+    );
   assert.equal(
     JSON.parse(
       await readFile(
