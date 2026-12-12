@@ -79,6 +79,7 @@ import { MessagePresentation } from './message-presentation';
 import { CardPickContext, type CardPick } from './card-pick-context';
 import { formatFullDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { copyContent, selectedText } from '../lib/clipboard';
+import { cutText } from '../../shared/cut-text';
 
 const BugReportCard = lazy(() =>
   import('./bug-report-card').then((m) => ({ default: m.BugReportCard })),
@@ -765,7 +766,7 @@ export const MessageBubble = memo(function MessageBubble({
   const [quotePoint, setQuotePoint] = useState({ left: 0, top: 0 });
   const quoteButton = useRef<HTMLButtonElement>(null);
   function selectQuote() {
-    const value = selectedText(articleElement.current).trim().slice(0, 4000);
+    const value = cutText(selectedText(articleElement.current).trim(), 4000);
     const range = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null;
     if (value && range && typeof range.getBoundingClientRect === 'function') {
       const box = range.getBoundingClientRect();
@@ -794,7 +795,7 @@ export const MessageBubble = memo(function MessageBubble({
     if (!quote) return;
     const clear = () => setQuote('');
     const selectionChanged = () => {
-      if (selectedText(articleElement.current).trim().slice(0, 4000) !== quote) clear();
+      if (cutText(selectedText(articleElement.current).trim(), 4000) !== quote) clear();
     };
     window.addEventListener('scroll', clear, true);
     window.addEventListener('resize', clear);

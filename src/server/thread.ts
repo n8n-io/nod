@@ -94,6 +94,7 @@ import {
   ownerTaskSources,
 } from './communication.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
+import { cutText } from '../shared/cut-text.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
 const queue = 'thread-drain';
@@ -1790,7 +1791,7 @@ async function scheduleRunNotice(
   return presentationSchema.parse({
     version: 1,
     type: 'schedule-run',
-    title: row.title.slice(0, 120).replace(/[\uD800-\uDBFF]$/, ''),
+    title: cutText(row.title, 120),
     sources: [],
     scheduleId: row.scheduleId,
     revision: row.revision,

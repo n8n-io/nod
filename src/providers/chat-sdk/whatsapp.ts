@@ -29,6 +29,7 @@ import type { ChannelLinkStatus } from '../../shared/contracts.ts';
 import { contactAttachment, locationAttachment } from './content.ts';
 import { whatsappText } from './format.ts';
 import { contactCards, sharedLocation } from '../../shared/channel-content.ts';
+import { cutText } from '../../shared/cut-text.ts';
 import { errorCode } from '../../shared/error-code.ts';
 
 const silent: SocketConfig['logger'] = {
@@ -186,7 +187,7 @@ export function createWhatsAppLinkedTransport(options: {
     channel.allowedSenderIds = otherPhone && otherPhone !== own ? [own, otherPhone] : [own];
     channel.status = 'configured';
     state.accountHandle = `+${own}`;
-    state.accountName = auth.creds.me?.name?.slice(0, 200);
+    state.accountName = auth.creds.me?.name ? cutText(auth.creds.me.name, 200) : undefined;
     return true;
   }
   function drop(reason: WhatsAppDrop['reason'], message?: WAMessage) {
@@ -247,9 +248,9 @@ export function createWhatsAppLinkedTransport(options: {
       return locationAttachment({
         latitude: location.degreesLatitude,
         longitude: location.degreesLongitude,
-        ...('name' in location && location.name ? { name: location.name.slice(0, 200) } : {}),
+        ...('name' in location && location.name ? { name: cutText(location.name, 200) } : {}),
         ...('address' in location && location.address
-          ? { address: location.address.slice(0, 500) }
+          ? { address: cutText(location.address, 500) }
           : {}),
       });
     const contacts = content?.contactMessage
@@ -279,7 +280,7 @@ export function createWhatsAppLinkedTransport(options: {
               ? 'video/mp4'
               : 'application/octet-stream');
     const name =
-      content?.documentMessage?.fileName?.slice(0, 255) ||
+      cutText(content?.documentMessage?.fileName ?? '', 255) ||
       (sticker
         ? 'sticker.webp'
         : image
