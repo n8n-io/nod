@@ -28,7 +28,15 @@ const buttons = ['left', 'middle', 'right'] as const;
 const batchBytes = 64 * 1024;
 const textPiece = 2000;
 const encoder = new TextEncoder();
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const emoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u20e3\ufe0f]/u;
 const revealed = new Set<string>();
+
+function characters(text: string) {
+  return Array.from(graphemes.segment(text), ({ segment }) =>
+    emoji.test(segment) ? [segment] : Array.from(segment),
+  ).flat();
+}
 
 async function post<T = unknown>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   try {
@@ -246,8 +254,8 @@ export function BrowserHandoff({
   }
 
   function retype(next: string) {
-    const before = Array.from(typed.current);
-    const after = Array.from(next);
+    const before = characters(typed.current);
+    const after = characters(next);
     let same = 0;
     while (same < before.length && same < after.length && before[same] === after[same]) same++;
     for (let index = same; index < before.length; index++) queue({ type: 'key', key: 'Backspace' });
