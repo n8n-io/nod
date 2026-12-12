@@ -1142,7 +1142,11 @@ function ImportSkill({
   const broken = found.filter((skill) => skill.problem);
   const words = query.trim().toLowerCase();
   const shown = words
-    ? usable.filter((skill) => `${skill.name ?? ''} ${skill.path}`.toLowerCase().includes(words))
+    ? usable.filter((skill) =>
+        `${skill.name ?? ''} ${skill.name ? skillTitle(skill.name) : ''} ${skill.path}`
+          .toLowerCase()
+          .includes(words),
+      )
     : usable;
   useEffect(() => {
     api<LocalSkill[]>('/api/memory/added-skills/local')
@@ -1792,19 +1796,19 @@ export function Memory({
   const skillArchive =
     stage === 'archive' && skillsSection
       ? (view?.skillArchive ?? []).filter((item) =>
-          matches(`${item.name} ${item.description} ${item.body}`),
+          matches(`${item.name} ${skillTitle(item.name)} ${item.description} ${item.body}`),
         )
       : [];
   const skills =
     stage === 'skills'
       ? (view?.skills ?? []).filter((item) =>
-          matches(`${item.name} ${item.description} ${item.body}`),
+          matches(`${item.name} ${skillTitle(item.name)} ${item.description} ${item.body}`),
         )
       : [];
   const added =
     stage === 'skills'
       ? (view?.addedSkills ?? []).filter((item) =>
-          matches(`${item.name} ${item.description} ${item.body}`),
+          matches(`${item.name} ${skillTitle(item.name)} ${item.description} ${item.body}`),
         )
       : [];
   const visible: NonNullable<Selection>[] =
