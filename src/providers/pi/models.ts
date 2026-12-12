@@ -62,6 +62,7 @@ import { modelContext } from './context.ts';
 import { ModelServiceError, modelServiceError } from '../model-error.ts';
 import {
   antLingModel,
+  miniMaxM4,
   nativeAudioModel,
   openAIModels,
   assistantModelId,
@@ -963,6 +964,11 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         const own = openAIModels(credential?.type === 'api_key' ? credential.region : undefined);
         local = [...local.filter((m) => !own.some(({ id }) => id === m.id)), ...own];
       }
+      if (
+        (provider === 'minimax' || provider === 'minimax-cn') &&
+        !local.some((model) => model.id === 'MiniMax-M4')
+      )
+        local = [...local, miniMaxM4(provider)];
       if (provider === 'openai' && method === 'api_key') {
         const baseUrl = openAIBaseUrl(
           credential?.type === 'api_key' ? credential.region : undefined,
