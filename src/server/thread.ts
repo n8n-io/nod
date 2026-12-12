@@ -32,6 +32,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { PgBoss } from 'pg-boss';
 import type { Pool, PoolClient } from 'pg';
 import { cancellationTransaction, pool, poolSize } from './db.ts';
@@ -1010,8 +1011,7 @@ export async function submitUserMessage(
           previous.audio_caption !== (options.audioCaption ?? null) ||
           previous.reply_to_message_id !== (options.replyToMessageId ?? null) ||
           previous.reply_quote !== (options.replyQuote ?? null) ||
-          JSON.stringify(previous.question_answer) !==
-            JSON.stringify(options.questionAnswer ?? null) ||
+          !isDeepStrictEqual(previous.question_answer, options.questionAnswer ?? null) ||
           Boolean(previous.card_choice) !== Boolean(options.cardChoice) ||
           previous.approval_answer !== (options.approvalAnswer?.approved ?? null) ||
           (options.approvalAnswer && previous.approval_id !== options.approvalAnswer.approvalId) ||

@@ -7057,6 +7057,12 @@ test(
             assert.equal(added.statusCode, 200);
             created.push(added.json().turnId);
             await waitFor(settled(added.json().turnId));
+            const addedRetry = await sendJson({
+              ...written,
+              text: `${choiceAnswerText(picked)}\nSynthetic addition`,
+            });
+            assert.equal(addedRetry.statusCode, 200, addedRetry.body);
+            assert.deepEqual(addedRetry.json(), added.json());
             assert.equal((await shown(added.json().messageId)).cardAnswer, true);
             assert.deepEqual((await shown(combined.id)).choiceAnswer, {
               choiceIds: [picked[0]!.id],
