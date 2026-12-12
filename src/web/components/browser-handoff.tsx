@@ -302,9 +302,9 @@ export function BrowserHandoff({
     if (held) queue({ type: 'mouse', event: 'up', x: held.x, y: held.y, button: held.button });
   }
 
-  function copy() {
+  function copy(cut = false) {
     if (!live || returning || loading) return;
-    const input: BrowserHandoffInput = { type: 'copy' };
+    const input: BrowserHandoffInput = { type: 'copy', ...(cut ? { cut } : {}) };
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       let resolve!: (value: Blob) => void;
       let reject!: (reason: unknown) => void;
@@ -355,7 +355,7 @@ export function BrowserHandoff({
         return;
       }
       event.preventDefault();
-      if (letter === 'c' && !event.shiftKey) return copy();
+      if ((letter === 'c' || letter === 'x') && !event.shiftKey) return copy(letter === 'x');
       return queue({ type: 'key', key: `Control+${event.shiftKey ? 'Shift+' : ''}${letter}` });
     }
     if (namedKeys.has(event.key)) {
