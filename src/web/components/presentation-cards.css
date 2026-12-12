@@ -529,7 +529,7 @@ a.card-row {
   letter-spacing: -0.01em;
 }
 .card-times sup {
-  margin-left: 1px;
+  margin-left: 4px;
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 500;

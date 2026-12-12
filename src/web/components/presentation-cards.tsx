@@ -542,7 +542,8 @@ function mostCommon(values: Array<string | undefined>) {
 function RouteLine({ item, usualDate }: { item: Item; usualDate?: string }) {
   const route = item.route!;
   const timed = Boolean(route.from.time && route.to.time);
-  const nextDay = Boolean(route.to.note && route.from.note && route.to.note !== route.from.note);
+  const arrivalDate =
+    route.from.note && route.to.note !== route.from.note ? route.to.note : undefined;
   const otherDate = route.from.note && route.from.note !== usualDate ? route.from.note : undefined;
   const places = `${route.from.place} → ${route.to.place}`;
   const via = route.middle && !item.valueSub ? `via ${route.middle.join(', ')}` : undefined;
@@ -555,7 +556,7 @@ function RouteLine({ item, usualDate }: { item: Item; usualDate?: string }) {
               {route.from.time}
               <span className="card-dash"> – </span>
               {route.to.time}
-              {nextDay && <sup>+1</sup>}
+              {arrivalDate && <sup>{arrivalDate}</sup>}
             </>
           ) : (
             places
