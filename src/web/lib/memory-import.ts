@@ -19,18 +19,22 @@ export type ImportedNote = { area: MemoryArea; text: string };
 
 export function parseMemoryImport(text: string): ImportedNote[] {
   let area: MemoryArea = 'about';
+  let hasBullets = false;
   const rows = text.split(/\r?\n/).flatMap((row) => {
     const heading = /^#{1,6}\s+(.+?)[\s:#]*$/.exec(row);
     if (heading) {
       area = headings.get(heading[1]!.toLowerCase()) ?? 'about';
       return [];
     }
-    const bullet = /^(?:[-*•]|\d+[.)])\s+(.*\S)/.exec(row);
-    const line = (bullet?.[1] ?? row).replace(/\s+/g, ' ').trim();
+    const bullet = /^(?:[-*•]|\d+[.)])(?:\s+|$)/.exec(row);
+    if (bullet) hasBullets = true;
+    const line = row
+      .slice(bullet?.[0].length ?? 0)
+      .replace(/\s+/g, ' ')
+      .trim();
     return line && !line.startsWith('```') && line.length <= noteChars
       ? [{ area, text: line, bullet: !!bullet }]
       : [];
   });
-  const bullets = rows.some((row) => row.bullet);
-  return rows.flatMap(({ bullet, ...note }) => (bullet || !bullets ? [note] : []));
+  return rows.flatMap(({ bullet, ...note }) => (bullet || !hasBullets ? [note] : []));
 }
