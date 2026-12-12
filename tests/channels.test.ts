@@ -1783,6 +1783,44 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
   );
 });
 
+test('Telegram keeps a long table as rows in every part of a split reply', async (t) => {
+  const texts: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const target = input instanceof Request ? input.url : String(input);
+    if (target.endsWith('/getMe'))
+      return Response.json({
+        ok: true,
+        result: { id: 987, is_bot: true, first_name: 'Fixture', username: 'fixture_bot' },
+      });
+    assert.ok(target.endsWith('/sendMessage'));
+    texts.push(String(JSON.parse(String(init?.body)).text));
+    return Response.json({
+      ok: true,
+      result: { message_id: texts.length + 500, date: 1, chat: { id: 123456, type: 'private' } },
+    });
+  });
+  const empty = { rows: [], rowCount: 0 };
+  const pool = {
+    query: async () => empty,
+    connect: async () => ({ query: async () => empty, release() {} }),
+    on() {},
+    end: async () => {},
+  } as unknown as pg.Pool;
+  const transport = createChatSdkTransport(pool, fixtureEnv);
+  const rows = Array.from({ length: 300 }, (_, index) => `| Hotel ${index} | €${100 + index} |`);
+  await transport.post({
+    channelId: 'telegram',
+    accountId: '987',
+    threadId: 'telegram:123456',
+    text: `Options:\n\n| Hotel | Price |\n| --- | --- |\n${rows.join('\n')}`,
+  });
+  assert.ok(texts.length > 1);
+  for (const text of texts) assert.ok(!text.includes('\\|'), text);
+  const delivered = texts.join('\n\n');
+  for (let index = 0; index < 300; index++)
+    assert.ok(delivered.includes(`*Hotel ${index}*\n• Price: €${100 + index}`), String(index));
+});
+
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
   const acknowledgements: Record<string, unknown>[] = [];
   const edits: Array<{ chat_id: number; reply_markup: { inline_keyboard: unknown[][] } }> = [];

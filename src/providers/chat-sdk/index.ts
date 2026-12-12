@@ -383,8 +383,26 @@ function chunks(text: string, limit = telegramTextLimit) {
     cut = boundary || cut;
     const last = rest.charCodeAt(cut - 1);
     if (last >= 0xd800 && last <= 0xdbff) cut--;
-    parts.push(rest.slice(0, cut).trimEnd());
-    rest = rest.slice(cut).trimStart();
+    const part = rest.slice(0, cut).trimEnd();
+    const next = rest.slice(cut);
+    parts.push(part);
+    rest = next.trimStart();
+    const lines = part.split('\n');
+    const head = lines.findLastIndex(
+      (line, index) =>
+        index > 0 &&
+        lines[index - 1]!.includes('|') &&
+        /^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+(?:[ \t]*:?-+:?[ \t]*)?$/.test(line),
+    );
+    const header = lines.slice(head - 1, head + 1).join('\n');
+    if (
+      head > 0 &&
+      head < lines.length - 1 &&
+      lines.slice(head + 1).every((line) => line.trim()) &&
+      /^[ \t]*\n?[ \t]*\S/.test(next) &&
+      header.length < limit / 4
+    )
+      rest = `${header}\n${rest}`;
   }
   return rest ? [...parts, rest] : parts;
 }
