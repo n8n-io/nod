@@ -22,7 +22,11 @@ import {
   type ModelSelection,
   type WorkUsage,
 } from '../shared/models.ts';
-import { scheduleLateAfterMs } from '../shared/presentation.ts';
+import {
+  presentationSchema,
+  presentationText,
+  scheduleLateAfterMs,
+} from '../shared/presentation.ts';
 import { shorten } from '../shared/text.ts';
 import { activeThreadSql } from './history.ts';
 import { waitingTurnSql } from './turn-chain.ts';
@@ -54,7 +58,7 @@ const runTurn = `JOIN LATERAL (
 const runColumns = `r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "turnId",
   r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
   u.status,u.error,r.observation,r.observed_at AS "observedAt",
-  m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
+  m.id AS "messageId",m.text AS "messageText",m.presentation AS "messagePresentation",files.id AS "attachmentMessageId",
   (u.status='succeeded' AND u.error IS NULL AND r.observation IS NULL AND NOT EXISTS (
     SELECT 1 FROM turns st JOIN messages sm ON sm.turn_id=st.id AND sm.owner_id=st.owner_id
     WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id) AND sm.role='assistant'
@@ -62,7 +66,7 @@ const runColumns = `r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "tur
   to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"`;
 const runJoins = `${runTurn}
   LEFT JOIN LATERAL (
-    SELECT m.id,left(m.text,4000) AS text
+    SELECT m.id,left(m.text,4000) AS text,m.presentation
     FROM turns st JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id
     WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
       AND m.role='assistant' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
@@ -227,6 +231,7 @@ interface RunRow {
   error: string | null;
   messageId: string | null;
   messageText: string | null;
+  messagePresentation: unknown;
   attachmentMessageId: string | null;
   quiet: boolean;
   cursorAt: string;
@@ -267,6 +272,8 @@ function scheduleAnalytics(row: ScheduleRow) {
 }
 
 function runValue(row: RunRow): ScheduleRun {
+  const card = row.messageText ? undefined : presentationSchema.safeParse(row.messagePresentation);
+  const text = (card?.success && presentationText(card.data).slice(0, 4000)) || row.messageText;
   return {
     id: row.id,
     scheduleId: row.scheduleId,
@@ -281,8 +288,8 @@ function runValue(row: RunRow): ScheduleRun {
       ? { ...row.observation, checkedAt: row.observedAt!.toISOString() }
       : null,
     messageId: row.messageId,
-    messagePreview: row.messageText && preview(row.messageText),
-    messageText: row.messageText,
+    messagePreview: text && preview(text),
+    messageText: text,
     attachmentMessageId: row.attachmentMessageId,
     quiet: row.quiet,
   };
