@@ -23,6 +23,7 @@ import {
   mergeOwnerInstructions,
   validateOwnerInstructions,
 } from '../src/server/owner-instructions.ts';
+import { createSchedules } from '../src/server/schedules.ts';
 import {
   readSchedule,
   scheduleExpression,
@@ -4253,3 +4254,37 @@ test(
     assert.ok(startedTask);
   },
 );
+
+test('a refused cron says which field is wrong', async () => {
+  const { PgBoss } = await import('pg-boss');
+  const schedules = createSchedules({
+    pool: {
+      query: async () => {
+        throw new Error('A refused schedule must not reach the database.');
+      },
+    } as unknown as pg.Pool,
+    ownerId: randomUUID(),
+    scheduler: new PgBoss('postgres://fixture@127.0.0.1:1/none'),
+    enqueueTurn: async () => {
+      throw new Error('A refused schedule must not start a run.');
+    },
+    refresh: () => {},
+  } as unknown as Parameters<typeof createSchedules>[0]);
+  const create = (cron: string) =>
+    schedules.create({
+      title: 'Synthetic schedule',
+      prompt: 'Synthetic reminder.',
+      kind: 'recurring',
+      cron,
+      timeZone: 'Europe/Berlin',
+    });
+  for (const [cron, reason] of [
+    ['61 9 * * *', 'Constraint error, got value 61 expected range 0-59'],
+    ['0 25 * * *', 'Constraint error, got value 25 expected range 0-23'],
+    ['x 9 * * *', 'Invalid characters, got value: x'],
+  ])
+    await assert.rejects(create(cron), {
+      message: `Check the schedule: ${reason}.`,
+      statusCode: 400,
+    });
+});

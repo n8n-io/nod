@@ -320,8 +320,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         throw invalid('Use a five-field cron schedule for recurring work.');
       try {
         scheduler.previewSchedule(input.cron, { tz: input.timeZone, count: 1 });
-      } catch {
-        throw invalid('Check the schedule and time zone.');
+      } catch (error) {
+        const reason = error instanceof Error ? error.message.trim() : '';
+        throw invalid(
+          reason
+            ? `Check the schedule: ${shorten(reason, 200)}.`
+            : 'Check the schedule and time zone.',
+        );
       }
     }
   }
