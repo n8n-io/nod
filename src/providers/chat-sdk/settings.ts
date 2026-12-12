@@ -140,6 +140,66 @@ export function createChatSdkSetupVerifier(
   return {
     async verify(provider, input): ReturnType<ChannelSetupVerifier['verify']> {
       try {
+        if (provider === 'discord') {
+          const parsed = z
+            .object({ botToken: z.string().trim().min(20).max(512) })
+            .strict()
+            .safeParse(input);
+          if (!parsed.success) throw new ChannelSetupFailure('invalid_input');
+          const token = parsed.data.botToken;
+          let response: Response;
+          try {
+            response = await request('https://discord.com/api/v10/users/@me', {
+              headers: { Authorization: `Bot ${token}` },
+              signal: AbortSignal.timeout(15_000),
+              redirect: 'error',
+            });
+          } catch (error) {
+            const reason = unreachable(error);
+            throw new ChannelSetupFailure(
+              'verification_failed',
+              `Discord bot verification could not be reached${reason ? `: ${reason}` : ''}.`,
+            );
+          }
+          if (!response.ok)
+            throw new ChannelSetupFailure(
+              'verification_failed',
+              (
+                await modelServiceError(
+                  response,
+                  'Discord bot verification',
+                  [token],
+                  ['message', 'code'],
+                )
+              ).message,
+            );
+          const account = z
+            .object({
+              id: z.string().regex(/^[1-9]\d{16,19}$/),
+              username: z.string().min(1).max(200),
+              bot: z.literal(true),
+            })
+            .safeParse(await response.json().catch(() => undefined));
+          if (!account.success)
+            throw new ChannelSetupFailure(
+              'verification_failed',
+              'Discord bot verification returned an invalid bot identity.',
+            );
+          return {
+            environment: {
+              DISCORD_ENABLED: 'true',
+              DISCORD_BOT_TOKEN: token,
+              DISCORD_APPLICATION_ID: account.data.id,
+            },
+            summary: {
+              provider,
+              enabled: true,
+              accountName: account.data.username,
+              accountHandle: account.data.id,
+              mode: 'gateway',
+            },
+          };
+        }
         if (provider === 'telegram') {
           const parsed = telegramInput.safeParse(input);
           if (!parsed.success) throw new ChannelSetupFailure('invalid_input');

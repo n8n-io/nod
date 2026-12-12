@@ -146,6 +146,7 @@ const reasons: Record<MemoryArchived['reason'], string> = {
 const channels: Record<string, string> = {
   web: 'Nod web',
   telegram: 'Telegram',
+  discord: 'Discord',
   whatsapp: 'WhatsApp',
 };
 

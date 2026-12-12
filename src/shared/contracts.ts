@@ -423,7 +423,7 @@ export interface Preferences {
   proactivePaused: boolean;
   localFilesEnabled: boolean;
 }
-export type ChannelProvider = 'telegram' | 'whatsapp';
+export type ChannelProvider = 'telegram' | 'whatsapp' | 'discord';
 export interface ChannelLinkStatus {
   pairingId?: string;
   state:
@@ -448,7 +448,7 @@ export interface ChannelSetupSummary {
   managed?: boolean;
   accountName?: string;
   accountHandle?: string;
-  mode?: 'polling' | 'webhook' | 'linked';
+  mode?: 'polling' | 'webhook' | 'linked' | 'gateway';
   connectionState?: ChannelLinkStatus['state'];
   webhookStatus?: 'registered' | 'manual_setup' | 'registration_pending';
   webhookUrl?: string;

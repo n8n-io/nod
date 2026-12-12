@@ -11,7 +11,7 @@ type ChannelState = {
   available?: boolean;
 };
 
-const phoneChannels: ChannelProvider[] = ['telegram', 'whatsapp'];
+const phoneChannels: ChannelProvider[] = ['telegram', 'whatsapp', 'discord'];
 
 export function channelConnected(channel: ChannelState) {
   return channel.status === 'configured' && channel.ownerLinked && channel.available !== false;
@@ -130,7 +130,7 @@ export function createPhoneOffer(dependencies: {
   function registerRoutes(app: FastifyInstance) {
     app.post('/api/phone-offer', async (request) => {
       const { choice } = z
-        .object({ choice: z.enum(['telegram', 'whatsapp', 'not_now']) })
+        .object({ choice: z.enum(['telegram', 'whatsapp', 'discord', 'not_now']) })
         .strict()
         .parse(request.body);
       await answer(choice);

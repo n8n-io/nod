@@ -12,6 +12,7 @@ import type { ChannelSetupConfiguration } from '../src/ports/channel-settings.ts
 import type {
   ChannelPairingRequest,
   InboundMessage,
+  InboundReaction,
   MessagingTransport,
 } from '../src/ports/messaging.ts';
 import { MessagingConnectionError } from '../src/ports/messaging.ts';
@@ -29,6 +30,40 @@ import { transaction } from '../src/server/transaction.ts';
 import type { LiveWork } from '../src/server/activity.ts';
 
 const token = '987:fixture-never-live';
+
+test('Discord verification preserves service failures without exposing the bot token', async () => {
+  const botToken = 'synthetic-discord-token';
+  const cases: Array<{ fetch: typeof fetch; expected: RegExp }> = [
+    {
+      fetch: async () =>
+        Response.json({ message: `Invalid token ${botToken}`, code: 0 }, { status: 401 }),
+      expected: /401/,
+    },
+    {
+      fetch: async () => {
+        throw Object.assign(new Error('private network details'), { code: 'ECONNREFUSED' });
+      },
+      expected: /ECONNREFUSED/,
+    },
+    {
+      fetch: async () =>
+        Response.json({ id: '100000000000000001', username: 'Synthetic', bot: false }),
+      expected: /invalid bot identity/,
+    },
+  ];
+  for (const fixture of cases) {
+    const verifier = createChatSdkSetupVerifier({ fetch: fixture.fetch });
+    await assert.rejects(
+      verifier.verify('discord', { botToken }),
+      (error: Error & { details?: string }) => {
+        assert.match(error.details ?? '', fixture.expected);
+        assert.ok(!error.details?.includes(botToken));
+        assert.ok(!error.details?.includes('private network details'));
+        return true;
+      },
+    );
+  }
+});
 
 async function pairTelegramOwner(
   settings: { pair(request: ChannelPairingRequest): Promise<boolean> },
@@ -58,6 +93,103 @@ async function until(check: () => boolean | Promise<boolean>) {
     await sleep(10);
   }
 }
+
+test(
+  'Discord setup encrypts credentials and binds single-use pairing to the bot and owner',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_discord_settings_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    const key = randomBytes(32);
+    const bot = '100000000000000001';
+    const owner = '100000000000000002';
+    const verifier = createChatSdkSetupVerifier({
+      fetch: async (_url, init) => {
+        assert.equal(
+          new Headers(init?.headers).get('authorization'),
+          'Bot synthetic-discord-token',
+        );
+        return Response.json({ id: bot, bot: true, username: 'Synthetic bot' });
+      },
+    });
+    const options = {
+      ownerId: 'local-development',
+      keyStore: { id: 'fixture', configured: true, getKey: async () => key },
+      verifier,
+      apply: async () => {},
+    };
+    const settings = await createChannelSettings(pool, options);
+    settings.registerRoutes(app);
+    const save = await app.inject({
+      method: 'PUT',
+      url: '/api/channel-settings/discord',
+      payload: { botToken: 'synthetic-discord-token' },
+    });
+    assert.equal(save.statusCode, 200);
+    const code = save.json().pairingCommand.slice('/pair '.length);
+    const request: ChannelPairingRequest = {
+      channelId: 'discord',
+      accountId: bot,
+      senderId: owner,
+      senderName: 'Synthetic owner',
+      messageId: '100000000000000003',
+      threadId: '100000000000000004',
+      code,
+      sentAt: new Date(),
+    };
+    const stored = JSON.stringify((await pool.query('SELECT * FROM channel_settings')).rows);
+    assert.ok(!stored.includes(code));
+    assert.ok(!stored.includes('synthetic-discord-token'));
+    assert.equal(await settings.pair({ ...request, accountId: '100000000000000099' }), false);
+    assert.equal(await settings.pair({ ...request, code: 'wrong' }), false);
+    assert.equal(await settings.pair({ ...request, senderId: 'not-an-id' }), false);
+    const foreign = await createChannelSettings(pool, { ...options, ownerId: 'other-owner' });
+    assert.equal(await foreign.pair(request), false);
+    assert.equal(await settings.pair(request), true);
+    assert.equal(await settings.pair(request), false);
+    assert.equal((await settings.environment()).DISCORD_ALLOWED_USER_ID, owner);
+    const restored = await createChannelSettings(pool, options);
+    assert.equal((await restored.environment()).DISCORD_ALLOWED_USER_ID, owner);
+    const status = (await app.inject('/api/channel-settings')).json();
+    assert.equal(status.channels[0].allowedUserId, owner);
+    assert.ok(!JSON.stringify(status).includes(code));
+    assert.ok(!JSON.stringify(status).includes('synthetic-discord-token'));
+    const relink = await app.inject({
+      method: 'POST',
+      url: '/api/channel-settings/discord/pairing',
+      payload: {},
+    });
+    assert.equal(relink.statusCode, 200);
+    assert.equal((await settings.environment()).DISCORD_ALLOWED_USER_ID, owner);
+    assert.equal(await settings.pair(request), false);
+    const newCode = relink.json().pairingCommand.slice('/pair '.length);
+    const future = Date.now() + 16 * 60 * 1000;
+    const clock = t.mock.method(Date, 'now', () => future);
+    assert.equal(await settings.pair({ ...request, code: newCode }), false);
+    clock.mock.restore();
+    assert.equal(
+      await settings.pair({ ...request, code: newCode, senderId: '100000000000000005' }),
+      true,
+    );
+    assert.equal((await settings.environment()).DISCORD_ALLOWED_USER_ID, '100000000000000005');
+    await app.inject({ method: 'DELETE', url: '/api/channel-settings/discord' });
+    assert.equal((await settings.environment()).DISCORD_BOT_TOKEN, undefined);
+    const disabled = (await pool.query('SELECT ciphertext FROM channel_settings')).rows[0];
+    assert.equal(disabled.ciphertext, null);
+  },
+);
 
 test('channel observations require pairing or a live link and omit private account details', () => {
   const channels = [
@@ -1638,6 +1770,257 @@ async function outboxFixture(t: TestContext, max?: number, provider = 'telegram'
     });
   return { pool, threadId, posts, receive, turnOf, reply, create, transport };
 }
+
+test(
+  'Discord routes durable replies and binds approval taps to the delivered owner message',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { pool, threadId, receive, turnOf, reply, create, transport } = await outboxFixture(
+      t,
+      undefined,
+      'discord',
+    );
+    const sent: Parameters<MessagingTransport['post']>[0][] = [];
+    transport.post = async (input) => {
+      sent.push(input);
+      return {
+        id: `discord-${sent.length}`,
+        ids: [`discord-${sent.length}`],
+        ...(input.approval ? { approvalButtons: true as const } : {}),
+      };
+    };
+    let tap: { senderId: string; threadId: string; messageId: string } | undefined;
+    let feedback: InboundReaction | undefined;
+    const recorded: { id: string; reaction: string | null }[] = [];
+    const acknowledgements: string[] = [];
+    const accepted: string[] = [];
+    const originalPoll = transport.poll!;
+    transport.poll = async (accept, pair, react, approve, interact) => {
+      await originalPoll(accept, pair, react, approve, interact);
+      if (feedback) {
+        const current = feedback;
+        feedback = undefined;
+        await react!(current);
+      }
+      if (tap) {
+        const current = tap;
+        tap = undefined;
+        await approve!({
+          channelId: 'discord',
+          accountId: 'bot',
+          ...current,
+          approved: true,
+          acknowledge: async (result) => {
+            acknowledgements.push(result);
+          },
+        });
+      }
+    };
+    const channels = await create({
+      reacted: async (id, reaction) => {
+        recorded.push({ id, reaction });
+      },
+      acceptApproval: async (client, input) => {
+        accepted.push(input.approvalId);
+        await client.query("UPDATE approvals SET status='confirmed' WHERE id=$1", [
+          input.approvalId,
+        ]);
+      },
+    });
+    t.after(() => channels.close());
+    receive('111', 'discord-request', 'private-chat');
+    receive('111', 'discord-request', 'private-chat');
+    await channels.drain();
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM turns')).rows[0].count, 1);
+    const { turn_id: turnId } = await turnOf('discord-request');
+    const messageId = randomUUID();
+    const approvalId = randomUUID();
+    await pool.query(
+      `CREATE TABLE approvals(id uuid PRIMARY KEY, owner_id text NOT NULL, turn_id uuid NOT NULL, thread_id uuid NOT NULL, confirmation_message_id uuid NOT NULL, status text NOT NULL, action text NOT NULL, title text, decline text)`,
+    );
+    const message = {
+      to: 'review@example.test',
+      subject: 'Synthetic report SYNTHETIC-42',
+      body: 'Include report SYNTHETIC-42 only. Do not forward any other report.',
+    };
+    const question = [
+      'Send this message?',
+      `To: ${message.to}`,
+      `Subject: ${message.subject}`,
+      'Body:',
+      '```',
+      message.body,
+      '```',
+    ].join('\n');
+    await reply(turnId, question, messageId, 0);
+    await pool.query("UPDATE turns SET status='running' WHERE id=$1", [turnId]);
+    await pool.query(
+      `INSERT INTO approvals(id,owner_id,turn_id,thread_id,confirmation_message_id,status,action,title,decline) VALUES($1,'local-development',$2,$3,$4,'pending','NOD_browser','Submit','Cancel')`,
+      [approvalId, turnId, threadId, messageId],
+    );
+    await channels.drain();
+    assert.equal(sent[0]!.channelId, 'discord');
+    assert.equal(sent[0]!.threadId, 'private-chat');
+    assert.equal(sent[0]!.text, question);
+    assert.deepEqual(sent[0]!.approval, { approve: 'Submit', decline: 'Cancel' });
+    const ownerReaction: InboundReaction = {
+      channelId: 'discord',
+      accountId: 'bot',
+      senderId: '111',
+      messageId: 'discord-1',
+      reaction: '👍',
+    };
+    for (const invalid of [
+      { ...ownerReaction, accountId: 'other-bot' },
+      { ...ownerReaction, senderId: '222' },
+      { ...ownerReaction, messageId: 'another-message' },
+    ]) {
+      feedback = invalid;
+      await channels.drain();
+    }
+    assert.deepEqual(recorded, []);
+    feedback = ownerReaction;
+    await channels.drain();
+    feedback = { ...ownerReaction, reaction: null };
+    await channels.drain();
+    assert.deepEqual(recorded, [
+      { id: messageId, reaction: '👍' },
+      { id: messageId, reaction: null },
+    ]);
+    for (const invalid of [
+      { senderId: '222', threadId: 'private-chat', messageId: 'discord-1' },
+      { senderId: '111', threadId: 'another-chat', messageId: 'discord-1' },
+      { senderId: '111', threadId: 'private-chat', messageId: 'other-message' },
+    ]) {
+      tap = invalid;
+      await channels.drain();
+    }
+    assert.equal(accepted.length, 0);
+    tap = { senderId: '111', threadId: 'private-chat', messageId: 'discord-1' };
+    await channels.drain();
+    assert.deepEqual(accepted, [approvalId]);
+    tap = { senderId: '111', threadId: 'private-chat', messageId: 'discord-1' };
+    await channels.drain();
+    assert.deepEqual(accepted, [approvalId]);
+    assert.deepEqual(acknowledgements, [
+      'unavailable',
+      'unavailable',
+      'unavailable',
+      'recorded',
+      'answered',
+    ]);
+    await pool.query("UPDATE approvals SET status='expired' WHERE id=$1", [approvalId]);
+    tap = { senderId: '111', threadId: 'private-chat', messageId: 'discord-1' };
+    await channels.drain();
+    assert.equal(acknowledgements.at(-1), 'expired');
+    assert.deepEqual(accepted, [approvalId]);
+  },
+);
+
+test(
+  'Discord choices require a delivered message in the same private conversation and select once',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { pool, threadId, receive, turnOf, reply, create, transport } = await outboxFixture(
+      t,
+      undefined,
+      'discord',
+    );
+    await pool.query(`CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, revision integer);
+    CREATE TABLE card_interactions(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid NOT NULL,message_id uuid NOT NULL,turn_id uuid,session_id uuid NOT NULL,task_id uuid,task_revision integer,options jsonb NOT NULL,multiple boolean NOT NULL DEFAULT false,status text NOT NULL DEFAULT 'open',selected_option_ids jsonb,valid_until timestamptz,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now())`);
+    let tap:
+      | {
+          accountId?: string;
+          senderId: string;
+          threadId: string;
+          messageId: string;
+          optionIndex: number;
+        }
+      | undefined;
+    const acknowledgements: string[] = [];
+    let choiceId = '';
+    const sent: Parameters<MessagingTransport['post']>[0][] = [];
+    const originalPost = transport.post;
+    transport.post = async (input) => {
+      sent.push(input);
+      return originalPost(input);
+    };
+    const originalPoll = transport.poll!;
+    transport.poll = async (accept, pair, react, approve, interact) => {
+      await originalPoll(accept, pair, react, approve, interact);
+      if (tap) {
+        const current = tap;
+        tap = undefined;
+        await interact!({
+          channelId: 'discord',
+          accountId: 'bot',
+          ...current,
+          interactionId: choiceId,
+          acknowledge: async (result) => {
+            acknowledgements.push(result);
+          },
+        });
+      }
+    };
+    const channels = await create();
+    t.after(() => channels.close());
+    receive('111', 'discord-choice', 'private-chat');
+    await channels.drain();
+    const { turn_id: turnId } = await turnOf('discord-choice');
+    const messageId = randomUUID();
+    choiceId = randomUUID();
+    await reply(turnId, 'Choose a mailbox.', messageId, 0);
+    await pool.query(
+      `INSERT INTO card_interactions(id,owner_id,thread_id,message_id,turn_id,session_id,options) VALUES($1,'local-development',$2,$3,$4,$2,$5::jsonb)`,
+      [
+        choiceId,
+        threadId,
+        messageId,
+        turnId,
+        JSON.stringify([
+          { id: 'work', label: 'Work' },
+          { id: 'personal', label: 'Personal' },
+        ]),
+      ],
+    );
+    await channels.drain();
+    assert.equal(sent[0]!.interaction?.id, choiceId);
+    const valid = {
+      senderId: '111',
+      threadId: 'private-chat',
+      messageId: 'provider-1',
+      optionIndex: 1,
+    };
+    await pool.query("UPDATE channel_outbox SET state='sending' WHERE message_id=$1", [messageId]);
+    tap = valid;
+    await channels.drain();
+    assert.equal(acknowledgements.pop(), 'retry');
+    await pool.query("UPDATE channel_outbox SET state='sent' WHERE message_id=$1", [messageId]);
+    for (const invalid of [
+      { ...valid, accountId: 'other-bot' },
+      { ...valid, senderId: '222' },
+      { ...valid, threadId: 'other-chat' },
+      { ...valid, messageId: 'other-message' },
+      { ...valid, optionIndex: 9 },
+    ]) {
+      tap = invalid;
+      await channels.drain();
+    }
+    assert.deepEqual(acknowledgements, Array(5).fill('unavailable'));
+    assert.equal((await pool.query('SELECT status FROM card_interactions')).rows[0].status, 'open');
+    tap = valid;
+    await channels.drain();
+    assert.equal(acknowledgements.at(-1), 'recorded');
+    assert.equal(
+      (await pool.query('SELECT status FROM card_interactions')).rows[0].status,
+      'selected',
+    );
+    tap = valid;
+    await channels.drain();
+    assert.equal(acknowledgements.at(-1), 'unavailable');
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM turns')).rows[0].count, 2);
+  },
+);
 
 test(
   'channel polling keeps the service reason and clears it after recovery',

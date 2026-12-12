@@ -1,0 +1,32 @@
+.discord-setup,
+.discord-setup form,
+.discord-pairing {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.discord-setup ol {
+  display: grid;
+  gap: 12px;
+  padding-left: 24px;
+  list-style: decimal;
+}
+
+.discord-setup ol,
+.discord-setup p,
+.discord-pairing a {
+  font-size: var(--text-control);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.discord-setup a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.discord-setup .button {
+  justify-self: start;
+}

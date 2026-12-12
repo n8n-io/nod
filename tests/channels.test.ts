@@ -51,6 +51,493 @@ import { contactAttachment } from '../src/providers/chat-sdk/content.ts';
 import { gzipSync } from 'node:zlib';
 import { decodeSticker } from '../src/web/lib/sticker.ts';
 import { runProcess } from '../src/providers/process.ts';
+import { createDiscordTransport } from '../src/providers/chat-sdk/discord.ts';
+import { Client, ChannelType, Events } from 'discord.js';
+import type {
+  InboundApproval,
+  InboundInteraction,
+  InboundReaction,
+  ChannelPairingRequest,
+} from '../src/ports/messaging.ts';
+
+const discordBot = '100000000000000001';
+const discordOwner = '100000000000000002';
+const discordDM = '100000000000000003';
+function discordFixture(allowedUserId: string | undefined = discordOwner) {
+  const calls: Array<{
+    path: string;
+    data?: { body?: Record<string, unknown>; signal?: AbortSignal; files?: unknown[] };
+  }> = [];
+  let recipient = discordOwner;
+  let sendFailure: unknown;
+  let destroyed = false;
+  const client = Object.assign(new EventEmitter(), {
+    user: { id: discordBot },
+    login: async () => {
+      client.emit(Events.ClientReady);
+      return 'synthetic';
+    },
+    destroy: async () => {
+      destroyed = true;
+    },
+    channels: {
+      fetch: async (id: string) => ({ id, type: ChannelType.DM, recipientId: recipient }),
+    },
+    rest: {
+      post: async (path: string, data?: (typeof calls)[number]['data']) => {
+        calls.push({ path, data });
+        if (sendFailure) throw sendFailure;
+        return { id: String(100000000000000010n + BigInt(calls.length)) };
+      },
+      put: async (path: string, data?: (typeof calls)[number]['data']) => {
+        calls.push({ path, data });
+      },
+    },
+  });
+  const transport = createDiscordTransport({
+    enabled: true,
+    token: 'synthetic-discord-token',
+    accountId: discordBot,
+    allowedUserId,
+    createClient: () => client as unknown as Client,
+  });
+  function message(
+    content: string,
+    sender = discordOwner,
+    type = ChannelType.DM,
+    attachments = new Map(),
+    id = '100000000000000004',
+  ) {
+    return {
+      id,
+      content,
+      channelId: discordDM,
+      channel: { type },
+      author: { id: sender, bot: false, username: 'Synthetic' },
+      createdAt: new Date(),
+      attachments,
+    };
+  }
+  return {
+    client,
+    transport,
+    calls,
+    message,
+    setRecipient: (id: string) => {
+      recipient = id;
+    },
+    failSend: (error: unknown) => {
+      sendFailure = error;
+    },
+    destroyed: () => destroyed,
+  };
+}
+
+test('Discord Gateway accepts only owner DMs, keeps reply references and never inspects stranger files', async () => {
+  const f = discordFixture();
+  const messages: InboundMessage[] = [];
+  const accept = async (message: InboundMessage) => {
+    messages.push(message);
+  };
+  try {
+    await f.transport.poll!(accept);
+    const forbiddenFiles = {
+      values() {
+        throw new Error('Untrusted attachments were inspected');
+      },
+    };
+    for (const event of [
+      { ...f.message('stranger', '100000000000000099'), attachments: forbiddenFiles },
+      f.message('guild', discordOwner, ChannelType.GuildText),
+      f.message('group', discordOwner, ChannelType.GroupDM),
+      { ...f.message('bot'), author: { id: discordOwner, bot: true } },
+      { ...f.message('webhook'), webhookId: '100000000000000098' },
+    ])
+      f.client.emit(Events.MessageCreate, event);
+    f.client.emit(Events.MessageCreate, {
+      ...f.message('hello'),
+      reference: { messageId: '100000000000000008' },
+    });
+    await f.transport.poll!(accept);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0]!.text, 'hello');
+    assert.equal(messages[0]!.replyToMessageId, '100000000000000008');
+    assert.equal(f.transport.channels[0]!.error, undefined);
+    f.client.emit(Events.ShardDisconnect);
+    assert.equal(f.transport.channels[0]!.available, false);
+    f.client.emit(Events.ShardResume);
+    assert.equal(f.transport.channels[0]!.available, true);
+  } finally {
+    await f.transport.close();
+  }
+  assert.equal(f.destroyed(), true);
+  f.client.emit(Events.MessageCreate, f.message('after close'));
+  await f.transport.poll!(accept);
+  assert.equal(messages.length, 1);
+});
+
+test('Discord queues pairing separately and switches owner only after the saved link', async () => {
+  const f = discordFixture();
+  const messages: InboundMessage[] = [];
+  const pairs: ChannelPairingRequest[] = [];
+  const accept = async (message: InboundMessage) => {
+    messages.push(message);
+  };
+  const pair = async (request: ChannelPairingRequest) => {
+    pairs.push(request);
+  };
+  try {
+    await f.transport.poll!(accept, pair);
+    f.client.emit(Events.MessageCreate, f.message(`/pair ${'a'.repeat(32)}`, '100000000000000099'));
+    f.client.emit(Events.MessageCreate, f.message('still stranger', '100000000000000099'));
+    await f.transport.poll!(accept, pair);
+    assert.equal(pairs.length, 1);
+    assert.equal(messages.length, 0);
+    assert.deepEqual(f.transport.channels[0]!.allowedSenderIds, [discordOwner]);
+    f.transport.link!(pairs[0]!);
+    f.client.emit(Events.MessageCreate, f.message('new owner', '100000000000000099'));
+    f.client.emit(Events.MessageCreate, f.message('old owner'));
+    await f.transport.poll!(accept, pair);
+    assert.deepEqual(
+      messages.map((message) => message.text),
+      ['new owner'],
+    );
+  } finally {
+    await f.transport.close();
+  }
+});
+
+test('Discord acknowledges owner buttons before delivery and retires recorded or expired questions', async () => {
+  const f = discordFixture();
+  const approvals: InboundApproval[] = [];
+  const interactions: InboundInteraction[] = [];
+  const acknowledged: string[] = [];
+  const makeButton = (customId: string, sender = discordOwner) => ({
+    isButton: () => true,
+    customId,
+    user: { id: sender },
+    channel: { type: ChannelType.DM },
+    channelId: discordDM,
+    message: { id: '100000000000000010' },
+    deferUpdate: async () => {
+      acknowledged.push('deferred');
+    },
+    editReply: async () => {
+      acknowledged.push('retired');
+    },
+    followUp: async () => {
+      acknowledged.push('notice');
+    },
+  });
+  const poll = () =>
+    f.transport.poll!(
+      async () => {},
+      undefined,
+      undefined,
+      async (event) => {
+        approvals.push(event);
+      },
+      async (event) => {
+        interactions.push(event);
+      },
+    );
+  try {
+    await poll();
+    f.client.emit(Events.InteractionCreate, makeButton('nod:approval:yes', '100000000000000099'));
+    f.client.emit(Events.InteractionCreate, makeButton('nod:approval:yes'));
+    f.client.emit(Events.InteractionCreate, makeButton('nod:choice:synthetic-choice:2'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(acknowledged, ['deferred', 'deferred']);
+    await poll();
+    assert.equal(approvals.length, 1);
+    assert.equal(approvals[0]!.approved, true);
+    assert.equal(interactions[0]!.optionIndex, 2);
+    await approvals[0]!.acknowledge('retry');
+    assert.deepEqual(acknowledged, ['deferred', 'deferred', 'notice']);
+    await approvals[0]!.acknowledge('expired');
+    await interactions[0]!.acknowledge('recorded');
+    assert.deepEqual(acknowledged.slice(-3), ['retired', 'notice', 'retired']);
+  } finally {
+    await f.transport.close();
+  }
+});
+
+test('Discord preserves approval content and delivery IDs, disables mentions, binds destinations and does not retry uncertain sends', async () => {
+  const f = discordFixture();
+  const input = {
+    channelId: 'discord',
+    accountId: discordBot,
+    threadId: discordDM,
+    text: [
+      'Send the synthetic report?',
+      'To: review@example.test',
+      'Subject: Synthetic report SYNTHETIC-42',
+      '',
+      'Notify @everyone that only report SYNTHETIC-42 is approved.',
+    ].join('\n'),
+    replyToMessageId: '100000000000000009',
+  };
+  try {
+    await f.transport.poll!(async () => {});
+    const posted = await f.transport.post({
+      ...input,
+      approval: { approve: 'Approve', decline: 'Cancel' },
+    });
+    assert.equal(posted.approvalButtons, true);
+    assert.equal(f.calls[0]!.data?.body?.content, input.text);
+    assert.deepEqual(f.calls[0]!.data?.body?.allowed_mentions, { parse: [], replied_user: false });
+    assert.deepEqual(f.calls[0]!.data?.body?.message_reference, {
+      message_id: input.replyToMessageId,
+      fail_if_not_exists: false,
+    });
+    const text = `\`\`\`ts\n${'x'.repeat(4500)}\n\`\`\``;
+    const split = await f.transport.post({
+      ...input,
+      text,
+      approval: { approve: 'Approve', decline: 'Cancel' },
+    });
+    assert.equal(split.ids!.length, 3);
+    assert.equal(split.approvalButtons, undefined);
+    for (const call of f.calls.slice(1)) {
+      const content = call.data!.body!.content as string;
+      assert.ok(content.length <= 2000);
+      assert.equal((content.match(/```/g) ?? []).length % 2, 0);
+    }
+    const sent = f.calls.length;
+    f.setRecipient('100000000000000099');
+    await assert.rejects(f.transport.post(input), /not the owner/);
+    assert.equal(f.calls.length, sent);
+    f.setRecipient(discordOwner);
+    f.failSend({ code: 50007, status: 403, message: 'synthetic-discord-token private content' });
+    await assert.rejects(f.transport.post(input), (error: Error) => {
+      assert.match(error.message, /50007/);
+      assert.match(error.message, /403/);
+      assert.ok(!error.message.includes('private content'));
+      assert.ok(!error.message.includes('synthetic-discord-token'));
+      return true;
+    });
+    assert.equal(f.calls.length, sent + 1);
+  } finally {
+    await f.transport.close();
+  }
+  await assert.rejects(f.transport.post(input), /not connected/);
+});
+
+test('Discord files stay lazy, reject unsafe addresses and oversized data, and retain text on preparation failures', async () => {
+  const f = discordFixture();
+  const messages: InboundMessage[] = [];
+  const accept = async (message: InboundMessage) => {
+    messages.push(message);
+  };
+  try {
+    await f.transport.poll!(accept);
+    for (const [url, size] of [
+      ['https://127.0.0.1/private', 1],
+      ['https://cdn.discordapp.com/file', 11 * 1024 * 1024],
+    ] as const) {
+      f.client.emit(
+        Events.MessageCreate,
+        f.message(
+          'caption',
+          discordOwner,
+          ChannelType.DM,
+          new Map([['file', { name: 'synthetic.txt', url, size, contentType: 'text/plain' }]]),
+        ),
+      );
+    }
+    await f.transport.poll!(accept);
+    assert.equal(messages.length, 2);
+    await assert.rejects(messages[0]!.attachments![0]!.read(), /address/);
+    await assert.rejects(messages[1]!.attachments![0]!.read(), MessagingAttachmentError);
+    let read = false;
+    const failures: string[] = [];
+    await f.transport.post({
+      channelId: 'discord',
+      accountId: discordBot,
+      threadId: discordDM,
+      text: 'result',
+      attachments: [
+        {
+          name: 'large.txt',
+          mimeType: 'text/plain',
+          size: 11 * 1024 * 1024,
+          read: async () => {
+            read = true;
+            return new Uint8Array();
+          },
+        },
+      ],
+      attachmentFailure: async (files) => {
+        failures.push(...files.map((file) => file.name));
+        return 'Open Nod for large.txt';
+      },
+    });
+    assert.equal(read, false);
+    assert.deepEqual(failures, ['large.txt']);
+    assert.deepEqual(
+      f.calls.map((call) => call.data!.body!.content),
+      ['result', 'Open Nod for large.txt'],
+    );
+  } finally {
+    await f.transport.close();
+  }
+});
+
+test('Discord bounds its queue and retains failed intake for durable deduplication', async () => {
+  const f = discordFixture();
+  try {
+    await f.transport.poll!(async () => {});
+    for (let index = 0; index < 105; index++)
+      f.client.emit(Events.MessageCreate, f.message(String(index)));
+    const seen: string[] = [];
+    await assert.rejects(
+      f.transport.poll!(async () => {
+        throw new Error('database unavailable');
+      }),
+      /database unavailable/,
+    );
+    await f.transport.poll!(async (message) => {
+      seen.push(message.text);
+    });
+    assert.equal(seen.length, 100);
+    assert.equal(seen[0], '0');
+    assert.match(f.transport.channels[0]!.error!, /queue is full/);
+  } finally {
+    await f.transport.close();
+  }
+});
+
+test('Discord reactions accept only owner Unicode reactions and send through the owner DM', async () => {
+  const f = discordFixture();
+  const reactions: InboundReaction[] = [];
+  const accept = async () => {};
+  const react = async (event: InboundReaction) => {
+    reactions.push(event);
+  };
+  try {
+    await f.transport.poll!(accept, undefined, react);
+    const event = {
+      message_id: '100000000000000010',
+      channel_id: discordDM,
+      user_id: discordOwner,
+      emoji: { id: null, name: '👍' },
+    };
+    let lookups = 0;
+    const lookup = f.client.channels.fetch;
+    f.client.channels.fetch = async (id) => {
+      lookups++;
+      return lookup(id);
+    };
+    f.client.emit(Events.Raw, { op: 0, t: 'MESSAGE_REACTION_ADD', s: 1, d: event });
+    f.client.emit(Events.Raw, { op: 0, t: 'MESSAGE_REACTION_REMOVE', s: 2, d: event });
+    f.client.emit(Events.Raw, {
+      op: 0,
+      t: 'MESSAGE_REACTION_ADD',
+      s: 3,
+      d: { ...event, user_id: '100000000000000099' },
+    });
+    f.client.emit(Events.Raw, {
+      op: 0,
+      t: 'MESSAGE_REACTION_ADD',
+      s: 4,
+      d: { ...event, guild_id: '100000000000000098' },
+    });
+    f.client.emit(Events.Raw, {
+      op: 0,
+      t: 'MESSAGE_REACTION_ADD',
+      s: 5,
+      d: { ...event, emoji: { id: 'custom-emoji', name: 'custom' } },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    await f.transport.poll!(accept, undefined, react);
+    assert.equal(lookups, 0);
+    assert.deepEqual(
+      reactions.map((reaction) => reaction.reaction),
+      ['👍', null],
+    );
+    const result = await f.transport.react!({
+      channelId: 'discord',
+      accountId: discordBot,
+      threadId: discordDM,
+      messageId: event.message_id,
+      reaction: '👍',
+    });
+    assert.equal(result, 'sent');
+    assert.ok(f.calls[0]!.path.includes(encodeURIComponent('👍')));
+    f.setRecipient('100000000000000099');
+    await assert.rejects(
+      f.transport.react!({
+        channelId: 'discord',
+        accountId: discordBot,
+        threadId: discordDM,
+        messageId: event.message_id,
+        reaction: '👍',
+      }),
+      /not the owner/,
+    );
+    assert.equal(f.calls.length, 1);
+  } finally {
+    await f.transport.close();
+  }
+});
+
+test('Discord refuses a reaction cancelled during destination lookup', async () => {
+  const f = discordFixture();
+  const controller = new AbortController();
+  try {
+    await f.transport.poll!(async () => {});
+    const lookup = f.client.channels.fetch;
+    f.client.channels.fetch = async (id) => {
+      controller.abort();
+      return lookup(id);
+    };
+    await assert.rejects(
+      f.transport.react!({
+        channelId: 'discord',
+        accountId: discordBot,
+        threadId: discordDM,
+        messageId: '100000000000000010',
+        reaction: '👍',
+        signal: controller.signal,
+      }),
+      { name: 'AbortError' },
+    );
+    assert.deepEqual(f.calls, []);
+  } finally {
+    await f.transport.close();
+  }
+});
+
+test('Discord closing waits for a pending login and never reopens intake', async () => {
+  const f = discordFixture();
+  let finish = () => {};
+  const login = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  f.client.login = async () => {
+    await login;
+    f.client.emit(Events.ClientReady);
+    return 'synthetic';
+  };
+  await f.transport.poll!(async () => {});
+  let finished = false;
+  const closed = f.transport.close().then(() => {
+    finished = true;
+  });
+  await Promise.resolve();
+  assert.equal(finished, false);
+  finish();
+  await closed;
+  assert.equal(f.destroyed(), true);
+  assert.equal(f.transport.channels[0]!.available, false);
+});
+
+test('combined transports preserve the optional QR pairing contract', async () => {
+  const f = discordFixture();
+  const transport = combineMessagingTransports(f.transport);
+  assert.equal(transport.pairing, undefined);
+  await transport.close();
+});
 
 test('TGS previews decode vector animation and refuse expansion, expression and external asset input', async () => {
   const animation = { v: '5.7.4', w: 512, h: 512, fr: 60, ip: 0, op: 180, layers: [], assets: [] };
