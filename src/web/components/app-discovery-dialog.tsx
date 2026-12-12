@@ -100,6 +100,7 @@ export function AppDiscoveryDialog({
   }
   const paths = discovery?.paths ?? [];
   const oauth = paths[0]?.auth === 'oauth';
+  const open = paths[0]?.auth === 'none';
   const names = paths.find((path) => path.kind === 'cli')?.env;
   const settings = names && names.length > 1 ? names : undefined;
   const finish = () => {
@@ -219,9 +220,11 @@ export function AppDiscoveryDialog({
         method: 'POST',
         body: JSON.stringify({
           accountName: values.get('accountName'),
-          token: settings
-            ? Object.fromEntries(settings.map((name) => [name, values.get(`setting:${name}`)]))
-            : values.get('token'),
+          token: open
+            ? undefined
+            : settings
+              ? Object.fromEntries(settings.map((name) => [name, values.get(`setting:${name}`)]))
+              : values.get('token'),
         }),
         signal: controller.signal,
       });
@@ -617,7 +620,7 @@ export function AppDiscoveryDialog({
                   disabled={saving}
                 />
               </Field>
-              {(settings ?? ['token']).map((name) => {
+              {(open ? [] : (settings ?? ['token'])).map((name) => {
                 const field = name === 'token' ? (names?.[0] ?? name) : name;
                 return (
                   <Field
