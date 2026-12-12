@@ -2,6 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
+import { planName } from '../shared/trust.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -399,6 +400,7 @@ export function createAgentRuntime(dependencies: {
     let fallbackNoted: string | undefined;
     let checkInSpent = context.checkIn?.spentUsd ?? 0;
     let checkInPlan = context.checkIn?.planUsd ?? 0;
+    const checkInPlans = new Set(context.checkIn?.planProviders);
     let checkInBlocked = false;
     let checkInStrikes = 0;
     let checkInStopped = false;
@@ -413,15 +415,18 @@ export function createAgentRuntime(dependencies: {
             : undefined;
       if (usage) {
         checkInSpent += usage.costUsd ?? usage.estimateUsd ?? 0;
-        if (usage.costUsd == null) checkInPlan += usage.estimateUsd ?? 0;
+        if (usage.costUsd == null && (usage.estimateUsd ?? 0) > 0) {
+          checkInPlan += usage.estimateUsd!;
+          checkInPlans.add(usage.provider);
+        }
       }
     };
     const checkInUsed = () => {
       const plan = Math.min(checkInPlan, checkInSpent);
       if (plan < 0.005) return dollars(checkInSpent);
       return checkInSpent - plan < 0.005
-        ? `${dollars(checkInSpent)} of ChatGPT plan usage at API prices`
-        : `${dollars(checkInSpent)} (${dollars(plan)} of it ChatGPT plan usage at API prices)`;
+        ? `${dollars(checkInSpent)} of usage on your ${planName([...checkInPlans])} at API prices`
+        : `${dollars(checkInSpent)} (${dollars(plan)} of it usage on your ${planName([...checkInPlans])} at API prices)`;
     };
     let pendingReplies = Promise.resolve();
     const persistedStreams = new Set<string>();
@@ -741,7 +746,7 @@ export function createAgentRuntime(dependencies: {
         ) {
           if (source === execution) checkInBlocked = true;
           throw new Error(
-            `This work has passed the ${dollars(context.checkIn!.budgetUsd)} check-in since the owner's last message.${checkInPlan >= 0.005 ? ' Some of it is ChatGPT plan usage counted at API prices, which costs the owner nothing extra; write {plan} where you state that part.' : ''} Do no more work now. Call ask_user to state the cost and what continuing would do, then ask whether to keep going. Write {spent} exactly where the question states what this work has used; Nod puts in the current amount when it asks. Follow the shared reporting rules for any result you include.`,
+            `This work has passed the ${dollars(context.checkIn!.budgetUsd)} check-in since the owner's last message.${checkInPlan >= 0.005 ? ` Some of it is usage on your ${planName([...checkInPlans])} counted at API prices, which costs the owner nothing extra; write {plan} where you state that part.` : ''} Do no more work now. Call ask_user to state the cost and what continuing would do, then ask whether to keep going. Write {spent} exactly where the question states what this work has used; Nod puts in the current amount when it asks. Follow the shared reporting rules for any result you include.`,
           );
         }
         const id = randomUUID();

@@ -79,7 +79,7 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
   const view: TrustView = {
     entries: [entry],
     next: null,
-    week: { things: 1, actions: 0, spentUsd: 0, planUsd: 0 },
+    week: { things: 1, actions: 0, spentUsd: 0, planUsd: 0, planProviders: [] },
     month: {
       start: '2026-11-01T00:00:00.000Z',
       days: 30,
@@ -87,6 +87,7 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
       spentUsd: 0,
       forecastUsd: 0,
       planUsd: 0,
+      planProviders: [],
       daily: Array(30).fill(0),
       unpriced: false,
       planUsage: false,

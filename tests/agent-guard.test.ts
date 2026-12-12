@@ -2189,7 +2189,7 @@ test('past the spending check-in a turn stops working but can ask, and one that 
         },
       });
       assert.equal(options.shouldStop(), false);
-      await assert.rejects(read(tools), /passed the \$5 check-in.*ChatGPT plan usage/);
+      await assert.rejects(read(tools), /passed the \$5 check-in.*usage on your ChatGPT plan/);
       await assert.rejects(
         call(tools, 'ask_user', {
           question: 'This used $5.50. Read 12 of 40 threads. Keep going?',

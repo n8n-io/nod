@@ -74,8 +74,19 @@ export interface TrustPage {
   next: { at: string; id: string } | null;
 }
 
+export function planName(providers: readonly (string | null | undefined)[]) {
+  const names = new Set(providers.map((p) => (p === 'anthropic' ? 'Claude plan' : 'ChatGPT plan')));
+  return names.size === 1 ? [...names][0]! : 'plans';
+}
+
 export interface TrustView extends TrustPage {
-  week: { things: number; actions: number; spentUsd: number; planUsd: number };
+  week: {
+    things: number;
+    actions: number;
+    spentUsd: number;
+    planUsd: number;
+    planProviders: string[];
+  };
   month: {
     start: string;
     days: number;
@@ -83,6 +94,7 @@ export interface TrustView extends TrustPage {
     spentUsd: number;
     forecastUsd: number;
     planUsd: number;
+    planProviders: string[];
     daily: number[];
     unpriced: boolean;
     planUsage: boolean;

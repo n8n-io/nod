@@ -856,7 +856,8 @@ export function createLedger({
                AND (t.created_at,t.id)<=(c.created_at,c.id)
            ORDER BY t.created_at DESC,t.id DESC LIMIT 1
          ) SELECT COALESCE(sum(COALESCE(cost_usd,(details->>'estimateUsd')::float8)),0)::float8 AS spent,
-           COALESCE(sum((details->>'estimateUsd')::float8) FILTER (WHERE cost_usd IS NULL),0)::float8 AS plan
+           COALESCE(sum((details->>'estimateUsd')::float8) FILTER (WHERE cost_usd IS NULL),0)::float8 AS plan,
+           COALESCE(array_agg(DISTINCT details->>'provider') FILTER (WHERE ${planUsage}),'{}') AS plans
          FROM model_usage m LEFT JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id
          WHERE m.owner_id=$1 AND COALESCE(m.session_id,t.session_id)=$2
            AND (m.created_at>=COALESCE((SELECT created_at FROM boundary),'-infinity')
@@ -864,10 +865,10 @@ export function createLedger({
         [ownerId, sessionId, turnId],
       ),
     ]);
-    const { spent: spentUsd, plan: planUsd } = spent.rows[0];
+    const { spent: spentUsd, plan: planUsd, plans: planProviders } = spent.rows[0];
     return taskUsd === null
       ? undefined
-      : { budgetUsd: taskUsd, spentUsd, ...(planUsd > 0 ? { planUsd } : {}) };
+      : { budgetUsd: taskUsd, spentUsd, ...(planUsd > 0 ? { planUsd, planProviders } : {}) };
   }
 
   async function attributeMediaUsage(client: PoolClient, ids: string[], turnId: string) {
@@ -1264,6 +1265,8 @@ export function createLedger({
              COALESCE(sum(cost_usd) FILTER (WHERE created_at>now()-interval '7 days'),0)::float8 AS week,
              COALESCE(sum((details->>'estimateUsd')::float8) FILTER (WHERE ${planUsage} AND created_at>now()-interval '7 days'),0)::float8 AS week_plan,
              COALESCE(sum((details->>'estimateUsd')::float8) FILTER (WHERE ${planUsage} AND created_at>=${monthStart}),0)::float8 AS month_plan,
+             COALESCE(array_agg(DISTINCT details->>'provider') FILTER (WHERE ${planUsage} AND created_at>now()-interval '7 days'),'{}') AS week_plans,
+             COALESCE(array_agg(DISTINCT details->>'provider') FILTER (WHERE ${planUsage} AND created_at>=${monthStart}),'{}') AS month_plans,
              COALESCE(bool_or(${unpricedUsage()} AND created_at>=${monthStart}),false) AS unpriced,
              COALESCE(bool_or(cost_usd IS NULL AND details ? 'estimateUsd' AND created_at>=${monthStart}),false) AS plan_usage
            FROM model_usage
@@ -1277,6 +1280,8 @@ export function createLedger({
            usage_window.week,
            usage_window.week_plan,
            usage_window.month_plan,
+           usage_window.week_plans,
+           usage_window.month_plans,
            usage_window.unpriced,
            usage_window.plan_usage,
            ${monthStart} AS start,
@@ -1341,6 +1346,7 @@ export function createLedger({
         actions: row.actions,
         spentUsd: row.week,
         planUsd: row.week_plan,
+        planProviders: row.week_plans,
       },
       month: {
         start: row.start.toISOString(),
@@ -1349,6 +1355,7 @@ export function createLedger({
         spentUsd: spent,
         forecastUsd: (spent / Math.max(elapsed, 1)) * row.days,
         planUsd: row.month_plan,
+        planProviders: row.month_plans,
         daily: days,
         unpriced: row.unpriced,
         planUsage: row.plan_usage,
