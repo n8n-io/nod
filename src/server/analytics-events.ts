@@ -373,6 +373,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             'model_selection',
             'model_effort',
             'model_route_schedule',
+            'model_route_delegate',
             'schedule_model',
             'task_model',
           ]),

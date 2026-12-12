@@ -16,7 +16,6 @@ import {
 import { ModelRequestError, type ModelFailure } from '../ports/agent.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type {
-  ModelLane,
   ModelMethod,
   ModelChoice,
   ModelProvider,
@@ -846,19 +845,26 @@ export function createModelService(options: {
       effort: lighterEffort(definition.choice.efforts, defaultEffort(definition.choice)),
     };
   }
-  function textChoice(
-    connections: ModelRecord[],
-    value: ModelSelection,
-  ): { row: ModelRecord; definition: ModelDefinition } {
-    const row = connections.find((item) => item.id === value.connectionId);
-    const definition =
-      row?.status === 'connected' &&
-      row.models.find((item) => item.choice.id === value.modelId && !item.choice.audio);
-    if (!row || !definition || !definition.choice.efforts.includes(value.effort))
+  function availableTextChoice(connections: ModelRecord[], value: ModelSelection) {
+    return connections.some(
+      (row) =>
+        row.id === value.connectionId &&
+        row.status === 'connected' &&
+        row.models.some(
+          ({ choice }) =>
+            choice.id === value.modelId && !choice.audio && choice.efforts.includes(value.effort),
+        ),
+    );
+  }
+  function textChoice(connections: ModelRecord[], value: ModelSelection) {
+    if (!availableTextChoice(connections, value))
       throw Object.assign(new ConnectionError('Choose an available text model and effort.'), {
         statusCode: 400,
       });
-    return { row, definition };
+  }
+  function delegateOverride() {
+    const choice = routes.delegate;
+    return choice && availableTextChoice(rows, choice) ? choice : undefined;
   }
   function routeState(value: ModelRoute | null | undefined) {
     return value === 'light' ? 'light' : value ? 'configured' : 'default';
@@ -1412,6 +1418,13 @@ export function createModelService(options: {
       }
     },
     light: lightModel,
+    delegateModel(parentChosen: boolean) {
+      const override = delegateOverride();
+      return {
+        model: override ?? (parentChosen ? undefined : (lightModel() ?? undefined)),
+        lighterEffort: !override && !parentChosen,
+      };
+    },
     unpricedPreparationModel,
     pricingThresholds() {
       return rows.flatMap(({ models }) =>
@@ -1522,12 +1535,14 @@ export function createModelService(options: {
       await reload();
     },
     async setRoute(
-      lane: ModelLane,
+      lane: keyof ModelRoutes,
       value: ModelRoute | null,
       actor: SettingActor = 'owner',
       client?: PoolClient,
     ) {
-      const route = modelRouteInput.parse(value);
+      const route = (lane === 'delegate' ? modelSelectionInput.nullable() : modelRouteInput).parse(
+        value,
+      );
       const capture = snapshotAnalytics(analytics);
       const changed = await store.change(
         (state) => {
@@ -1543,7 +1558,7 @@ export function createModelService(options: {
         capture?.({
           event: 'setting_changed',
           properties: {
-            setting: 'model_route_schedule',
+            setting: `model_route_${lane}`,
             actor,
             state: routeState(route),
           },
@@ -1587,6 +1602,7 @@ export function createModelService(options: {
         routes,
         backups,
         light: lightModel(),
+        ...(routes.delegate && !delegateOverride() ? { delegateUnavailable: true } : {}),
         ...(unpriced ? { unpricedPreparationModel: unpriced } : {}),
       };
     },
@@ -1927,7 +1943,10 @@ export function createModelService(options: {
         });
         routes.put('/api/models/routes', async (request) => {
           const input = z
-            .object({ lane: z.literal('schedule'), route: modelRouteInput })
+            .object({
+              lane: z.enum(['schedule', 'delegate']),
+              route: modelRouteInput,
+            })
             .strict()
             .parse(request.body);
           await service.setRoute(input.lane, input.route);

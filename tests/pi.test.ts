@@ -3905,10 +3905,14 @@ test('a subagent returns partial findings when capped at its step limit', async 
   const directory = await mkdtemp(join(tmpdir(), 'nod-delegate-cap-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   let delegated = '';
+  const parentModel = { connectionId: randomUUID(), modelId: 'parent', effort: 'medium' as const };
+  const childModel = { connectionId: randomUUID(), modelId: 'helper', effort: 'high' as const };
   const runtime = createAgentRuntime({
     agent: {
       open: async (input) => {
         const child = Boolean(input.ephemeral);
+        assert.deepEqual(input.model, child ? childModel : parentModel);
+        if (child) assert.equal(input.lighterEffort, false);
         return {
           resumed: false,
           abort() {},
@@ -3947,7 +3951,12 @@ test('a subagent returns partial findings when capped at its step limit', async 
     workspace: fakeWorkspace(),
   });
   t.after(() => runtime.dispose());
-  const result = await runtime.runTurn({ ...context(directory), turnId: randomUUID() });
+  const result = await runtime.runTurn({
+    ...context(directory),
+    turnId: randomUUID(),
+    model: parentModel,
+    delegateModel: { model: childModel, lighterEffort: false },
+  });
   assert.equal(result.status, 'succeeded');
   assert.match(delegated, /Partial findings before stopping/);
   assert.match(delegated, /Synthetic finding from https:\/\/example\.com\/step-6/);

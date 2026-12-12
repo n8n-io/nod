@@ -482,6 +482,8 @@ function ModelSentences() {
   if (!data) return null;
   const chat = modelOf(data, data.selection);
   const backups = data.backups ?? [];
+  const delegate = data.routes?.delegate;
+  const automaticDelegate = modelOf(data, data.light ?? data.selection, true);
   const lane = (kind: ModelLane) => {
     const value = data.routes?.[kind];
     const light = value === 'light' && data.light && modelOf(data, data.light);
@@ -577,6 +579,22 @@ function ModelSentences() {
           </p>
         )}
         <p>Schedules and work Nod starts on its own use {lane('schedule')}.</p>
+        <p>
+          Subagents use{' '}
+          <ModelPicker
+            appearance="statement"
+            manageConnections={false}
+            target={laneTarget(data, 'delegate')}
+            label={
+              delegate ? (modelOf(data, delegate)?.name ?? unavailableLabel) : 'automatic selection'
+            }
+          />
+          {data.delegateUnavailable ? ', currently unavailable. Using automatic selection' : ''}
+          {(!delegate || data.delegateUnavailable) && automaticDelegate
+            ? ` (${automaticDelegate.textModelName ?? automaticDelegate.name} in chat)`
+            : ''}
+          .
+        </p>
         {ownSchedules.map((schedule) => (
           <p key={schedule.id}>
             {schedule.title} uses{' '}
@@ -767,7 +785,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   const panelProvider = panel && 'provider' in panel ? panel.provider : null;
   return (
     <div className="model-settings">
-      {available && <ModelSentences />}
+      {(available || data.routes?.delegate) && <ModelSentences />}
       <div className="model-section-heading">
         <h3>{connections.length ? 'Connections' : 'Connect a model'}</h3>
         {!!connections.length && (
@@ -1248,6 +1266,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
 
 export interface ModelTarget {
   title: string;
+  allowDefaultsWithoutModels?: boolean;
   value: ModelRoute | null;
   defaults: Array<{ value: 'light' | null; label: string; model: ModelSelection | null }>;
   usage?: WorkUsage;
@@ -1328,7 +1347,7 @@ export function ModelPicker({
   );
   const current = useRef(available);
   current.current = available;
-  const canChoose = available.length > 0;
+  const canChoose = available.length > 0 || Boolean(target?.allowDefaultsWithoutModels);
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const choices = available
     .filter(
