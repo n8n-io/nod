@@ -872,9 +872,11 @@ export function createModelService(options: {
           : workNames.lane;
     const verb = name === workNames.lane ? 'use' : 'uses';
     const place =
-      work.follows === 'task' || work.follows === 'schedule'
-        ? 'choose another model for it in Scheduled'
-        : `choose another model in ${appPages['/settings/models']}`;
+      work.follows === 'task'
+        ? 'open the task and choose another model for it'
+        : work.follows === 'schedule'
+          ? 'choose another model for it in Scheduled'
+          : `choose another model in ${appPages['/settings/models']}`;
     if (row && row.status !== 'connected') {
       const reason = attention(row).message;
       return new ConnectionError(
