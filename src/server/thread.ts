@@ -175,13 +175,32 @@ const runningFences = new Map<string, { fenceToken: number; markLeaseLost: () =>
 const inflight = new Set<Promise<void>>();
 let stopping = false;
 let nextStop = new AbortController();
+const botStops = new Map<string, AbortController>();
 let chatStop = new AbortController();
 const chatIntakes = new WeakMap<AbortSignal, AbortSignal>();
-export const stopSignal = () => {
-  const signal = AbortSignal.any([nextStop.signal]);
+export const stopSignal = (botId?: string | null) => {
+  let stop = nextStop;
+  if (botId) {
+    stop = botStops.get(botId) ?? new AbortController();
+    botStops.set(botId, stop);
+  }
+  const signal = AbortSignal.any([stop.signal]);
   chatIntakes.set(signal, chatStop.signal);
   return signal;
 };
+
+function stopArrivals(botId?: string | null) {
+  if (botId !== null) {
+    for (const [id, stop] of botStops)
+      if (botId === undefined || id === botId) {
+        stop.abort();
+        botStops.delete(id);
+      }
+    if (botId !== undefined) return;
+  }
+  nextStop.abort();
+  nextStop = new AbortController();
+}
 
 const burstCoalesceMs = (() => {
   const raw = process.env.NOD_BURST_COALESCE_MS;
@@ -941,7 +960,7 @@ export async function submitUserMessage(
   taskReply?: TaskReply,
   onAccepted?: (channel: string) => void,
 ): Promise<SubmitUserMessageResult> {
-  const stop = options.stopSignal ?? stopSignal();
+  const stop = options.stopSignal ?? stopSignal(options.botId ?? null);
   validateSource(options.sourceId, options.channel);
   const channel = options.channel ?? 'web';
   const confirmation = {
@@ -1256,10 +1275,8 @@ export async function cancelTurns(
   actor: 'owner' | 'agent' = 'owner',
 ) {
   const capture = snapshotAnalytics(analytics);
-  if (scope.all || (!scope.sessionId && !scope.background && !scope.botId)) {
-    nextStop.abort();
-    nextStop = new AbortController();
-  }
+  if (scope.all) stopArrivals();
+  else if (!scope.sessionId && !scope.background) stopArrivals(scope.botId ?? null);
   const values = [
     threadId,
     ownerId,

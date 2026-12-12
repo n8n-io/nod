@@ -5199,6 +5199,46 @@ test(
         },
       );
 
+      await t.test('a Stop cancels only the voice messages of its own chat', async () => {
+        await waitFor(settledThread);
+        const bot = randomUUID();
+        await db.pool.query(
+          `INSERT INTO bots(id,owner_id,name,job,avatar,model,uid) VALUES($1,$2,'Synthetic voice bot','Synthetic job','🧾','{"connectionId":"00000000-0000-4000-8000-000000000000","modelId":"synthetic","effort":"medium"}',100009)`,
+          [bot, ownerId],
+        );
+        try {
+          for (const [to, stop, cancelled] of [
+            [undefined, { botId: bot }, false],
+            [bot, undefined, false],
+            [undefined, undefined, true],
+            [bot, { botId: bot }, true],
+          ] as const) {
+            const before = transcriptions.length;
+            let releaseTranscription!: () => void;
+            transcriptionGate = new Promise<void>((resolve) => {
+              releaseTranscription = resolve;
+            });
+            const pending = sendAudio({
+              threadId,
+              clientMessageId: randomUUID(),
+              ...(to ? { botId: to } : {}),
+            }).then((response) => response);
+            try {
+              await waitFor(() => transcriptions.length === before + 1);
+              assert.equal((await request('POST', '/api/thread/stop', stop)).statusCode, 200);
+            } finally {
+              transcriptionGate = undefined;
+              releaseTranscription();
+            }
+            const response = await pending;
+            assert.equal(response.statusCode, cancelled ? 409 : 200, response.body);
+            if (!cancelled) await waitFor(settled(response.json().turnId));
+          }
+        } finally {
+          await db.pool.query('UPDATE bots SET archived_at=now() WHERE id=$1', [bot]);
+        }
+      });
+
       await t.test(
         'reset cancels audio intake whose multipart thread has not been read',
         async () => {

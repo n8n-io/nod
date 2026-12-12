@@ -55,16 +55,23 @@ const privateConflict = (message: string) =>
 
 export function registerAudioMessages(app: FastifyInstance, dependencies: AppDependencies) {
   const artifacts = dependencies.artifacts ?? localArtifacts;
-  const active = new Map<AbortController, string | undefined>();
+  const active = new Map<AbortController, { threadId?: string; botId?: string | null }>();
   let suspensions = 0;
-  const cancel = (threadId?: string) => {
-    for (const [controller, id] of active)
-      if (!threadId || !id || id === threadId)
+  const cancel = (threadId?: string, botId?: string | null) => {
+    for (const [controller, chat] of active)
+      if (
+        (!threadId || !chat.threadId || chat.threadId === threadId) &&
+        (botId === undefined || (chat.botId ?? null) === botId)
+      )
         controller.abort(privateConflict('This voice message was cancelled.'));
   };
-  const pause = async <T>(operation: () => Promise<T>, threadId?: string) => {
+  const pause = async <T>(
+    operation: () => Promise<T>,
+    threadId?: string,
+    botId?: string | null,
+  ) => {
     suspensions++;
-    cancel(threadId);
+    cancel(threadId, botId);
     try {
       return await operation();
     } finally {
@@ -78,10 +85,9 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
   app.post('/api/messages/audio', audioMessageOptions, async (request, reply) => {
     if (suspensions)
       throw privateConflict('Work is stopping. Send the recording again when it finishes.');
-    const arrival = stopSignal();
     const controller = new AbortController();
     let signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
-    active.set(controller, undefined);
+    active.set(controller, {});
     const abort = () => controller.abort();
     request.raw.once('aborted', abort);
     reply.raw.once('close', abort);
@@ -132,7 +138,8 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
               !value.verificationRequestId),
         )
         .parse(rawMessage);
-      active.set(controller, input.threadId);
+      active.set(controller, { threadId: input.threadId, botId: input.botId ?? null });
+      const arrival = stopSignal(input.botId ?? null);
       if (input.text.trim().toLowerCase() === '/clear')
         throw invalid('Send /clear as a text message without a recording.');
       const chatSignal = await messageIntakeSignal(arrival, input);
