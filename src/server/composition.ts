@@ -3181,6 +3181,10 @@ async function initializeApplication(
             }
           : rawTrustArgs;
         const verdict = await trust.check(turn, action, trustArgs, options.signal);
+        const work = !verdict.confirm && verdict.basis.kind === 'read' ? readWork : 'action';
+        const checkServiceWait = () => {
+          if (!(scheduled && work === 'background')) integrations.serviceWait(work, action);
+        };
         const prepared = resolved ?? (await prepare());
         const confirmationSession = approvalTargets.createConfirmationSession({
           turn,
@@ -3195,7 +3199,9 @@ async function initializeApplication(
           allowed: !verdict.confirm,
           admit: options.admit,
           signal: options.signal,
+          beforeProposal: checkServiceWait,
           validate: async (client) => {
+            checkServiceWait();
             if (confirmationSession.verifiedInstructionRevision)
               await validateInstructionRevision(
                 client,
@@ -3215,11 +3221,7 @@ async function initializeApplication(
               );
           },
           run: async () => {
-            const result = await executeApp(
-              prepared,
-              confirmationSession.executionBinding,
-              !verdict.confirm && verdict.basis.kind === 'read' ? readWork : 'action',
-            );
+            const result = await executeApp(prepared, confirmationSession.executionBinding, work);
             await ledger.action(
               turn.turnId,
               action,

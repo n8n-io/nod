@@ -5144,6 +5144,57 @@ test(
         },
       );
       await t.test(
+        'beforeProposal runs after completed and uncertain duplicate checks and before creating a card',
+        async () => {
+          const fixture = await repeatFixture();
+          repeatedAction = 'same';
+          let checks = 0;
+          const failWait = () => {
+            checks++;
+            throw new Error('Synthetic connection service wait.');
+          };
+          try {
+            assert.deepEqual(
+              await approvals.request(fixture.turn, fixture.action, fixture.args, {
+                allowed: false,
+                beforeProposal: failWait,
+              }),
+              (await stored(fixture.firstId)).result,
+            );
+            assert.equal(checks, 0);
+
+            await db.pool.query("UPDATE approvals SET status='uncertain' WHERE id=$1", [
+              fixture.firstId,
+            ]);
+            await assert.rejects(
+              approvals.request(fixture.turn, fixture.action, fixture.args, {
+                allowed: false,
+                beforeProposal: failWait,
+              }),
+              /already has a pending or uncertain outcome/,
+            );
+            assert.equal(checks, 0);
+
+            await assert.rejects(
+              approvals.request(
+                fixture.turn,
+                fixture.action,
+                { workflowId: `synthetic-fresh-${randomUUID()}` },
+                {
+                  allowed: false,
+                  beforeProposal: failWait,
+                },
+              ),
+              /Synthetic connection service wait/,
+            );
+            assert.equal(checks, 1);
+            assert.equal(await proposal(fixture.turn.turnId), undefined);
+          } finally {
+            await finishRepeat(fixture);
+          }
+        },
+      );
+      await t.test(
         'a repeated action uses only the latest ordinary reply and exact target',
         async () => {
           const fixture = await repeatFixture();

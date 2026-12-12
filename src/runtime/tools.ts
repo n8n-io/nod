@@ -1952,13 +1952,13 @@ export function nodTools(
         return {
           ...(result as object),
           message:
-            'The task has started and its start message is already visible. The task now does this work in its own session and reports its result. Text you write after this is not shown: if another request still needs an answer, send it with send_message, otherwise end the turn.',
+            'The task has started and its start message is already visible. The task now does this work in its own session and reports its result. Work and research tools are disabled in chat for the rest of this request. Text you write after this is not shown: start another task if the owner sent a separate request that needs work or research tools, answer any direct question with send_message, or end the turn.',
         };
       if (p.action === 'reply')
         return {
           ...(result as object),
           message:
-            'The task has the message and answers the owner itself. Do not confirm or repeat it in chat. Text you write after this is not shown: if another request still needs an answer, send it with send_message, otherwise end the turn.',
+            'The task has the message and answers the owner itself. Do not confirm or repeat it in chat. Work and research tools are disabled in chat for the rest of this request. Text you write after this is not shown: start another task if the owner sent a separate request that needs work or research tools, answer any direct question with send_message, or end the turn.',
         };
       return result;
     }),

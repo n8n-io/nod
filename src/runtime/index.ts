@@ -679,6 +679,7 @@ export function createAgentRuntime(dependencies: {
       const pending = (async () => {
         assertActive();
         const revision = requestRevision;
+        const soleSteered = !context.currentMessageId && owed.length === 1 ? owed[0] : undefined;
         if (context.proactivity) {
           const safe =
             name === 'read_source' ||
@@ -716,6 +717,7 @@ export function createAgentRuntime(dependencies: {
         if (
           coordinator &&
           !nested &&
+          source === execution &&
           taskStartRevision === revision &&
           !owed.length &&
           !handedOffTools.has(name)
@@ -863,7 +865,7 @@ export function createAgentRuntime(dependencies: {
             ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action))
           ) {
             taskStartRevision = revision;
-            const request = (params as { request?: unknown }).request;
+            const request = (params as { request?: unknown }).request ?? soleSteered;
             owed = owed.filter((owedId) => owedId !== request);
           }
           const { commandOutput: fullOutput, ...toolResult } = isToolResult(output)
@@ -1151,8 +1153,6 @@ export function createAgentRuntime(dependencies: {
               ...(name === 'send_message' || name === 'react_to_message' ? { early: true } : {}),
               execute: async (params, options) => {
                 assertActive();
-                if (browserTools.has(name)) await take();
-                assertActive();
                 const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
                 const rejected = (card: boolean, message: string) =>
                   name === 'send_message'
@@ -1215,6 +1215,10 @@ export function createAgentRuntime(dependencies: {
                           false,
                           `Invalid ${name} arguments${error ? ` at ${error.path || '/'}: ${error.message}` : ''}.`,
                         );
+                      }
+                      if (browserTools.has(name)) {
+                        await take();
+                        assertActive();
                       }
                       return execute(params);
                     },
