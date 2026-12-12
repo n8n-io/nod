@@ -337,6 +337,7 @@ export function createArtifactService(options: {
     const mimeType = fileMimeType(actual);
     const type = artifactType(mimeType, file);
     if (artifact !== undefined && !type) throw new Error('This file cannot update an artifact.');
+    name = name?.replace(/[/\\]+/g, '-');
     return {
       type,
       sourcePath: actual,
