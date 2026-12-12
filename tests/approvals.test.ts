@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readFile,
   realpath,
   rm,
   stat,
@@ -5913,6 +5914,28 @@ test(
         const error = await request('GET', '/api/fixture-error');
         assert.equal(error.statusCode, 500);
         assert.equal(error.body.includes('fixture-private-key'), false);
+      });
+
+      await t.test('a staged attachment copy shared as a new version keeps its name', async () => {
+        const { threadId: id } = await newTurn('succeeded');
+        const workspace = join(dataRoot, 'workspaces', id);
+        directories.push(workspace);
+        await mkdir(workspace, { recursive: true });
+        const read = (_threadId: string, path: string) => readFile(join(workspace, path));
+        const share = (path: string, target?: string) =>
+          artifacts.publishArtifact(id, path, undefined, read, undefined, undefined, target);
+        await writeFile(join(workspace, 'quarterly.md'), '# Quarterly\n');
+        const first = await share('quarterly.md');
+        const staged = `${randomUUID()}-quarterly.md`;
+        await writeFile(join(workspace, staged), '# Quarterly\n\nRevised.\n');
+        const second = await share(staged, first.version!.id);
+        assert.equal(second.name, 'quarterly.md');
+        assert.deepEqual(
+          [second.version?.id, second.version?.version, second.version?.title],
+          [first.version!.id, 2, 'quarterly'],
+        );
+        await writeFile(join(workspace, 'deadbeef-notes.md'), '# Notes\n');
+        assert.equal((await share('deadbeef-notes.md')).name, 'deadbeef-notes.md');
       });
 
       await t.test('a written no carries the owner words to the resumed turn', async () => {

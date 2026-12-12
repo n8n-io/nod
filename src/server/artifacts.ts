@@ -344,7 +344,7 @@ export function createArtifactService(options: {
       fileName:
         name && !name.toLowerCase().endsWith(suffix.toLowerCase())
           ? `${name}${suffix}`
-          : name || file,
+          : name || file.replace(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?=.)/i, ''),
       mimeType,
     };
   }
