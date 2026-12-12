@@ -8967,7 +8967,7 @@ test('a connected tool schema outside draft 2020-12 neither fails nor sticks to 
     type: 'object',
     properties: {
       board: { type: 'string', minLength: 1 },
-      point: { type: 'array' },
+      point: { type: 'array', prefixItems: [{ type: 'number' }, { type: 'number' }] },
       scale: { type: 'number', minimum: 0 },
     },
     required: ['board'],
