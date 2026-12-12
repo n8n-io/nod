@@ -1783,6 +1783,61 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
   );
 });
 
+test('Telegram messages keep the address behind linked text', async () => {
+  const transport = createChatSdkTransport({} as pg.Pool, fixtureEnv, {
+    fetch: async () => assert.fail('No request expected.'),
+  });
+  const text = async (fields: Record<string, unknown>) => {
+    const result = await transport.receive({
+      channelId: 'telegram',
+      method: 'POST',
+      query: {},
+      headers: { 'x-telegram-bot-api-secret-token': fixtureEnv.TELEGRAM_WEBHOOK_SECRET_TOKEN },
+      body: Buffer.from(
+        JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 10,
+            date: 1,
+            from: { id: 123456, is_bot: false, first_name: 'Fixture' },
+            chat: { id: 123456, type: 'private' },
+            ...fields,
+          },
+        }),
+      ),
+    });
+    return result.messages?.[0]?.text;
+  };
+  assert.equal(
+    await text({
+      text: 'Book this hotel or that one',
+      entities: [
+        { type: 'text_link', offset: 5, length: 10, url: 'https://hotel.example/a' },
+        { type: 'bold', offset: 0, length: 4 },
+        { type: 'text_link', offset: 19, length: 8, url: 'https://hotel.example/b' },
+      ],
+    }),
+    'Book this hotel (https://hotel.example/a) or that one (https://hotel.example/b)',
+  );
+  assert.equal(
+    await text({
+      photo: [{ file_id: 'fixture-photo', file_size: 10 }],
+      caption: 'Menu',
+      caption_entities: [
+        { type: 'text_link', offset: 0, length: 4, url: 'https://cafe.example/m' },
+      ],
+    }),
+    'Menu (https://cafe.example/m)',
+  );
+  assert.equal(
+    await text({
+      text: 'Open settings',
+      entities: [{ type: 'text_link', offset: 5, length: 8, url: 'tg://settings' }],
+    }),
+    'Open settings',
+  );
+});
+
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
   const acknowledgements: Record<string, unknown>[] = [];
   const edits: Array<{ chat_id: number; reply_markup: { inline_keyboard: unknown[][] } }> = [];

@@ -14,6 +14,18 @@ const telegramFile = z.object({
   mime_type: z.string().min(1).max(200).optional(),
 });
 
+const telegramEntities = z
+  .array(
+    z.object({
+      type: z.string(),
+      offset: z.number().int().nonnegative(),
+      length: z.number().int().positive(),
+      url: z.string().max(2048).optional(),
+    }),
+  )
+  .optional()
+  .catch(undefined);
+
 export const telegramMessage = z.object({
   message_id: z.number().int().nonnegative(),
   reply_to_message: z
@@ -23,6 +35,8 @@ export const telegramMessage = z.object({
   date: z.number().int().positive(),
   text: z.string().trim().max(100_000).default(''),
   caption: z.string().max(100_000).optional(),
+  entities: telegramEntities,
+  caption_entities: telegramEntities,
   photo: z.array(telegramFile).max(32).optional(),
   document: telegramFile.optional(),
   video: telegramFile.optional(),
@@ -61,6 +75,24 @@ export const telegramMessage = z.object({
     type: z.literal('private'),
   }),
 });
+
+export function telegramMessageText(message: z.infer<typeof telegramMessage>) {
+  const linked = (text: string, entities: z.infer<typeof telegramEntities> = []) => {
+    let result = text;
+    for (const { offset, length, url } of entities
+      .filter((entity) => entity.type === 'text_link' && /^https?:\/\//i.test(entity.url ?? ''))
+      .sort((a, b) => b.offset + b.length - a.offset - a.length)) {
+      const end = offset + length;
+      if (end <= text.length && text.slice(offset, end) !== url)
+        result = `${result.slice(0, end)} (${url})${result.slice(end)}`;
+    }
+    return result.length <= 100_000 ? result : text;
+  };
+  return (
+    linked(message.text, message.entities) ||
+    linked(message.caption ?? '', message.caption_entities)
+  );
+}
 
 export function telegramAttachments(
   message: z.infer<typeof telegramMessage>,

@@ -19,6 +19,7 @@ import { MessagingConnectionError } from '../../ports/messaging.ts';
 import {
   telegramAttachments,
   telegramMessage,
+  telegramMessageText,
   telegramPairing,
   telegramUpdateTypes,
 } from './telegram.ts';
@@ -941,7 +942,7 @@ export function createChatSdkTransport(
           return accepted();
         }
         const attachments = telegramAttachments(parsed.data, env.TELEGRAM_BOT_TOKEN!, mediaRequest);
-        const text = parsed.data.text || parsed.data.caption || '';
+        const text = telegramMessageText(parsed.data);
         if (!text && !attachments.length) {
           dropped('telegram', 'unsupported_type');
           return accepted();
