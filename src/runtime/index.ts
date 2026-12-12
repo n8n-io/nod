@@ -237,7 +237,7 @@ export function webTarget(
       (input.action === 'save' ||
         input.action === 'patch' ||
         (input.action === 'read' && !guide(input.name.trim())))
-      ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 40) }
+      ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 64) }
       : {};
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
@@ -1234,7 +1234,6 @@ export function createAgentRuntime(dependencies: {
           context.taskContext,
           context.background,
           false,
-          Boolean(context.bot),
         );
       const compactInstructions = {
         systemPrompt:
@@ -1245,7 +1244,6 @@ export function createAgentRuntime(dependencies: {
             context.taskContext,
             context.background,
             true,
-            Boolean(context.bot),
           ),
         ownerContext: compactOwnerContext(context),
       };
