@@ -369,7 +369,7 @@ export function BrowserHandoff({
 
   function pasteText(raw: string) {
     const text = raw.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-    for (const piece of text.match(/[\s\S]{1,2000}/gu) ?? []) queue({ type: 'text', text: piece });
+    for (const piece of text.match(/[\s\S]{1,2000}/gu) ?? []) queue({ type: 'paste', text: piece });
   }
 
   function paste(event: ClipboardEvent | React.ClipboardEvent<HTMLDivElement>) {
