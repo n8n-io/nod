@@ -50,6 +50,49 @@ export function csvDelimiter(text: string, name: string, mimeType: string) {
   return [...counts].sort((a, b) => b[1] - a[1])[0][0];
 }
 
+export function parseCsv(
+  text: string,
+  delimiter: string,
+  limits = { rows: Infinity, columns: Infinity, cellLength: Infinity },
+) {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  let cellStarted = false;
+  let total = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '"') {
+      cellStarted = true;
+      if (quoted && text[index + 1] === '"') {
+        if (cell.length < limits.cellLength) cell += '"';
+        index += 1;
+      } else if (!cell || quoted) quoted = !quoted;
+      else if (cell.length < limits.cellLength) cell += char;
+    } else if (!quoted && (char === delimiter || char === '\n' || char === '\r')) {
+      if (row.length < limits.columns) row.push(cell);
+      cell = '';
+      cellStarted = false;
+      if (char !== delimiter) {
+        total += 1;
+        if (rows.length < limits.rows) rows.push(row);
+        row = [];
+        if (char === '\r' && text[index + 1] === '\n') index += 1;
+      }
+    } else {
+      cellStarted = true;
+      if (cell.length < limits.cellLength) cell += char;
+    }
+  }
+  if (quoted) throw new Error('Invalid CSV');
+  if (row.length || cellStarted) {
+    total += 1;
+    if (rows.length < limits.rows) rows.push([...row, cell].slice(0, limits.columns));
+  }
+  return { rows, total };
+}
+
 const plainNumber = /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/;
 const printStyle =
   '<style>body{margin:0;font:11pt/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:#191919}h1,h2,h3,h4{line-height:1.25;break-after:avoid}h1{font-size:20pt}h2{font-size:15pt}h3{font-size:12pt}pre,code{font:9.5pt/1.45 ui-monospace,Menlo,Consolas,monospace}pre{padding:10pt;border:1px solid #d9d9d9;border-radius:6pt;white-space:pre-wrap;break-inside:avoid}table{width:100%;border-collapse:collapse;font-size:10pt}th,td{padding:5pt 7pt;border:1px solid #d9d9d9;text-align:left;vertical-align:top}tr{break-inside:avoid}blockquote{margin:0;padding-left:12pt;border-left:2pt solid #d9d9d9;color:#555}a{color:inherit}@page{margin:18mm}</style>';
@@ -103,18 +146,15 @@ export async function exportFile(
   const { read, utils, write } = await import('@e965/xlsx');
   if (format === 'xlsx') {
     const text = new TextDecoder().decode(data);
-    const workbook = read(text, {
-      type: 'string',
-      raw: true,
-      FS: csvDelimiter(text, name, mimeType),
-    });
-    for (const sheet of Object.values(workbook.Sheets))
-      for (const [address, cell] of Object.entries(sheet)) {
-        if (address.startsWith('!') || cell.t !== 's' || !plainNumber.test(cell.v)) continue;
-        cell.t = 'n';
-        cell.v = Number(cell.v);
-        delete cell.w;
-      }
+    const workbook = utils.book_new();
+    utils.book_append_sheet(
+      workbook,
+      utils.aoa_to_sheet(
+        parseCsv(text, csvDelimiter(text, name, mimeType)).rows.map((row) =>
+          row.map((value) => (plainNumber.test(value) ? Number(value) : value)),
+        ),
+      ),
+    );
     return save(
       new Blob([write(workbook, { type: 'array', bookType: 'xlsx' })], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
