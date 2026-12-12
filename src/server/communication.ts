@@ -195,13 +195,10 @@ function scheduleConfirmation(data: unknown, ownerZone?: string | null) {
     }).format(new Date(definition.runAt))}`;
   } else throw new Error('The schedule confirmation has no complete checked timing.');
   const zone = definition.timeZone === ownerZone ? '' : ` (${definition.timeZone})`;
-  return confirmationQuestion(
-    [`**${definition.title}**`, `${timing}${zone}${definition.enabled ? '' : ' · paused'}`].join(
-      '\n',
-    ),
+  return `**${confirmationQuestion(definition.title, data)}**\n${confirmationQuestion(
+    `${timing}${zone}${definition.enabled ? '' : ' · paused'}`,
     data,
-    true,
-  );
+  )}`;
 }
 
 type LanguageRow = { text: string; created_at: string } | null;
