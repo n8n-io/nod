@@ -27,7 +27,12 @@
 
 ### Requirement: 保留可审查的同步历史
 
-系统 SHALL 为未合入的目标创建或复用指向 Fork `main` 的同步 PR，列出上游发布链接和提交，执行适用检查。合并 MUST 由维护者决定，且保留上游提交的祖先关系。
+系统 SHALL 使用内置 `GITHUB_TOKEN` 为未合入的目标创建或复用指向 Fork `main` 的同步 PR，列出上游发布链接和提交，并提示维护者批准运行检查。合并 MUST 由维护者决定，且保留上游提交的祖先关系。
+
+#### Scenario: 人工批准同步检查
+
+- **WHEN** 维护者在自动创建的草稿 PR 上选择 **Approve workflows to run**
+- **THEN** GitHub 启动等待批准的适用检查，PR 保持草稿，不自动批准或合并
 
 #### Scenario: 重复检查
 

@@ -253,13 +253,13 @@ Keep default workflow permissions read-only. In **Actions**, check each workflow
 1. Disable **Build desktop release**, **Release desktop**, **Recover desktop release**, **Build Linux desktop**, **Self-host bundle**, **Evals**, **PR author label**, and **Dependabot auto-merge**. Do this before merging upstream metadata. Review new workflows on every sync.
 2. Enable **CI**, **Security analysis**, **PR title**, and **Docs**. Only CodeQL needs permission to upload security events. Docs checks links and attaches the site without deploying it.
 3. On a test PR, check the job names before requiring **Checks, tests and build**, **Secret scanning**, **Conventional PR title**, **Semgrep**, **CodeQL (javascript-typescript)**, and **CodeQL (python)** on `main`. Don't require path-filtered Docs on every PR. Keep merge commits available for syncs.
-4. Configure [Sync upstream](/contribute/upstream-sync/) and [Publish containers](/contribute/container-publishing/) before enabling them. Restrict the sync App to this fork. Protect release tags and review package access. Enabling these workflows allows future runs to create draft PRs and publish images.
+4. Configure [Sync upstream](/contribute/upstream-sync/) and [Publish containers](/contribute/container-publishing/) before enabling them. Allow Actions to create pull requests, protect release tags, and review package access. Enabling these workflows allows future runs to create draft PRs and publish images.
 
 ## Verify the rollout
 
 Locally, run `node --test .github/scripts/ci-scope.test.mjs`, check the six workflows with actionlint, and run `pnpm --dir docs build`. These checks don't grant permissions, publish images, or update a server.
 
-After approval, verify the first sync draft starts the required checks. Check disk use and elapsed time on both native runners. Verify anonymous pulls of all three images on both platforms before using a release. To pause, disable **Publish containers** and **Sync upstream**, then inspect running jobs and [recover partial updates](/contribute/container-publishing/#recover-a-partial-update) before resuming.
+Review the first sync draft, select **Approve workflows to run**, and verify the required checks start. Check disk use and elapsed time on both native runners. Verify anonymous pulls of all three images on both platforms before using a release. To pause, disable **Publish containers** and **Sync upstream**, then inspect running jobs and [recover partial updates](/contribute/container-publishing/#recover-a-partial-update) before resuming.
 
 ## Related resources
 

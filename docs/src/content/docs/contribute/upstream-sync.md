@@ -1,6 +1,6 @@
 ---
 title: Sync an upstream release
-description: Set up the sync GitHub App, resolve conflicts, and review upstream Nod releases before merging them into the fork.
+description: Enable automated sync drafts, approve their checks, and review upstream Nod releases before merging them into the fork.
 sidebar:
   order: 11
 ---
@@ -12,12 +12,11 @@ The workflow runs daily at 04:23 UTC. To run it yourself, select **Actions → S
 ## Set up the fork
 
 1. Enable GitHub Actions and the fork's [checks](/contribute/checks-and-tests/). Keep upstream publishing, deployment, repository management, and live evaluation workflows disabled.
-2. Allow merge commits. Protect `main` with required reviews and checks. Don't require linear history or give the sync App a bypass.
-3. Create a GitHub App and install it only on `zhgqthomas/nod`. Give it **Contents: Read and write** and **Pull requests: Read and write**. Leave **Workflows** and **Actions** disabled.
-4. Under **Settings → Environments**, create `upstream-sync`. Restrict deployments to the `main` branch. Add `SYNC_APP_ID` as an environment variable and `SYNC_APP_PRIVATE_KEY` as an environment secret.
-5. Run **Sync upstream** on `main`. On the first draft, verify that the App opened the PR and the expected checks started.
+2. Allow merge commits. Protect `main` with required reviews and checks. Don't require linear history.
+3. Under **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests** and save. Keep the default token permissions read-only.
+4. Run **Sync upstream** on `main`. If there's a new release to merge, review the draft and approve its checks.
 
-The workflow uses the read-only repository token for discovery. It builds the merge with Git objects, without checking out or running upstream code. Only branch and PR creation use the App token. That token lets GitHub trigger normal PR events without granting write access to the checks.
+The sync job uses the built-in `GITHUB_TOKEN` with `contents: write` and `pull-requests: write`. You don't need a separate GitHub App, private key, or personal token. It prepares the merge without checking out or running upstream code. It never approves or merges the PR.
 
 ## Review a release
 
@@ -38,8 +37,9 @@ flowchart TD
 Each target commit has one branch, `sync/upstream-<full-sha>`. Repeated runs leave your revisions intact. If the branch exists but PR creation failed, the next run can open the draft without pushing again.
 
 1. Check the release link and commit in the PR. Review the fork's changes, including Feishu support, workflow permissions, and scripts that run with write access.
-2. Check **PR title**, **CI**, and **Security analysis** on the latest revision. Also check **Docs** when the PR changes the site or its inputs.
-3. After the checks pass, select **Ready for review**. Once reviewers approve, use **Create a merge commit**.
+2. In the PR merge box, select **Approve workflows to run**. GitHub [requires approval for checks started by `GITHUB_TOKEN`](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs). Anyone with write access can start them. This doesn't approve the merge.
+3. Check **PR title**, **CI**, and **Security analysis** on the latest revision. Also check **Docs** when the PR changes the site or its inputs.
+4. After the checks pass, select **Ready for review**. Once reviewers approve, use **Create a merge commit**.
 
 :::caution
 Squashing or rebasing can drop the upstream commit from `main`'s history. The next run can then propose the same release again.
@@ -48,8 +48,8 @@ Squashing or rebasing can drop the upstream commit from `main`'s history. The ne
 ## Handle a stopped run
 
 - **Missing release or tag:** Check the upstream release and the error in the run log. Don't substitute the upstream branch tip or an older tag.
-- **Permission denied:** Verify the App installation, environment restrictions, and both repository permissions. Don't switch to a personal token or grant the App workflow access.
-- **Missing checks:** Keep the PR in draft. Verify the PR author, active workflows, and path filters. Once you fix the cause, reopen the PR or push a reviewed correction to trigger checks again. A successful sync run doesn't prove that PR checks ran.
+- **Permission denied:** Check the repository's workflow permissions and branch rules. If an organization policy prevents PR creation, ask an administrator or open the draft manually from the existing sync branch.
+- **Missing checks:** Keep the PR in draft. Look for the approval banner, then verify active workflows and path filters. Once you fix the cause, reopen the PR or push a reviewed correction to trigger checks again. A successful sync run doesn't prove that PR checks ran.
 - **Conflicts or workflow changes:** Use the tag, commit, and paths in the run log. Follow the manual steps below.
 
 ## Resolve a merge manually

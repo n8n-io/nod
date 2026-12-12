@@ -5,9 +5,7 @@ on:
     - cron: '23 4 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: sync-upstream
@@ -18,7 +16,9 @@ jobs:
     if: github.repository == 'zhgqthomas/nod' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: upstream-sync
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,26 +33,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/upstream-sync.mjs
-      - name: Request write access for this fork only
-        if: steps.plan.outputs.target != ''
-        id: app
-        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b
-        with:
-          app-id: ${{ vars.SYNC_APP_ID }}
-          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-      - name: Create the sync branch and open a draft for PR checks
+      - name: Create the sync branch and open a draft for manual review
         if: steps.plan.outputs.target != ''
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.plan.outputs.branch }}
           COMMIT: ${{ steps.plan.outputs.commit }}
           TAG: ${{ steps.plan.outputs.tag }}
           TARGET: ${{ steps.plan.outputs.target }}
           TITLE: ${{ steps.plan.outputs.title }}
         run: |
-          : "${GH_TOKEN:?Missing sync App token}"
+          : "${GH_TOKEN:?Missing GITHUB_TOKEN}"
           if [[ -n "$COMMIT" ]]; then
             git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
               push --no-follow-tags origin "$COMMIT:refs/heads/$BRANCH"
@@ -61,7 +52,9 @@ jobs:
           Upstream release: [$TAG](https://github.com/n8n-io/nod/releases/tag/$TAG)
           Target: https://github.com/n8n-io/nod/commit/$TARGET
 
-          Review automation and fork-specific changes. Verify CI, security, PR title, and applicable Docs checks on this revision before marking it ready. Use **Create a merge commit** to preserve upstream history.
+          Review the changes, then select **Approve workflows to run** in the merge box. This only starts checks; it does not approve the merge.
+
+          Verify CI, security, PR title, and applicable Docs checks on this revision before marking it ready. Use **Create a merge commit** to preserve upstream history.
           EOF
           )
           gh api "repos/$GITHUB_REPOSITORY/pulls" --method POST \
