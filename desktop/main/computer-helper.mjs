@@ -26,6 +26,14 @@ const focusRefusal =
 const unready = (error) =>
   error.kind === 'deadline' ||
   /has not published its accessibility tree|tree is still thin/i.test(error.message);
+const inventoryUnstableError = (error) =>
+  error?.kind === 'global_window_inventory_unstable' ||
+  /global application window inventory did not stabilize/i.test(error?.message ?? '');
+const boundedToken = /^[A-Za-z0-9_.:-]{1,64}$/;
+const boundedDetailKeys = ['last_code', 'last_kind', 'last_operation', 'last_status', 'attempts'];
+const permissionStates = new Set(['granted', 'denied', 'not_required', 'unknown']);
+const permissionState = (value) => (permissionStates.has(value) ? value : 'unknown');
+const validPid = (value) => Number.isInteger(value) && value > 0;
 const needsFocus = (error) =>
   focusRefusal.test(error.message) ||
   (error.delivery === 'not_delivered' &&
@@ -75,6 +83,20 @@ const passedEnvironment = [
 const desktopId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/;
 const programName = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$/;
 const refusedCategories = /(^|;)(Settings|System|FileManager|Security)(;|$)/;
+
+function boundedDetails(details) {
+  if (!details || typeof details !== 'object') return [];
+  const parts = [];
+  for (const key of boundedDetailKeys) {
+    const value = details[key];
+    if (typeof value === 'number' && Number.isFinite(value)) parts.push(`${key}=${value}`);
+    else if (typeof value === 'string' && boundedToken.test(value)) parts.push(`${key}=${value}`);
+  }
+  if (Array.isArray(details.skipped)) parts.push(`skipped=${details.skipped.length}`);
+  else if (typeof details.skipped === 'number' && Number.isFinite(details.skipped))
+    parts.push(`skipped=${details.skipped}`);
+  return parts;
+}
 
 const isFocused = (node) =>
   node.states?.includes('focused') && !['window', 'dialog'].includes(node.role);
@@ -374,6 +396,7 @@ export function createComputerHelper({
   platform = process.platform,
   sandboxed = false,
   requestPermission,
+  processCommand = (pid) => output('/bin/ps', ['-o', 'comm=', '-p', String(pid)]),
   ownerIdleSeconds = 1,
   ownerWaitMs = 15_000,
   lingerMs = 2000,
@@ -459,7 +482,11 @@ export function createComputerHelper({
               new Error(
                 `${failure.code ?? 'ERROR'}: ${failure.message ?? 'agent-desktop failed.'}`,
               ),
-              { kind: failure.details?.kind, delivery: failure.disposition?.delivery },
+              {
+                kind: failure.details?.kind,
+                delivery: failure.disposition?.delivery,
+                details: failure.details,
+              },
             ),
           );
         },
@@ -561,13 +588,57 @@ export function createComputerHelper({
     surfaces = data.supported_surfaces ?? [];
     return {
       platform,
-      accessibility: data.permissions?.accessibility?.state ?? 'unknown',
-      screen: data.permissions?.screen_recording?.state ?? 'unknown',
+      accessibility: permissionState(data.permissions?.accessibility?.state),
+      screen: permissionState(data.permissions?.screen_recording?.state),
       surfaces,
       sandboxed,
     };
   }
   let surfaces;
+
+  function permissionError(missing, cause) {
+    const detail = cause ? ` (${cause})` : '';
+    if (missing.length > 1)
+      return new Error(
+        `PERM_DENIED: ${missing.join(' and ')} permissions are denied for Nod. Turn them on in Settings, Computer use (System Settings, Privacy & Security).${detail}`,
+      );
+    const which = missing[0];
+    const restart =
+      which === 'Screen Recording' ? '; if it is already on, quit and reopen Nod' : '';
+    return new Error(
+      `PERM_DENIED: ${which} permission is denied for Nod. Turn it on in Settings, Computer use (System Settings, Privacy & Security, ${which})${restart}.${detail}`,
+    );
+  }
+
+  async function readPermissions() {
+    if (platform !== 'darwin') return undefined;
+    return permissions().catch(() => undefined);
+  }
+
+  function deniedPermissions(state, needScreen) {
+    if (!state) return [];
+    const missing = [];
+    if (state.accessibility === 'denied') missing.push('Accessibility');
+    if (needScreen && state.screen === 'denied') missing.push('Screen Recording');
+    return missing;
+  }
+
+  async function explainInventoryTimeout(error, needScreen) {
+    const state = await readPermissions();
+    const missing = deniedPermissions(state, needScreen);
+    if (missing.length) return permissionError(missing, error.message);
+    const notes = [
+      ...(state
+        ? [`accessibility=${state.accessibility}`, `screen_recording=${state.screen}`]
+        : []),
+      ...boundedDetails(error.details),
+    ];
+    if (!notes.length) return error;
+    return Object.assign(new Error(`${error.message} (${notes.join(', ')})`), {
+      kind: error.kind,
+      delivery: error.delivery,
+    });
+  }
 
   async function screenshot(request) {
     await mkdir(join(home, 'tmp'), { recursive: true, mode: 0o700 });
@@ -585,16 +656,22 @@ export function createComputerHelper({
   let session;
 
   function chromium(pid) {
-    if (platform !== 'darwin') return false;
+    if (platform !== 'darwin' || !validPid(pid)) return false;
     if (!chromiumApps.has(pid))
       chromiumApps.set(
         pid,
-        output('/bin/ps', ['-o', 'comm=', '-p', String(pid)]).then(async (path) => {
-          const bundle = path.trim().match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1];
-          if (!bundle) return false;
-          const frameworks = await readdir(join(bundle, 'Contents', 'Frameworks')).catch(() => []);
-          return frameworks.some((name) => chromiumFrameworks.test(name));
-        }),
+        Promise.resolve()
+          .then(() => processCommand(pid))
+          .then(async (path) => {
+            const bundle = String(path ?? '')
+              .trim()
+              .match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1];
+            if (!bundle) return false;
+            const frameworks = await readdir(join(bundle, 'Contents', 'Frameworks')).catch(
+              () => [],
+            );
+            return frameworks.some((name) => chromiumFrameworks.test(name));
+          }),
       );
     return chromiumApps.get(pid);
   }
@@ -765,19 +842,38 @@ export function createComputerHelper({
     else unframe();
   }
 
-  async function act(
-    request,
-    args,
-    { input, found = windowOf(request), front = false, ready } = {},
-  ) {
+  async function optionalWindow(request, target, required) {
+    try {
+      return { window: await windowOf(target) };
+    } catch (error) {
+      if (!inventoryUnstableError(error)) throw error;
+      if (
+        required ||
+        (platform === 'darwin' && (!validPid(request.pid) || (await chromium(request.pid))))
+      )
+        throw error;
+      return { windowError: error };
+    }
+  }
+
+  async function act(request, args, { input, found, front = false, ready } = {}) {
     const target = { app: request.app, bundle: request.bundle, window: request.window };
-    const window = await found;
+    const { window, windowError } = found ?? (await optionalWindow(request, target, front));
     const inFront = window && (front || (await chromium(window.pid)));
     if (!inFront)
       try {
         return await guarded(request, args, input);
       } catch (error) {
-        if (!window || !needsFocus(error)) throw error;
+        if (!window) {
+          if (windowError && needsFocus(error))
+            throw Object.assign(new Error(`${error.message} (${windowError.message})`), {
+              kind: error.kind,
+              delivery: error.delivery,
+              details: windowError.details,
+            });
+          throw error;
+        }
+        if (!needsFocus(error)) throw error;
       }
     if (inFront) stale.add(target.window);
     return focused(target, window, async () => {
@@ -836,17 +932,24 @@ export function createComputerHelper({
 
   async function type(request) {
     const target = { app: request.app, bundle: request.bundle, window: request.window };
-    const window = await windowOf(target);
+    const field = request.role === 'textfield';
+    const resolved = await optionalWindow(
+      request,
+      target,
+      platform === 'win32' ||
+        pasteRoles.has(request.role) ||
+        (platform === 'darwin' && field && request.settable === false),
+    );
+    const { window } = resolved;
     if (window && (pasteRoles.has(request.role) || (await chromium(window.pid))))
       return paste(request, target, window);
     if (pasteRoles.has(request.role))
       throw new Error('ACTION_NOT_SUPPORTED: Nod can type into this area only in its own window.');
-    const field = request.role === 'textfield';
     if (platform === 'darwin' && window && field && request.settable === false)
       return paste(request, target, window, () => keyboardFocus(request));
     return act(request, ['type', check(request.ref, ref, 'ref'), '--stdin'], {
       input: String(request.text ?? ''),
-      found: Promise.resolve(window),
+      found: resolved,
       front: platform === 'win32',
       ready: field ? () => keyboardFocus(request) : undefined,
     });
@@ -970,7 +1073,17 @@ export function createComputerHelper({
               ...(request.skeleton ? ['--skeleton'] : []),
             ];
         const data = await run([...args, '-i', '--compact', ...deadline]);
-        return { tree: data.tree };
+        return {
+          tree: data.tree,
+          ...(data.window && typeof data.window.id === 'string' && windowId.test(data.window.id)
+            ? {
+                window: {
+                  id: data.window.id,
+                  title: typeof data.window.title === 'string' ? data.window.title : '',
+                },
+              }
+            : {}),
+        };
       }),
     inspect: async (request) => {
       const read = async () =>
@@ -994,7 +1107,11 @@ export function createComputerHelper({
           ...deadline,
         ]),
       ),
-    screenshot: (request) => observe(request, () => screenshot(request)),
+    screenshot: async (request) => {
+      const missing = deniedPermissions(await readPermissions(), true);
+      if (missing.length) throw permissionError(missing);
+      return observe(request, () => screenshot(request));
+    },
     press: (request) => act(request, ['click', check(request.ref, ref, 'ref')]),
     focus: (request) =>
       act(request, ['focus', check(request.ref, ref, 'ref')], { front: platform === 'win32' }),
@@ -1114,7 +1231,15 @@ export function createComputerHelper({
     });
     const operation = operations[request?.op];
     if (!operation) throw new Error(`Unknown computer use step ${String(request?.op)}.`);
-    return appSteps.has(request.op) ? shown(request, () => operation(request)) : operation(request);
+    try {
+      return await (appSteps.has(request.op)
+        ? shown(request, () => operation(request))
+        : operation(request));
+    } catch (error) {
+      if (request.op !== 'permissions' && request.op !== 'request' && inventoryUnstableError(error))
+        throw await explainInventoryTimeout(error, request.op === 'screenshot');
+      throw error;
+    }
   }
 
   return {

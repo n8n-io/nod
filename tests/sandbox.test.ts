@@ -2651,6 +2651,7 @@ test('computer use refuses blocked apps, keeps browsers view-only and acts only 
     ref: '@sdraft01:e1',
     app: 'TextEdit',
     bundle: 'com.apple.TextEdit',
+    pid: 11,
     role: 'button',
     control: { role: 'button', name: 'Send' },
     expected: press.windowBinding!.state,
@@ -2885,8 +2886,8 @@ test('computer use refuses blocked apps, keeps browsers view-only and acts only 
   );
   const sent = (op: string) => calls.slice(beforeKey).find((call) => call.op === op)!;
   assert.deepEqual(
-    [sent('key').expected, sent('key').expectedFocus, sent('key').noSecureFocus],
-    [key.windowBinding!.state, key.windowBinding!.focus, true],
+    [sent('key').pid, sent('key').expected, sent('key').expectedFocus, sent('key').noSecureFocus],
+    [11, key.windowBinding!.state, key.windowBinding!.focus, true],
   );
   assert.equal(sent('screenshot').noSecureFocus, true);
   const chromeSnapshot = (await computer.execute(
@@ -3345,6 +3346,530 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
   ]);
   assert.match(listed.apps.find((app) => app.pid === 62)?.windowsError ?? '', /TIMEOUT/);
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
+});
+
+test('computer use on macOS captures or reports missing permission for Preview when global window inventory times out', async (t) => {
+  const { createComputerHelper } = (await import(
+    '../desktop/main/computer-helper.mjs' as string
+  )) as {
+    createComputerHelper(options: Record<string, unknown>): {
+      cancel(): Promise<void>;
+      request(request: Record<string, unknown>): Promise<Record<string, unknown>>;
+    };
+  };
+  const root = await mkdtemp(join(tmpdir(), 'nod-preview-repro-'));
+  const binary = join(root, 'agent-desktop');
+  const logPath = join(root, 'calls.log');
+  const statePath = join(root, 'state.json');
+  const state = { accessibility: 'granted', screen: 'granted', secureFocus: false };
+  const writeState = () => writeFile(statePath, JSON.stringify(state));
+  await writeState();
+  await mkdir(join(root, 'Preview.app', 'Contents', 'MacOS'), { recursive: true });
+  await mkdir(join(root, 'Slack.app', 'Contents', 'Frameworks', 'Electron Framework.framework'), {
+    recursive: true,
+  });
+  await writeFile(
+    binary,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logPath)}, args.join(' ') + '\\n');
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(statePath)}, 'utf8'));
+const cmd = args[0];
+const appIndex = args.indexOf('--app');
+const appTarget = appIndex >= 0 ? args[appIndex + 1] : undefined;
+const matchesPreview = appTarget === 'com.apple.Preview' || appTarget === 'Preview';
+const matchesSlack = appTarget === 'com.tinyspeck.slackmacgap' || appTarget === 'Slack';
+const rootIndex = args.indexOf('--root');
+const rootRef = rootIndex >= 0 ? args[rootIndex + 1] : undefined;
+const send = (payload) => process.stdout.write(JSON.stringify(payload));
+const slackNodes = {
+  '@sslack01:e1': { role: 'button', name: 'Send', ref_id: '@sslack01:e1' },
+  '@sslack01:e2': { role: 'textfield', name: 'Message', value: '', ref_id: '@sslack01:e2' },
+};
+const previewNodes = {
+  '@sprev01:e1': { role: 'statictext', name: 'Quarterly summary', ref_id: '@sprev01:e1' },
+  '@sprev01:e2': { role: 'button', name: 'Next Page', ref_id: '@sprev01:e2' },
+};
+if (cmd === 'list-apps') {
+  send({
+    ok: true,
+    data: {
+      apps: [
+        {
+          pid: 501,
+          bundle_id: 'com.apple.Preview',
+          name: 'Preview',
+          presentation: 'foreground',
+        },
+        {
+          pid: 701,
+          bundle_id: 'com.tinyspeck.slackmacgap',
+          name: 'Slack',
+          presentation: 'foreground',
+        },
+      ],
+    },
+  });
+} else if (cmd === 'list-windows') {
+  send({
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: { kind: 'global_window_inventory_unstable' },
+    },
+  });
+} else if (cmd === 'status') {
+  send({
+    ok: true,
+    data: {
+      supported_surfaces: ['window', 'menubar'],
+      permissions: {
+        accessibility: { state: state.accessibility },
+        screen_recording: { state: state.screen },
+      },
+    },
+  });
+} else if (cmd === 'find') {
+  if (!matchesPreview && !matchesSlack) {
+    send({ ok: false, error: { code: 'APP_NOT_FOUND', message: 'Missing --app target' } });
+  } else if (state.accessibility !== 'granted') {
+    send({ ok: false, error: { code: 'PERM_DENIED', message: 'Accessibility permission denied' } });
+  } else if (args.includes('--state') && args.includes('focused')) {
+    send({
+      ok: true,
+      data: {
+        matches: [
+          {
+            role: state.secureFocus ? 'textfield' : 'scrollarea',
+            name: state.secureFocus ? 'Password' : 'Quarterly.pdf',
+            states: state.secureFocus ? ['focused', 'secure'] : ['focused'],
+            path: ['window'],
+          },
+        ],
+        truncated: false,
+      },
+    });
+  } else {
+    send({
+      ok: true,
+      data: {
+        matches: [previewNodes['@sprev01:e1']],
+        truncated: false,
+      },
+    });
+  }
+} else if (cmd === 'snapshot') {
+  if (state.accessibility !== 'granted') {
+    send({ ok: false, error: { code: 'PERM_DENIED', message: 'Accessibility permission denied' } });
+  } else if (rootRef) {
+    const node = slackNodes[rootRef] || previewNodes[rootRef];
+    if (!node) send({ ok: false, error: { code: 'STALE_REF', message: 'Unknown ref' } });
+    else send({ ok: true, data: { complete: true, tree: node } });
+  } else if (matchesSlack) {
+    send({
+      ok: true,
+      data: {
+        complete: true,
+        window: { id: 'w-701', title: 'Slack' },
+        tree: {
+          role: 'window',
+          name: 'Slack',
+          children: [slackNodes['@sslack01:e1'], slackNodes['@sslack01:e2']],
+        },
+      },
+    });
+  } else if (matchesPreview) {
+    send({
+      ok: true,
+      data: {
+        complete: true,
+        window: { id: 'w-501', title: 'Quarterly.pdf' },
+        tree: {
+          role: 'window',
+          name: 'Quarterly.pdf',
+          children: [previewNodes['@sprev01:e1'], previewNodes['@sprev01:e2']],
+        },
+      },
+    });
+  } else {
+    send({ ok: false, error: { code: 'APP_NOT_FOUND', message: 'Missing --app target' } });
+  }
+} else if (cmd === 'screenshot') {
+  if (!matchesPreview || args.includes('--screen')) {
+    send({ ok: false, error: { code: 'INVALID_ARGS', message: 'Screenshot must target Preview' } });
+  } else if (state.screen !== 'granted') {
+    send({
+      ok: false,
+      error: { code: 'PERM_DENIED', message: 'Screen Recording permission denied' },
+    });
+  } else {
+    fs.writeFileSync(args.at(-1), Buffer.from('synthetic-preview-png'));
+    send({ ok: true, data: {} });
+  }
+} else if (cmd === 'click' && args[1] === '@sprev01:e2') {
+  send({
+    ok: false,
+    error: {
+      code: 'POLICY_DENIED',
+      message: 'semantic action is unavailable and focus fallback is denied',
+      disposition: { delivery: 'not_delivered' },
+    },
+  });
+} else {
+  send({ ok: false, error: { code: 'ACTION_NOT_SUPPORTED', message: 'Unexpected command ' + cmd } });
+}
+`,
+    { mode: 0o755 },
+  );
+  const helper = createComputerHelper({
+    binary,
+    home: join(root, 'home'),
+    platform: 'darwin',
+    processCommand: async (pid: number) =>
+      pid === 701
+        ? join(root, 'Slack.app', 'Contents', 'MacOS', 'Slack')
+        : join(root, 'Preview.app', 'Contents', 'MacOS', 'Preview'),
+    ownerWaitMs: 300,
+    lingerMs: 20,
+    backgroundLingerMs: 20,
+    presence: {
+      ownPid: -1,
+      idleSeconds: () => 5,
+      show: () => {},
+      hide: () => {},
+      focusSelf: () => {},
+      clipboard: { save: () => '', write: () => {}, restore: () => {} },
+    },
+  });
+  t.after(async () => {
+    await helper.cancel();
+    await rm(root, { recursive: true, force: true });
+  });
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: helper,
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+
+  const listed = (await computer.execute(
+    turn,
+    'COMPUTER_APPS',
+    await computer.prepare(turn, 'COMPUTER_APPS', {}),
+  )) as { apps: Array<{ pid: number; bundle: string; name: string }> };
+  assert.ok(
+    listed.apps.some(
+      (app) => app.pid === 501 && app.bundle === 'com.apple.Preview' && app.name === 'Preview',
+    ),
+  );
+
+  const opened = (await computer.execute(
+    turn,
+    'COMPUTER_OPEN',
+    await computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'com.apple.Preview' }),
+  )) as { pid: number; bundle: string; name: string };
+  assert.equal(opened.pid, 501);
+
+  await t.test(
+    'captures Preview window when permissions are granted despite global window inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      const prepared = await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 501 });
+      const captured = (await computer.execute(turn, 'COMPUTER_SCREENSHOT', prepared)) as {
+        image?: string;
+      };
+      assert.equal(captured.image, Buffer.from('synthetic-preview-png').toString('base64'));
+    },
+  );
+
+  await t.test(
+    'reads Preview window snapshot when Accessibility is granted despite global window inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      const prepared = await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 });
+      const snapshot = (await computer.execute(turn, 'COMPUTER_SNAPSHOT', prepared)) as {
+        tree: string;
+      };
+      assert.match(snapshot.tree, /Quarterly summary/);
+    },
+  );
+
+  await t.test(
+    'refuses Preview capture when a password field has focus despite global window inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = true;
+      await writeState();
+      await assert.rejects(async () => {
+        const prepared = await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 501 });
+        return computer.execute(turn, 'COMPUTER_SCREENSHOT', prepared);
+      }, /password field has focus/i);
+    },
+  );
+
+  await t.test(
+    'reports missing Screen Recording permission instead of opaque inventory timeout on Preview capture',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'denied';
+      state.secureFocus = false;
+      await writeState();
+      await assert.rejects(async () => {
+        const prepared = await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 501 });
+        return computer.execute(turn, 'COMPUTER_SCREENSHOT', prepared);
+      }, /screen recording/i);
+    },
+  );
+
+  await t.test(
+    'reports missing Accessibility permission instead of opaque inventory timeout on Preview read',
+    async () => {
+      state.accessibility = 'denied';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      await assert.rejects(async () => {
+        const prepared = await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 });
+        return computer.execute(turn, 'COMPUTER_SNAPSHOT', prepared);
+      }, /accessibility/i);
+    },
+  );
+
+  await t.test(
+    'refuses Chromium press and type before delivery when global window inventory times out',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      await computer.execute(
+        turn,
+        'COMPUTER_OPEN',
+        await computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'com.tinyspeck.slackmacgap' }),
+      );
+      await computer.execute(
+        turn,
+        'COMPUTER_SNAPSHOT',
+        await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 701 }),
+      );
+      const press = await computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@sslack01:e1' });
+      const typed = await computer.prepare(turn, 'COMPUTER_TYPE', {
+        ref: '@sslack01:e2',
+        text: 'Hello',
+      });
+      await writeFile(logPath, '');
+      await assert.rejects(
+        computer.execute(turn, 'COMPUTER_PRESS', press),
+        /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+      );
+      await assert.rejects(
+        computer.execute(turn, 'COMPUTER_TYPE', typed),
+        /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+      );
+      const logged = (await readFile(logPath, 'utf8')).split('\n').filter(Boolean);
+      assert.equal(
+        logged.some((call) => /^(click|type|press) /.test(call)),
+        false,
+      );
+    },
+  );
+
+  await t.test(
+    'preserves pre-delivery focus refusal and notRun flag when background step fails during inventory timeout',
+    async () => {
+      state.accessibility = 'granted';
+      state.screen = 'granted';
+      state.secureFocus = false;
+      await writeState();
+      await computer.execute(
+        turn,
+        'COMPUTER_SNAPSHOT',
+        await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 }),
+      );
+      const press = await computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@sprev01:e2' });
+      await assert.rejects(
+        computer.execute(turn, 'COMPUTER_PRESS', press),
+        (error: Error & { notRun?: boolean }) => {
+          assert.match(
+            error.message,
+            /^POLICY_DENIED: semantic action is unavailable and focus fallback is denied/,
+          );
+          assert.match(
+            error.message,
+            /TIMEOUT: Global application window inventory did not stabilize before deadline/,
+          );
+          assert.equal(error.notRun, true);
+          return true;
+        },
+      );
+    },
+  );
+});
+
+test('computer use skips redundant window queries and discovers window identity from snapshot when inventory times out', async () => {
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const ops: string[] = [];
+  let windowsRecovered = false;
+  let omitWindow = false;
+  const docTree = {
+    role: 'window',
+    name: 'Quarterly.pdf',
+    children: [{ role: 'button', name: 'Next Page', ref_id: '@sprev02:e1' }],
+  };
+  const orphanButton = { role: 'button', name: 'Delete', ref_id: '@sfind02:e9' };
+  const orphanSnapButton = { role: 'button', name: 'Delete', ref_id: '@ssnap02:e8' };
+  const menuTree = {
+    role: 'menubar',
+    children: [
+      { role: 'menu', name: 'Apple' },
+      { role: 'menu', name: 'Preview' },
+      { role: 'menu', name: 'View', ref_id: '@smenu02:e1' },
+    ],
+  };
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: {
+      request: async (request) => {
+        ops.push(request.op);
+        if (request.op === 'apps')
+          return { apps: [{ pid: 501, bundle: 'com.apple.Preview', name: 'Preview' }] };
+        if (request.op === 'windows') {
+          if (windowsRecovered)
+            return {
+              windows: [
+                { id: 'w-999', title: 'Other.pdf' },
+                { id: 'w-501', title: 'Quarterly.pdf' },
+              ],
+            };
+          throw new Error(
+            'TIMEOUT: Global application window inventory did not stabilize before deadline (accessibility=granted, screen_recording=granted)',
+          );
+        }
+        if (request.op === 'snapshot') {
+          if (request.ref === '@smenu02:e1') return { tree: menuTree.children[2] };
+          if (request.ref) return { tree: docTree.children[0] };
+          if (request.menu) return { tree: menuTree };
+          if (omitWindow)
+            return {
+              tree: {
+                role: 'window',
+                name: 'Quarterly.pdf',
+                children: [orphanSnapButton],
+              },
+            };
+          return {
+            window: { id: 'w-501', title: 'Quarterly.pdf' },
+            tree: docTree,
+          };
+        }
+        if (request.op === 'find') return { matches: [docTree.children[0], orphanButton] };
+        if (request.op === 'inspect') {
+          const context = JSON.stringify(request.menu ? menuTree : docTree);
+          return {
+            context,
+            state: createHash('sha256').update(context).digest('hex'),
+            focus: createHash('sha256').update('[]').digest('hex'),
+            focused: [],
+          };
+        }
+        if (request.op === 'press') return { disposition: { delivery: 'delivered_verified' } };
+        throw new Error(`Unexpected ${request.op}`);
+      },
+    },
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+  await computer.execute(
+    turn,
+    'COMPUTER_OPEN',
+    await computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'com.apple.Preview' }),
+  );
+
+  ops.length = 0;
+  const snap = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 }),
+  )) as { window: string; tree: string };
+  assert.equal(snap.window, 'Quarterly.pdf');
+  assert.match(snap.tree, /button "Next Page" @sprev02:e1/);
+  assert.equal(ops.filter((op) => op === 'windows').length, 1);
+
+  ops.length = 0;
+  const found = (await computer.execute(
+    turn,
+    'COMPUTER_FIND',
+    await computer.prepare(turn, 'COMPUTER_FIND', { pid: 501, text: 'Next' }),
+  )) as { matches: string };
+  assert.match(found.matches, /button "Next Page" @sprev02:e1/);
+  assert.equal(ops.filter((op) => op === 'windows').length, 1);
+
+  omitWindow = true;
+  await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501 }),
+  );
+  omitWindow = false;
+
+  ops.length = 0;
+  const menu = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501, menu: true }),
+  )) as { tree: string };
+  assert.match(menu.tree, /menu "View"/);
+  await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 501, ref: '@sprev02:e1' }),
+  );
+  const pressed = await computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@sprev02:e1' });
+  await computer.execute(turn, 'COMPUTER_PRESS', pressed);
+  assert.equal(ops.filter((op) => op === 'windows').length, 0);
+
+  windowsRecovered = true;
+  ops.length = 0;
+  await assert.rejects(
+    computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@sfind02:e9' }),
+    /does not know which window holds.*Take a new snapshot/i,
+  );
+  await assert.rejects(
+    computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@ssnap02:e8' }),
+    /does not know which window holds.*Take a new snapshot/i,
+  );
+  assert.equal(ops.filter((op) => op === 'windows' || op === 'inspect').length, 0);
+
+  const menuPressed = await computer.prepare(turn, 'COMPUTER_PRESS', { ref: '@smenu02:e1' });
+  await computer.execute(turn, 'COMPUTER_PRESS', menuPressed);
 });
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
