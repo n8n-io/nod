@@ -11,8 +11,7 @@ import Fastify, { type FastifyReply } from 'fastify';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
+import { registerCompression } from './compression.ts';
 import type { PoolClient } from 'pg';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
@@ -364,78 +363,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     forceCloseConnections: true,
   });
   const streams = new Set<ServerResponse>();
-  const compressGzip = promisify(gzip);
-  const compressBrotli = promisify(brotliCompress);
-  const compressibleType =
-    /^(?:application\/(?:json|javascript)|text\/(?!event-stream)|image\/svg\+xml)/i;
-  function preferredEncoding(header: unknown): 'br' | 'gzip' | null {
-    const accept =
-      typeof header === 'string' ? header : Array.isArray(header) ? header.join(',') : '';
-    if (!accept) return null;
-    let br = 0;
-    let gzipQ = 0;
-    let star = 0;
-    for (const part of accept.split(',')) {
-      const [rawName, ...params] = part.trim().toLowerCase().split(';');
-      if (!rawName) continue;
-      let q = 1;
-      for (const param of params) {
-        const [k, v] = param.trim().split('=');
-        if (k === 'q') {
-          const parsed = Number(v);
-          q = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-        }
-      }
-      if (rawName === 'br') br = Math.max(br, q);
-      else if (rawName === 'gzip') gzipQ = Math.max(gzipQ, q);
-      else if (rawName === '*') star = Math.max(star, q);
-    }
-    const brAllowed = br > 0 || (br === 0 && !/\bbr\b/i.test(accept) && star > 0);
-    const gzipAllowed = gzipQ > 0 || (gzipQ === 0 && !/\bgzip\b/i.test(accept) && star > 0);
-    if (brAllowed && (!gzipAllowed || br >= gzipQ)) return 'br';
-    if (gzipAllowed) return 'gzip';
-    return null;
-  }
-  app.addHook('onSend', async (request, reply, payload) => {
-    if (
-      payload == null ||
-      reply.getHeader('content-encoding') ||
-      reply.getHeader('content-range') ||
-      request.method === 'HEAD' ||
-      reply.statusCode < 200 ||
-      reply.statusCode === 204 ||
-      reply.statusCode === 206 ||
-      reply.statusCode === 304
-    )
-      return payload;
-    const contentType = String(reply.getHeader('content-type') ?? '');
-    if (!compressibleType.test(contentType)) return payload;
-    const raw =
-      typeof payload === 'string'
-        ? Buffer.from(payload)
-        : Buffer.isBuffer(payload)
-          ? payload
-          : null;
-    if (!raw || raw.length < 1024) return payload;
-    const encoding = preferredEncoding(request.headers['accept-encoding']);
-    if (!encoding) return payload;
-    const compressed =
-      encoding === 'br'
-        ? await compressBrotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
-        : await compressGzip(raw, { level: 6 });
-    reply.header('content-encoding', encoding);
-    const existingVary = reply.getHeader('vary');
-    const varyText = Array.isArray(existingVary)
-      ? existingVary.join(', ')
-      : existingVary
-        ? String(existingVary)
-        : '';
-    if (!varyText) reply.header('vary', 'Accept-Encoding');
-    else if (!/\baccept-encoding\b/i.test(varyText))
-      reply.header('vary', `${varyText}, Accept-Encoding`);
-    reply.removeHeader('content-length');
-    return compressed;
-  });
+  registerCompression(app);
   const browserFrameAcks = new Map<
     string,
     { turnId: string; browserId: string; origin?: string; acknowledge(): void }

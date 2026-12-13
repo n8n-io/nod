@@ -31,7 +31,6 @@ import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';
 
 import { isSettingsPage, settingsSections } from '../lib/settings-sections';
-export { isSettingsPage, settingsSections };
 
 export function AccountSettings({
   account,

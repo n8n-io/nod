@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import fastifyStatic from '@fastify/static';
+import Fastify from 'fastify';
 import pg from 'pg';
+import { registerCompression } from '../src/server/compression.ts';
 import { parseIntoClientConfig } from 'pg-connection-string';
 import type { Agent, RuntimeContext, RuntimeResult } from '../src/ports/agent.ts';
 import type { Artifact, AppState, MessageHistoryPage } from '../src/shared/contracts.ts';
@@ -25,6 +30,60 @@ const telegram = {
   TELEGRAM_WEBHOOK_SECRET_TOKEN: 'fixture-browser-download-webhook-secret',
   TELEGRAM_ALLOWED_USER_ID: '123456',
 };
+
+test('only versioned web assets use the public cache and stream compression', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-static-'));
+  const app = Fastify();
+  try {
+    await mkdir(join(root, 'assets'));
+    const file = 'assets/app-BpKM12_k.js';
+    const source = Buffer.from('const items = [' + '1,'.repeat(2000) + '];');
+    await writeFile(join(root, file), source);
+    registerCompression(app);
+    await app.register(fastifyStatic, { root, wildcard: false });
+    app.get('/api/download', (_, reply) =>
+      reply
+        .type('application/javascript')
+        .header('cache-control', 'private, no-store')
+        .send(createReadStream(join(root, file))),
+    );
+    const url = '/' + file;
+    for (const encoding of ['br', 'gzip', 'identity']) {
+      const response = await app.inject({ url, headers: { 'accept-encoding': encoding } });
+      assert.equal(response.statusCode, 200);
+      assert.match(String(response.headers.vary), /Accept-Encoding/i);
+      assert.match(String(response.headers['cache-control']), /immutable/);
+      assert.equal(
+        response.headers['content-encoding'],
+        encoding === 'identity' ? undefined : encoding,
+      );
+      const bytes = response.rawPayload;
+      assert.deepEqual(
+        encoding === 'br'
+          ? brotliDecompressSync(bytes)
+          : encoding === 'gzip'
+            ? gunzipSync(bytes)
+            : bytes,
+        source,
+      );
+    }
+    const range = await app.inject({
+      url,
+      headers: { 'accept-encoding': 'br', range: 'bytes=4-1200' },
+    });
+    assert.equal(range.statusCode, 206);
+    assert.deepEqual(range.rawPayload, source.subarray(4, 1201));
+    const download = await app.inject({
+      url: '/api/download',
+      headers: { 'accept-encoding': 'br' },
+    });
+    assert.equal(download.headers['cache-control'], 'private, no-store');
+    assert.deepEqual(download.rawPayload, source);
+  } finally {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test(
   'browser downloads pass through runtime publication, owned HTTP delivery and Telegram multipart',

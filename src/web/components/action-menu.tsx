@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Menu } from '@base-ui/react/menu';
-import { cn } from '../lib/utils';
+import { clsx as cn } from 'clsx';
 import { useUnmountOnClose } from './unmount-on-close';
 
 const collisionAvoidance = { fallbackAxisSide: 'none' } as const;

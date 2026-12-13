@@ -32,7 +32,10 @@ export function FeedbackLauncher({
         title="Report bug"
         aria-describedby={shown ? description : undefined}
         data-discovery={shown || undefined}
-        onClick={onFeedback}
+        onClick={() => {
+          launcher.current?.focus({ preventScroll: true });
+          onFeedback();
+        }}
       >
         <Bug size={16} aria-hidden="true" />
       </Button>

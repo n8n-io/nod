@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { settingsSections } from './account-settings';
+import { settingsSections } from '../lib/settings-sections';
 import type { AccountControls } from './account-menu';
 import { Gauge, Vault } from './icons';
 import { usePageData } from '../hooks/use-page-data';

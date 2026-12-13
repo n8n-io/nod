@@ -78,7 +78,7 @@ import {
   formatNumber,
   useDateFormat,
 } from '../lib/date-format';
-import { cn } from '../lib/utils';
+import { clsx as cn } from 'clsx';
 import { isPrimaryModifier } from '../lib/navigation';
 
 type Stage = MemoryStatus | 'archive' | 'skills';

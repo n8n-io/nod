@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUp } from './icons';
-import { Button } from './ui';
+import { Button } from './controls';
 import {
   desktopUpdateStatus,
   downloadDesktopUpdate,

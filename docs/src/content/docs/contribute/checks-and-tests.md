@@ -44,6 +44,14 @@ pnpm run build
 
 `pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint and the import checks. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
 
+### Check startup size
+
+The build checks the JavaScript that each client loads at startup. The limit is 550,000 bytes for the web app and 420,000 bytes for the desktop launcher. The check counts each script once, before compression. It follows static imports from the entry point.
+
+If the build exceeds a limit, check which imports brought a page or a tool into startup. Load the feature and its styles when the user opens it. Keep shared controls and styles available to all the pages that use them.
+
+Check the Network panel with an empty browser cache and again after a reload. The production server can compress versioned scripts and styles with Brotli or gzip. The browser can reuse these files until a build changes their names.
+
 ## Git hooks
 
 `pnpm install` sets up Git hooks with [Lefthook](https://github.com/evilmartians/lefthook).

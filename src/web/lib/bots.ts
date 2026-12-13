@@ -1,7 +1,6 @@
 import { createContext } from 'react';
 import type { Activity } from '../../shared/contracts';
 import type { Bot } from '../../shared/bots';
-import { plainText } from './markdown';
 
 export type { Bot };
 
@@ -37,13 +36,6 @@ export function chatUnread(bot: Bot, cursors: Record<string, string>) {
 
 export function botActivity(activity: Activity[] | undefined, id: string) {
   return activity?.find((item) => item.botId === id);
-}
-
-export function botLine(bot: Bot) {
-  if (bot.status === 'needs_you' && bot.question) return `Needs you: ${plainText(bot.question)}`;
-  const last = bot.lastMessage;
-  if (!last) return bot.job || 'No messages yet';
-  return last.from === 'owner' ? `You: ${plainText(last.text)}` : plainText(last.text);
 }
 
 export const ChatBot = createContext<string | undefined>(undefined);

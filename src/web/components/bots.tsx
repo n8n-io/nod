@@ -1,3 +1,4 @@
+import { plainText } from '../lib/markdown';
 import {
   Suspense,
   createContext,
@@ -17,12 +18,13 @@ import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { botEmojis, botInstructionsLimit, botNameLimit, pickBotName } from '../../shared/bots';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
-import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
+import { botActivity, botPath, type Bot } from '../lib/bots';
 import { clayRoles, useClayAvailable } from '../lib/clay-avatar';
 import { useDateFormat } from '../lib/date-format';
 import { ChevronRight, LoaderCircle, Pencil, Plus, Settings, X } from './icons';
 import { Tooltip } from './tooltip';
-import { NodModelName, BotModel } from './model-choices';
+import { useModels } from '../hooks/use-models';
+import { modelOf } from './model-targets';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
 import { LiveLine } from './live-line';
@@ -44,10 +46,24 @@ import { usePageData } from '../hooks/use-page-data';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 
+const BotModel = lazy(() => import('./model-choices').then((m) => ({ default: m.BotModel })));
 const WorkDialog = lazy(() => import('./work-dialog'));
 
 function plain(event: MouseEvent) {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
+}
+
+function NodModelName() {
+  const models = useModels();
+  const data = models.data;
+  return <>{data ? (modelOf(data, data.selection)?.name ?? 'Model unavailable') : '…'}</>;
+}
+
+function botLine(bot: Bot) {
+  if (bot.status === 'needs_you' && bot.question) return `Needs you: ${plainText(bot.question)}`;
+  const last = bot.lastMessage;
+  if (!last) return bot.job || 'No messages yet';
+  return last.from === 'owner' ? `You: ${plainText(last.text)}` : plainText(last.text);
 }
 
 export function toast(text: string) {
@@ -1491,7 +1507,9 @@ export function BotPanel({
               <div className="panel-row">
                 <div className="panel-row-head panel-row-still">
                   <span>Model</span>
-                  <BotModel bot={bot} />
+                  <Suspense fallback={null}>
+                    <BotModel bot={bot} />
+                  </Suspense>
                 </div>
               </div>
               <div className="panel-row">

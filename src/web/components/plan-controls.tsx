@@ -27,6 +27,7 @@ import {
 } from '../lib/schedule-reconciliation';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import {
+  newPlanPrompt,
   readSchedule,
   scheduleExpression,
   scheduleLocalTime,
@@ -938,9 +939,6 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
     </div>
   );
 }
-
-export const newPlanPrompt =
-  'Help me create a schedule. Ask me one question at a time to work out what to do and when.';
 
 export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   return (

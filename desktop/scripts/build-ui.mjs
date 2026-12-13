@@ -2,18 +2,17 @@ import { cp, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
-import react from '@vitejs/plugin-react';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export async function buildDesktopUI(output = join(root, 'dist', 'desktop-ui')) {
   await build({
-    configFile: false,
+    configFile: join(root, 'vite.config.ts'),
+    mode: 'desktop',
     publicDir: false,
     root,
     base: './',
     define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-    plugins: [react()],
     logLevel: 'error',
     build: {
       outDir: output,

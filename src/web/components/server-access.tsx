@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { apiResponse, responseError } from '../lib/api';
 import { shorten } from '../../shared/text.ts';
 import { NodGlyph } from './motion';
-import { Button, Field, Input, Notice } from './ui';
+import { Button, Field, Input, Notice } from './controls';
 
 export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> }) {
   const [key, setKey] = useState('');

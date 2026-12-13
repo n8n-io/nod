@@ -2,13 +2,6 @@
 @import './components/motion.css';
 @import './components/controls.css';
 @import './components/setup-progress.css';
-@import './components/message-presentation.css';
-@import './components/bots.css';
-@import './components/presentation-booking.css';
-@import './components/presentation-travel.css';
-@import './components/presentation-places.css';
-@import './components/presentation-chart.css';
-@import './components/presentation-cards.css';
 
 @font-face {
   font-family: 'Geist';
@@ -1205,6 +1198,23 @@ select.input {
   justify-content: center;
   padding: 48px 16px 32px;
 }
+.brand-glyph {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--foreground);
+}
+.brand-glyph-small {
+  width: 24px;
+  height: 24px;
+}
+.brand-glyph svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 .welcome > .brand-glyph {
   margin-bottom: 24px;
   font-size: 48px;
