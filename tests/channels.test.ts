@@ -1672,8 +1672,10 @@ test('WhatsApp retries a rejected session with backoff and stops after five with
   reject(500);
   await settle();
   assert.equal((await transport.pairing!()).state, 'disconnected');
-  assert.match((await transport.pairing!()).error ?? '', /500/);
-  assert.match((await transport.pairing!()).error ?? '', /trying to reconnect/);
+  assert.match(
+    (await transport.pairing!()).error ?? '',
+    /rejected the saved device session \(500\)\. Nod is trying to reconnect/,
+  );
   assert.equal(transport.channels[0].available, false);
   assert.equal(transport.channels[0].error, (await transport.pairing!()).error);
   assert.equal(sockets.length, 1);

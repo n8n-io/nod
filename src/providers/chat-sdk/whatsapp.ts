@@ -634,7 +634,11 @@ export function createWhatsAppLinkedTransport(options: {
         } else {
           if (code !== 405) refused = 0;
           const retries = code === DisconnectReason.badSession ? rejected : attempt++;
-          state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
+          const cause =
+            code === DisconnectReason.badSession
+              ? `WhatsApp rejected the saved device session (${code})`
+              : `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}`;
+          state.error = `${cause}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);
           reconnect = setTimeout(
