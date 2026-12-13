@@ -895,6 +895,13 @@ function alternativeModel(models: ApplicationAdapters['models']) {
     : undefined;
 }
 
+type StartupDiagnostics = {
+  log?: Awaited<ReturnType<typeof createFeedbackLog>>;
+  failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
+  failure: FailureLogSink;
+  stopThreads?: typeof stopThreadWorkers;
+};
+
 export async function createApplication(
   adapters: ApplicationAdapters,
   options: {
@@ -905,11 +912,7 @@ export async function createApplication(
     starting?: (step: string) => void;
   } = {},
 ) {
-  const diagnostics: {
-    log?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failure: FailureLogSink;
-  } = {
+  const diagnostics: StartupDiagnostics = {
     failure: (event, error, context) =>
       diagnostics.failures?.record('failure', { event, error, context }, context),
   };
@@ -918,6 +921,9 @@ export async function createApplication(
       initializeApplication(adapters, options, diagnostics),
     );
   } catch (error) {
+    await diagnostics.stopThreads?.().catch((failure) => {
+      diagnostics.failure('thread_queue_stop_failed', failure);
+    });
     await diagnostics.log?.close().catch(() => {});
     await diagnostics.failures?.close().catch(() => {});
     try {
@@ -939,11 +945,7 @@ async function initializeApplication(
     rateLimit?: boolean;
     starting?: (step: string) => void;
   },
-  diagnostics: {
-    log?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failure: FailureLogSink;
-  },
+  diagnostics: StartupDiagnostics,
 ) {
   let traceKeyFailure: unknown;
   if (adapters.traces) {
@@ -1017,6 +1019,7 @@ async function initializeApplication(
   await initializeDatabase();
   await adapters.initialize?.();
   options.starting?.('threads');
+  diagnostics.stopThreads = stopThreadWorkers;
   await initializeThreads();
   const artifacts = localArtifacts;
   async function sweepArtifacts() {
