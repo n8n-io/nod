@@ -49,6 +49,7 @@ import {
   skillTitle,
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
+import { Switch } from '../components/check-controls';
 import {
   Button,
   Dialog,
@@ -59,11 +60,10 @@ import {
   Loading,
   Notice,
   SearchField,
-  Select,
-  Switch,
   Toggle,
   ToggleGroup,
 } from '../components/ui';
+import Select from '../components/select';
 import { usePageData } from '../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';

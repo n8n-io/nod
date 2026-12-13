@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerender } from 'react-dom/static';
 import { createBrowserProxy, publicLookup } from '../src/providers/agent-browser/network.ts';
 import {
   createPublicLinkPreviewProvider,
@@ -40,7 +41,11 @@ import {
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAgentBrowserComputer } from '../src/providers/agent-browser/index.ts';
 
-const render = (text: string) => renderToStaticMarkup(createElement(MessageText, { text }));
+async function markup(element: ReturnType<typeof createElement>) {
+  const { prelude } = await prerender(element);
+  return new Response(prelude).text();
+}
+const render = (text: string) => markup(createElement(MessageText, { text }));
 
 test(
   'HTML previews run local scripts but block navigation before any request leaves the frame',
@@ -534,8 +539,12 @@ test('an owner-entered address binds every request and consent page to that inst
   );
 });
 
-test('chat HTML cannot run scripts, submit forms, load trackers or link to local internals', () => {
-  const result = render(
+test('chat HTML cannot run scripts, submit forms, load trackers or link to local internals', async () => {
+  const plain = await render(
+    '[unsafe](javascript:alert) [internal](/api/state) ![remote](https://evil.example/track)',
+  );
+  assert.doesNotMatch(plain, /<(?:a|img)\b/i);
+  const result = await render(
     '<u onclick="alert(1)" style="color:red">x</u><script>alert(1)</script><style>body{display:none}</style><iframe src="https://evil.example"></iframe><form action="/api/messages"><input name="text" value="bad"></form><img src="https://evil.example/track" onerror="alert(1)"><a href="javascript:alert(1)">bad</a><a href="/api/state">internal</a>\n\n![picture](https://evil.example/pixel)',
   );
   for (const expression of [
@@ -554,7 +563,7 @@ test('chat HTML cannot run scripts, submit forms, load trackers or link to local
   assert.match(result, /<input(?=[^>]*type="checkbox")(?=[^>]*disabled="")[^>]*>/);
 });
 
-test('payment explanations cannot add links beside the private approval action', () => {
+test('payment explanations cannot add links beside the private approval action', async () => {
   const url = '/payments/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const explanation = [
     'EUR 43.20 with Visa ending 4242.',
@@ -566,7 +575,12 @@ test('payment explanations cannot add links beside the private approval action',
     '- /vault/synthetic-secret',
     '- https\\://escaped.fixture.test',
   ].join('\n');
-  const result = render(paymentInvitation(url, explanation, 'Approve payment'));
+  const html = await render(`<a href="${url}">Approve payment</a><a href="/api/state">More</a>`);
+  assert.deepEqual(
+    [...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map((match) => match[1]),
+    [url],
+  );
+  const result = await render(paymentInvitation(url, explanation, 'Approve payment'));
   assert.match(result, /<ul>/);
   assert.equal((result.match(/<li>/g) ?? []).length, 6);
   assert.deepEqual(
@@ -576,15 +590,17 @@ test('payment explanations cannot add links beside the private approval action',
   assert.match(result, /EUR 43\.20/);
   assert.match(result, /https:\/\/shop\.fixture\.test/);
   assert.match(result, /Visa ending 4242/);
-  assert.doesNotMatch(render(paymentExplanation(explanation)), /<a\b/i);
+  assert.doesNotMatch(await render(paymentExplanation(explanation)), /<a\b/i);
   assert.match(
-    render(paymentExplanation('1. Card: Visa ending 4242\n2. Shop: https://shop.fixture.test')),
+    await render(
+      paymentExplanation('1. Card: Visa ending 4242\n2. Shop: https://shop.fixture.test'),
+    ),
     /<ol>/,
   );
 });
 
-test('reply excerpts cannot load media or expose nested actions', () => {
-  const result = renderToStaticMarkup(
+test('reply excerpts cannot load media or expose nested actions', async () => {
+  const result = await markup(
     createElement(MessageQuote, {
       message: {
         id: 'quoted-message',
@@ -597,7 +613,7 @@ test('reply excerpts cannot load media or expose nested actions', () => {
   assert.doesNotMatch(result, /<(?:a|img|input|form|script|iframe)\b|onclick=|onerror=/i);
   assert.match(result, /<u>text<\/u>/);
   assert.match(result, /owned/);
-  const selected = renderToStaticMarkup(
+  const selected = await markup(
     createElement(MessageQuote, {
       message: {
         id: 'quoted-message',

@@ -22,9 +22,60 @@
 
 import { Rig, STATES, THINKING_VARIANTS, restPose, ticker } from './rig.js';
 import { CHARACTERS, STYLES, styleOf, HEAD, FACE, BODY } from './catalog.js';
-import { createClay, clayAvailable, subscribeClayAvailability } from './clay.js';
 
-export { STATES, THINKING_VARIANTS, STYLES, styleOf, clayAvailable, subscribeClayAvailability };
+export { STATES, THINKING_VARIANTS, STYLES, styleOf };
+
+const FAILED_KEY = 'nod.clay.failed.57991';
+const FAILED_FOR = 7 * 86_400_000;
+const listeners = new Set();
+let clay;
+let started = false;
+
+export const clayAvailable = () => clay?.clayAvailable() ?? false;
+
+function notify(persist = false) {
+  if (persist) {
+    try {
+      window.localStorage.setItem(FAILED_KEY, String(Date.now()));
+    } catch {}
+  }
+  for (const listener of listeners) listener();
+}
+
+async function loadClay() {
+  if (!listeners.size) {
+    started = false;
+    return;
+  }
+  try {
+    if (Date.now() - Number(window.localStorage.getItem(FAILED_KEY)) < FAILED_FOR) return;
+  } catch {}
+  let context;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 720;
+    context = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
+  } catch {}
+  if (!context) return notify(true);
+  try {
+    clay = await import('./clay.js');
+  } catch {
+    context.getExtension('WEBGL_lose_context')?.loseContext();
+    started = false;
+    return;
+  }
+  clay.start(context, notify);
+}
+
+export function subscribeClayAvailability(listener) {
+  if (typeof WebGL2RenderingContext === 'undefined') return () => {};
+  listeners.add(listener);
+  if (!started) {
+    started = true;
+    window.setTimeout(loadClay, 50);
+  }
+  return () => listeners.delete(listener);
+}
 
 const labels = (obj) => Object.entries(obj).map(([id, label]) => ({ id, label }));
 
@@ -90,7 +141,7 @@ export function createAvatar(host, config, opts = {}) {
   const rig = new Rig();
   rig.setState(cfg.state || 'idle');
 
-  const renderer = clayAvailable() ? createClay(host, cfg, { ...opts, animated }) : BLANK;
+  const renderer = clayAvailable() ? clay.createClay(host, cfg, { ...opts, animated }) : BLANK;
 
   let playing = animated;
   let settling = 0;

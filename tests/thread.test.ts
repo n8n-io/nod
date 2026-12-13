@@ -513,7 +513,13 @@ test(
       });
     const onboarding = onboardingFor(ownerId);
     await onboarding.initialize();
+    const accountSession = createAccountSession({
+      accounts,
+      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
+      start: () => onboarding.complete(),
+    });
     const app = await createApp({
+      accountSession,
       speech,
       verification,
       analytics: captureAnalytics,
@@ -534,11 +540,6 @@ test(
     personal.registerRoutes(app);
     tasks.registerRoutes(app);
     vault.registerRoutes(app);
-    createAccountSession({
-      accounts,
-      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-      start: () => onboarding.complete(),
-    }).register(app);
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
@@ -7535,6 +7536,13 @@ test(
               [ownerId, beforeSetup],
             );
           assert.equal((await landing()).statusCode, 409);
+          const initialChat = (extra: { cookie?: string; 'x-nod-account'?: string } = {}) =>
+            app.inject({
+              method: 'GET',
+              url: '/api/session',
+              headers: { ...headers, 'x-nod-initial-state': 'chat', ...extra },
+            });
+          assert.equal((await initialChat()).json().initialState, undefined);
           const complete = () => request('PATCH', '/api/account', { onboardingCompleted: true });
           for (const response of await Promise.all([complete(), complete(), complete()]))
             assert.equal(response.statusCode, 200);
@@ -7596,6 +7604,22 @@ test(
             0,
           );
           assert.equal((await request('GET', '/api/state')).json().planningTasks, false);
+          for (const extra of [{ cookie: '' }, { 'x-nod-account': 'other-owner' }]) {
+            const denied = await initialChat(extra);
+            assert.equal(denied.statusCode, 401);
+            assert.equal(denied.json().initialState, undefined);
+          }
+          assert.equal((await request('GET', '/api/session')).json().initialState, undefined);
+          const startup = await initialChat();
+          assert.equal(startup.statusCode, 200);
+          const chat = startup.json().initialState;
+          assert.equal(chat.threadId, firstThreadId);
+          assert.deepEqual(
+            chat.messages
+              .filter((message: Message) => message.id === posted.rows[1].id)
+              .map((message: Message) => message.suggestions),
+            [posted.rows[1].suggestions],
+          );
           await onboarding.complete('Alex');
           await onboarding.delivered();
           assert.deepEqual(

@@ -3,7 +3,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkRehype from 'remark-rehype';
-import rehypeRaw from 'rehype-raw';
+import type rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import { SKIP, visit } from 'unist-util-visit';
 import { rehypeLocalLinks, remarkLinkDestinations } from './markdown';
@@ -115,14 +115,13 @@ export function safeMessageLink(link: string, origin: string): SafeLink | null {
   }
 }
 
-const setupParser = unified()
+const setupMarkdown = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkLinkDestinations)
-  .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeRaw)
-  .use(rehypeLocalLinks)
-  .use(rehypeSanitize);
+  .use(remarkRehype, { allowDangerousHtml: true });
+const setupParser = setupMarkdown().use(rehypeLocalLinks).use(rehypeSanitize);
+let htmlSetupParser: typeof setupParser | undefined;
 
 export function messageLinkText(children: RootContent[]): string {
   return children
@@ -142,13 +141,16 @@ const setupLinksCache = new Map<
 >();
 const setupLinkCandidate = /\]\(|\]\s*:|:\/\/|<a\b/i;
 
-export function messageSetupLinks(text: string, origin: string) {
+export function messageSetupLinks(text: string, origin: string, raw?: typeof rehypeRaw) {
   if (!setupLinkCandidate.test(text)) return [];
-  const cacheKey = `${origin}\0${text}`;
+  const cacheKey = `${origin}\0${raw ? 1 : 0}${text}`;
   const cached = setupLinksCache.get(cacheKey);
   if (cached) return cached.slice();
   const actions = new Map<string, { href: string; setup: SetupKind; label: string }>();
-  const tree = setupParser.runSync(setupParser.parse(text)) as Root;
+  const parser = raw
+    ? (htmlSetupParser ??= setupMarkdown().use(raw).use(rehypeLocalLinks).use(rehypeSanitize))
+    : setupParser;
+  const tree = parser.runSync(parser.parse(text)) as Root;
   visit(tree, 'element', (node) => {
     if (node.tagName === 'code' || node.tagName === 'pre') return SKIP;
     if (node.tagName !== 'a' || typeof node.properties.href !== 'string') return;

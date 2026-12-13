@@ -21,7 +21,7 @@ import {
   Mic,
   LoaderCircle,
   CircleAlert,
-} from './icons';
+} from './common-icons';
 import type { Artifact, Message } from '../../shared/contracts';
 import { fileBytes } from '../../shared/files';
 import { messageTextLimit, messageTooLongError } from '../../shared/message-limits';
@@ -39,14 +39,14 @@ import {
   composerMarkdown,
   parseComposerMarkdown,
 } from '../lib/composer-markdown';
-import { EditorFormatting } from './editor-formatting';
+import { EditorFormatting } from './formatting';
 import { Button, Notice } from './ui';
-import { ownedArtifactUrl, type ImagePreview } from './attachment-images';
+import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
 import { attachmentKind, fileSize, localPreviewable } from '../lib/attachment-kind';
 import { readChatDraft, writeChatDraft } from '../lib/chat-draft';
-import { artifactFromPreview, reuseFile } from './file-actions';
-import { ownedArtifactUrl as validArtifact } from '../lib/attachment-url';
+import { artifactFromPreview, reuseFile } from './attachment-files';
+import { ownedArtifactUrl } from '../lib/attachment-url';
 import { useArtifactDrawer } from './artifact-context';
 import { usePageData } from '../hooks/use-page-data';
 import { useVoiceRecorder } from '../hooks/use-voice-recorder';
@@ -222,9 +222,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     [],
   );
   const touch = useSyncExternalStore(subscribeTouchKeyboard, touchKeyboard, () => false);
+  const [initialContent] = useState(() => parseComposerMarkdown(text));
   const editor = useEditor({
     extensions,
-    content: parseComposerMarkdown(text),
+    content: initialContent,
     immediatelyRender: false,
     textDirection: 'auto',
     editorProps: {
@@ -384,7 +385,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     handledAttachment.current = requestedAttachment.id;
     onAttachmentHandled?.(requestedAttachment.id);
     const { artifact } = requestedAttachment;
-    if (!validArtifact(artifact.url)) return;
+    if (!ownedArtifactUrl(artifact.url)) return;
     if (
       !attachmentValues.current.some(
         (value) => value.id === artifact.id || value.artifact?.id === artifact.id,
@@ -402,7 +403,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const receive = (event: Event) => {
       if (!active && window.location.pathname !== '/artifacts') return;
       const item = (event as CustomEvent<ImagePreview>).detail;
-      if (!item || !validArtifact(item.url)) return;
+      if (!item || !ownedArtifactUrl(item.url)) return;
       const artifact = artifactFromPreview(item);
       if (
         attachmentValues.current.some(
@@ -1086,7 +1087,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             event.stopPropagation();
             try {
               const item = JSON.parse(internal);
-              if (item && validArtifact(item.url)) reuseFile(item, 'composer');
+              if (item && ownedArtifactUrl(item.url)) reuseFile(item, 'composer');
             } catch {}
             return;
           }

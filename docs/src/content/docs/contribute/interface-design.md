@@ -21,6 +21,8 @@ Chat is the main work area. Tasks, schedules, apps, channels and the Vault suppo
 | Show a state with an icon or text, plus its color       | Let color alone carry a state or a safety decision      |
 | Keep statuses, tabs and navigation items clear controls | Style controls as marketing capsules                    |
 
+Use CSS classes for the web interface. Nod imports the Tailwind Preflight reset. The build does not generate utility classes. Keep the styles for each feature with its components. When you load a dialog on demand, load its style sheet at the same time.
+
 ## Color
 
 The palette lives in [`src/web/theme.css`](https://github.com/n8n-io/nod/blob/main/src/web/theme.css). Page styles use its variables. Don't add page-specific colors.
@@ -58,7 +60,9 @@ Native charts use the [brand's pink and neutral palette](https://guidelines.n8n.
 
 ## Type
 
-The interface uses Geist, and code uses Geist Mono, the same fonts as the n8n editor. Both use the SIL Open Font License and are served locally from `public/fonts`. Use regular weight for body text and medium for headings.
+The interface uses Geist, and code uses Geist Mono, the same fonts as the n8n editor. Both use the SIL Open Font License. Nod serves the full fonts from `public/fonts`. Use regular weight for body text and medium for headings.
+
+For web startup, Nod uses small copies of Geist and Geist Mono from `src/web/fonts`. These files contain basic Latin characters and common symbols. When a character needs the full font, Nod switches the entire family to that font. This keeps letter spacing consistent within a word. Italic text and the desktop app use the full fonts directly.
 
 Let the operating system control font smoothing in the desktop app, the setup window and document previews. Check text at the default zoom level.
 

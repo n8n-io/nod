@@ -1,14 +1,16 @@
 @font-face {
   font-family: 'Geist';
-  src: url('./Geist-Variable.woff2') format('woff2');
+  src: url('./Geist-Variable.woff2?no-inline') format('woff2');
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
 }
 :root {
   --desktop-titlebar-height: 48px;
-  font:
-    14px/1.5 'Geist',
+  font-size: 14px;
+  line-height: 1.5;
+  font-family:
+    'Geist',
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
@@ -35,6 +37,9 @@ body {
 button {
   font: inherit;
   cursor: pointer;
+}
+.setup-progress-actions[hidden] {
+  display: none;
 }
 .recovery-actions button {
   border: 0;

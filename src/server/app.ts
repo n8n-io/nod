@@ -13,6 +13,7 @@ import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
 import { registerCompression } from './compression.ts';
 import type { PoolClient } from 'pg';
+import type { createAccountSession } from './account.ts';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
 import { messageTooLongError } from '../shared/message-limits.ts';
@@ -284,6 +285,7 @@ function messageView(row: MessageRow): Message {
 }
 
 export interface AppDependencies {
+  accountSession?: ReturnType<typeof createAccountSession>;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
   admission?: WorkAdmission;
@@ -489,7 +491,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return result.rows;
   }
   app.get('/api/configuration', async () => publicConfiguration());
-  app.get('/api/state', async () => {
+  let revision: string | undefined;
+  const currentRevision = () => (revision ??= randomUUID());
+  async function readState() {
+    const eventRevision = currentRevision();
     const existingThread = (
       await pool.query<{ id: string; at: string | null }>(
         `SELECT id,to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
@@ -567,6 +572,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     ]);
     const planning = dependencies.planningTasks?.();
     return {
+      eventRevision,
       threadId: thread.id,
       ...(cleared ? { chatClearedAt: cleared } : {}),
       ...(recovery ? { chatRecovery: recovery } : {}),
@@ -586,7 +592,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ...(sleepNotice ? { sleepNotice: true as const } : {}),
       configuration: publicConfiguration(),
     };
-  });
+  }
+  app.get('/api/state', readState);
+  dependencies.accountSession?.register(app, { ownerId, readState });
   app.get('/api/messages/search', async (request) => {
     const { q, botId } = z
       .object({ q: z.string().trim().min(1).max(200), botId: z.uuid().optional() })
@@ -1148,58 +1156,62 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return { ok: true };
     });
   });
-  const serializeEvent = (event: ServerEvent) => {
-    const payload =
-      event.type === 'refresh'
-        ? { type: 'refresh' }
-        : event.type === 'activity' && event.ownerId === ownerId
-          ? { type: 'activity', items: event.items }
-          : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
-            ? {
-                type: 'delta',
-                threadId: event.threadId,
-                turnId: event.turnId,
-                ...(event.botId ? { botId: event.botId } : {}),
-                text: event.text,
-                streamId: event.streamId,
-                done: event.done,
-              }
-            : event.type === 'trace' && event.ownerId === ownerId
-              ? { type: 'trace', turnId: event.turnId }
-              : undefined;
-    return payload ? `data: ${JSON.stringify(payload)}\n\n` : undefined;
-  };
+  const clientEvent = (event: ServerEvent) =>
+    event.type === 'refresh'
+      ? { type: 'refresh' }
+      : event.type === 'activity' && event.ownerId === ownerId
+        ? { type: 'activity', items: event.items }
+        : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
+          ? {
+              type: 'delta',
+              threadId: event.threadId,
+              turnId: event.turnId,
+              ...(event.botId ? { botId: event.botId } : {}),
+              text: event.text,
+              streamId: event.streamId,
+              done: event.done,
+            }
+          : event.type === 'trace' && event.ownerId === ownerId
+            ? { type: 'trace', turnId: event.turnId }
+            : undefined;
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;
   const broadcast = (event: ServerEvent) => {
+    if (!eventStreams.size && !revision) return;
+    const payload = clientEvent(event);
+    if (!payload) return;
+    if (event.type !== 'trace') revision = undefined;
     if (!eventStreams.size) return;
-    const frame = serializeEvent(event);
-    if (!frame) return;
+    const frame = `data: ${JSON.stringify(payload)}\n\n`;
     for (const stream of eventStreams) {
       if (writable(stream)) stream.write(frame);
     }
   };
-  stopEventFanout = () => {
-    events.off('event', broadcast);
+  function stopKeepalive() {
     if (keepalive) {
       clearInterval(keepalive);
       keepalive = undefined;
     }
+  }
+  app.addHook('onReady', async () => {
+    events.on('event', broadcast);
+  });
+  stopEventFanout = () => {
+    events.off('event', broadcast);
+    stopKeepalive();
     eventStreams.clear();
   };
-  const refreshFrame = 'data: {"type":"refresh"}\n\n';
   app.get('/api/events', async (_request, reply) => {
     reply.hijack();
     if (!writable(reply.raw)) return;
     const cleanup = () => {
       streams.delete(reply.raw);
       eventStreams.delete(reply.raw);
-      if (!eventStreams.size) stopEventFanout();
+      if (!eventStreams.size) stopKeepalive();
     };
     reply.raw.on('close', cleanup);
     if (!eventStreams.size) {
-      events.on('event', broadcast);
       keepalive = setInterval(() => {
         for (const stream of eventStreams) {
           if (writable(stream)) stream.write(': keepalive\n\n');
@@ -1217,7 +1229,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
         'X-Accel-Buffering': 'no',
       });
       reply.raw.flushHeaders();
-      if (writable(reply.raw)) reply.raw.write(refreshFrame);
+      if (writable(reply.raw))
+        reply.raw.write(
+          `data: ${JSON.stringify({ type: 'refresh', eventRevision: currentRevision() })}\n\n`,
+        );
     } catch (error) {
       cleanup();
       throw error;

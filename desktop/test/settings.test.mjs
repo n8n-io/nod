@@ -2628,12 +2628,29 @@ test('native Welcome waits for local selection and the database before system-ke
   }
 });
 
+async function setupScripts(output) {
+  const launch = await readFile(join(output, 'launch.js'), 'utf8');
+  const setup = await readFile(join(output, 'setup.js'), 'utf8');
+  return ({ window }, beforeSetup) => {
+    const observer = new window.MutationObserver(() => {
+      const script = window.document.querySelector('script[src="./setup.js"]');
+      if (!script) return;
+      observer.disconnect();
+      beforeSetup?.();
+      window.eval(setup);
+      script.dispatchEvent(new window.Event('load'));
+    });
+    observer.observe(window.document.head, { childList: true });
+    window.eval(launch);
+  };
+}
+
 test('local selection shows startup progress and hands off to app onboarding before workspace readiness', async (t) => {
   const output = await mkdtemp(join(tmpdir(), 'nod-native-storage-gate-'));
   t.after(() => rm(output, { recursive: true, force: true }));
   await buildDesktopUI(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
-  const script = await readFile(join(output, 'setup.js'), 'utf8');
+  const launch = await setupScripts(output);
   for (const scenario of ['ready', 'waiting', 'retry', 'remote']) {
     await t.test(scenario, async (t) => {
       const page = new JSDOM(html, {
@@ -2681,7 +2698,7 @@ test('local selection shows startup progress and hands off to app onboarding bef
           return { welcome: saved };
         },
       };
-      page.window.eval(script);
+      launch(page);
       const settle = async (predicate) => {
         for (let attempt = 0; attempt < 100 && !predicate(); attempt++)
           await new Promise((accept) => setTimeout(accept, 10));
@@ -2800,7 +2817,11 @@ test('native startup recovery keeps current status and serializes retry, prerequ
       let publish;
       const calls = [];
       let imports = 0;
+      let acknowledgments = 0;
       page.window.nodDesktop = {
+        async ready() {
+          acknowledgments++;
+        },
         onStatus(listener) {
           publish = listener;
         },
@@ -2824,7 +2845,9 @@ test('native startup recovery keeps current status and serializes retry, prerequ
           return imports++ ? { runtime: { phase: 'ready' } } : undefined;
         },
       };
-      page.window.eval(await readFile(join(output, 'setup.js'), 'utf8'));
+      const fail = () => publish({ phase: 'error', error: 'Synthetic startup failure' });
+      const duringDownload = initialResult === 'stale response';
+      (await setupScripts(output))(page, duringDownload ? fail : undefined);
       const settle = async (predicate) => {
         for (let attempt = 0; attempt < 100; attempt++) {
           await new Promise((accept) => setTimeout(accept, 10));
@@ -2832,8 +2855,9 @@ test('native startup recovery keeps current status and serializes retry, prerequ
         }
         assert.ok(predicate());
       };
-      await settle(() => publish);
-      publish({ phase: 'error', error: 'Synthetic startup failure' });
+      await settle(() => publish && acknowledgments === 1);
+      if (duringDownload) publish({ phase: 'preparing', progress: 0.1 });
+      else fail();
       if (initialResult === 'stale response') initial.resolve({ phase: 'ready' });
       else initial.reject(new page.window.Error('Synthetic stale failure'));
       await settle(() => page.window.document.querySelector('[role="alert"]'));
@@ -2899,6 +2923,7 @@ test('native startup recovery keeps current status and serializes retry, prerequ
       button('Choose runtime file').click();
       await settle(() => calls.filter(([name]) => name === 'prepare').length === 2);
       assert.deepEqual(calls.at(-1), ['prepare', undefined]);
+      assert.equal(acknowledgments, 1);
       await settle(() => !page.window.document.querySelector('[role="alert"]'));
     });
   }
@@ -2953,7 +2978,7 @@ test('native startup preserves saved metadata failures until retry without repla
         },
         saveSettings: () => assert.fail('Acknowledged consent must not be resubmitted.'),
       };
-      page.window.eval(await readFile(join(output, 'setup.js'), 'utf8'));
+      (await setupScripts(output))(page);
       const settle = async (predicate) => {
         for (let attempt = 0; attempt < 100 && !predicate(); attempt++)
           await new Promise((accept) => setTimeout(accept, 10));
@@ -6680,7 +6705,7 @@ test('remote setup remains visible and navigable while the encrypted server toke
   t.after(() => rm(output, { recursive: true, force: true }));
   await buildDesktopUI(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
-  const script = await readFile(join(output, 'setup.js'), 'utf8');
+  const launch = await setupScripts(output);
   const storedProfile = await fixture(t, 'darwin');
   await storedProfile.store.saveConnection({
     url: 'https://assistant.example.test',
@@ -6749,7 +6774,7 @@ test('remote setup remains visible and navigable while the encrypted server toke
         };
       },
     };
-    page.window.eval(script);
+    launch(page);
     return page;
   }
   const launched = f.launch();
@@ -7310,7 +7335,7 @@ test('native onboarding replay keeps server recovery reachable without restartin
   t.after(() => rm(output, { recursive: true, force: true }));
   await buildDesktopUI(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
-  const script = await readFile(join(output, 'setup.js'), 'utf8');
+  const launch = await setupScripts(output);
   const settle = async (predicate) => {
     for (let attempt = 0; attempt < 100 && !predicate(); attempt++)
       await new Promise((accept) => setTimeout(accept, 10));
@@ -7368,7 +7393,7 @@ test('native onboarding replay keeps server recovery reachable without restartin
           continueOnboarding: () => invoke('nod:onboarding:continue'),
           onPreferences() {},
         };
-        page.window.eval(script);
+        launch(page);
         return page.window.document;
       }
       f.replayOnboarding();
@@ -13129,7 +13154,7 @@ test('the built startup report form requires exact review and keeps uncertain se
       assert.fail(action);
     },
   };
-  page.window.eval(await readFile(join(output, 'setup.js'), 'utf8'));
+  (await setupScripts(output))(page);
   const settle = async (predicate) => {
     for (let attempt = 0; attempt < 150 && !predicate(); attempt++)
       await new Promise((resolve) => setTimeout(resolve, 10));

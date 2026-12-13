@@ -88,8 +88,8 @@ import {
   Loading,
   Notice,
   SearchField,
-  Select,
 } from './ui';
+import Select from './select';
 
 const listsPrices = (provider: ModelProvider) =>
   provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';

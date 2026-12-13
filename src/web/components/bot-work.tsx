@@ -6,7 +6,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { useDateFormat } from '../lib/date-format';
 import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
-import { CalendarClock, Check, ChevronRight, ListChecks } from './icons';
+import { CalendarClock, Check, ChevronRight, ListChecks } from './common-icons';
 import { Loading, Notice } from './ui';
 
 export type WorkView =

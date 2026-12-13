@@ -3242,7 +3242,36 @@ async function initializeApplication(
       await onboardingSuggestions.complete((await ownerNames().catch(() => []))[0]);
     }
   };
+  const developerIds = desktopMode ? new Set<string>() : new Set([ownerId]);
+  const turnTraceIds = devTools ? developerIds : new Set<string>();
+  const accountSession = createAccountSession({
+    analytics,
+    model: () => adapters.model,
+    accounts: localAccounts,
+    localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
+    developerIds,
+    turnTraceIds,
+    start: welcome,
+    onboardingMissing: async () => (adapters.model.configured ? null : 'brain'),
+    traces: adapters.traces?.available ?? false,
+    onTraces: (enabled) => adapters.traces?.configure({ enabled }),
+    updatesEmail: onboardingProfile.available,
+    usageContext: async () => {
+      const count = async (sql: string) =>
+        (await pool.query<{ n: number }>(sql, [ownerId])).rows[0]?.n ?? 0;
+      const [connectedApps, schedules, completedTasks, connectedChannels] = await Promise.all([
+        count(
+          'SELECT count(DISTINCT slug)::int AS n FROM app_connections WHERE owner_id=$1 AND account_id IS NOT NULL AND NOT revoked AND account_active',
+        ),
+        count('SELECT count(*)::int AS n FROM schedules WHERE owner_id=$1 AND enabled'),
+        count("SELECT count(*)::int AS n FROM tasks WHERE owner_id=$1 AND state='done'"),
+        count('SELECT count(*)::int AS n FROM channel_settings WHERE owner_id=$1 AND enabled'),
+      ]);
+      return { connectedApps, schedules, completedTasks, connectedChannels };
+    },
+  });
   const app = await createApp({
+    accountSession,
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
     analytics: captureAnalytics,
@@ -3321,39 +3350,11 @@ async function initializeApplication(
     analytics: captureAnalytics,
   });
   registerPrivacyNotice(app, privacyNotice);
-  const developerIds = desktopMode ? new Set<string>() : new Set([ownerId]);
-  const turnTraceIds = devTools ? developerIds : new Set<string>();
   if (turnTraceIds.has(ownerId)) {
     const turnTraces = createTurnTraces({ pool, ownerId });
     turnTraces.registerRoutes(app);
     adapters.traces?.configure({ capture: turnTraces.record });
   }
-  createAccountSession({
-    analytics,
-    model: () => adapters.model,
-    accounts: localAccounts,
-    localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-    developerIds,
-    turnTraceIds,
-    start: welcome,
-    onboardingMissing: async () => (adapters.model.configured ? null : 'brain'),
-    traces: adapters.traces?.available ?? false,
-    onTraces: (enabled) => adapters.traces?.configure({ enabled }),
-    updatesEmail: onboardingProfile.available,
-    usageContext: async () => {
-      const count = async (sql: string) =>
-        (await pool.query<{ n: number }>(sql, [ownerId])).rows[0]?.n ?? 0;
-      const [connectedApps, schedules, completedTasks, connectedChannels] = await Promise.all([
-        count(
-          'SELECT count(DISTINCT slug)::int AS n FROM app_connections WHERE owner_id=$1 AND account_id IS NOT NULL AND NOT revoked AND account_active',
-        ),
-        count('SELECT count(*)::int AS n FROM schedules WHERE owner_id=$1 AND enabled'),
-        count("SELECT count(*)::int AS n FROM tasks WHERE owner_id=$1 AND state='done'"),
-        count('SELECT count(*)::int AS n FROM channel_settings WHERE owner_id=$1 AND enabled'),
-      ]);
-      return { connectedApps, schedules, completedTasks, connectedChannels };
-    },
-  }).register(app);
   ledger.registerRoutes(app);
   activityLog.registerRoutes(app);
   registerSpeechSettings(app, {

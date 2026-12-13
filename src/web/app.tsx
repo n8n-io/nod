@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
+import { prefetchPageData } from './hooks/use-page-data';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
 import { Button, Notice } from './components/controls';
 import { SetupProgress } from './components/setup-progress';
@@ -40,7 +41,17 @@ import {
   desktopStatus,
 } from './lib/desktop';
 
-const WorkspaceView = lazy(() => import('./workspace'));
+let workspace: Promise<typeof import('./workspace')> | undefined;
+export const loadWorkspace = () =>
+  (workspace ??= Promise.all([
+    import('./workspace'),
+    location.pathname === '/'
+      ? import('./pages/chat')
+      : botIdOf(location.pathname)
+        ? import('./pages/bot-chat')
+        : undefined,
+  ]).then(([view]) => view));
+const WorkspaceView = lazy(loadWorkspace);
 const Payment = lazy(() => import('./pages/payment').then((m) => ({ default: m.Payment })));
 const BrowserWindow = lazy(() =>
   import('./pages/browser').then((m) => ({ default: m.BrowserWindow })),
@@ -49,7 +60,9 @@ const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.P
 const Onboarding = lazy(() => import('./pages/onboarding/entry'));
 const AccountSettings = lazy(() => import('./pages/settings'));
 const SurveyCard = lazy(() =>
-  import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
+  Promise.all([import('./components/survey-card'), import('./components/survey-card.css')]).then(
+    ([m]) => ({ default: m.SurveyCard }),
+  ),
 );
 
 function replayingOnboarding(path: string) {
@@ -60,6 +73,14 @@ function Workspace(props: WorkspaceProps) {
   const progress = <SetupProgress title="Opening Nod…" />;
   const appState = useAppState(props.session.user!.id);
   useBrowserNotifications(props.session.user!.id, appState.state);
+  useEffect(() => {
+    const { path } = props;
+    if (path === '/usage' || path === '/vault')
+      prefetchPageData(['/api/vault', '/api/vault/activity', '/api/trust']);
+    if (path === '/tasks') prefetchPageData(['/api/tasks', '/api/schedules']);
+    if (path === '/apps') prefetchPageData(['/api/apps', '/api/apps/catalog']);
+    if (path === '/settings/memory') prefetchPageData(['/api/memory']);
+  }, [props.path]);
   return (
     <Suspense fallback={progress}>
       {showWorkspace ? <WorkspaceView {...props} appState={appState} /> : progress}

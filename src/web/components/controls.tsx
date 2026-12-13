@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { clsx as cn } from 'clsx';
 import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
-import { X } from './icons';
+import { X } from './core-icons';
 
 const buttonVariants = cva('button', {
   variants: {
@@ -20,26 +20,21 @@ const buttonVariants = cva('button', {
   defaultVariants: { variant: 'default', size: 'default' },
 });
 
-export function Button({
-  className,
-  variant,
-  size,
-  render,
-  title,
-  shortcut,
-  tooltipSide,
-  tooltipDelay,
-  ...props
-}: useRender.ComponentProps<'button'> &
-  VariantProps<typeof buttonVariants> & {
-    shortcut?: string;
-    tooltipSide?: TooltipProps['side'];
-    tooltipDelay?: number;
-  }) {
+export function Button(
+  options: useRender.ComponentProps<'button'> &
+    VariantProps<typeof buttonVariants> & {
+      shortcut?: string;
+      tooltipSide?: TooltipProps['side'];
+      tooltipDelay?: number;
+    },
+) {
+  const { className, variant, size, render, title, shortcut, tooltipSide, tooltipDelay, ...props } =
+    options;
   const control = useRender({
     render: render ?? <button />,
     props: { ...props, className: cn(buttonVariants({ variant, size }), className) },
   });
+  if (!('title' in options)) return control;
   return (
     <Tooltip content={title} shortcut={shortcut} side={tooltipSide} delay={tooltipDelay}>
       {props.disabled && title && !render ? (

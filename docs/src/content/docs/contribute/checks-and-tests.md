@@ -46,11 +46,77 @@ pnpm run build
 
 ### Check startup size
 
-The build checks the JavaScript that each client loads at startup. The limit is 550,000 bytes for the web app and 420,000 bytes for the desktop launcher. The check counts each script once, before compression. It follows static imports from the entry point.
+The build follows static imports and counts each generated script and style once. The chat limit includes the web entry, the workspace and the optional 3D avatar renderer. The desktop build checks the scripts and style sheet for a regular start and for full setup.
+
+- Sign-in can use 59,000 bytes before compression and 19,000 bytes with Brotli.
+- The web entry for a user who has signed in can use 550,000 bytes before compression and 150,000 bytes with Brotli.
+- The web entry and the shared workspace can use 1,000,000 bytes before compression and 275,000 bytes with Brotli.
+- Chat can use 1,790,000 bytes before compression and 485,000 bytes with Brotli.
+- With usage sharing on, chat can use 2,200,000 bytes before compression and 590,000 bytes with Brotli.
+- With surveys enabled, chat can use 2,350,000 bytes before compression and 640,000 bytes with Brotli.
+- A regular desktop start can use 38,000 bytes before compression. Full setup can use 420,000 bytes, including the files for a regular start.
+
+The desktop build uses the React progress screen to make the initial HTML. Test a local start and a remote connection with a saved setup. Check that the progress screen and the server button work before `setup.js` loads. Check first setup, download progress, error recovery and the startup report form separately. These actions load the full controls. A status change during the load must reach the controls.
+
+The build saves Brotli copies of web startup files of 1,024 bytes or more. The Brotli check counts smaller files at their full size. The web server can also compress files on request with Brotli or gzip. It tells the browser not to store the entry HTML because the page can change when the user signs in. The desktop app omits the Brotli copies and the small web fonts. It serves local assets without compression.
 
 If the build exceeds a limit, check which imports brought a page or a tool into startup. Load the feature and its styles when the user opens it. Keep shared controls and styles available to all the pages that use them.
 
-Check the Network panel with an empty browser cache and again after a reload. The production server can compress versioned scripts and styles with Brotli or gzip. The desktop server sends these files without compression to save CPU time on the same computer. The browser can reuse these files until a build changes their names.
+Check the Network panel with an empty browser cache and again after a reload. Include scripts and styles that load after the session check. Check a text chat first. Then open a chat with HTML, audio, stickers and a chart to check the files that load on demand. Check that the composer accepts input while the chart loads. Open the bot settings and the avatar editor. Check that Escape closes each panel and that the name field has focus when you create a bot. The browser can reuse versioned files until a build changes their names.
+
+Check that the browser waits for a valid session before it starts to load the chat editor. The sign-in page must skip the editor. Open Settings, Artifacts, Scheduled, Apps, Channels, Usage and Vault from a new tab. Each page must skip the chat editor until you open a chat.
+
+Delay the editor download. Open chat with the keyboard shortcut and check that the editor gets focus. From Artifacts, add a file to chat. Check that the file appears once. Follow a message link and check that the correct message gets focus. Enter a draft, switch pages and return to chat. Check that the draft and its files stay in place. Open a question and select an answer. Check that the answer controls load only when necessary.
+
+Check chat with usage sharing off and on. With sharing off, the browser must skip the analytics client and the survey files. With sharing on, the chat page at `/` loads the workspace before the analytics client. Check the total transfer after all requests finish. Check that the survey code loads only when the server enables surveys. Turn sharing off while a file loads. The client must discard queued events and make no more survey requests. Use the [analytics fixture](/contribute/analytics/#check-a-change) for these checks.
+
+Open a chat without files. Check that the browser skips the file controls, the preview panel and their styles. Open a chat with a file. Delay the preview script and press Escape. Check that focus returns to the file and that the panel stays closed. If you move focus to the draft while the preview loads, check that focus stays in the draft. Block the file controls or their style sheet. Check that you can still download a file that belongs to your account.
+
+Check a chat with WebGL 2 on and off in separate browser profiles. If the browser cannot start WebGL 2, check that the brand mark or a bot icon appears and that the browser skips the 3D renderer file. With WebGL 2, check that the avatar appears. Disable the graphics context after the avatar appears. Check that the chat still accepts input.
+
+Check the task list, app connections, account dialogs, feedback form and chart after a cold start. Their styles load with the feature. Check the switches and checkboxes in settings and setup.
+
+Open Nod without a session. For a normal browser visit, the server sends a small sign-in page. The build makes the form from the React component. Check that the form works before the browser downloads React. Try an invalid token, then a valid token. Check that only one request goes to `/api/access` for each attempt. Open an access link. Check that the browser removes the key from the address and opens the app. The privacy page must also work without a session. The desktop app and requests without browser navigation headers use the full web entry.
+
+With a valid session, check that the browser starts the session check while React loads. If you open a link with an access key, the access request must finish first. At `/`, the first session request includes `X-Nod-Initial-State: chat`. Check that other pages omit this header. The server can include the chat in `initialState` after it checks access, the owner and setup. It waits up to 100 ms for the chat. If the read fails or takes too long, the browser uses `/api/state`. Check that an account change during startup cancels the old requests and discards the old chat.
+
+In a text chat, check that the browser does not request the Vault, memory or app catalog until a feature needs them. Open each page to check that its data and styles load.
+
+Type a plain draft in chat and in the feedback form. The formatting menu script must load only when you select text. Delay the script. Select a word and use Control+K or Command+K. Type the link immediately. Check that the selected word stays in the draft. Test Tab, Enter and Escape while the script loads. Move focus away and check that the menu does not take focus when the script arrives. Block the script and check that you can still edit the draft.
+
+Restore a plain draft and a draft with links, marks and line breaks. Check the text, spaces and link addresses after a reload. Check that you can edit the text before you send it.
+
+Count fonts separately from scripts and styles. Start with a basic Latin chat and a code sample. Check that each font loads once. Add accented letters, combining marks and Cyrillic text. Check the line breaks and spacing after the full fonts load. A page that needs both versions can transfer more font data. Block the small files and check that the full fonts still work.
+
+When the event stream opens, compare the revision in its first refresh with the revision in the initial chat. An idle chat needs one state read. If the session includes the chat, the browser skips the first request to `/api/state`. If the chat changes before the stream opens, the client must read the state again. Check reconnection and account changes separately.
+
+To compare startup times, use the same synthetic chat on both builds. Set the download rate to 200,000 bytes per second, the upload rate to 100,000 bytes per second, the latency to 100 ms and the CPU slowdown to 4×. Measure from navigation until the assistant message and the editable composer appear. Enter a draft and check that it stays in the composer after a reload. Alternate builds and compare the median for each cache state.
+
+### Update the web fonts
+
+If you change Geist or Geist Mono, make the small files again from the full fonts. Keep `public/fonts/Geist-OFL.txt` with them. Use the character ranges in `src/web/lib/fonts.ts`. The current files use FontTools 4.69.1 and Brotli 1.2.1. You only need these tools to make the font files.
+
+```sh
+for face in Geist GeistMono; do
+  pyftsubset "public/fonts/$face-Variable.woff2" \
+    --flavor=woff2 --layout-features='*' --name-IDs='*' --name-languages='*' \
+    --notdef-outline --recommended-glyphs --no-recalc-timestamp \
+    --output-file="src/web/fonts/$face-Core.woff2" \
+    --unicodes='U+0-7F,U+A0,U+B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20AC,U+2190-2193,U+21E7,U+2212,U+25CF,U+F8FF,U+FB00-FB04'
+done
+```
+
+### Check the source install
+
+Use a clean copy of each revision and the same package store. After you fill the store, time `pnpm install --prod --offline --frozen-lockfile` with an empty `node_modules` directory. Compare the total size of regular files in that directory. This measures production dependencies for a source install. Measure the desktop installer separately. On macOS, check that both names for an identical speech library resolve to the same file in the packaged app. On macOS and Linux, check that identical esbuild executables share one file and that both commands work.
+
+Nod uses the pronunciation code from `@pedrobef/vozz/g2p` and the Node.js runtime for speech. The version limits in `pnpm-workspace.yaml` omit a second copy of Transformers and the browser runtime. When you update either package, check that the pronunciation code still loads without Transformers and that the speech provider can still load the native runtime. Check both the CommonJS and the ES module entry points for Transformers in the packaged engine.
+
+### Check the self-hosted server image
+
+The self-hosted server and the desktop app use the same code to select runtime files. Docker builds the React app and prepares the server dependencies in separate stages. The final image contains the compiled web files, the server code, the native libraries for the target system and the speech source archives. Keep the package scripts that the command-line tools import.
+
+Build the server image for Linux arm64 and amd64. Check that the browser command starts and that the server can read a session and open a chat on each system. To compare download sizes, export each server image with `docker image save` and compress it with gzip at level 1. Measure the complete self-host bundle separately. It also contains the browser, workspace and database images.
 
 ## Git hooks
 

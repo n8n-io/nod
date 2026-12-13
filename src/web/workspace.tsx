@@ -1,8 +1,6 @@
 import { plainText } from './lib/markdown';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft } from './components/icons';
-import { Chat } from './pages/chat';
-import { BotChat } from './pages/bot-chat';
+import { ArrowLeft } from './components/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, Toasts, newBot } from './components/bots';
 import { SettingsNav } from './components/settings-nav';
 import {
@@ -17,7 +15,7 @@ import { streamsForChat } from './lib/streams';
 import type { useAppState } from './hooks/use-app-state';
 import type { Artifact } from '../shared/contracts';
 import { useChatUnread } from './hooks/use-chat-unread';
-import { prefetchPageData, usePageData } from './hooks/use-page-data';
+import { usePageData } from './hooks/use-page-data';
 import { Button, Notice } from './components/ui';
 import { ChatSkeleton } from './components/startup';
 import { Sidebar } from './components/sidebar';
@@ -33,46 +31,65 @@ import type { AccountControls } from './components/account-menu';
 import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
 import { subscribeDesktopFocusMessage } from './lib/desktop';
+import './components/editor-formatting.css';
+import './components/feedback-discovery.css';
 import './components/message-presentation.css';
 import './components/bots.css';
-import './components/presentation-booking.css';
-import './components/presentation-travel.css';
-import './components/presentation-places.css';
-import './components/presentation-chart.css';
-import './components/presentation-cards.css';
-import './components/workspace-command.css';
 import './components/message-actions.css';
 import './components/action-card.css';
 import './components/schedule-run.css';
 import './components/telegram-chat-link.css';
-import './components/app-discovery-dialog.css';
 import './components/composer.css';
 import './pages/chat.css';
-import './pages/apps.css';
-import './components/integration-card.css';
-import './components/app-connection-dialog.css';
-import './pages/channels.css';
-import './pages/tasks.css';
-import './pages/usage.css';
 import './pages/plan-controls.css';
 import './components/emoji-picker.css';
-import './components/attachment-images.css';
-import './components/attachment-card.css';
+import './components/audio-player.css';
 import './components/artifact-drawer.css';
-import './components/trace-drawer.css';
-import './components/n8n-canvas.css';
-import './components/vault-details.css';
-import './components/app-account-manager.css';
-import './components/whatsapp-setup.css';
-import './components/time-picker.css';
-import './components/telegram-setup.css';
 
-const Usage = lazy(() => import('./pages/usage').then((m) => ({ default: m.Usage })));
-const Vault = lazy(() => import('./pages/vault').then((m) => ({ default: m.Vault })));
-const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
-const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
+const Chat = lazy(() => import('./pages/chat').then((m) => ({ default: m.Chat })));
+const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.BotChat })));
+const Usage = lazy(() =>
+  Promise.all([
+    import('./pages/usage'),
+    import('./pages/usage.css'),
+    import('./components/workspace-command.css'),
+    import('./components/vault-details.css'),
+  ]).then(([m]) => ({ default: m.Usage })),
+);
+const Vault = lazy(() =>
+  Promise.all([
+    import('./pages/vault'),
+    import('./pages/usage.css'),
+    import('./components/vault-details.css'),
+  ]).then(([m]) => ({ default: m.Vault })),
+);
+const Apps = lazy(() =>
+  Promise.all([
+    import('./pages/apps'),
+    import('./components/app-discovery-dialog.css'),
+    import('./components/app-connection-dialog.css'),
+    import('./components/app-account-manager.css'),
+    import('./pages/apps.css'),
+    import('./components/integration-card.css'),
+  ]).then(([m]) => ({ default: m.Apps })),
+);
+const Channels = lazy(() =>
+  Promise.all([
+    import('./pages/channels'),
+    import('./components/app-account-manager.css'),
+    import('./pages/channels.css'),
+    import('./components/integration-card.css'),
+  ]).then(([m]) => ({ default: m.Channels })),
+);
 const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
-const Scheduled = lazy(() => import('./pages/tasks').then((m) => ({ default: m.Scheduled })));
+const Scheduled = lazy(() =>
+  Promise.all([
+    import('./pages/tasks'),
+    import('./pages/tasks.css'),
+    import('./components/models.css'),
+    import('./components/workspace-command.css'),
+  ]).then(([m]) => ({ default: m.Scheduled })),
+);
 const PreparedWork = lazy(() =>
   import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
 );
@@ -86,17 +103,21 @@ function useSavedDateFormat() {
     const update = () => {
       cancel();
       setDateFormat(data);
+      const lookup = resolveBrowserRegion();
       const resolve = () => {
-        resolveBrowserRegion();
-        setDateFormat(data);
+        if (lookup.next().done) setDateFormat(data);
+        else schedule();
       };
-      if (typeof window.requestIdleCallback === 'function') {
-        const handle = window.requestIdleCallback(resolve, { timeout: 1000 });
-        cancel = () => window.cancelIdleCallback(handle);
-      } else {
-        const handle = window.setTimeout(resolve, 0);
-        cancel = () => window.clearTimeout(handle);
+      function schedule() {
+        if (typeof window.requestIdleCallback === 'function') {
+          const handle = window.requestIdleCallback(resolve, { timeout: 1000 });
+          cancel = () => window.cancelIdleCallback(handle);
+        } else {
+          const handle = window.setTimeout(resolve, 0);
+          cancel = () => window.clearTimeout(handle);
+        }
       }
+      schedule();
     };
     update();
     window.addEventListener('focus', update);
@@ -143,7 +164,13 @@ export default function WorkspaceView({
     () => readUiPreference('nod.side-panel') === 'hidden',
   );
   const [mainTools, setMainTools] = useState<HTMLDivElement | null>(null);
-  const [pendingMessageFocus, setPendingMessageFocus] = useState(initialFocusMessageId);
+  const [chatVisited, setChatVisited] = useState(path === '/');
+  const [pendingMessageFocus, setPendingMessageFocus] = useState<{
+    messageId: string;
+    taskId?: string;
+    source?: string;
+  }>();
+  const [firstMessage] = useState(initialFocusMessageId);
   const [botFocus, setBotFocus] = useState<{ botId: string; messageId: string }>();
   useEffect(() => {
     if (botFocus && path !== botPath(botFocus.botId)) setBotFocus(undefined);
@@ -188,9 +215,10 @@ export default function WorkspaceView({
     [state],
   );
   const lastMain = state?.messages.findLast((message) => message.text.trim());
-  const nodLine = lastMain
-    ? `${lastMain.role === 'user' ? 'You: ' : ''}${plainText(lastMain.text)}`
-    : '';
+  const nodLine = useMemo(
+    () => (lastMain ? `${lastMain.role === 'user' ? 'You: ' : ''}${plainText(lastMain.text)}` : ''),
+    [lastMain?.role, lastMain?.text],
+  );
   const nodWorking = Boolean(
     connected && state?.activity?.some((item) => !item.background && !item.botId),
   );
@@ -232,18 +260,43 @@ export default function WorkspaceView({
   }, [notificationTarget, state]);
   useEffect(() => {
     const focusMessage = (event: Event) => {
-      const detail = (event as CustomEvent<{ messageId?: unknown; botId?: unknown }>).detail;
+      const detail = (
+        event as CustomEvent<{
+          messageId?: unknown;
+          taskId?: unknown;
+          botId?: unknown;
+          source?: unknown;
+        }>
+      ).detail;
       if (typeof detail?.messageId !== 'string') return;
       if (typeof detail.botId === 'string') {
         setBotFocus({ botId: detail.botId, messageId: detail.messageId });
         return navigate(botPath(detail.botId));
       }
-      if (!state) setPendingMessageFocus(detail.messageId);
+      if (!mainTools)
+        setPendingMessageFocus({
+          messageId: detail.messageId,
+          taskId: typeof detail.taskId === 'string' ? detail.taskId : undefined,
+          source: detail.source === 'memory' ? 'memory' : undefined,
+        });
       navigate('/');
     };
     window.addEventListener('nod:focus-message', focusMessage);
     return () => window.removeEventListener('nod:focus-message', focusMessage);
-  }, [state]);
+  }, [mainTools]);
+  useEffect(() => {
+    if (path !== '/' || !mainTools) return;
+    setChatVisited(true);
+    if (pendingMessageFocus) {
+      setPendingMessageFocus(undefined);
+      window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: pendingMessageFocus }));
+    } else if (!chatVisited && !firstMessage) {
+      const target = document.activeElement;
+      if (target === document.body || target?.id === 'workspace' || target?.closest('.bot-nav')) {
+        window.dispatchEvent(new Event('nod:focus-composer'));
+      }
+    }
+  }, [path, mainTools, chatVisited, pendingMessageFocus, firstMessage]);
   const hasMessages = state ? state.messages.length > 0 : null;
   useEffect(() => {
     if (hasMessages !== null)
@@ -253,18 +306,6 @@ export default function WorkspaceView({
   useEffect(() => {
     const timer = setTimeout(() => setEntering(false), 600);
     return () => clearTimeout(timer);
-  }, []);
-  useEffect(() => {
-    prefetchPageData([
-      '/api/vault',
-      '/api/vault/activity',
-      '/api/trust',
-      '/api/tasks',
-      '/api/schedules',
-      '/api/apps',
-      '/api/apps/catalog',
-      '/api/memory',
-    ]);
   }, []);
   useEffect(() => {
     writeUiPreference('nod.side-panel', panelHidden ? 'hidden' : 'shown');
@@ -324,72 +365,82 @@ export default function WorkspaceView({
               >
                 {inSettings && <SettingsNav path={path} account={account} onNavigate={navigate} />}
                 {!inSettings && <PageHeader path={path} />}
-                <div className="chat-route chat-surface" hidden={path !== '/'}>
-                  {state && <ChatTop toolsRef={setMainTools} />}
-                  {state ? (
-                    <Chat
-                      turnTraces={session.capabilities.turnTraces === true}
-                      onReset={
-                        session.capabilities.turnTraces === true
-                          ? (threadId) => resetConversation(threadId, true)
-                          : undefined
+                <Suspense fallback={<ChatSkeleton />}>
+                  {(path === '/' || chatVisited) && (
+                    <div className="chat-route chat-surface" hidden={path !== '/'}>
+                      {state && <ChatTop toolsRef={setMainTools} />}
+                      {state ? (
+                        <Chat
+                          turnTraces={session.capabilities.turnTraces === true}
+                          onReset={
+                            session.capabilities.turnTraces === true
+                              ? (threadId) => resetConversation(threadId, true)
+                              : undefined
+                          }
+                          ownerId={ownerId}
+                          state={mainState!}
+                          streams={mainStreams}
+                          connected={connected}
+                          refresh={refresh}
+                          initialFocusMessageId={firstMessage}
+                          onReturnToMemory={onReturnToMemory}
+                          toolbarActions={path === '/' ? mainTools : null}
+                          visible={path === '/'}
+                          readCursor={unread.cursor}
+                          readUnavailable={unread.unavailable}
+                          onReadLatest={unread.markRead}
+                          onFeedback={onFeedback}
+                          onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
+                          requestedMessage={chatRequests.find((request) => !request.botId)}
+                          onRequestHandled={handleRequest}
+                          requestedAttachment={attachmentRequests.find((request) => !request.botId)}
+                          onAttachmentHandled={handleAttachmentRequest}
+                        />
+                      ) : error ? (
+                        <div className="initial-loading">
+                          <Notice>{error}</Notice>
+                          <Button variant="outline" onClick={() => void refresh()}>
+                            Try again
+                          </Button>
+                        </div>
+                      ) : (
+                        <ChatSkeleton />
+                      )}
+                    </div>
+                  )}
+                </Suspense>
+                <Suspense fallback={<ChatSkeleton />}>
+                  {openBot && state && (
+                    <BotChat
+                      key={openBot.id}
+                      bot={openBot}
+                      focusMessageId={
+                        botFocus?.botId === openBot.id ? botFocus.messageId : undefined
                       }
+                      onReturnToMemory={onReturnToMemory}
                       ownerId={ownerId}
-                      state={mainState!}
-                      streams={mainStreams}
+                      state={state}
+                      streams={streams}
+                      onMessagesLoaded={(messages, settledTurnIds) =>
+                        persistBotStreams(openBot.id, messages, settledTurnIds)
+                      }
                       connected={connected}
                       refresh={refresh}
-                      initialFocusMessageId={pendingMessageFocus}
-                      onReturnToMemory={onReturnToMemory}
-                      toolbarActions={path === '/' ? mainTools : null}
-                      visible={path === '/'}
-                      readCursor={unread.cursor}
-                      readUnavailable={unread.unavailable}
-                      onReadLatest={unread.markRead}
+                      visible
+                      onNavigate={navigate}
+                      onRead={(chatId, at) => setChatCursors(writeChatCursor(ownerId, chatId, at))}
                       onFeedback={onFeedback}
-                      onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
-                      requestedMessage={chatRequests.find((request) => !request.botId)}
+                      requestedMessage={chatRequests.find(
+                        (request) => request.botId === openBot.id,
+                      )}
                       onRequestHandled={handleRequest}
-                      requestedAttachment={attachmentRequests.find((request) => !request.botId)}
+                      requestedAttachment={attachmentRequests.find(
+                        (request) => request.botId === openBot.id,
+                      )}
                       onAttachmentHandled={handleAttachmentRequest}
                     />
-                  ) : error ? (
-                    <div className="initial-loading">
-                      <Notice>{error}</Notice>
-                      <Button variant="outline" onClick={() => void refresh()}>
-                        Try again
-                      </Button>
-                    </div>
-                  ) : (
-                    <ChatSkeleton />
                   )}
-                </div>
-                {openBot && state && (
-                  <BotChat
-                    key={openBot.id}
-                    bot={openBot}
-                    focusMessageId={botFocus?.botId === openBot.id ? botFocus.messageId : undefined}
-                    onReturnToMemory={onReturnToMemory}
-                    ownerId={ownerId}
-                    state={state}
-                    streams={streams}
-                    onMessagesLoaded={(messages, settledTurnIds) =>
-                      persistBotStreams(openBot.id, messages, settledTurnIds)
-                    }
-                    connected={connected}
-                    refresh={refresh}
-                    visible
-                    onNavigate={navigate}
-                    onRead={(chatId, at) => setChatCursors(writeChatCursor(ownerId, chatId, at))}
-                    onFeedback={onFeedback}
-                    requestedMessage={chatRequests.find((request) => request.botId === openBot.id)}
-                    onRequestHandled={handleRequest}
-                    requestedAttachment={attachmentRequests.find(
-                      (request) => request.botId === openBot.id,
-                    )}
-                    onAttachmentHandled={handleAttachmentRequest}
-                  />
-                )}
+                </Suspense>
                 <Suspense fallback={null}>
                   {(path === '/usage' || path === '/vault') && (
                     <>

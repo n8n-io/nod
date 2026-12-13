@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { Bug, X } from './icons';
+import { Bug, X } from './common-icons';
 import { BrandMark } from './brand';
 import { Button, PopoverPositioner } from './ui';
 import { useUnmountOnClose } from './unmount-on-close';

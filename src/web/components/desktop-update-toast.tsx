@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp } from './icons';
+import { ArrowUp } from './core-icons';
 import { Button } from './controls';
 import {
   desktopUpdateStatus,

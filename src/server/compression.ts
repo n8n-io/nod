@@ -1,3 +1,5 @@
+import { ReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
@@ -59,12 +61,16 @@ function varyEncoding(reply: FastifyReply) {
 
 export function registerCompression(app: FastifyInstance, { compressAssets = true } = {}) {
   app.addHook('onSend', async (request, reply, payload) => {
-    const webAsset = /^\/assets\/[^/]+-[\w-]{8}\.(?:m?js|css)$/.test(
-      request.routeOptions.url ?? '',
-    );
-    if (webAsset && [200, 206, 304].includes(reply.statusCode)) {
-      reply.header('cache-control', 'public, max-age=31536000, immutable');
-      if (!compressAssets) return payload;
+    const route = request.routeOptions.url;
+    const webAsset = /^\/assets\/[^/]+-[\w-]{8}\.(?:m?js|css|woff2)$/.test(route ?? '');
+    const contentType = String(reply.getHeader('content-type') ?? '');
+    const webFile =
+      webAsset ||
+      ((!route || route === '/' || route === '/index.html') && contentType.startsWith('text/html'));
+    if (webFile && [200, 206, 304].includes(reply.statusCode)) {
+      if (webAsset) reply.header('cache-control', 'public, max-age=31536000, immutable');
+      else reply.header('cache-control', 'private, no-store');
+      if (!compressAssets || route?.endsWith('.woff2')) return payload;
       varyEncoding(reply);
     }
     if (
@@ -78,12 +84,11 @@ export function registerCompression(app: FastifyInstance, { compressAssets = tru
       reply.statusCode === 304
     )
       return payload;
-    const contentType = String(reply.getHeader('content-type') ?? '');
     if (!compressibleType.test(contentType)) return payload;
     const body =
       typeof payload === 'string'
         ? Buffer.from(payload)
-        : Buffer.isBuffer(payload) || (webAsset && payload instanceof Readable)
+        : Buffer.isBuffer(payload) || (webFile && payload instanceof Readable)
           ? payload
           : null;
     if (!body) return payload;
@@ -92,13 +97,27 @@ export function registerCompression(app: FastifyInstance, { compressAssets = tru
     const encoding = preferredEncoding(request.headers['accept-encoding']);
     if (!encoding) return payload;
     reply.header('content-encoding', encoding);
-    if (!webAsset) varyEncoding(reply);
+    if (!webFile) varyEncoding(reply);
     reply.removeHeader('content-length');
     if (body instanceof Readable) {
       reply.removeHeader('accept-ranges');
-      return body.compose(
-        encoding === 'br' ? createBrotliCompress(brotliOptions) : createGzip(gzipOptions),
-      );
+      if (
+        webAsset &&
+        encoding === 'br' &&
+        body instanceof ReadStream &&
+        typeof body.path === 'string'
+      ) {
+        const prebuilt = await readFile(body.path + '.br').catch(() => null);
+        if (prebuilt) {
+          body.destroy();
+          return prebuilt;
+        }
+      }
+      const compressed =
+        encoding === 'br' ? createBrotliCompress(brotliOptions) : createGzip(gzipOptions);
+      body.once('error', (error: Error) => compressed.destroy(error));
+      compressed.once('close', () => body.destroy());
+      return body.pipe(compressed);
     }
     return encoding === 'br'
       ? compressBrotli(body, brotliOptions)

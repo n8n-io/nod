@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
 import { LoaderCircle, Pencil, Plus } from './icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
+import { Switch } from './check-controls';
 import {
   Button,
   Dialog,
@@ -11,7 +12,6 @@ import {
   Field,
   Input,
   Notice,
-  Switch,
 } from './ui';
 import { PhoneOfferCard } from './phone-offer';
 import { SearchPicker, type PickerOption } from './search-picker';

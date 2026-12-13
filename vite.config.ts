@@ -1,29 +1,141 @@
+import { createElement } from 'react';
+import { prerender } from 'react-dom/static';
+import { tsImport } from 'tsx/esm/api';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliCompress } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
 
-function startupLimit(client: 'web' | 'desktop'): Plugin {
-  const limit = client === 'web' ? 550_000 : 420_000;
+const brotli = promisify(brotliCompress);
+
+function startupAssets(): Plugin {
   return {
-    name: 'nod-startup-size',
+    name: 'nod-startup-assets',
     apply: 'build',
     enforce: 'post',
-    generateBundle(_, bundle) {
-      const files = new Set<string>();
-      for (const file of Object.values(bundle)) {
-        if (file.type === 'chunk' && file.isEntry) files.add(file.fileName);
-      }
-      let bytes = 0;
-      for (const name of files) {
-        const file = bundle[name];
-        if (file?.type !== 'chunk') continue;
-        bytes += Buffer.byteLength(file.code);
-        for (const dependency of file.imports) files.add(dependency);
-      }
-      if (bytes > limit)
-        this.error(
-          `The ${client} startup scripts use ${bytes} bytes. The limit is ${limit} bytes. Check the static imports.`,
+    async generateBundle(_, bundle) {
+      const page = bundle['index.html'];
+      if (page?.type !== 'asset' || typeof page.source !== 'string')
+        this.error('The web build has no index.html.');
+      const theme = this.emitFile({
+        type: 'asset',
+        name: 'theme-init.js',
+        source: await readFile(join(import.meta.dirname, 'public/theme-init.js')),
+      });
+      const access = bundle['src/web/access.html'];
+      if (access?.type !== 'asset' || typeof access.source !== 'string')
+        this.error('Missing access page.');
+      const placeholder = '<template id="access"></template>';
+      if (!access.source.includes(placeholder))
+        this.error('The sign-in page has no form template.');
+      const { AccessTemplate } = await tsImport('./src/web/components/server-access.tsx', {
+        parentURL: import.meta.url,
+        tsconfig: join(import.meta.dirname, 'tsconfig.json'),
+      });
+      const { prelude } = await prerender(createElement(AccessTemplate));
+      const content = await new Response(prelude).text();
+      access.source = access.source
+        .replace('/theme-init.js', '/' + this.getFileName(theme))
+        .replace(placeholder, () => content);
+      const editor = Object.values(bundle).find(
+        (file) =>
+          file.type === 'chunk' &&
+          Object.keys(file.modules).some((id) =>
+            /[\\/]web[\\/]lib[\\/]composer-editor\.ts$/.test(id),
+          ),
+      );
+      if (editor)
+        page.source = page.source.replace(
+          '</head>',
+          `<link id="chat-editor" crossorigin href="/${editor.fileName}"></head>`,
         );
+      page.source = page.source.replace('/theme-init.js', '/' + this.getFileName(theme));
+    },
+    async writeBundle({ dir }, bundle) {
+      const compressedSizes = new Map<string, number>();
+      const chunks = Object.values(bundle).filter((file) => file.type === 'chunk');
+      function entryFiles(page: string) {
+        const html = bundle[page];
+        if (html?.type !== 'asset' || typeof html.source !== 'string')
+          throw new Error(`Missing HTML entry ${page}.`);
+        const files = new Set<string>();
+        for (const chunk of chunks)
+          if (html.source.includes(`src="/${chunk.fileName}"`)) files.add(chunk.fileName);
+        if (!files.size) throw new Error(`No entry script for ${page}.`);
+        for (const key of Object.keys(bundle))
+          if (key.startsWith('assets/theme-init-')) files.add(key);
+        return files;
+      }
+      async function measure(
+        name: string,
+        files: Set<string>,
+        limit: number,
+        transferLimit: number,
+      ) {
+        let raw = 0;
+        let transfer = 0;
+        for (const key of files) {
+          const file = bundle[key];
+          if (file.type !== 'chunk') continue;
+          for (const dependency of file.imports) files.add(dependency);
+          for (const css of file.viteMetadata?.importedCss ?? []) files.add(css);
+        }
+        await Promise.all(
+          Array.from(files, async (key) => {
+            const file = bundle[key];
+            const source = file.type === 'chunk' ? file.code : file.source;
+            const size = Buffer.byteLength(source);
+            raw += size;
+            if (size < 1024) {
+              transfer += size;
+              return;
+            }
+            let bytes = compressedSizes.get(key);
+            if (bytes === undefined) {
+              const compressed = await brotli(source);
+              bytes = compressed.length;
+              if (dir) await writeFile(join(dir, key + '.br'), compressed);
+              compressedSizes.set(key, bytes);
+            }
+            transfer += bytes;
+          }),
+        );
+        if (raw > limit || transfer > transferLimit)
+          throw new Error(
+            `The ${name} scripts and styles exceed the size limit. The build uses ${raw}/${limit} bytes before compression and ${transfer}/${transferLimit} bytes with Brotli. Check the static imports.`,
+          );
+      }
+      await measure('sign-in', entryFiles('src/web/access.html'), 59_000, 19_000);
+      const files = entryFiles('index.html');
+      await measure('web entry', files, 550_000, 150_000);
+      const workspace = chunks.find((chunk) =>
+        Object.keys(chunk.modules).some((id) => /[\\/]web[\\/]workspace\.tsx$/.test(id)),
+      );
+      if (!workspace) this.error('The web build has no workspace entry.');
+      files.add(workspace.fileName);
+      await measure('workspace', files, 1_000_000, 275_000);
+      const chat = chunks.find((chunk) =>
+        Object.keys(chunk.modules).some((id) => /[\\/]web[\\/]pages[\\/]chat\.tsx$/.test(id)),
+      );
+      if (!chat) this.error('The web build has no chat entry.');
+      files.add(chat.fileName);
+      const renderer = chunks.find((chunk) =>
+        /[\\/]clay[\\/]clay\.js$/.test(chunk.facadeModuleId ?? ''),
+      );
+      if (renderer) files.add(renderer.fileName);
+      await measure('chat', files, 1_790_000, 485_000);
+      const analytics = chunks.find((chunk) =>
+        /[\\/]web[\\/]lib[\\/]analytics-client\.ts$/.test(chunk.facadeModuleId ?? ''),
+      );
+      if (!analytics) this.error('The web build has no analytics client.');
+      files.add(analytics.fileName);
+      await measure('chat with usage sharing', files, 2_200_000, 590_000);
+      for (const file of analytics.dynamicImports) files.add(file);
+      for (const file of Object.keys(bundle))
+        if (/^assets\/survey-card-/.test(file)) files.add(file);
+      await measure('chat with surveys', files, 2_350_000, 640_000);
     },
   };
 }
@@ -31,12 +143,61 @@ function startupLimit(client: 'web' | 'desktop'): Plugin {
 export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
-    plugins: [react(), !desktop && tailwindcss(), startupLimit(desktop ? 'desktop' : 'web')],
+    plugins: [react(), !desktop && startupAssets()],
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {
       outDir: desktop ? 'dist/desktop-ui' : 'dist/web',
       emptyOutDir: true,
       rolldownOptions: {
+        input: desktop ? undefined : { index: 'index.html', access: 'src/web/access.html' },
+        output: desktop
+          ? undefined
+          : {
+              codeSplitting: {
+                groups: [
+                  {
+                    name: 'react',
+                    tags: ['$initial'],
+                    test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+                  },
+                  { name: 'bootstrap', test: /[\\/]web[\\/]bootstrap\.ts$/ },
+                  { name: 'loader', test: /preload-helper/ },
+                  { name: 'startup', test: /[\\/]web[\\/]main\.tsx$/ },
+                  { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
+                  {
+                    name: 'attachment',
+                    test: /[\\/]web[\\/](?:components[\\/]attachment-files|lib[\\/]attachment-(?:url|kind))\.ts$/,
+                  },
+                  {
+                    name: 'controls',
+                    test: /[\\/]web[\\/]components[\\/](?:ui\.tsx|icon-drawings\.ts)$/,
+                  },
+                  {
+                    name: 'file-controls',
+                    test: /[\\/]web[\\/]components[\\/]attachment-(?:status|glyph)\.tsx$/,
+                  },
+                  {
+                    name: 'work',
+                    test: /[\\/]web[\\/]components[\\/](?:bot-work|live-line)\.tsx$/,
+                    includeDependenciesRecursively: false,
+                  },
+                  {
+                    name: 'connections',
+                    test: /[\\/](?:shared[\\/]model-quota|web[\\/]lib[\\/](?:secondary-pages|connection-url)|web[\\/]components[\\/](?:service-logo|model-failure|connect-row|action-menu)|web[\\/]hooks[\\/]use-app-sign-in)\.tsx?$/,
+                  },
+                  {
+                    name: 'preferences',
+                    test: /[\\/]web[\\/](?:lib[\\/](?:schedule-reconciliation|preferences|date-format)|hooks[\\/]use-browser-time-zone)\.tsx?$/,
+                  },
+                  { name: 'brand', test: /[\\/]web[\\/]components[\\/]brand\.tsx$/ },
+                  { name: 'workspace', test: /[\\/]web[\\/]workspace\.tsx$/ },
+                  {
+                    name: 'message',
+                    test: /[\\/]web[\\/]components[\\/](?:message|private-entry|artifact-workspace)\.tsx?$/,
+                  },
+                ],
+              },
+            },
         treeshake: { manualPureFunctions: ['n8nIcon', 'lucideIcon'] },
       },
     },
