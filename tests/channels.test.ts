@@ -1090,6 +1090,7 @@ test(
             assert.equal(sent[0].content.text, '*Task complete*');
             assert.ok(sent.every((message) => isNodMessageId(message.id)));
             assert.equal(isNodMessageId('3EB0' + '0'.repeat(18)), false);
+            assert.equal(isNodMessageId('3EB00123456789C96191F8'), true);
             assert.equal(sent[1].content.ptt, true);
             assert.equal(sent[1].content.mimetype, 'audio/ogg; codecs=opus');
             assert.deepEqual(

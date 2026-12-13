@@ -436,6 +436,7 @@ export function createWhatsAppLinkedTransport(options: {
       content.contactMessage?.contextInfo ??
       content.contactsArrayMessage?.contextInfo ??
       content.documentMessage?.contextInfo;
+    const quoted = context?.stanzaId;
     incoming.push({
       channelId: 'whatsapp',
       accountId: channel.accountId!,
@@ -444,7 +445,10 @@ export function createWhatsAppLinkedTransport(options: {
       threadId: source.jid,
       text,
       sentAt: new Date(at),
-      ...(context?.stanzaId ? { replyToMessageId: context.stanzaId } : {}),
+      ...(quoted ? { replyToMessageId: quoted } : {}),
+      ...(quoted && isNodMessageId(quoted) && !sentIds.has(quoted)
+        ? { quotesUnknownNod: true }
+        : {}),
       ...(files.length ? { attachments: files } : {}),
     });
     inputListener?.();
