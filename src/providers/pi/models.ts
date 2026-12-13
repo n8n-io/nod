@@ -342,6 +342,11 @@ const lmStudioModelSchema = z.object({
     .catch({ vision: false }),
 });
 
+const liteLlmModelSchema = z.object({
+  model_name: z.string(),
+  model_info: z.object({ supports_vision: z.boolean().nullish().catch(undefined) }).catch({}),
+});
+
 function lmStudioModel(model: z.infer<typeof lmStudioModelSchema>) {
   return {
     usable:
@@ -486,9 +491,13 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       })
         .then((response) => (response.ok ? response.json() : undefined))
         .catch(() => undefined);
-    const [version, studio] =
+    const [version, studio, liteLlm] =
       provider === 'compatible'
-        ? await Promise.all([serverJson('/api/version'), serverJson('/api/v1/models')])
+        ? await Promise.all([
+            serverJson('/api/version'),
+            serverJson('/api/v1/models'),
+            serverJson('/model/info'),
+          ])
         : [];
     const ollama = z.object({ version: z.string() }).safeParse(version).success;
     const running = ollama ? await serverJson('/api/ps') : undefined;
@@ -503,6 +512,14 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
     const studioModels = entries(
       z.object({ models: z.array(z.unknown()) }).safeParse(studio).data?.models ?? [],
       lmStudioModelSchema,
+    );
+    const liteLlmVision = new Set(
+      entries(
+        z.object({ data: z.array(z.unknown()) }).safeParse(liteLlm).data?.data ?? [],
+        liteLlmModelSchema,
+      )
+        .filter((model) => model.model_info.supports_vision)
+        .map((model) => model.model_name),
     );
     const prices = await pendingPrices;
     const models: ModelDefinition[] = [];
@@ -561,7 +578,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               },
               reasoning: !!thinkingLevelMap,
               thinkingLevelMap,
-              input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
+              input:
+                known?.images || price?.supports_vision || liteLlmVision.has(entry.id)
+                  ? ['text', 'image']
+                  : ['text'],
               contextWindow,
               maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
               cost: bifrostCost(price),
