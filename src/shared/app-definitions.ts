@@ -134,6 +134,12 @@ const oauthScopes = z
   )
   .optional();
 
+export const appServerProtocols = ['imap', 'caldav', 'carddav'] as const;
+
+export function isServerProtocol(value: string): value is (typeof appServerProtocols)[number] {
+  return (appServerProtocols as readonly string[]).includes(value);
+}
+
 export const appConnectionSchema = z.union([
   z.strictObject({
     ...fixedServer,
@@ -187,6 +193,21 @@ export const appConnectionSchema = z.union([
       .meta({ minProperties: 1, maxProperties: 16 }),
     hints: z.record(appEnvironmentNameSchema, text(200)).optional(),
   }),
+  z.strictObject({
+    type: z.literal('imap'),
+    authentication: z.tuple([z.literal('password')]),
+    hints: hints('imap', 'smtp', 'username', 'password'),
+  }),
+  z.strictObject({
+    type: z.literal('caldav'),
+    authentication: z.tuple([z.literal('password')]),
+    hints: hints('caldav', 'username', 'password'),
+  }),
+  z.strictObject({
+    type: z.literal('carddav'),
+    authentication: z.tuple([z.literal('password')]),
+    hints: hints('carddav', 'username', 'password'),
+  }),
 ]);
 
 export const appDefinitionSchema = z.strictObject({
@@ -209,20 +230,28 @@ const contractBase = {
   output: z.json(),
 };
 
+const contractTool = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(/^(?!replace_)/),
+  description: z.string().min(1).max(2000),
+  inputSchema: z.object({ type: z.literal('object') }).catchall(z.json()),
+  annotations: z.strictObject({ readOnlyHint: z.literal(true) }),
+});
+
 export const appContractSchema = z.union([
   z.strictObject({
     ...contractBase,
+    type: z.enum(appServerProtocols),
+    tool: contractTool,
+    input: z.record(z.string(), z.json()),
+  }),
+  z.strictObject({
+    ...contractBase,
     type: z.literal('mcp').default('mcp'),
-    tool: z.strictObject({
-      name: z
-        .string()
-        .min(1)
-        .max(100)
-        .regex(/^(?!replace_)/),
-      description: z.string().min(1).max(2000),
-      inputSchema: z.object({ type: z.literal('object') }).catchall(z.json()),
-      annotations: z.strictObject({ readOnlyHint: z.literal(true) }),
-    }),
+    tool: contractTool,
     input: z.record(z.string(), z.json()),
   }),
   z.strictObject({
