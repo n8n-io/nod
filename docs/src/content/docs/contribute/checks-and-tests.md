@@ -50,7 +50,7 @@ The build checks the JavaScript that each client loads at startup. The limit is 
 
 If the build exceeds a limit, check which imports brought a page or a tool into startup. Load the feature and its styles when the user opens it. Keep shared controls and styles available to all the pages that use them.
 
-Check the Network panel with an empty browser cache and again after a reload. The production server can compress versioned scripts and styles with Brotli or gzip. The browser can reuse these files until a build changes their names.
+Check the Network panel with an empty browser cache and again after a reload. The production server can compress versioned scripts and styles with Brotli or gzip. The desktop server sends these files without compression to save CPU time on the same computer. The browser can reuse these files until a build changes their names.
 
 ## Git hooks
 

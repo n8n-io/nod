@@ -57,13 +57,14 @@ function varyEncoding(reply: FastifyReply) {
     reply.header('vary', `${varyText}, Accept-Encoding`);
 }
 
-export function registerCompression(app: FastifyInstance) {
+export function registerCompression(app: FastifyInstance, { compressAssets = true } = {}) {
   app.addHook('onSend', async (request, reply, payload) => {
     const webAsset = /^\/assets\/[^/]+-[\w-]{8}\.(?:m?js|css)$/.test(
       request.routeOptions.url ?? '',
     );
     if (webAsset && [200, 206, 304].includes(reply.statusCode)) {
       reply.header('cache-control', 'public, max-age=31536000, immutable');
+      if (!compressAssets) return payload;
       varyEncoding(reply);
     }
     if (

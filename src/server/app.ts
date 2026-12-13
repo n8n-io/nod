@@ -25,6 +25,7 @@ import {
   configuration,
   dataRoot,
   desktopAccess,
+  desktopMode,
   ownerId,
   port,
 } from './config.ts';
@@ -363,7 +364,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     forceCloseConnections: true,
   });
   const streams = new Set<ServerResponse>();
-  registerCompression(app);
+  registerCompression(app, { compressAssets: !desktopMode });
   const browserFrameAcks = new Map<
     string,
     { turnId: string; browserId: string; origin?: string; acknowledge(): void }

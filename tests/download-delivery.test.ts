@@ -34,6 +34,7 @@ const telegram = {
 test('only versioned web assets use the public cache and stream compression', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nod-static-'));
   const app = Fastify();
+  const desktop = Fastify();
   try {
     await mkdir(join(root, 'assets'));
     const file = 'assets/app-BpKM12_k.js';
@@ -67,6 +68,12 @@ test('only versioned web assets use the public cache and stream compression', as
         source,
       );
     }
+    registerCompression(desktop, { compressAssets: false });
+    await desktop.register(fastifyStatic, { root, wildcard: false });
+    const local = await desktop.inject({ url, headers: { 'accept-encoding': 'br, gzip' } });
+    assert.equal(local.headers['content-encoding'], undefined);
+    assert.match(String(local.headers['cache-control']), /immutable/);
+    assert.deepEqual(local.rawPayload, source);
     const range = await app.inject({
       url,
       headers: { 'accept-encoding': 'br', range: 'bytes=4-1200' },
@@ -80,7 +87,7 @@ test('only versioned web assets use the public cache and stream compression', as
     assert.equal(download.headers['cache-control'], 'private, no-store');
     assert.deepEqual(download.rawPayload, source);
   } finally {
-    await app.close();
+    await Promise.all([app.close(), desktop.close()]);
     await rm(root, { recursive: true, force: true });
   }
 });
