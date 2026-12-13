@@ -524,9 +524,6 @@ export function BotNav({
           href="/"
           className="bot-brand"
           aria-current={mainActive ? 'page' : undefined}
-          aria-label={['Chat with Nod', nodWorking ? 'working' : null, nodUnread ? 'unread' : null]
-            .filter(Boolean)
-            .join(', ')}
           onClick={chatLink('/')}
         >
           <NodAvatar
@@ -547,6 +544,8 @@ export function BotNav({
               )}
             </span>
           </span>
+          {nodWorking && <span className="sr-only">Working</span>}
+          {nodUnread && <span className="sr-only">Unread</span>}
           {nodUnread && <span className="bot-dot" aria-hidden="true" style={dotColor('')} />}
         </a>
       </Tooltip>
@@ -575,17 +574,6 @@ export function BotNav({
                         href={botPath(bot.id)}
                         className="bot-item"
                         aria-current={active ? 'page' : undefined}
-                        aria-label={[
-                          bot.name,
-                          bot.status === 'needs_you'
-                            ? 'needs you'
-                            : bot.status === 'working'
-                              ? 'working'
-                              : null,
-                          isUnread ? 'unread' : null,
-                        ]
-                          .filter(Boolean)
-                          .join(', ')}
                         onClick={chatLink(botPath(bot.id))}
                         onContextMenu={(event) => {
                           event.preventDefault();
@@ -619,12 +607,12 @@ export function BotNav({
                             )}
                           </span>
                         </span>
+                        {bot.status === 'working' && <span className="sr-only">Working</span>}
+                        {bot.status === 'needs_you' && <span className="sr-only">Needs you</span>}
                         {isUnread && (
-                          <span
-                            className="bot-dot"
-                            aria-label="Unread"
-                            style={dotColor(bot.avatar)}
-                          />
+                          <span className="bot-dot" style={dotColor(bot.avatar)}>
+                            <span className="sr-only">Unread</span>
+                          </span>
                         )}
                       </a>
                     </Tooltip>

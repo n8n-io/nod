@@ -6596,7 +6596,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const trigger = () => document.querySelector('.voice-picker-trigger');
       const dialog = label => [...document.querySelectorAll('[role="dialog"]')].find(element =>
         element.getAttribute('aria-labelledby')?.split(/\s+/).some(id => document.getElementById(id)?.textContent === label));
-      const picker = () => document.querySelector('[role="menu"][aria-label="Choose voice"]');
+      const picker = () => document.querySelector('[role="dialog"][aria-label="Choose voice"]');
       const close = async () => {
         await act(async () => picker().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
         await settle(() => !picker());
@@ -10014,13 +10014,18 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const hash = await setupLinkHash(url);
       const attempt = 'A'.repeat(43);
       let connected = false, statusReads = 0, failure;
-      const requests = [], captured = [];
+      const requests = [], captured = [], restarts = [];
       const app = { slug: 'gmail', name: privateName, status: 'disconnected', triggersEnabled: false, direct: true };
       globalThis.fetch = async (path, options = {}) => {
         requests.push([path, options.method ?? 'GET']);
         if (path === '/api/apps') return Response.json(connected ? [{ ...app, status: 'connected', connectionId: 'private-connection' }] : []);
         if (path === '/api/apps/catalog') return Response.json([app]);
-        if (path === '/api/apps/gmail/connect') return Response.json({ url, attempt });
+        if (path === '/api/apps/gmail/connect') {
+          const { restartAttempt } = JSON.parse(options.body);
+          if (!restartAttempt) return Response.json({ url, attempt });
+          restarts.push(restartAttempt);
+          return Response.json({ error: 'The first sign-in is still open.' }, { status: 409 });
+        }
         if (path === '/api/apps/setup-status') { statusReads++; return Response.json({ completed: connected ? [hash] : [], apps: [{ hash, slug: 'gmail', name: privateName, available: !failure, ...(failure ? { error: failure } : {}) }] }); }
         throw new Error('Unexpected fixture request: ' + path);
       };
@@ -10066,6 +10071,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(handoff(), null);
         await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
         await settle(() => statusReads > 0);
+        const restart = () => document.querySelector('.app-connect-actions button + button');
+        await settle(restart);
+        await act(async () => restart().click());
+        await settle(() => restarts.length && restart());
+        assert.deepEqual(restarts, [attempt]);
         connected = true;
         await act(async () => window.dispatchEvent(new Event('focus')));
         await settle(() => handoff());

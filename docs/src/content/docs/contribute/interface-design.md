@@ -60,6 +60,8 @@ Native charts use the [brand's pink and neutral palette](https://guidelines.n8n.
 
 The interface uses Geist, and code uses Geist Mono, the same fonts as the n8n editor. Both use the SIL Open Font License and are served locally from `public/fonts`. Use regular weight for body text and medium for headings.
 
+Let the operating system control font smoothing in the desktop app, the setup window and document previews. Check text at the default zoom level.
+
 | Use                         | Size                   | Line height            |
 | --------------------------- | ---------------------- | ---------------------- |
 | Page title                  | 32 px; 28 px on phones | 36 px; 32 px on phones |
@@ -103,6 +105,8 @@ The sidebar toggle sits at the middle of its divider. Its rounded panel outline 
 ## Tooltips and shortcuts
 
 Use `Button`'s `title` and `shortcut` props for action hints. Wrap other controls in `Tooltip` to share the same surface, spacing, and keyboard hint style.
+
+Set the `disabled` prop on `Tooltip` while its menu or panel is open. Check that the microphone hint stays clear of the actions on a small screen.
 
 Show hints after 100 ms of pointer hover or immediately on keyboard focus. Only show shortcuts that work on the current platform. Keep essential instructions visible without hovering.
 
@@ -158,6 +162,9 @@ flowchart TD
 - Check light and dark themes at desktop and phone sizes.
 - Open menus and dialogs. Check selected tabs, keyboard focus, disabled controls, long text, tables and errors.
 - Check empty and populated states.
+- Check that you can scroll to the setup buttons in a short desktop window.
+- Save a region and check that focus returns to the picker. Open the time zone list and press Tab. The list must close and focus must move to the next control. Check that the list includes UTC and the saved time zone.
+- Use `trackResize` from `src/web/lib/track-resize.ts` for panel handles. Check the arrow keys and drag the handle. If the pointer loses capture, the panel must save the width only once.
 - Confirm the fonts load, text contrast holds and the page doesn't scroll sideways.
 - Run `pnpm run check`, `pnpm run test:integration` and `pnpm run build`. Add screenshots with synthetic data to your pull request.
 

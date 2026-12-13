@@ -1,3 +1,4 @@
+import { trackResize } from '../lib/track-resize';
 import {
   lazy,
   memo,
@@ -426,8 +427,6 @@ function ArtifactDrawer({
     const page = root.current?.parentElement;
     if (!page || event.button !== 0) return;
     event.preventDefault();
-    const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
     const right = page.getBoundingClientRect().right;
     let latest = docked;
     page.classList.add('is-resizing-artifact');
@@ -439,12 +438,9 @@ function ArtifactDrawer({
     };
     const stop = () => {
       page.classList.remove('is-resizing-artifact');
-      handle.removeEventListener('pointermove', follow);
       writeUiPreference('nod.artifact-width', String(latest));
     };
-    handle.addEventListener('pointermove', follow);
-    handle.addEventListener('pointerup', stop, { once: true });
-    handle.addEventListener('pointercancel', stop, { once: true });
+    trackResize(event, follow, stop);
   }
   async function copy() {
     const capture = analyticsForCurrentSession();

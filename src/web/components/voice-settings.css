@@ -118,7 +118,7 @@
   padding: 0;
   background: transparent;
 }
-.voice-choice-menu .voice-sample[aria-pressed='true'] {
+.voice-choice-menu .voice-sample[data-active='true'] {
   background: var(--accent-soft);
   color: var(--accent);
 }

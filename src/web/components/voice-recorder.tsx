@@ -98,7 +98,7 @@ export function MicrophonePicker({
   useEffect(() => () => recorder.cancelMicrophoneDiscovery(), []);
   return (
     <>
-      <Tooltip content={hint} shortcut={shortcut}>
+      <Tooltip content={hint} shortcut={shortcut} disabled={open || setupOpen}>
         <span
           ref={anchor}
           className="composer-microphone tooltip-disabled-trigger"

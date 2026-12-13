@@ -12,7 +12,6 @@ import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 import { useUnmountOnClose } from './unmount-on-close';
 
 let closeActive: (() => void) | undefined;
-const forcedHints = new Set<string>();
 const collisionAvoidance = { fallbackAxisSide: 'none' } as const;
 
 export interface TooltipProps {
@@ -21,7 +20,7 @@ export interface TooltipProps {
   shortcut?: string;
   side?: 'top' | 'right' | 'bottom' | 'left';
   delay?: number;
-  forceOpen?: boolean;
+  disabled?: boolean;
   children: ReactElement;
 }
 
@@ -31,24 +30,18 @@ export function Tooltip({
   shortcut,
   side = 'top',
   delay = 100,
-  forceOpen = false,
+  disabled = false,
   children,
 }: TooltipProps) {
   const id = useId();
   const dismissed = useRef(false);
   const [open, setOpen] = useState(false);
-  const visible = Boolean(content) && (forceOpen || open);
+  const visible = Boolean(content) && open && !disabled;
   const actions = useUnmountOnClose(visible);
   const close = useCallback(() => setOpen(false), []);
   useLayoutEffect(() => {
-    if (!forceOpen) return;
-    forcedHints.add(id);
-    closeActive?.();
-    closeActive = undefined;
-    return () => {
-      forcedHints.delete(id);
-    };
-  }, [forceOpen, id]);
+    if (disabled) close();
+  }, [disabled, close]);
   useEffect(
     () => () => {
       if (closeActive === close) closeActive = undefined;
@@ -66,7 +59,7 @@ export function Tooltip({
   return (
     <TooltipPrimitive.Root
       open={visible}
-      disabled={!content}
+      disabled={disabled || !content}
       actionsRef={actions}
       onOpenChange={(next, details) => {
         if (!next) {
@@ -74,7 +67,7 @@ export function Tooltip({
           else close();
           return;
         }
-        if (dismissed.current || (forcedHints.size && !forceOpen)) return;
+        if (disabled || dismissed.current) return;
         if (closeActive !== close) closeActive?.();
         closeActive = close;
         setOpen(true);

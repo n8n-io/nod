@@ -250,9 +250,6 @@ export function GeneralPreferences({
       .sort((a, b) => a.label.localeCompare(b.label, 'en')),
   ];
   const format = data ? dateFormatFrom(data) : null;
-  const zones = format
-    ? [...new Set([format.timeZone, ...(Intl.supportedValuesOf?.('timeZone') ?? [])])].sort()
-    : [];
   return (
     <>
       <section className="account-region" aria-labelledby={`${id}-appearance`}>
@@ -348,7 +345,6 @@ export function GeneralPreferences({
               <span id={`${id}-zone`}>Time zone</span>
               <TimeZonePicker
                 value={format.timeZone}
-                zones={zones}
                 labelledBy={`${id}-zone`}
                 disabled={busy}
                 onChange={(timeZone) => {

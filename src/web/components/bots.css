@@ -173,6 +173,9 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+:is(.bot-brand, .bot-item)[aria-current='page'] .bot-sub:not(.bot-sub-unread) {
+  color: color-mix(in srgb, var(--muted-foreground), var(--text-secondary) 12%);
+}
 .bot-sub-unread {
   color: var(--text-secondary);
 }
@@ -1057,9 +1060,16 @@ button.panel-row-head {
     padding: 4px;
   }
   .bot-brand .bot-meta,
-  .bot-brand > .bot-dot,
-  .bot-divider,
   .bot-foot-item span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .bot-brand > .bot-dot,
+  .bot-divider {
     display: none;
   }
   .bot-top {
@@ -1103,6 +1113,11 @@ button.panel-row-head {
   }
   .chat-pill {
     max-width: calc(100% - 96px);
+  }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .bot-foot {
+    flex-direction: row;
   }
 }
 @keyframes bot-pop {

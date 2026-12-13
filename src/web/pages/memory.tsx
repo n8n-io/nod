@@ -157,9 +157,17 @@ function useCompact() {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
     if (!panel || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width <= 640));
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width <= 640;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setCompact(next));
+    });
     observer.observe(panel);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [panel]);
   return [compact, setPanel, panel] as const;
 }

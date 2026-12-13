@@ -439,9 +439,6 @@ function ScheduleEditorForm({
       controller.abort();
     };
   }, [draft.frequency, draft.time, draft.day, draft.date, draft.timeZone, timingDirty, schedule]);
-  const zones = [
-    ...new Set([schedule.timeZone, 'UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
-  ].sort();
   const update = (value: Partial<typeof draft>) => {
     setDraft((previous) => ({ ...previous, ...value }));
     setError('');
@@ -584,7 +581,7 @@ function ScheduleEditorForm({
               </span>
               <TimeZonePicker
                 value={draft.timeZone}
-                zones={zones}
+                savedZone={schedule.timeZone}
                 disabled={locked}
                 labelledBy={timeZoneLabel}
                 onChange={(timeZone) => update({ timeZone })}
@@ -856,13 +853,7 @@ function TaskScheduleForm({
               </span>
               <TimeZonePicker
                 value={timeZone}
-                zones={[
-                  ...new Set([
-                    format.timeZone,
-                    'UTC',
-                    ...(Intl.supportedValuesOf?.('timeZone') ?? []),
-                  ]),
-                ].sort()}
+                savedZone={format.timeZone}
                 disabled={busy}
                 labelledBy={zoneLabel}
                 onChange={setTimeZone}
