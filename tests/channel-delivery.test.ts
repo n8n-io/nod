@@ -1648,16 +1648,17 @@ test(
     transport.poll = async () => {
       transport.channels[0].available = false;
       transport.channels[0].error = reason;
+      transport.channels[0].reason = 'disconnected';
       throw new MessagingConnectionError(reason);
     };
     const channels = await create();
     const app = Fastify();
     channels.registerRoutes(app);
     try {
-      const failures: string[] = [];
+      const failures: { event: string; provider?: unknown; reason?: unknown }[] = [];
       await withFailureLog(
-        (event) => {
-          failures.push(event);
+        (event, _error, context) => {
+          failures.push({ event, provider: context?.provider, reason: context?.reason });
         },
         async () => {
           await channels.drain();
@@ -1668,10 +1669,14 @@ test(
       assert.equal(failed.error, reason);
       assert.equal(failed.channels[0].available, false);
       assert.equal(failed.channels[0].error, reason);
-      assert.equal(failures.filter((event) => event === 'channel_connection_failed').length, 1);
+      const reported = failures.filter((entry) => entry.event === 'channel_connection_failed');
+      assert.equal(reported.length, 1);
+      assert.equal(reported[0].provider, 'telegram');
+      assert.equal(reported[0].reason, 'disconnected');
       transport.poll = async () => {
         transport.channels[0].available = true;
         transport.channels[0].error = undefined;
+        transport.channels[0].reason = undefined;
       };
       await channels.drain();
       const recovered = (await app.inject('/api/channels')).json();

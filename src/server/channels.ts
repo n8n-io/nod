@@ -339,7 +339,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           'channel_connection_failed',
           `${channel.id}:${channel.error}`,
           new MessagingConnectionError(channel.error),
-          { provider: channel.id },
+          { provider: channel.id, ...(channel.reason ? { reason: channel.reason } : {}) },
         );
     channels = transport.channels.map((channel) => ({
       ...channel,

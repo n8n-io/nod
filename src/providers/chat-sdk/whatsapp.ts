@@ -18,6 +18,7 @@ import { splitMessage } from '@chat-adapter/whatsapp';
 import type { ChannelSession, ChannelSessionStore } from '../../ports/channel-session.ts';
 import { MessagingAttachmentError } from '../../ports/messaging.ts';
 import type {
+  ChannelFailureReason,
   ChannelPairingRequest,
   InboundMessage,
   InboundReaction,
@@ -47,6 +48,14 @@ const numberOf = (jid: string | null | undefined) => {
   return /^\d{7,15}@s\.whatsapp\.net$/.test(normalized) ? normalized.split('@')[0] : undefined;
 };
 const qrLifetimeMs = 60_000;
+const failureReasons: Record<number, ChannelFailureReason> = {
+  [DisconnectReason.loggedOut]: 'signed_out',
+  [DisconnectReason.connectionReplaced]: 'replaced',
+  [DisconnectReason.forbidden]: 'forbidden',
+  [DisconnectReason.multideviceMismatch]: 'device_version',
+  [DisconnectReason.badSession]: 'session_rejected',
+  405: 'version_refused',
+};
 
 function nodTag(prefix: string) {
   return createHash('sha256')
@@ -159,6 +168,7 @@ export function createWhatsAppLinkedTransport(options: {
       error,
     };
     channel.error = error;
+    channel.reason = undefined;
     clearTimeout(reconnect);
     clearTimeout(expiry);
     socket?.end(undefined);
@@ -477,6 +487,7 @@ export function createWhatsAppLinkedTransport(options: {
       error: undefined,
     };
     channel.error = undefined;
+    channel.reason = undefined;
     const current = await createSocket({
       auth,
       logger: silent,
@@ -565,6 +576,7 @@ export function createWhatsAppLinkedTransport(options: {
         };
         channel.available = true;
         channel.error = undefined;
+        channel.reason = undefined;
         if (!linkedAt) {
           linkedAt = Date.now() - 2000;
           void save({ 'intake-start': String(linkedAt) }).catch(() => {});
@@ -577,6 +589,7 @@ export function createWhatsAppLinkedTransport(options: {
         const code = (
           update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
         )?.output?.statusCode;
+        const failureReason = failureReasons[code ?? 0] ?? 'disconnected';
         if (code === DisconnectReason.loggedOut) {
           stop('logged_out', `WhatsApp signed out this device (${code}). Start again to link it.`);
           void clearSaved().catch(() => {
@@ -624,6 +637,7 @@ export function createWhatsAppLinkedTransport(options: {
           );
           reconnect.unref();
         }
+        channel.reason = failureReason;
       }
     });
   }
@@ -915,6 +929,7 @@ export function createWhatsAppLinkedTransport(options: {
       halted = true;
       channel.available = false;
       channel.error = undefined;
+      channel.reason = undefined;
       state = { state: 'failed' };
       clearTimeout(reconnect);
       clearTimeout(expiry);

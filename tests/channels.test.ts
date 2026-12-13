@@ -10,12 +10,17 @@ import Fastify from 'fastify';
 import pg from 'pg';
 import { markdownToPlainText } from 'chat';
 import { channelReply, createChannels } from '../src/server/channels.ts';
+import { logFailure } from '../src/server/failure-log.ts';
 import { channelConnected } from '../src/server/phone-offer.ts';
 import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
-import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
+import {
+  MessagingAttachmentError,
+  MessagingConnectionError,
+  type MessagingTransport,
+} from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
   createWhatsAppLinkedTransport,
@@ -6183,3 +6188,125 @@ test(
     assert.deepEqual(seenSignals, [true, true]);
   },
 );
+
+test('the console failure log prints only the bounded context fields and never an identifier', (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const printed = () => JSON.parse(String(logged.mock.calls.at(-1)!.arguments[0]));
+
+  logFailure('channel_message_dropped', null, {
+    provider: 'whatsapp',
+    reason: 'from_me',
+    addressing: 'phone',
+    suppressed: 2,
+  });
+  assert.deepEqual(printed(), {
+    event: 'channel_message_dropped',
+    reason: 'from_me',
+    addressing: 'phone',
+    suppressed: 2,
+  });
+
+  logFailure('channel_message_dropped', null, {
+    reason: '12025550101@s.whatsapp.net',
+    addressing: '12025550101',
+    suppressed: true,
+  });
+  assert.deepEqual(printed(), { event: 'channel_message_dropped', suppressed: true });
+});
+
+test('the WhatsApp channel reports a bounded failure kind for each disconnect', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const open = async () => {
+    const saved = new Map<string, string>();
+    const sockets: EventEmitter[] = [];
+    const transport = createWhatsAppLinkedTransport({
+      store: {
+        open: async () => ({
+          get: async (slot) => saved.get(slot),
+          set: async (entries) => {
+            for (const [slot, value] of Object.entries(entries))
+              if (value === null) saved.delete(slot);
+              else saved.set(slot, value);
+          },
+          clear: async () => saved.clear(),
+          close: async () => {},
+        }),
+      },
+      createSocket: () => {
+        const events = new EventEmitter();
+        sockets.push(events);
+        return { ev: events, end: () => {} } as never;
+      },
+    });
+    t.after(() => transport.close());
+    await transport.pairing!();
+    return { transport, saved, sockets };
+  };
+  const close = (sockets: EventEmitter[], code?: number) =>
+    sockets.at(-1)!.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: code } } },
+    });
+
+  for (const [code, reason] of [
+    [401, 'signed_out'],
+    [403, 'forbidden'],
+    [411, 'device_version'],
+    [440, 'replaced'],
+    [408, 'disconnected'],
+    [500, 'session_rejected'],
+  ] as const) {
+    const { transport, sockets } = await open();
+    close(sockets, code);
+    await settle();
+    assert.equal(transport.channels[0].reason, reason);
+    assert.equal(transport.channels[0].error, (await transport.pairing!()).error);
+  }
+
+  const refused = await open();
+  for (let rejection = 0; rejection < 3; rejection++) {
+    close(refused.sockets, 405);
+    await settle();
+    t.mock.timers.tick(60_000);
+    await settle();
+  }
+  assert.equal((await refused.transport.pairing!()).state, 'failed');
+  assert.equal(refused.transport.channels[0].reason, 'version_refused');
+
+  const recovered = await open();
+  recovered.sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+  await settle();
+  close(recovered.sockets, 408);
+  await settle();
+  assert.equal(recovered.transport.channels[0].reason, 'disconnected');
+  t.mock.timers.tick(1_000);
+  await settle();
+  recovered.sockets.at(-1)!.emit('connection.update', { connection: 'open' });
+  await settle();
+  assert.equal(recovered.transport.channels[0].reason, undefined);
+  assert.equal(recovered.transport.channels[0].error, undefined);
+
+  const unknown = await open();
+  close(unknown.sockets, undefined);
+  await settle();
+  assert.equal(unknown.transport.channels[0].reason, 'disconnected');
+});
+
+test('the connection failure log prints its bounded kind and never the channel message', (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  logFailure(
+    'channel_connection_failed',
+    new MessagingConnectionError(
+      'Telegram polling failed (HTTP 409): Conflict: another poll is active.',
+    ),
+    { provider: 'telegram', reason: 'disconnected' },
+  );
+  assert.deepEqual(JSON.parse(String(logged.mock.calls[0].arguments[0])), {
+    event: 'channel_connection_failed',
+    name: 'Error',
+    reason: 'disconnected',
+  });
+});

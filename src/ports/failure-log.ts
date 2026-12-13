@@ -24,20 +24,36 @@ function httpStatus(value: unknown) {
     : undefined;
 }
 
+const consoleContextFields = ['reason', 'addressing', 'suppressed'] as const;
+
+function boundedValue(value: unknown) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number')
+    return Number.isInteger(value) && value >= 0 && value <= 10_000 ? value : undefined;
+  return typeof value === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(value) ? value : undefined;
+}
+
+function consoleReport(event: string, error: unknown, context?: Record<string, unknown>) {
+  const { name, code, statusCode, status } = (error ?? {}) as Record<string, unknown>;
+  const report: Record<string, unknown> = {
+    event,
+    name: field(name),
+    code: field(code),
+    statusCode: field(statusCode),
+    status: httpStatus(status),
+  };
+  for (const key of consoleContextFields) {
+    const value = boundedValue(context?.[key]);
+    if (value !== undefined) report[key] = value;
+  }
+  return report;
+}
+
 export function logFailure(event: string, error: unknown, context?: Record<string, unknown>) {
   try {
     void Promise.resolve(failures.getStore()?.(event, error, context)).catch(() => {});
   } catch {}
-  const { name, code, statusCode, status } = (error ?? {}) as Record<string, unknown>;
-  console.error(
-    JSON.stringify({
-      event,
-      name: field(name),
-      code: field(code),
-      statusCode: field(statusCode),
-      status: httpStatus(status),
-    }),
-  );
+  console.error(JSON.stringify(consoleReport(event, error, context)));
 }
 
 const repeats = new Map<string, { at: number; count: number }>();

@@ -8,6 +8,15 @@ export class MessagingAttachmentError extends Error {
   }
 }
 
+export type ChannelFailureReason =
+  | 'signed_out'
+  | 'replaced'
+  | 'forbidden'
+  | 'device_version'
+  | 'version_refused'
+  | 'session_rejected'
+  | 'disconnected';
+
 export interface MessagingChannel {
   id: string;
   status: 'disabled' | 'setup_required' | 'configured';
@@ -18,6 +27,7 @@ export interface MessagingChannel {
   supportsAttachments?: boolean;
   available?: boolean;
   error?: string;
+  reason?: ChannelFailureReason;
   presenceMs?: number;
 }
 
