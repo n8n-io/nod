@@ -1,0 +1,21 @@
+name: Test the web UI
+description: Run the Chromium journeys and retain failure screenshots.
+runs:
+  using: composite
+  steps:
+    - name: Install Chromium system dependencies
+      shell: bash
+      run: pnpm exec playwright install-deps chromium
+    - name: Run web UI journeys
+      id: journeys
+      shell: bash
+      run: pnpm test:ui
+    - name: Upload failure screenshots
+      if: failure() && steps.journeys.outcome == 'failure'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ui-failure-screenshots
+        path: .local/playwright/**/test-failed-*.png
+        include-hidden-files: true
+        if-no-files-found: ignore
+        retention-days: 7

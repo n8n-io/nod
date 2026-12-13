@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { affectedTests, orderTests, readTimings } from './ci-tests.mjs';
 
 const checks = [
+  'ui',
   'types',
   'build',
   'integration',
@@ -53,6 +54,16 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
       full();
       continue;
     }
+    if (path.startsWith('tests/ui/') || path === 'playwright.config.ts') {
+      enable('ui', 'types');
+      continue;
+    }
+    if (
+      /^(src\/|public\/|tests\/(e2e-harness|runtime-fixtures)\.ts$|scripts\/e2e-fixtures\.ts$|vite\.config\.ts$|tsconfig\.json$|index\.html$)/.test(
+        path,
+      )
+    )
+      enable('ui');
     if (path.startsWith('src/web/')) {
       enable('types', 'build');
       if (!/\.(css|svg|png|jpe?g|webp|gif|woff2?|ico)$/.test(path)) {
@@ -181,6 +192,10 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
     ) {
       enable('desktop', 'ci');
       if (path.endsWith('/with-apple-signing.mjs')) enable('macos');
+      continue;
+    }
+    if (path.startsWith('.github/actions/test-ui/')) {
+      enable('ui', 'ci');
       continue;
     }
     if (path.startsWith('.github/scripts/ci-') || path === '.github/workflows/ci.yml') {

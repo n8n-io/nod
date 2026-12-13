@@ -56,6 +56,7 @@ const requestData = (text: string) => {
 
 function scriptedReply(messages: Entry[]): {
   hold?: string;
+  partial?: string;
   call?: { name: string; arguments: Parameters<typeof fauxToolCall>[1] };
   text?: string;
 } {
@@ -94,6 +95,26 @@ function scriptedReply(messages: Entry[]): {
   });
   const said = pending.map((request) => request.text).join(' / ');
   const usedBotTool = calls.some((call) => call.includes('tools.bot('));
+  if (!task && !background) {
+    if (said.startsWith('Help me create a schedule.'))
+      return { text: 'What would you like to schedule?' };
+    const schedule = /^schedule: (.+)$/.exec(said);
+    if (schedule)
+      return calls.some((call) => call.includes('schedule_create'))
+        ? { text: `Scheduled ${schedule[1]}` }
+        : {
+            call: tool('nod', {
+              action: 'schedule_create',
+              args: {
+                title: schedule[1],
+                prompt: schedule[1],
+                kind: 'once',
+                runAt: new Date(Date.now() + 2_000).toISOString(),
+                timeZone: 'UTC',
+              },
+            }),
+          };
+  }
   if (bot && !task && !background && !said.startsWith('task:')) {
     const steer = /^steer: ([0-9a-f-]{36})$/.exec(said);
     if (steer)
@@ -125,22 +146,6 @@ function scriptedReply(messages: Entry[]): {
     const rename = /^rename yourself: (.+)$/.exec(said);
     if (rename && !usedBotTool)
       return { call: tool('bot', { action: 'update', id: bot.id, name: rename[1] }) };
-    const schedule = /^schedule: (.+)$/.exec(said);
-    if (schedule)
-      return calls.some((call) => call.includes('schedule_create'))
-        ? { text: `Scheduled ${schedule[1]}` }
-        : {
-            call: tool('nod', {
-              action: 'schedule_create',
-              args: {
-                title: schedule[1],
-                prompt: schedule[1],
-                kind: 'once',
-                runAt: new Date(Date.now() + 2_000).toISOString(),
-                timeZone: 'UTC',
-              },
-            }),
-          };
     return {
       hold: said.startsWith('hold:') ? said : undefined,
       text: `${bot.name}: ${said} | note ${note} | bots ${bots.map(({ name }) => name).join(',')}`,
@@ -269,6 +274,12 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
             intent: 'final',
           }),
         };
+  if (said === 'Plan the week')
+    return {
+      partial: 'Start with Monday.',
+      hold: said,
+      text: 'Start with Monday. Then plan Tuesday.',
+    };
   const unacknowledged = pending.find(
     (request) =>
       request.id &&
@@ -331,6 +342,9 @@ async function serve() {
     { fakeComputer, fakeWorkspace },
     { createModelTraces },
     { capturePiModelCall },
+    { createModelService, modelKeyCredential },
+    { createPiModelBackend },
+    { pool },
   ] = await Promise.all([
     import('../src/server/composition.ts'),
     import('../src/providers/pi/index.ts'),
@@ -342,6 +356,9 @@ async function serve() {
     import('./runtime-fixtures.ts'),
     import('../src/server/traces.ts'),
     import('../src/providers/pi/traces.ts'),
+    import('../src/server/models.ts'),
+    import('../src/providers/pi/models.ts'),
+    import('../src/server/db.ts'),
   ]);
   const workspacePath = join(directory, 'workspace');
   await mkdir(workspacePath, { recursive: true });
@@ -378,6 +395,7 @@ async function serve() {
         action?: { name?: string };
         userMessages?: Array<{ text: string; canAuthorize?: boolean }>;
       };
+      if (request.task === 'check') return { ok: true };
       if (request.task !== 'review') return undefined;
       if (input.purpose === 'confirmation')
         return { text: 'Confirm this action?', action: 'Confirm', decline: 'Cancel' };
@@ -397,7 +415,27 @@ async function serve() {
         : { run: false };
     },
   };
+  const keyStore = { id: 'scripted', configured: true, getKey: async () => key };
   const traces = createModelTraces();
+  const models = process.env.NOD_E2E_FRESH_OWNER
+    ? createModelService({
+        database: pool,
+        ownerId,
+        origin: process.env.NOD_PUBLIC_URL,
+        keyStore,
+        bootstrap: {
+          provider: 'openai',
+          credentials: { openai: modelKeyCredential('openai', 'synthetic-model-key', {}) },
+        },
+        backend: createPiModelBackend({
+          fetch: async (input) => {
+            if (String(input) !== 'https://api.openai.com/v1/models')
+              throw new Error('Unexpected request to the scripted model catalog.');
+            return Response.json({ data: [{ id: 'gpt-6.1-sol' }] });
+          },
+        }),
+      })
+    : undefined;
   const application = await createApplication(
     {
       traces,
@@ -414,6 +452,12 @@ async function serve() {
             void (async () => {
               const next = scriptedReply(request.messages as Entry[]);
               const signal = (streamOptions as { signal?: AbortSignal } | undefined)?.signal;
+              if (next.partial) {
+                const partial = fauxAssistantMessage(next.partial);
+                stream.push({ type: 'start', partial });
+                stream.push({ type: 'text_start', contentIndex: 0, partial });
+                stream.push({ type: 'text_delta', contentIndex: 0, delta: next.partial, partial });
+              }
               if (next.hold && !(await waitForGate(gate(directory, next.hold), signal))) {
                 const aborted = fauxAssistantMessage('', { stopReason: 'aborted' });
                 stream.push({ type: 'error', reason: 'aborted', error: aborted });
@@ -429,7 +473,20 @@ async function serve() {
                 { model, context: request, message, startedAt },
                 { source: 'agent' },
               );
-              stream.push({ type: 'start', partial: message });
+              if (next.partial) {
+                stream.push({
+                  type: 'text_delta',
+                  contentIndex: 0,
+                  delta: next.text!.slice(next.partial.length),
+                  partial: message,
+                });
+                stream.push({
+                  type: 'text_end',
+                  contentIndex: 0,
+                  content: next.text!,
+                  partial: message,
+                });
+              } else stream.push({ type: 'start', partial: message });
               stream.push({
                 type: 'done',
                 reason: next.call ? 'toolUse' : 'stop',
@@ -452,12 +509,18 @@ async function serve() {
       integrations: integration.provider,
       scheduledReadRetryDelayMs: () => 50,
       speech: { id: 'disabled', configured: false, synthesize: unavailable },
-      keyStore: { id: 'scripted', configured: true, getKey: async () => key },
+      keyStore,
+      models,
+      initialize: models && (() => models.initialize()),
       model: { provider: 'openai', name: 'scripted', configured: true },
-      ...(process.env.NOD_E2E_CHECKER === '1' ? { onboardingCurator: checker } : {}),
+      ...(models || process.env.NOD_E2E_CHECKER === '1' ? { onboardingCurator: checker } : {}),
     },
     { heartbeat: false },
   );
+  if (process.env.NOD_WEB_ROOT) {
+    const { registerWebAssets } = await import('../src/server/web-assets.ts');
+    await registerWebAssets(application.app, process.env.NOD_WEB_ROOT);
+  }
   await application.app.listen({ host: '127.0.0.1', port });
   console.log(JSON.stringify({ ready: true, key: await accessKey(process.env.NOD_DATA_ROOT) }));
 }
@@ -475,9 +538,12 @@ export async function startNod(
     checker?: boolean;
     nodeEnv?: string;
     appOutage?: 'session' | 'search';
+    webRoot?: string;
+    databaseURL?: string;
+    freshOwner?: boolean;
   } = {},
 ) {
-  const base = new URL(process.env.TEST_DATABASE_URL!);
+  const base = new URL(options.databaseURL ?? process.env.TEST_DATABASE_URL!);
   const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
   const schema = `e2e_${suffix}`;
   const bossSchema = `e2e_boss_${suffix}`;
@@ -502,7 +568,9 @@ export async function startNod(
         HOME: directory,
         TMPDIR: tmpdir(),
         NOD_E2E_SERVE: '1',
+        ...(options.freshOwner ? { NOD_E2E_FRESH_OWNER: '1' } : {}),
         NOD_E2E_DIRECTORY: directory,
+        ...(options.webRoot ? { NOD_WEB_ROOT: options.webRoot } : {}),
         DATABASE_URL: database.href,
         PGBOSS_SCHEMA: bossSchema,
         PORT: String(port),
@@ -519,11 +587,11 @@ export async function startNod(
         reject(new Error(`Nod exited with ${code} before it was ready:\n${output.join('')}`)),
       );
       lines.on('line', (line) => {
-        output.push(line);
         try {
           const value = JSON.parse(line) as { ready?: boolean; key?: string };
-          if (value.ready && value.key) resolve(value.key);
+          if (value.ready && value.key) return resolve(value.key);
         } catch {}
+        output.push(line);
       });
     });
   }
@@ -562,7 +630,7 @@ export async function startNod(
 
   try {
     await boot();
-    await call('PATCH', '/api/account', { onboardingCompleted: true });
+    if (!options.freshOwner) await call('PATCH', '/api/account', { onboardingCompleted: true });
   } catch (error) {
     await close().catch(() => {});
     throw error;
@@ -570,6 +638,9 @@ export async function startNod(
 
   const nod = {
     url,
+    get accessKey() {
+      return key;
+    },
     api: call,
     query,
     state,
@@ -586,20 +657,29 @@ export async function startNod(
     async release(text: string) {
       await writeFile(gate(directory, text), '');
     },
-    async running(text: string) {
-      await nod.until(
-        async () =>
-          (
-            await query(
-              "SELECT 1 FROM turns u JOIN messages m ON m.id=u.message_id OR m.turn_id=u.id WHERE u.status='running' AND m.text=$1",
-              [text],
-            )
-          ).length > 0,
-      );
+    runningTaskId(title: string) {
+      return nod.until(async () => {
+        const [task] = await query<{ id: string }>(
+          "SELECT t.id FROM tasks t JOIN turns u ON u.task_id=t.id WHERE t.title=$1 AND u.status='running'",
+          [title],
+        );
+        return task?.id;
+      });
     },
-    async until(ready: () => Promise<boolean>, seconds = 30) {
+    async running(text: string) {
+      return nod.until(async () => {
+        const [turn] = await query<{ id: string }>(
+          "SELECT u.id FROM turns u JOIN messages m ON m.id=u.message_id OR m.turn_id=u.id WHERE u.status='running' AND m.text=$1",
+          [text],
+        );
+        return turn?.id;
+      });
+    },
+    async until<T>(ready: () => Promise<T>, seconds = 30): Promise<NonNullable<T>> {
       const deadline = Date.now() + seconds * 1000;
-      while (!(await ready())) {
+      for (;;) {
+        const value = await ready();
+        if (value) return value;
         if (Date.now() > deadline) throw new Error(`Timed out after ${seconds} s.`);
         await new Promise((done) => setTimeout(done, 100));
       }
