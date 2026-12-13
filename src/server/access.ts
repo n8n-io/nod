@@ -176,10 +176,11 @@ export function registerLocalAccess(
       !desktop &&
       pageNavigation &&
       !['/privacy', '/privacy/', '/connected.html'].includes(path) &&
-      !matches(presented(request)) &&
       typeof reply.sendFile === 'function'
-    )
-      return reply.sendFile('src/web/access.html');
+    ) {
+      if (!matches(presented(request))) return reply.sendFile('src/web/access.html');
+      if (request.url === '/') return reply.sendFile('src/web/chat.html');
+    }
   });
   if (!desktop)
     app.post('/api/access', { bodyLimit: 4096 }, async (request, reply) => {

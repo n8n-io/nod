@@ -49,6 +49,7 @@ pnpm run build
 The build follows static imports and counts each generated script and style once. The chat limit includes the web entry, the workspace and the optional 3D avatar renderer. The desktop build checks the scripts and style sheet for a regular start and for full setup.
 
 - Sign-in can use 59,000 bytes before compression and 19,000 bytes with Brotli.
+- The scripts and styles for the first messages and the editor can use 500,000 bytes before compression and 140,000 bytes with Brotli. The full chat limit also includes these files.
 - The web entry for a user who has signed in can use 550,000 bytes before compression and 150,000 bytes with Brotli.
 - The web entry and the shared workspace can use 1,000,000 bytes before compression and 275,000 bytes with Brotli.
 - Chat can use 1,790,000 bytes before compression and 485,000 bytes with Brotli.
@@ -64,7 +65,7 @@ If the build exceeds a limit, check which imports brought a page or a tool into 
 
 Check the Network panel with an empty browser cache and again after a reload. Include scripts and styles that load after the session check. Check a text chat first. Then open a chat with HTML, audio, stickers and a chart to check the files that load on demand. Check that the composer accepts input while the chart loads. Open the bot settings and the avatar editor. Check that Escape closes each panel and that the name field has focus when you create a bot. The browser can reuse versioned files until a build changes their names.
 
-Check that the browser waits for a valid session before it starts to load the chat editor. The sign-in page must skip the editor. Open Settings, Artifacts, Scheduled, Apps, Channels, Usage and Vault from a new tab. Each page must skip the chat editor until you open a chat.
+For a browser visit to `/`, the server checks the access key before it sends the chat page. The browser can then download the editor during the session check. The page has no user data. Check that it shows no messages or drafts until the session check confirms the owner and setup. The sign-in page must skip the editor. Open Settings, Artifacts, Scheduled, Apps, Channels, Usage and Vault from a new tab. Each page must skip the chat editor until you open a chat.
 
 Delay the editor download. Open chat with the keyboard shortcut and check that the editor gets focus. From Artifacts, add a file to chat. Check that the file appears once. Follow a message link and check that the correct message gets focus. Enter a draft, switch pages and return to chat. Check that the draft and its files stay in place. Open a question and select an answer. Check that the answer controls load only when necessary.
 
@@ -78,7 +79,13 @@ Check the task list, app connections, account dialogs, feedback form and chart a
 
 Open Nod without a session. For a normal browser visit, the server sends a small sign-in page. The build makes the form from the React component. Check that the form works before the browser downloads React. Try an invalid token, then a valid token. Check that only one request goes to `/api/access` for each attempt. Open an access link. Check that the browser removes the key from the address and opens the app. The privacy page must also work without a session. The desktop app and requests without browser navigation headers use the full web entry.
 
-With a valid session, check that the browser starts the session check while React loads. If you open a link with an access key, the access request must finish first. At `/`, the first session request includes `X-Nod-Initial-State: chat`. Check that other pages omit this header. The server can include the chat in `initialState` after it checks access, the owner and setup. It waits up to 100 ms for the chat. If the read fails or takes too long, the browser uses `/api/state`. Check that an account change during startup cancels the old requests and discards the old chat.
+Check that the browser starts the session check before it needs React. If you open a link with an access key, the access request must finish first. At `/`, the first session request includes `X-Nod-Initial-State: chat`. Check that other pages omit this header. The server can include the chat in `initialState` after it checks access, the owner and setup. It waits up to 100 ms for the chat. If the read fails or takes too long, the browser uses `/api/state`. Check that an account change during startup cancels the old requests and discards the old chat.
+
+Open an idle text chat with a valid session. Delay the workspace script. Up to six recent messages and the editor can appear first. Type a draft, select a word and let the workspace load. Check the selection and undo the edit. Try this with an input method that combines keystrokes into a character. The editor must wait for the character before it moves.
+
+Press Enter while the workspace loads. The message must wait for the chat controls. Select Cancel and check that the browser sends no message. Repeat without cancellation and check for one message request. Change the account or thread before the workspace opens and check that the draft and send request do not go to the new chat.
+
+Check that the full controls open directly for pending approvals, verification requests, active work and recent attachments. Try a draft with a reply or a file. Check the desktop app separately. It uses the regular web entry.
 
 In a text chat, check that the browser does not request the Vault, memory or app catalog until a feature needs them. Open each page to check that its data and styles load.
 
@@ -90,7 +97,7 @@ Count fonts separately from scripts and styles. Start with a basic Latin chat an
 
 When the event stream opens, compare the revision in its first refresh with the revision in the initial chat. An idle chat needs one state read. If the session includes the chat, the browser skips the first request to `/api/state`. If the chat changes before the stream opens, the client must read the state again. Check reconnection and account changes separately.
 
-To compare startup times, use the same synthetic chat on both builds. Set the download rate to 200,000 bytes per second, the upload rate to 100,000 bytes per second, the latency to 100 ms and the CPU slowdown to 4×. Measure from navigation until the assistant message and the editable composer appear. Enter a draft and check that it stays in the composer after a reload. Alternate builds and compare the median for each cache state.
+To compare startup times, use the same synthetic chat on both builds. Set the download rate to 200,000 bytes per second, the upload rate to 100,000 bytes per second, the latency to 100 ms and the CPU slowdown to 4×. Use the same access cookie on both builds. Start both timers at navigation. Stop the first timer two animation frames after the assistant message and the editable composer appear. Stop the second timer two frames after the full chat controls appear. Enter a draft and check that it stays in the composer after a reload. Alternate builds and compare the median for each cache state. Record the transferred scripts and styles at both times.
 
 ### Update the web fonts
 

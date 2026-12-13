@@ -99,6 +99,8 @@ test('web assets and the entry page use compression but only versioned assets st
     assert.deepEqual(gunzipSync(gzip.rawPayload), source);
     const signIn = Buffer.from('<!doctype html><form>' + 'Access '.repeat(200) + '</form>');
     await mkdir(join(root, 'src/web'), { recursive: true });
+    const chat = Buffer.from('<!doctype html><main>' + 'Chat '.repeat(240) + '</main>');
+    await writeFile(join(root, 'src/web/chat.html'), chat);
     await writeFile(join(root, 'src/web/access.html'), signIn);
     registerCompression(remote);
     const key = randomUUID();
@@ -111,7 +113,7 @@ test('web assets and the entry page use compression but only versioned assets st
       'sec-fetch-dest': 'document',
       'accept-encoding': 'br',
     };
-    for (const path of ['/', '/settings']) {
+    for (const path of ['/', '/settings', '/?message=fixture']) {
       const locked = await remote.inject({ url: path, headers: navigation });
       assert.deepEqual(brotliDecompressSync(locked.rawPayload), signIn);
       assert.match(String(locked.headers['cache-control']), /no-store/);
@@ -119,7 +121,7 @@ test('web assets and the entry page use compression but only versioned assets st
         url: path,
         headers: { ...navigation, cookie: `${accessCookie(4310)}=${key}` },
       });
-      assert.deepEqual(brotliDecompressSync(signedIn.rawPayload), page);
+      assert.deepEqual(brotliDecompressSync(signedIn.rawPayload), path === '/' ? chat : page);
       assert.match(String(signedIn.headers['cache-control']), /no-store/);
     }
     const privacy = await remote.inject({ url: '/privacy', headers: navigation });

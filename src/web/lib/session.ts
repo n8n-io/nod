@@ -224,6 +224,9 @@ function createSessionStore(
       };
     },
     getSnapshot: () => snapshot,
+    initialChat(owner: string) {
+      return owner === snapshot.session?.user?.id ? initialState : undefined;
+    },
     takeInitialState(owner?: string) {
       const state = initialState;
       initialState = undefined;

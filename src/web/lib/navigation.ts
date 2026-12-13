@@ -143,17 +143,7 @@ export function navigate(path: string) {
   if (!navigationGuard || navigationGuard(path, proceed)) proceed();
 }
 
-export function isEditingTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    (Boolean(
-      target.closest(
-        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]',
-      ),
-    ) ||
-      isEditingTarget(target.shadowRoot?.activeElement ?? null))
-  );
-}
+export { isEditingTarget } from './focus';
 
 export function isPrimaryModifier(
   event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>,

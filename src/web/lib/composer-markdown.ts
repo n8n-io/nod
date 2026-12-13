@@ -17,7 +17,8 @@ import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import remarkInlineLinks from 'remark-inline-links';
 import { SKIP, visit } from 'unist-util-visit';
-import { isPlainParagraph, rehypeLocalLinks } from './markdown';
+import { rehypeLocalLinks } from './markdown';
+import { plainContent, plainDraft } from './plain-draft';
 import { safeMessageLink } from './message-links';
 
 const markdown = unified()
@@ -40,10 +41,6 @@ const linkedTails = new Map<string, string>();
 function links(value: string) {
   linkify ??= new LinkifyIt({ fuzzyLink: true });
   return linkify.match(value) ?? [];
-}
-
-function plainDraft(value: string) {
-  return !value.endsWith(' ') && !/[.:]/.test(value) && isPlainParagraph(value);
 }
 
 function literal(value: string): PhrasingContent[] {
@@ -576,12 +573,8 @@ function readBlocks(nodes: RootContent[]): JSONContent[] {
 }
 
 export function parseComposerMarkdown(value: string): JSONContent {
-  if (!value) return { type: 'doc', content: [] };
-  if (plainDraft(value))
-    return {
-      type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: value }] }],
-    };
+  const plain = plainContent(value);
+  if (plain) return plain;
   if (!value.startsWith('/') && safeMessageLink(value, window.location.origin))
     return { type: 'doc', content: readBlocks([{ type: 'paragraph', children: literal(value) }]) };
   let parsed = markdown.parse(value);

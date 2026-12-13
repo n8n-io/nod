@@ -5,14 +5,12 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
+import { isPlainParagraph } from './plain-draft';
+export { isPlainParagraph } from './plain-draft';
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
 
 const blocks = new Set(['paragraph', 'heading', 'listItem', 'tableCell', 'blockquote', 'break']);
-
-export function isPlainParagraph(text: string) {
-  return /^\p{L}[\p{L}\p{M}\p{N} ,.!?;:'"’“”()…—-]*$/u.test(text) && !/www\./i.test(text);
-}
 
 export function plainText(source: string) {
   if (isPlainParagraph(source)) return source.replace(/ +/g, ' ').trimEnd();

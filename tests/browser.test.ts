@@ -7637,6 +7637,30 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       renewable.push(artifact);
       let closed = false;
       try {
+        const { createChatEditor } = await import('./src/web/lib/composer-editor.ts');
+        const { showOpening } = await import('./src/web/lib/opening.ts');
+        for (const key of ['other-owner.thread', 'owner.other-thread', 'owner.thread']) {
+          const actions = { submit() {}, upload() {}, placeholder: () => '' };
+          const editor = createChatEditor('Nod', parseComposerMarkdown('Synthetic draft'), actions);
+          const field = editor.view.dom;
+          const host = document.body.appendChild(document.createElement('div'));
+          host.append(field);
+          showOpening({ key, editor, actions, files: [], queued: true, close: () => host.remove() });
+          result = { sent: true };
+          await act(async () => root.render(createElement(Fixture, { draftKey: 'owner.thread' })));
+          await settle(() => document.querySelector('[contenteditable]'));
+          if (key === 'owner.thread') {
+            assert.equal(document.querySelector('[contenteditable]'), field);
+            assert.equal(sends.length, 1);
+            assert.equal(sends.pop().text, 'Synthetic draft');
+          } else {
+            assert.equal(editor.isDestroyed, true);
+            assert.equal(sends.length, 0);
+          }
+          assert.equal(currentText, '');
+          await act(async () => root.render(null));
+        }
+        result = { sent: false, restoreText: true };
         localStorage.setItem('nod.send-with-enter', 'false');
         await act(async () => root.render(createElement(StrictMode, null, createElement(Fixture))));
         await settle(() => document.querySelector('[contenteditable]'));

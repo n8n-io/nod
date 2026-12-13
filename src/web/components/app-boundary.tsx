@@ -1,4 +1,5 @@
 import { Component, Suspense, createRef, type ReactNode } from 'react';
+import { hideOpening } from '../lib/opening';
 import { useSession } from '../hooks/use-session';
 import { desktopRendererReady } from '../lib/desktop';
 import { captureAnalytics } from '../lib/analytics';
@@ -15,6 +16,7 @@ class AppBoundary extends Component<
     return { failed: true };
   }
   componentDidCatch(error: Error) {
+    hideOpening();
     recordFeedbackError('render', error);
     desktopRendererReady();
     captureAnalytics('ui_error', { area: 'application', action: 'render' });

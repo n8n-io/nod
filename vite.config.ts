@@ -46,10 +46,19 @@ function startupAssets(): Plugin {
             /[\\/]web[\\/]lib[\\/]composer-editor\.ts$/.test(id),
           ),
       );
-      if (editor)
-        page.source = page.source.replace(
-          '</head>',
-          `<link id="chat-editor" crossorigin href="/${editor.fileName}"></head>`,
+      if (!editor) this.error('Missing chat editor.');
+      page.source = page.source.replace(
+        '</head>',
+        `<link id="chat-editor" crossorigin href="/${editor.fileName}"></head>`,
+      );
+      const chat = bundle['src/web/chat.html'];
+      if (chat?.type !== 'asset' || typeof chat.source !== 'string')
+        this.error('Missing chat entry.');
+      chat.source = chat.source
+        .replace('/theme-init.js', '/' + this.getFileName(theme))
+        .replace(
+          '<title>',
+          `<link rel="modulepreload" crossorigin fetchpriority="high" href="/${editor.fileName}"><title>`,
         );
       page.source = page.source.replace('/theme-init.js', '/' + this.getFileName(theme));
     },
@@ -108,19 +117,20 @@ function startupAssets(): Plugin {
           );
       }
       await measure('sign-in', entryFiles('src/web/access.html'), 59_000, 19_000);
+      const entryChunk = (path: RegExp) => {
+        const chunk = chunks.find((item) => Object.keys(item.modules).some((id) => path.test(id)));
+        if (!chunk) throw new Error(`Missing web entry ${path}.`);
+        return chunk.fileName;
+      };
+      const input = entryFiles('src/web/chat.html');
+      input.add(entryChunk(/[\\/]web[\\/]lib[\\/]composer-editor\.ts$/));
+      await measure('chat input', input, 500_000, 140_000);
       const files = entryFiles('index.html');
       await measure('web entry', files, 550_000, 150_000);
-      const workspace = chunks.find((chunk) =>
-        Object.keys(chunk.modules).some((id) => /[\\/]web[\\/]workspace\.tsx$/.test(id)),
-      );
-      if (!workspace) this.error('The web build has no workspace entry.');
-      files.add(workspace.fileName);
+      files.add(entryChunk(/[\\/]web[\\/]workspace\.tsx$/));
       await measure('workspace', files, 1_000_000, 275_000);
-      const chat = chunks.find((chunk) =>
-        Object.keys(chunk.modules).some((id) => /[\\/]web[\\/]pages[\\/]chat\.tsx$/.test(id)),
-      );
-      if (!chat) this.error('The web build has no chat entry.');
-      files.add(chat.fileName);
+      files.add(entryChunk(/[\\/]web[\\/]pages[\\/]chat\.tsx$/));
+      for (const file of input) files.add(file);
       const renderer = chunks.find((chunk) =>
         /[\\/]clay[\\/]clay\.js$/.test(chunk.facadeModuleId ?? ''),
       );
@@ -149,7 +159,9 @@ export default defineConfig(({ mode }) => {
       outDir: desktop ? 'dist/desktop-ui' : 'dist/web',
       emptyOutDir: true,
       rolldownOptions: {
-        input: desktop ? undefined : { index: 'index.html', access: 'src/web/access.html' },
+        input: desktop
+          ? undefined
+          : { index: 'index.html', access: 'src/web/access.html', chat: 'src/web/chat.html' },
         output: desktop
           ? undefined
           : {
@@ -161,13 +173,24 @@ export default defineConfig(({ mode }) => {
                     test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
                   },
                   { name: 'bootstrap', test: /[\\/]web[\\/]bootstrap\.ts$/ },
-                  { name: 'loader', test: /preload-helper/ },
+                  { name: 'loader', test: /preload-helper|modulepreload-polyfill/ },
+                  { name: 'theme', test: /theme\.css$/ },
+                  {
+                    name: 'chat-common',
+                    test: /[\\/]web[\\/]lib[\\/](?:chat-draft|attachment-url|opening|plain-draft|safe-link|connection-url|ui-preferences)\.ts$/,
+                  },
                   { name: 'startup', test: /[\\/]web[\\/]main\.tsx$/ },
+                  {
+                    name: 'utilities',
+                    test: /[\\/](?:@base-ui[\\/](?:utils[\\/](?:clamp|formatNumber|stringifyLocale)|react[\\/]utils[\\/]valueToPercent)\.mjs|zwitch[\\/]index\.js|web[\\/]lib[\\/]money\.ts)$/,
+                    includeDependenciesRecursively: false,
+                  },
                   { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
                   {
                     name: 'attachment',
                     test: /[\\/]web[\\/](?:components[\\/]attachment-files|lib[\\/]attachment-(?:url|kind))\.ts$/,
                   },
+                  { name: 'editor', test: /[\\/]web[\\/]lib[\\/]composer-editor\.ts$/ },
                   {
                     name: 'controls',
                     test: /[\\/]web[\\/]components[\\/](?:ui\.tsx|icon-drawings\.ts)$/,

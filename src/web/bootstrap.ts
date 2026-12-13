@@ -46,11 +46,15 @@ export const accessReady = claimAccess().finally(() => {
     channel?.postMessage(event instanceof CustomEvent ? event.detail : 'changed');
   window.addEventListener('nod:unauthorized', unauthorized);
   window.addEventListener('nod:session-changed', changed);
-  void sessionStore.refresh({ chat: location.pathname === '/' }).then((ready) => {
-    if (!ready || location.pathname !== '/') return;
-    const { session } = sessionStore.getSnapshot();
-    if (!session?.user || !session.settings?.onboardingCompleted) return;
-    const editor = document.querySelector<HTMLLinkElement>('link#chat-editor');
-    if (editor) editor.rel = 'modulepreload';
-  });
+});
+
+export const sessionReady = accessReady.then(() =>
+  sessionStore.refresh({ chat: location.pathname === '/' }),
+);
+void sessionReady.then((ready) => {
+  if (!ready || location.pathname !== '/') return;
+  const { session } = sessionStore.getSnapshot();
+  if (!session?.user || !session.settings?.onboardingCompleted) return;
+  const editor = document.querySelector<HTMLLinkElement>('link#chat-editor');
+  if (editor) editor.rel = 'modulepreload';
 });
