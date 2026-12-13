@@ -56,6 +56,7 @@ const failureReasons: Record<number, ChannelFailureReason> = {
   [DisconnectReason.badSession]: 'session_rejected',
   405: 'version_refused',
 };
+const sessionRejectLimit = 5;
 
 function nodTag(prefix: string) {
   return createHash('sha256')
@@ -123,6 +124,7 @@ export function createWhatsAppLinkedTransport(options: {
   const lifetime = new AbortController();
   let versionChecked = true;
   let refused = 0;
+  let rejected = 0;
   const createSocket =
     options.createSocket ??
     (async (configuration: Parameters<typeof makeWASocket>[0]) => {
@@ -172,6 +174,9 @@ export function createWhatsAppLinkedTransport(options: {
     clearTimeout(reconnect);
     clearTimeout(expiry);
     socket?.end(undefined);
+  }
+  function sessionWorked() {
+    rejected = 0;
   }
   function save(values: Record<string, string | null>) {
     const pending = writes.then(async () => {
@@ -537,6 +542,7 @@ export function createWhatsAppLinkedTransport(options: {
     });
     current.ev.on('messages.upsert', (event) => {
       if (closed || halted || socket !== current) return;
+      sessionWorked();
       if (event.requestId && event.type !== 'notify')
         return drop('resend_ignored', event.messages[0]);
       const idle = !pending.length && !pairing;
@@ -600,18 +606,15 @@ export function createWhatsAppLinkedTransport(options: {
           });
         } else if (
           code === DisconnectReason.connectionReplaced ||
-          code === DisconnectReason.badSession ||
           code === DisconnectReason.forbidden ||
           code === DisconnectReason.multideviceMismatch
         ) {
           const reason =
             code === DisconnectReason.connectionReplaced
               ? 'WhatsApp replaced this connection with another session'
-              : code === DisconnectReason.badSession
-                ? 'WhatsApp rejected the saved device session'
-                : code === DisconnectReason.forbidden
-                  ? 'WhatsApp refused this device'
-                  : 'WhatsApp rejected the device version';
+              : code === DisconnectReason.forbidden
+                ? 'WhatsApp refused this device'
+                : 'WhatsApp rejected the device version';
           stop(
             'failed',
             `${reason} (${code}). Select Reconnect. If it still fails, check Linked Devices in WhatsApp.`,
@@ -623,8 +626,14 @@ export function createWhatsAppLinkedTransport(options: {
               ? 'WhatsApp turned down this version of Nod (405). Update Nod, then select Reconnect.'
               : 'WhatsApp turned down this version of Nod (405). Nod could not check the current WhatsApp version at web.whatsapp.com. Check the internet connection or firewall, then select Reconnect.',
           );
+        } else if (code === DisconnectReason.badSession && ++rejected >= sessionRejectLimit) {
+          stop(
+            'failed',
+            `WhatsApp rejected the saved device session (${code}) ${sessionRejectLimit} times. Select Start again and scan a new code to link this device again.`,
+          );
         } else {
           if (code !== 405) refused = 0;
+          const retries = code === DisconnectReason.badSession ? rejected : attempt++;
           state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);
@@ -633,7 +642,7 @@ export function createWhatsAppLinkedTransport(options: {
               void connect().catch((cause) =>
                 stop('failed', 'Nod could not reconnect to WhatsApp. Select Reconnect.', cause),
               ),
-            Math.min(60_000, 1000 * 2 ** Math.min(attempt++, 6)),
+            Math.min(60_000, 1000 * 2 ** Math.min(retries, 6)),
           );
           reconnect.unref();
         }
@@ -732,6 +741,7 @@ export function createWhatsAppLinkedTransport(options: {
     });
     if (!result?.key.id || result.key.id !== id)
       throw new Error('WhatsApp delivery was not confirmed.');
+    sessionWorked();
     quiet(current, jid);
     return id;
   }
