@@ -62,11 +62,19 @@ flowchart TD
    | Exit code `4294967295` with a WSL code, such as `E_ACCESSDENIED`                                    | WSL works but refused this action, so Nod doesn't offer **Install WSL**.                                                                                                                    | The WSL code. It comes from the `Wsl/…/<code>` text that `wsl.exe` printed.                                                             |
    | A small exit code, such as `1`                                                                      | A command inside the private computer, Docker, or a PowerShell step failed.                                                                                                                 | The end of the message. It holds the last 300 characters the command printed.                                                           |
    | `NOD_COMPUTER_STORAGE_FULL`                                                                         | The drive doesn't have room for the private computer during first setup. Later, a full drive shows the same message without the code.                                                       | Free space on the drive that holds the profile, or the folder the user chose.                                                           |
-   | `NOD_DATABASE_SETUP_FAILED` with exit code `3221225781`                                             | `initdb.exe` couldn't find a DLL from the Visual C++ runtime. Nod 0.10.3 and earlier don't include it.                                                                                      | Whether the PC has the Visual C++ runtime. On later versions, whether the app's `resources\engine\postgres\bin` has `vcruntime140.dll`. |
+   | `NOD_DATABASE_RUNTIME_MISSING`, or `NOD_DATABASE_SETUP_FAILED` with exit code `3221225781`          | Windows couldn't load a DLL needed by a database executable. The exit code doesn't identify which DLL.                                                                                      | Check the runtime file count, Windows dependencies, and security software as described below.                                           |
    | **Nod’s background service did not respond.**                                                       | The service didn't reach its next step in time. It gets 10 minutes for `loading`, then two minutes for each later step. Defender scanning slows the first start after an install or update. | `Last startup step:` in the log, and whether **Try again** works.                                                                       |
    | **Nod’s background service stopped before it was ready**, with a code                               | The service crashed while it started.                                                                                                                                                       | The log lines just before `Engine exited with code`.                                                                                    |
 
    Windows exit codes are shown as unsigned numbers. To look one up, convert it to hexadecimal: `3221225781` is `0xC0000135`, a missing DLL.
+
+   Nod compares the installed database executables and DLLs with its shipped file list. The diagnostic report includes `missingRuntimeFiles` only when that list can be verified:
+
+   - A count above zero means files are missing. Quit Nod and run the latest installer again, keeping the profile and database.
+   - Zero means all listed files are present, not that Windows can load them. Check Windows and security software for blocked, damaged, or unloadable dependencies.
+   - No count means the file list couldn't be verified. Keep the startup log and investigate the installation before recommending a repair.
+
+   Nod bundles `vcruntime140.dll` and `msvcp140.dll` beside PostgreSQL. Check those files and other DLLs under the installation's `resources\engine\postgres\bin` against `runtime-files.json`. Use the Windows loader's missing-module details or a dependency inspection tool to identify an external dependency. Don't infer its name from `0xC0000135`, disable protection, download individual DLLs from third-party sites, or delete the database.
 
 4. **Reproduce it on a runner.**
 
@@ -81,6 +89,8 @@ flowchart TD
 5. **Fix the cause, then prove it.**
 
    Fix the cause in the one place every case passes through, not one report at a time. Then start CI on your branch. The **Windows first setup, update and next start** job installs the latest release, updates it to your build, and starts it again. See [Run CI on your branch](/windows/runners/#run-ci-on-your-branch).
+
+   The installer verifies every listed database executable and DLL before discarding the previous resources. Native acceptance opens the installed database and checks that loaded modules belong to Nod or Windows. It also removes a bundled DLL from a disposable installation, checks the missing-file report, restores it, and reopens the same synthetic database.
 
    CI runs elevated. If your fix depends on something CI doesn't recreate, such as a user without elevation, prove it in a probe too. In the pull request, report what you saw as counts, such as "setup finished in three of three runs", not "fixed".
 

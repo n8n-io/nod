@@ -10281,6 +10281,7 @@ test('startup facts keep only structured bounded codes and do not call getters o
     status: 503,
     signal: 'SIGTERM',
     exitCode: 4294967295,
+    missingRuntimeFiles: 1,
     toJSON() {
       calls++;
       throw new Error('No serialization.');
@@ -10304,6 +10305,7 @@ test('startup facts keep only structured bounded codes and do not call getters o
     syscall: 'open',
     httpStatus: 503,
     exitCode: 4294967295,
+    missingRuntimeFiles: 1,
     signal: 'SIGTERM',
   });
   assert.deepEqual(
@@ -10386,6 +10388,7 @@ test('startup facts keep only structured bounded codes and do not call getters o
         'code',
         'step',
         'wslCode',
+        'missingRuntimeFiles',
         'syscall',
         'status',
         'phase',
@@ -10410,6 +10413,8 @@ test('startup facts keep only structured bounded codes and do not call getters o
   JSON.stringify(startupStatusFacts(poisoned));
   JSON.stringify(startupErrorFacts(poisoned));
   JSON.stringify(startupEventFacts('runtime_failed', poisoned));
+  for (const value of [-1, 513, 1.5, 'synthetic-private-count', '1', Infinity])
+    assert.equal(startupErrorFacts({ missingRuntimeFiles: value }).missingRuntimeFiles, undefined);
   assert.deepEqual(startupReceiptFacts(poisoned, 'synthetic-owned-id'), {
     submissionId: 'synthetic-owned-id',
     status: 'unknown',

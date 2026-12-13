@@ -167,7 +167,9 @@ Section "nod"
   ClearErrors
   File /r "${APP_DIR}\*"
   IfErrors install_failed
-  IfFileExists "$INSTDIR\resources\engine\src\shared\app-pages.json" install_verified
+  IfFileExists "$INSTDIR\resources\engine\src\shared\app-pages.json" 0 install_failed
+  !include "${POSTGRES_FILES}"
+  Goto install_verified
   install_failed:
     IfFileExists "$INSTDIR\previous-resources\*.*" 0 install_abort
       RMDir /r "$INSTDIR\resources"

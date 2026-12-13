@@ -176,6 +176,7 @@ function ownErrorFacts(value) {
         integer(data(value, 'status'), 100, 599),
     ],
     ['exitCode', integer(data(value, 'exitCode'), -2147483648, 4294967295)],
+    ['missingRuntimeFiles', integer(data(value, 'missingRuntimeFiles'), 0, 512)],
     ['signal', choice(signals, data(value, 'signal'))],
     ['code', code === errno ? undefined : code],
     ['step', choice(steps, data(value, 'step'))],

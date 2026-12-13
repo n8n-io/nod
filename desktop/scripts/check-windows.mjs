@@ -28,7 +28,13 @@ const output = join(root, 'dist/windows');
 const installation = await mkdtemp(join(tmpdir(), 'nod-installed-'));
 const foreign = await mkdtemp(join(tmpdir(), 'nod-foreign-folder-'));
 const alone = await mkdtemp(join(tmpdir(), 'nod-installer-alone-'));
-const receipt = { installed: false, signatures: false, engine: false, wsl: false };
+const receipt = {
+  source: await run('git', ['rev-parse', 'HEAD'], { cwd: root }),
+  installed: false,
+  signatures: false,
+  engine: false,
+  wsl: false,
+};
 const environment = {
   ...windowsEnvironment(),
   ELECTRON_RUN_AS_NODE: '1',
@@ -177,6 +183,59 @@ if (process.env.WORKSPACE_CONTAINER) {
   receipt.installed = true;
   receipt.engine = true;
   console.log('Windows installation and native engine verified.');
+  const databaseProbe = `import assert from 'node:assert/strict';
+import { readFile, readdir, rename } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { openDatabase } from './desktop/runtime/database.mjs';
+import { startupErrorFacts } from './src/shared/startup-feedback-facts.mjs';
+import pg from 'pg';
+const profile = resolve('synthetic-loader-profile');
+const library = resolve('postgres/bin/libpq.dll');
+const isolated = resolve('synthetic-libpq.dll');
+await rename(library, isolated);
+let failure;
+const started = performance.now();
+try {
+  await assert.rejects(openDatabase({ dataRoot: profile, resourcesPath: process.cwd() }), (error) => {
+    const facts = startupErrorFacts(error);
+    assert.equal(facts.code, 'NOD_DATABASE_RUNTIME_MISSING');
+    assert.equal(facts.exitCode >>> 0, 0xc0000135);
+    assert.equal(facts.missingRuntimeFiles, 1);
+    failure = { ...facts, elapsedMs: Math.round(performance.now() - started) };
+    return true;
+  });
+} finally {
+  await rename(isolated, library);
+}
+assert.equal((await readdir(join(profile, 'database'))).some((name) => /\\.(?:tmp|password)$/.test(name)), false);
+const state = await readFile(join(profile, 'database/state.json'), 'utf8');
+const samples = [];
+for (let index = 0; index < 2; index++) {
+  const started = performance.now();
+  const database = await openDatabase({ dataRoot: profile, resourcesPath: process.cwd() });
+  const client = new pg.Client({ connectionString: database.url });
+  try {
+    await client.connect();
+    if (index === 0) {
+      await client.query('CREATE TABLE synthetic_loader (value integer NOT NULL)');
+      await client.query('INSERT INTO synthetic_loader VALUES (17)');
+    }
+    assert.deepEqual((await client.query('SELECT value FROM synthetic_loader')).rows, [{ value: 17 }]);
+    assert.equal(await readFile(join(profile, 'database/state.json'), 'utf8'), state);
+    samples.push({ elapsedMs: Math.round(performance.now() - started), persistedRows: 1 });
+  } finally {
+    await client.end();
+    await database.close();
+  }
+}
+console.log(JSON.stringify({ failure, samples, restoredRuntimeOpened: true, statePreserved: true, nativeWindowsLoader: true }));`;
+  const probe = join(engine, 'windows-database-check.mjs');
+  await writeFile(probe, databaseProbe, { flag: 'wx' });
+  receipt.databaseRuntime = JSON.parse(
+    await run(application, [probe], { cwd: engine, env: environment, timeout: 120_000 }),
+  );
+  await writeFile(join(output, 'windows-check.json'), JSON.stringify(receipt, null, 2));
+  console.log(JSON.stringify(receipt.databaseRuntime));
   const wsl = join(process.env.SYSTEMROOT, 'System32/wsl.exe');
   console.log('Checking WSL 2.');
   await run(wsl, ['--status']);
