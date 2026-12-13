@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { transformWithEsbuild } from 'vite';
 import { windowsInstallCommand } from '../main/windows-update.mjs';
+import { windowsPostgresRequiredFiles } from '../runtime/database.mjs';
 import {
   protectWindowsProfile,
   stageWindowsUpdate,
@@ -290,6 +291,9 @@ app.whenReady().then(async () => {
     await writeFile(join(application, 'resources/engine/windows-runtime/manifest.json'), '{}');
     await mkdir(join(application, 'resources/engine/src/shared'), { recursive: true });
     await writeFile(join(application, 'resources/engine/src/shared/app-pages.json'), '{}');
+    await mkdir(join(application, 'resources/engine/postgres/bin'), { recursive: true });
+    for (const file of windowsPostgresRequiredFiles)
+      await writeFile(join(application, 'resources/engine/postgres/bin', file), 'synthetic');
     const stage = join(root, `stage-${version}`);
     await mkdir(stage);
     installers[version] = join(stage, 'nod-Setup-x64.exe');
