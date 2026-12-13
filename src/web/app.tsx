@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
@@ -47,11 +56,13 @@ function replayingOnboarding(path: string) {
   return (import.meta.env?.DEV === true || desktopSettingsAvailable()) && path === '/onboarding';
 }
 function Workspace(props: WorkspaceProps) {
+  const showWorkspace = useDeferredValue(true, false);
+  const progress = <SetupProgress title="Opening Nod…" />;
   const appState = useAppState(props.session.user!.id);
   useBrowserNotifications(props.session.user!.id, appState.state);
   return (
-    <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
-      <WorkspaceView {...props} appState={appState} />
+    <Suspense fallback={progress}>
+      {showWorkspace ? <WorkspaceView {...props} appState={appState} /> : progress}
     </Suspense>
   );
 }
