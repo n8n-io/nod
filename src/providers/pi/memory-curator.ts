@@ -203,10 +203,7 @@ export function createPiMemoryCurator(options: {
             : task === 'plan' || task === 'recall'
               ? lighterEffort(supportedEfforts, effort ?? 'medium')
               : effort);
-        const activeEffort =
-          requestedEffort === 'off' && !supportedEfforts.includes('off')
-            ? lightestEffort(supportedEfforts)
-            : requestedEffort;
+        const activeEffort = requestedEffort;
         const context: Context = {
           systemPrompt: instructions,
           messages: [
