@@ -387,8 +387,8 @@ function RemoveBotDialog({
       <DialogContent className="delete-plan-dialog">
         <DialogTitle>Remove {bot.name}?</DialogTitle>
         <DialogDescription>
-          Stops its chat and work, and deletes its schedules and memory. Its files stay in the
-          workspace.
+          Stops its chat and work, and deletes its schedules. Its files stay in the workspace, and
+          its notes stay in your memory.
         </DialogDescription>
         {error && <Notice kind="error">{error}</Notice>}
         <div className="delete-plan-actions">
