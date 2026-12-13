@@ -17,6 +17,30 @@ import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const answerMs = 30_000;
+const permissionState = (state) =>
+  ['granted', 'denied', 'not_required'].includes(state) ? state : 'unknown';
+const inventoryCodes = new Set(['TIMEOUT', 'APP_UNRESPONSIVE', 'PERM_DENIED']);
+const inventoryKinds = new Set([
+  'deadline',
+  'inventory_sources',
+  'inventory_identity_race',
+  'window_identity_race',
+  'global_window_owner_churn',
+  'frontmost_window_ax_incomplete',
+  'frontmost_window_join',
+]);
+
+function inventoryDetails(details) {
+  if (details?.kind !== 'global_window_inventory_unstable') return undefined;
+  return {
+    ...(Number.isSafeInteger(details.attempts) && details.attempts >= 0
+      ? { attempts: details.attempts }
+      : {}),
+    ...(inventoryCodes.has(details.last_code) ? { last_code: details.last_code } : {}),
+    ...(inventoryKinds.has(details.last_kind) ? { last_kind: details.last_kind } : {}),
+  };
+}
+
 const ref = /^@[a-z0-9]{6,32}:e\d{1,7}$/;
 const windowId = /^[A-Za-z0-9:._-]{1,200}$/;
 const appName = /^[^\0\r\n]{1,200}$/;
@@ -419,13 +443,13 @@ export function createComputerHelper({
     });
   }
 
-  function spawnCommand(args, input, current) {
+  function spawnCommand(args, input, current, timeout = answerMs) {
     return new Promise((resolve, reject) => {
       const child = execFile(
         binary,
         args,
         {
-          timeout: answerMs,
+          timeout,
           maxBuffer: 32 * 1024 * 1024,
           env: {
             ...Object.fromEntries(
@@ -445,10 +469,13 @@ export function createComputerHelper({
             envelope = JSON.parse(stdout);
           } catch {
             return reject(
-              new Error(
-                error
-                  ? `agent-desktop failed: ${error.killed ? 'it did not answer within 30 seconds' : error.message}`
-                  : 'agent-desktop returned no result.',
+              Object.assign(
+                new Error(
+                  error
+                    ? `agent-desktop failed: ${error.killed ? `it did not answer within ${timeout / 1000} seconds` : error.message}`
+                    : 'agent-desktop returned no result.',
+                ),
+                error?.killed ? { kind: 'transport_timeout' } : {},
               ),
             );
           }
@@ -459,7 +486,12 @@ export function createComputerHelper({
               new Error(
                 `${failure.code ?? 'ERROR'}: ${failure.message ?? 'agent-desktop failed.'}`,
               ),
-              { kind: failure.details?.kind, delivery: failure.disposition?.delivery },
+              {
+                code: failure.code,
+                kind: failure.details?.kind,
+                delivery: failure.disposition?.delivery,
+                inventory: inventoryDetails(failure.details),
+              },
             ),
           );
         },
@@ -557,12 +589,14 @@ export function createComputerHelper({
   }
 
   async function permissions() {
-    const data = await run(['status']);
+    const data = await run(['status'], undefined, (args, input, current) =>
+      spawnCommand(args, input, current, 3_000),
+    );
     surfaces = data.supported_surfaces ?? [];
     return {
       platform,
-      accessibility: data.permissions?.accessibility?.state ?? 'unknown',
-      screen: data.permissions?.screen_recording?.state ?? 'unknown',
+      accessibility: permissionState(data.permissions?.accessibility?.state),
+      screen: permissionState(data.permissions?.screen_recording?.state),
       surfaces,
       sandboxed,
     };
@@ -570,6 +604,19 @@ export function createComputerHelper({
   let surfaces;
 
   async function screenshot(request) {
+    if (platform === 'darwin') {
+      const current = steps.getStore();
+      const state = await permissions().catch(() => ({
+        accessibility: 'unknown',
+        screen: 'unknown',
+      }));
+      current.permissions = state;
+      alive(generation, current);
+      if (state.screen === 'denied')
+        throw new Error(
+          `PERM_DENIED: Screen Recording is denied, so Nod took no screenshot. Accessibility: ${state.accessibility}; Screen Recording: ${state.screen}. Allow Screen Recording in System Settings, Privacy & Security.`,
+        );
+    }
     await mkdir(join(home, 'tmp'), { recursive: true, mode: 0o700 });
     const path = join(home, 'tmp', `window-${process.pid}-${Date.now()}.png`);
     try {
@@ -1131,6 +1178,32 @@ export function createComputerHelper({
       if (step) active.set(step, current);
       try {
         return await steps.run(current, () => operate(request));
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          platform === 'darwin' &&
+          ['windows', 'snapshot', 'inspect', 'find', 'screenshot'].includes(request.op) &&
+          (['global_window_inventory_unstable', 'transport_timeout'].includes(error.kind) ||
+            error.code === 'PERM_DENIED')
+        ) {
+          return await steps.run(current, async () => {
+            const state =
+              current.permissions ??
+              (await permissions().catch(() => ({
+                accessibility: 'unknown',
+                screen: 'unknown',
+              })));
+            if (
+              current.cancelled ||
+              current.generation !== generation ||
+              (current.deadline !== undefined && Date.now() > current.deadline)
+            )
+              throw error;
+            error.message += `${error.inventory ? ` Inventory: ${JSON.stringify(error.inventory)}.` : ''} Accessibility: ${state.accessibility}; Screen Recording: ${state.screen}.`;
+            throw error;
+          });
+        }
+        throw error;
       } finally {
         if (step) active.delete(step);
       }

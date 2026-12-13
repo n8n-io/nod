@@ -21,6 +21,14 @@ Windows needs no permission. On Linux, the desktop's accessibility service must 
 
 Turning computer use off stops it at once and forgets every app Nod opened.
 
+## If a Mac window times out
+
+If reading or picturing a Mac window times out, Nod keeps the original error and reports the observed Accessibility and Screen Recording states. A timeout doesn't mean a permission was denied. `unknown` means Nod couldn't determine that permission's state.
+
+Check **System Settings**, **Privacy & Security** for a denied permission. Accessibility lets Nod read and use controls. Screen Recording is only needed for pictures. When Screen Recording is denied, Nod refuses a picture before capture.
+
+Permission diagnostics don't fix the window inventory itself. Nod's bundled agent-desktop 1.3.1 can still time out while listing Mac windows. Fixing that native timeout needs a separately verified agent-desktop update on macOS.
+
 ## Start with a request
 
 Tell Nod which app to use and what to do:
