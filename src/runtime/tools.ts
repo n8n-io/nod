@@ -509,13 +509,6 @@ const skillForms = {
     { additionalProperties: false },
   ),
 };
-const botSkills = defineTool(
-  'skills',
-  'Read guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; add {text|url} offers a pasted or linked skill for owner approval, and add {name} checks an added skill for updates. Only Nod saves and changes skills. Skills grant no permission.',
-  Type.Union([skillForms.list, skillForms.read, skillForms.add]),
-  true,
-);
-
 const taskList = Type.Object({ action: Type.Literal('list') }, { additionalProperties: false });
 const taskKey = Type.String({ minLength: 1, maxLength: 200 });
 const taskStart = {
@@ -586,7 +579,7 @@ export const toolDefinitions = {
   ),
   send_message: defineTool(
     'send_message',
-    'Deliver a checked result, decision or handoff. If the owner must sign in, say what needs sign-in and when to continue. Unless specifically asked, never mention the absence of a saved login, Vault entry or connected account. intent "final" ends the turn and settles a task. Use "handoff" just before starting a task. Omit intent or use "update" to continue. Send a card for structured data. Use facts even for one booking or receipt. For flight comparisons, use items with route, local times and total for each flight. For maps, put location on each item. Set asOf with time and zone for prices, availability and hours. Send long reports by share_file. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?:{latitude,longitude}, journeys?:[{label,legs:[{name,from:{place,time?,note?},to:{place,time?,note?},detail?,after?}]}]}], ranked?, note?}. For connections give one leg per flight. Put technical stops in detail and transfers in after. compare {columns:[{label,sub?,url?,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. Use 2–4 columns. winner and best are zero-based column indexes. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. Only for flights tool results use flights {options:[{id, recommended?}]}. draft {status:"draft"|"sent"|"scheduled", to:[address], body, subject?, from?, cc?, via?, open?}. In a sent card and its text, omit a reply subject unless the send action set it or the app returned it for the sent message. Never infer it from the request or thread. For diagrams use type "diagram", nodes:[{id,label,detail?}] and edges:[{from,to,label?}] with node IDs. Draw directly in chat. Skip files and code blocks. For an original plan use image {artifactId,alt}. For seats or other types read visual-replies. Give the key answer and caveats in 1–3 short sentences. Skip a duplicate list. Background final text stays private.',
+    'Deliver a checked result, decision or handoff. If the owner must sign in, say what needs sign-in and when to continue. Unless specifically asked, never mention the absence of a saved login, Vault entry or connected account. intent "final" ends the turn and settles a task. Use "handoff" just before starting a task. Omit intent or use "update" to continue. Use plain text for prose and simple answers. Skip the card if the text and card together exceed the owner\'s length or sentence limit. Otherwise send a card for structured data. Use facts even for one booking or receipt. For flight comparisons, use items with route, local times and total for each flight. For maps, put location on each item. Set asOf with time and zone for prices, availability and hours. Send long reports by share_file. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?:{latitude,longitude}, journeys?:[{label,legs:[{name,from:{place,time?,note?},to:{place,time?,note?},detail?,after?}]}]}], ranked?, note?}. For connections give one leg per flight. Put technical stops in detail and transfers in after. compare {columns:[{label,sub?,url?,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. Use 2–4 columns. winner and best are zero-based column indexes. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. Only for flights tool results use flights {options:[{id, recommended?}]}. draft {status:"draft"|"sent"|"scheduled", to:[address], body, subject?, from?, cc?, via?, open?}. In a sent card and its text, omit a reply subject unless the send action set it or the app returned it for the sent message. Never infer it from the request or thread. For diagrams use type "diagram", nodes:[{id,label,detail?}] and edges:[{from,to,label?}] with node IDs. Draw directly in chat. Skip files and code blocks. For an original plan use image {artifactId,alt}. For seats or other types read visual-replies. Give the key answer and caveats in 1–3 short sentences. Skip a duplicate list. Background final text stays private.',
     Type.Object({
       text: Type.String(),
       presentation: Type.Optional(presentation),
@@ -741,7 +734,7 @@ export const toolDefinitions = {
   ),
   pay: defineTool(
     'pay',
-    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement. A newer owner message closes an unanswered request without entering the card; call pay again when the owner still wants to pay.',
+    'Submit the current checkout through private payment approval. Finish other checkout fields first. Pass the visible total as digits with a dot, its ISO currency, fresh field refs or CSS selectors, and the submit control. card selects the owner’s named card or last four digits. Expiry fields also accept {selector,format,locale?}, with M/MM/MMM/MMMM and YY/YYYY. The owner approves privately with the card security code. Never ask for card data in chat. Nod enters and submits once; inspect the result without submitting again. Card entry does not prove settlement. If the chosen item sells out, is declined or fails at checkout, stop and tell the owner what happened (and whether anything was charged) instead of silently switching to another item or requesting approval for a different product. If a payment frame moves to another site, stop and explain that the card form redirected and card details were not sent there. A newer owner message closes an unanswered request without entering the card; call pay again when the owner still wants to pay.',
     Type.Object({
       amount: Type.String(),
       currency: Type.String(),
@@ -1178,9 +1171,6 @@ export function nodTools(
   flights?: FlightSearch,
 ): NodTool[] {
   const { context, computer, pause, confirm } = turn;
-  const skillsDefinition = (
-    context.bot ? botSkills : toolDefinitions.skills
-  ) as typeof toolDefinitions.skills;
   const found = new Map<
     string,
     {
@@ -1566,7 +1556,7 @@ export function nodTools(
         ]
       : []),
     {
-      ...bind(skillsDefinition, async (p) => {
+      ...bind(toolDefinitions.skills, async (p) => {
         if (p.action === 'list')
           return context.learnedSkills?.length
             ? {

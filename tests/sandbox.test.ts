@@ -1101,6 +1101,8 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     const bytes = Buffer.alloc(16 * 1024 * 1024 + 13);
     for (let i = 0; i < bytes.length; i++) bytes[i] = i % 256;
     await workspace.writeArtifact('fixture', 'nested/file.bin', bytes);
+    assert.equal((await lstat(join(f.directory, 'nested'))).mode & 0o777, 0o755);
+    assert.equal((await lstat(join(f.directory, 'nested/file.bin'))).mode & 0o777, 0o644);
     assert.deepEqual(
       Buffer.from(await workspace.readArtifact('fixture', 'nested/file.bin', bytes.length)),
       bytes,
@@ -1267,6 +1269,58 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
         })
       ).status,
       201,
+    );
+    const botThread = randomUUID();
+    const botId = randomUUID();
+    const botHome = `/workspace/${botThread}/bots/${botId}/.home`;
+    const botEnv = [
+      `HOME=${botHome}`,
+      `NPM_CONFIG_PREFIX=${botHome}/.local`,
+      `PIPX_HOME=${botHome}/.local/pipx`,
+      `PIPX_BIN_DIR=${botHome}/.local/bin`,
+      `PATH=${botHome}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+    ];
+    const botCommand = {
+      ...command,
+      User: '100000:1003',
+      WorkingDir: `/workspace/${botThread}`,
+      Env: botEnv,
+    };
+    assert.equal((await call('/containers/nod-workspace-fixture/exec', botCommand)).status, 201);
+    assert.equal(
+      (
+        await call('/containers/nod-workspace-fixture/exec', {
+          ...botCommand,
+          WorkingDir: '/var/tmp',
+        })
+      ).status,
+      201,
+    );
+    for (const change of [
+      { User: '99999:1003' },
+      { User: '1000000001:1003' },
+      { User: '0100000:1003' },
+      { User: '100000:1002' },
+      { WorkingDir: `/workspace/${randomUUID()}` },
+      { WorkingDir: '/' },
+      { Env: [] },
+      { Env: [...botEnv, 'EXTRA=1'] },
+      { Env: [...botEnv.slice(0, 4), 'PATH=/tmp/evil'] },
+      { User: 'node', Env: botEnv },
+    ])
+      assert.equal(
+        (await call('/containers/nod-workspace-fixture/exec', { ...botCommand, ...change })).status,
+        403,
+      );
+    assert.equal(
+      (
+        await call('/containers/nod-browser-fixture/exec', {
+          ...botCommand,
+          WorkingDir: '',
+          Cmd: ['node', '/app/bridge.mjs'],
+        })
+      ).status,
+      403,
     );
     assert.equal(
       (
@@ -3291,6 +3345,93 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
   ]);
   assert.match(listed.apps.find((app) => app.pid === 62)?.windowsError ?? '', /TIMEOUT/);
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
+});
+
+test('computer use reads menu bar and ref snapshots without listing windows and avoids duplicate window queries', async () => {
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const apps = [
+    { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
+    { pid: 61, bundle: 'com.apple.TextEdit', name: 'TextEdit' },
+    { pid: 63, bundle: 'org.python.python', name: 'Python' },
+  ];
+  const windowCalls: number[] = [];
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: {
+      request: async (request) => {
+        if (request.op === 'apps') return { apps };
+        if (request.op === 'windows') {
+          windowCalls.push(Number(request.pid));
+          if (request.pid === 32966)
+            throw new Error(
+              'TIMEOUT: Global application window inventory did not stabilize before deadline',
+            );
+          return { windows: [{ id: 'w-61', title: 'Draft' }] };
+        }
+        if (request.op === 'snapshot')
+          return {
+            tree: {
+              role: 'menubar',
+              name: 'Preview',
+              children: [
+                { role: 'menuitem', name: 'Apple' },
+                { role: 'menuitem', name: 'Preview' },
+                { role: 'menuitem', name: 'File', ref_id: '@sprev01:e1' },
+              ],
+            },
+          };
+        if (request.op === 'screenshot') return { image: 'cG5n' };
+        throw new Error(`Unexpected ${request.op}`);
+      },
+    },
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+  for (const bundle of ['com.apple.Preview', 'com.apple.TextEdit'])
+    await computer.execute(
+      turn,
+      'COMPUTER_OPEN',
+      await computer.prepare(turn, 'COMPUTER_OPEN', { bundle }),
+    );
+  windowCalls.length = 0;
+
+  const menu = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 32966, menu: true }),
+  )) as { tree: string };
+  assert.match(menu.tree, /File/);
+  assert.deepEqual(windowCalls, []);
+
+  const drill = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 32966, ref: '@sprev01:e1' }),
+  )) as { tree: string };
+  assert.match(drill.tree, /File/);
+  assert.deepEqual(windowCalls, []);
+
+  const shot = (await computer.execute(
+    turn,
+    'COMPUTER_SCREENSHOT',
+    await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 61 }),
+  )) as { image: string };
+  assert.equal(shot.image, 'cG5n');
+  assert.deepEqual(windowCalls, [61]);
+
+  await assert.rejects(
+    computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'org.python.python' }),
+    /runs scripts or commands/,
+  );
 });
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
