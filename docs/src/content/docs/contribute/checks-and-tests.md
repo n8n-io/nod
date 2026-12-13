@@ -119,7 +119,7 @@ Before changing repository visibility, scan all branches and tags. Review existi
 
 The test runner enables garbage collection in test processes. The Stop test pauses a reply while Nod checks a confirmation. It runs garbage collection after Stop and before the check finishes. The reply must stay cancelled and must not answer a later confirmation.
 
-`pnpm run test:integration` runs every test file in Linux, with Chromium and a throwaway PostgreSQL database. It never uses your local database or credentials.
+`pnpm run test:integration` runs every test file in Linux with Chromium and a temporary PostgreSQL database. The desktop database tests also start the PostgreSQL version that ships with Nod. The image build checks the package checksum before it installs the database tools. The tests never use your local database or credentials.
 
 ```mermaid
 flowchart LR

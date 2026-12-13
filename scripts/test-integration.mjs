@@ -133,6 +133,7 @@ if (process.argv.includes('--run')) {
       'public',
       'desktop/main',
       'desktop/preload',
+      'desktop/runtime',
       'desktop/ui',
       'deployment/self-host',
       'tsconfig.json',
