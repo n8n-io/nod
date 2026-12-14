@@ -1,9 +1,13 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, link, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 const token = /^[A-Za-z0-9_-]{43}$/;
+const passwordAttempts = 5;
+const firstLockout = 60_000;
+const longestLockout = 3_600_000;
+const digest = (value: string) => createHash('sha256').update(value).digest();
 
 async function localKey(dataRoot: string, name: 'access-key' | 'trace-key') {
   const path = join(dataRoot, name);
@@ -32,7 +36,7 @@ export const accessCookie = (port: number) => `nod-access-${port}`;
 export function registerLocalAccess(
   app: FastifyInstance,
   port: number,
-  access: { key: string; desktop?: boolean; origin?: string; bearer?: boolean },
+  access: { key: string; password?: string; desktop?: boolean; origin?: string; bearer?: boolean },
 ) {
   const desktop = access.desktop === true;
   const origin = access.origin ? new URL(access.origin) : undefined;
@@ -61,6 +65,11 @@ export function registerLocalAccess(
     const actual = typeof value === 'string' ? Buffer.from(value) : undefined;
     return !!actual && actual.length === expected.length && timingSafeEqual(actual, expected);
   };
+  const password = access.password === undefined ? undefined : digest(access.password);
+  const matchesPassword = (value: unknown) =>
+    !!password && typeof value === 'string' && timingSafeEqual(digest(value), password);
+  let failures = 0;
+  let lockedUntil = 0;
   const presented = (request: FastifyRequest) =>
     desktop
       ? request.headers['x-nod-desktop-token']
@@ -175,8 +184,25 @@ export function registerLocalAccess(
   });
   if (!desktop)
     app.post('/api/access', { bodyLimit: 4096 }, async (request, reply) => {
-      if (!matches((request.body as { key?: unknown } | undefined)?.key))
-        return reply.code(401).send({ error: 'This link is no longer valid.' });
+      const presentedKey = (request.body as { key?: unknown } | undefined)?.key;
+      const now = Date.now();
+      if (!matches(presentedKey)) {
+        if (!password) return reply.code(401).send({ error: 'This link is no longer valid.' });
+        if (now < lockedUntil)
+          return reply
+            .code(429)
+            .header('Retry-After', String(Math.ceil((lockedUntil - now) / 1000)))
+            .send({ error: 'Too many failed attempts. Try again later.' });
+        if (!matchesPassword(presentedKey)) {
+          failures += 1;
+          if (failures >= passwordAttempts)
+            lockedUntil =
+              now + Math.min(firstLockout * 2 ** (failures - passwordAttempts), longestLockout);
+          return reply.code(401).send({ error: 'Check your token or password and try again.' });
+        }
+      }
+      failures = 0;
+      lockedUntil = 0;
       return reply
         .header(
           'Set-Cookie',

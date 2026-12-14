@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { cancellationTransaction, pool } from './db.ts';
 import {
   accessOrigin,
+  authPassword,
   authToken,
   configuration,
   dataRoot,
@@ -457,6 +458,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ? { key: desktopAccess.token, desktop: true }
       : {
           key: authToken ?? (await accessKey(dataRoot)),
+          password: authPassword,
           origin: accessOrigin,
           bearer: authToken !== undefined,
         },

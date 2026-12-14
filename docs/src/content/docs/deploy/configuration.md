@@ -69,6 +69,14 @@ NOD_AUTH_TOKEN=<your-generated-token>
 
 Use the [self-hosting guide](/deploy/self-host/) to configure HTTPS and private backing services. Setting a public URL alone does not create a proxy or a certificate.
 
+### Sign in with a password
+
+Browsers can also sign in with a password you choose. Set `NOD_AUTH_PASSWORD` next to `NOD_AUTH_TOKEN`: 8 to 1024 characters, without leading or trailing spaces. It requires `NOD_AUTH_TOKEN`, and an explicitly empty value is invalid. The sign-in form accepts either value. Signing in with the password stores the same access cookie as the token, so the browser never keeps the password. Desktop and API clients keep using the token.
+
+After five failed sign-ins, Nod refuses every password for a minute, then twice as long after each further failure, up to an hour. The form says how long to wait. The token still works during that pause, and any successful sign-in resets the count.
+
+Changing `NOD_AUTH_PASSWORD` doesn't sign out browsers that are already signed in. [Rotate the token](/deploy/server-operations/#rotate-access) to do that.
+
 ## Models
 
 Keys set here become server-managed connections. They stay in server memory and aren't copied into the database. You can also add connections in **Models** without any variable. See [Models](/connect/models/).

@@ -21,10 +21,13 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
       });
       if (!response.ok) {
         const { message } = await responseError(response);
+        const wait = Math.ceil(Number(response.headers.get('Retry-After')) / 60) || 1;
         setError(
           response.status === 401
-            ? 'Check your token and try again.'
-            : `Could not connect (HTTP ${response.status}): ${shorten(message, 200)}`,
+            ? 'Check your token or password and try again.'
+            : response.status === 429
+              ? `Too many failed attempts. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`
+              : `Could not connect (HTTP ${response.status}): ${shorten(message, 200)}`,
         );
         return;
       }
@@ -52,8 +55,8 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
           </p>
         </header>
         <Field
-          label="Authentication token"
-          hint="On a self-hosted server, find NOD_AUTH_TOKEN in its .env file. For a local source install, use the access link printed when Nod starts."
+          label="Authentication token or password"
+          hint="On a self-hosted server, find NOD_AUTH_TOKEN in its .env file, or use NOD_AUTH_PASSWORD if the server sets one. For a local source install, use the access link printed when Nod starts."
         >
           <Input
             type="password"
@@ -70,7 +73,7 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
           {busy ? 'Connecting…' : 'Connect'}
         </Button>
         <p className="server-access-note">
-          Keep this token private. It gives full access to your assistant.{' '}
+          Keep your token and password private. They give full access to your assistant.{' '}
           <a
             className="ob-link"
             href="https://nod.n8n.io/docs/deploy/self-host/"

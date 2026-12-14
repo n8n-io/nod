@@ -152,6 +152,16 @@ Keep the backend port private. Never expose PostgreSQL, the browser, the workspa
 
 Nod allows five minutes to receive a request body. This does not limit the duration of assistant responses or event streams. Configure your proxy's request limits to suit your connection and expected uploads.
 
+## Sign in with a password
+
+The access token is long because it also authorizes the desktop app and API clients. To sign in from a browser with something you can remember, add a password to `.env`, then [apply the change](/deploy/configuration/#apply-configuration-changes):
+
+```sh title=".env"
+NOD_AUTH_PASSWORD=<a password of at least 8 characters>
+```
+
+The sign-in form then accepts the password or the token. Repeated failures pause password sign-in for up to an hour. See [Sign in with a password](/deploy/configuration/#sign-in-with-a-password).
+
 ## Connect the desktop app
 
 On first launch, the setup screen is already open. If you've already set up Nod, reopen it from your desktop app's menu.

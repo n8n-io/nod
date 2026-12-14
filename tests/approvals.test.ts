@@ -1216,6 +1216,75 @@ test('remote access authenticates cookies and bearer clients only on the configu
     assert.equal((await rotated.inject({ url: '/api/fixture', headers })).statusCode, 401);
 });
 
+test('a server password needs a token and signs browsers in with the token cookie only', async (t) => {
+  const key = randomBytes(32).toString('base64url');
+  const password = 'synthetic passphrase';
+  for (const NOD_AUTH_PASSWORD of ['', 'short', ` ${password}`, `${password}\n`, 'x'.repeat(1025)])
+    assert.throws(() => serverNetwork({ NOD_AUTH_TOKEN: key, NOD_AUTH_PASSWORD }));
+  assert.throws(() => serverNetwork({ NOD_AUTH_PASSWORD: password }));
+  assert.equal(serverNetwork({ NOD_AUTH_TOKEN: key }).authPassword, undefined);
+  assert.equal(
+    serverNetwork({ NOD_AUTH_TOKEN: key, NOD_AUTH_PASSWORD: password }).authPassword,
+    password,
+  );
+  assert.equal(
+    serverNetwork({ NOD_DESKTOP: 'true', NOD_AUTH_PASSWORD: password }).authPassword,
+    undefined,
+  );
+  t.mock.timers.enable({ apis: ['Date'], now: 0 });
+  const app = Fastify({ trustProxy: false });
+  t.after(() => app.close());
+  registerLocalAccess(app, 4310, {
+    key,
+    password,
+    origin: 'https://nod.example',
+    bearer: true,
+  });
+  app.get('/api/fixture', async () => ({ private: true }));
+  const headers = { host: 'nod.example', origin: 'https://nod.example' };
+  const signIn = (value: string) =>
+    app.inject({ method: 'POST', url: '/api/access', headers, payload: { key: value } });
+  const signedIn = await signIn(password);
+  assert.equal(signedIn.statusCode, 204);
+  const cookie = String(signedIn.headers['set-cookie']).split(';')[0]!;
+  assert.equal(cookie, `${accessCookie(4310)}=${key}`);
+  for (const presented of [
+    { authorization: `Bearer ${password}` },
+    { cookie: `${accessCookie(4310)}=${password}` },
+  ])
+    assert.equal(
+      (
+        await app.inject({
+          url: '/api/fixture',
+          headers: { host: 'nod.example', ...presented },
+        })
+      ).statusCode,
+      401,
+    );
+  for (let attempt = 0; attempt < 5; attempt += 1)
+    assert.equal((await signIn('wrong passphrase')).statusCode, 401);
+  const locked = await signIn(password);
+  assert.equal(locked.statusCode, 429);
+  assert.equal(locked.headers['retry-after'], '60');
+  assert.equal((await signIn(key)).statusCode, 204);
+  for (let attempt = 0; attempt < 5; attempt += 1)
+    assert.equal((await signIn('wrong passphrase')).statusCode, 401);
+  t.mock.timers.tick(60_000);
+  assert.equal((await signIn('wrong passphrase')).statusCode, 401);
+  assert.equal((await signIn(password)).headers['retry-after'], '120');
+  t.mock.timers.tick(120_000);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    assert.equal((await signIn('wrong passphrase')).statusCode, 401);
+    t.mock.timers.tick(3_600_000);
+  }
+  assert.equal((await signIn('wrong passphrase')).statusCode, 401);
+  assert.equal((await signIn(password)).headers['retry-after'], '3600');
+  t.mock.timers.tick(3_600_000);
+  assert.equal((await signIn(password)).statusCode, 204);
+  assert.equal((await signIn('wrong passphrase')).statusCode, 401);
+  assert.equal((await signIn(password)).statusCode, 204);
+});
+
 test('a server token alone keeps every local address and still refuses a foreign Host', async (t) => {
   const key = randomBytes(32).toString('base64url');
   const network = serverNetwork({ NOD_AUTH_TOKEN: key });

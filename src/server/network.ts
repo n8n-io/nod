@@ -30,6 +30,16 @@ export function serverNetwork(environment: Record<string, string | undefined>) {
     throw new Error(
       'NOD_AUTH_TOKEN must contain at least 43 letters, digits, underscores or hyphens.',
     );
+  const authPassword = desktop ? undefined : environment.NOD_AUTH_PASSWORD;
+  if (authPassword !== undefined && !authToken)
+    throw new Error('Set NOD_AUTH_TOKEN before setting NOD_AUTH_PASSWORD.');
+  if (
+    authPassword !== undefined &&
+    (authPassword.length < 8 || authPassword.length > 1024 || authPassword.trim() !== authPassword)
+  )
+    throw new Error(
+      'NOD_AUTH_PASSWORD must contain 8 to 1024 characters, without leading or trailing spaces.',
+    );
   if (!desktop && (!local.has(host) || !local.has(url.hostname)) && !authToken)
     throw new Error('Set NOD_AUTH_TOKEN before making Nod available beyond localhost.');
   return {
@@ -37,6 +47,7 @@ export function serverNetwork(environment: Record<string, string | undefined>) {
     host,
     publicOrigin: url.origin,
     authToken,
+    authPassword,
     accessOrigin: environment.NOD_PUBLIC_URL !== undefined ? url.origin : undefined,
   };
 }
