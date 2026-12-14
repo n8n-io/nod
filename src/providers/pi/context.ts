@@ -97,14 +97,14 @@ export function modelContext<
     margin: Math.min(2048, Math.max(128, Math.floor(window / 16))),
     compaction: {
       enabled: true,
-      reserveTokens: compact ? Math.floor(window / 2) : Math.max(16_384, window - 256_000),
+      reserveTokens: compact ? Math.floor(window / 2) : Math.max(16_384, window - 140_000),
       keepRecentTokens: compact
         ? Math.floor(window / 8)
-        : Math.max(0, Math.round(Math.min(256_000, window - 16_384) / 3)),
+        : Math.round(Math.min(140_000, window - 16_384) / 3),
     },
     toolOutput: {
-      maxBytes: Math.floor(window / 2),
-      maxTokens: Math.floor(window / 8),
+      maxBytes: Math.min(64_000, Math.floor(window / 2)),
+      maxTokens: Math.min(16_000, Math.floor(window / 8)),
       previewCharacters: 1000,
     },
   };

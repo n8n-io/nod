@@ -617,11 +617,10 @@ export const toolDefinitions = {
       title: Type.String({ minLength: 1 }),
       instruction: Type.String({ minLength: 1 }),
     }),
-    true,
   ),
   ask_user: defineTool(
     'ask_user',
-    'Ask one necessary question (ending with ?) and pause. Never use after finishing work for an optional follow-up—use send_message. When options carry details to scan (prices, dates, roles, specs, statuses, links), pass presentation (items, compare, or flights, up to 6) so the owner picks directly on the card—including when multiple: true—and omit choices. Use choices only for 2–4 short label-only answers, or omit both for open-ended questions. Set multiple: true when options combine. Keep labels one short line; add "Decide for me" when a sensible default exists. Put assumptions first, ending with the question alone. Never use choices for approvals or secrets. Use the send_message card format. Start with {version:1,type,title}. For items give items:[{title,sub?,value?}]. For compare give columns:[{label}] and rows:[{label,values}]. For flights give options:[{id}].',
+    'Ask one necessary question (ending with ?) and pause. Pass presentation (items, compare, or flights, up to 6) and omit choices when options have details to scan (prices, dates, specs, links), including with multiple:true. Use choices only for 2-4 short label-only answers; omit both for open questions. Set multiple:true when options combine; add "Decide for me" when a sensible default exists. State assumptions first, ending with the question. Never use for approvals, secrets, or post-completion follow-ups.',
     Type.Object({
       question: Type.String(),
       presentation: Type.Optional(pickPresentation),
@@ -651,7 +650,7 @@ export const toolDefinitions = {
   ),
   browser: defineTool(
     'browser',
-    'Control the private browser for single actions. Prefer a connected app or MCP account that can do the work. open {url}; snapshot {selector?,offset?} returns full page text and @eN refs; selector takes a current @eN ref, or CSS only for an element without one; click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector} or {points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog {text?}/dismiss_dialog; evaluate {script} runs one JavaScript expression. screenshot returns an image; share_screenshot {name?} stages an image for delivery. Coordinates x,y are fractions of a fresh screenshot. Never type secrets. download {url?|selector?,name?} saves a file; with neither it uses the open PDF or last download. Click document controls and inspect before downloading. Background files stay private until share_file. handoff {text} gives the owner control and pauses; state the needed action, then inspect after handback. Never send a /browser link. waitMs allows slow pages. On the same URL, actions return only changed lines; call snapshot for the full page (up to 40,000 characters with link addresses). Prefer browser_run when running multiple actions, loops or conditionals.',
+    "Control the private browser (prefer connected apps/MCP first, and browser_run directly for multi-step flows). Check saved login metadata first; use the owner's method or a unique matching login, otherwise sign_in hands them the page (passkeys always fail here; never type secrets). open {url}; snapshot {selector?,offset?} returns full page text (up to 40k chars) and @eN refs (same-URL actions return only changed lines; snapshot after navigation before using @eN refs); click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector}|{points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog/dismiss_dialog; evaluate {script}; screenshot; share_screenshot {name?}; download {url?|selector?,name?}. Set required form options including unchecked boxes and inspect before submitting (never submit private forms twice; unidentified click needs re-inspection, not approval). Decline optional cookies. CAPTCHA: read current instructions and fresh images (up to 3 attempts); hand off on block, rate limit, or lockout. handoff {text} pauses for owner action in the Browser panel (Return to Nod hands back; name no other controls; taskLedger browserHandoff marks an open panel, point there instead of task reply). Never send a /browser link.",
     Type.Object({
       action: literals([
         'handoff',
@@ -699,7 +698,7 @@ export const toolDefinitions = {
       full: Type.Optional(Type.Boolean()),
       name: Type.Optional(Type.String({ minLength: 1 })),
     }),
-    true,
+    false,
     ['sign_in', 'pay', 'browser_run'],
   ),
   browser_run: defineTool(
@@ -711,7 +710,7 @@ export const toolDefinitions = {
       },
       { additionalProperties: false },
     ),
-    true,
+    false,
     ['browser', 'sign_in', 'pay'],
   ),
   sign_in: defineTool(
@@ -806,7 +805,6 @@ export const toolDefinitions = {
         ),
       ),
     }),
-    true,
   ),
   computer: defineTool(
     'computer',
@@ -836,11 +834,10 @@ export const toolDefinitions = {
       role: Type.Optional(Type.String()),
       keys: Type.Optional(Type.String()),
     }),
-    true,
   ),
   manage_apps: defineTool(
     'manage_apps',
-    'list {query?} reads accounts and paths; use a service query for exact-origin saved logins. discover {query?} finds integrations; connect {service} uses a returned slug and pauses for private sign-in. Reconnect only with the saved connectionId and canReconnect:true. For canReconnect:false managed accounts, direct the owner to Apps, that app, Add account for the saved identity; explain it adds a separate connection. Ask if identity is unclear. Do not use this fallback for not_configured, disconnectPending, browser or Vault entries. newAccount:true requires an explicit request for another account. propose {service,proposal} offers an official path through private setup; proposal is {service,name,connectionId?,setupUrl?,setupText?,paths:[{kind:"http",endpoint,auth?:"bearer"|"x-api-key",testPath} | {kind:"mcp",endpoint,auth?:"bearer"|"x-api-key"|"oauth",scope?,clientIdRequired?} | {kind:"cli",command,auth?:"env",env:[names],source:{npm}|{pypi}|{url,sha256?}}]}. A CLI needs its declared npm, pypi or HTTPS release source and actual credential env names; Nod installs and runs its own copy, never from your workspace. Never request keys in chat. Deliver completed work before a required sign-in.',
+    'list {query?} reads accounts/paths (query service for exact-origin saved logins). discover {query?} finds integrations. connect {service,connectionId?,newAccount?} pauses for private sign-in: reconnect only with saved connectionId and canReconnect:true (for canReconnect:false managed accounts, direct the owner to Apps -> that app -> Add account for the saved identity; newAccount:true needs an explicit request). propose {service,proposal} offers an official http/mcp/cli path via private setup (read connected-apps guide for proposal schema). Never request keys in chat; deliver completed work before sign-in.',
     Type.Object({
       action: literals(['list', 'discover', 'connect', 'propose']),
       service: Type.Optional(Type.String()),
@@ -1004,7 +1001,6 @@ export const toolDefinitions = {
       name: Type.Optional(Type.String()),
       artifact: Type.Optional(uuid),
     }),
-    true,
   ),
   create_audio: defineTool(
     'create_audio',
@@ -1947,7 +1943,7 @@ export function nodTools(
       ...bind(toolDefinitions.bot, async ({ action, ...args }) =>
         confirm(await context.manage(`bot_${action}`, args)),
       ),
-      eager: !context.background || Boolean(context.taskContext),
+      eager: false,
     },
     bind<typeof task.parameters>(task, async (p) => {
       if (!context.task) throw new Error('Tasks are unavailable.');

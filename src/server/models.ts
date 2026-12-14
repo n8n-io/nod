@@ -740,8 +740,9 @@ export function createModelService(options: {
       return [{ row, definition, item }];
     });
   }
-  function classificationModel(otherConnections = false) {
-    const selected = selection && { ...selection };
+  function classificationModel(otherConnections = false, choice?: ModelSelection | null) {
+    const base = choice ?? selection;
+    const selected = base && { ...base };
     const current = rows.find((row) => row.id === selected?.connectionId);
     const main = current?.models.find((model) => model.choice.id === selected?.modelId);
     const price = main && modelPricing(main);
@@ -1820,8 +1821,11 @@ export function createModelService(options: {
     hasClassificationModel(otherConnections = false) {
       return Boolean(classificationModel(otherConnections));
     },
-    async resolveClassification(otherConnections = false): Promise<ModelAccess | undefined> {
-      const candidate = classificationModel(otherConnections);
+    async resolveClassification(
+      otherConnections = false,
+      choice?: ModelSelection | null,
+    ): Promise<ModelAccess | undefined> {
+      const candidate = classificationModel(otherConnections, choice);
       if (!candidate) return undefined;
       const { row, definition } = candidate;
       return {

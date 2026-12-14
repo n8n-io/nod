@@ -6588,7 +6588,7 @@ test('an idle chat on a paid model compacts once its prompt cache has lapsed, ke
             chunk({
               id: 'fixture',
               choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-              usage: { prompt_tokens: 200_000, completion_tokens: 2, total_tokens: 200_002 },
+              usage: { prompt_tokens: 110_000, completion_tokens: 2, total_tokens: 110_002 },
             }) +
             'data: [DONE]\n\n',
         );
@@ -6853,7 +6853,7 @@ test('Pi compacts at its threshold with the lowest summary effort and keeps a th
     JSON.stringify(body.messages).includes('<conversation>') ||
     JSON.stringify(body.messages).includes('## Original Request');
   let agentRequests = 0;
-  const usage = [50, 52_000, 104_000, 156_000, 208_000, 257_000, 110_000];
+  const usage = [50, 28_000, 56_000, 84_000, 112_000, 141_000, 60_000];
   const server = createServer((request, response) => {
     const parts: Buffer[] = [];
     request.on('data', (part) => parts.push(part));
@@ -6944,7 +6944,7 @@ test('Pi compacts at its threshold with the lowest summary effort and keeps a th
     });
   for (const text of [
     ...['FIRST', 'SECOND', 'THIRD', 'FOURTH'].map(
-      (turn) => `${turn}-TURN synthetic history: ${'filler words '.repeat(8_000)}`,
+      (turn) => `${turn}-TURN synthetic history: ${'filler words '.repeat(4_400)}`,
     ),
     'Inspect the fixture.',
   ]) {
@@ -8239,7 +8239,7 @@ test('Pi stops failed or aborted summaries without a second request', async (t) 
       const saved = join(directory, sessionId);
       await mkdir(saved);
       const manager = openLocalSession(saved);
-      for (const count of [40_000, 80_000]) {
+      for (const count of [30_000, 50_000]) {
         manager.appendMessage({
           role: 'user',
           content: 'Synthetic earlier records: ' + 'data '.repeat(count),
@@ -8630,7 +8630,13 @@ test('a browser tool or a guide loads the tools that go with it', async (t) => {
   const url = 'https://people.example.test/in/synthetic';
   const browsing = { tools: browserTools, loads: ['sign_in', 'pay'] };
   for (const { calls, tools, loads } of [
-    { ...browsing, calls: [['nod_browser', { action: 'open', url }]] },
+    {
+      ...browsing,
+      calls: [
+        ['nod_tool_search', { query: 'nod_browser', limit: 1 }],
+        ['nod_browser', { action: 'open', url }],
+      ],
+    },
     {
       tools: ['skills', 'flights'],
       loads: ['flights'],
@@ -10310,7 +10316,7 @@ test('Anthropic cache boundaries preserve the shared text, workspace suffix, lif
     doneWhen: 'Done',
     revision: 1,
   };
-  const { systemPrompt: prefix } = systemPrompt(
+  const { systemPrompt: prefix, sharedSystemPrompt } = systemPrompt(
     { ...sandbox.workspace, path: '/workspace/first' },
     undefined,
     task,
@@ -10324,6 +10330,11 @@ test('Anthropic cache boundaries preserve the shared text, workspace suffix, lif
       { ...task, id: 'second-task' },
       true,
     ).systemPrompt,
+  );
+  assert.equal(
+    sharedSystemPrompt,
+    systemPrompt({ ...sandbox.workspace, path: '/workspace/first' }, undefined, undefined, false)
+      .sharedSystemPrompt,
   );
   const bodies: Array<Record<string, any>> = [];
   for (const [path, cacheRetention] of [
