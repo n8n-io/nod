@@ -90,9 +90,9 @@ export interface DiscoveredOAuth {
     endpoint: string,
     redirectUri: string,
     state: string,
-    scope: string | undefined,
-    clientId: string | undefined,
-    source:
+    scope?: string,
+    clientId?: string,
+    source?:
       { kind: 'http'; metadata?: AppOAuthMetadata } | { kind: 'mcp'; clientMetadataUrl?: string },
   ): Promise<{ url: string; saved: DiscoveredOAuthState }>;
   finish(

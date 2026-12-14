@@ -133,7 +133,7 @@ export function createDiscoveredOAuth(
   }
 
   return {
-    async begin(endpoint, redirectUri, state, scope, clientId, source) {
+    async begin(endpoint, redirectUri, state, scope, clientId, source = { kind: 'mcp' }) {
       const metadata = source.kind === 'http' ? source.metadata : undefined;
       const saved: DiscoveredOAuthState = {
         redirectUri,
