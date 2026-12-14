@@ -1864,6 +1864,12 @@ test('an aborted or offline reopen during handoff view does not fence or poison 
       },
     });
     try {
+      await assert.rejects(
+        reopened.control('fixture', { type: 'text', text: 'stale input' }),
+        (error: unknown) =>
+          error instanceof BrowserActionError && error.code === 'browser_not_open',
+      );
+      assert.equal(reopenedFixture.pages.size, 0);
       mode = 'abort';
       const controller = new AbortController();
       const pending = reopened.view!('fixture', controller.signal)[Symbol.asyncIterator]().next();
@@ -1980,6 +1986,17 @@ test('an aborted live handoff url poll does not kill or fence the browser', asyn
     assert.equal(snapshot.url, 'https://1.1.1.1/login');
     assert.ok((await browser.computer.screenshot('fixture'))?.length);
     assert.equal(browser.computer.screenStatus!('fixture').state, 'live');
+    releaseUrlPoll.resolve();
+    const active = new AbortController();
+    const stream = browser.computer.view('fixture', active.signal)[Symbol.asyncIterator]();
+    try {
+      assert.equal((await stream.next()).done, false);
+      assert.equal(browser.computer.canCheckpoint(), false);
+    } finally {
+      active.abort();
+      await stream.return?.();
+    }
+    assert.equal(browser.computer.canCheckpoint(), true);
   } finally {
     releaseUrlPoll.resolve();
     for (const socket of sockets) socket.destroy();
@@ -6202,6 +6219,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       let delayedCopySignal;
       let nextInputReceived;
       let closeHandoffStream;
+      const connected = Promise.withResolvers();
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: { writeText: async text => { clipboardText = text; clipboardWrites.push(text); } },
@@ -6213,7 +6231,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             closeHandoffStream = () => controller.error(new DOMException('Handoff ended.', 'AbortError'));
             options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
           } }));
-        if (path === '/api/browser-handoff/frame-ack') return Response.json({ ok: true });
+        if (path === '/api/browser-handoff/frame-ack') {
+          await connected.promise;
+          return Response.json({ ok: true });
+        }
         assert.equal(path, '/api/browser-handoff');
         const inputs = JSON.parse(options.body).inputs;
         received.push(...inputs);
@@ -6247,6 +6268,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
         await act(async () => frame.dispatchEvent(new Event('load')));
         let screen = document.querySelector('.browser-handoff-screen');
+        await act(async () => screen.dispatchEvent(new KeyboardEvent('keydown', {key: 'x', bubbles: true})));
+        assert.deepEqual(received, []);
+        await act(async () => connected.resolve());
         assert.equal(screen.getAttribute('aria-disabled'), 'false');
         const press = async (type, button, clientX = 50) => {
           let allowed;
@@ -6274,6 +6298,20 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
           { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
         ]);
+        received.length = 0;
+        frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 });
+        await press('mousedown', 0, 100);
+        await press('mouseup', 0, 185);
+        assert.deepEqual(received, [
+          { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'mouse', event: 'up', x: 1, y: 0.5, button: 'left' },
+        ]);
+        assert.equal(document.activeElement, screen);
+        received.length = 0;
+        await press('mousedown', 0, 185);
+        await press('mouseup', 0, 100);
+        assert.deepEqual(received, []);
+        frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
         let dispatchingKey = false;
         const key = async (key, options = {}, sameTask) => {
           const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
