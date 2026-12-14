@@ -1,4 +1,3 @@
-import { plainText } from '../lib/markdown';
 import {
   Suspense,
   createContext,
@@ -71,10 +70,10 @@ function plain(event: MouseEvent) {
 }
 
 function botLine(bot: Bot) {
-  if (bot.status === 'needs_you' && bot.question) return `Needs you: ${plainText(bot.question)}`;
+  if (bot.status === 'needs_you' && bot.question) return `Needs you: ${bot.question}`;
   const last = bot.lastMessage;
   if (!last) return bot.job || 'No messages yet';
-  return last.from === 'owner' ? `You: ${plainText(last.text)}` : plainText(last.text);
+  return last.from === 'owner' ? `You: ${last.text}` : last.text;
 }
 
 export function Toasts() {
@@ -276,15 +275,7 @@ function BotScroll({ children }: { children: ReactNode }) {
   );
 }
 
-function RemoveBotDialog({
-  bot,
-  onClose,
-  onRemoved,
-}: {
-  bot: Bot;
-  onClose(): void;
-  onRemoved(): void;
-}) {
+function RemoveBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function remove() {
@@ -293,7 +284,6 @@ function RemoveBotDialog({
     try {
       await removeBot(bot.id);
       toast(`Removed ${bot.name}`);
-      onRemoved();
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -305,8 +295,7 @@ function RemoveBotDialog({
       <DialogContent className="delete-plan-dialog">
         <DialogTitle>Remove {bot.name}?</DialogTitle>
         <DialogDescription>
-          Stops its chat and work, and deletes its schedules and memory. Its files stay in the
-          workspace.
+          Stops its chat and work, and deletes its schedules. Its files and the notes it saved stay.
         </DialogDescription>
         {error && <Notice kind="error">{error}</Notice>}
         <div className="delete-plan-actions">
@@ -571,14 +560,7 @@ export function BotNav({
         </Suspense>
       )}
       {removing && (
-        <RemoveBotDialog
-          key={removing.id}
-          bot={removing}
-          onClose={() => setRemoving(undefined)}
-          onRemoved={() => {
-            if (removing.id === activeId) onNavigate('/');
-          }}
-        />
+        <RemoveBotDialog key={removing.id} bot={removing} onClose={() => setRemoving(undefined)} />
       )}
     </nav>
   );

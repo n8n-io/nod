@@ -1,4 +1,4 @@
-import { plainText } from './lib/markdown';
+import { plainText } from '../shared/plain-text';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from './components/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, Toasts, newBot } from './components/bots';
@@ -21,7 +21,7 @@ import { ChatSkeleton } from './components/startup';
 import { Sidebar } from './components/sidebar';
 import { PageHeader } from './components/page-title';
 import { useSleepNotice } from './components/sleep-notice';
-import { navigate, sidebarItems } from './lib/navigation';
+import { navigate, replaceNavigation, sidebarItems } from './lib/navigation';
 import { preparedWorkId } from '../shared/app-links';
 import { parseClayAvatar } from '../shared/clay-avatar';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
@@ -193,6 +193,12 @@ export default function WorkspaceView({
   );
   const bots = state?.bots ?? [];
   const openBot = bots.find((bot) => bot.id === openBotId);
+  const shownBot = useRef<string | undefined>(undefined);
+  if (openBot) shownBot.current = openBot.id;
+  const botRemoved = Boolean(state && openBotId && !openBot && shownBot.current === openBotId);
+  useEffect(() => {
+    if (botRemoved) replaceNavigation('/');
+  }, [botRemoved]);
   const inSettings = path.startsWith('/settings') || path === '/usage' || path === '/vault';
   const chatTone = openBot ? parseClayAvatar(openBot.avatar)?.color : undefined;
   useEffect(() => {
@@ -464,7 +470,7 @@ export default function WorkspaceView({
                 </Suspense>
                 {!isSettingsPage(path) &&
                   !preparedWorkId(path) &&
-                  !(openBotId && (openBot || !state)) &&
+                  !(openBotId && (openBot || !state || botRemoved)) &&
                   !sidebarItems.some((item) => item.path === path) && (
                     <div className="empty-state">
                       <h1>This page isn’t here.</h1>

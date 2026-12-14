@@ -1,4 +1,4 @@
-import { plainText } from '../lib/markdown';
+import { plainText } from '../../shared/plain-text';
 import {
   useEffect,
   useId,
@@ -56,6 +56,7 @@ export default function ChatSearch({
   >;
   onChoose(action: () => void): void;
 }) {
+  const author = bots.find((bot) => bot.id === botId)?.name ?? 'Nod';
   const drawer = useArtifactDrawer();
   const dateFormat = useDateFormat();
   const [search, setSearch] = useState<{
@@ -232,7 +233,7 @@ export default function ChatSearch({
                   {message ? (
                     <>
                       <span className="chat-search-meta">
-                        <strong>{message.role === 'user' ? 'You' : 'Nod'}</strong>
+                        <strong>{message.role === 'user' ? 'You' : author}</strong>
                         <time dateTime={message.createdAt}>
                           {formatDateTime(message.createdAt, dateFormat)}
                         </time>

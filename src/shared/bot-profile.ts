@@ -43,5 +43,5 @@ export const avatarUpload = (avatar: string) => uploadedAvatarPattern.exec(avata
 
 export function botName(value: string) {
   const name = value.replace(/\s+/gu, ' ').trim();
-  return name && name.length <= botNameLimit ? name : null;
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) && name.length <= botNameLimit ? name : null;
 }

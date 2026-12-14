@@ -1,8 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-
-export function isPlainParagraph(text: string) {
-  return /^\p{L}[\p{L}\p{M}\p{N} ,.!?;:'"’“”()…—-]*$/u.test(text) && !/www\./i.test(text);
-}
+import { isPlainParagraph } from '../../shared/plain-paragraph';
 
 export function plainDraft(value: string) {
   return !value.endsWith(' ') && !/[.:]/.test(value) && isPlainParagraph(value);
