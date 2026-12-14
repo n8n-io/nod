@@ -7870,6 +7870,7 @@ test('a parallel batch of individually bounded tool results fits the next model 
 test('Pi recovers saved tool history across final deliveries, waits and model changes', async (t) => {
   for (const ending of ['final', 'waiting', 'switched', 'switched-summary-overflow'] as const)
     await t.test(ending, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
       const { bodies, summary, url, close } = await contextRecoveryServer(
         0,
         1,
@@ -7886,6 +7887,7 @@ test('Pi recovers saved tool history across final deliveries, waits and model ch
       const saved = join(directory, sessionId);
       await mkdir(saved);
       const manager = openLocalSession(saved);
+      if (ending === 'switched') manager.appendCompaction('Earlier synthetic summary.', null, 1000);
       const model = ending.startsWith('switched') ? 'fixture-previous' : 'fixture-context';
       const message = {
         ...fauxAssistantMessage(''),
