@@ -2744,6 +2744,8 @@ test('managed integration requests bind SDK calls to a private persisted install
       '[2001:db8::1]',
       '192.0.2.1',
       'server',
+      'a'.repeat(64) + '.example',
+      Array(4).fill('a'.repeat(63)).join('.'),
     ].map((host) => `https://${host}/api/apps/callback?state=${state}`),
   ]) {
     await assert.rejects(session.authorize('gmail', callbackUrl), callbackUrl);
@@ -6003,7 +6005,7 @@ test(
         ],
       );
       for (const [mutation, state] of [
-        ['account_active=false', {}],
+        ['account_active=false', { reconnectRequired: true }],
         ['account_active=true,revoked=true', { disconnectPending: true }],
         ["revoked=false,configuration_id='previous-configuration'", { reconnectRequired: true }],
       ] as const) {
@@ -9458,7 +9460,12 @@ function composioProxyFixture(
   };
 }
 
-async function managedReconnectFixture(t: TestContext, watchRequested = true, service = 'gmail') {
+async function managedReconnectFixture(
+  t: TestContext,
+  watchRequested = true,
+  service = 'gmail',
+  baseUrl = 'http://localhost:4310',
+) {
   const database = await hostedDatabase();
   const pool = database.pool;
   const app = Fastify();
@@ -9636,7 +9643,7 @@ async function managedReconnectFixture(t: TestContext, watchRequested = true, se
   const integrations = await createIntegrations(pool, {
     ownerId,
     provider,
-    baseUrl: 'http://localhost:4310',
+    baseUrl,
     wake: async () => {},
     resumeConnection: async (turnId, service) => {
       resumed.push({ turnId, service });
@@ -9736,6 +9743,24 @@ test(
         assert.deepEqual(f.profiles, ['old-account', different.accountId, attempt.accountId]);
         assert.deepEqual(f.executed, []);
       });
+  },
+);
+
+test(
+  'managed sign-in rejects an unsupported server before it starts or replaces a connection',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await managedReconnectFixture(t, true, 'gmail', 'https://192.0.2.10');
+    const before = await f.row();
+    const start = await f.app.inject({ method: 'POST', url: '/api/apps/gmail/connect' });
+    const reconnect = await f.reconnect();
+    for (const response of [start, reconnect]) {
+      assert.equal(response.statusCode, 422, response.body);
+      assert.match(response.json().error, /NOD_PUBLIC_URL/);
+    }
+    assert.deepEqual(await f.row(), before);
+    assert.equal(f.links.length, 0);
+    assert.equal((await f.pool.query('SELECT id FROM app_connections')).rowCount, 1);
   },
 );
 
@@ -10199,6 +10224,7 @@ test(
     const create = (payload: Record<string, unknown>) =>
       app.inject({ method: 'POST', url: '/api/apps/mcp', payload });
     const input = { name: 'Fixture MCP', endpoint: 'https://93.184.216.34/mcp', auth: 'oauth' };
+    assert.equal((await app.inject('/oauth/client-metadata.json')).statusCode, 404);
     for (const endpoint of [
       'https://127.0.0.1/mcp',
       'https://192.168.1.1/mcp',
@@ -10307,9 +10333,168 @@ test(
       assert.deepEqual(view.json().paths, [
         { kind: 'mcp', endpoint: `https://93.184.216.34/${auth}`, auth },
       ]);
-      assert.equal(Object.hasOwn(view.json(), 'callbackUrl'), false);
+      assert.equal(
+        view.json().callbackUrl,
+        auth === 'oauth' ? 'http://127.0.0.1:4310/api/apps/callback' : undefined,
+      );
     }
     assert.equal((await pool.query('SELECT id FROM discovered_connections')).rowCount, 0);
+  },
+);
+
+test(
+  'MCP OAuth follows the challenge and completes with a public client ID or an HTTPS client document',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const database = await hostedDatabase();
+    const app = Fastify();
+    t.after(async () => {
+      await app.close();
+      await database.close();
+    });
+    const ownerId = 'fixture-mcp-owner';
+    const baseUrl = 'https://nod.example.test';
+    const callback = baseUrl + '/api/apps/callback';
+    const document = baseUrl + '/oauth/client-metadata.json';
+    const issuer = 'https://auth.example.test';
+    const endpoint = 'https://resource.example.test/mcp';
+    const host = new URL(baseUrl).host;
+    const headers = { host, authorization: 'Bearer synthetic-server-token' };
+    registerLocalAccess(app, 4310, {
+      key: 'synthetic-server-token',
+      origin: baseUrl,
+      bearer: true,
+    });
+    let client = '';
+    let challenge = '';
+    let probes = 0;
+    let registrations = 0;
+    let exchanges = 0;
+    const oauth = createDiscoveredOAuth(
+      async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url === endpoint) {
+          assert.equal(request.method, 'POST');
+          assert.equal(request.headers.has('authorization'), false);
+          assert.equal((await request.json()).method, 'initialize');
+          probes++;
+          return new Response(null, {
+            status: 401,
+            headers: {
+              'WWW-Authenticate': 'Bearer resource_metadata="https://resource.example.test/custom"',
+            },
+          });
+        }
+        if (request.url === 'https://resource.example.test/custom')
+          return Response.json({ resource: endpoint, authorization_servers: [issuer] });
+        if (request.url === issuer + '/.well-known/oauth-authorization-server')
+          return Response.json({
+            issuer,
+            authorization_endpoint: issuer + '/authorize',
+            token_endpoint: issuer + '/token',
+            response_types_supported: ['code'],
+            code_challenge_methods_supported: ['S256'],
+            client_id_metadata_document_supported: client === document,
+            ...(client === 'synthetic-allowed'
+              ? { registration_endpoint: issuer + '/register' }
+              : {}),
+          });
+        if (request.url === issuer + '/register') {
+          registrations++;
+          return Response.json(
+            {
+              error: 'invalid_client_metadata',
+              error_description: 'Redirect URI refused. Bearer synthetic-private-value',
+            },
+            { status: 400 },
+          );
+        }
+        assert.equal(request.url, issuer + '/token');
+        const body = new URLSearchParams(await request.text());
+        assert.equal(body.get('client_id'), client);
+        assert.equal(body.get('redirect_uri'), callback);
+        assert.equal(
+          createHash('sha256').update(body.get('code_verifier')!).digest('base64url'),
+          challenge,
+        );
+        exchanges++;
+        return Response.json({ access_token: 'synthetic-access', token_type: 'Bearer' });
+      },
+      async (url) => url,
+    );
+    const sample = bundledApps.get('notion')!;
+    assert(sample.kind === 'mcp');
+    const discovered = await createDiscoveredConnections(database.pool, {
+      ownerId,
+      baseUrl,
+      oauth,
+      apps: new Map([['example', { ...sample, name: 'Example', slug: 'example', endpoint }]]),
+      grantVault: await createAppGrantVault(database.pool, {
+        ownerId,
+        keyStore: installationKeyStore,
+      }),
+      transport: {
+        validateEndpoint: async (url) => url,
+        http: async () => assert.fail('Unexpected API request'),
+        listTools: async () => ({ tools: [{ name: 'list_records', inputSchema: {} }] }),
+        callTool: async () => assert.fail('Unexpected tool call'),
+      },
+    });
+    discovered.registerRoutes(app);
+    for (client of ['synthetic-registered', 'synthetic-allowed', document]) {
+      const start = await discovered.authorize('example');
+      assert.ok(start.url);
+      let consent = new URL(start.url, baseUrl);
+      if (client !== document) {
+        assert.equal(consent.pathname, '/apps');
+        const setup = '/api/apps/discovery/' + consent.searchParams.get('connect');
+        assert.equal((await app.inject({ url: setup, headers: { host } })).statusCode, 401);
+        const view = (await app.inject({ url: setup, headers })).json();
+        assert.equal(view.callbackUrl, callback);
+        assert.match(
+          view.oauthError,
+          client === 'synthetic-allowed' ? /Redirect URI refused/ : /registration/i,
+        );
+        assert.doesNotMatch(view.oauthError, /synthetic-private-value/);
+        const retry = await app.inject({
+          method: 'POST',
+          url: setup + '/authorize',
+          headers,
+          payload: { clientId: client, restart: true, restartAttempt: null },
+        });
+        assert.equal(retry.statusCode, 200, retry.body);
+        consent = new URL(retry.json().url);
+      } else {
+        const url = '/oauth/client-metadata.json';
+        assert.equal(
+          (await app.inject({ url, headers: { host: 'other.example.test' } })).statusCode,
+          403,
+        );
+        const metadata = await app.inject({ url, headers: { host } });
+        assert.equal(metadata.statusCode, 200, metadata.body);
+        assert.equal(metadata.json().client_id, document);
+        assert.deepEqual(metadata.json().redirect_uris, [callback]);
+        assert.deepEqual(Object.keys(metadata.json()).sort(), [
+          'client_id',
+          'client_name',
+          'grant_types',
+          'redirect_uris',
+          'response_types',
+          'token_endpoint_auth_method',
+        ]);
+      }
+      assert.equal(consent.origin, issuer);
+      assert.equal(consent.searchParams.get('client_id'), client);
+      assert.equal(consent.searchParams.get('redirect_uri'), callback);
+      assert.equal(consent.searchParams.get('code_challenge_method'), 'S256');
+      challenge = consent.searchParams.get('code_challenge')!;
+      const state = consent.searchParams.get('state');
+      const result = await discovered.completeOAuth({ state, code: 'synthetic-code' });
+      assert.equal(result?.outcome, 'connected');
+    }
+    assert.equal(probes, 5);
+    assert.equal(registrations, 1);
+    assert.equal(exchanges, 3);
   },
 );
 
@@ -12795,6 +12980,15 @@ test('large Gmail searches hydrate visible schemas and exact names without loadi
   assert.deepEqual(requests, [slugs.slice(0, 3)]);
   assert.ok(slugs.slice(0, 3).every((slug) => broad[slug]?.hasFullSchema === true));
   assert.ok(slugs.slice(3).every((slug) => broad[slug]?.hasFullSchema === false));
+
+  requests.length = 0;
+  const discovery = (await session.search('Find recent messages', undefined, 20)).tools as Record<
+    string,
+    { inputSchema?: unknown }
+  >;
+  assert.deepEqual(requests, [slugs.slice(0, 20)]);
+  assert.deepEqual(discovery[slugs[18]!]!.inputSchema, { type: 'object' });
+  assert.equal(discovery[slugs[20]!]!.inputSchema, undefined);
 
   requests.length = 0;
   const exact = (await session.search(slugs[18]!)).tools as Record<
@@ -16516,5 +16710,259 @@ test(
     assert.equal(response.statusCode, 200, response.body);
     assert.equal(removed, account.connectionId);
     assert.equal((await f.service.activitySources()).length, 0);
+  },
+);
+
+test(
+  'inactive saved accounts require reconnect and recover automatically during tool search',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t, {});
+    const account = await f.connect('gmail');
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    const inactiveList = await f.service.list('local-development', { refresh: false });
+    const inactive = inactiveList.find((item) => item.connectionId === account.connectionId);
+    assert.equal(inactive?.status, 'disconnected');
+    assert.equal(inactive?.reconnectRequired, true);
+    let remoteActive = false;
+    let inspections = 0;
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      return {
+        active: remoteActive,
+        service: 'gmail',
+        accountName: 'Synthetic Mail',
+        accountEmail: 'synthetic@example.test',
+      };
+    };
+    await assert.rejects(
+      f.service.execute('local-development', 'SEARCH_TOOLS', {
+        query: 'GMAIL_FETCH_EMAILS',
+        connectionId: account.connectionId,
+      }),
+      /This connected account is inactive\. Reconnect it before using it again\./,
+    );
+    assert.equal(inspections, 1);
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      throw new IntegrationConnectionError(
+        'unavailable',
+        'session',
+        503,
+        'security_service_unavailable',
+      );
+    };
+    await assert.rejects(
+      f.service.execute('local-development', 'SEARCH_TOOLS', {
+        query: 'GMAIL_FETCH_EMAILS',
+        connectionId: account.connectionId,
+      }),
+      (error: Error & { upstreamStatus?: number; code?: string }) => {
+        assert.equal(error.upstreamStatus, 503);
+        assert.equal(error.code, 'security_service_unavailable');
+        return true;
+      },
+    );
+    assert.equal(inspections, 2);
+    f.provider.inspectAccount = async () => {
+      inspections++;
+      return {
+        active: remoteActive,
+        service: 'gmail',
+        accountName: 'Synthetic Mail',
+        accountEmail: 'synthetic@example.test',
+      };
+    };
+    remoteActive = true;
+    const recovered = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'GMAIL_FETCH_EMAILS',
+      connectionId: account.connectionId,
+    })) as { accounts: Array<{ connectionId?: string }> };
+    assert.equal(inspections, 3);
+    assert.ok(recovered.accounts.some((entry) => entry.connectionId === account.connectionId));
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    const unscoped = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'GMAIL_FETCH_EMAILS',
+    })) as { accounts: Array<{ connectionId?: string }> };
+    assert.equal(inspections, 4);
+    assert.ok(unscoped.accounts.some((entry) => entry.connectionId === account.connectionId));
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    f.provider.connectionBackoff = () => ({
+      status: 429,
+      code: 'rate_limited',
+      until: Date.now() + 60_000,
+    });
+    const duringBackoff = (await f.service.execute(
+      'local-development',
+      'SEARCH_TOOLS',
+      { query: 'GMAIL_FETCH_EMAILS', connectionId: account.connectionId },
+      undefined,
+      undefined,
+      undefined,
+      'read',
+    )) as { accounts: Array<{ connectionId?: string }> };
+    assert.equal(inspections, 5);
+    assert.ok(duringBackoff.accounts.some((entry) => entry.connectionId === account.connectionId));
+    await f.pool.query(
+      "UPDATE app_connections SET account_active=false,account_checked_at=now()-interval '2 minutes' WHERE id=$1",
+      [account.connectionId],
+    );
+    await assert.rejects(
+      f.service.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'GMAIL_FETCH_EMAILS', connectionId: account.connectionId },
+        undefined,
+        undefined,
+        undefined,
+        'background',
+      ),
+      /rate limiting/,
+    );
+    assert.equal(inspections, 5);
+  },
+);
+
+test(
+  'unscoped tool search isolates toolkit_unavailable and propagates coded 503 refusals on background runs',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t, {});
+    const gmail = await f.connect('gmail');
+    const calendar = await f.connect('googlecalendar');
+    const broken = await f.connect('slack');
+    const originalCreate = f.provider.createSession;
+    f.provider.createSession = async (ownerId, accounts, signal) => {
+      if ('slack' in accounts)
+        throw new IntegrationConnectionError('permission', 'session', 403, 'toolkit_unavailable');
+      return originalCreate(ownerId, accounts, signal);
+    };
+    f.session.search = async () => ({
+      tools: {
+        GMAIL_FETCH_EMAILS: { description: 'Fetch Gmail messages', parameters: {} },
+        GOOGLECALENDAR_EVENTS_LIST: { description: 'List calendar events', parameters: {} },
+      },
+      suggestions: [],
+    });
+    const isolated = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'morning briefing',
+    })) as { tools: Record<string, unknown>; incomplete?: string };
+    assert.ok('GMAIL_FETCH_EMAILS' in isolated.tools);
+    assert.ok('GOOGLECALENDAR_EVENTS_LIST' in isolated.tools);
+    assert.match(isolated.incomplete ?? '', /toolkit_unavailable/);
+    assert.ok(gmail.connectionId && calendar.connectionId && broken.connectionId);
+
+    const f503 = await appsFixture(t, {});
+    await f503.connect('gmail');
+    f503.provider.createSession = async () => {
+      throw new IntegrationConnectionError(
+        'unavailable',
+        'session',
+        503,
+        'security_service_unavailable',
+      );
+    };
+    const withDiscovered = await createIntegrations(f503.pool, {
+      provider: f503.provider,
+      baseUrl: 'http://127.0.0.1:7310',
+      ownerId: 'local-development',
+      wake: async () => {},
+      discovered: {
+        list: async () => [],
+        search: async () => ({
+          accounts: [
+            {
+              connectionId: randomUUID(),
+              name: 'Synthetic Direct MCP',
+              paths: [{ id: randomUUID(), kind: 'mcp', endpoint: 'https://mcp.example.test' }],
+            },
+          ],
+        }),
+      } as unknown as Parameters<typeof createIntegrations>[1]['discovered'],
+    });
+    try {
+      await assert.rejects(
+        withDiscovered.execute(
+          'local-development',
+          'SEARCH_TOOLS',
+          { query: 'morning briefing' },
+          undefined,
+          undefined,
+          undefined,
+          'background',
+        ),
+        (error: Error & { upstreamStatus?: number; code?: string }) => {
+          assert.equal(error.upstreamStatus, 503);
+          assert.equal(error.code, 'security_service_unavailable');
+          return true;
+        },
+      );
+      f503.provider.connectionBackoff = () => ({
+        until: Date.now() + 60_000,
+        status: 503,
+        code: 'security_service_unavailable' as const,
+      });
+      await assert.rejects(
+        withDiscovered.execute(
+          'local-development',
+          'SEARCH_TOOLS',
+          { query: 'morning briefing' },
+          undefined,
+          undefined,
+          undefined,
+          'background',
+        ),
+        (error: Error & { upstreamStatus?: number; code?: string }) => {
+          assert.equal(error.upstreamStatus, 503);
+          assert.equal(error.code, 'security_service_unavailable');
+          return true;
+        },
+      );
+      f503.provider.connectionBackoff = () => undefined;
+      f503.provider.createSession = async () => {
+        throw new IntegrationConnectionError('unavailable', 'session', 503);
+      };
+      const uncoded = (await withDiscovered.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'morning briefing' },
+        undefined,
+        undefined,
+        undefined,
+        'background',
+      )) as { incomplete?: string; discovered: unknown[] };
+      assert.equal(uncoded.discovered.length, 1);
+      assert.match(uncoded.incomplete ?? '', /HTTP 503/);
+      f503.provider.createSession = async () => {
+        throw new IntegrationConnectionError(
+          'unavailable',
+          'session',
+          503,
+          'security_service_unavailable',
+        );
+      };
+      const foreground = (await withDiscovered.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'morning briefing' },
+        undefined,
+        undefined,
+        undefined,
+        'read',
+      )) as { incomplete?: string; discovered: unknown[] };
+      assert.match(foreground.incomplete ?? '', /security_service_unavailable/);
+      assert.equal(foreground.discovered.length, 1);
+    } finally {
+      await withDiscovered.drain();
+    }
   },
 );

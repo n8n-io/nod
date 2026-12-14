@@ -11,9 +11,9 @@ import Fastify, { type FastifyReply } from 'fastify';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
+import { registerCompression } from './compression.ts';
 import type { PoolClient } from 'pg';
+import type { createAccountSession } from './account.ts';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
 import { messageTooLongError } from '../shared/message-limits.ts';
@@ -26,8 +26,10 @@ import {
   configuration,
   dataRoot,
   desktopAccess,
+  desktopMode,
   ownerId,
   port,
+  webRoot,
 } from './config.ts';
 import { events, refresh, type ServerEvent } from './events.ts';
 import { afterCommit, transaction } from './transaction.ts';
@@ -52,7 +54,7 @@ import {
   stopThread,
   submitUserMessage,
 } from './thread.ts';
-import { reactionReplySql } from './turn-chain.ts';
+import { laterSupersedingTurnSql, reactionReplySql } from './turn-chain.ts';
 import { VaultError } from './vault.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
@@ -117,6 +119,9 @@ const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='
    THEN (SELECT s.id FROM turn_events e JOIN turns t ON t.id=e.turn_id AND t.owner_id=m.owner_id
      JOIN schedules s ON s.owner_id=m.owner_id AND s.id::text=e.detail
      WHERE e.turn_id=m.turn_id AND e.type='schedule_saved' ORDER BY e.created_at DESC LIMIT 1) END AS "scheduleId",
+ (m.role='assistant' AND m.presentation->>'type'='pass' AND EXISTS (
+   SELECT 1 FROM turns pt WHERE pt.owner_id=m.owner_id AND pt.source_id='pass:' || m.id::text
+ )) AS "passed",
  CASE WHEN target.id IS NULL OR ${reactionReplySql('target')} THEN NULL ELSE COALESCE(
    CASE WHEN m.role='assistant' AND target.role='assistant' THEN (SELECT json_build_object('id',o.id,'role','user','text','','isQuote',false)
      FROM tasks k JOIN messages o ON o.owner_id=k.owner_id AND o.role='user' AND o.hidden_at IS NULL AND o.id=COALESCE(
@@ -128,7 +133,8 @@ const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='
      WHERE k.owner_id=m.owner_id AND k.message_id=target.id LIMIT 1) END,
    json_build_object('id',target.id,'role',target.role,'text',COALESCE(m.reply_quote,''),'isQuote',m.reply_quote IS NOT NULL)) END AS "replyTo"`;
 const chatScopeSql = (bot: string) =>
-  `NOT ${reactionReplySql('m')} AND m.bot_id IS NOT DISTINCT FROM ${bot}::uuid`;
+  `NOT ${reactionReplySql('m')} AND m.bot_id IS NOT DISTINCT FROM ${bot}::uuid
+   AND (m.bot_id IS NULL OR EXISTS (SELECT 1 FROM bots b WHERE b.id=m.bot_id AND b.owner_id=m.owner_id AND b.archived_at IS NULL))`;
 const chatMessageSql = `NOT ${reactionReplySql('m')} AND m.bot_id IS NULL`;
 const textMessageOptions = {
   bodyLimit: 8 * 1024 * 1024,
@@ -185,10 +191,18 @@ type InteractionRow = {
 
 type MessageRow = Omit<
   Message,
-  'approval' | 'choiceAnswer' | 'cardAnswer' | 'cardChoice' | 'work' | 'interaction' | 'scheduleId'
+  | 'approval'
+  | 'choiceAnswer'
+  | 'cardAnswer'
+  | 'cardChoice'
+  | 'work'
+  | 'interaction'
+  | 'scheduleId'
+  | 'passed'
 > & {
   work?: Message['work'] | null;
   scheduleId?: string | null;
+  passed?: boolean | null;
   assistantReaction?: MessageReaction | null;
   approval?: ApprovalRow | null;
   choiceAnswer?: ChoiceAnswerRow | null;
@@ -214,6 +228,7 @@ function messageView(row: MessageRow): Message {
     retryable,
     work,
     scheduleId,
+    passed,
     ...message
   } = row;
   const visual =
@@ -233,6 +248,7 @@ function messageView(row: MessageRow): Message {
       : {}),
     ...(answered ? { choiceAnswer: answered } : {}),
     ...(typeof scheduleId === 'string' ? { scheduleId } : {}),
+    ...(passed ? { passed: true as const } : {}),
     ...(interaction
       ? {
           interaction: {
@@ -271,6 +287,7 @@ function messageView(row: MessageRow): Message {
 }
 
 export interface AppDependencies {
+  accountSession?: ReturnType<typeof createAccountSession>;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
   admission?: WorkAdmission;
@@ -351,77 +368,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
     forceCloseConnections: true,
   });
   const streams = new Set<ServerResponse>();
-  const compressGzip = promisify(gzip);
-  const compressBrotli = promisify(brotliCompress);
-  const compressibleType =
-    /^(?:application\/(?:json|javascript)|text\/(?!event-stream)|image\/svg\+xml)/i;
-  function preferredEncoding(header: unknown): 'br' | 'gzip' | null {
-    const accept =
-      typeof header === 'string' ? header : Array.isArray(header) ? header.join(',') : '';
-    if (!accept) return null;
-    let br = 0;
-    let gzipQ = 0;
-    let star = 0;
-    for (const part of accept.split(',')) {
-      const [rawName, ...params] = part.trim().toLowerCase().split(';');
-      if (!rawName) continue;
-      let q = 1;
-      for (const param of params) {
-        const [k, v] = param.trim().split('=');
-        if (k === 'q') {
-          const parsed = Number(v);
-          q = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-        }
-      }
-      if (rawName === 'br') br = Math.max(br, q);
-      else if (rawName === 'gzip') gzipQ = Math.max(gzipQ, q);
-      else if (rawName === '*') star = Math.max(star, q);
-    }
-    const brAllowed = br > 0 || (br === 0 && !/\bbr\b/i.test(accept) && star > 0);
-    const gzipAllowed = gzipQ > 0 || (gzipQ === 0 && !/\bgzip\b/i.test(accept) && star > 0);
-    if (brAllowed && (!gzipAllowed || br >= gzipQ)) return 'br';
-    if (gzipAllowed) return 'gzip';
-    return null;
-  }
-  app.addHook('onSend', async (request, reply, payload) => {
-    if (
-      payload == null ||
-      reply.getHeader('content-encoding') ||
-      reply.getHeader('content-range') ||
-      request.method === 'HEAD' ||
-      reply.statusCode < 200 ||
-      reply.statusCode === 204 ||
-      reply.statusCode === 206 ||
-      reply.statusCode === 304
-    )
-      return payload;
-    const contentType = String(reply.getHeader('content-type') ?? '');
-    if (!compressibleType.test(contentType)) return payload;
-    const raw =
-      typeof payload === 'string'
-        ? Buffer.from(payload)
-        : Buffer.isBuffer(payload)
-          ? payload
-          : null;
-    if (!raw || raw.length < 1024) return payload;
-    const encoding = preferredEncoding(request.headers['accept-encoding']);
-    if (!encoding) return payload;
-    const compressed =
-      encoding === 'br'
-        ? await compressBrotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
-        : await compressGzip(raw, { level: 6 });
-    reply.header('content-encoding', encoding);
-    const existingVary = reply.getHeader('vary');
-    const varyText = Array.isArray(existingVary)
-      ? existingVary.join(', ')
-      : existingVary
-        ? String(existingVary)
-        : '';
-    if (!varyText) reply.header('vary', 'Accept-Encoding');
-    else if (!/\baccept-encoding\b/i.test(varyText))
-      reply.header('vary', `${varyText}, Accept-Encoding`);
-    reply.removeHeader('content-length');
-    return compressed;
+  await registerCompression(app, {
+    compressAssets: !desktopMode,
+    root: process.env.NODE_ENV === 'production' ? webRoot : undefined,
   });
   const browserFrameAcks = new Map<
     string,
@@ -547,7 +496,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return result.rows;
   }
   app.get('/api/configuration', async () => publicConfiguration());
-  app.get('/api/state', async () => {
+  let revision: string | undefined;
+  const currentRevision = () => (revision ??= randomUUID());
+  async function readState() {
+    const eventRevision = currentRevision();
     const existingThread = (
       await pool.query<{ id: string; at: string | null }>(
         `SELECT id,to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
@@ -625,6 +577,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     ]);
     const planning = dependencies.planningTasks?.();
     return {
+      eventRevision,
       threadId: thread.id,
       ...(cleared ? { chatClearedAt: cleared } : {}),
       ...(recovery ? { chatRecovery: recovery } : {}),
@@ -644,7 +597,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ...(sleepNotice ? { sleepNotice: true as const } : {}),
       configuration: publicConfiguration(),
     };
-  });
+  }
+  app.get('/api/state', readState);
+  dependencies.accountSession?.register(app, { ownerId, readState });
   app.get('/api/messages/search', async (request) => {
     const { q, botId } = z
       .object({ q: z.string().trim().min(1).max(200), botId: z.uuid().optional() })
@@ -654,7 +609,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       `SELECT ${messageFields},ts_headline('english',m.text,websearch_to_tsquery('english',$3),'StartSel="", StopSel="", MaxWords=35, MinWords=15, ShortWord=0') AS snippet
        FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
        LEFT JOIN LATERAL (
-         SELECT jsonb_path_query_array(m.presentation,'strict $.** ? (@.type() == "object").keyvalue() ? (@.key != "version" && @.key != "type" && @.key != "id" && @.key != "artifactId" && @.key != "sectionId" && @.key != "from" && @.key != "to" && @.key != "chart").value ? (@.type() == "string" || @.type() == "number")')
+         SELECT jsonb_path_query_array(m.presentation,'strict $.** ? (@.type() == "object").keyvalue() ? (@.key != "version" && @.key != "type" && @.key != "id" && @.key != "artifactId" && @.key != "sectionId" && @.key != "botId" && @.key != "from" && @.key != "to" && @.key != "chart").value ? (@.type() == "string" || @.type() == "number")')
            || jsonb_path_query_array(m.presentation,'strict $.** ? (@.type() == "array")[*] ? (@.type() == "string" || @.type() == "number")') AS content
          WHERE m.role='assistant' AND m.presentation->>'version'='1'
        ) visual ON true
@@ -822,6 +777,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       const submitted = await (dependencies.submitMessage ?? submitUserMessage)(text, [], {
         replyToMessageId: outcome.interaction.messageId,
         questionAnswer: { choiceIds: outcome.selected.map((opt) => opt.id) },
+        botId: outcome.interaction.botId ?? undefined,
         channel: 'web',
         client,
       });
@@ -923,6 +879,123 @@ export async function createApp(dependencies: AppDependencies = {}) {
     );
     refresh();
     return { messageId: id, status: 'cancelled' };
+  });
+  app.post('/api/messages/:id/pass', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    if (!publicConfiguration().llmReady)
+      return reply.code(503).send({
+        error: 'Choose a model in Models before sending a message.',
+        code: 'model_required',
+      });
+    const sourceId = `pass:${id}`;
+    const result = await transaction(async (client) => {
+      const thread = await lockThread(client);
+      const found = await client.query<{
+        presentation: unknown;
+        bot_id: string | null;
+        created_at: Date;
+      }>(
+        `SELECT presentation,bot_id,created_at FROM messages
+         WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND role='assistant' AND hidden_at IS NULL`,
+        [id, ownerId, thread.id],
+      );
+      const row = found.rows[0];
+      if (!row) return { ok: false as const, code: 'not_found' as const };
+      const visual = presentationSchema.safeParse(row.presentation);
+      if (!visual.success || visual.data.type !== 'pass')
+        return { ok: false as const, code: 'not_found' as const };
+      if (row.bot_id) {
+        const sourceBot = await client.query(
+          'SELECT 1 FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+          [row.bot_id, ownerId],
+        );
+        if (!sourceBot.rowCount) return { ok: false as const, code: 'not_found' as const };
+      } else {
+        const cleared = await client.query<{ chat_cleared_at: Date | null }>(
+          'SELECT chat_cleared_at FROM threads WHERE id=$1 AND owner_id=$2',
+          [thread.id, ownerId],
+        );
+        const clearedAt = cleared.rows[0]?.chat_cleared_at;
+        if (clearedAt && row.created_at < clearedAt)
+          return { ok: false as const, code: 'not_found' as const };
+      }
+      const targetId = visual.data.botId;
+      const prior = (
+        await client.query<{ id: string; message_id: string | null }>(
+          'SELECT id,message_id FROM turns WHERE owner_id=$1 AND source_id=$2',
+          [ownerId, sourceId],
+        )
+      ).rows[0];
+      if (prior) {
+        return {
+          ok: true as const,
+          alreadySent: true,
+          botId: targetId,
+          submitted: { threadId: thread.id, turnId: prior.id, messageId: prior.message_id },
+        };
+      }
+      const target = (
+        await client.query<{ id: string; name: string }>(
+          'SELECT id,name FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL FOR SHARE',
+          [targetId, ownerId],
+        )
+      ).rows[0];
+      if (!target) return { ok: false as const, code: 'bot_removed' as const };
+      const waiting = await client.query(
+        `SELECT 1 FROM turns u
+         WHERE u.owner_id=$1 AND u.thread_id=$2 AND u.session_id=$3
+           AND ((u.status='waiting' AND NOT ${laterSupersedingTurnSql})
+             OR (u.status IN ('running','waiting')
+               AND EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=$1 AND a.turn_id=u.id AND a.status='pending')))
+         LIMIT 1`,
+        [ownerId, thread.id, target.id],
+      );
+      if (waiting.rowCount)
+        return {
+          ok: false as const,
+          code: 'bot_waiting' as const,
+          botId: target.id,
+          botName: target.name,
+        };
+      let accepted = false;
+      const submitted = await (dependencies.submitMessage ?? submitUserMessage)(
+        visual.data.body,
+        [],
+        {
+          botId: target.id,
+          sourceId,
+          channel: 'web',
+          skipConfirmation: true,
+          onInserted: () => {
+            accepted = true;
+          },
+          client,
+        },
+      );
+      if (accepted && dependencies.analytics) {
+        const capture = snapshotAnalytics(dependencies.analytics);
+        afterCommit(client, () => {
+          capture?.({ event: 'owner_message_accepted', properties: { channel: 'web' } });
+        });
+      }
+      return { ok: true as const, alreadySent: false, botId: target.id, submitted };
+    }, pool);
+    if (!result.ok) {
+      if (result.code === 'not_found')
+        return reply.code(404).send({ error: 'Message not found.', code: 'pass_not_found' });
+      if (result.code === 'bot_removed')
+        return reply.code(404).send({ error: 'This bot was removed.', code: 'bot_removed' });
+      return reply.code(409).send({
+        error: `${result.botName} is waiting for your answer in its chat.`,
+        code: 'bot_waiting',
+      });
+    }
+    refresh();
+    return {
+      botId: result.botId,
+      alreadySent: result.alreadySent,
+      submitted: result.submitted,
+    };
   });
   app.post('/api/interactions/:id/dismiss', async (request, reply) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
@@ -1088,57 +1161,62 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return { ok: true };
     });
   });
-  const serializeEvent = (event: ServerEvent) => {
-    const payload =
-      event.type === 'refresh'
-        ? { type: 'refresh' }
-        : event.type === 'activity' && event.ownerId === ownerId
-          ? { type: 'activity', items: event.items }
-          : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
-            ? {
-                type: 'delta',
-                threadId: event.threadId,
-                turnId: event.turnId,
-                text: event.text,
-                streamId: event.streamId,
-                done: event.done,
-              }
-            : event.type === 'trace' && event.ownerId === ownerId
-              ? { type: 'trace', turnId: event.turnId }
-              : undefined;
-    return payload ? `data: ${JSON.stringify(payload)}\n\n` : undefined;
-  };
+  const clientEvent = (event: ServerEvent) =>
+    event.type === 'refresh'
+      ? { type: 'refresh' }
+      : event.type === 'activity' && event.ownerId === ownerId
+        ? { type: 'activity', items: event.items }
+        : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
+          ? {
+              type: 'delta',
+              threadId: event.threadId,
+              turnId: event.turnId,
+              ...(event.botId ? { botId: event.botId } : {}),
+              text: event.text,
+              streamId: event.streamId,
+              done: event.done,
+            }
+          : event.type === 'trace' && event.ownerId === ownerId
+            ? { type: 'trace', turnId: event.turnId }
+            : undefined;
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;
   const broadcast = (event: ServerEvent) => {
+    if (!eventStreams.size && !revision) return;
+    const payload = clientEvent(event);
+    if (!payload) return;
+    if (event.type !== 'trace') revision = undefined;
     if (!eventStreams.size) return;
-    const frame = serializeEvent(event);
-    if (!frame) return;
+    const frame = `data: ${JSON.stringify(payload)}\n\n`;
     for (const stream of eventStreams) {
       if (writable(stream)) stream.write(frame);
     }
   };
-  stopEventFanout = () => {
-    events.off('event', broadcast);
+  function stopKeepalive() {
     if (keepalive) {
       clearInterval(keepalive);
       keepalive = undefined;
     }
+  }
+  app.addHook('onReady', async () => {
+    events.on('event', broadcast);
+  });
+  stopEventFanout = () => {
+    events.off('event', broadcast);
+    stopKeepalive();
     eventStreams.clear();
   };
-  const refreshFrame = 'data: {"type":"refresh"}\n\n';
   app.get('/api/events', async (_request, reply) => {
     reply.hijack();
     if (!writable(reply.raw)) return;
     const cleanup = () => {
       streams.delete(reply.raw);
       eventStreams.delete(reply.raw);
-      if (!eventStreams.size) stopEventFanout();
+      if (!eventStreams.size) stopKeepalive();
     };
     reply.raw.on('close', cleanup);
     if (!eventStreams.size) {
-      events.on('event', broadcast);
       keepalive = setInterval(() => {
         for (const stream of eventStreams) {
           if (writable(stream)) stream.write(': keepalive\n\n');
@@ -1156,7 +1234,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
         'X-Accel-Buffering': 'no',
       });
       reply.raw.flushHeaders();
-      if (writable(reply.raw)) reply.raw.write(refreshFrame);
+      if (writable(reply.raw))
+        reply.raw.write(
+          `data: ${JSON.stringify({ type: 'refresh', eventRevision: currentRevision() })}\n\n`,
+        );
     } catch (error) {
       cleanup();
       throw error;

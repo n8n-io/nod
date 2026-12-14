@@ -4426,6 +4426,11 @@ describe('memory evidence resend', () => {
     );
     assert.equal(second.alreadyInConversation, 2);
     assert.equal(second.searches.length, 1);
+    const corrected = { ...message('a'), text: 'Updated text.' };
+    const update = { ...brief([]), messages: [corrected, message('b')] };
+    assert.deepEqual(unsentMemory('s1', update, 'reuse').messages, [corrected]);
+    assert.deepEqual(unsentMemory('s1', update, 'reuse').messages, []);
+    assert.deepEqual(unsentMemory('s1', brief(['a', 'b']), 'reuse').messages, [message('a')]);
   });
 
   test('a fresh session resends everything and sessions do not share state', () => {
@@ -4506,6 +4511,7 @@ describe('memory evidence resend', () => {
       unsentMemory(session, withFacts(dentist), 'record');
       const next = unsentMemory(session, withFacts({ ...dentist, ...change }), 'reuse');
       assert.equal(next.facts.length, 1);
+      assert.deepEqual(unsentMemory(session, withFacts(dentist), 'reuse').facts, [dentist]);
     });
 
   test('facts rendered in shortened form are not sent again next turn', () => {
@@ -4666,6 +4672,22 @@ describe('memory evidence resend through the runtime', () => {
     assert.equal(memory(second)?.alreadyInConversation, 2);
   });
 
+  test('a new excerpt matters when the full source is missing or has changed', async (t) => {
+    const { turn } = await harness(t);
+    const history = [{ id: 'a', role: 'user', text: 'First item. Second item.' }];
+    const selection = (text: string) => ({
+      ids: [],
+      messages: ['a', 'b'].map((id) => ({ ...message(id), text, shortened: true })),
+    });
+    const first = await turn({ ...selection('First item.'), resumed: false }, { history });
+    assert.deepEqual(ids(first), ['a', 'b']);
+    const next = await turn(selection('Second item.'), { history });
+    assert.deepEqual(ids(next), ['b']);
+    history[0]!.text = 'First item. Revised item.';
+    const changed = await turn(selection('Revised item.'), { history });
+    assert.deepEqual(ids(changed), ['a', 'b']);
+  });
+
   test('a compact turn resets the record, so the next normal turn sends everything', async (t) => {
     const { turn } = await harness(t);
     await turn({ ids: ['a', 'b'], resumed: false });
@@ -4808,4 +4830,38 @@ describe('memory evidence resend through the runtime', () => {
     assert.equal(memory(second)?.alreadyInConversation, 1);
     assert.deepEqual(ids(await turn({ ids: [], messages: everything })), [last.id]);
   });
+});
+
+test('ownerContext reports computer use independently of localFiles availability', async () => {
+  const { ownerContext } = await import('../src/runtime/prompt.ts');
+  const base = {
+    threadId: 't',
+    sessionId: 's',
+    turnId: 'u',
+    prompt: '',
+    history: [],
+    workspacePath: '/tmp',
+    signal: new AbortController().signal,
+    attachments: [],
+    emit: async () => {},
+    reply: async () => {},
+    delta: () => {},
+    publish: async () => ({ id: '', name: '', mimeType: 'text/plain', size: 0, url: '' }),
+    requestCredential: async () => ({ handoff: true as const }),
+    integration: async () => ({}),
+    manage: async () => ({}),
+  };
+  const computerOnly = ownerContext({ ...base, computerUse: true });
+  assert.match(computerOnly, /use apps on it with the computer tool/);
+  assert.doesNotMatch(computerOnly, /cannot reach the owner's computer/);
+  const computerOffOnly = ownerContext({ ...base, computerUseOff: true });
+  assert.match(computerOffOnly, /Settings → Computer use/);
+  assert.doesNotMatch(computerOffOnly, /cannot reach the owner's computer/);
+  const neither = ownerContext(base);
+  assert.match(neither, /cannot reach the owner's computer/);
+  const both = ownerContext({ ...base, localFiles: true, computerUse: true });
+  assert.match(
+    both,
+    /work with files on the owner's computer.*use apps on it with the computer tool/,
+  );
 });

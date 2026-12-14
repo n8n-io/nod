@@ -4,6 +4,7 @@ import {
   Brain,
   Check,
   ChevronDown,
+  CircleAlert,
   ExternalLink,
   FileAudio,
   FileImage,
@@ -33,6 +34,7 @@ import { modelKeyError } from '../../shared/model-keys';
 import { ModelFailureInline } from './model-failure';
 import { appPages } from '../../shared/app-links';
 import {
+  connectionNeedsAttention,
   modelProviderInfo,
   modelProviderNames,
   modelProviders,
@@ -74,7 +76,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { SearchPicker } from './search-picker';
 import { Tooltip } from './tooltip';
 import { useSettingsDraft } from './settings-drafts';
-import { desktopLinksAvailable } from '../lib/desktop';
+import { desktopRuntimeAvailable } from '../lib/desktop';
 import {
   AlertDialog,
   Button,
@@ -86,8 +88,8 @@ import {
   Loading,
   Notice,
   SearchField,
-  Select,
 } from './ui';
+import Select from './select';
 
 const listsPrices = (provider: ModelProvider) =>
   provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';
@@ -143,6 +145,20 @@ const modelPrice = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 0,
   maximumSignificantDigits: 4,
 });
+
+function serverSetting(provider: ModelProvider) {
+  if (provider === 'compatible') return 'OPENAI_COMPATIBLE_BASE_URL';
+  if (provider === 'bifrost') return 'BIFROST_BASE_URL';
+  return modelProviderInfo[provider].env;
+}
+
+function offersSignIn(provider: ModelProvider) {
+  return (
+    provider === 'openai' ||
+    provider === 'openrouter' ||
+    (provider === 'anthropic' && desktopRuntimeAvailable())
+  );
+}
 
 export function ModelProviderLogo({
   provider,
@@ -223,7 +239,9 @@ function providerDescription(provider: ModelProvider) {
     case 'openai':
       return 'ChatGPT Plus or Pro plan, or an API key';
     case 'anthropic':
-      return 'Claude Pro or Max plan through Claude Code, or an API key';
+      return offersSignIn('anthropic')
+        ? 'Claude Pro or Max plan through Claude Code, or an API key'
+        : 'Claude with an Anthropic API key';
     case 'google':
       return 'Gemini with an AI Studio key · Argon requires paid access';
     case 'openrouter':
@@ -734,9 +752,18 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   function startConnection(provider: ModelProvider, connectionId?: string) {
     resetForm();
     setUrl(provider === 'compatible' ? localServerAddress : '');
-    setKeyForm(provider !== 'openai' && provider !== 'openrouter');
+    setKeyForm(!offersSignIn(provider));
     setPanel({ type: 'connect', provider, connectionId });
   }
+  const manageRefreshShown =
+    panel?.type === 'manage' &&
+    Boolean(models.error) &&
+    connections.some(
+      (connection) =>
+        connection.provider === panel.provider &&
+        models.errorPath === `/api/models/connections/${connection.id}/refresh` &&
+        connection.issue?.reason === models.error,
+    );
   const panelProvider = panel && 'provider' in panel ? panel.provider : null;
   return (
     <div className="model-settings">
@@ -763,9 +790,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       <div className="model-services">
         {providers.map((provider) => {
           const accounts = connections.filter((connection) => connection.provider === provider);
-          const attention = accounts.some(
-            (connection) => connection.status !== 'connected' || connection.issue,
-          );
+          const attention = accounts.some(connectionNeedsAttention);
           return (
             <div className="model-service" key={provider}>
               <ModelProviderLogo provider={provider} size={24} />
@@ -775,8 +800,13 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   {accounts.length === 1
                     ? connectionName(accounts[0]!, true)
                     : `${accounts.length} connections`}
-                  {attention ? ' · Needs attention' : ''}
                 </span>
+                {attention && (
+                  <span className="model-service-attention">
+                    <CircleAlert size={12} aria-hidden="true" />
+                    Needs attention
+                  </span>
+                )}
               </div>
               <Button
                 type="button"
@@ -886,7 +916,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                             {connection.managed
                               ? 'Server settings'
                               : connection.method === 'subscription'
-                                ? 'ChatGPT plan'
+                                ? modelSource(connection)
                                 : connection.method === 'oauth'
                                   ? 'Connected with sign-in'
                                   : usesServerAddress(connection.provider)
@@ -913,6 +943,12 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                                 </span>
                               );
                             })()}
+                          {connection.managed && (
+                            <span className="model-connection-meta">
+                              To remove it, delete <code>{serverSetting(connection.provider)}</code>{' '}
+                              from the server settings, then apply the change.
+                            </span>
+                          )}
                           {data.selection?.connectionId === connection.id && (
                             <span className="model-connection-meta model-connection-selected">
                               Current model:{' '}
@@ -1013,10 +1049,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           )}
           {panel?.type === 'connect' && !flow.signIn && (
             <>
-              {!keyForm &&
-              (panel.provider === 'openai' ||
-                (panel.provider === 'anthropic' && desktopLinksAvailable()) ||
-                panel.provider === 'openrouter') ? (
+              {!keyForm && offersSignIn(panel.provider) ? (
                 <div className="model-connect-methods">
                   <p>{providerDescription(panel.provider)}</p>
                   <Button
@@ -1188,9 +1221,9 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               )}
             </div>
           )}
-          {models.error && !(panel?.type === 'connect' && keyForm && !flow.signIn && keyError) && (
-            <Notice>{models.error}</Notice>
-          )}
+          {models.error &&
+            !(panel?.type === 'connect' && keyForm && !flow.signIn && keyError) &&
+            !manageRefreshShown && <Notice>{models.error}</Notice>}
         </DialogContent>
       </Dialog>
       <AlertDialog open={discard} onOpenChange={setDiscard}>
@@ -1395,13 +1428,17 @@ export function ModelPicker({
     );
     canChoose ? setOpen(true) : setManage(true);
   };
-  const triggerLabel = target
-    ? `${target.title}: ${model ? `${model.name}, ${sourceDescription}` : 'not available'}`
-    : model
-      ? `Choose model: ${model.name}, ${sourceDescription}`
+  const modelLabel = model ? `${model.name}, ${sourceDescription}` : 'not available';
+  const triggerLabel = [
+    label && label !== model?.name ? label : undefined,
+    target || model
+      ? `${target?.title ?? 'Choose model'}: ${modelLabel}`
       : canChoose
         ? 'Choose a model'
-        : 'Connect a model';
+        : 'Connect a model',
+  ]
+    .filter(Boolean)
+    .join(', ');
   const triggerTitle = model
     ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? `Text support: ${model.textModelName}` : 'Text model unavailable'}` : ''}`
     : undefined;

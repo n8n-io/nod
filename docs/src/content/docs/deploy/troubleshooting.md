@@ -61,6 +61,24 @@ A local Linux desktop assistant requires hardware virtualization and access to `
 
 If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
 
+### Nod cannot find the settings for an existing private computer
+
+On a Mac or Linux, Nod can find an old private computer after a reinstall. If the settings file is missing and the local database is ready, Nod creates a separate private computer. The old disk stays on your device. Nod does not copy the old workspace files or browser profiles. Sign in to websites again in the new browser.
+
+If Nod still needs to move your saved data, setup stops. Keep the old disk and [report a bug](#report-a-bug-with-a-diagnostic-report).
+
+### Nod's private computer did not finish booting
+
+If Lima reports that the private computer is in the `Broken` state, Nod stops it and checks that it has stopped. Nod then starts it with the same disk.
+
+On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Nod stops the computer. Select **Try again**. A computer that finished setup keeps its disk. An unfinished first setup is replaced on the next attempt, as described in [Setup fails or stops partway](#setup-fails-or-stops-partway).
+
+The same steps apply when the computer boots but its container engine is not ready within 5 minutes, or does not answer within a minute after the computer starts (`NOD_COMPUTER_DOCKER_UNAVAILABLE`). A computer that stopped uncleanly can leave the engine failed. Nod restarts a failed engine inside the computer while it starts, so you only see this error when that did not help. A damaged disk can also leave the engine's image storage unreadable.
+
+If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. Select **Show startup log**, then [report a bug](#report-a-bug-with-a-diagnostic-report) and paste the lines around the error into your description. The diagnostic report itself doesn't include log text.
+
+To set up a new private computer, select **Reset private computer…** and confirm. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod's browser, including the sites you signed in to. Your conversations, memory, settings and connected apps stay. Nod offers the reset only after your saved data has moved out of the private computer. If you want to keep the workspace files, [report a bug](#report-a-bug-with-a-diagnostic-report) with the startup log before you reset.
+
 ### Linux cannot save or unlock keys
 
 Start and unlock your desktop's secret store, such as GNOME Keyring or KWallet, then reopen Nod. The Flatpak uses Secret Service for saved keys and server tokens. Nod refuses plain-text storage. Keep your existing profile and secret store entries.
@@ -127,7 +145,7 @@ If setup needs more disk space, select a folder on another drive or free space. 
 
 On a Mac, setup keeps runtime files that passed their checks, even if a later download fails. **Try again** checks and reuses those files. It does not remove a verified image while the private computer loads it.
 
-Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
+Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), finding its bundled database files (`NOD_DATABASE_RUNTIME_MISSING`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). On Windows, `NOD_DATABASE_RUNTIME_MISSING` names the missing files in `resources\engine\postgres\bin`; reinstall Nod or check whether security software quarantined files in the Nod folder. A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
 
 During use, Nod waits up to 30 seconds for each query reply after it gets a database connection. The wait for a connection has a separate timeout. If the connection stops returning data, Nod closes it and reports the failure. Nod does not repeat the failed work. After the connection is restored, a new request can use a new connection. Check the result of an action before you ask Nod to do it again.
 

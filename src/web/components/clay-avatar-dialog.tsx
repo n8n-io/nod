@@ -12,7 +12,7 @@ import {
   type ClayFaceAccessory,
   type ClayHeadAccessory,
 } from '../../shared/clay-avatar';
-import { botNameLimit } from '../../shared/bots';
+import { botNameLimit } from '../../shared/bot-profile';
 import { clayColors, clayOptions, clayStyleOf, clayStyles } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
 import { Pencil } from './icons';

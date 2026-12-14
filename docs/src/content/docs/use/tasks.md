@@ -7,7 +7,7 @@ sidebar:
 
 In chat, a chip under Nod's message and one tasks line at the end of the chat show what your tasks are doing and what needs your attention. The **Scheduled** page holds open and finished tasks, schedules and their recent runs. Select **New schedule** to open chat, where Nod helps you decide what to do and when.
 
-Nod keeps quick answers, simple lookups such as flight searches, status questions and short work in your connected apps, such as reading, drafting, sending, forwarding or deleting a few emails, in chat. It starts a saved task for substantial work, including multi-step work it can finish in one sitting, such as research across sources, checked comparisons or report creation, and for an outside wait, such as a person, a reply or an action elsewhere, or work you ask it to track. You never pick an execution mode: Nod starts the task itself and lets it finish the assigned work.
+Nod keeps quick answers, simple lookups and status questions in chat. It also uses chat to set up [schedules and reminders](/use/schedules/) or to do short work in your apps, such as sending a few emails. It starts a saved task for substantial work, including multi-step work it can finish in one sitting, such as research across sources, checked comparisons or report creation, and for an outside wait, such as a person, a reply or an action elsewhere, or work you ask it to track. Nod starts the task and lets it finish the assigned work.
 
 | You write                              | What Nod does                    |
 | -------------------------------------- | -------------------------------- |
@@ -22,6 +22,10 @@ The main chat stays available while tasks work. Each task keeps its goal and his
 Tasks share one [workspace](/use/workspace/#one-workspace-for-all-tasks) and owner memory. Each task has its own working folder and saved session. See [Task sessions](/how-it-works/task-sessions/) for the architecture.
 
 ## Scheduled work
+
+When you ask Nod to check something at a later time, it saves a [schedule](/use/schedules/). For example, you can ask Nod to send a message now and check for a reply in ten minutes. The first task can finish before the check runs.
+
+An open task can also have a **Next check** for work in progress. Nod uses one of these methods for each check. It does not need both.
 
 Open **Scheduled** to review upcoming schedules and tasks. Schedules come first, then open tasks that aren't running in chat, such as a task that needs you, is waiting on someone or checks back later, or one Nod started on its own. A queued or working task stays on the chat's tasks line. Expand **Finished** for tasks that are done or stopped, and **Inactive** for paused schedules. Select a schedule’s name for its runs. See [Schedules](/use/schedules/).
 

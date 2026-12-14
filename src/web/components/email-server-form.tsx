@@ -11,8 +11,10 @@ import {
   type EmailSenderPolicyDraft,
 } from '../lib/email-channel';
 import { EmailSenderPolicyEditor } from './email-sender-policy';
+import { Switch } from './check-controls';
 import { AlertCircle, ChevronRight, CircleCheck, CircleDashed, LoaderCircle } from './icons';
-import { Button, Field, Input, Notice, Select, Switch } from './ui';
+import Select from './select';
+import { Button, Field, Input, Notice } from './ui';
 
 interface Server {
   host: string;

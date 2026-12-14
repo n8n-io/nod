@@ -51,7 +51,7 @@ export interface IntegrationAuthorization {
 export interface IntegrationSession {
   id: string;
   authorize(service: IntegrationService, callbackUrl: string): Promise<IntegrationAuthorization>;
-  search(query: string, signal?: AbortSignal): Promise<IntegrationSearch>;
+  search(query: string, signal?: AbortSignal, schemaLimit?: number): Promise<IntegrationSearch>;
   offers?(action: string, signal?: AbortSignal): Promise<boolean>;
   execute(
     action: string,
@@ -253,7 +253,9 @@ export class IntegrationConnectionError extends Error {
           ? 429
           : reason === 'timeout'
             ? 504
-            : 502;
+            : status === 503
+              ? 503
+              : 502;
   }
 }
 export interface IntegrationBackoff {

@@ -176,18 +176,6 @@ export function routeModel(
   return models.selection ? { selection: models.selection, follows: 'chat' } : null;
 }
 
-export function writesCardsUnaided(provider: string, model: string) {
-  if (provider === 'compatible') return false;
-  const id = model.toLowerCase();
-  const from = (pattern: RegExp, major: number) => Number(pattern.exec(id)?.[1] ?? 0) >= major;
-  return (
-    from(/gpt-(\d+)(?:\.\d+)?-sol/, 6) ||
-    from(/claude-(?:opus|sonnet)-(\d+)/, 5) ||
-    from(/gemini-(\d+)(?:\.\d+)?-argon/, 4) ||
-    from(/fable-(\d+)/, 5)
-  );
-}
-
 export function boundedPrice(cost: ModelChoice['pricing']) {
   if (!cost || cost === 'variable') return false;
   const prices = [cost.input, cost.output, cost.cacheRead ?? 0, cost.cacheWrite ?? 0];
@@ -553,4 +541,15 @@ export function modelSource(connection: Pick<ModelConnection, 'provider' | 'meth
     : connection.provider === 'openai' || connection.provider === 'anthropic'
       ? `${modelProviderNames[connection.provider]} API`
       : modelProviderNames[connection.provider];
+}
+
+export function connectionNeedsAttention(connection: ModelConnection) {
+  return connection.status !== 'connected' || !!connection.issue;
+}
+
+export function modelsNeedAttention(connections: ModelConnection[]) {
+  return connections.some(
+    (connection) =>
+      !modelProviderInfo[connection.provider].speechOnly && connectionNeedsAttention(connection),
+  );
 }

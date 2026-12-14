@@ -213,6 +213,15 @@
   flex: 0 0 24px;
   color: var(--muted-foreground);
 }
+.model-service-identity > .model-service-attention {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+}
+.model-service-attention > svg {
+  flex: none;
+}
 .model-connection-meta.reconnect {
   color: var(--error);
 }
@@ -479,13 +488,6 @@
 }
 .model-settings-dialog > h2 {
   margin-bottom: 20px;
-}
-.chat-bottom .model-setup {
-  min-height: 0;
-  padding: 24px 0;
-}
-.chat-bottom .model-setup > .brand-glyph {
-  display: none;
 }
 @container model-picker (max-width: 460px) {
   .model-picker-toolbar {

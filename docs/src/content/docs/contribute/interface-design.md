@@ -21,6 +21,8 @@ Chat is the main work area. Tasks, schedules, apps, channels and the Vault suppo
 | Show a state with an icon or text, plus its color       | Let color alone carry a state or a safety decision      |
 | Keep statuses, tabs and navigation items clear controls | Style controls as marketing capsules                    |
 
+Use CSS classes for the web interface. Nod imports the Tailwind Preflight reset. The build does not generate utility classes. Keep the styles for each feature with its components. When you load a dialog on demand, load its style sheet at the same time.
+
 ## Color
 
 The palette lives in [`src/web/theme.css`](https://github.com/n8n-io/nod/blob/main/src/web/theme.css). Page styles use its variables. Don't add page-specific colors.
@@ -41,6 +43,8 @@ The palette lives in [`src/web/theme.css`](https://github.com/n8n-io/nod/blob/ma
 | Sent message         | `--chat-sent`            | `--pink-20` (#ffd0d9)    | `--pink-80`           |
 | Text on sent message | `--chat-sent-foreground` | `--black`                | `--white`             |
 
+In a bot's chat, `.app-shell` carries `data-tone` with its 3D avatar's color, and `theme.css` derives the accent, link, primary, sent-bubble, selection, focus and pink chart variables from it, while the canvas and surfaces stay neutral. So a chat element follows the bot's color only if it uses these variables: never write `--brand-pink`, a `--pink-*` step or a pink hex in chat UI. Color text and icons with `--accent` or `--link`, not `--primary`, which is a fill and is too light for text in several avatar colors.
+
 Use black text on brand pink. Brand pink text doesn't have enough contrast on a light surface, so light-theme links and keyboard focus use deep pink, `--pink-70`.
 
 | Element                                         | Minimum contrast |
@@ -56,7 +60,11 @@ Native charts use the [brand's pink and neutral palette](https://guidelines.n8n.
 
 ## Type
 
-The interface uses Geist, and code uses Geist Mono, the same fonts as the n8n editor. Both use the SIL Open Font License and are served locally from `public/fonts`. Use regular weight for body text and medium for headings.
+The interface uses Geist, and code uses Geist Mono, the same fonts as the n8n editor. Both use the SIL Open Font License. Nod serves the full fonts from `public/fonts`. Use regular weight for body text and medium for headings.
+
+For web startup, Nod uses small copies of Geist and Geist Mono from `src/web/fonts`. These files contain basic Latin characters and common symbols. When a character needs the full font, Nod switches the entire family to that font. This keeps letter spacing consistent within a word. Italic text and the desktop app use the full fonts directly.
+
+Let the operating system control font smoothing in the desktop app, the setup window and document previews. Check text at the default zoom level.
 
 | Use                         | Size                   | Line height            |
 | --------------------------- | ---------------------- | ---------------------- |
@@ -101,6 +109,8 @@ The sidebar toggle sits at the middle of its divider. Its rounded panel outline 
 ## Tooltips and shortcuts
 
 Use `Button`'s `title` and `shortcut` props for action hints. Wrap other controls in `Tooltip` to share the same surface, spacing, and keyboard hint style.
+
+Set the `disabled` prop on `Tooltip` while its menu or panel is open. Check that the microphone hint stays clear of the actions on a small screen.
 
 Show hints after 100 ms of pointer hover or immediately on keyboard focus. Only show shortcuts that work on the current platform. Keep essential instructions visible without hovering.
 
@@ -156,6 +166,9 @@ flowchart TD
 - Check light and dark themes at desktop and phone sizes.
 - Open menus and dialogs. Check selected tabs, keyboard focus, disabled controls, long text, tables and errors.
 - Check empty and populated states.
+- Check that you can scroll to the setup buttons in a short desktop window.
+- Save a region and check that focus returns to the picker. Open the time zone list and press Tab. The list must close and focus must move to the next control. Check that the list includes UTC and the saved time zone.
+- Use `trackResize` from `src/web/lib/track-resize.ts` for panel handles. Check the arrow keys and drag the handle. If the pointer loses capture, the panel must save the width only once.
 - Confirm the fonts load, text contrast holds and the page doesn't scroll sideways.
 - Run `pnpm run check`, `pnpm run test:integration` and `pnpm run build`. Add screenshots with synthetic data to your pull request.
 

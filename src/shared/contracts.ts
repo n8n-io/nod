@@ -64,6 +64,7 @@ export interface Message {
   retryable?: boolean;
   work?: { kind: 'task' | 'schedule'; id: string; title: string; turnId?: string };
   scheduleId?: string;
+  passed?: true;
   botId?: string | null;
 }
 export type ApprovalState = 'pending' | 'working' | 'done' | 'declined' | 'expired' | 'uncertain';
@@ -267,6 +268,7 @@ export interface Configuration {
   conversationResetEnabled: boolean;
 }
 export interface AppState {
+  eventRevision?: string;
   chatRecovery?: { turnId: string };
   chatClearedAt?: string;
   tasks?: Task[];

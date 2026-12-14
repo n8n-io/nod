@@ -27,14 +27,14 @@ import type {
 } from '../../shared/contracts';
 import { telegramState, useChannelSettings } from '../hooks/use-channel-settings';
 import { formatDateTime } from '../lib/date-format';
+import { clsx as cn } from 'clsx';
+import { Checkbox } from '../components/check-controls';
 import { formatEmailRejectedSummary, latestEmailReceivedAt } from '../lib/email-channel';
 import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { sessionStore } from '../lib/session';
-import { cn } from '../lib/utils';
 import {
   AlertDialog,
   Button,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,

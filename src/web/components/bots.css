@@ -1,19 +1,3 @@
-.brand-glyph {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  color: var(--foreground);
-}
-.brand-glyph-small {
-  width: 24px;
-  height: 24px;
-}
-.brand-glyph svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
 .app-shell {
   --sidebar-width: 260px;
   --bot-panel-width: 380px;
@@ -189,6 +173,9 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+:is(.bot-brand, .bot-item)[aria-current='page'] .bot-sub:not(.bot-sub-unread) {
+  color: color-mix(in srgb, var(--muted-foreground), var(--text-secondary) 12%);
+}
 .bot-sub-unread {
   color: var(--text-secondary);
 }
@@ -208,7 +195,7 @@
   color: var(--muted-foreground);
 }
 @media (min-width: 761px) {
-  :root[data-desktop='true'] .bot-top {
+  :root[data-desktop='true'] .sidebar:not(.sidebar-rail) .bot-top {
     position: absolute;
     top: 8px;
     right: 16px;
@@ -920,6 +907,14 @@ button.panel-row-head {
 .settings-nav-item svg {
   flex: none;
 }
+.settings-nav-attention {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--warning);
+}
 @media (hover: hover) and (pointer: fine) {
   .settings-nav-item:hover {
     background: var(--surface-inset);
@@ -973,10 +968,6 @@ button.panel-row-head {
 }
 .main-workspace > .page-header + * {
   padding-top: 24px;
-}
-.secondary-heading {
-  min-height: 0;
-  margin-bottom: 20px;
 }
 .secondary-heading:empty {
   display: none;
@@ -1069,9 +1060,16 @@ button.panel-row-head {
     padding: 4px;
   }
   .bot-brand .bot-meta,
-  .bot-brand > .bot-dot,
-  .bot-divider,
   .bot-foot-item span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .bot-brand > .bot-dot,
+  .bot-divider {
     display: none;
   }
   .bot-top {
@@ -1115,6 +1113,11 @@ button.panel-row-head {
   }
   .chat-pill {
     max-width: calc(100% - 96px);
+  }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .bot-foot {
+    flex-direction: row;
   }
 }
 @keyframes bot-pop {
@@ -2075,7 +2078,7 @@ button.work-empty {
   padding: 6px 14px;
   border: 0;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--chat-sent) 60%, var(--surface));
+  background: var(--accent-soft);
   color: var(--accent);
   font: inherit;
   font-size: 14px;
@@ -2086,7 +2089,7 @@ button.work-empty {
 }
 @media (hover: hover) and (pointer: fine) {
   .message-schedule-button:hover {
-    background: var(--chat-sent);
+    background: var(--accent-border);
   }
 }
 .chat-pill-work[data-needs] {
@@ -2094,8 +2097,8 @@ button.work-empty {
 }
 @keyframes chat-pill-needs {
   50% {
-    background: color-mix(in srgb, var(--accent-soft) 40%, var(--chat-sent));
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--chat-sent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent-soft) 40%, var(--accent-border));
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-border) 45%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2262,4 +2265,59 @@ button.work-empty {
   color: var(--muted-foreground);
   font-size: 12px;
   text-align: center;
+}
+.bot-tone[data-tone='pink'] {
+  --accent: var(--pink-70);
+  --accent-soft: var(--pink-10);
+  --accent-border: var(--pink-30);
+}
+:root[data-theme='dark'] .bot-tone[data-tone='pink'] {
+  --accent: var(--brand-pink);
+  --accent-soft: var(--pink-80);
+  --accent-border: var(--pink-70);
+}
+.message-presentation.presentation-pass {
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+.pass-body {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--chat-card-border);
+  border-radius: var(--chat-radius);
+  background: var(--surface);
+  white-space: pre-wrap;
+}
+.presentation-pass .message-schedule {
+  margin-top: 8px;
+}
+.pass-button {
+  padding-left: 4px;
+  text-decoration: none;
+}
+.pass-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pass-button:disabled:hover {
+    background: var(--accent-soft);
+  }
+}
+.pass-button.pass-sent,
+.message-presentation a.pass-button {
+  color: var(--accent);
+  text-decoration: none;
+}
+.pass-button .av {
+  flex: none;
+}
+.presentation-pass .notice {
+  margin-top: 8px;
+}
+.pass-gone {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
 }

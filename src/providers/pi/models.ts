@@ -4,7 +4,6 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   getSupportedThinkingLevels,
-  getSystemMessageText,
   hasApi,
   createAssistantMessageEventStream,
   isContextOverflow,
@@ -50,6 +49,7 @@ import { signInPage } from '../../shared/sign-in-page.ts';
 import type { PiModelCall, ModelRequestFacts } from './traces.ts';
 import {
   ModelRequestError,
+  PreparationLimitError,
   type AgentSessionOptions,
   type ModelFailure,
 } from '../../ports/agent.ts';
@@ -57,7 +57,8 @@ import type { ProviderUsageEvent } from '../../ports/provider-usage.ts';
 import { piUsageMetrics } from './usage.ts';
 import { audioUsage, nativeAudioRequest, readsNativeAudio } from './audio.ts';
 import { completeAssistantMessage } from './checkpoint.ts';
-import { modelContext } from './context.ts';
+import { appResult, modelContext } from './context.ts';
+import { anthropicCache, cachePrefixes, openAiCache } from './prompt-cache.ts';
 import { ModelServiceError, modelServiceError } from '../model-error.ts';
 import {
   antLingModel,
@@ -85,6 +86,21 @@ const reconnectClaude = `Reconnect your Claude plan in ${appPages['/settings/mod
 export const localModelSilenceMs = 30 * 60_000;
 export const modelFirstEventMs = 90_000;
 export const modelStreamSilenceMs = 10 * 60_000;
+
+function requestedOutput(payload: unknown, maximum: number) {
+  const body = (payload ?? {}) as Record<string, any>;
+  return (
+    [
+      body.max_tokens,
+      body.max_completion_tokens,
+      body.max_output_tokens,
+      body.maxTokens,
+      body.inferenceConfig?.maxTokens,
+      body.config?.maxOutputTokens,
+      body.generationConfig?.maxOutputTokens,
+    ].find((value) => Number.isSafeInteger(value) && value > 0) ?? maximum
+  );
+}
 
 function supportedModel(model: Model<Api>): Model<Api> {
   if (model.provider === 'groq' && model.id.startsWith('qwen/'))
@@ -1259,11 +1275,13 @@ export async function createPiModelRuntime(
     trace,
     readAudio,
     reportCacheUsage,
+    sharedSystemPrompt,
     automatic = false,
   }: {
     trace?: (call: PiModelCall) => void;
     readAudio?: AgentSessionOptions['readAudio'];
     reportCacheUsage?: (usage: ProviderUsageEvent) => void;
+    sharedSystemPrompt?: string;
     automatic?: boolean;
   } = {},
 ) {
@@ -1419,12 +1437,22 @@ export async function createPiModelRuntime(
     context = {
       ...context,
       messages: context.messages.map((message) =>
-        message.role === 'assistant' ? completeAssistantMessage(message) : message,
+        message.role === 'assistant'
+          ? completeAssistantMessage(message)
+          : message.role === 'toolResult'
+            ? appResult(message)
+            : message,
       ),
     };
     const audio = readsNativeAudio(model) ? nativeAudioRequest(context, readAudio) : undefined;
     const companion = audio && !audio.active ? textModel : undefined;
     const { model: target } = modelContext(companion ?? model, limits);
+    const original = audio?.context ?? context;
+    const sharePrefix = options?.cacheRetention !== 'none';
+    const caching = sharePrefix && !subscription;
+    const { context: sent, prefixes } = sharePrefix
+      ? cachePrefixes(original, target, sharedSystemPrompt)
+      : { context: original, prefixes: [] };
     const usage = audio?.active ? audioUsage() : undefined;
     const cacheWarm = options?.maxTokens === 1 && options.maxRetries === 0;
     let phase: ModelRequestFacts['requestPhase'] = 'prepare';
@@ -1466,7 +1494,6 @@ export async function createPiModelRuntime(
       access.provider === 'cloudflare-ai-gateway' ||
       (access.provider === 'openai' && !subscription) ||
       Boolean(usage);
-    const sent = audio?.context ?? context;
     const replay = usesServerAddress(access.provider)
       ? { ...sent, messages: portableToolCallIds(sent.messages, target.id) }
       : sent;
@@ -1555,88 +1582,34 @@ export async function createPiModelRuntime(
         if (access.provider === 'openrouter')
           body.provider = { require_parameters: true, allow_fallbacks: false };
         if (
-          access.provider === 'openai' &&
-          !subscription &&
+          caching &&
           hasApi(target, 'openai-responses') &&
           target.compat?.supportsExplicitPromptCacheMode &&
-          options?.cacheRetention !== 'none' &&
           Array.isArray(body.input)
         ) {
-          const initial = context.messages[0];
-          const prefix =
-            initial?.role === 'system'
-              ? (initial.sections?.preamble ?? getSystemMessageText(initial))
-              : context.systemPrompt;
-          if (prefix) {
-            const messages = body.input as Array<{ role?: string; content?: unknown }>;
-            const index = messages.findIndex(
-              (message) =>
-                ['system', 'developer'].includes(message.role ?? '') &&
-                typeof message.content === 'string' &&
-                message.content.startsWith(prefix),
-            );
-            if (index !== -1) {
-              const text = messages[index]!.content as string;
-              body.input = messages.map((message, at) =>
-                at === index
-                  ? {
-                      ...message,
-                      content: [
-                        {
-                          type: 'input_text',
-                          text: prefix,
-                          prompt_cache_breakpoint: { mode: 'explicit' },
-                        },
-                        ...(text.length > prefix.length
-                          ? [{ type: 'input_text', text: text.slice(prefix.length) }]
-                          : []),
-                      ],
-                    }
-                  : message,
-              );
-            }
-          }
+          body.input = openAiCache(body.input, prefixes);
         }
-
-        if (
-          access.provider === 'anthropic' &&
-          !subscription &&
-          hasApi(target, 'anthropic-messages') &&
-          options?.cacheRetention !== 'none' &&
-          Array.isArray(body.system)
-        ) {
-          const initial = context.messages[0];
-          const prefix =
-            initial?.role === 'system'
-              ? (initial.sections?.preamble ?? getSystemMessageText(initial))
-              : context.systemPrompt;
-          if (prefix)
-            body.system = body.system.flatMap((part: Record<string, unknown>) =>
-              part.type === 'text' &&
-              typeof part.text === 'string' &&
-              part.cache_control &&
-              part.text.startsWith(prefix) &&
-              part.text.length > prefix.length
-                ? [
-                    { ...part, text: prefix },
-                    { ...part, text: part.text.slice(prefix.length), cache_control: undefined },
-                  ]
-                : [part],
-            );
-        }
+        if (caching && hasApi(target, 'anthropic-messages'))
+          anthropicCache(body, prefixes[0], sharedSystemPrompt);
 
         const prepared = audio?.active
           ? await audio.payload(body, options?.signal ?? AbortSignal.timeout(120000))
           : body;
-        settleBudget = await access.reserve?.(() => {
-          const prices = target.cost;
-          return boundedPrice(prices)
-            ? (Buffer.byteLength(JSON.stringify(prepared)) *
-                Math.max(prices.input * 2, prices.cacheWrite, prices.cacheRead) +
-                output * prices.output) /
-                1_000_000
-            : null;
-        });
+        try {
+          settleBudget = await access.reserve?.(() => {
+            const prices = target.cost;
+            return boundedPrice(prices)
+              ? (Buffer.byteLength(JSON.stringify(prepared)) *
+                  Math.max(prices.input * 2, prices.cacheWrite, prices.cacheRead) +
+                  requestedOutput(prepared, output) * prices.output) /
+                  1_000_000
+              : null;
+          });
+        } catch (error) {
+          if (error instanceof PreparationLimitError)
+            requestFailure = { kind: 'preparation_limit' };
+          throw error;
+        }
         phase = 'payload';
         if (!claudeTransport) armSilence(false);
         return prepared;
