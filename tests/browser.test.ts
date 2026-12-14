@@ -7993,6 +7993,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(requests.length, 0);
         assert.equal(sends.length, 0);
         await settle(() => document.querySelector('[aria-label="Underline"]'));
+        await act(async () => new Promise((resolve) => requestAnimationFrame(() => resolve())));
         const underline = document.querySelector('[aria-label="Underline"]');
         assert.ok(underline);
         assert.equal(document.querySelector('form').contains(underline), false);

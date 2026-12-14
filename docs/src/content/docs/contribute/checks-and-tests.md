@@ -91,7 +91,7 @@ In a text chat, check that the browser does not request the Vault, memory or app
 
 Delay the first request for the schedule list while the tasks page loads. Change a schedule in another window. Let the old response arrive just before the page opens. The page must show the change. Repeat with the response arriving just after the page opens.
 
-Type a plain draft in chat and in the feedback form. The formatting menu script must load only when you select text. Delay the script. Select a word and use Control+K or Command+K. Type the link immediately. Check that the selected word stays in the draft. Test Tab, Enter and Escape while the script loads. Move focus away and check that the menu does not take focus when the script arrives. Block the script and check that you can still edit the draft.
+Type a plain draft in chat and in the feedback form. The formatting menu script must load only when you select text. On the first selection after startup, check that the menu stays open and you can use its buttons with the keyboard. Delay the script. Select a word and use Control+K or Command+K. Type the link immediately. Check that the selected word stays in the draft. Test Tab, Enter and Escape while the script loads. Move focus away and check that the menu does not take focus when the script arrives. Block the script and check that you can still edit the draft.
 
 Restore a plain draft and a draft with links, marks and line breaks. Check the text, spaces and link addresses after a reload. Check that you can edit the text before you send it.
 

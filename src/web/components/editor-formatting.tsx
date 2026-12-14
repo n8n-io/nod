@@ -202,11 +202,19 @@ export function FormattingMenu({
   }, [active, editor, pluginKey]);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      if (!editor.isDestroyed)
-        editor.view.dispatch(editor.state.tr.setMeta(pluginKey, 'updatePosition'));
+      if (editor.isDestroyed) return;
+      const element = toolbar.current;
+      if (
+        element &&
+        !element.isConnected &&
+        element.style.visibility === 'visible' &&
+        shouldShow({ element })
+      )
+        appendTo().appendChild(element);
+      editor.view.dispatch(editor.state.tr.setMeta(pluginKey, 'updatePosition'));
     });
     return () => cancelAnimationFrame(frame);
-  }, [panel, editor, pluginKey]);
+  }, [panel, editor, pluginKey, appendTo, shouldShow]);
 
   function menuKeyDown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
