@@ -42,6 +42,19 @@ export class ModelAuthError extends Error {
   }
 }
 
+export class ModelServiceError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: string,
+    readonly status?: number,
+    readonly details?: string,
+    readonly model?: string,
+    readonly request?: { type?: string; code?: string; param?: string },
+  ) {
+    super(message);
+  }
+}
+
 export class ModelWorkspaceSelectionError extends ModelAuthError {
   constructor(readonly workspaces: ModelWorkspace[]) {
     super('Choose an Anthropic workspace to connect.');

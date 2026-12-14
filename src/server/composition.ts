@@ -1109,7 +1109,7 @@ async function initializeApplication(
       ? onboardingCurator.curate({ task: 'review', instructions, input, responseSchema }, signal)
       : undefined;
   };
-  const mailCheck = createMailCheck({ curator, decisions });
+  const mailCheck = createMailCheck({ curator, decisions, redactError: redactIntegrationFailure });
   const { createSkillLibrary } = await import('../providers/pi/skills.ts');
   const skillLibrary = createSkillLibrary(
     [

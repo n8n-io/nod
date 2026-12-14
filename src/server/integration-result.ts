@@ -213,7 +213,11 @@ export async function privateEmailResult(
       ...withheld,
     ]
       .map(([reason, emails]) => `${reason} (${emails})`)
-      .join('; ')}. Their content is unknown, not empty. Tell the owner what was withheld and why.`,
+      .join('; ')
+      .slice(
+        0,
+        300,
+      )}. Their content is unknown, not empty. Tell the owner what was withheld and why.`,
   };
   return result && typeof result === 'object' && !Array.isArray(result)
     ? Object.assign({ contentWithheld }, result, { contentWithheld })

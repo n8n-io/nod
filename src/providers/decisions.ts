@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import type { DecisionModel, DecisionQuestion } from '../ports/decisions.ts';
-import type { ModelAccess } from '../ports/models.ts';
+import { ModelServiceError, type ModelAccess } from '../ports/models.ts';
 import type { OpenAIRegion } from '../shared/models.ts';
-import { openAIBaseUrl, openAIRequestError } from './openai/api.ts';
+import { openAIBaseUrl } from './openai/api.ts';
 import { nodFetch } from './attribution.ts';
-import { ModelServiceError } from './model-error.ts';
+import { modelServiceError } from './model-error.ts';
 
 export type DecisionConnection = {
   provider: 'openai' | 'openrouter' | 'typesafe';
@@ -279,10 +279,13 @@ export function createDecisionModel(options: {
         httpStatus = response.status;
         if (!response.ok) {
           failure = 'decision_http';
-          if (connection.provider === 'openai')
-            throw await openAIRequestError(response, connection.key);
-          void response.body?.cancel().catch(() => {});
-          throw new Error();
+          throw await modelServiceError(
+            response,
+            `${connection.provider}/${model} request`,
+            [connection.key],
+            undefined,
+            `${connection.provider}/${model}`,
+          );
         }
         failure = 'decision_response';
         const text = await response.text();

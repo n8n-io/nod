@@ -1,3 +1,5 @@
+import { ModelServiceError } from '../ports/models.ts';
+
 export function modelErrorText(value: string, secrets: string[] = []) {
   const values = [
     ...new Set(
@@ -20,25 +22,16 @@ export function modelErrorText(value: string, secrets: string[] = []) {
   return result;
 }
 
-export class ModelServiceError extends Error {
-  constructor(
-    message: string,
-    readonly reason?: string,
-    readonly status?: number,
-    readonly details?: string,
-  ) {
-    super(message);
-  }
-}
-
 export async function modelServiceError(
   response: Response,
   service: string,
   secrets: string[] = [],
   detailFields = ['message', 'type', 'code', 'status', 'param'],
+  model?: string,
 ) {
   let reason = response.statusText;
   let serviceReason: string | undefined;
+  let request: ModelServiceError['request'];
   const reader = response.body?.getReader();
   try {
     if (
@@ -60,6 +53,13 @@ export async function modelServiceError(
       const error = body.error ?? body;
       if (typeof error === 'string') reason = serviceReason = error;
       else if (error && typeof error === 'object') {
+        request = Object.fromEntries(
+          ['type', 'code', 'param'].flatMap((name) =>
+            typeof error[name] === 'string'
+              ? [[name, modelErrorText(error[name], secrets).slice(0, 100)]]
+              : [],
+          ),
+        );
         const message = typeof error.message === 'string' ? error.message : error.detail;
         if (typeof message === 'string') serviceReason = message;
         else if (detailFields.includes('description') && typeof error.description === 'string')
@@ -75,7 +75,7 @@ export async function modelServiceError(
     }
   } catch {
   } finally {
-    await reader?.cancel().catch(() => {});
+    void reader?.cancel().catch(() => {});
     reader?.releaseLock();
   }
   const details = modelErrorText(reason, secrets).slice(0, 2000);
@@ -86,5 +86,7 @@ export async function modelServiceError(
       ? response.status
       : undefined,
     details,
+    model ? modelErrorText(model, secrets) : undefined,
+    request,
   );
 }

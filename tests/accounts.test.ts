@@ -292,10 +292,11 @@ test('mail withholding and failure logs expose only known phases and valid HTTP 
   assert.ok(failures.every((failure) => failure.event === 'mail_check_failed'));
 });
 
-test('mail checks retain the native curator HTTP status without provider content', async (t) => {
+test('mail checks retain native provider status and model without exposing opaque provider text', async (t) => {
   const { createServer } = await import('node:http');
   const { createPiMemoryCurator } = await import('../src/providers/pi/memory-curator.ts');
   const canary = 'synthetic-private-provider-body';
+  const reason = 'Synthetic request option is not supported.';
   let calls = 0;
   const server = createServer(async (request, response) => {
     let text = '';
@@ -306,7 +307,11 @@ test('mail checks retain the native curator HTTP status without provider content
     assert.equal(body.response_format, undefined);
     calls++;
     response.writeHead(403, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ error: { message: canary } }));
+    response.end(
+      JSON.stringify({
+        error: { message: `${reason} Echo: ${canary}. Key: fixture-native-mail-key` },
+      }),
+    );
   });
   t.after(async () => {
     server.closeAllConnections();
@@ -358,10 +363,198 @@ test('mail checks retain the native curator HTTP status without provider content
   );
   assert.equal(calls, 1);
   assert.match(JSON.stringify(result), /HTTP 403/);
+  assert.ok(!JSON.stringify(result).includes(reason));
+  assert.ok(JSON.stringify(result).includes('compatible/fixture-mail-check'));
   assert.ok(!JSON.stringify(result).includes(canary));
+  assert.ok(!JSON.stringify(result).includes('fixture-native-mail-key'));
   assert.deepEqual(failures, [
     { event: 'mail_check_failed', code: 'mail_check_request', status: 403 },
   ]);
+});
+
+test('mail check HTTP 400 keeps failed content private and surfaces the redacted provider reason and model', async (t) => {
+  for (const provider of ['openai', 'openrouter', 'typesafe'] as const)
+    await t.test(provider, async () => {
+      const key = 'fixture-mail-model-key-400';
+      const privateValue = 'synthetic-private-mail-400';
+      const model = 'fixture-decision-model';
+      const reason = 'The requested model does not support decisions.';
+      const failures: unknown[] = [];
+      let requests = 0;
+      const decisions = createDecisionModel({
+        resolve: async () => ({ provider, key, model }),
+        fetch: async (_url, init) => {
+          requests++;
+          const body = JSON.parse(String(init?.body));
+          const input = provider === 'openai' ? JSON.parse(body.input) : body.state;
+          if (input.email.subject === 'Synthetic readable receipt')
+            return Response.json({
+              answers:
+                provider === 'openai'
+                  ? [{ name: 'access', type: 'choice', choice: false }]
+                  : { access: { type: 'choice', choice: 'false' } },
+              usage: { input_tokens: 1 },
+            });
+          return Response.json(
+            {
+              error: {
+                type: 'invalid_request_error',
+                message: `${reason} Key: ${key}; Echo: ${privateValue}`,
+                input: { email: privateValue },
+              },
+            },
+            { status: 400 },
+          );
+        },
+      });
+      const readable = {
+        from: 'receipt@example.test',
+        subject: 'Synthetic readable receipt',
+        body: 'Synthetic readable receipt body.',
+      };
+      const result = (await withFailureLog(
+        (event, error) => failures.push({ event, ...Object(error) }),
+        () =>
+          privateEmailResult(
+            {
+              messages: [
+                { from: 'login@example.test', subject: privateValue, body: privateValue },
+                readable,
+              ],
+            },
+            createMailCheck({
+              decisions,
+              curator: {
+                id: 'unused',
+                configured: false,
+                curate: async () => assert.fail('A failed decision must not fall back.'),
+              },
+            }),
+          ),
+      )) as {
+        messages: unknown[];
+        contentWithheld: { emails: number; message: string };
+      };
+      const encoded = JSON.stringify(result);
+      assert.equal(requests, 2);
+      assert.equal(result.contentWithheld.emails, 1);
+      assert.deepEqual(result.messages[1], readable);
+      assert.ok(!encoded.includes(privateValue));
+      assert.ok(!encoded.includes(key));
+      assert.match(result.contentWithheld.message, /HTTP 400/);
+      assert.ok(result.contentWithheld.message.includes(reason), result.contentWithheld.message);
+      assert.ok(result.contentWithheld.message.includes(model), result.contentWithheld.message);
+      assert.deepEqual(failures, [
+        { event: 'mail_check_failed', code: 'decision_http', status: 400 },
+      ]);
+    });
+});
+
+test('mail provider diagnostics exclude arbitrary echoes and group failures independently of email content', async (t) => {
+  for (const provider of ['openai', 'openrouter', 'typesafe'] as const)
+    await t.test(provider, async () => {
+      const reason = 'The requested model does not support decisions.';
+      const echoes = ['ABC DEF', 'cat', '密語', '\\u5bc6\\u8a9e', '&#65;&#66;&#67;', '4829…'];
+      const failures: unknown[] = [];
+      const messages = echoes.map((echo, index) => ({
+        from: 'sender@example.test',
+        subject: `Synthetic invoice ${index}`,
+        body: `Your temporary password is ${echo}. The requested model support invoice is jev-1.13.`,
+      }));
+      let calls = 0;
+      const decisions = createDecisionModel({
+        resolve: async () => ({ provider, model: 'fixture-model', key: 'fixture-mail-key' }),
+        fetch: async (_url, init) => {
+          calls++;
+          const body = JSON.parse(String(init?.body));
+          const input = provider === 'openai' ? JSON.parse(body.input) : body.state;
+          const echo = echoes[Number(input.email.subject.split(' ').at(-1))];
+          return Response.json(
+            {
+              error: {
+                type: 'invalid_request_error',
+                code: 'unsupported_model',
+                param: 'model',
+                message: `${reason} Echo: ${echo}. Input: ${JSON.stringify(JSON.stringify(input))}`,
+                request_id: `private-request-${calls}`,
+              },
+            },
+            { status: 400 },
+          );
+        },
+      });
+      const result = (await withFailureLog(
+        (event, error) => failures.push({ event, ...Object(error) }),
+        () =>
+          privateEmailResult(
+            { messages },
+            createMailCheck({
+              decisions,
+              curator: {
+                id: 'unused',
+                configured: false,
+                curate: async () => assert.fail('No fallback.'),
+              },
+            }),
+          ),
+      )) as { contentWithheld: { emails: number; message: string } };
+      const encoded = JSON.stringify(result);
+      assert.equal(result.contentWithheld.emails, messages.length);
+      assert.equal(calls, messages.length);
+      for (const value of [
+        ...echoes,
+        'Synthetic invoice',
+        'jev-1.13',
+        'private-request-',
+        'Echo:',
+      ]) {
+        assert.ok(!encoded.includes(value), value);
+        assert.ok(!encoded.includes(JSON.stringify(value).slice(1, -1)), value);
+      }
+      assert.ok(result.contentWithheld.message.includes(reason));
+      assert.ok(result.contentWithheld.message.includes(`${provider}/fixture-model`));
+      assert.equal(result.contentWithheld.message.split(reason).length, 2);
+      assert.match(result.contentWithheld.message, /HTTP 400/);
+      assert.match(result.contentWithheld.message, /\(6\)/);
+      assert.ok(result.contentWithheld.message.length < 650);
+      assert.ok(!JSON.stringify(failures).includes('private-request-'));
+    });
+});
+
+test('mail diagnostics do not trust arbitrary structured provider fields or free text', async () => {
+  const privateValue = 'synthetic-private-diagnostic-value';
+  const decisions = createDecisionModel({
+    resolve: async () => ({
+      provider: 'openrouter',
+      key: 'fixture-mail-key',
+      model: 'fixture-model',
+    }),
+    fetch: async () =>
+      Response.json(
+        {
+          error: {
+            type: privateValue,
+            code: privateValue,
+            param: privateValue,
+            message: privateValue,
+          },
+        },
+        { status: 400 },
+      ),
+  });
+  const result = await privateEmailResult(
+    {
+      from: 'sender@example.test',
+      body: 'Your temporary password is synthetic-private-diagnostic-value.',
+    },
+    createMailCheck({
+      decisions,
+      curator: { id: 'unused', configured: false, curate: async () => assert.fail('No fallback.') },
+    }),
+  );
+  assert.ok(!JSON.stringify(result).includes(privateValue));
+  assert.match(JSON.stringify(result), /HTTP 400/);
+  assert.match(JSON.stringify(result), /openrouter\/fixture-model/);
 });
 
 test('invalid decision settings fail before reserving a budget or sending a request', async () => {

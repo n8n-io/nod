@@ -24,6 +24,7 @@ import { nodFetch, nodIdentity } from '../attribution.ts';
 import {
   ModelAuthError,
   ModelCatalogError,
+  ModelServiceError,
   ModelWorkspaceSelectionError,
 } from '../../ports/models.ts';
 import { appPages } from '../../shared/app-links.ts';
@@ -59,7 +60,7 @@ import { piUsageMetrics } from './usage.ts';
 import { audioUsage, nativeAudioRequest, readsNativeAudio } from './audio.ts';
 import { completeAssistantMessage } from './checkpoint.ts';
 import { modelContext } from './context.ts';
-import { ModelServiceError, modelServiceError } from '../model-error.ts';
+import { modelServiceError } from '../model-error.ts';
 import {
   antLingModel,
   nativeAudioModel,
