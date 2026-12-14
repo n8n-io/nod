@@ -2,7 +2,7 @@ import type { Nodes } from 'mdast';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import { isPlainParagraph } from './plain-paragraph';
+import { isPlainParagraph } from './plain-paragraph.ts';
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
 
