@@ -5344,7 +5344,7 @@ test(
           const saved = async () =>
             (
               await db.pool.query(
-                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
+                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE (response - ARRAY['threadId', 'turnId', 'messageId'])::text LIKE '%7392%'",
               )
             ).rowCount;
           const savedBefore = await saved();
@@ -5353,14 +5353,18 @@ test(
           try {
             const message = {
               threadId,
-              clientMessageId: randomUUID(),
+              clientMessageId: '73920000-0000-4000-8000-000000000001',
             };
             const accepted = await sendAudio(
               message,
               Buffer.from('Synthetic private code recording'),
             );
             assert.equal(accepted.statusCode, 200, accepted.body);
-            assert.equal(accepted.json().verificationStatus, 'submitted');
+            const receipt = accepted.json();
+            assert.equal(receipt.threadId, threadId);
+            assert.equal(receipt.turnId, waiting.turnId);
+            assert.equal(receipt.messageId, message.clientMessageId);
+            assert.equal(receipt.verificationStatus, 'submitted');
             assert.equal(privateAudioCodes.at(-1), '7392');
             assert.equal(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,

@@ -7893,11 +7893,11 @@ test('Pi recovers saved tool history across final deliveries, waits and model ch
         provider: 'compatible',
         api: 'openai-completions' as const,
         usage: {
-          input: 151_233,
+          input: 131_233,
           output: 30,
           cacheRead: 0,
           cacheWrite: 0,
-          totalTokens: 151_263,
+          totalTokens: 131_263,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
       };
@@ -7996,6 +7996,7 @@ test('Pi recovers saved tool history across final deliveries, waits and model ch
             event.usage.status === 'succeeded',
         ),
       );
+      assert.ok(!summary(bodies[0]!));
       assert.ok(bodies.some(summary));
       const final = bodies.findLast((body) => !summary(body));
       assert.ok(JSON.stringify(final).includes('Reply OK.'));
