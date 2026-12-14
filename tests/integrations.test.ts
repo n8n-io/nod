@@ -16042,7 +16042,8 @@ test(
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     const owner = 'local-development';
-    const f = await appsFixture(t);
+    const captured: import('../src/server/analytics.ts').AnalyticsEvent[] = [];
+    const f = await appsFixture(t, {}, { analytics: (event) => captured.push(event) });
     f.provider.supportedServices = [...integrationServiceIds, 'github'];
     await f.pool.query(
       `INSERT INTO app_connections(owner_id,slug,pending_account_id,callback_hash,callback_expires,provider_id)
@@ -16105,6 +16106,33 @@ test(
           f.session.execute = execute;
         }
       });
+    await t.test('beforeDispatch abort emits no service_used event and marks notRun', async () => {
+      const beforeEvents = captured.filter((event) => event.event === 'service_used').length;
+      const beforeExecutions = f.executed.length;
+      await assert.rejects(
+        f.service.executeApproved(
+          owner,
+          'GITHUB_LIST_REPOSITORIES',
+          prepared,
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            throw Object.assign(new Error('Synthetic retry blocked before dispatch.'), {
+              status: 429,
+            });
+          },
+        ),
+        (error: Error & { notRun?: boolean; upstreamStatus?: number }) => {
+          assert.match(error.message, /Synthetic retry blocked before dispatch/);
+          assert.equal(error.notRun, true);
+          assert.equal(error.upstreamStatus, 429);
+          return true;
+        },
+      );
+      assert.equal(f.executed.length, beforeExecutions);
+      assert.equal(captured.filter((event) => event.event === 'service_used').length, beforeEvents);
+    });
     const execute = f.session.execute;
     for (const status of [400, 429, 503]) {
       f.session.execute = async () => {
