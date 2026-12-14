@@ -435,28 +435,22 @@ function lazyPiMemoryCurator(
 }
 
 function lazyChannelSetupVerifier(): ChannelSetupVerifier {
-  const lazy = (create: () => Promise<ChannelSetupVerifier>) => {
-    let instance: Promise<ChannelSetupVerifier> | undefined;
-    return () =>
-      (instance ??= create().catch((error) => {
-        instance = undefined;
-        throw error;
-      }));
+  const loaded: Partial<Record<'chat' | 'email', Promise<ChannelSetupVerifier>>> = {};
+  const load = (provider: ChannelProvider) => {
+    const key = provider === 'email' ? 'email' : 'chat';
+    return (loaded[key] ??= (
+      key === 'email'
+        ? import('../providers/email/settings.ts').then((m) => m.createEmailSetupVerifier())
+        : import('../providers/chat-sdk/settings.ts').then((m) => m.createChatSdkSetupVerifier())
+    ).catch((error) => {
+      loaded[key] = undefined;
+      throw error;
+    }));
   };
-  const chatSdk = lazy(() =>
-    import('../providers/chat-sdk/settings.ts').then((m) => m.createChatSdkSetupVerifier()),
-  );
-  const email = lazy(() =>
-    import('../providers/email/settings.ts').then((m) => m.createEmailSetupVerifier()),
-  );
-  const load = (provider: ChannelProvider) => (provider === 'email' ? email() : chatSdk());
   return {
-    verify: (provider, input) =>
-      load(provider).then((verifier) => verifier.verify(provider, input)),
-    register: (provider, configuration) =>
-      load(provider).then((verifier) => verifier.register?.(provider, configuration)),
-    unregister: (provider, environment) =>
-      load(provider).then((verifier) => verifier.unregister?.(provider, environment)),
+    verify: (provider, input) => load(provider).then((v) => v.verify(provider, input)),
+    register: (provider, config) => load(provider).then((v) => v.register?.(provider, config)),
+    unregister: (provider, env) => load(provider).then((v) => v.unregister?.(provider, env)),
   };
 }
 

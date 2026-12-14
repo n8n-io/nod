@@ -1,27 +1,9 @@
 export const emailSecurityModes = ['tls', 'starttls', 'plain'] as const;
 export type EmailSecurityMode = (typeof emailSecurityModes)[number];
-
 export const emailSenderModes = ['allowlist', 'denylist'] as const;
 export type EmailSenderMode = (typeof emailSenderModes)[number];
 
-export const emailDropReasons = [
-  'not_on_allowlist',
-  'on_denylist',
-  'auth_failed',
-  'auth_missing',
-  'invalid_from',
-  'multi_from',
-  'bounce',
-  'auto_submitted',
-  'bulk_or_list',
-  'own_echo',
-  'rate_limited',
-  'message_too_large',
-  'parse_failed',
-] as const;
-export type EmailDropReason = (typeof emailDropReasons)[number];
-
-export const emailDropLabels: Record<EmailDropReason, string> = {
+export const emailDropLabels = {
   not_on_allowlist: 'not on allowlist',
   on_denylist: 'on denylist',
   auth_failed: 'sender auth failed',
@@ -35,7 +17,8 @@ export const emailDropLabels: Record<EmailDropReason, string> = {
   rate_limited: 'rate limited',
   message_too_large: 'message too large',
   parse_failed: 'message parse failed',
-};
+} as const;
+export type EmailDropReason = keyof typeof emailDropLabels;
 
 export interface EmailSenderPolicy {
   ownerEmails: string[];
@@ -44,153 +27,90 @@ export interface EmailSenderPolicy {
   denylist: string[];
 }
 
-export type EmailSenderClassification =
-  | { kind: 'owner'; address: string; matchedRule: string }
-  | { kind: 'external_allowed'; address: string; matchedRule: string | null }
-  | {
-      kind: 'blocked';
-      address: string;
-      reason: 'not_on_allowlist' | 'on_denylist';
-      matchedRule: string | null;
-    }
-  | { kind: 'invalid'; reason: 'invalid_from' };
+const ctrl = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+const badChar = /[\u0000-\u001f\u007f\s]/;
+const localAtom = /^[a-z0-9!#$%&'+/=?^_`{|}~-]+$/;
+const domLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const tld = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
+const angle = /^[^<>@]*<([^<>]+)>$/;
+const subjPrefix = /^(?:re|fwd|fw|aw|wg|sv)(?:\[\d+\]|\(\d+\))?:\s*/i;
 
-const controlChars = /[\u0000-\u0008\u000a-\u001f\u007f]/;
-const anyControlOrWhitespace = /[\u0000-\u001f\u007f\s]/;
-const localAtomPart = /^[a-z0-9!#$%&'+/=?^_`{|}~-]+$/;
-const domainLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const tldLabel = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
-const angleAddress = /^[^<>@]*<([^<>]+)>$/;
-const subjectPrefix = /^(?:re|fwd|fw|aw|wg|sv)(?:\[\d+\]|\(\d+\))?:\s*/i;
-const invalidRule = 'Enter a valid email address or @domain.com.';
-
-function isValidEmailDomain(domain: string): boolean {
-  if (!domain || domain.length > 253) return false;
-  const labels = domain.split('.');
+const validDomain = (d: string) => {
+  const p = d.split('.');
   return (
-    labels.length >= 2 &&
-    labels.every((label) => domainLabel.test(label)) &&
-    tldLabel.test(labels.at(-1)!)
+    d.length <= 253 && p.length >= 2 && p.every((l) => domLabel.test(l)) && tld.test(p.at(-1)!)
   );
-}
+};
 
 export function normalizeEmailAddress(value: string): string | null {
-  if (typeof value !== 'string' || controlChars.test(value)) return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 254 || anyControlOrWhitespace.test(trimmed)) return null;
-  const lowered = trimmed.toLowerCase();
-  const at = lowered.indexOf('@');
-  if (at <= 0 || at !== lowered.lastIndexOf('@')) return null;
-  const local = lowered.slice(0, at);
-  const domain = lowered.slice(at + 1);
-  if (local.length > 64 || !local.split('.').every((segment) => localAtomPart.test(segment)))
-    return null;
-  return isValidEmailDomain(domain) ? `${local}@${domain}` : null;
+  if (typeof value !== 'string' || ctrl.test(value)) return null;
+  const s = value.trim().toLowerCase();
+  const at = s.indexOf('@');
+  if (!s || s.length > 254 || badChar.test(s) || at <= 0 || at !== s.lastIndexOf('@')) return null;
+  const [local, domain] = [s.slice(0, at), s.slice(at + 1)];
+  const ok = local.length <= 64 && local.split('.').every((p) => localAtom.test(p));
+  return ok && validDomain(domain) ? s : null;
 }
 
-export function normalizeSenderRule(
-  value: string,
-): { ok: true; rule: string; kind: 'address' | 'domain' } | { ok: false; error: string } {
-  if (typeof value !== 'string' || controlChars.test(value))
-    return { ok: false, error: invalidRule };
-  const trimmed = value.trim();
-  if (trimmed.includes('*'))
-    return {
-      ok: false,
-      error: 'Wildcards are not supported. Use an email address or @domain.com.',
-    };
-  if (trimmed.startsWith('@')) {
-    const domain = trimmed.slice(1).toLowerCase();
-    return isValidEmailDomain(domain)
-      ? { ok: true, rule: `@${domain}`, kind: 'domain' }
-      : { ok: false, error: 'Enter a valid domain rule such as @example.com.' };
+function parseRule(value: string): { rule: string; kind: 'address' | 'domain' } | null {
+  if (typeof value !== 'string' || ctrl.test(value)) return null;
+  const s = value.trim();
+  if (s.includes('*')) return null;
+  if (s.startsWith('@')) {
+    const d = s.slice(1).toLowerCase();
+    return validDomain(d) ? { rule: `@${d}`, kind: 'domain' } : null;
   }
-  const address = normalizeEmailAddress(angleAddress.exec(trimmed)?.[1] ?? trimmed);
-  return address ? { ok: true, rule: address, kind: 'address' } : { ok: false, error: invalidRule };
+  const addr = normalizeEmailAddress(angle.exec(s)?.[1] ?? s);
+  return addr ? { rule: addr, kind: 'address' } : null;
 }
 
-export function parseSenderEntries(raw: string): {
-  valid: Array<{ rule: string; kind: 'address' | 'domain' }>;
-  invalid: string[];
-} {
+export function parseSenderEntries(raw: string) {
   const valid = new Map<string, 'address' | 'domain'>();
   const invalid = new Set<string>();
-  for (const segment of raw.match(/(?:"[^"]*"|<[^>]*>|[^,;\r\n])+/g) ?? []) {
-    const trimmed = segment.trim();
-    const tokens = normalizeSenderRule(trimmed).ok ? [trimmed] : trimmed.split(/\s+/);
-    for (const token of tokens.filter(Boolean)) {
-      const normalized = normalizeSenderRule(token);
-      if (normalized.ok) valid.set(normalized.rule, normalized.kind);
-      else invalid.add(token);
+  for (const seg of raw.match(/(?:"[^"]*"|<[^>]*>|[^,;\r\n])+/g) ?? []) {
+    const s = seg.trim();
+    for (const tok of (parseRule(s) ? [s] : s.split(/\s+/)).filter(Boolean)) {
+      const p = parseRule(tok);
+      if (p) valid.set(p.rule, p.kind);
+      else invalid.add(tok);
     }
   }
-  return {
-    valid: [...valid].map(([rule, kind]) => ({ rule, kind })),
-    invalid: [...invalid],
-  };
+  return { valid: [...valid].map(([rule, kind]) => ({ rule, kind })), invalid: [...invalid] };
 }
 
-function matchRuleList(address: string, rules: string[]): string | null {
-  const domainRule = address.slice(address.indexOf('@'));
-  let domainMatch: string | null = null;
-  for (const entry of rules) {
-    const normalized = normalizeSenderRule(entry);
-    if (!normalized.ok) continue;
-    if (normalized.kind === 'address' && normalized.rule === address) return normalized.rule;
-    if (normalized.kind === 'domain' && normalized.rule === domainRule && domainMatch === null)
-      domainMatch = normalized.rule;
-  }
-  return domainMatch;
-}
-
-export function classifyEmailSender(
-  input: string,
-  policy: EmailSenderPolicy,
-): EmailSenderClassification {
+export function classifyEmailSender(input: string, policy: EmailSenderPolicy) {
   const address = normalizeEmailAddress(input);
-  if (!address) return { kind: 'invalid', reason: 'invalid_from' };
-  for (const entry of policy.ownerEmails) {
-    const owner = normalizeEmailAddress(entry);
-    if (owner && owner === address) return { kind: 'owner', address, matchedRule: owner };
-  }
-  if (policy.mode === 'denylist') {
-    const blocked = matchRuleList(address, policy.denylist);
-    if (blocked !== null)
-      return { kind: 'blocked', address, reason: 'on_denylist', matchedRule: blocked };
-    return { kind: 'external_allowed', address, matchedRule: null };
-  }
-  const allowed = matchRuleList(address, policy.allowlist);
-  if (allowed !== null) return { kind: 'external_allowed', address, matchedRule: allowed };
-  return { kind: 'blocked', address, reason: 'not_on_allowlist', matchedRule: null };
+  if (!address) return { kind: 'invalid' as const, reason: 'invalid_from' as const };
+  if (policy.ownerEmails.some((o) => normalizeEmailAddress(o) === address))
+    return { kind: 'owner' as const, address };
+  const deny = policy.mode === 'denylist';
+  const dom = address.slice(address.indexOf('@'));
+  const hit = (deny ? policy.denylist : policy.allowlist).some((e) => {
+    const p = parseRule(e);
+    return p && p.rule === (p.kind === 'address' ? address : dom);
+  });
+  const reason = deny ? ('on_denylist' as const) : ('not_on_allowlist' as const);
+  return hit === deny
+    ? { kind: 'blocked' as const, address, reason }
+    : { kind: 'external_allowed' as const, address };
 }
 
-export function extractSubaddressTag(
-  recipients: string[],
-  mailboxAddress: string,
-): string | undefined {
-  const mailbox = normalizeEmailAddress(mailboxAddress);
-  if (!mailbox) return undefined;
-  const mailboxAt = mailbox.indexOf('@');
-  const mailboxLocal = mailbox.slice(0, mailboxAt);
-  const mailboxDomain = mailbox.slice(mailboxAt + 1);
-  for (const recipient of recipients) {
-    const address = normalizeEmailAddress(angleAddress.exec(recipient.trim())?.[1] ?? recipient);
-    if (!address) continue;
-    const at = address.indexOf('@');
-    const local = address.slice(0, at);
-    const domain = address.slice(at + 1);
-    if (domain !== mailboxDomain) continue;
+export function extractSubaddressTag(recipients: string[], mailboxAddress: string) {
+  const mb = normalizeEmailAddress(mailboxAddress);
+  if (!mb) return undefined;
+  const [mLocal, mDom] = mb.split('@');
+  for (const r of recipients) {
+    const addr = normalizeEmailAddress(angle.exec(r.trim())?.[1] ?? r);
+    const [local = '', dom] = addr?.split('@') ?? [];
     const plus = local.indexOf('+');
-    if (plus <= 0) continue;
-    const base = local.slice(0, plus);
-    const tag = local.slice(plus + 1);
-    if (base === mailboxLocal && tag) return tag;
+    if (dom === mDom && plus > 0 && local.slice(0, plus) === mLocal)
+      return local.slice(plus + 1) || undefined;
   }
   return undefined;
 }
 
 export function replySubject(subject: string): string {
-  let clean = subject.replace(/\s+/g, ' ').trim();
-  while (subjectPrefix.test(clean)) clean = clean.replace(subjectPrefix, '').trim();
-  return clean ? `Re: ${clean}` : 'Re:';
+  let s = subject.replace(/\s+/g, ' ').trim();
+  while (subjPrefix.test(s)) s = s.replace(subjPrefix, '').trim();
+  return s ? `Re: ${s}` : 'Re:';
 }

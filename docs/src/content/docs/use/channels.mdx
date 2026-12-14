@@ -33,7 +33,7 @@ Nod uses your conversation language for pairing notices and private-step guidanc
 
 The QR connection does not need a Meta developer account, an API token, or a public callback address. It uses Baileys, an unofficial WhatsApp client, so there's a small risk of account restrictions, and a WhatsApp update can break the connection for a while. Nod only messages you. A separate bot number keeps your own chats safe. Check the WhatsApp terms before you connect.
 
-Replies keep their bold text, lists, links, quotes, and code. On Telegram and WhatsApp, a table arrives as one short labelled list per row. On Telegram, names of `.md`, `.py`, `.sh`, `.java`, `.zip`, and `.mov` files show as code, so they don't open as web links. On WhatsApp, a literal `*`, `_`, or `~` pair shows as code, so it doesn't turn into formatting. A long Telegram or WhatsApp reply arrives as several messages. Email replies arrive as `multipart/alternative` messages with plain text and clean light and dark HTML, keeping headings, lists, links, tables, quotes, and code. If a file doesn't arrive, open Nod to get it. When the model can't write a required notice, even on a second try, that channel message stays blocked and isn't retried later.
+Replies keep their bold text, lists, links, quotes, and code. On Telegram and WhatsApp, a table arrives as one short labelled list per row. On Telegram, names of `.md`, `.py`, `.sh`, `.java`, `.zip`, and `.mov` files show as code, so they don't open as web links. On WhatsApp, a literal `*`, `_`, or `~` pair shows as code, so it doesn't turn into formatting. A long Telegram or WhatsApp reply arrives as several messages. Email replies arrive as `multipart/alternative` messages with plain text and clean light and dark HTML, keeping headings, lists, links, quotes, and code. If a file doesn't arrive, open Nod to get it. When the model can't write a required notice, even on a second try, that channel message stays blocked and isn't retried later.
 
 ## Set up a channel
 
@@ -102,80 +102,55 @@ Connect a dedicated email mailbox for Nod over IMAP and SMTP. Use a mailbox set 
 
 <Steps>
 
-1. Under **Inbound mailbox (IMAP)**, enter the dedicated **Mailbox address**, **IMAP host**, **Port**, **Security** (`TLS`, `STARTTLS`, or `None`), **Username**, and **Password**. Open **Advanced options** to change the **Mailbox folder** (default `INBOX`) or **Max outbound email size (MB)** (1 to 100 MB, default 20 MB).
-2. Under **Outbound sending (SMTP)**, choose **Send through the same mail server** or **Use a separate SMTP relay**.
-3. Under **Who can email Nod**, enter **Your email address**. Open **Add more senders or change sender policy** to add more owner addresses or configure **Other senders**.
-4. Select **Verify & connect**. Nod tests both the IMAP and SMTP connections before saving your settings encrypted. The check fails if the mailbox folder is read-only, because Nod must remove handled mail from it.
+1. Enter the dedicated **Mailbox address**, **IMAP host**, **Port**, **Security** (`TLS`, `STARTTLS`, or `None`), **Username**, and **Password**.
+2. Open **SMTP & advanced** if you want a separate SMTP relay, custom **SMTP port**, **From display name**, **From address**, **Reply-To**, **Mailbox folder** (default `INBOX`), or **Max outbound size (MB)** (1 to 100 MB, default 20 MB).
+3. Enter **Your email addresses** (exact addresses, comma-separated) and choose how **Other senders** are handled (`Allowlist` or `Denylist`).
+4. Select **Verify & connect**. Nod tests both IMAP and SMTP before saving your settings encrypted. The check fails if the mailbox folder is read-only, because Nod removes handled mail from it.
 
 </Steps>
 
 ### Zero-persistence mailbox
 
-Nod treats the mailbox as transient transport, not long-term storage. After Nod's database saves an email, or already has it, Nod removes it from the mailbox with RFC 4315 `UID EXPUNGE` so only that message is removed. If the server refuses to delete it, Nod continues with the next email and shows the server's reason as an error on **Channels**.
+Nod treats the mailbox as transient transport, not long-term storage. After Nod's database saves an email, or already has it, Nod removes it from the mailbox with RFC 4315 `UID EXPUNGE` so only that message is removed. If the server refuses to delete it, Nod continues with the next email and shows the server's reason on **Channels**.
 
 Nod checks on each connection whether your IMAP server advertises `UIDPLUS`. Without it, Nod never issues a mailbox-wide `EXPUNGE`. Instead, it marks only the handled message as `\Deleted` and `\Seen`, and **Manage Email** notes that handled emails are marked deleted, not removed.
 
-Rejected emails stay in the mailbox and Nod doesn't delete them. These are emails from senders that aren't allowed, emails whose sender authentication is missing or failed, automated mail, and emails over the size limits. Nod tracks `UIDVALIDITY` and the last handled UID, so it skips rejected mail on later checks instead of looping. If `UIDVALIDITY` changes, Nod reads the mailbox again from the start; emails it already saved count as duplicates and are removed without a second turn. If Nod stops or loses the connection before the database saves an email, the email stays in the mailbox and Nod tries again on the next check.
+Rejected emails stay in the mailbox unread. These are emails from blocked senders, emails whose sender authentication is missing or failed, automated mail, and emails over the size limits. Nod tracks `UIDVALIDITY` and the last handled UID so it skips rejected mail on later checks instead of looping. If `UIDVALIDITY` changes, Nod scans again from the start; emails it already saved count as duplicates and are removed without a second turn. If Nod stops or loses the connection before saving an email, the email stays in the mailbox and Nod tries again on the next check.
 
 ### Separate SMTP relay and Sent folder behavior
 
-Choose how Nod sends replies under **Outbound sending (SMTP)**:
+By default, Nod reuses your IMAP server and login over SMTP, replacing a leading `imap.` host prefix with `smtp.` (port 587 with `STARTTLS`). To use a separate relay, open **SMTP & advanced** and enter an **SMTP host**. Leave **SMTP username** blank for unauthenticated local relays. When **From address** differs from your inbound **Mailbox address**, Nod sets `Reply-To` back to the inbound mailbox unless you override **Reply-To**.
 
-- **Send through the same mail server** reuses your IMAP login over SMTP. The SMTP host is your IMAP host, with a leading `imap.` changed to `smtp.`, so `imap.example.com` becomes `smtp.example.com`. The default is port 587 with `STARTTLS`. Open **Customize SMTP port or From name** to change the **SMTP port**, **Security**, or **From display name**.
-- **Use a separate SMTP relay** sends replies through another server or a local LAN relay. Turn off **Relay requires authentication** for trusted local relays that do not use a username and password. You can set a custom **From display name** and **From address**. When **From address** differs from your inbound **Mailbox address**, Nod automatically sets `Reply-To` back to the inbound mailbox so your replies return to the thread. Select **Edit** beside `Reply-To` to override it.
-
-Nod never runs IMAP `APPEND` to a `Sent` folder. Some mail providers, such as Gmail, iCloud, Fastmail, and Outlook/Exchange, automatically save server-side copies of SMTP submissions into `Sent`. If you want strict zero-`Sent` accumulation, use a dedicated transactional SMTP relay or a mail server such as Postfix or Mailcow that does not auto-copy submitted mail.
-
-![Mail servers configuration with an IMAP mailbox, a separate authenticated SMTP relay, and automatic Reply-To routing.](../../../assets/screens/email-setup-relay-light.png)
+Nod never runs IMAP `APPEND` to a `Sent` folder. Some mail providers (Gmail, iCloud, Fastmail, Outlook/Exchange) automatically save server-side copies of SMTP submissions into `Sent`. For strict zero-`Sent` accumulation, use a transactional SMTP relay or a mail server that does not auto-copy submitted mail.
 
 ### Owner addresses and other senders
 
 Nod separates authenticated owner chat from external mail:
 
-- **Your email addresses** (exact email addresses only, no domain rules) get authenticated two-way chat with Nod. Mail from these addresses counts as your words, can approve actions, and receives email replies from Nod. Nod matches owner addresses exactly, so add any plus-address alias you send from (such as `you+work@example.com`) explicitly. An owner address can't be Nod's mailbox address or its **From address**, so Nod never reads its own replies as your words.
-- **Other senders** arrive strictly as untrusted external email. They never count as your words, never approve actions, and never receive automatic external replies from Nod. Instead, Nod notifies you in the Nod app and in your last-used chat channel (or at your primary owner email address if you haven't written from Telegram or WhatsApp). Nod never sends `Reply-All`, CC, or BCC to external recipients.
+- **Your email addresses** (exact addresses only, no domain rules) get authenticated two-way chat with Nod. Mail from these addresses counts as your words, can approve actions, and receives email replies. Add any plus-address alias you send from explicitly. An owner address can't be Nod's mailbox address or **From address**.
+- **Other senders** arrive strictly as untrusted external email. They never count as your words, never approve actions, and never receive automatic external replies. Nod notifies you in the app and in your last-used chat channel (or your primary owner email address). Nod never sends `Reply-All`, CC, or BCC to external recipients.
 
-Under **Other senders**, choose between two modes:
+Under **Other senders**, choose **Allowlist** (default, fail-closed: only listed senders can reach Nod) or **Denylist** (opt-in: anyone except blocked senders can reach Nod as untrusted mail). Both lists accept comma-separated exact addresses and `@domain.com` rules (no wildcards), and Nod stores allowlist and denylist separately.
 
-- **Allowlist** (default, fail-closed): only listed senders can reach Nod. All other non-owner senders are rejected.
-- **Denylist** (opt-in): anyone except blocked senders can reach Nod as untrusted mail.
-
-Both lists accept exact email addresses and `@domain.com` rules (wildcards are not supported). Nod persists your allowlist and denylist separately, so switching modes never leaks entries between lists. Use **Test an address** to check how Nod classifies any address before saving.
-
-To change owner addresses or sender rules later without re-entering mail passwords, open **Manage Email** and select **Edit senders**. Changes apply right away. Open **Mail servers** to edit IMAP or SMTP settings. Leave a password blank to keep the saved one. If you change the host or the username, enter the password again.
-
-![Edit senders dialog with owner addresses, allowlist and denylist modes, exact address and domain chips, and a live address check.](../../../assets/screens/email-sender-policy-light.png)
+To update owner addresses or sender rules later without re-entering mail passwords, open **Manage Email** and expand **Edit senders**. Expand **Mail servers** to edit IMAP or SMTP settings; leave a password blank to keep the saved one while the host and username stay the same.
 
 ### Sender authentication and loop protection
 
-Before accepting any email, Nod checks the RFC 8601 `Authentication-Results` headers above the first `Received` header against the single parsed `From` address. Headers below the first `Received` header are never trusted. Mail passes when one of these aligned checks passes:
+Before accepting any email, Nod checks RFC 8601 `Authentication-Results` headers above the first `Received` header against the single parsed `From` address (headers below the first `Received` header are never trusted). Mail passes when an aligned `dmarc=pass`, `dkim=pass` (without `dmarc=fail`), `spf=pass` (without `dmarc=fail` or `dkim=fail`), or same-server `auth=pass` (`smtp.auth` matching `From`, without `dmarc=fail`) check passes. If `EMAIL_TRUSTED_AUTHSERV_ID` is set, the header's `authserv-id` must match it. When no trusted header passes (for example on same-server LMTP delivery), Nod verifies an aligned RFC 6376 `DKIM-Signature` covering `From` without `l=` truncation against DNS, retrying temporary DNS failures for up to one hour. For isolated local relays without auth headers or DKIM, set `EMAIL_ALLOW_UNAUTHENTICATED_LOCAL=true` in [Configuration](/deploy/configuration/#channels).
 
-- `dmarc=pass` with `header.from` absent or aligned with the `From` domain.
-- `dkim=pass` with `header.d` or `header.i` aligned with the `From` domain and no `dmarc=fail`.
-- `spf=pass` with `smtp.mailfrom` aligned with the `From` domain and no `dmarc=fail` or `dkim=fail`.
-- `auth=pass` with `smtp.auth` matching the normalized `From` address on same-server MSA submission and no `dmarc=fail`.
-
-If `EMAIL_TRUSTED_AUTHSERV_ID` is configured, Nod also requires the header's `authserv-id` to match it. If no trusted pass applies, a trusted `dmarc=fail` rejects the email. When no trusted header passes (for example on same-server Mailcow submissions, where an internal LMTP `Received` header sits above `Authentication-Results`), Nod cryptographically verifies an aligned RFC 6376 `DKIM-Signature` (covering `From`, without `l=` body-length truncation) against DNS `<selector>._domainkey.<domain>`. If that DNS lookup fails temporarily, the email stays in the mailbox and Nod tries again for up to one hour while later emails continue to arrive. Unauthenticated, forged, or misaligned emails fail closed and never enter your owner path. For isolated local mail relays that write neither `Authentication-Results` nor DKIM signatures, a server operator can set `EMAIL_ALLOW_UNAUTHENTICATED_LOCAL=true` in [Configuration](/deploy/configuration/#channels).
-
-Nod also rejects messages with more than one `From` address, and automated mail: bounces and delivery reports (`Return-Path: <>` or a `delivery-status` report), an `Auto-Submitted` value other than `no`, `Precedence: bulk`, `junk`, `list`, or `auto_reply`, `X-Autoreply: yes`, `X-Auto-Response-Suppress: All`, `X-Loop: nod`, and echoes of its own outbound message IDs. Nod accepts at most 5 emails from one external sender and 20 external emails in total in 10 minutes. It counts accepted emails in memory, so the count starts again after a restart, a reconnect or a settings save. It checks this limit before it downloads the message. Inbound messages larger than 55 MB are rejected from IMAP metadata before download.
+Nod also rejects multi-`From` messages, bounces (`Return-Path: <>` or `delivery-status` reports), `Auto-Submitted` values other than `no`, `Precedence: bulk`/`junk`/`list`/`auto_reply`, `X-Autoreply: yes`, `X-Auto-Response-Suppress: All`, `X-Loop: nod`, and echoes of its own outbound message IDs. External mail is rate-limited in memory to 5 per sender and 20 total per 10 minutes before download. Inbound messages over 55 MB are rejected from IMAP metadata before download.
 
 ### Threading, subjects, forwards, and formatting
 
-Nod threads replies using RFC 5322 `Message-ID`, `In-Reply-To`, `References`, and normalized `Re:` subjects. Messages Nod starts on its own, such as scheduled updates or notifications, start new threads. Their subject is the first line of the message, or "Update from Nod" when the message has no text.
+Nod threads replies using `Message-ID`, `In-Reply-To`, `References`, and `Re:` subjects. Proactive messages start new threads using their first line (or "Update from Nod"). A plus-addressed mailbox recipient (`nod+tag@example.com`) passes `+tag` as untrusted context.
 
-If you address a message to a plus-addressed variant of Nod's mailbox (such as `nod+invoices@example.com`), Nod passes the `+tag` as untrusted context for that turn.
+Only text you wrote counts as your words. Nod strips quoted lines, reply headers, HTML quote blocks, hidden HTML, invisible characters, signature delimiters (`-- `), mobile signatures, and forwarded sections. Forwarded sections and attached `message/rfc822` emails reach Nod only as untrusted content.
 
-Only the text you wrote counts as your words. Your words end at the first reply header ("On … wrote:" or a `From:` and `Sent:` block), at the quoted part of an HTML email, at a signature delimiter (`-- `), or at a forward marker. Nothing below that point counts as your words, also text you write between quoted lines. Nod removes quoted lines that start with `>`, hidden HTML content, invisible characters, and a mobile signature line such as "Sent from my iPhone". A forwarded section, or a forwarded email attached to your message, reaches Nod only as untrusted content, never as your words or as approval.
-
-Outbound replies use `multipart/alternative`. The plain-text part is the Markdown source of the reply, and the HTML part, with light and dark styles, is rendered from it. Files are sent as standard attachments. **Max outbound email size (MB)** limits each reply. Nod estimates the size conservatively from twice the text and HTML size, an allowance for headers, and the base64 size of each file, so about 14 MB of files fit at the default 20 MB. A file that doesn't fit stays in Nod, and the reply notes it. If the reply text alone is over the limit, Nod doesn't send the reply, and the error states the estimated size and the limit.
+Outbound replies send `multipart/alternative` (Markdown plain text plus light/dark HTML) and attachments within **Max outbound size (MB)**. Oversized attachments stay in Nod and are noted in the reply.
 
 ### Live status and recent rejections
 
-The Email card on **Channels** and the **Manage Email** panel show when the last email arrived and a privacy-safe summary of recent rejections by fixed reason (such as sender auth failed, not on allowlist, or rate limited). Nod keeps this summary in memory, so it starts again after a restart, a reconnect or a settings save. Neither displays email addresses, subjects, or message content. Select **Disconnect** in **Manage Email** to stop checking the mailbox and remove the saved credentials.
-
-![Channels page with Email connected alongside Telegram and WhatsApp, showing live arrival time and privacy-safe rejection counts.](../../../assets/screens/email-channels-light.png)
-
-![Manage Email dialog showing connected IMAP and separate SMTP relay details, sender policy summary, and recent activity.](../../../assets/screens/email-manage-light.png)
+The Email card on **Channels** and **Manage Email** show when the last email arrived and a privacy-safe rejection count by fixed reason (in memory, with no addresses, subjects, or content). Select **Disconnect** in **Manage Email** to stop checking the mailbox and remove saved credentials.
 
 </TabItem>
 </Tabs>

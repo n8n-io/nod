@@ -11,14 +11,6 @@ export interface ChannelSetupVerifier {
   register?(provider: ChannelProvider, configuration: ChannelSetupConfiguration): Promise<void>;
   unregister?(provider: ChannelProvider, environment: Record<string, string>): Promise<void>;
 }
-export interface ChannelSetupCheck {
-  ok: boolean;
-  detail?: string;
-}
-export interface ChannelSetupChecks {
-  imap?: ChannelSetupCheck;
-  smtp?: ChannelSetupCheck;
-}
 export class ChannelSetupFailure extends Error {
   constructor(
     readonly reason:
@@ -30,7 +22,6 @@ export class ChannelSetupFailure extends Error {
       | 'server_managed'
       | 'pairing_unavailable',
     readonly details?: string,
-    readonly checks?: ChannelSetupChecks,
   ) {
     super(reason);
   }

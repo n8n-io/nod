@@ -15,13 +15,15 @@ import type {
   ChannelProvider,
   ChannelSetupSummary,
   ChannelLinkStatus,
+  EmailChannelSummary,
 } from '../shared/contracts.ts';
 import {
   emailConfigError,
   emailConfigFromEnvironment,
   emailConfigSummary,
+  emailEnvKeys,
 } from '../shared/email-config.ts';
-import { emailSecurityModes, emailSenderModes } from '../shared/email-policy.ts';
+import { emailSenderModes } from '../shared/email-policy.ts';
 import type { CredentialKeyStore } from '../ports/key-store.ts';
 import type { ChannelPairingRequest } from '../ports/messaging.ts';
 
@@ -85,11 +87,10 @@ export function channelConnectionObservations(
           : 'setup_pending';
   const emailState: ChannelConnectionObservation['state'] = !email?.enabled
     ? 'disabled'
-    : managed.email && !managedConfigurationReady('email', managed.email)
-      ? 'setup_pending'
-      : email.mode === 'imap_smtp'
-        ? 'connected'
-        : 'setup_pending';
+    : email.mode === 'imap_smtp' &&
+        (!managed.email || managedConfigurationReady('email', managed.email))
+      ? 'connected'
+      : 'setup_pending';
   return [
     { channel: 'telegram', state: telegramState },
     { channel: 'whatsapp', state: whatsappState },
@@ -97,39 +98,21 @@ export function channelConnectionObservations(
   ];
 }
 
-const emailSummarySchema = z.object({
-  address: z.string().min(1).max(320),
-  imapHost: z.string().min(1).max(255),
-  imapPort: z.number().int().min(1).max(65535),
-  imapSecurity: z.enum(emailSecurityModes),
-  imapUser: z.string().min(1).max(320),
-  imapFolder: z.string().min(1).max(255),
-  smtpSeparate: z.boolean(),
-  smtpHost: z.string().min(1).max(255),
-  smtpPort: z.number().int().min(1).max(65535),
-  smtpSecurity: z.enum(emailSecurityModes),
-  smtpAuth: z.boolean(),
-  smtpUser: z.string().min(1).max(320).optional(),
-  fromName: z.string().max(200),
-  fromAddress: z.string().min(1).max(320),
-  replyTo: z.string().min(1).max(320).optional(),
-  maxOutboundMb: z.number().int().min(1).max(100),
-  ownerEmails: z.array(z.string().min(1).max(320)).max(50),
-  senderMode: z.enum(emailSenderModes),
-  allowlist: z.array(z.string().min(1).max(320)).max(200),
-  denylist: z.array(z.string().min(1).max(320)).max(200),
-  trustedAuthservId: z.string().min(1).max(255).optional(),
-  allowUnauthenticatedLocal: z.boolean().optional(),
-});
-
+const emailText = () => z.string().min(1).max(320);
 const emailPolicySchema = z
   .object({
-    ownerEmails: z.array(z.string().max(320)).min(1).max(50),
+    ownerEmails: z.array(emailText()).min(1).max(50),
     senderMode: z.enum(emailSenderModes),
-    allowlist: z.array(z.string().max(320)).max(200),
-    denylist: z.array(z.string().max(320)).max(200),
+    allowlist: z.array(emailText()).max(200),
+    denylist: z.array(emailText()).max(200),
   })
   .strict();
+const emailSummarySchema = z.custom<EmailChannelSummary>(
+  (v) =>
+    Boolean(v && typeof v === 'object') &&
+    emailPolicySchema.passthrough().safeParse(v).success &&
+    typeof (v as EmailChannelSummary).address === 'string',
+);
 
 const summarySchema = z.object({
   provider: providerSchema,
@@ -202,33 +185,7 @@ const fields: Record<ChannelProvider, Set<string>> = {
     'WHATSAPP_PAIRING_CODE_HASH',
     'WHATSAPP_PAIRING_EXPIRES_AT',
   ]),
-  email: new Set([
-    'EMAIL_ENABLED',
-    'EMAIL_ADDRESS',
-    'EMAIL_IMAP_HOST',
-    'EMAIL_IMAP_PORT',
-    'EMAIL_IMAP_SECURITY',
-    'EMAIL_IMAP_USER',
-    'EMAIL_IMAP_PASSWORD',
-    'EMAIL_IMAP_FOLDER',
-    'EMAIL_SMTP_SEPARATE',
-    'EMAIL_SMTP_HOST',
-    'EMAIL_SMTP_PORT',
-    'EMAIL_SMTP_SECURITY',
-    'EMAIL_SMTP_AUTH',
-    'EMAIL_SMTP_USER',
-    'EMAIL_SMTP_PASSWORD',
-    'EMAIL_FROM_NAME',
-    'EMAIL_FROM_ADDRESS',
-    'EMAIL_REPLY_TO',
-    'EMAIL_MAX_OUTBOUND_MB',
-    'EMAIL_OWNER_ADDRESSES',
-    'EMAIL_SENDER_MODE',
-    'EMAIL_ALLOWLIST',
-    'EMAIL_DENYLIST',
-    'EMAIL_TRUSTED_AUTHSERV_ID',
-    'EMAIL_ALLOW_UNAUTHENTICATED_LOCAL',
-  ]),
+  email: new Set(emailEnvKeys),
 };
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
   const managed: Partial<Record<ChannelProvider, Record<string, string>>> = {};
@@ -558,19 +515,18 @@ export async function createChannelSettings(
     const saved = await savedRow('email');
     if (!saved || !input || typeof input !== 'object') return input;
     const next: Record<string, unknown> = { ...input };
-    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
     for (const leg of ['imap', 'smtp'] as const) {
-      const prefix = `EMAIL_${leg.toUpperCase()}`;
-      const password = saved.configured[`${prefix}_PASSWORD`];
-      const host = text(next[`${leg}Host`]).toLowerCase();
+      const p = `EMAIL_${leg.toUpperCase()}`;
+      const host = str(next[`${leg}Host`]).toLowerCase();
+      const sameHost = host && host === str(saved.configured[`${p}_HOST`]).toLowerCase();
       if (
         !next[`${leg}Password`] &&
-        password &&
-        host &&
-        host === text(saved.configured[`${prefix}_HOST`]).toLowerCase() &&
-        text(next[`${leg}User`]) === text(saved.configured[`${prefix}_USER`])
+        sameHost &&
+        str(next[`${leg}User`]) === str(saved.configured[`${p}_USER`])
       )
-        next[`${leg}Password`] = password;
+        if (saved.configured[`${p}_PASSWORD`])
+          next[`${leg}Password`] = saved.configured[`${p}_PASSWORD`];
     }
     return next;
   }
@@ -581,31 +537,30 @@ export async function createChannelSettings(
       throw new ChannelSetupFailure('invalid_input', 'Check the owner addresses and sender lists.');
     return exclusive(async () => {
       if (managed.email) throw new ChannelSetupFailure('server_managed');
-      const current = await savedRow('email');
-      if (!current) throw new ChannelSetupFailure('pairing_unavailable');
+      const cur = await savedRow('email');
+      if (!cur) throw new ChannelSetupFailure('pairing_unavailable');
+      const d = parsed.data;
       const configured = {
-        ...current.configured,
-        EMAIL_OWNER_ADDRESSES: parsed.data.ownerEmails.join(','),
-        EMAIL_SENDER_MODE: parsed.data.senderMode,
-        EMAIL_ALLOWLIST: parsed.data.allowlist.join(','),
-        EMAIL_DENYLIST: parsed.data.denylist.join(','),
+        ...cur.configured,
+        EMAIL_OWNER_ADDRESSES: d.ownerEmails.join(','),
+        EMAIL_SENDER_MODE: d.senderMode,
+        EMAIL_ALLOWLIST: d.allowlist.join(','),
+        EMAIL_DENYLIST: d.denylist.join(','),
       };
       const { config, missing } = emailConfigFromEnvironment(configured);
       if (!config) throw new ChannelSetupFailure('invalid_input', emailConfigError(missing));
       const summary = summarySchema.parse({
-        ...current.row.summary,
+        ...cur.row.summary,
         email: emailConfigSummary(config),
       });
-      const oldEnvironment = await environment();
+      const oldEnv = await environment();
       const ciphertext = seal(await encryptionKey(), owner, 'email', configured);
       try {
         await store.save({ provider: 'email', enabled: true, ciphertext, summary }, () =>
-          options.apply({ ...oldEnvironment, ...configured }),
+          options.apply({ ...oldEnv, ...configured }),
         );
       } catch (error) {
-        try {
-          await options.apply(oldEnvironment);
-        } catch {}
+        await options.apply(oldEnv).catch(() => {});
         throw error;
       }
       return { ok: true, channel: summary };
@@ -860,9 +815,6 @@ export async function createChannelSettings(
                     : error.details
                   : messages[error.reason]
                 : 'Channel settings could not be saved securely. Check the setup before retrying.',
-            ...(error instanceof ChannelSetupFailure && error.checks
-              ? { checks: error.checks }
-              : {}),
           });
       });
       scope.get('/api/channel-settings', status);

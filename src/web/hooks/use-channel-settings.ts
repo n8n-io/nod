@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChannelProvider, ChannelSetupSummary } from '../../shared/contracts';
-import { api, ApiError, errorMessage, type ChannelChecks } from '../lib/api';
-import type { EmailChannelInput, EmailSenderPolicyDraft } from '../lib/email-channel';
+import { api, errorMessage } from '../lib/api';
 import type { ChannelResponse, ChannelSettings } from '../lib/secondary-pages';
 
 type SetupResult = { channel: ChannelSetupSummary; pairingUrl?: string };
@@ -37,7 +36,6 @@ export function useChannelSettings({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pairingUrl, setPairingUrl] = useState<string | null>(null);
-  const [emailChecks, setEmailChecks] = useState<ChannelChecks | null>(null);
   const request = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
   const telegram = settings?.channels.find((item) => item.provider === 'telegram');
@@ -105,7 +103,7 @@ export function useChannelSettings({
     );
     setData((current) => {
       if (!current) return current;
-      const previous = current.channels.find((item) => item.provider === channel.provider);
+      const prev = current.channels.find((i) => i.provider === channel.provider);
       return {
         ...current,
         error: null,
@@ -115,12 +113,10 @@ export function useChannelSettings({
             provider: channel.provider,
             status: channel.enabled ? 'configured' : 'disabled',
             missing: [],
-            ...(channel.enabled && previous?.lastMessageAt !== undefined
-              ? { lastMessageAt: previous.lastMessageAt }
+            ...(channel.enabled && prev?.lastMessageAt !== undefined
+              ? { lastMessageAt: prev.lastMessageAt }
               : {}),
-            ...(channel.enabled && previous?.diagnostics
-              ? { diagnostics: previous.diagnostics }
-              : {}),
+            ...(channel.enabled && prev?.diagnostics ? { diagnostics: prev.diagnostics } : {}),
           },
         ],
       };
@@ -130,7 +126,7 @@ export function useChannelSettings({
   async function perform(
     path: string,
     init: RequestInit,
-    failed: (message: string, signal: AbortSignal, cause: unknown) => Promise<unknown> | void,
+    failed: (message: string, signal: AbortSignal) => Promise<unknown> | void,
   ) {
     if (action.current) return;
     const current = new AbortController();
@@ -145,22 +141,28 @@ export function useChannelSettings({
       accept(result.channel);
       return result;
     } catch (cause) {
-      if (!current.signal.aborted) await failed(errorMessage(cause), current.signal, cause);
+      if (!current.signal.aborted) await failed(errorMessage(cause), current.signal);
     } finally {
       if (action.current === current) action.current = null;
       if (!current.signal.aborted) setBusy(false);
     }
   }
 
-  async function save(provider: ChannelProvider, body: object) {
+  async function save(
+    provider: ChannelProvider,
+    body: object,
+    suffix = '',
+    method: 'PUT' | 'PATCH' = 'PUT',
+  ) {
     if (action.current) return { ok: false };
     setError('');
     let latest: ChannelSetupSummary | undefined;
     const result = await perform(
-      `/api/channel-settings/${provider}`,
-      { method: 'PUT', body: JSON.stringify(body) },
+      `/api/channel-settings/${provider}${suffix}`,
+      { method, body: JSON.stringify(body) },
       async (message, signal) => {
-        latest = (await load())?.channels.find((item) => item.provider === provider);
+        if (method === 'PUT')
+          latest = (await load())?.channels.find((item) => item.provider === provider);
         if (!signal.aborted) setError(message);
       },
     );
@@ -169,38 +171,6 @@ export function useChannelSettings({
       void load();
     }
     return { ok: Boolean(result), channel: result?.channel ?? latest };
-  }
-
-  async function saveEmail(body: EmailChannelInput) {
-    if (action.current) return false;
-    setError('');
-    setEmailChecks(null);
-    const result = await perform(
-      '/api/channel-settings/email',
-      { method: 'PUT', body: JSON.stringify(body) },
-      async (message, signal, cause) => {
-        await load();
-        if (signal.aborted) return;
-        setError(message);
-        setEmailChecks(cause instanceof ApiError ? (cause.checks ?? null) : null);
-      },
-    );
-    if (result) void load();
-    return Boolean(result);
-  }
-
-  async function patchEmailPolicy(body: EmailSenderPolicyDraft) {
-    if (action.current) return false;
-    setError('');
-    const result = await perform(
-      '/api/channel-settings/email/policy',
-      { method: 'PATCH', body: JSON.stringify(body) },
-      (message, signal) => {
-        if (!signal.aborted) setError(message);
-      },
-    );
-    if (result) void load();
-    return Boolean(result);
   }
 
   async function pairingLink(provider: ChannelProvider) {
@@ -256,12 +226,8 @@ export function useChannelSettings({
     busy,
     pairingUrl,
     setPairingUrl,
-    emailChecks,
-    setEmailChecks,
     load,
     save,
-    saveEmail,
-    patchEmailPolicy,
     pairingLink,
     remove,
     reconnect,

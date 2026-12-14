@@ -5,192 +5,128 @@ import {
   emailSenderModes,
   normalizeEmailAddress,
   parseSenderEntries,
-  type EmailSecurityMode,
-  type EmailSenderMode,
 } from './email-policy.ts';
 
-export interface EmailConfig {
-  address: string;
-  imapHost: string;
-  imapPort: number;
-  imapSecurity: EmailSecurityMode;
-  imapUser: string;
+export interface EmailConfig extends Omit<EmailChannelSummary, 'allowUnauthenticatedLocal'> {
   imapPassword: string;
-  imapFolder: string;
-  smtpSeparate: boolean;
-  smtpHost: string;
-  smtpPort: number;
-  smtpSecurity: EmailSecurityMode;
-  smtpAuth: boolean;
-  smtpUser?: string;
   smtpPassword?: string;
-  fromName: string;
-  fromAddress: string;
-  replyTo?: string;
-  maxOutboundMb: number;
-  ownerEmails: string[];
-  senderMode: EmailSenderMode;
-  allowlist: string[];
-  denylist: string[];
-  trustedAuthservId?: string;
   allowUnauthenticatedLocal: boolean;
 }
 
-const controlChars = /[\u0000-\u001f\u007f]/;
-const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
-const maxValueLength = 8192;
+export const emailEnvKeys =
+  'EMAIL_ENABLED EMAIL_ADDRESS EMAIL_IMAP_HOST EMAIL_IMAP_PORT EMAIL_IMAP_SECURITY EMAIL_IMAP_USER EMAIL_IMAP_PASSWORD EMAIL_IMAP_FOLDER EMAIL_SMTP_SEPARATE EMAIL_SMTP_HOST EMAIL_SMTP_PORT EMAIL_SMTP_SECURITY EMAIL_SMTP_AUTH EMAIL_SMTP_USER EMAIL_SMTP_PASSWORD EMAIL_FROM_NAME EMAIL_FROM_ADDRESS EMAIL_REPLY_TO EMAIL_MAX_OUTBOUND_MB EMAIL_OWNER_ADDRESSES EMAIL_SENDER_MODE EMAIL_ALLOWLIST EMAIL_DENYLIST EMAIL_TRUSTED_AUTHSERV_ID EMAIL_ALLOW_UNAUTHENTICATED_LOCAL'.split(
+    ' ',
+  );
 
-function emailHost(value: string): string | null {
-  const unwrapped = /^\[.*\]$/.test(value) ? value.slice(1, -1) : value;
-  if (isIP(unwrapped)) return unwrapped;
-  return value.length <= 253 && value.split('.').every((label) => hostLabel.test(label))
-    ? value
-    : null;
-}
+const ctrl = /[\u0000-\u001f\u007f]/;
+const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const host = (v: string) => {
+  const u = /^\[.*\]$/.test(v) ? v.slice(1, -1) : v;
+  return isIP(u) ? u : v.length <= 253 && v.split('.').every((l) => label.test(l)) ? v : null;
+};
 
-export function emailConfigFromEnvironment(environment: Record<string, string | undefined>): {
+export function emailConfigFromEnvironment(env: Record<string, string | undefined>): {
   status: 'disabled' | 'setup_required' | 'configured';
   missing: string[];
   config?: EmailConfig;
 } {
-  if (environment.EMAIL_ENABLED !== 'true') return { status: 'disabled', missing: [] };
-  const missing = new Set(
-    Object.keys(environment).filter(
-      (name) => name.startsWith('EMAIL_') && (environment[name]?.length ?? 0) > maxValueLength,
-    ),
+  if (env.EMAIL_ENABLED !== 'true') return { status: 'disabled', missing: [] };
+  const bad = new Set(
+    Object.keys(env).filter((k) => k.startsWith('EMAIL_') && (env[k]?.length ?? 0) > 8192),
   );
-  const checked = <T>(name: string, value: T | null, fallback: T): T => {
-    if (value !== null) return value;
-    missing.add(name);
-    return fallback;
+  const ok = <T>(k: string, v: T | null, fb: T): T => (v !== null ? v : (bad.add(k), fb));
+  const raw = (k: string) => env[k]?.trim() ?? '';
+  const str = (k: string, max: number, fb = '', trim = true) => {
+    const v = (trim ? raw(k) : (env[k] ?? '')) || fb;
+    return ok(k, v && v.length <= max && !ctrl.test(v) ? v : null, '');
   };
-  const raw = (name: string) => environment[name]?.trim() ?? '';
-  const text = (name: string, max: number, fallback = '') => {
-    const value = raw(name) || fallback;
-    return checked(
-      name,
-      value && value.length <= max && !controlChars.test(value) ? value : null,
-      '',
-    );
+  const flag = (k: string, fb: boolean) => {
+    const v = raw(k) || String(fb);
+    return ok(k, v === 'true' ? true : v === 'false' ? false : null, fb);
   };
-  const secret = (name: string, fallback = '') => {
-    const value = environment[name] || fallback;
-    return checked(name, value && !controlChars.test(value) ? value : null, '');
+  const pick = <T extends string>(k: string, opts: readonly T[], fb: T) =>
+    ok(k, opts.find((o) => o === (raw(k) || fb)) ?? null, fb);
+  const int = (k: string, fb: number, max: number) => {
+    const v = raw(k) || String(fb);
+    return ok(k, /^\d+$/.test(v) && +v >= 1 && +v <= max ? +v : null, 0);
   };
-  const flag = (name: string, fallback: boolean) => {
-    const value = raw(name) || String(fallback);
-    return checked(name, value === 'true' ? true : value === 'false' ? false : null, fallback);
+  const addr = (k: string, fb: string | null) => {
+    const v = raw(k) ? normalizeEmailAddress(raw(k)) : fb;
+    return ok(k, v !== null && v.length <= 200 ? v : null, '');
   };
-  const choice = <T extends string>(name: string, options: readonly T[], fallback: T) =>
-    checked(name, options.find((option) => option === (raw(name) || fallback)) ?? null, fallback);
-  const integer = (name: string, fallback: number, max: number) => {
-    const value = raw(name) || String(fallback);
-    return checked(name, /^\d+$/.test(value) && +value >= 1 && +value <= max ? +value : null, 0);
-  };
-  const address = (name: string, fallback: string | null) => {
-    const value = raw(name) ? normalizeEmailAddress(raw(name)) : fallback;
-    return checked(name, value !== null && value.length <= 200 ? value : null, '');
-  };
-  const rules = (name: string, max: number) => {
-    const entries = parseSenderEntries(raw(name));
-    return checked(
-      name,
-      entries.invalid.length || entries.valid.length > max ? null : entries.valid,
-      [],
-    );
+  const list = (k: string) => {
+    const e = parseSenderEntries(raw(k));
+    return ok(k, e.invalid.length || e.valid.length > 200 ? null : e.valid.map((x) => x.rule), []);
   };
 
-  const mailbox = address('EMAIL_ADDRESS', null);
-  const imapHost = checked('EMAIL_IMAP_HOST', emailHost(raw('EMAIL_IMAP_HOST')), '');
-  const imapSecurity = choice('EMAIL_IMAP_SECURITY', emailSecurityModes, 'tls');
-  const imapPort = integer('EMAIL_IMAP_PORT', imapSecurity === 'tls' ? 993 : 143, 65535);
-  const imapUser = text('EMAIL_IMAP_USER', 320);
-  const imapPassword = secret('EMAIL_IMAP_PASSWORD');
+  const address = addr('EMAIL_ADDRESS', null);
+  const imapHost = ok('EMAIL_IMAP_HOST', host(raw('EMAIL_IMAP_HOST')), '');
+  const imapSecurity = pick('EMAIL_IMAP_SECURITY', emailSecurityModes, 'tls');
+  const imapUser = str('EMAIL_IMAP_USER', 320);
+  const imapPassword = str('EMAIL_IMAP_PASSWORD', 8192, '', false);
   const smtpSeparate = flag('EMAIL_SMTP_SEPARATE', false);
-  const smtpHost = checked(
-    'EMAIL_SMTP_HOST',
-    emailHost(raw('EMAIL_SMTP_HOST') || (smtpSeparate ? '' : imapHost)),
-    '',
-  );
-  const smtpSecurity = choice('EMAIL_SMTP_SECURITY', emailSecurityModes, 'starttls');
-  const smtpPort = integer(
-    'EMAIL_SMTP_PORT',
-    smtpSecurity === 'tls' ? 465 : smtpSecurity === 'starttls' ? 587 : 25,
-    65535,
-  );
+  const smtpSecurity = pick('EMAIL_SMTP_SECURITY', emailSecurityModes, 'starttls');
   const smtpAuth = flag('EMAIL_SMTP_AUTH', true) || !smtpSeparate;
-  const fromAddress = address('EMAIL_FROM_ADDRESS', mailbox);
-  const replyTo = address('EMAIL_REPLY_TO', smtpSeparate && fromAddress !== mailbox ? mailbox : '');
+  const fromAddress = addr('EMAIL_FROM_ADDRESS', address);
+  const replyTo = addr('EMAIL_REPLY_TO', smtpSeparate && fromAddress !== address ? address : '');
   const owners = parseSenderEntries(raw('EMAIL_OWNER_ADDRESSES'));
-  const ownerEmails = checked(
-    'EMAIL_OWNER_ADDRESSES',
-    owners.invalid.length ||
-      !owners.valid.length ||
-      owners.valid.length > 50 ||
-      owners.valid.some(
-        (entry) => entry.kind === 'domain' || entry.rule === mailbox || entry.rule === fromAddress,
-      )
-      ? null
-      : owners.valid.map((entry) => entry.rule),
-    [],
-  );
-  const trustedAuthservId = raw('EMAIL_TRUSTED_AUTHSERV_ID');
+  const ownerOk =
+    !owners.invalid.length &&
+    owners.valid.length > 0 &&
+    owners.valid.length <= 50 &&
+    owners.valid.every((e) => e.kind === 'address' && e.rule !== address && e.rule !== fromAddress);
+  const auth = raw('EMAIL_TRUSTED_AUTHSERV_ID');
+  const authOk = auth.length <= 255 && !/[\s;\u0000-\u001f\u007f]/.test(auth);
+  const smtpDefPort = smtpSecurity === 'tls' ? 465 : smtpSecurity === 'starttls' ? 587 : 25;
+
   const config: EmailConfig = {
-    address: mailbox,
+    address,
     imapHost,
-    imapPort,
+    imapPort: int('EMAIL_IMAP_PORT', imapSecurity === 'tls' ? 993 : 143, 65535),
     imapSecurity,
     imapUser,
     imapPassword,
-    imapFolder: text('EMAIL_IMAP_FOLDER', 255, 'INBOX'),
+    imapFolder: str('EMAIL_IMAP_FOLDER', 255, 'INBOX'),
     smtpSeparate,
-    smtpHost,
-    smtpPort,
+    smtpHost: ok(
+      'EMAIL_SMTP_HOST',
+      host(raw('EMAIL_SMTP_HOST') || (smtpSeparate ? '' : imapHost)),
+      '',
+    ),
+    smtpPort: int('EMAIL_SMTP_PORT', smtpDefPort, 65535),
     smtpSecurity,
     smtpAuth,
-    ...(smtpAuth
-      ? {
-          smtpUser: text('EMAIL_SMTP_USER', 320, smtpSeparate ? '' : imapUser),
-          smtpPassword: secret('EMAIL_SMTP_PASSWORD', smtpSeparate ? '' : imapPassword),
-        }
-      : {}),
-    fromName: text('EMAIL_FROM_NAME', 200, 'Nod'),
+    ...(smtpAuth && {
+      smtpUser: str('EMAIL_SMTP_USER', 320, smtpSeparate ? '' : imapUser),
+      smtpPassword: str('EMAIL_SMTP_PASSWORD', 8192, smtpSeparate ? '' : imapPassword, false),
+    }),
+    fromName: str('EMAIL_FROM_NAME', 200, 'Nod'),
     fromAddress,
-    ...(replyTo ? { replyTo } : {}),
-    maxOutboundMb: integer('EMAIL_MAX_OUTBOUND_MB', 20, 100),
-    ownerEmails,
-    senderMode: choice('EMAIL_SENDER_MODE', emailSenderModes, 'allowlist'),
-    allowlist: rules('EMAIL_ALLOWLIST', 200).map((entry) => entry.rule),
-    denylist: rules('EMAIL_DENYLIST', 200).map((entry) => entry.rule),
-    ...(trustedAuthservId
-      ? {
-          trustedAuthservId: checked(
-            'EMAIL_TRUSTED_AUTHSERV_ID',
-            trustedAuthservId.length > 255 || /[\s;\u0000-\u001f\u007f]/.test(trustedAuthservId)
-              ? null
-              : trustedAuthservId,
-            '',
-          ),
-        }
-      : {}),
+    ...(replyTo && { replyTo }),
+    maxOutboundMb: int('EMAIL_MAX_OUTBOUND_MB', 20, 100),
+    ownerEmails: ok('EMAIL_OWNER_ADDRESSES', ownerOk ? owners.valid.map((e) => e.rule) : null, []),
+    senderMode: pick('EMAIL_SENDER_MODE', emailSenderModes, 'allowlist'),
+    allowlist: list('EMAIL_ALLOWLIST'),
+    denylist: list('EMAIL_DENYLIST'),
+    ...(auth && { trustedAuthservId: ok('EMAIL_TRUSTED_AUTHSERV_ID', authOk ? auth : null, '') }),
     allowUnauthenticatedLocal: flag('EMAIL_ALLOW_UNAUTHENTICATED_LOCAL', false),
   };
-  return missing.size
-    ? { status: 'setup_required', missing: [...missing] }
+  return bad.size
+    ? { status: 'setup_required', missing: [...bad] }
     : { status: 'configured', missing: [], config };
 }
 
-export function emailConfigError(missing: string[]): string {
-  return missing
-    .map((name) =>
-      name === 'EMAIL_OWNER_ADDRESSES'
+export const emailConfigError = (missing: string[]) =>
+  missing
+    .map((n) =>
+      n === 'EMAIL_OWNER_ADDRESSES'
         ? 'EMAIL_OWNER_ADDRESSES must list 1 to 50 exact email addresses that differ from the mailbox and From address.'
-        : `${name} is missing or invalid.`,
+        : `${n} is missing or invalid.`,
     )
     .join(' ');
-}
 
-export function emailConfigSummary(config: EmailConfig): EmailChannelSummary {
-  const { imapPassword: _imapPassword, smtpPassword: _smtpPassword, ...summary } = config;
-  return summary;
-}
+export const emailConfigSummary = ({
+  imapPassword: _i,
+  smtpPassword: _s,
+  ...summary
+}: EmailConfig): EmailChannelSummary => summary;

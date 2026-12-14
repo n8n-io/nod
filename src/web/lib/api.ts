@@ -3,16 +3,6 @@ import { feedbackActivity } from './feedback-activity';
 import { feedbackClient } from './feedback-client';
 import { recordFeedbackError, setFeedbackErrorOwner } from './feedback-errors';
 
-export interface ChannelCheckResult {
-  ok: boolean;
-  detail?: string;
-}
-
-export interface ChannelChecks {
-  imap?: ChannelCheckResult;
-  smtp?: ChannelCheckResult;
-}
-
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -20,7 +10,6 @@ export class ApiError extends Error {
     readonly step?: string,
     readonly workspaces?: ModelWorkspace[],
     readonly code?: string,
-    readonly checks?: ChannelChecks,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -185,7 +174,6 @@ export async function responseError(response: Response, signal?: AbortSignal) {
     step?: unknown;
     workspaces?: unknown;
     code?: unknown;
-    checks?: unknown;
   } | null;
   signal?.throwIfAborted();
   const workspaces =
@@ -210,7 +198,6 @@ export async function responseError(response: Response, signal?: AbortSignal) {
     typeof body?.step === 'string' ? body.step : undefined,
     workspaces,
     typeof body?.code === 'string' ? body.code : undefined,
-    body?.checks && typeof body.checks === 'object' ? (body.checks as ChannelChecks) : undefined,
   );
 }
 
