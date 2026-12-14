@@ -82,6 +82,7 @@ import {
 import { attachmentKind } from '../shared/attachment-kind.ts';
 import { inlineAppResult, noMailCheck, type MailCheck } from './integration-result.ts';
 import { saveIntegrationFiles } from './integration-files.ts';
+import { ScheduledAppReadResult } from '../ports/integrations.ts';
 import { spendingLimitReached, spendingLimitText } from './ledger.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
@@ -3215,13 +3216,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         });
         operation.throwIfAborted();
         if (result && typeof result === 'object' && appConfirmation in result) return result;
-        const saved = await saveIntegrationFiles(result, async (file) =>
+        const read = result instanceof ScheduledAppReadResult ? result : undefined;
+        const saved = await saveIntegrationFiles(read ? read.value : result, async (file) =>
           workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
         );
         const value = await inline(action, saved.value, operation, nested);
-        return saved.images.length
+        const output = saved.images.length
           ? { content: [{ type: 'text', text: JSON.stringify(value) }, ...saved.images] }
           : value;
+        return read
+          ? new ScheduledAppReadResult(read.scope, output, read.recoveryScopes, read.providesData)
+          : output;
       }),
       manage: fenced((action, args, admit) =>
         dependencies.manage(ref, action, args, { sourceMessageId, signal, admit }),

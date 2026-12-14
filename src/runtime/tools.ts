@@ -576,7 +576,7 @@ export const toolDefinitions = {
       scheduleCompleted: Type.Optional(
         Type.Literal(true, {
           description:
-            'Use with final when a fallback fulfills a schedule after a connection refusal.',
+            'Use with final when a successful app or data tool fulfills a schedule after an app failure.',
         }),
       ),
     }),
@@ -1010,6 +1010,7 @@ interface NodTool<P extends TSchema = TSchema> {
   description: string;
   parameters: P;
   eager?: boolean;
+  providesData?: boolean;
   companions?: AgentToolMetadata['companions'];
   execute(params: Static<P>): Promise<unknown>;
 }
@@ -1024,11 +1025,13 @@ function bind<P extends TSchema>(
     companions?: readonly string[];
   },
   execute: (params: Static<P>) => Promise<unknown>,
+  providesData = false,
 ): NodTool {
   const { strict, ...tool } = definition;
   const forms = validForms(strict);
   return {
     ...tool,
+    providesData,
     execute: forms
       ? async (params: Static<P>) => {
           const members = unionOfObjects(strict);
@@ -1440,8 +1443,10 @@ export function nodTools(
   return [
     ...(context.proactivity
       ? [
-          bind(toolDefinitions.read_source, async (p) =>
-            confirm(await context.proactivity!.read(p.input, signal)),
+          bind(
+            toolDefinitions.read_source,
+            async (p) => confirm(await context.proactivity!.read(p.input, signal)),
+            true,
           ),
           bind(toolDefinitions.proactive_issue, async (p) =>
             confirm(await context.proactivity!.update(p.input, signal)),
@@ -1450,100 +1455,104 @@ export function nodTools(
       : []),
     ...(flights
       ? [
-          bind(toolDefinitions.flights, async (p) => {
-            const first = searched;
-            searched += p.searches.length;
-            const result = await flights.search(
-              {
-                ...p,
-                adults: p.adults ?? 1,
-                children: p.children ?? 0,
-                infants: p.infants ?? 0,
-                cabin: p.cabin ?? 'economy',
-                first,
-              },
-              signal,
-            );
-            const clock = new Intl.DateTimeFormat(p.language, {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-              timeZone: context.timeZone,
-            });
-            const asOf = (at: string) => clock.format(new Date(at));
-            const money = new Intl.NumberFormat(p.language, {
-              style: 'currency',
-              currency: p.currency,
-              maximumFractionDigits: 0,
-            });
-            const toPersist: Array<{ id: string; payload: unknown; validUntil: Date }> = [];
-            const validUntil = new Date(Date.now() + 60 * 60 * 1000);
-            const turnTag = context.turnId.replace(/-/g, '').slice(0, 4);
-            const searches = result.searches.map((search) => {
-              if ('error' in search) return search;
-              const { options, upperBound, ...rest } = search;
-              const source = { label: 'Google Flights', url: search.url };
-              const taggedSummary = (item: (typeof options)[number]) => {
-                const scopedId = `${turnTag}-${item.option.id}`;
-                const nextSummary =
-                  item.summary === item.option.id ||
-                  item.summary.startsWith(`${item.option.id} `) ||
-                  item.summary.startsWith(`${item.option.id}:`)
-                    ? `${scopedId}${item.summary.slice(item.option.id.length)}`
-                    : item.summary;
-                return {
-                  scopedId,
-                  option: {
-                    ...item.option,
-                    id: scopedId,
-                    journeys: item.option.journeys.map((journey, index) => ({
-                      ...journey,
-                      id: `${scopedId}-${index + 1}`,
-                    })),
-                  },
-                  summary: nextSummary,
+          bind(
+            toolDefinitions.flights,
+            async (p) => {
+              const first = searched;
+              searched += p.searches.length;
+              const result = await flights.search(
+                {
+                  ...p,
+                  adults: p.adults ?? 1,
+                  children: p.children ?? 0,
+                  infants: p.infants ?? 0,
+                  cabin: p.cabin ?? 'economy',
+                  first,
+                },
+                signal,
+              );
+              const clock = new Intl.DateTimeFormat(p.language, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+                timeZone: context.timeZone,
+              });
+              const asOf = (at: string) => clock.format(new Date(at));
+              const money = new Intl.NumberFormat(p.language, {
+                style: 'currency',
+                currency: p.currency,
+                maximumFractionDigits: 0,
+              });
+              const toPersist: Array<{ id: string; payload: unknown; validUntil: Date }> = [];
+              const validUntil = new Date(Date.now() + 60 * 60 * 1000);
+              const turnTag = context.turnId.replace(/-/g, '').slice(0, 4);
+              const searches = result.searches.map((search) => {
+                if ('error' in search) return search;
+                const { options, upperBound, ...rest } = search;
+                const source = { label: 'Google Flights', url: search.url };
+                const taggedSummary = (item: (typeof options)[number]) => {
+                  const scopedId = `${turnTag}-${item.option.id}`;
+                  const nextSummary =
+                    item.summary === item.option.id ||
+                    item.summary.startsWith(`${item.option.id} `) ||
+                    item.summary.startsWith(`${item.option.id}:`)
+                      ? `${scopedId}${item.summary.slice(item.option.id.length)}`
+                      : item.summary;
+                  return {
+                    scopedId,
+                    option: {
+                      ...item.option,
+                      id: scopedId,
+                      journeys: item.option.journeys.map((journey, index) => ({
+                        ...journey,
+                        id: `${scopedId}-${index + 1}`,
+                      })),
+                    },
+                    summary: nextSummary,
+                  };
                 };
-              };
-              const tagged = options.map((item) => ({ ...item, ...taggedSummary(item) }));
-              for (const { scopedId, option, amount } of tagged) {
-                found.set(scopedId, {
-                  option,
-                  amount,
-                  upperBound: Boolean(upperBound),
-                  currency: p.currency,
-                  language: p.language,
-                  money,
-                  source,
-                  searchedAt: result.searchedAt,
-                  asOf,
-                });
-                toPersist.push({
-                  id: scopedId,
-                  validUntil,
-                  payload: {
+                const tagged = options.map((item) => ({ ...item, ...taggedSummary(item) }));
+                for (const { scopedId, option, amount } of tagged) {
+                  found.set(scopedId, {
                     option,
                     amount,
                     upperBound: Boolean(upperBound),
                     currency: p.currency,
                     language: p.language,
+                    money,
                     source,
                     searchedAt: result.searchedAt,
-                  },
-                });
-              }
+                    asOf,
+                  });
+                  toPersist.push({
+                    id: scopedId,
+                    validUntil,
+                    payload: {
+                      option,
+                      amount,
+                      upperBound: Boolean(upperBound),
+                      currency: p.currency,
+                      language: p.language,
+                      source,
+                      searchedAt: result.searchedAt,
+                    },
+                  });
+                }
+                return {
+                  ...rest,
+                  ...(rest.cheapest ? { cheapest: `${turnTag}-${rest.cheapest}` } : {}),
+                  options: tagged.map((item) => item.summary),
+                };
+              });
+              if (toPersist.length && context.saveOffers)
+                await context.saveOffers('flights', toPersist).catch(() => {});
               return {
-                ...rest,
-                ...(rest.cheapest ? { cheapest: `${turnTag}-${rest.cheapest}` } : {}),
-                options: tagged.map((item) => item.summary),
+                searchedAt: result.searchedAt,
+                pricesCover: result.travellers,
+                searches,
               };
-            });
-            if (toPersist.length && context.saveOffers)
-              await context.saveOffers('flights', toPersist).catch(() => {});
-            return {
-              searchedAt: result.searchedAt,
-              pricesCover: result.travellers,
-              searches,
-            };
-          }),
+            },
+            true,
+          ),
         ]
       : []),
     {
@@ -1710,78 +1719,85 @@ export function nodTools(
         };
       return context.reactToMessage(p.messageId, p.reaction);
     }),
-    bind(toolDefinitions.browser, async ({ action, name, ...rest }) => {
-      if (action === 'handoff') return handOff(rest.text);
-      if (action === 'screenshot') {
-        const bytes = await screenshot();
-        if (!bytes) return 'Open a browser URL first.';
-        return {
-          content: [{ type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' }],
-          details: {},
-        };
-      }
-      if (action === 'share_screenshot') {
-        if (!context.publishScreenshot) throw new Error('Screenshot publishing is unavailable.');
-        const bytes = await screenshot();
-        if (!bytes) throw new Error('The browser does not have an available screenshot.');
-        return {
-          ...(await context.publishScreenshot(bytes, name)),
-          delivery:
-            'Captured and staged for your next message or turn completion. Use this id in an image or booking presentation; do not share the file again.',
-        };
-      }
-      if (action === 'download') {
-        if (!context.publishBrowserFile) throw new Error('Browser file delivery is unavailable.');
-        let file;
-        try {
-          file = await computer.download(
-            browserId,
-            { selector: rest.selector, url: rest.url, name },
-            signal,
-          );
-        } catch (error) {
-          if (!(error instanceof BrowserActionError && error.code === 'browser_download_control'))
-            throw error;
-          const checked = await check({ action: 'click', selector: rest.selector });
+    bind(
+      toolDefinitions.browser,
+      async ({ action, name, ...rest }) => {
+        if (action === 'handoff') return handOff(rest.text);
+        if (action === 'screenshot') {
+          const bytes = await screenshot();
+          if (!bytes) return 'Open a browser URL first.';
+          return {
+            content: [{ type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' }],
+            details: {},
+          };
+        }
+        if (action === 'share_screenshot') {
+          if (!context.publishScreenshot) throw new Error('Screenshot publishing is unavailable.');
+          const bytes = await screenshot();
+          if (!bytes) throw new Error('The browser does not have an available screenshot.');
+          return {
+            ...(await context.publishScreenshot(bytes, name)),
+            delivery:
+              'Captured and staged for your next message or turn completion. Use this id in an image or booking presentation; do not share the file again.',
+          };
+        }
+        if (action === 'download') {
+          if (!context.publishBrowserFile) throw new Error('Browser file delivery is unavailable.');
+          let file;
+          try {
+            file = await computer.download(
+              browserId,
+              { selector: rest.selector, url: rest.url, name },
+              signal,
+            );
+          } catch (error) {
+            if (!(error instanceof BrowserActionError && error.code === 'browser_download_control'))
+              throw error;
+            const checked = await check({ action: 'click', selector: rest.selector });
+            if ('output' in checked) return checked.output;
+            file = await computer.download(
+              browserId,
+              { selector: rest.selector, name, ...checked.binding },
+              signal,
+            );
+            await checked.record?.();
+          }
+          signal.throwIfAborted();
+          if (!file.bytes.length || file.bytes.length > fileBytes)
+            throw new Error('Browser file delivery exceeds the download limit.');
+          return context.publishBrowserFile(file);
+        }
+        if (action === 'upload') {
+          if (!context.readWorkspaceFile) throw new Error('Browser file upload is unavailable.');
+          if (!rest.selector || !rest.path) throw new Error('Choose a file and upload field.');
+          const bytes = await context.readWorkspaceFile(rest.path, fileBytes);
+          const checked = await check({ action, selector: rest.selector, path: rest.path });
           if ('output' in checked) return checked.output;
-          file = await computer.download(
+          const page = await computer.upload(
             browserId,
-            { selector: rest.selector, name, ...checked.binding },
+            { selector: rest.selector, name: basename(rest.path), bytes, ...checked.binding },
             signal,
           );
           await checked.record?.();
+          return observed({ action }, page);
         }
-        signal.throwIfAborted();
-        if (!file.bytes.length || file.bytes.length > fileBytes)
-          throw new Error('Browser file delivery exceeds the download limit.');
-        return context.publishBrowserFile(file);
-      }
-      if (action === 'upload') {
-        if (!context.readWorkspaceFile) throw new Error('Browser file upload is unavailable.');
-        if (!rest.selector || !rest.path) throw new Error('Choose a file and upload field.');
-        const bytes = await context.readWorkspaceFile(rest.path, fileBytes);
-        const checked = await check({ action, selector: rest.selector, path: rest.path });
-        if ('output' in checked) return checked.output;
-        const page = await computer.upload(
-          browserId,
-          { selector: rest.selector, name: basename(rest.path), bytes, ...checked.binding },
+        const { full, ...step } = { action, ...rest } as BrowserAction & { full?: boolean };
+        const done = await act(step);
+        return 'output' in done ? done.output : observed({ ...step, full }, done.page, done.choice);
+      },
+      true,
+    ),
+    bind(
+      toolDefinitions.browser_run,
+      async ({ code }) =>
+        runBrowserScript(code, {
           signal,
-        );
-        await checked.record?.();
-        return observed({ action }, page);
-      }
-      const { full, ...step } = { action, ...rest } as BrowserAction & { full?: boolean };
-      const done = await act(step);
-      return 'output' in done ? done.output : observed({ ...step, full }, done.page, done.choice);
-    }),
-    bind(toolDefinitions.browser_run, async ({ code }) =>
-      runBrowserScript(code, {
-        signal,
-        act,
-        record: recordObservation,
-        format: (page, full) => differ.format(page.url, page.text, { full }),
-        screenshot: async (overrideSignal) => (await screenshot(overrideSignal)) ?? undefined,
-      }),
+          act,
+          record: recordObservation,
+          format: (page, full) => differ.format(page.url, page.text, { full }),
+          screenshot: async (overrideSignal) => (await screenshot(overrideSignal)) ?? undefined,
+        }),
+      true,
     ),
     bind(toolDefinitions.sign_in, async ({ message, ...request }) => {
       const result = await context.requestCredential(request);

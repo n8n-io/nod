@@ -50,6 +50,7 @@ export function createTrust(options: {
   ownerId: string;
   review: ModelReview;
   decisions?: DecisionModel;
+  failureMessage?(error: unknown): string;
 }) {
   const { pool, ownerId } = options;
   const review = createTrustReview(options);
@@ -248,11 +249,13 @@ export function createTrust(options: {
       ...(rules || 'currentRules' in args ? [rulesInstructions] : []),
     ].join('\n');
     let failed = false;
+    let failure: string | undefined;
     const answer = replacementNeedsApproval
       ? { run: false }
       : await review(instructions, input, signal, undefined, trustResponseSchema(sources)).catch(
           (error: unknown) => {
             failed = true;
+            failure = options.failureMessage?.(error);
             if (!signal?.aborted) logFailure('trust_check_failed', error);
             return undefined;
           },
@@ -325,7 +328,7 @@ export function createTrust(options: {
       (answer as { run?: unknown } | undefined)?.run !== false
     )
       throw new Error(
-        "The trust check couldn't decide this action, so it didn't run and the owner wasn't asked. Nothing was sent or changed.",
+        `The trust check couldn't decide this action, so it didn't run and the owner wasn't asked. Nothing was sent or changed.${failure ? ` ${failure}` : ''}`,
       );
     return {
       confirm: true,

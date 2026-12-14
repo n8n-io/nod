@@ -934,7 +934,10 @@ export function createPiAgent(options: {
                       }),
                 };
               },
-              { nested: id.includes('/') },
+              {
+                nested: id.includes('/'),
+                providesData: definition.name === 'bash' || definition.name === 'read',
+              },
             );
             return { ...result, details: result.details ?? {} };
           },
@@ -1310,7 +1313,7 @@ export function createPiAgent(options: {
                       id.includes('/'),
                       args,
                     ),
-                  { nested: id.includes('/') },
+                  { nested: id.includes('/'), providesData: web },
                 );
                 const usage = (result as { usage?: ModelUsage }).usage;
                 if (usage)

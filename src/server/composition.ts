@@ -61,7 +61,8 @@ import { fileBytes } from '../shared/files.ts';
 import { localeRegion, timeZoneRegion } from '../shared/date-locale.ts';
 import type { ObservationProvider, ObservationSource } from '../ports/proactivity.ts';
 import {
-  ScheduledAppReadError,
+  ScheduledAppFailure,
+  ScheduledAppReadResult,
   awaitScheduledReadRetry,
   randomScheduledReadRetryDelayMs,
   connectionCode,
@@ -1068,6 +1069,21 @@ async function initializeApplication(
     const message = error instanceof Error ? error.message : String(error);
     return `${code}${upstreamCode}${publicText(redactIntegrationFailure(message)).slice(0, 600)}`;
   };
+  const scheduledFailure = (
+    error: unknown,
+    scope: string,
+    recovery: 'read' | 'not_run' | 'refused' | 'uncertain',
+  ) =>
+    new ScheduledAppFailure(
+      safeIntegrationFailure(error),
+      scope,
+      recovery === 'read' || recovery === 'not_run',
+      recovery === 'refused'
+        ? 'The trust check refused this action. Do not attempt it through another tool. End without a final reply: Nod marks the scheduled run failed and reports the reason.'
+        : recovery === 'uncertain'
+          ? 'This action may have reached the app. Its outcome is uncertain. Do not repeat it or perform it another way. End without a final reply: Nod marks the scheduled run failed and reports the reason.'
+          : 'This read failed or the action was not sent. Continue only with an authorized fallback, never around a trust refusal. A successful read of the same app resolves this failure. If another data source fulfills the schedule, use send_message with intent "final" and scheduleCompleted true, with empty text if no reply is needed. Otherwise end without a final reply: Nod marks the run failed, reports the reason, and does not retry the run.',
+    );
   adapters.models?.onSecrets((values) => {
     for (const value of values) if (!secrets.includes(value)) secrets.push(value);
   });
@@ -2362,6 +2378,7 @@ async function initializeApplication(
   trust = createTrust({
     pool,
     ownerId,
+    failureMessage: safeIntegrationFailure,
     review: async (instructions, input, signal, question, responseSchema) => {
       if (question) {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
@@ -3068,6 +3085,34 @@ async function initializeApplication(
         const origin = await turnOrigin(turn.turnId);
         const readWork = origin?.source === 'user' ? 'read' : 'background';
         const scheduled = origin?.source === 'schedule';
+        const catalogSearch =
+          scheduled && action === 'SEARCH_TOOLS'
+            ? await integrations.catalogSearch(ownerId, args)
+            : undefined;
+        const scope = !scheduled
+          ? ''
+          : action === 'SEARCH_TOOLS'
+            ? catalogSearch!.scope
+            : isLocalFilesAction(action)
+              ? 'local-files'
+              : ['CONNECTED_HTTP', 'CONNECTED_MCP_CALL', 'CONNECTED_CLI'].includes(action)
+                ? `connection:${String(args.connectionId)}`
+                : await integrations.actionToolkit(ownerId, action);
+        const prepareApp = async <T>(prepare: () => Promise<T>) => {
+          try {
+            return await prepare();
+          } catch (error) {
+            options.signal.throwIfAborted();
+            const status = (error as { statusCode?: number })?.statusCode ?? 0;
+            if (
+              scheduled &&
+              !(error instanceof z.ZodError) &&
+              ([404, 409, 429].includes(status) || status >= 500)
+            )
+              throw scheduledFailure(error, scope, 'not_run');
+            throw error;
+          }
+        };
         const confirmScheduledReadRetryIsReadOnly = async (
           input: Record<string, unknown>,
           signal: AbortSignal,
@@ -3098,38 +3143,58 @@ async function initializeApplication(
           } catch (error) {
             const refusal = scheduled && work === 'background' ? appReadRefusal(error) : undefined;
             if (!refusal) throw error;
-            const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
             if (
               !refusal.coded ||
               (await turnStartedSideEffect(turn.turnId)) ||
               !(await confirmScheduledReadRetryIsReadOnly(input, options.signal))
             )
-              throw unresolved;
+              throw error;
             await awaitScheduledReadRetry(
               adapters.scheduledReadRetryDelayMs?.() ?? randomScheduledReadRetryDelayMs(),
               options.signal,
             );
-            if (await turnStartedSideEffect(turn.turnId)) throw unresolved;
-            try {
-              return await integrations.execute(
-                ownerId,
-                action,
-                input,
-                turn,
-                options.signal,
-                binding,
-                'read',
-              );
-            } catch (retried) {
-              throw appReadRefusal(retried)
-                ? new ScheduledAppReadError(safeIntegrationFailure(retried))
-                : retried;
-            }
+            if (await turnStartedSideEffect(turn.turnId)) throw error;
+            return integrations.execute(
+              ownerId,
+              action,
+              input,
+              turn,
+              options.signal,
+              binding,
+              'read',
+            );
+          }
+        };
+        const runApp = async (
+          input: Record<string, unknown>,
+          binding: string | undefined,
+          work: 'read' | 'background' | 'action',
+        ) => {
+          try {
+            return await executeApp(input, binding, work);
+          } catch (error) {
+            options.signal.throwIfAborted();
+            if (!scheduled || error instanceof z.ZodError) throw error;
+            throw scheduledFailure(
+              error,
+              scope,
+              work !== 'action'
+                ? 'read'
+                : (error as { notRun?: unknown })?.notRun === true
+                  ? 'not_run'
+                  : 'uncertain',
+            );
           }
         };
         if (action === 'SEARCH_TOOLS') {
           await options.admit?.(false, true);
-          return executeApp(args, undefined, readWork);
+          const result = await runApp(args, undefined, readWork);
+          const unavailable = (result as { unavailable?: string })?.unavailable;
+          if (scheduled && unavailable)
+            throw scheduledFailure(new Error(unavailable), scope, 'not_run');
+          return catalogSearch?.recoveredBy(result)
+            ? new ScheduledAppReadResult(scope, result, [scope], false)
+            : result;
         }
         if (isLocalFilesAction(action) && localFiles.available && !(await localFiles.enabled())) {
           await localFiles.assertStartedByOwner(turn);
@@ -3173,11 +3238,11 @@ async function initializeApplication(
           isLocalFilesAction(action) ||
           action === 'CONNECTED_HTTP' ||
           action === 'CONNECTED_MCP_CALL'
-            ? await prepare()
+            ? await prepareApp(prepare)
             : undefined;
         const connectedDetails =
           action === 'CONNECTED_HTTP' || action === 'CONNECTED_MCP_CALL'
-            ? await discovered.approvalDetails(action, resolved!, options.signal)
+            ? await prepareApp(() => discovered.approvalDetails(action, resolved!, options.signal))
             : undefined;
         const rawTrustArgs = resolved ?? args;
         const {
@@ -3194,8 +3259,14 @@ async function initializeApplication(
               ...('tool' in connectedDetails ? { mcpTool: connectedDetails.tool } : {}),
             }
           : rawTrustArgs;
-        const verdict = await trust.check(turn, action, trustArgs, options.signal);
-        const prepared = resolved ?? (await prepare());
+        const verdict = await trust
+          .check(turn, action, trustArgs, options.signal)
+          .catch((error: unknown) => {
+            options.signal.throwIfAborted();
+            if (scheduled) throw scheduledFailure(error, scope, 'refused');
+            throw error;
+          });
+        const prepared = resolved ?? (await prepareApp(prepare));
         const confirmationSession = approvalTargets.createConfirmationSession({
           turn,
           action,
@@ -3229,7 +3300,7 @@ async function initializeApplication(
               );
           },
           run: async () => {
-            const result = await executeApp(
+            const result = await runApp(
               prepared,
               confirmationSession.executionBinding,
               !verdict.confirm && verdict.basis.kind === 'read' ? readWork : 'action',
@@ -3246,7 +3317,19 @@ async function initializeApplication(
           details: verdict.confirm ? { reason: verdict.reason } : {},
           prepareConfirmation: confirmationSession.prepareConfirmation,
         });
-        return result;
+        if (!scheduled || verdict.confirm || verdict.basis.kind !== 'read') return result;
+        const recoveredService = scope.startsWith('connection:')
+          ? (await discovered.list()).find((account) => account.connectionId === args.connectionId)
+              ?.slug
+          : undefined;
+        return new ScheduledAppReadResult(scope, result, [
+          scope,
+          `catalog:${scope}`,
+          ...(!scope.startsWith('connection:') && typeof prepared.connectionId === 'string'
+            ? [`catalog:connection:${prepared.connectionId}`]
+            : []),
+          ...(recoveredService ? [`catalog:${recoveredService}`] : []),
+        ]);
       },
     });
   }

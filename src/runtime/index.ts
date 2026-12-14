@@ -38,7 +38,7 @@ import {
 } from '../ports/agent.ts';
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
-import { ScheduledAppReadError } from '../ports/integrations.ts';
+import { ScheduledAppFailure, ScheduledAppReadResult } from '../ports/integrations.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
   compactHistory,
@@ -397,7 +397,14 @@ export function createAgentRuntime(dependencies: {
     let contextExhausted = false;
     let modelFailure: ModelFailure | undefined;
     let modelIncomplete: 'output' | 'context' | undefined;
-    let scheduledReadFailure: string | undefined;
+    const scheduledAppFailures = new Map<
+      string,
+      { failure: ScheduledAppFailure; reason: string }
+    >();
+    const unresolvedAppFailure = () =>
+      [...scheduledAppFailures.values()].find(({ failure }) => !failure.recoverable)?.reason ??
+      scheduledAppFailures.values().next().value?.reason;
+    let hadAppFailure = false;
     let fallbackSucceeded = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
@@ -682,7 +689,12 @@ export function createAgentRuntime(dependencies: {
       name: string,
       params: unknown,
       execute: () => Promise<unknown>,
-      { nested = false, execution: source = execution, tracker = progress } = {},
+      {
+        nested = false,
+        execution: source = execution,
+        tracker = progress,
+        providesData = false,
+      } = {},
     ): Promise<AgentToolResult> => {
       const label = name.replaceAll('_', ' ');
       const pending = (async () => {
@@ -831,20 +843,45 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
+          const scheduledAppFailure = unresolvedAppFailure();
+          const blockedAppFailure = [...scheduledAppFailures.values()].find(
+            ({ failure }) => !failure.recoverable,
+          )?.failure;
+          if (blockedAppFailure && (reply?.intent === 'final' || name === 'ask_user'))
+            throw new Error(blockedAppFailure.guidance);
           if (
             reply?.scheduleCompleted &&
-            (!scheduledReadFailure || !fallbackSucceeded || reply.intent !== 'final')
+            (!hadAppFailure ||
+              !fallbackSucceeded ||
+              reply.intent !== 'final' ||
+              Boolean(blockedAppFailure))
           )
             throw new Error(
-              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a connection service refusal.',
+              'scheduleCompleted is only for a final result after another app or data tool in this run fulfilled the schedule despite an app failure.',
             );
-          if (scheduledReadFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
+          if (scheduledAppFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
             throw new Error(
-              'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
+              'An app failure blocked this scheduled run. Send a final result only with scheduleCompleted true after another app or data tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
+            );
+          if (scheduledAppFailure && name === 'ask_user')
+            throw new Error(
+              'An app failure blocked this scheduled run. End without asking: Nod marks the run failed and tells the owner the specific reason.',
             );
           const output = await untilAborted(nestedCalls.run(nested, execute), signal);
           signal.throwIfAborted();
-          if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
+          const notice =
+            output === confirmationNotice ||
+            (name === 'browser_run' &&
+              typeof output === 'object' &&
+              output !== null &&
+              Object.keys(output).join() === 'steps,stopped,result' &&
+              (output as { result?: unknown }).result === confirmationNotice);
+          if (
+            providesData &&
+            !notice &&
+            (!isToolResult(output) || output.exitCode === undefined || output.exitCode === 0)
+          )
+            fallbackSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
           if (
             reply?.intent === 'final' &&
@@ -907,13 +944,6 @@ export function createAgentRuntime(dependencies: {
               notSaved ? silentCompleted : completed,
             );
           }
-          const notice =
-            output === confirmationNotice ||
-            (name === 'browser_run' &&
-              typeof output === 'object' &&
-              output !== null &&
-              Object.keys(output).join() === 'steps,stopped,result' &&
-              (output as { result?: unknown }).result === confirmationNotice);
           if (
             !nested &&
             !notice &&
@@ -973,11 +1003,14 @@ export function createAgentRuntime(dependencies: {
               ? { failure: error instanceof MessageRejectedError ? error.reason : 'delivery' }
               : {}),
           });
-          if (!signal.aborted && error instanceof ScheduledAppReadError) {
-            scheduledReadFailure ??= failure;
-            throw new Error(
-              `${failure}\nContinue with any available fallback. If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this refusal still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
-            );
+          if (!signal.aborted && error instanceof ScheduledAppFailure) {
+            const prior = scheduledAppFailures.get(error.scope);
+            if (!prior || prior.failure.recoverable)
+              scheduledAppFailures.set(error.scope, { failure: error, reason: failure });
+            hadAppFailure = true;
+            fallbackSucceeded = false;
+            scheduleCompleted = false;
+            throw new Error(`${failure}\n${error.guidance}`);
           }
           if (
             !signal.aborted &&
@@ -1228,7 +1261,12 @@ export function createAgentRuntime(dependencies: {
                       }
                       return execute(params);
                     },
-                    { execution: turn.execution, nested: Boolean(options?.nested), tracker },
+                    {
+                      execution: turn.execution,
+                      nested: Boolean(options?.nested),
+                      tracker,
+                      providesData: tool.providesData,
+                    },
                   );
                 return admitted
                   ? admissions.run(admitted.gate, run).finally(admitted.settle)
@@ -1274,14 +1312,14 @@ export function createAgentRuntime(dependencies: {
                 requestPayment: (input: unknown) => context.requestPayment!(input, ownerGate()),
               }
             : {}),
-          integration: (
+          integration: async (
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
             admit?: (asks: boolean, read?: boolean) => Promise<void>,
           ) => {
             const gate = admissions.getStore()?.admit;
-            return context.integration(
+            const result = await context.integration(
               action,
               args,
               callSignal,
@@ -1293,6 +1331,15 @@ export function createAgentRuntime(dependencies: {
                 : gate,
               nestedCalls.getStore(),
             );
+            if (result instanceof ScheduledAppReadResult) {
+              for (const scope of result.recoveryScopes) {
+                const prior = scheduledAppFailures.get(scope);
+                if (prior?.failure.recoverable) scheduledAppFailures.delete(scope);
+              }
+              if (result.providesData) fallbackSucceeded = true;
+              return result.value;
+            }
+            return result;
           },
           manage: async (action: string, args: Record<string, unknown>) => {
             const result = await context.manage(action, args, admissions.getStore()?.admit);
@@ -1997,8 +2044,8 @@ export function createAgentRuntime(dependencies: {
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
-      if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure };
+      if (status === 'succeeded' && unresolvedAppFailure() && !scheduleCompleted)
+        return { status: 'failed', error: unresolvedAppFailure() };
       if (!compactedDuringTurn) preparedMemory?.commit();
       return {
         status,

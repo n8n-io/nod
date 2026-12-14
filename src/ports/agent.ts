@@ -321,6 +321,7 @@ export interface AgentToolMetadata {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+  providesData?: boolean;
   eager?: boolean;
   companions?: readonly string[] | ((args: Record<string, unknown>) => readonly string[]);
   deferred?: { namespace: string; description: string; guide?: string };
@@ -398,7 +399,7 @@ export interface AgentSessionOptions extends ExecutionScope {
     name: string,
     params: unknown,
     run: (signal?: AbortSignal) => Promise<AgentToolResult>,
-    options?: { nested?: boolean },
+    options?: { nested?: boolean; providesData?: boolean },
   ): Promise<AgentToolResult>;
   onEvent(event: AgentEvent): void;
   shouldStop(results?: AgentToolOutcome[]): boolean;

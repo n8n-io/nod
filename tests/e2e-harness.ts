@@ -230,9 +230,11 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
       };
     return { text: `Done: ${instruction}` };
   }
-  const gmailCheck =
-    background && pending.findLast(({ text }) => text.includes('Check fixture Gmail.'));
-  if (gmailCheck) {
+  const connectedCheck =
+    background && pending.findLast(({ text }) => text.includes('Check fixture connection:'));
+  if (connectedCheck) {
+    const [, action, connectionId, pathId] =
+      /Check fixture connection: (CONNECTED_\w+) ([\w-]+) ([\w-]+)/.exec(connectedCheck.text)!;
     const requestCalls = current
       .filter((entry) => entry.role === 'assistant')
       .flatMap((entry) => (Array.isArray(entry.content) ? entry.content : []));
@@ -240,7 +242,179 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
       return {
         call: {
           name: 'apps',
-          arguments: { action: 'SEARCH_TOOLS', args: { query: 'GMAIL_GET_PROFILE' } },
+          arguments: {
+            action,
+            args: {
+              connectionId,
+              pathId,
+              ...(action === 'CONNECTED_HTTP'
+                ? { method: 'GET', path: 'records' }
+                : { tool: 'read_records', input: {} }),
+            },
+          },
+        },
+      };
+    return { text: 'NO_REPLY' };
+  }
+  const gmailCheck =
+    background && pending.findLast(({ text }) => text.includes('Check fixture Gmail.'));
+  if (gmailCheck) {
+    const requestCalls = current
+      .filter((entry) => entry.role === 'assistant')
+      .flatMap((entry) => (Array.isArray(entry.content) ? entry.content : []));
+    const appCalls = requestCalls.filter((part) => part.name === 'apps');
+    const catalogRecovery = /Recover the fixture catalog by ([\w-]+)\./.exec(gmailCheck.text)?.[1];
+    if (catalogRecovery) {
+      const accounts = /Catalog accounts: ([\w-]+) ([\w-]+)\./.exec(gmailCheck.text);
+      const recoveryAccount = accounts?.[catalogRecovery.includes('different') ? 2 : 1];
+      if (!appCalls.length)
+        return {
+          call: {
+            name: 'apps',
+            arguments: {
+              action: 'SEARCH_TOOLS',
+              args: {
+                query:
+                  accounts || ['search', 'read'].includes(catalogRecovery)
+                    ? 'find Gmail messages'
+                    : catalogRecovery.startsWith('vague-') || catalogRecovery === 'same-query'
+                      ? 'find messages'
+                      : `find Outlook ${catalogRecovery === 'refusal-read' ? 'blocked' : catalogRecovery === 'busy-read' ? 'busy' : catalogRecovery === 'limited-read' ? 'limited' : 'messages'}`,
+                ...(accounts ? { connectionId: accounts[1] } : {}),
+              },
+            },
+          },
+        };
+      if (appCalls.length === 1)
+        return {
+          call: {
+            name: 'apps',
+            arguments:
+              (catalogRecovery.endsWith('-search') && accounts) ||
+              [
+                'search',
+                'unrelated-search',
+                'invalid-search',
+                'mismatched-search',
+                'same-query',
+              ].includes(catalogRecovery)
+                ? {
+                    action: 'SEARCH_TOOLS',
+                    args: {
+                      query:
+                        catalogRecovery === 'invalid-search'
+                          ? 7
+                          : catalogRecovery === 'mismatched-search'
+                            ? 'find Outlook items'
+                            : catalogRecovery === 'same-query'
+                              ? ' FIND   messages '
+                              : 'GMAIL_FETCH_EMAILS',
+                      ...(accounts ? { connectionId: recoveryAccount } : {}),
+                    },
+                  }
+                : {
+                    action: 'GMAIL_FETCH_EMAILS',
+                    args: {
+                      query: 'in:inbox',
+                      ...(accounts ? { connectionId: recoveryAccount } : {}),
+                    },
+                  },
+          },
+        };
+      if (
+        catalogRecovery === 'vague-fallback' &&
+        !requestCalls.some((part) => part.name === 'send_message')
+      )
+        return {
+          call: {
+            name: 'send_message',
+            arguments: {
+              text: 'Checked the alternate fixture inbox.',
+              intent: 'final',
+              scheduleCompleted: true,
+            },
+          },
+        };
+      return {
+        text:
+          accounts || ['search', 'read', 'same-query', 'vague-fallback'].includes(catalogRecovery)
+            ? 'NO_REPLY'
+            : "I couldn't read your Outlook inbox.",
+      };
+    }
+    if (gmailCheck.text.includes('Correct the nested fixture query.')) {
+      if (!requestCalls.some((part) => part.name === 'codemode'))
+        return {
+          call: {
+            name: 'codemode',
+            arguments: {
+              code: 'try { await tools.apps({ action: "GMAIL_FETCH_EMAILS", args: { query: 7 } }); } catch {}',
+            },
+          },
+        };
+      if (!appCalls.length)
+        return {
+          call: {
+            name: 'apps',
+            arguments: { action: 'GMAIL_FETCH_EMAILS', args: { query: 'in:inbox' } },
+          },
+        };
+      return { text: 'NO_REPLY' };
+    }
+    if (gmailCheck.text.includes('Correct the fixture query.')) {
+      if (!appCalls.length)
+        return {
+          call: {
+            name: 'apps',
+            arguments: { action: 'SEARCH_TOOLS', args: { query: 'GMAIL_MISSING_TOOL' } },
+          },
+        };
+      if (appCalls.length < 3)
+        return {
+          call: {
+            name: 'apps',
+            arguments: {
+              action: 'GMAIL_FETCH_EMAILS',
+              args: { query: appCalls.length === 1 ? 7 : 'in:inbox' },
+            },
+          },
+        };
+      return { text: 'NO_REPLY' };
+    }
+    if (!requestCalls.some((part) => part.name === 'apps'))
+      return {
+        call: {
+          name: 'apps',
+          arguments: {
+            action: 'SEARCH_TOOLS',
+            args: {
+              query: gmailCheck.text.includes('Find Outlook messages.')
+                ? 'find Outlook messages'
+                : gmailCheck.text.includes('Read the fixture mailbox.')
+                  ? 'GMAIL_FETCH_EMAILS'
+                  : 'GMAIL_GET_PROFILE',
+            },
+          },
+        },
+      };
+    if (
+      (gmailCheck.text.includes('Read the fixture mailbox.') ||
+        gmailCheck.text.includes('Send the fixture notice.')) &&
+      requestCalls.filter((part) => part.name === 'apps').length === 1
+    )
+      return {
+        call: {
+          name: 'apps',
+          arguments: gmailCheck.text.includes('Send the fixture notice.')
+            ? {
+                action: 'GMAIL_SEND_EMAIL',
+                args: {
+                  to: 'synthetic@example.test',
+                  subject: 'Synthetic notice',
+                  body: 'Synthetic only.',
+                },
+              }
+            : { action: 'GMAIL_FETCH_EMAILS', args: { query: 'in:inbox' } },
         },
       };
     if (gmailCheck.text.includes('Use the fixture page if Gmail is unavailable.')) {
@@ -253,6 +427,7 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
           call: { name: 'nod_browser', arguments: { action: 'open', url: 'https://example.com/' } },
         };
       if (
+        !requestCalls.some((part) => part.name === 'send_message') &&
         current.some(
           (entry) => entry.role === 'toolResult' && textOf(entry).includes('Fixture page'),
         )
@@ -393,11 +568,18 @@ async function serve() {
     integration.provider.createSession = async () => {
       throw new IntegrationConnectionError('unavailable', 'session', 503, 'service_unavailable');
     };
-  if (outage === 'search') {
+  if (outage === 'search' || outage === 'tools') {
     const createSession = integration.provider.createSession.bind(integration.provider);
     integration.provider.createSession = async (...args) => ({
       ...(await createSession(...args)),
       search: async () => {
+        if (outage === 'tools')
+          throw new IntegrationConnectionError(
+            'invalid_request',
+            'session',
+            404,
+            'toolkit_unavailable',
+          );
         throw new IntegrationConnectionError(
           'unavailable',
           'session',
@@ -407,6 +589,48 @@ async function serve() {
       },
     });
   }
+  if (outage === 'uncertain') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      execute: async () => {
+        throw Object.assign(new Error('Synthetic send connection lost after dispatch.'), {
+          status: 500,
+        });
+      },
+    });
+  }
+  if (outage === 'empty' || outage === 'corrected') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => {
+      const session = await createSession(...args);
+      return {
+        ...session,
+        search: async (query: string, signal?: AbortSignal) => {
+          if (/^find Outlook (blocked|busy|limited)$/.test(query))
+            throw new IntegrationConnectionError(
+              'unavailable',
+              'session',
+              query.endsWith('blocked') ? 404 : query.endsWith('busy') ? 503 : 429,
+              query.endsWith('blocked') ? 'toolkit_unavailable' : 'service_unavailable',
+            );
+          return outage === 'empty' ||
+            ['find Outlook messages', 'find Gmail messages', 'find messages'].includes(query)
+            ? { tools: {}, suggestions: [] }
+            : session.search(query, signal);
+        },
+        ...(outage === 'empty'
+          ? {}
+          : {
+              execute: async (_action: string, input: Record<string, unknown>) => {
+                if (typeof input.query !== 'string')
+                  throw new Error('The mailbox query fields are invalid.');
+                return { messages: [] };
+              },
+            }),
+      };
+    };
+  }
   const checker = {
     id: 'scripted-checker',
     configured: true,
@@ -415,11 +639,26 @@ async function serve() {
         purpose?: string;
         action?: { name?: string };
         userMessages?: Array<{ text: string; canAuthorize?: boolean }>;
+        scheduledInstructions?: Array<{ source: string }>;
       };
       if (request.task !== 'review') return undefined;
       if (input.purpose === 'confirmation')
         return { text: 'Confirm this action?', action: 'Confirm', decline: 'Cancel' };
       if (!input.action) return undefined;
+      if (['CONNECTED_HTTP', 'CONNECTED_MCP_CALL'].includes(input.action.name ?? ''))
+        return { run: true, source: 'read' };
+      if (input.action.name === 'GMAIL_SEND_EMAIL' && outage === 'uncertain')
+        return { run: true, source: input.scheduledInstructions?.[0]?.source };
+      if (input.action.name === 'GMAIL_FETCH_EMAILS') {
+        if (outage === 'trust')
+          throw Object.assign(
+            new Error(
+              'Synthetic security service unavailable. Authorization: Bearer synthetic-private-value',
+            ),
+            { status: 503 },
+          );
+        return { run: true, source: 'read' };
+      }
       const said = input.userMessages ?? [];
       const asks = {
         NOD_schedule_pause: /^pause my synthetic/i,
@@ -552,7 +791,7 @@ export async function startNod(
     checker?: boolean;
     memory?: boolean;
     nodeEnv?: string;
-    appOutage?: 'session' | 'search';
+    appOutage?: 'session' | 'search' | 'tools' | 'trust' | 'empty' | 'corrected' | 'uncertain';
   } = {},
 ) {
   const base = new URL(process.env.TEST_DATABASE_URL!);

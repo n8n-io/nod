@@ -790,17 +790,14 @@ test(
             await assert.rejects(foreign.execute(action, args, ref), /unavailable/);
             assert.equal(calls, before);
             failure = 'rate';
-            if (definition.kind === 'http')
-              await assert.rejects(discovered.execute(action, args, ref), (error: Error) => {
-                assert.match(error.message, /429.*synthetic_rate/);
-                for (const secret of secrets) assert(!error.message.includes(secret));
-                return true;
-              });
-            else
-              assert.equal(
-                ((await discovered.execute(action, args, ref)) as { exitCode: number }).exitCode,
-                7,
+            await assert.rejects(discovered.execute(action, args, ref), (error: Error) => {
+              assert.match(
+                error.message,
+                definition.kind === 'http' ? /429.*synthetic_rate/ : /Exit code 7.*synthetic_rate/,
               );
+              for (const secret of secrets) assert(!error.message.includes(secret));
+              return true;
+            });
             assert.equal(calls, before + 1);
             failure = undefined;
             const reconnect = await discovered.reconnect(definition.slug, saved.connectionId);
@@ -10868,6 +10865,7 @@ test(
       const catalogs: string[] = [];
       let cliCalls = 0;
       let cliExitCode: number | undefined;
+      let transportFailure = false;
       const cliRuns: unknown[] = [];
       const authorizations: string[] = [];
       let blocked: 'http' | 'listTools' | 'callTool' | 'cli' | undefined;
@@ -10891,7 +10889,9 @@ test(
             await waitForAbort('http', signal);
             authorizations.push(headers.Authorization);
             assert.equal(method, 'GET');
-            return { status: 200, body: { items: [] } };
+            return transportFailure
+              ? { status: 503, body: { reason: `Synthetic outage ${headers.Authorization}` } }
+              : { status: 200, body: { items: [], isError: true, status: 503 } };
           },
           listTools: async (endpoint, _headers, signal) => {
             await waitForAbort('listTools', signal);
@@ -10918,7 +10918,12 @@ test(
           },
           callTool: async (_endpoint, _headers, _name, _input, signal) => {
             await waitForAbort('callTool', signal);
-            return { content: [{ type: 'text', text: '[]' }] };
+            return transportFailure
+              ? {
+                  isError: true,
+                  content: [{ type: 'text', text: `Synthetic outage ${_headers.Authorization}` }],
+                }
+              : { content: [{ type: 'text', text: '{"isError":true,"status":503}' }] };
           },
         },
         oauth: {} as Parameters<typeof createDiscoveredConnections>[1]['oauth'],
@@ -11320,18 +11325,37 @@ test(
       await assert.rejects(discovered.reconnect('legacy-cli', legacyId), /set up this CLI again/);
       assert.equal(cliCalls, 1);
       await discovered.disconnect(legacyId, 'legacy-cli');
-      for (const exitCode of [7, 0]) {
-        cliExitCode = exitCode;
-        assert.equal(
-          (
-            (await discovered.execute(
-              'CONNECTED_CLI',
-              { connectionId, pathId: cliPath, argv: ['list'] },
-              ref,
-            )) as { exitCode: number }
-          ).exitCode,
-          exitCode,
-        );
+      cliExitCode = 7;
+      await assert.rejects(
+        discovered.execute('CONNECTED_CLI', { connectionId, pathId: cliPath, argv: ['list'] }, ref),
+        /CLI command.*Exit code 7/,
+      );
+      cliExitCode = 0;
+      assert.equal(
+        (
+          (await discovered.execute(
+            'CONNECTED_CLI',
+            { connectionId, pathId: cliPath, argv: ['list'] },
+            ref,
+          )) as { exitCode: number }
+        ).exitCode,
+        0,
+      );
+      for (const action of ['CONNECTED_HTTP', 'CONNECTED_MCP_CALL'] as const) {
+        const args =
+          action === 'CONNECTED_HTTP'
+            ? { connectionId, pathId: httpPath, method: 'GET', path: 'records' }
+            : mcpArgs;
+        transportFailure = true;
+        await assert.rejects(integrations.execute(owner, action, args, ref), (cause: unknown) => {
+          assert.ok(cause instanceof Error);
+          assert.match(cause.message, /Synthetic outage/);
+          assert.doesNotMatch(cause.message, /synthetic-token/);
+          if (action === 'CONNECTED_HTTP') assert.match(cause.message, /HTTP 503/);
+          return true;
+        });
+        transportFailure = false;
+        assert.ok(await integrations.execute(owner, action, args, ref));
       }
 
       const replacement = await discovered.propose({
