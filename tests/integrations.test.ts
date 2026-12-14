@@ -10425,7 +10425,7 @@ test(
     );
     const sample = bundledApps.get('notion')!;
     assert(sample.kind === 'mcp');
-    const discovered = await createDiscoveredConnections(database.pool, {
+    const connectionOptions: Parameters<typeof createDiscoveredConnections>[1] = {
       ownerId,
       desktop: true,
       baseUrl,
@@ -10441,7 +10441,8 @@ test(
         listTools: async () => ({ tools: [{ name: 'list_records', inputSchema: {} }] }),
         callTool: async () => assert.fail('Unexpected tool call'),
       },
-    });
+    };
+    const discovered = await createDiscoveredConnections(database.pool, connectionOptions);
     discovered.registerRoutes(app);
     for (client of ['synthetic-registered', 'synthetic-allowed', document]) {
       const start = await discovered.authorize('example');
@@ -10556,6 +10557,41 @@ test(
     );
     await assert.rejects(fetch(expectedRedirect + query, { redirect: 'manual' }));
     assert.equal(exchanges, 4);
+    const remoteApp = Fastify();
+    t.after(() => remoteApp.close());
+    const remote = await createDiscoveredConnections(database.pool, {
+      ...connectionOptions,
+      desktop: false,
+    });
+    remote.registerRoutes(remoteApp);
+    const setup = await remoteApp.inject({
+      method: 'POST',
+      url: '/api/apps/mcp',
+      payload: { name: 'Remote', endpoint, auth: 'oauth' },
+    });
+    const route = '/api/apps/discovery/' + setup.json().id + '/authorize';
+    const payload = { clientId: client, loopback: expectedRedirect };
+    assert.equal((await remoteApp.inject({ method: 'POST', url: route, payload })).statusCode, 400);
+    const occupied = createServer().listen(address.port, '127.0.0.1');
+    await once(occupied, 'listening');
+    t.after(() => {
+      occupied.close();
+    });
+    const remoteStart = await remoteApp.inject({
+      method: 'POST',
+      url: route,
+      payload: { ...payload, returnTo: 'desktop' },
+    });
+    assert.equal(remoteStart.statusCode, 200, remoteStart.body);
+    const link = new URL(remoteStart.json().url);
+    assert.equal(link.searchParams.get('redirect_uri'), expectedRedirect);
+    challenge = link.searchParams.get('code_challenge')!;
+    assert.equal(
+      (await remote.completeOAuth({ state: link.searchParams.get('state'), code: 'fixture' }))
+        ?.outcome,
+      'connected',
+    );
+    assert.equal(exchanges, 5);
   },
 );
 

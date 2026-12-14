@@ -1,7 +1,8 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 
-export function validLoopback(value: string) {
+export function validLoopback(value) {
+  if (typeof value !== 'string' || value.length > 500) return false;
   const url = URL.parse(value);
   return (
     !!url &&
@@ -11,12 +12,7 @@ export function validLoopback(value: string) {
   );
 }
 
-export async function listenForCallback(
-  uri: string,
-  state: string,
-  callback: URL,
-  closed: () => void,
-) {
+export async function listenForCallback(uri, state, callback, closed) {
   const address = new URL(uri);
   const server = createServer({ headersTimeout: 5000 }, (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
@@ -46,6 +42,7 @@ export async function listenForCallback(
   await once(server, 'listening');
   const timer = setTimeout(stop, 15 * 60_000);
   function stop() {
+    if (!server.listening) return;
     clearTimeout(timer);
     server.close();
     closed();

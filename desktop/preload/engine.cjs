@@ -110,6 +110,12 @@ contextBridge.exposeInMainWorld('nodDesktop', {
     }
     return () => navigationListeners.delete(listener);
   },
+  ...(remote
+    ? {
+        openMcpSignIn: (url, state) => invoke('nod:mcp:open', url, state),
+        cancelMcpSignIn: (state) => invoke('nod:mcp:cancel', state),
+      }
+    : {}),
   openExternal: (url) => invoke('nod:external', url),
   getSettings: () => invoke('nod:settings:get'),
   saveSettings: (input) => invoke('nod:settings:save', input),

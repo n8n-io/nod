@@ -1,4 +1,4 @@
-import { listenForCallback, validLoopback } from './loopback-callback.ts';
+import { listenForCallback, validLoopback } from '../shared/loopback-callback.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { bundledApps, appAccessPath, type BundledApp } from './app-catalog.ts';
 import { appRequestUrl, appRequestHeaders } from './app-requests.ts';
@@ -979,7 +979,7 @@ export async function createDiscoveredConnections(
         const selectedClientId = clientId ?? saved?.clientId;
         if (
           loopback !== undefined &&
-          (!options.desktop ||
+          ((!options.desktop && (!clientDocument || returnTo !== 'desktop')) ||
             !manualMcpService.test(pending.service) ||
             path.kind !== 'mcp' ||
             !selectedClientId ||
@@ -1027,7 +1027,7 @@ export async function createDiscoveredConnections(
         if ((pending.oauth_state_hash ?? null) !== prepared.priorStateHash)
           throw error('This sign-in changed. Use the newest window or try again.', 409);
         listeners.get(id)?.();
-        if (loopback) {
+        if (loopback && options.desktop) {
           stop = await listenForCallback(loopback, state, callback, () =>
             listeners.delete(id),
           ).catch((cause: NodeJS.ErrnoException) => {
@@ -1950,6 +1950,7 @@ export async function createDiscoveredConnections(
         authorizationUrl,
         attempt,
         allowLoopback: options.desktop && manualMcpService.test(row.service),
+        remoteLoopback: !options.desktop && !!clientDocument && manualMcpService.test(row.service),
         callbackUrl:
           address ||
           row.paths.some(

@@ -332,6 +332,9 @@ let status = {
     needsRuntimeArchive: false,
   },
 };
+const { listenForCallback, validLoopback } = await import(
+  pathToFileURL(join(engineRoot, 'src/shared/loopback-callback.mjs')).href
+);
 const { environmentSecrets } = await import(
   pathToFileURL(join(engineRoot, 'src/shared/environment-secrets.mjs')).href
 );
@@ -1321,6 +1324,68 @@ function allowSetup(event) {
 function allowLocalRuntime(event) {
   if (!isSetup(event) && !(isEngine(event) && !remoteConnection))
     throw new Error('This action is unavailable.');
+}
+
+const mcpAttempts = new Map();
+
+async function openMcpSignIn(event, value, state) {
+  const connection = remoteConnection;
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const url = typeof value === 'string' && URL.parse(value);
+  const uri = url && url.searchParams.get('redirect_uri');
+  if (
+    !connection ||
+    !connection.url.startsWith('https://') ||
+    !window ||
+    !isEngine(event) ||
+    !url ||
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    typeof state !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(state) ||
+    url.searchParams.getAll('state').length !== 1 ||
+    url.searchParams.get('state') !== state ||
+    url.searchParams.getAll('redirect_uri').length !== 1 ||
+    !validLoopback(uri) ||
+    url.searchParams.getAll('code_challenge_method').length !== 1 ||
+    url.searchParams.getAll('code_challenge').length !== 1 ||
+    url.searchParams.get('code_challenge_method') !== 'S256' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code_challenge'))
+  )
+    throw new Error('The desktop could not verify this MCP sign-in.');
+  const callback = new URL('/api/apps/callback', connection.url);
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question',
+    buttons: ['Cancel', 'Continue'],
+    defaultId: 0,
+    cancelId: 0,
+    message: 'Allow this MCP sign-in on your computer?',
+    detail: `Nod will open ${url.origin}, receive the response at ${uri} and return it to ${callback.origin}.`,
+  });
+  if (response !== 1 || quitting || connection !== remoteConnection || !isEngine(event))
+    throw new Error('MCP sign-in cancelled.');
+  const sender = event.sender;
+  mcpAttempts.get(sender)?.stop();
+  const close = () => stop();
+  const stop = await listenForCallback(uri, state, callback, () => {
+    sender.removeListener('destroyed', close);
+    sender.removeListener('did-navigate', close);
+    if (mcpAttempts.get(sender)?.stop === stop) mcpAttempts.delete(sender);
+  });
+  if (connection !== remoteConnection || !isEngine(event) || quitting) {
+    stop();
+    throw new Error('The desktop connection changed.');
+  }
+  mcpAttempts.set(sender, { state, stop });
+  sender.once('destroyed', close);
+  sender.once('did-navigate', close);
+  try {
+    await openExternal(url.href);
+  } catch (error) {
+    stop();
+    throw error;
+  }
 }
 
 async function openExternal(value) {
@@ -4509,6 +4574,12 @@ else {
           throw new Error('This chat does not belong to your server.');
         await chatReadCursors.set(remoteConnection?.cursorOwner || ownerId, threadId, cursor);
         void unreadBadge?.refresh().catch(() => {});
+      });
+      ipcMain.handle('nod:mcp:open', openMcpSignIn);
+      ipcMain.handle('nod:mcp:cancel', (event, state) => {
+        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        const attempt = mcpAttempts.get(event.sender);
+        if (attempt && attempt.state === state) attempt.stop();
       });
       ipcMain.handle('nod:external', (event, url) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');

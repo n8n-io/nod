@@ -60,6 +60,7 @@ import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
 import appPages from '../../src/shared/app-pages.json' with { type: 'json' };
 import posthogHost from '../../src/shared/posthog-host.json' with { type: 'json' };
+import { listenForCallback, validLoopback } from '../../src/shared/loopback-callback.mjs';
 import { environmentSecrets } from '../../src/shared/environment-secrets.mjs';
 import { createLiteralMasker } from '../../src/shared/literal-masks.mjs';
 import {
@@ -735,6 +736,8 @@ async function runningDesktop(
     Buffer,
     trustSystemCertificates: trustCertificates,
     createStartupFeedbackClient,
+    listenForCallback,
+    validLoopback,
     environmentSecrets,
     createLiteralMasker,
     startupStatusFacts,
@@ -1005,7 +1008,9 @@ async function runningDesktop(
       },
     },
     BrowserWindow: class extends EventEmitter {
-      static fromWebContents() {}
+      static fromWebContents(sender) {
+        return windows.find((window) => window.webContents === sender);
+      }
       constructor(options = {}) {
         super();
         this.sent = [];
@@ -1133,6 +1138,7 @@ async function runningDesktop(
   const source = (await readFile(new URL('../main/main.mjs', import.meta.url), 'utf8'))
     .replaceAll('\r\n', '\n')
     .replace(/^import[\s\S]*?;\n/gm, '')
+    .replace(/^const \{ listenForCallback, validLoopback \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^const \{ environmentSecrets \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^const \{ createLiteralMasker \} = await import\([\s\S]*?\);\n/m, '')
     .replace(
@@ -6231,6 +6237,60 @@ test('server consent changes during native capture suppress a verified connectio
       }
     });
   }
+});
+
+test('remote MCP sign-in binds only after consent and returns the matching response to the saved server', async (t) => {
+  const storedProfile = await fixture(t);
+  const url = 'https://assistant.example.test';
+  await storedProfile.store.saveConnection({ url, token: randomBytes(32).toString('base64url') });
+  let response = 0;
+  const f = await runningDesktop(
+    t,
+    async () =>
+      Response.json({
+        user: { id: 'local-development' },
+        settings: { onboardingCompleted: true },
+      }),
+    { storedProfile, initialState: 'fresh', prompt: () => ({ response }) },
+  );
+  t.after(() => f.close());
+  await f.launch();
+  await f.settle();
+  const sender = f.windows.at(-1).webContents;
+  const event = { sender, senderFrame: sender.mainFrame };
+  const open = f.handlers.get('nod:mcp:open');
+  const cancel = f.handlers.get('nod:mcp:cancel');
+  const state = randomBytes(32).toString('base64url');
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = 'http://127.0.0.1:' + server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  const consent = new URL('https://auth.example.test/authorize');
+  consent.search = new URLSearchParams({
+    redirect_uri: address,
+    state,
+    code_challenge_method: 'S256',
+    code_challenge: randomBytes(32).toString('base64url'),
+  });
+  await assert.rejects(open(event, consent.href, state), /cancelled/);
+  response = 1;
+  await assert.rejects(open({ ...event, senderFrame: {} }, consent.href, state));
+  await assert.rejects(open(event, consent.href + '&redirect_uri=https://example.test', state));
+  await assert.rejects(open(event, consent.href, randomBytes(32).toString('base64url')));
+  assert.equal(f.externalURLs.length, 0);
+  await open(event, consent.href, state);
+  assert.deepEqual(f.externalURLs, [consent.href]);
+  const query = '?code=fixture&state=' + state;
+  cancel(event, 'wrong');
+  assert.equal((await fetch(address + query + 'x', { redirect: 'manual' })).status, 400);
+  const result = await fetch(address + query, { redirect: 'manual' });
+  assert.equal(result.headers.get('location'), url + '/api/apps/callback' + query);
+  await open(event, consent.href, state);
+  cancel(event, state);
+  await assert.rejects(fetch(address + query, { redirect: 'manual' }));
+  await open(event, consent.href, state);
+  sender.emit('did-navigate', {}, url + '/apps');
+  await assert.rejects(fetch(address + query, { redirect: 'manual' }));
 });
 
 test('the remote desktop starts without a local runtime and fences tokens to its trusted origin and frame', async (t) => {
