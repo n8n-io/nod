@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
@@ -46,14 +46,17 @@ test('web assets and the entry page use compression but only versioned assets st
     await writeFile(join(root, fontPath), font);
     const page = Buffer.from('<!doctype html><main>' + 'Nod '.repeat(500) + '</main>');
     await writeFile(join(root, 'index.html'), page);
-    registerCompression(app);
+    const brotli = brotliCompressSync(source);
+    await writeFile(join(root, file + '.br'), brotli);
+    await registerCompression(app, { root });
+    await rm(join(root, file + '.br'));
     await app.register(fastifyStatic, { root, wildcard: false });
     app.setNotFoundHandler((_request, reply) => reply.sendFile('index.html'));
     app.get('/api/download', (_, reply) =>
       reply
         .type('application/javascript')
         .header('cache-control', 'private, no-store')
-        .send(createReadStream(join(root, file))),
+        .send(Readable.from(source)),
     );
     for (const url of ['/', '/index.html', '/settings']) {
       const response = await app.inject({ url, headers: { 'accept-encoding': 'br' } });
@@ -89,8 +92,6 @@ test('web assets and the entry page use compression but only versioned assets st
         source,
       );
     }
-    const brotli = brotliCompressSync(source);
-    await writeFile(join(root, file + '.br'), brotli);
     const prebuilt = await app.inject({ url, headers: { 'accept-encoding': 'br, gzip' } });
     assert.equal(prebuilt.headers['content-encoding'], 'br');
     assert.deepEqual(prebuilt.rawPayload, brotli);
@@ -102,7 +103,7 @@ test('web assets and the entry page use compression but only versioned assets st
     const chat = Buffer.from('<!doctype html><main>' + 'Chat '.repeat(240) + '</main>');
     await writeFile(join(root, 'src/web/chat.html'), chat);
     await writeFile(join(root, 'src/web/access.html'), signIn);
-    registerCompression(remote);
+    await registerCompression(remote);
     const key = randomUUID();
     registerLocalAccess(remote, 4310, { key });
     await remote.register(fastifyStatic, { root, wildcard: false });
@@ -130,7 +131,7 @@ test('web assets and the entry page use compression but only versioned assets st
       (await remote.inject({ url: '/api/session', headers: navigation })).statusCode,
       401,
     );
-    registerCompression(desktop, { compressAssets: false });
+    await registerCompression(desktop, { root, compressAssets: false });
     await desktop.register(fastifyStatic, { root, wildcard: false });
     const entry = await desktop.inject({ url: '/', headers: { 'accept-encoding': 'br' } });
     assert.equal(entry.headers['content-encoding'], undefined);

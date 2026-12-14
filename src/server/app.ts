@@ -29,6 +29,7 @@ import {
   desktopMode,
   ownerId,
   port,
+  webRoot,
 } from './config.ts';
 import { events, refresh, type ServerEvent } from './events.ts';
 import { afterCommit, transaction } from './transaction.ts';
@@ -366,7 +367,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
     forceCloseConnections: true,
   });
   const streams = new Set<ServerResponse>();
-  registerCompression(app, { compressAssets: !desktopMode });
+  await registerCompression(app, {
+    compressAssets: !desktopMode,
+    root: process.env.NODE_ENV === 'production' ? webRoot : undefined,
+  });
   const browserFrameAcks = new Map<
     string,
     { turnId: string; browserId: string; origin?: string; acknowledge(): void }

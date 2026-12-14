@@ -1,5 +1,6 @@
 import { ReadStream } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
@@ -59,10 +60,29 @@ function varyEncoding(reply: FastifyReply) {
     reply.header('vary', `${varyText}, Accept-Encoding`);
 }
 
-export function registerCompression(app: FastifyInstance, { compressAssets = true } = {}) {
+const assetPath = /^\/assets\/[^/]+-[\w-]{8}\.(?:m?js|css|woff2)$/;
+
+export async function registerCompression(
+  app: FastifyInstance,
+  { compressAssets = true, root }: { compressAssets?: boolean; root?: string } = {},
+) {
+  const prebuilt = new Map<string, Buffer>();
+  if (compressAssets && root) {
+    const directory = join(root, 'assets');
+    const files = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    await Promise.all(
+      files.map(async (file) => {
+        if (!file.isFile() || !file.name.endsWith('.br')) return;
+        const name = file.name.slice(0, -3);
+        if (!assetPath.test('/assets/' + name)) return;
+        const bytes = await readFile(join(directory, file.name)).catch(() => null);
+        if (bytes) prebuilt.set(join(directory, name), bytes);
+      }),
+    );
+  }
   app.addHook('onSend', async (request, reply, payload) => {
     const route = request.routeOptions.url;
-    const webAsset = /^\/assets\/[^/]+-[\w-]{8}\.(?:m?js|css|woff2)$/.test(route ?? '');
+    const webAsset = assetPath.test(route ?? '');
     const contentType = String(reply.getHeader('content-type') ?? '');
     const webFile =
       webAsset ||
@@ -107,10 +127,10 @@ export function registerCompression(app: FastifyInstance, { compressAssets = tru
         body instanceof ReadStream &&
         typeof body.path === 'string'
       ) {
-        const prebuilt = await readFile(body.path + '.br').catch(() => null);
-        if (prebuilt) {
+        const bytes = prebuilt.get(body.path);
+        if (bytes) {
           body.destroy();
-          return prebuilt;
+          return bytes;
         }
       }
       const compressed =
