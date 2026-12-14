@@ -348,7 +348,7 @@ export function createModelService(options: {
   keyStore: CredentialKeyStore;
   backend: ModelBackend;
   origin: string;
-  desktop?: boolean;
+  claudePlan?: ModelsResponse['claudePlan'];
   bootstrap?: {
     provider: ModelProvider;
     model?: string;
@@ -616,6 +616,7 @@ export function createModelService(options: {
   function credential(row: ModelRecord | undefined) {
     if (!row) return undefined;
     const value = row.managed ? options.bootstrap?.credentials[row.provider] : row.credential;
+    if (value?.type === 'claude_cli' && !options.claudePlan) return undefined;
     if (value) remember(value);
     return value;
   }
@@ -1255,9 +1256,9 @@ export function createModelService(options: {
   }
   async function begin(provider: SignInModelProvider, connectionId?: string) {
     if (closed) throw new ConnectionError('Model connections have stopped.');
-    if (provider === 'anthropic' && !options.desktop)
+    if (provider === 'anthropic' && !options.claudePlan)
       throw new ConnectionError(
-        'Claude plan sign-in is available only in the Nod desktop app, on the computer with Claude Code.',
+        'Claude plan sign-in is disabled on this server. Use an Anthropic API key or the local desktop app.',
       );
     await checkStorage();
     const saved = await store.read();
@@ -1294,6 +1295,7 @@ export function createModelService(options: {
               provider,
               signal: controller.signal,
               hostId: saved.hostId,
+              existingClaudeLoginOnly: options.claudePlan === 'server',
               previous: saved.connections.find((item) => item.id === row?.id)?.credential,
             })
           : backend.authorize({
@@ -1562,6 +1564,7 @@ export function createModelService(options: {
       const unpriced = unpricedPreparationModel();
       const { issue: selectionIssue, checking, alternative } = service.current;
       return {
+        ...(options.claudePlan ? { claudePlan: options.claudePlan } : {}),
         connections: rows.map(
           ({ id, provider, method, label, status, managed, models, keyEnding, issue }) => ({
             id,

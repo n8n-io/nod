@@ -16583,6 +16583,12 @@ test(
     assert.equal(credential.type === 'claude_cli' && credential.plan, 'max');
     const reconnectMarker = join(directory, 'reconnect-marker');
     process.env.FAKE_CLAUDE_MARKER = reconnectMarker;
+    const server = await claudeSignIn({
+      signal: controller.signal,
+      existingOnly: true,
+      previous: credential,
+    });
+    assert.equal((await server.result).type, 'claude_cli');
     const connected = await claudeSignIn({ signal: controller.signal });
     await connected.result;
     assert.equal(existsSync(reconnectMarker), false);
@@ -16591,6 +16597,11 @@ test(
     assert.equal(existsSync(reconnectMarker), true);
     process.env.FAKE_CLAUDE_STATUS = '{"loggedIn":false}';
     process.env.FAKE_CLAUDE_MARKER = join(directory, 'login-marker');
+    await assert.rejects(
+      claudeSignIn({ signal: controller.signal, existingOnly: true }),
+      /auth login/,
+    );
+    assert.equal(existsSync(process.env.FAKE_CLAUDE_MARKER), false);
     const login = await claudeSignIn({ signal: controller.signal });
     assert.equal('url' in login, false);
     const signedIn = await login.result;
@@ -16598,6 +16609,10 @@ test(
     delete process.env.FAKE_CLAUDE_MARKER;
     process.env.FAKE_CLAUDE_STATUS =
       '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}';
+    await assert.rejects(
+      claudeSignIn({ signal: controller.signal, existingOnly: true }),
+      /bills API usage/,
+    );
     await assert.rejects(
       claudeSignIn({ signal: controller.signal }).then((flow) => flow.result),
       /bills API usage/,

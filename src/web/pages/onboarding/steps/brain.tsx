@@ -48,7 +48,7 @@ import { pageDataCache } from '../../../lib/page-data-cache';
 import type { StepProps } from '..';
 import { Rise } from '../../../components/motion';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
-import { desktopRuntimeAvailable } from '../../../lib/desktop';
+import { offersModelSignIn } from '../../../../shared/models';
 
 const sequence: RevealStep[] = [{ typing: 450 }, { wait: 200 }, { wait: 300 }];
 
@@ -62,9 +62,9 @@ const providers = modelProviders.map((provider) => ({
 
 const common = providers.filter((item) => item.common);
 
-function providerHint(provider: ModelProvider) {
+function providerHint(provider: ModelProvider, plan: ModelsResponse['claudePlan']) {
   if (provider === 'openai') return 'Sign in with your ChatGPT Plus or Pro plan, no extra cost';
-  if (provider === 'anthropic' && signsIn('anthropic'))
+  if (provider === 'anthropic' && plan)
     return 'Use your Claude Pro or Max plan through Claude Code';
   return undefined;
 }
@@ -80,14 +80,6 @@ const depth = { list: 0, setup: 1, done: 2 } as const;
 const checkWaitMs = 20_000;
 
 type View = keyof typeof depth;
-
-function signsIn(provider: ModelProvider): provider is SignInProvider {
-  return (
-    provider === 'openai' ||
-    (provider === 'anthropic' && desktopRuntimeAvailable()) ||
-    provider === 'openrouter'
-  );
-}
 
 function ownerChooses(source: ModelConnection) {
   return (
@@ -278,7 +270,9 @@ function Waiting({ c }: { c: Connect }) {
       <Spinner />
       <p className="ob-brain-wait">
         {c.flow.signIn && !c.flow.signIn.url
-          ? 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then come back here.'
+          ? c.data?.claudePlan === 'server'
+            ? 'Checking Claude Code on the server…'
+            : 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then come back here.'
           : 'Finish signing in, then come back here.'}
       </p>
       <Button
@@ -496,14 +490,18 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
           {provider === 'openai'
             ? 'Sign in with ChatGPT'
             : provider === 'anthropic'
-              ? 'Sign in with Claude'
+              ? c.data?.claudePlan === 'server'
+                ? 'Connect server Claude account'
+                : 'Sign in with Claude'
               : 'Sign in to OpenRouter'}
         </Button>
         <p className="ob-brain-note">
           {provider === 'openai'
             ? 'Uses your ChatGPT Plus or Pro plan.'
             : provider === 'anthropic'
-              ? 'Uses your Claude Pro or Max plan through Claude Code on this computer.'
+              ? c.data?.claudePlan === 'server'
+                ? 'Uses the Claude Pro or Max account signed in to Claude Code on the server.'
+                : 'Uses your Claude Pro or Max plan through Claude Code on this computer.'
               : 'Creates a key for me and uses your OpenRouter credits.'}
         </p>
       </div>
@@ -532,7 +530,8 @@ function Setup({ c, provider }: { c: Connect; provider: ModelProvider }) {
   if (c.signingIn) return <Waiting c={c} />;
   if (provider === 'compatible' || provider === 'bifrost')
     return <ServerForm c={c} provider={provider} />;
-  if (signsIn(provider)) return <SignInFirst c={c} provider={provider} />;
+  if (offersModelSignIn(provider, c.data?.claudePlan))
+    return <SignInFirst c={c} provider={provider} />;
   return <KeyForm c={c} provider={provider} autoFocus />;
 }
 
@@ -783,8 +782,10 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                 <Logo provider={item.provider} />
                 <span className="ob-brain-provider-name">
                   {item.name}
-                  {!existing && providerHint(item.provider) && (
-                    <span className="ob-brain-provider-hint">{providerHint(item.provider)}</span>
+                  {!existing && providerHint(item.provider, c.data?.claudePlan) && (
+                    <span className="ob-brain-provider-hint">
+                      {providerHint(item.provider, c.data?.claudePlan)}
+                    </span>
                   )}
                 </span>
                 {existing && (

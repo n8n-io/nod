@@ -100,6 +100,7 @@ export interface ModelBackend {
   ): Promise<{ credential: ModelCredential; models: ModelDefinition[] }>;
   signIn(input: {
     provider?: 'openai' | 'anthropic';
+    existingClaudeLoginOnly?: boolean;
     signal: AbortSignal;
     hostId: string;
     previous?: ModelCredential;
