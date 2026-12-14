@@ -257,21 +257,6 @@ export const analyticsEvent = z.discriminatedUnion('event', [
     .strict(),
   z
     .object({
-      event: z.literal('bot_updated'),
-      properties: z
-        .object({
-          actor: botActor,
-          fields: z
-            .array(z.enum(['name', 'avatar', 'model', 'job', 'instructions']))
-            .min(1)
-            .max(5),
-          ...botSetup,
-        })
-        .strict(),
-    })
-    .strict(),
-  z
-    .object({
       event: z.literal('bot_deleted'),
       properties: z
         .object({

@@ -378,25 +378,6 @@ test(
           );
           assert.equal(JSON.stringify(fresh).includes('Synthetic Pip'), false);
           assert.equal(JSON.stringify(fresh).includes('synthetic invoice'), false);
-          const change = {
-            name: 'Synthetic Pip',
-            job: 'Synthetic weekly invoice check',
-            instructions: 'Synthetic rule. '.repeat(20),
-          };
-          for (const _ of [1, 2]) {
-            const changed = await application.app.inject({
-              method: 'PATCH',
-              url: `/api/bots/${botId}`,
-              headers,
-              payload: change,
-            });
-            assert.equal(changed.statusCode, 200, changed.body);
-          }
-          assert.deepEqual(own('bot_updated'), [
-            { actor: 'user', fields: ['job', 'instructions'], job: true, instructions: 'long' },
-          ]);
-          assert.equal(JSON.stringify(events.slice(before)).includes('Synthetic weekly'), false);
-          assert.equal(JSON.stringify(events.slice(before)).includes('Synthetic rule'), false);
           const removed = await application.app.inject({
             method: 'DELETE',
             url: `/api/bots/${botId}`,

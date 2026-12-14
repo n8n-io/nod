@@ -1937,7 +1937,7 @@ async function initializeApplication(
                     }
                     const id = z.uuid().parse(args.id);
                     const { id: _id, ...change } = args;
-                    await bots.update(locked, id, botChange.parse(change), 'agent');
+                    await bots.update(locked, id, botChange.parse(change));
                     afterCommit(locked, refresh);
                     const { avatar: _avatar, ...updated } = await bots.get(locked, id);
                     return updated;

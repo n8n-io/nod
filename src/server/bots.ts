@@ -101,9 +101,6 @@ const ageOf = (created: Date) => {
 const turnsOf = (count: number) =>
   count === 0 ? 'none' : count < 3 ? 'one_to_two' : count < 10 ? 'three_to_nine' : 'ten_or_more';
 
-const sameModel = (a: ModelSelection, b: ModelSelection) =>
-  a.connectionId === b.connectionId && a.modelId === b.modelId && a.effort === b.effort;
-
 const line = (text: string, limit: number) => {
   const flat = plainText(text.slice(0, 4000));
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
@@ -295,26 +292,12 @@ export function createBots(options: {
     return id;
   }
 
-  async function update(
-    client: PoolClient,
-    id: string,
-    change: BotChange,
-    actor: 'user' | 'agent',
-  ) {
-    const capture = snapshotAnalytics(options.analytics);
-    const current = (
-      await client.query<{
-        name: string;
-        job: string;
-        instructions: string;
-        avatar: string;
-        model: ModelSelection;
-      }>(
-        'SELECT name,job,instructions,avatar,model FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL FOR UPDATE',
-        [id, ownerId],
-      )
-    ).rows[0];
-    if (!current) throw failure('This bot was removed.', 404);
+  async function update(client: PoolClient, id: string, change: BotChange) {
+    const current = await client.query(
+      'SELECT 1 FROM bots WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL FOR UPDATE',
+      [id, ownerId],
+    );
+    if (!current.rowCount) throw failure('This bot was removed.', 404);
     const name = change.name === undefined ? undefined : await freeName(client, change.name, id);
     if (change.avatar) await keepAvatar(client, change.avatar);
     if (change.model) checkModel(change.model);
@@ -332,26 +315,6 @@ export function createBots(options: {
         change.model ? JSON.stringify(change.model) : null,
       ],
     );
-    const fields = [
-      name !== undefined && name !== current.name && ('name' as const),
-      change.avatar !== undefined && change.avatar !== current.avatar && ('avatar' as const),
-      change.model && !sameModel(change.model, current.model) && ('model' as const),
-      change.job !== undefined && change.job !== current.job && ('job' as const),
-      change.instructions !== undefined &&
-        change.instructions !== current.instructions &&
-        ('instructions' as const),
-    ].filter((field) => field !== false && field !== undefined);
-    if (fields.length)
-      afterCommit(client, () =>
-        capture?.({
-          event: 'bot_updated',
-          properties: {
-            actor,
-            fields,
-            ...setup(change.job ?? current.job, change.instructions ?? current.instructions),
-          },
-        }),
-      );
   }
 
   async function remove(client: PoolClient, threadId: string, id: string, actor: 'user' | 'agent') {
@@ -443,7 +406,7 @@ export function createBots(options: {
       const change = botChange.parse(request.body);
       await transaction(async (client) => {
         await lockThread(client, ownerId);
-        await update(client, id, change, 'user');
+        await update(client, id, change);
       }, pool);
       refresh();
       return get(pool, id);
