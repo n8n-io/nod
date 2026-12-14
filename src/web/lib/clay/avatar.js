@@ -29,25 +29,20 @@ async function loadClay() {
   try {
     if (Date.now() - Number(window.localStorage.getItem(FAILED_KEY)) < FAILED_FOR) return;
   } catch {}
-  let context;
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 720;
-    context = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
-  } catch {}
-  if (!context) return notify(true);
-  try {
-    clay = await import('./clay.js');
+    clay = await import('./surface.js');
+    clay.start(notify);
   } catch {
-    context.getExtension('WEBGL_lose_context')?.loseContext();
     started = false;
-    return;
   }
-  clay.start(context, notify);
 }
 
 export function subscribeClayAvailability(listener) {
-  if (typeof WebGL2RenderingContext === 'undefined') return () => {};
+  if (
+    typeof WebGL2RenderingContext === 'undefined' ||
+    typeof Worker === 'undefined' ||
+    !HTMLCanvasElement.prototype.transferControlToOffscreen
+  ) return () => {};
   listeners.add(listener);
   if (!started) {
     started = true;

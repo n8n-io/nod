@@ -73,7 +73,7 @@ Check chat with usage sharing off and on. With sharing off, the browser must ski
 
 Open a chat without files. Check that the browser skips the file controls, the preview panel and their styles. Open a chat with a file. Delay the preview script and press Escape. Check that focus returns to the file and that the panel stays closed. If you move focus to the draft while the preview loads, check that focus stays in the draft. Block the file controls or their style sheet. Check that you can still download a file that belongs to your account.
 
-Check a chat with WebGL 2 on and off in separate browser profiles. If the browser cannot start WebGL 2, check that the brand mark or a bot icon appears and that the browser skips the 3D renderer file. With WebGL 2, check that the avatar appears. Disable the graphics context after the avatar appears. Check that the chat still accepts input.
+Check a chat with WebGL 2 on and off in separate browser profiles. If the browser cannot start WebGL 2, check that the brand mark or a bot icon appears and that the browser skips the 3D renderer file. With WebGL 2, check that the avatar appears. Delay the avatar worker and type a draft while it starts. Check that the editor shows the text immediately. Disable the graphics context after the avatar appears. Check that the draft stays in the editor and that you can still type.
 
 Check the task list, app connections, account dialogs, feedback form and chart after a cold start. Their styles load with the feature. Check the switches and checkboxes in settings and setup.
 
@@ -354,7 +354,7 @@ The daily and manual Windows startup job also tests WSL errors, unfinished regis
 
 After the restart, CI opens the installed app again with a disposable profile. It uses SwiftShader to run WebGL without a physical GPU. A temporary test module checks that the sidebar avatar draws, opens the avatar picker and checks its preview. Both canvases must still show pixels after the picker opens. A fallback icon or an empty canvas fails the check.
 
-The `windows-startup` artifact includes `windows-startup.json`. Under `avatars`, `sidebarMs` and `previewMs` give the time in milliseconds from the start of page navigation to each result. The test module runs only on the Windows runner.
+The `windows-startup` artifact includes `windows-startup.json`. Under `avatars`, `sidebarMs` and `previewMs` give the time in milliseconds from the start of page navigation to each result. The test checks the window every 50 milliseconds. It records the longest interval between checks as `maxGapMs` and fails if this interval exceeds 2 seconds. The test module runs only on the Windows runner.
 
 The **Self-host bundle** workflow builds and checks both Linux architectures on `main` when package, container, deployment, or bundled documentation inputs change. Pull requests do not export these release bundles. It also runs each Sunday at 04:47 UTC and on request. Ordinary web and server changes do not create both bundles. To get a bundle for a specific revision, run that workflow on the revision. Draft release creation still needs its separate manual input.
 

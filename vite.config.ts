@@ -131,10 +131,9 @@ function startupAssets(): Plugin {
       await measure('workspace', files, 1_000_000, 275_000);
       files.add(entryChunk(/[\\/]web[\\/]pages[\\/]chat\.tsx$/));
       for (const file of input) files.add(file);
-      const renderer = chunks.find((chunk) =>
-        /[\\/]clay[\\/]clay\.js$/.test(chunk.facadeModuleId ?? ''),
-      );
-      if (renderer) files.add(renderer.fileName);
+      files.add(entryChunk(/[\\/]clay[\\/]surface\.js$/));
+      for (const key of Object.keys(bundle))
+        if (/^assets\/clay(?:-worker)?-[\w-]+\.js$/.test(key)) files.add(key);
       await measure('chat', files, 1_790_000, 485_000);
       const analytics = chunks.find((chunk) =>
         /[\\/]web[\\/]lib[\\/]analytics-client\.ts$/.test(chunk.facadeModuleId ?? ''),
@@ -154,6 +153,7 @@ export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
     plugins: [react(), !desktop && startupAssets()],
+    worker: { format: 'es' },
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {
       outDir: desktop ? 'dist/desktop-ui' : 'dist/web',

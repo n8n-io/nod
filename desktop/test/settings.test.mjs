@@ -3458,7 +3458,8 @@ test('native windows wait for owned renderer readiness before replacing startup'
             setup.destroy();
             f.showEngine();
           }
-          loaded.reject(new Error('Synthetic page failure'));
+          f.knownSecrets.add('synthetic-secret');
+          loaded.reject(new Error('ERR_FAILED synthetic-secret https://example.test/private-page'));
           await new Promise(setImmediate);
           assert.equal(engine.isDestroyed(), true);
           const recovery = f.windows.find((window) => window.path && !window.isDestroyed());
@@ -3466,7 +3467,8 @@ test('native windows wait for owned renderer readiness before replacing startup'
           if (recovery !== setup) await f.rendererReady(recovery);
           assert.equal(recovery.isVisible(), true);
           assert.equal(f.status().phase, 'ready');
-          assert.ok(f.status().windowError);
+          assert.match(f.status().windowError, /ERR_FAILED/);
+          assert.doesNotMatch(f.status().windowError, /synthetic-secret|private-page/);
           const backend = f.children[0];
           retried = true;
           let retry;
@@ -3603,7 +3605,6 @@ test('a missing native setup renderer offers explicit recovery without hidden ke
         assert.ok(window);
         assert.equal(window.isVisible(), false);
         if (failure === 'timeout') {
-          loaded.resolve();
           t.mock.timers.tick(30_000);
         } else {
           loaded.reject(new Error('Synthetic setup page failure'));
@@ -5345,6 +5346,39 @@ test('a crashed engine restarts by itself with backoff and repeated crashes wait
   assert.equal(f.children.length, 5);
 });
 
+test('a Windows service failure during launch keeps the exit status and waits for one explicit retry', async (t) => {
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    allowStart: true,
+    platform: 'win32',
+  });
+  try {
+    f.crash();
+    assert.equal((await f.prepare()).phase, 'ready');
+    f.showEngine();
+    await new Promise(setImmediate);
+    const chat = f.windows.at(-1);
+    assert.ok(chat.isVisible());
+    const code = 0xe0000027;
+    f.children[0].emit('exit', code);
+    await new Promise(setImmediate);
+    assert.ok(chat.isDestroyed());
+    assert.equal(f.status().phase, 'error');
+    assert.equal(startupStatusFacts(f.status()).failure.exitCode, code);
+    assert.match(f.status().error, /0xE0000027/i);
+    assert.equal((await f.prepare()).phase, 'error');
+    assert.equal(f.children.length, 1);
+    const setup = f.windows.at(-1);
+    assert.ok(setup.isVisible());
+    const event = { sender: setup.webContents, senderFrame: setup.webContents.mainFrame };
+    await f.handlers.get('nod:prepare')(event, { retry: true });
+    assert.equal(f.status().phase, 'ready');
+    assert.equal(f.children.length, 2);
+    assert.ok(setup.isDestroyed());
+  } finally {
+    await f.close();
+  }
+});
+
 test('the engine token waits for the engine Nod started to report its port', async (t) => {
   const requests = [];
   const f = await runningDesktop(
@@ -5592,6 +5626,7 @@ test('late startup responses cannot make an exited engine ready or block its exp
         assert.equal(f.status().phase, 'error');
         assert.equal(f.status().engineReady, false);
         assert.equal(f.status().error, 'Synthetic startup response lost');
+        assert.equal(startupStatusFacts(f.status()).failure.exitCode, 1);
         assert.equal(f.children.length, 1);
         const shell = f.windows.find((window) => window.path && !window.isDestroyed());
         await f.handlers.get('nod:prepare')(
@@ -13922,10 +13957,19 @@ test('startup report facts survive retry and disk failure without keeping diagno
   const window = f.windows.find((window) =>
     window.sent.some(([name]) => name === 'nod:startup-feedback:open'),
   );
+  window.emit('unresponsive', { detail: privateText });
+  window.emit('responsive', { detail: privateText });
+  await f.writeDiagnostic(privateText);
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   const action = f.handlers.get('nod:startup-feedback:action');
   await action(event, 'context');
   const initial = calls.find((call) => call.action === 'initialize').input;
+  assert.ok(initial.startupLog.entries.some((row) => row.event === 'renderer_unresponsive'));
+  assert.ok(
+    initial.startupLog.entries.some(
+      (row) => row.event === 'renderer_responsive' && Number.isInteger(row.durationMs),
+    ),
+  );
   assert.equal(initial.startupLog.entries.length, 100);
   assert.equal(initial.startupLog.truncated, true);
   assert.equal(initial.status.failure.errno, 'EACCES');

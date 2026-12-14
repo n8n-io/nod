@@ -55,6 +55,16 @@ For a local source install without `NOD_AUTH_TOKEN`, Nod prints a link with `#ac
 
 ## Desktop app
 
+### The window opens but does not respond
+
+You can type in chat while Nod prepares the 3D avatars in a separate worker. If the worker cannot draw an avatar or does not respond for 10 seconds, Nod uses the brand mark or the bot's first letter. You do not need to restart Nod.
+
+If the window still freezes, [report the problem](#report-a-bug-with-a-diagnostic-report) when the window responds again. Include the app version and how long you had to wait. The startup log records when the desktop app detects a freeze and how long it lasts.
+
+### The background service stops during startup on Windows
+
+If Windows reports a native error during launch, Nod shows the exit code and waits for you to select **Try again**. If the service stops again, include the code in your [bug report](#report-a-bug-with-a-diagnostic-report). Keep your profile and the private computer.
+
 ### Linux cannot start its private computer
 
 A local Linux desktop assistant requires hardware virtualization and access to `/dev/kvm`. Check that virtualization is enabled in your firmware and that your Linux account can use KVM. On distributions with a `kvm` group, your account must belong to it. Sign out and back in after a group change, then reopen Nod. Nod does not use software emulation as a fallback.

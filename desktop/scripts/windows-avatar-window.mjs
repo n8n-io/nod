@@ -11,11 +11,24 @@ function report(value) {
 }
 
 async function checkAvatars() {
+  let last = performance.now();
+  let maxGapMs = 0;
+  const sample = () => {
+    const now = performance.now();
+    maxGapMs = Math.max(maxGapMs, Math.round(now - last));
+    last = now;
+  };
+  const timer = setInterval(sample, 50);
   const drawn = (selector) => {
     const canvas = document.querySelector(selector);
     if (!canvas?.width || !canvas.height || !canvas.getClientRects().length) return false;
     const { width, height } = canvas;
-    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    const context = copy.getContext('2d');
+    context.drawImage(canvas, 0, 0);
+    const { data } = context.getImageData(0, 0, width, height);
     let visible = 0;
     for (let i = 3; i < data.length; i += 4) {
       if (data[i] > 128) visible++;
@@ -30,15 +43,21 @@ async function checkAvatars() {
     }
     return Math.round(performance.now());
   };
-  const sidebarMs = await wait('.bot-brand canvas', 'sidebar');
-  const add = document.querySelector('.bot-top button');
-  if (!add) throw new Error('The sidebar did not show the button to add a bot.');
-  add.click();
-  const previewMs = await wait('.clay-dialog-preview canvas', 'preview');
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  if (!drawn('.bot-brand canvas') || !drawn('.clay-dialog-preview canvas'))
-    throw new Error('The app lost an avatar after the picker opened.');
-  return { sidebarMs, previewMs };
+  try {
+    const sidebarMs = await wait('.bot-brand canvas', 'sidebar');
+    const add = document.querySelector('.bot-top button');
+    if (!add) throw new Error('The sidebar did not show the button to add a bot.');
+    add.click();
+    const previewMs = await wait('.clay-dialog-preview canvas', 'preview');
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (!drawn('.bot-brand canvas') || !drawn('.clay-dialog-preview canvas'))
+      throw new Error('The app lost an avatar after the picker opened.');
+    sample();
+    if (maxGapMs > 2000) throw new Error(`The window did not respond for ${maxGapMs} ms.`);
+    return { sidebarMs, previewMs, maxGapMs };
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 app.on('child-process-gone', (_event, details) => {
