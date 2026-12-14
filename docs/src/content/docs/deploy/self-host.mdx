@@ -111,6 +111,20 @@ Keep that connection open and visit `http://localhost:4310`. Leave `NOD_PUBLIC_U
 
 To use another port, change `PORT` in `.env` and use that port in the tunnel and browser address. The default `NOD_PUBLIC_URL` follows `PORT`.
 
+### Open it on a private network over HTTP
+
+If you reach the server only on a network you trust, such as your home network or a Tailscale tailnet, you can open it over plain HTTP instead of a tunnel. Set these values in `.env`, with the server's own address:
+
+```sh title=".env"
+NOD_ALLOW_PRIVATE_HTTP=true
+NOD_PUBLIC_URL=http://192.168.1.20:4310
+NOD_BIND_ADDRESS=0.0.0.0
+```
+
+`NOD_PUBLIC_URL` must then be a private address: an IPv4 address in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `100.64.0.0/10`, an IPv6 unique local address in `fc00::/7`, or a name ending in `.home.arpa`, `.internal` or `.local`. Restart the stack and open that address. The token is still required.
+
+Over HTTP, the access token and everything Nod shows cross that network unencrypted, so anyone on it can read them. The browser also treats the page as insecure, so voice messages, browser notifications and copying images are unavailable. The desktop app still needs HTTPS or an SSH tunnel.
+
 ## Add public HTTPS
 
 <Steps>

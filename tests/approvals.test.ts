@@ -1108,6 +1108,52 @@ test('server configuration refuses remote exposure without a valid token and an 
   assert.equal(serverNetwork({ NOD_DESKTOP: 'true', NOD_AUTH_TOKEN: '' }).authToken, undefined);
 });
 
+test('plain HTTP beyond localhost needs the private network opt-in, a private address and a token', () => {
+  const key = randomBytes(32).toString('base64url');
+  const privateOrigins = [
+    'http://10.0.0.5:4310',
+    'http://172.16.0.5:4310',
+    'http://172.31.255.5:4310',
+    'http://192.168.1.192:4310',
+    'http://100.64.0.5:4310',
+    'http://[fd12:3456::1]:4310',
+    'http://nod.home.arpa:4310',
+    'http://nod.internal',
+    'http://nod.local:4310',
+  ];
+  for (const NOD_PUBLIC_URL of privateOrigins) {
+    assert.throws(() => serverNetwork({ NOD_PUBLIC_URL, NOD_AUTH_TOKEN: key }));
+    assert.throws(() =>
+      serverNetwork({ NOD_PUBLIC_URL, NOD_AUTH_TOKEN: key, NOD_ALLOW_PRIVATE_HTTP: 'yes' }),
+    );
+    assert.throws(() => serverNetwork({ NOD_PUBLIC_URL, NOD_ALLOW_PRIVATE_HTTP: 'true' }));
+    const allowed = serverNetwork({
+      NOD_HOST: '0.0.0.0',
+      NOD_PUBLIC_URL,
+      NOD_AUTH_TOKEN: key,
+      NOD_ALLOW_PRIVATE_HTTP: 'true',
+    });
+    assert.equal(allowed.publicOrigin, NOD_PUBLIC_URL);
+    assert.equal(allowed.accessOrigin, NOD_PUBLIC_URL);
+  }
+  for (const NOD_PUBLIC_URL of [
+    'http://nod.example',
+    'http://192.0.2.1:4310',
+    'http://172.32.0.5:4310',
+    'http://100.128.0.5:4310',
+    'http://127.0.0.2:4310',
+    'http://169.254.0.5:4310',
+    'http://[2001:db8::1]:4310',
+    'http://[fd::1]:4310',
+    'http://nod.local.example',
+    'http://192.168.1.192:4310/assistant',
+    'http://user:password@192.168.1.192:4310',
+  ])
+    assert.throws(() =>
+      serverNetwork({ NOD_PUBLIC_URL, NOD_AUTH_TOKEN: key, NOD_ALLOW_PRIVATE_HTTP: 'true' }),
+    );
+});
+
 test('remote access authenticates cookies and bearer clients only on the configured origin and host', async (t) => {
   const key = randomBytes(32).toString('base64url');
   const app = Fastify({ trustProxy: false });

@@ -7,6 +7,7 @@ import { initializeFocusVisibility } from './lib/focus';
 import { configureAnalytics } from './lib/analytics';
 import { claimAccess, sessionStore } from './lib/session';
 import { recordFeedbackError } from './lib/feedback-errors';
+import { supportInsecureContext } from './lib/insecure-context';
 import './components/dialog.css';
 import './components/workspace-command.css';
 import './styles.css';
@@ -65,6 +66,7 @@ import './components/search-picker.css';
 import './components/action-menu.css';
 import './components/tooltip.css';
 
+supportInsecureContext();
 initializeTheme();
 initializeFocusVisibility();
 window.addEventListener('error', (event) =>
