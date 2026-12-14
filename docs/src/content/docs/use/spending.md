@@ -106,7 +106,7 @@ The allowance covers email privacy checks, source reviews, the observer, and tas
 
 Nod reserves an estimated maximum before each model request. Parallel requests share the same allowance. A request that cannot fit does not start. Usage shows held funds when the final cost is not yet recorded.
 
-Automatic preparation won't start if any model it needs has an unknown price. Nod treats automatic rates of all zeros as unknown. **Settings → Notifications** names the model. Choose a priced model in **Settings → Models** or [set the price for an OpenAI-compatible model](/connect/local-models/#set-a-models-price). **Custom** rates count toward the allowance. A model you confirm as **Free / included** can run without using any of the allowance.
+Automatic preparation won't start if any model it needs has an unknown price. Nod treats automatic rates of all zeros as unknown. **Settings → Notifications** names the model. Choose a priced model in **Settings → Models** or [set the price for an OpenAI-compatible model](/connect/local-models/#set-a-models-price). **Custom** rates count toward the allowance. Requests to a model you confirm as **Free / included** cost $0 and don't use the allowance. Preparation still stops while it is paused or after the allowance is reached.
 
 Automatic preparation cannot generate speech. Request audio in chat.
 

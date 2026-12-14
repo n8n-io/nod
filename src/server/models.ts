@@ -136,7 +136,7 @@ function keepPricing(previous: ModelRecord | undefined, models: ModelDefinition[
 
 function modelPricing(model: ModelDefinition): ModelChoice['pricing'] {
   if (model.spec.provider === 'compatible' && !model.choice.ownerPricing) return undefined;
-  if (model.choice.id === 'openrouter/auto' && !model.choice.ownerPricing) return 'variable';
+  if (model.choice.id === 'openrouter/auto') return 'variable';
   const cost = modelRates.safeParse(model.spec.cost).data;
   if (!cost || (model.spec.provider === 'bifrost' && !cost.output)) return undefined;
   const { tiers, ...rates } = cost;
