@@ -352,6 +352,10 @@ A daily CI run at 03:17 UTC uses every check, including both Mac architectures a
 
 The daily and manual Windows startup job also tests WSL errors, unfinished registrations, occupied disk folders, and a computer that lost its WSL registration but kept its disk.
 
+After the restart, CI opens the installed app again with a disposable profile. It uses SwiftShader to run WebGL without a physical GPU. A temporary test module checks that the sidebar avatar draws, opens the avatar picker and checks its preview. Both canvases must still show pixels after the picker opens. A fallback icon or an empty canvas fails the check.
+
+The `windows-startup` artifact includes `windows-startup.json`. Under `avatars`, `sidebarMs` and `previewMs` give the time in milliseconds from the start of page navigation to each result. The test module runs only on the Windows runner.
+
 The **Self-host bundle** workflow builds and checks both Linux architectures on `main` when package, container, deployment, or bundled documentation inputs change. Pull requests do not export these release bundles. It also runs each Sunday at 04:47 UTC and on request. Ordinary web and server changes do not create both bundles. To get a bundle for a specific revision, run that workflow on the revision. Draft release creation still needs its separate manual input.
 
 The selection rules are in [`.github/scripts/ci-scope.mjs`](https://github.com/n8n-io/nod/blob/main/.github/scripts/ci-scope.mjs). The shared runner selects checks and affected tests after installing the tools. It starts without waiting for a separate selection job. CI tests these rules with disposable Git repositories, including renames, removed tests and version-only releases. Workflow changes also run a pinned, checksum-verified actionlint to check syntax and expressions.
