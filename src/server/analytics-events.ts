@@ -124,6 +124,7 @@ const turnProperties = z.object({
   background: z.boolean(),
   work_type: z.enum(['immediate', 'scheduled', 'background']),
   owner_requested: z.boolean(),
+  chat: skillChat.optional(),
   provider: analyticsModelProvider.optional(),
   model: analyticsModel.optional(),
   task_taxonomy_version: z.literal(1).optional(),
@@ -240,6 +241,8 @@ export const analyticsEvent = z.discriminatedUnion('event', [
   z.object({ event: z.literal('conversation_reset') }).strict(),
   z.object({ event: z.literal('chat_stopped') }).strict(),
   z.object({ event: z.literal('task_stopped') }).strict(),
+  z.object({ event: z.literal('bot_created') }).strict(),
+  z.object({ event: z.literal('bot_deleted') }).strict(),
   z
     .object({
       event: z.literal('task_finished'),

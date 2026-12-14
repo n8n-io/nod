@@ -205,6 +205,7 @@ test(
           assert.ok(started);
           assert.ok(completed);
           assert.equal(started.properties.task_taxonomy_version, 1);
+          assert.equal(started.properties.chat, 'nod');
           assert.equal(completed.properties.task_taxonomy_version, 1);
           assert.equal(completed.properties.run_id, started.properties.run_id);
           assert.match(String(started.properties.thread_id), /^[0-9a-f]{32}$/);
@@ -324,6 +325,51 @@ test(
           );
         },
       );
+      await t.test('turns in another Nod and Nod creation are counted without names', async () => {
+        await sharing(true);
+        currentClassification = classification();
+        currentClassification.released.resolve();
+        const before = events.length;
+        const created = await application.app.inject({
+          method: 'POST',
+          url: '/api/bots',
+          headers,
+          payload: {
+            name: 'Synthetic Pip',
+            model: { connectionId: randomUUID(), modelId: 'claude-opus-5-5', effort: 'medium' },
+          },
+        });
+        assert.equal(created.statusCode, 200, created.body);
+        const botId = created.json().id as string;
+        const response = await application.app.inject({
+          method: 'POST',
+          url: '/api/messages',
+          headers,
+          payload: { text: 'Check the synthetic invoice.', clientMessageId: randomUUID(), botId },
+        });
+        assert.equal(response.statusCode, 200, response.body);
+        await settle(response.json().turnId as string);
+        const fresh = events.slice(before);
+        assert.equal(fresh.filter((event) => event.event === 'bot_created').length, 1);
+        const started = fresh.find((event) => event.event === 'turn_started')!;
+        assert.equal(started.properties.chat, 'bot');
+        assert.equal(
+          fresh.find((event) => event.event === 'turn_completed')!.properties.chat,
+          'bot',
+        );
+        assert.equal(JSON.stringify(fresh).includes('Synthetic Pip'), false);
+        assert.equal(JSON.stringify(fresh).includes('synthetic invoice'), false);
+        const removed = await application.app.inject({
+          method: 'DELETE',
+          url: `/api/bots/${botId}`,
+          headers,
+        });
+        assert.equal(removed.statusCode, 200, removed.body);
+        assert.equal(
+          events.slice(before).filter((event) => event.event === 'bot_deleted').length,
+          1,
+        );
+      });
       await t.test('orderly shutdown sends runtime_stopped only while sharing is on', async () => {
         const shared = events.length;
         await application.app.close();
