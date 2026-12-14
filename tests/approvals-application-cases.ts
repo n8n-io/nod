@@ -154,6 +154,7 @@ export const approvalCases = inParts(
       {
         subagents: boolean;
         sequential?: boolean;
+        continueOnError?: boolean;
         chatOnly?: boolean;
         calls: FixtureCall[];
         taskCalls?: FixtureCall[];
@@ -217,6 +218,7 @@ export const approvalCases = inParts(
     let calendarBrowser: Pick<Computer, 'act' | 'currentPage'> | undefined;
     let calendarReview: ((input: object) => unknown) | undefined;
     let sendReview: ((responseSchema: unknown) => unknown) | undefined;
+    let draftReview: ((responseSchema: unknown) => unknown) | undefined;
     let browserWording: ((input: Record<string, any>) => unknown) | undefined;
     let dialogOpen = false;
     let formTarget = 'https://bank.example.test/transfer/send';
@@ -226,7 +228,7 @@ export const approvalCases = inParts(
     const readOnlyActions = new Set<string>();
     let appOutage = false;
     let connectionWait: IntegrationBackoff | undefined;
-    let appRefusal: { status: 429 | 503; code?: string } | undefined;
+    let appRefusal: { status: 429 | 502 | 503; code?: string } | undefined;
     let scheduledReadRetryDelay = () => 150;
     let appSessions = 0;
     let unoffered: string | undefined;
@@ -350,9 +352,18 @@ export const approvalCases = inParts(
           task === 'review' &&
           sendReview &&
           'action' in input &&
+          !('schema' in Object(input.action)) &&
           Object(input.action).name === 'GMAIL_SEND_EMAIL'
         )
           return sendReview(responseSchema);
+        if (
+          task === 'review' &&
+          draftReview &&
+          'action' in input &&
+          !('schema' in Object(input.action)) &&
+          Object(input.action).name === 'GMAIL_GET_DRAFT'
+        )
+          return draftReview(responseSchema);
         if (task === 'review' && 'reply' in input) {
           smallReplies.push(input);
           report?.({
@@ -467,7 +478,20 @@ export const approvalCases = inParts(
             let step = 0;
             const currentInstruction = (raw: string) => {
               const line = raw.split('Request data (JSON):\n')[1]?.split('\n')[0];
-              return line ? (JSON.parse(line).currentInstruction as string | undefined) : undefined;
+              const parsed = line
+                ? (JSON.parse(line).currentInstruction as string | undefined)
+                : undefined;
+              if (!parsed) return undefined;
+              if (plans.has(parsed) || batches.has(parsed)) return parsed;
+              return (
+                Array.from(plans.keys()).find(
+                  (key) => key.startsWith('Synthetic scheduled ') && parsed.includes(key),
+                ) ??
+                Array.from(batches.keys()).find(
+                  (key) => key.startsWith('Synthetic scheduled ') && parsed.includes(key),
+                ) ??
+                parsed
+              );
             };
             return {
               resumed: phase > 0,
@@ -531,12 +555,16 @@ export const approvalCases = inParts(
                     : planned?.calls;
                 if (planned && calls) {
                   if (planned.sequential) {
-                    for (const call of calls)
-                      await (call.tool === 'sign_in'
-                        ? tool(call.tool).execute(call.args)
-                        : call.tool
-                          ? tool(call.tool).execute({ action: call.action, ...call.args })
-                          : tool('apps').execute(call));
+                    for (const call of calls) {
+                      const runCall = () =>
+                        call.tool === 'sign_in' || call.tool === 'send_message'
+                          ? tool(call.tool).execute(call.args)
+                          : call.tool
+                            ? tool(call.tool).execute({ action: call.action, ...call.args })
+                            : tool('apps').execute(call);
+                      if (planned.continueOnError) await runCall().catch(() => {});
+                      else await runCall();
+                    }
                     if (calls === planned.taskCalls && planned.taskResult)
                       options.onEvent({ type: 'final', text: planned.taskResult });
                     return;
@@ -2880,6 +2908,323 @@ export const approvalCases = inParts(
               appRefusal = undefined;
               scheduledReadRetryDelay = () => 30;
             });
+            await t.test(
+              'an upstream 502 on a scheduled read fails the run without retrying',
+              async () => {
+                appRefusal = { status: 502 };
+                const before = executedApps.length;
+                const prompt = `Synthetic scheduled 502 ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_GET_DRAFT',
+                  args: { draft_id: 'synthetic-draft' },
+                });
+                try {
+                  const turn = await enqueueTurn(prompt, {
+                    source: 'task',
+                    parentTurnId: parent,
+                    background: true,
+                  });
+                  await waitFor(turn, 'failed');
+                  assert.equal(executedApps.length, before + 1);
+                  const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                    .rows[0];
+                  assert.match(saved.error, /HTTP 502/);
+                  assert.deepEqual(await approvalsFor(turn), []);
+                } finally {
+                  appRefusal = undefined;
+                }
+              },
+            );
+
+            await t.test(
+              'an unavailable connection on scheduled SEARCH_TOOLS fails the run with the specific reason',
+              async () => {
+                const prompt = `Synthetic scheduled bad connection ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'SEARCH_TOOLS',
+                  args: { query: 'gmail', connectionId: randomUUID() },
+                });
+                const turn = await enqueueTurn(prompt, {
+                  source: 'task',
+                  parentTurnId: parent,
+                  background: true,
+                });
+                await waitFor(turn, 'failed');
+                const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                  .rows[0];
+                assert.match(saved.error, /connected account is unavailable/i);
+                assert.deepEqual(await approvalsFor(turn), []);
+              },
+            );
+
+            await t.test(
+              'an ambiguous multi-account connection on a scheduled read fails with a clear reason',
+              async () => {
+                const connect = await request('POST', '/api/apps/gmail/connect', {});
+                assert.equal(connect.statusCode, 200, connect.body);
+                const secondAccountId = new URL(connect.json().url).pathname.split('/').pop();
+                const consent = await application.app.inject({
+                  method: 'POST',
+                  url: `/e2e/connect/${secondAccountId}`,
+                  headers,
+                });
+                const callback = new URL(String(consent.headers.location));
+                await application.app.inject({
+                  url: `${callback.pathname}${callback.search}`,
+                  headers,
+                });
+                const secondRow = (
+                  await pool.query(
+                    "SELECT id FROM app_connections WHERE owner_id=$1 AND slug='gmail' AND NOT revoked ORDER BY created_at DESC LIMIT 1",
+                    [ownerId],
+                  )
+                ).rows[0];
+                try {
+                  const before = executedApps.length;
+                  const prompt = `Synthetic scheduled ambiguous ${randomUUID()}`;
+                  plans.set(prompt, {
+                    tool: 'apps',
+                    action: 'GMAIL_GET_DRAFT',
+                    args: { draft_id: 'synthetic-draft' },
+                  });
+                  const turn = await enqueueTurn(prompt, {
+                    source: 'task',
+                    parentTurnId: parent,
+                    background: true,
+                  });
+                  await waitFor(turn, 'failed');
+                  assert.equal(executedApps.length, before);
+                  const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                    .rows[0];
+                  assert.match(saved.error, /connectionId/);
+                  assert.deepEqual(await approvalsFor(turn), []);
+                } finally {
+                  await request('POST', `/api/apps/gmail/accounts/${secondRow.id}/disconnect`, {});
+                }
+              },
+            );
+
+            await t.test(
+              'an unusable trust check on a scheduled read refuses without asking and fails the run',
+              async () => {
+                const priorDraftReview = draftReview;
+                draftReview = () => undefined as never;
+                const before = executedApps.filter((value) => value === 'GMAIL_GET_DRAFT').length;
+                const prompt = `Synthetic scheduled trust unusable read ${randomUUID()}`;
+                const trustSchedule = await reminder({ prompt });
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_GET_DRAFT',
+                  args: { draft_id: 'synthetic-draft' },
+                });
+                try {
+                  const run = await request('POST', `/api/schedules/${trustSchedule.id}/run`, {
+                    requestId: randomUUID(),
+                    expectedRevision: 0,
+                  });
+                  assert.equal(run.statusCode, 200, run.body);
+                  const turn = run.json().turnId as string;
+                  await waitFor(turn, 'failed');
+                  assert.equal(
+                    executedApps.filter((value) => value === 'GMAIL_GET_DRAFT').length,
+                    before,
+                  );
+                  const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                    .rows[0];
+                  assert.match(saved.error, /trust check couldn't decide/i);
+                  assert.deepEqual(await approvalsFor(turn), []);
+                } finally {
+                  draftReview = priorDraftReview;
+                  plans.delete(prompt);
+                  await request('DELETE', `/api/schedules/${trustSchedule.id}`);
+                }
+              },
+            );
+
+            await t.test(
+              'a scheduled briefing whose read succeeds can still finish when a follow-up write hits an unusable trust check',
+              async () => {
+                const priorSendReview = sendReview;
+                sendReview = () => undefined as never;
+                const beforeReads = executedApps.filter(
+                  (value) => value === 'GMAIL_GET_DRAFT',
+                ).length;
+                const beforeSends = executedApps.filter(
+                  (value) => value === 'GMAIL_SEND_EMAIL',
+                ).length;
+                const prompt = `Synthetic scheduled read then unusable write ${randomUUID()}`;
+                const writeSchedule = await reminder({ prompt });
+                batches.set(prompt, {
+                  subagents: false,
+                  sequential: true,
+                  continueOnError: true,
+                  calls: [
+                    {
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    },
+                    {
+                      action: 'GMAIL_SEND_EMAIL',
+                      args: {
+                        recipient_email: 'unusable@example.test',
+                        subject: 'Synthetic scheduled check',
+                        body: 'Synthetic body.',
+                      },
+                    },
+                    {
+                      tool: 'send_message',
+                      action: 'send_message',
+                      args: {
+                        text: 'Briefing delivered without sending follow-up.',
+                        intent: 'final',
+                      },
+                    },
+                  ],
+                });
+                try {
+                  const run = await request('POST', `/api/schedules/${writeSchedule.id}/run`, {
+                    requestId: randomUUID(),
+                    expectedRevision: 0,
+                  });
+                  assert.equal(run.statusCode, 200, run.body);
+                  const turn = run.json().turnId as string;
+                  await waitFor(turn, 'succeeded');
+                  assert.equal(
+                    executedApps.filter((value) => value === 'GMAIL_GET_DRAFT').length,
+                    beforeReads + 1,
+                  );
+                  assert.equal(
+                    executedApps.filter((value) => value === 'GMAIL_SEND_EMAIL').length,
+                    beforeSends,
+                  );
+                  assert.deepEqual(await approvalsFor(turn), []);
+                } finally {
+                  sendReview = priorSendReview;
+                  batches.delete(prompt);
+                  await request('DELETE', `/api/schedules/${writeSchedule.id}`);
+                }
+              },
+            );
+
+            await t.test(
+              'an empty SEARCH_TOOLS result with no other work fails the scheduled run',
+              async () => {
+                const emptyPrompt = `Synthetic scheduled empty search ${randomUUID()}`;
+                const emptySchedule = await reminder({ prompt: emptyPrompt });
+                toolSearch = {};
+                plans.set(emptyPrompt, {
+                  tool: 'apps',
+                  action: 'SEARCH_TOOLS',
+                  args: { query: 'outlook' },
+                });
+                try {
+                  const run = await request('POST', `/api/schedules/${emptySchedule.id}/run`, {
+                    requestId: randomUUID(),
+                    expectedRevision: 0,
+                  });
+                  assert.equal(run.statusCode, 200, run.body);
+                  const turn = run.json().turnId as string;
+                  await waitFor(turn, 'failed');
+                  const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                    .rows[0];
+                  assert.match(saved.error, /No app tools were available for "outlook"/);
+                } finally {
+                  toolSearch = undefined;
+                  plans.delete(emptyPrompt);
+                  await request('DELETE', `/api/schedules/${emptySchedule.id}`);
+                }
+              },
+            );
+
+            await t.test(
+              'a scheduled run that calls housekeeping tools before an empty SEARCH_TOOLS still fails',
+              async () => {
+                const skillPrompt = `Synthetic scheduled skills then empty search ${randomUUID()}`;
+                const skillSchedule = await reminder({ prompt: skillPrompt });
+                toolSearch = {};
+                batches.set(skillPrompt, {
+                  subagents: false,
+                  sequential: true,
+                  calls: [
+                    {
+                      tool: 'skills',
+                      action: 'list',
+                      args: {},
+                    },
+                    {
+                      action: 'SEARCH_TOOLS',
+                      args: { query: 'outlook' },
+                    },
+                  ],
+                });
+                try {
+                  const run = await request('POST', `/api/schedules/${skillSchedule.id}/run`, {
+                    requestId: randomUUID(),
+                    expectedRevision: 0,
+                  });
+                  assert.equal(run.statusCode, 200, run.body);
+                  const turn = run.json().turnId as string;
+                  await waitFor(turn, 'failed');
+                  const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                    .rows[0];
+                  assert.match(saved.error, /No app tools were available for "outlook"/);
+                } finally {
+                  toolSearch = undefined;
+                  batches.delete(skillPrompt);
+                  await request('DELETE', `/api/schedules/${skillSchedule.id}`);
+                }
+              },
+            );
+
+            await t.test(
+              'a scheduled run with a successful read before a later failed read still succeeds with scheduleCompleted',
+              async () => {
+                const partialPrompt = `Synthetic scheduled partial read ${randomUUID()}`;
+                const partialSchedule = await reminder({ prompt: partialPrompt });
+                const before = executedApps.length;
+                readOnlyActions.add('GOOGLECALENDAR_EVENTS_GET');
+                batches.set(partialPrompt, {
+                  subagents: false,
+                  sequential: true,
+                  continueOnError: true,
+                  calls: [
+                    {
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    },
+                    {
+                      action: 'GOOGLECALENDAR_EVENTS_GET',
+                      args: { event_id: 'evt-1', calendar_id: 'primary' },
+                    },
+                    {
+                      tool: 'send_message',
+                      action: 'send_message',
+                      args: {
+                        text: 'Partial briefing with Gmail.',
+                        intent: 'final',
+                        scheduleCompleted: true,
+                      },
+                    },
+                  ],
+                });
+                try {
+                  const run = await request('POST', `/api/schedules/${partialSchedule.id}/run`, {
+                    requestId: randomUUID(),
+                    expectedRevision: 0,
+                  });
+                  assert.equal(run.statusCode, 200, run.body);
+                  const turn = run.json().turnId as string;
+                  await waitFor(turn, 'succeeded');
+                  assert.equal(executedApps.length, before + 1);
+                } finally {
+                  readOnlyActions.delete('GOOGLECALENDAR_EVENTS_GET');
+                  batches.delete(partialPrompt);
+                  await request('DELETE', `/api/schedules/${partialSchedule.id}`);
+                }
+              },
+            );
           } finally {
             scheduledReadRetryDelay = priorDelay;
             appRefusal = undefined;

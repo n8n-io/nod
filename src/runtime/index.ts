@@ -398,8 +398,52 @@ export function createAgentRuntime(dependencies: {
     let modelFailure: ModelFailure | undefined;
     let modelIncomplete: 'output' | 'context' | undefined;
     let scheduledReadFailure: string | undefined;
-    let fallbackSucceeded = false;
+    let scheduledEmptySearchFailure: string | undefined;
+    let scheduledWorkSucceeded = false;
     let scheduleCompleted = false;
+    const emptyScheduledAppSearch = (name: string, params: unknown, output: unknown) => {
+      if (!context.scheduledRun || name !== 'apps') return undefined;
+      const call = params as { action?: unknown; args?: { query?: unknown } } | null;
+      if (call?.action !== 'SEARCH_TOOLS') return undefined;
+      if (!output || typeof output !== 'object') return undefined;
+      const result = output as { tools?: unknown; discovered?: unknown };
+      const toolCount =
+        result.tools && typeof result.tools === 'object' ? Object.keys(result.tools).length : 0;
+      const discoveredCount = Array.isArray(result.discovered) ? result.discovered.length : 0;
+      if (toolCount > 0 || discoveredCount > 0) return undefined;
+      const query =
+        typeof call.args?.query === 'string' ? call.args.query.trim().slice(0, 120) : '';
+      return query
+        ? `No app tools were available for "${query}" in this scheduled run.`
+        : 'No app tools were available for the requested search in this scheduled run.';
+    };
+    const nonSubstantiveScheduledTools = new Set([
+      'send_message',
+      'memory',
+      'codemode',
+      'skills',
+      'react_to_message',
+      'ask_user',
+    ]);
+    const nonSubstantiveNodActions = new Set([
+      'docs_search',
+      'docs_read',
+      'schedule_list',
+      'models_get',
+      'usage_get',
+      'channels_get',
+      'prepared_list',
+    ]);
+    const countsAsScheduledWork = (name: string, params: unknown) => {
+      if (nonSubstantiveScheduledTools.has(name)) return false;
+      const action = (params as { action?: unknown } | null)?.action;
+      if (name === 'apps' && action === 'SEARCH_TOOLS') return false;
+      if (name === 'manage_apps' && (action === 'list' || action === 'discover')) return false;
+      if (name === 'nod' && typeof action === 'string' && nonSubstantiveNodActions.has(action))
+        return false;
+      if ((name === 'bot' || name === 'task') && action === 'list') return false;
+      return true;
+    };
     const progress = toolProgress();
     let completed = false;
     let lastReply = '';
@@ -831,20 +875,28 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
+          const activeScheduledFailure =
+            scheduledReadFailure ??
+            (!scheduledWorkSucceeded ? scheduledEmptySearchFailure : undefined);
+          const canCompleteScheduled =
+            Boolean(scheduledReadFailure && scheduledWorkSucceeded) ||
+            Boolean(!scheduledReadFailure && scheduledEmptySearchFailure);
           if (
             reply?.scheduleCompleted &&
-            (!scheduledReadFailure || !fallbackSucceeded || reply.intent !== 'final')
+            (!activeScheduledFailure || !canCompleteScheduled || reply.intent !== 'final')
           )
             throw new Error(
-              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a connection service refusal.',
+              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a scheduled app read failure.',
             );
-          if (scheduledReadFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
+          if (activeScheduledFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
             throw new Error(
-              'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
+              'A scheduled app read failed in this run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
             );
           const output = await untilAborted(nestedCalls.run(nested, execute), signal);
           signal.throwIfAborted();
-          if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
+          const emptySearch = emptyScheduledAppSearch(name, params, output);
+          if (emptySearch) scheduledEmptySearchFailure ??= emptySearch;
+          if (countsAsScheduledWork(name, params)) scheduledWorkSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
           if (
             reply?.intent === 'final' &&
@@ -976,7 +1028,7 @@ export function createAgentRuntime(dependencies: {
           if (!signal.aborted && error instanceof ScheduledAppReadError) {
             scheduledReadFailure ??= failure;
             throw new Error(
-              `${failure}\nContinue with any available fallback. If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this refusal still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
+              `${failure}\nContinue with any available fallback. If another tool in this run fulfilled the schedule, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this failure still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
             );
           }
           if (
@@ -1914,7 +1966,8 @@ export function createAgentRuntime(dependencies: {
         status === 'succeeded' &&
         !stopped &&
         !reported &&
-        !scheduleObserved
+        !scheduleObserved &&
+        !(scheduledReadFailure || (scheduledEmptySearchFailure && !scheduledWorkSucceeded))
       ) {
         const undelivered = finalText.trim();
         if (undelivered && !isQuietScheduleSignal(undelivered)) {
@@ -1997,8 +2050,10 @@ export function createAgentRuntime(dependencies: {
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
-      if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure };
+      const unresolvedScheduledFailure =
+        scheduledReadFailure ?? (!scheduledWorkSucceeded ? scheduledEmptySearchFailure : undefined);
+      if (status === 'succeeded' && unresolvedScheduledFailure && !scheduleCompleted)
+        return { status: 'failed', error: unresolvedScheduledFailure };
       if (!compactedDuringTurn) preparedMemory?.commit();
       return {
         status,

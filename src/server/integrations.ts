@@ -52,7 +52,11 @@ import {
   workspaceFileSchemas,
 } from './integration-files.ts';
 import { fileBytes } from '../shared/files.ts';
-import { IntegrationError, verifyIntegrationCompletion } from './integration-connection.ts';
+import {
+  IntegrationAccountUnavailableError,
+  IntegrationError,
+  verifyIntegrationCompletion,
+} from './integration-connection.ts';
 import { normalizedEmail } from './email-address.ts';
 import { logFailure } from './failure-log.ts';
 import { isLocalFilesAction, type LocalFiles } from './local-files.ts';
@@ -465,7 +469,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     operation: (session: IntegrationSession) => Promise<T>,
   ) {
     if (rows.some((row) => !configurationMatches(row)))
-      throw new IntegrationError('This connected account is unavailable.', 404);
+      throw new IntegrationAccountUnavailableError();
     signal?.throwIfAborted();
     const accounts: Partial<Record<Slug, string[]>> = {};
     for (const row of rows) (accounts[row.slug] ??= []).push(row.account_id!);
@@ -489,7 +493,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           latest.watch_revision !== row.watch_revision ||
           latest.account_id !== row.account_id
         )
-          throw Object.assign(new IntegrationError('This connected account is unavailable.', 404), {
+          throw Object.assign(new IntegrationAccountUnavailableError(), {
             notRun: true,
           });
       }
@@ -951,7 +955,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
     if (connectionId) {
       const row = rows.find((item) => item.id === connectionId);
-      if (!row) throw new IntegrationError('This connected account is unavailable.', 404);
+      if (!row) throw new IntegrationAccountUnavailableError();
       return row;
     }
     if (rows.length > 1)
@@ -1280,7 +1284,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       current.provider_id !== expected.providerId ||
       current.configuration_id !== expected.configurationId
     )
-      throw new IntegrationError('This connected account is unavailable.', 404);
+      throw new IntegrationAccountUnavailableError();
     signal.throwIfAborted();
     return expected.accountId;
   }
@@ -1492,8 +1496,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         'SELECT * FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3 FOR UPDATE',
         [row.id, configuredOwner, row.provider_id],
       );
-      if (!current.rows[0])
-        throw new IntegrationError('This connected account is unavailable.', 404);
+      if (!current.rows[0]) throw new IntegrationAccountUnavailableError();
       row = current.rows[0];
       await client.query(
         `UPDATE app_connections SET revoked=true,triggers_enabled=false,watch_requested=false,writing_style_pending=NULL,
@@ -1566,13 +1569,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       throw new IntegrationError('This action is outside the connected apps.', 403);
     const rows = await connectionRows(ownerId, client);
     const selected = connectionId ? rows.find((row) => row.id === connectionId) : undefined;
-    if (connectionId && !selected)
-      throw new IntegrationError('This connected account is unavailable.', 404);
+    if (connectionId && !selected) throw new IntegrationAccountUnavailableError();
     const slug = matchingService(action, knownServices(rows));
     if (!slug) throw new IntegrationError('This action is outside the connected apps.', 403);
     if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
-    if (selected && selected.slug !== slug)
-      throw new IntegrationError('This connected account is unavailable.', 404);
+    if (selected && selected.slug !== slug) throw new IntegrationAccountUnavailableError();
     return slug;
   }
 
@@ -1795,7 +1796,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             }
           }
           if (!inventory.some((connection) => connection.connectionId === connectionId))
-            throw new IntegrationError('This connected account is unavailable.', 404);
+            throw new IntegrationAccountUnavailableError();
         } else if (!connectionId && provider.configured && !closed) {
           const staleInactive = ownerRows.filter(
             (row) =>
@@ -2802,8 +2803,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               'This sign-in changed. Use the newest window or try again.',
               409,
             );
-          if (input.connectionId && !selected)
-            throw new IntegrationError('This connected account is unavailable.', 404);
+          if (input.connectionId && !selected) throw new IntegrationAccountUnavailableError();
           return options.discovered.authorize(
             service,
             selected?.status === 'disconnected' && !input.newAccount

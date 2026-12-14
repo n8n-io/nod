@@ -11,6 +11,11 @@ export class IntegrationError extends Error {
     super(message);
   }
 }
+export class IntegrationAccountUnavailableError extends IntegrationError {
+  constructor(message = 'This connected account is unavailable.') {
+    super(message, 404);
+  }
+}
 
 export async function verifyIntegrationCompletion(options: {
   parsed: unknown;

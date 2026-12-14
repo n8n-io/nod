@@ -1,5 +1,6 @@
 import { logFailure } from './failure-log.ts';
 import type { Pool } from 'pg';
+import { TrustCheckUnusableError } from '../ports/agent.ts';
 import type { DecisionModel, DecisionQuestion, ModelReview } from '../ports/decisions.ts';
 import { withTurnLock, type TurnRef } from './thread.ts';
 import { turnOrigin, type ApprovalRepeat } from './approvals.ts';
@@ -324,9 +325,7 @@ export function createTrust(options: {
       (['schedule', 'event'].includes(origin.source) || origin.scheduledResume) &&
       (answer as { run?: unknown } | undefined)?.run !== false
     )
-      throw new Error(
-        "The trust check couldn't decide this action, so it didn't run and the owner wasn't asked. Nothing was sent or changed.",
-      );
+      throw new TrustCheckUnusableError();
     return {
       confirm: true,
       ...revision,

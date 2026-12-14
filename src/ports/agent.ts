@@ -450,6 +450,14 @@ export class OutputLimitError extends Error {}
 export class PreparationLimitError extends Error {}
 export class ToolFailureError extends Error {}
 export class InvalidToolCallsError extends ToolFailureError {}
+export class TrustCheckUnusableError extends Error {
+  constructor(
+    message = "The trust check couldn't decide this action, so it didn't run and the owner wasn't asked. Nothing was sent or changed.",
+  ) {
+    super(message);
+    this.name = 'TrustCheckUnusableError';
+  }
+}
 export const messageFailures = [
   'invalid_presentation',
   'invalid_arguments',
