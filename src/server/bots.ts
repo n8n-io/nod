@@ -14,12 +14,14 @@ import {
   type BotStatus,
 } from '../shared/bots.ts';
 import { pickBotClayAvatar } from '../shared/clay-avatar.ts';
+import { plainText } from '../shared/plain-text.ts';
 import type { ModelSelection } from '../shared/models.ts';
 import { modelSelectionInput } from './models.ts';
 import { activeThreadSql } from './history.ts';
 import { cancellationTransaction } from './db.ts';
 import { afterCommit, transaction } from './transaction.ts';
 import { activeThread, cancelTurns, lockThread } from './thread.ts';
+import { waitingTurnSql } from './turn-chain.ts';
 import { refresh } from './events.ts';
 import { localArtifacts } from './artifacts.ts';
 import { logFailure } from './failure-log.ts';
@@ -60,12 +62,8 @@ export const botDelete = z.object({ id: z.uuid() }).strict();
 
 type BotChange = z.infer<typeof botChange>;
 
-function failure(message: string, statusCode = 400, code?: string) {
-  return Object.assign(new Error(message), {
-    statusCode,
-    notRun: true,
-    ...(code ? { code } : {}),
-  });
+function failure(message: string, statusCode = 400) {
+  return Object.assign(new Error(message), { statusCode, notRun: true });
 }
 
 const statusOf = (status: string | null): BotStatus =>
@@ -78,7 +76,7 @@ const statusOf = (status: string | null): BotStatus =>
         : 'idle';
 
 const line = (text: string, limit: number) => {
-  const flat = text.replace(/\s+/gu, ' ').trim();
+  const flat = plainText(text.slice(0, 4000));
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
 };
 
@@ -115,7 +113,8 @@ export function createBots(options: {
          last.role AS last_role,last.text AS last_text,last.created_at AS last_at,latest.id AS latest_id,latest.created_at AS latest_at
        FROM bots b
        LEFT JOIN LATERAL (SELECT u.id,u.status FROM turns u WHERE u.owner_id=b.owner_id AND u.bot_id=b.id
-         ORDER BY u.created_at DESC,u.id DESC LIMIT 1) t ON true
+         ORDER BY CASE WHEN ${waitingTurnSql('u')} THEN 0 WHEN u.status='running' THEN 1 ELSE 2 END,
+           u.created_at DESC,u.id DESC LIMIT 1) t ON true
        LEFT JOIN LATERAL (SELECT m.text FROM messages m WHERE t.status='waiting' AND m.owner_id=b.owner_id
          AND m.turn_id=t.id AND m.role='assistant' AND m.hidden_at IS NULL AND m.text<>''
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1) q ON true
@@ -173,11 +172,7 @@ export function createBots(options: {
       )
     ).rows[0];
     if (taken || name.toLowerCase() === 'nod')
-      throw failure(
-        `${taken?.name ?? 'Nod'} is already taken. Pick another name.`,
-        409,
-        'bot_name_in_use',
-      );
+      throw failure(`${taken?.name ?? 'Nod'} is already taken. Pick another name.`, 409);
     return name;
   }
 
@@ -301,6 +296,11 @@ export function createBots(options: {
     );
     await client.query(
       'UPDATE schedules SET enabled=false,revision=revision+1 WHERE bot_id=$1 AND owner_id=$2',
+      [id, ownerId],
+    );
+    await client.query(
+      `UPDATE approvals a SET status='expired' FROM turns u
+       WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND a.owner_id=$2 AND u.bot_id=$1 AND a.status='pending'`,
       [id, ownerId],
     );
     afterCommit(client, () => {
