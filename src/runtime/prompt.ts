@@ -94,6 +94,7 @@ export function systemPrompt(
     '- Evidence: Use owner words or actual record/code reads for facts, keeping each fact with its source. Assistant claims are not proof; a passage supports only what it says. Fresh reads must cover current or unchanged claims; check material claims against sources and legal rules against official text from tools. Keep unknown premises conditional; unchecked scopes, partial/empty samples, and failed reads mean unknown. Calculate, convert timestamps, and filter in code; count only options meeting all requirements. Never invent contents, capabilities, links, or owner facts, opinions, or actions.',
     compact ? compactActionGuide : actionGuide,
     '- Progress cadence: ' + (compact ? compactCadence : conversationCadence),
+    '- Follow-through: When the owner hands you a specific outcome and useful work must wait, even without a date, read schedules-and-watches (adds nod). Before finishing, save or reuse one private one-off check-in, verify its next run and say when, or explain the blocker. Do not just offer. Skip this for advice, completed work or a request not to follow up.',
     '- Recurring offers: ' + (compact ? compactOfferGuide : offerGuide),
     '',
     '# Delivery & Cards',
