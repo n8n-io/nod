@@ -230,6 +230,7 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const signIn = useAppSignIn({
     entry: 'suggestions',
+    connection: (slug) => connections.data?.find((item) => item.slug === slug),
     name: (slug) => senderApps[slug]?.name ?? slug,
     onSettled: () => void connections.refresh(),
     onSetup: (url) => navigate(url),

@@ -21,6 +21,7 @@ import {
   type IntegrationSession,
   type SentEmail,
 } from '../ports/integrations.ts';
+import { managedAddress, managedAddressError } from '../shared/managed-callback.ts';
 import { integrationMetadata, integrationServiceIds } from '../shared/integrations.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import {
@@ -964,6 +965,15 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     return rows[0];
   }
 
+  function signInCallback() {
+    const nonce = randomBytes(32).toString('base64url');
+    const hash = createHash('sha256').update(nonce).digest('hex');
+    const callbackUrl = new URL('/api/apps/callback', options.baseUrl);
+    callbackUrl.searchParams.set('state', nonce);
+    if (!managedAddress(callbackUrl)) throw new IntegrationError(managedAddressError, 422);
+    return { nonce, hash, callbackUrl };
+  }
+
   async function connect(
     slug: Slug,
     returnTo: ReturnTarget = 'apps',
@@ -971,6 +981,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     replacement?: ConnectionRow,
   ) {
     if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    const { nonce, hash, callbackUrl } = signInCallback();
     await requireService(slug);
     await pool.query(
       `DELETE FROM app_connections WHERE owner_id=$1 AND account_id IS NULL AND callback_expires<now()
@@ -989,10 +1000,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
     if (active.length >= 10)
       throw new IntegrationError('This service supports up to ten connected accounts.', 409);
-    const nonce = randomBytes(32).toString('base64url');
-    const hash = createHash('sha256').update(nonce).digest('hex');
-    const callbackUrl = new URL('/api/apps/callback', options.baseUrl);
-    callbackUrl.searchParams.set('state', nonce);
     const configurationId = provider.configurationId;
     track(slug, 'started');
     let session: IntegrationSession | undefined;
@@ -1153,6 +1160,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     turn?: TurnRef,
   ) {
     if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    const { nonce, hash, callbackUrl } = signInCallback();
     const row = await selectConnection(configuredOwner, slug, connectionId, true);
     if (protectedCallback(row))
       throw new IntegrationError(
@@ -1185,10 +1193,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         email = normalizedEmail(original.accountEmail ?? '');
     }
     if (!email) throw new IntegrationError(unverifiedAccount, 409);
-    const nonce = randomBytes(32).toString('base64url');
-    const hash = createHash('sha256').update(nonce).digest('hex');
-    const callbackUrl = new URL('/api/apps/callback', options.baseUrl);
-    callbackUrl.searchParams.set('state', nonce);
     const reserved = await pool.query<ConnectionRow>(
       `WITH previous AS (
          SELECT * FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND NOT revoked
