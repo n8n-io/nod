@@ -48,9 +48,13 @@ import { createComputerHelper } from '../main/computer-helper.mjs';
 import { createReadinessNotice, createUnreadBadge, isQuietTime } from '../main/notifications.mjs';
 import { saveArtifactDownload } from '../main/downloads.mjs';
 import { createArtifactFiles } from '../main/artifact-files.mjs';
-import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
+import {
+  computerNeedsReset,
+  createDesktopLifecycle,
+  startupErrorDetails,
+} from '../main/lifecycle.mjs';
 import { createMacEncryption } from '../main/mac-encryption.mjs';
-import { computerNames, waitFor } from '../runtime/index.mjs';
+import { computerNames, replaceComputer, waitFor } from '../runtime/index.mjs';
 import { appOpenPath, appWindowPath } from '../main/app-links.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
@@ -438,6 +442,32 @@ test('a failed computer leaves the engine running and is retried only on an expl
   await new Promise(setImmediate);
   assert.equal(attempts, 2);
   await lifecycle.close();
+});
+
+test('a computer that stalls or has no container engine can be reset while the engine still waits for Get started', async () => {
+  for (const code of ['NOD_COMPUTER_BOOT_STALLED', 'NOD_COMPUTER_DOCKER_UNAVAILABLE']) {
+    const statuses = [];
+    const replaced = [];
+    const lifecycle = createDesktopLifecycle({
+      openDatabase: async () => syntheticDatabase(),
+      prepareRuntime: async () => {
+        throw Object.assign(new Error('Synthetic computer failure'), { code });
+      },
+      replaceComputer: async () => replaced.push('replaced'),
+      validateStart: async () => {},
+      startEngine: async () => {},
+      stopEngine: async () => {},
+      onRuntimeStatus: (value) => statuses.push(value),
+      onRuntime: () => {},
+    });
+    await assert.rejects(lifecycle.warmup(), { code });
+    assert.equal(statuses.at(-1).needsComputerReset, true);
+    assert.equal(lifecycle.busy, true);
+    assert.equal(lifecycle.computerBusy, false);
+    await lifecycle.replaceComputer();
+    assert.deepEqual(replaced, ['replaced']);
+    await lifecycle.close();
+  }
 });
 
 test('a pending data move holds the engine until the computer moves it, and a failed move fails start until an explicit retry', async () => {
@@ -879,6 +909,7 @@ async function runningDesktop(
     isQuietTime,
     watchAssistantMessages: () => () => {},
     startupErrorDetails,
+    computerNeedsReset,
     createDesktopLifecycle: (options) =>
       createDesktopLifecycle({
         ...options,
@@ -891,6 +922,8 @@ async function runningDesktop(
           if (prepareRuntime) return prepareRuntime(options);
           return { environment: {} };
         },
+        replaceComputer: () =>
+          replaceComputer({ dataRoot: join(paths.get('userData'), 'profiles', 'local') }),
       }),
     nativeTheme: { shouldUseDarkColors: false },
     safeStorage: storage.encryption,
@@ -1908,6 +1941,78 @@ test('a first Windows setup without disk space offers another folder and retries
     await assert.rejects(choose(event), /unavailable/);
     assert.equal(attempts, 3);
     assert.equal(f.children.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a computer that never finishes booting is replaced only after confirmation and once saved data is outside it', async (t) => {
+  let attempts = 0;
+  let answer = 1;
+  const prompts = [];
+  const database = syntheticDatabase([], true);
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    platform: 'darwin',
+    allowStart: true,
+    openDatabase: async () => database,
+    prompt: async (options) => {
+      prompts.push(options.message);
+      return { response: answer };
+    },
+    prepareRuntime: async () => {
+      attempts++;
+      throw Object.assign(new Error('Synthetic boot stalled'), {
+        code: 'NOD_COMPUTER_BOOT_STALLED',
+      });
+    },
+  });
+  const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
+  const saved = { version: 1, limaHome: '/synthetic', port: 54329, password: '3'.repeat(64) };
+  const failed = (count, offered) =>
+    waitFor(
+      () => {
+        assert.equal(attempts, count);
+        assert.equal(f.status().runtime.phase, 'error');
+        assert.equal(f.status().runtime.needsComputerReset, offered);
+      },
+      { attempts: 40, interval: 10 },
+    );
+  try {
+    await mkdir(dirname(statePath), { recursive: true });
+    await writeFile(statePath, JSON.stringify(saved));
+    await f.launch();
+    await f.prepare();
+    await failed(1, false);
+    const window = f.windows.find((window) => window.isVisible());
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    const reset = f.handlers.get('nod:runtime:reset-computer');
+    await assert.rejects(reset(event), /unavailable/);
+    assert.deepEqual(prompts, []);
+    database.pendingMove = false;
+    await f.prepare({ retry: true });
+    await failed(2, true);
+    await reset(event);
+    assert.deepEqual(prompts, ['Reset your private computer?']);
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), saved);
+    assert.equal(attempts, 2);
+    answer = 0;
+    const statusPhases = [];
+    const beforePhase = f.status().phase;
+    assert.equal(beforePhase, 'ready');
+    const childrenBefore = f.children.length;
+    const resetStatus = await reset(event);
+    assert.equal(resetStatus.runtime.phase, 'preparing');
+    assert.equal(resetStatus.runtime.needsComputerReset, false);
+    statusPhases.push(f.status().phase);
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
+      ...saved,
+      initializing: true,
+    });
+    await failed(3, true);
+    assert.deepEqual(statusPhases, ['ready']);
+    assert.equal(f.status().phase, 'ready');
+    assert.equal(f.children.length, childrenBefore);
   } finally {
     await f.close();
   }
@@ -8501,6 +8606,90 @@ test('declining a manual update retry and failed background checks never repeat 
   }
 });
 
+test('a failed update check reports its bounded cause once a launch, only while usage sharing is on', async (t) => {
+  const failures = [
+    { code: 'ECONNRESET', syscall: 'read' },
+    { code: 'ECONNRESET', syscall: 'read' },
+    { code: 'ECONNRESET', syscall: 'read' },
+    { code: 'RUNTIME_DISK_SPACE' },
+    { status: 503 },
+  ];
+  for (const usageData of [false, true]) {
+    let attempt = 0;
+    const updater = {
+      check: async () => {
+        throw Object.assign(
+          new Error('Synthetic private-path update failure'),
+          failures[attempt++],
+        );
+      },
+    };
+    const f = await runningDesktop(
+      t,
+      async (resource) =>
+        new URL(resource).pathname === '/api/session'
+          ? Response.json({
+              settings: { usageData, onboardingCompleted: true },
+              analytics: { enabled: true },
+            })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        packaged: true,
+        buildMetadata: { release: true },
+        allowStart: true,
+        prepareRuntime: async () => {},
+      },
+    );
+    const events = () => f.nativeAnalytics.filter((item) => item.event === 'desktop_update_failed');
+    try {
+      await f.launch();
+      await assert.rejects(f.checkUpdates(updater, false), /private-path/);
+      await f.prepare();
+      for (let index = 1; index < failures.length; index++)
+        await assert.rejects(f.checkUpdates(updater, false), /private-path/);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!usageData) {
+        assert.equal(events().length, 0);
+        continue;
+      }
+      assert.deepEqual(
+        events().map(({ properties }) =>
+          Object.fromEntries(
+            Object.entries(properties).filter(
+              ([key]) => key === 'phase' || key === 'trigger' || key.startsWith('failure_'),
+            ),
+          ),
+        ),
+        [
+          {
+            phase: 'checking',
+            trigger: 'automatic',
+            failure_code: 'ECONNRESET',
+            failure_class: 'Error',
+            failure_syscall: 'read',
+          },
+          {
+            phase: 'checking',
+            trigger: 'automatic',
+            failure_code: 'RUNTIME_DISK_SPACE',
+            failure_class: 'Error',
+          },
+          {
+            phase: 'checking',
+            trigger: 'automatic',
+            failure_class: 'Error',
+            failure_http_status: 503,
+          },
+        ],
+      );
+      assert.doesNotMatch(JSON.stringify(events()), /private-path/);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
 test(
   'explicit restart retries retain the verified update and never download it again',
   { timeout: 10_000 },
@@ -10418,12 +10607,20 @@ test('manual update failures offer only the official download page without anoth
 
 test('update release lookup and metadata failures keep their HTTP status', async () => {
   const request = async () => new Response(null, { status: 503 });
-  await assert.rejects(createUpdateSource({ fetch: request }).latest('0.1.0'), /HTTP 503/);
+  await assert.rejects(createUpdateSource({ fetch: request }).latest('0.1.0'), (error) => {
+    assert.match(error.message, /HTTP 503/);
+    assert.equal(error.status, 503);
+    return true;
+  });
   await assert.rejects(
     createUpdateSource({ sourceUrl: 'https://updates.example.invalid/nod', fetch: request }).latest(
       '0.1.0',
     ),
-    /HTTP 503/,
+    (error) => {
+      assert.match(error.message, /HTTP 503/);
+      assert.equal(error.status, 503);
+      return true;
+    },
   );
 });
 
@@ -12489,6 +12686,312 @@ test('computer use keeps no focus session when the window cannot come to the fro
     (await desktop.calls()).some((call) => call.includes('--headed')),
     false,
   );
+});
+
+test('computer use reports macOS permissions and bounded details on window inventory timeout without leaking private skipped records', async (t) => {
+  const timeout = {
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: {
+        kind: 'global_window_inventory_unstable',
+        last_code: 'APP_UNRESPONSIVE',
+        last_kind: 'inventory_source',
+        attempts: 812,
+        skipped: [{ pid: 32966, name: 'PrivateSecretApp' }],
+      },
+    },
+  };
+  const desktop = await fakeDesktop(t, {
+    'list-windows': timeout,
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  await assert.rejects(
+    desktop.helper.request({ op: 'windows', app: 'Preview', bundle: 'Preview', pid: 32966 }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+      );
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=denied/);
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=812, skipped=1/,
+      );
+      assert.doesNotMatch(error.message, /PrivateSecretApp/);
+      return true;
+    },
+  );
+
+  const failingStatus = await fakeDesktop(t, {
+    'list-windows': timeout,
+    status: refused('ERROR', 'status unavailable'),
+  });
+  await assert.rejects(
+    failingStatus.helper.request({ op: 'windows', app: 'Preview', bundle: 'Preview', pid: 32966 }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+      );
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=812, skipped=1/,
+      );
+      assert.doesNotMatch(error.message, /status unavailable/);
+      return true;
+    },
+  );
+});
+
+test('computer use fails fast on macOS screenshot when Screen Recording is denied and enriches inventory timeouts once', async (t) => {
+  const denied = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  await assert.rejects(
+    denied.helper.request({ op: 'screenshot', app: 'Preview', window: 'w-1', noSecureFocus: true }),
+    /PERM_DENIED:.*Screen Recording/,
+  );
+  assert.equal(
+    (await denied.calls()).some((call) => call.startsWith('screenshot')),
+    false,
+  );
+
+  const unknown = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'unknown' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  const captured = await unknown.helper.request({
+    op: 'screenshot',
+    app: 'Preview',
+    window: 'w-1',
+    noSecureFocus: true,
+  });
+  assert.equal(captured.image, Buffer.from('png').toString('base64'));
+  await unknown.helper.request({
+    op: 'screenshot',
+    app: 'Preview',
+    window: 'w-1',
+    noSecureFocus: true,
+  });
+  assert.equal((await unknown.calls()).filter((call) => call === 'status').length, 1);
+
+  const timedOut = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'granted' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+    screenshot: {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'APP_UNRESPONSIVE',
+          last_kind: 'inventory_source',
+          attempts: 42,
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    timedOut.helper.request({
+      op: 'screenshot',
+      app: 'Preview',
+      window: 'w-1',
+      noSecureFocus: true,
+    }),
+    (error) => {
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=granted/);
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=42/,
+      );
+      assert.equal(error.message.match(/permissions:/g)?.length, 1);
+      return true;
+    },
+  );
+  assert.equal((await timedOut.calls()).filter((call) => call === 'status').length, 1);
+
+  const focusedInspect = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'granted' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+    'list-windows': {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'APP_UNRESPONSIVE',
+          attempts: 9,
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    focusedInspect.helper.request({
+      op: 'inspect',
+      app: 'Preview',
+      window: 'w-1',
+      focus: true,
+    }),
+    (error) => {
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=granted/);
+      assert.match(error.message, /details: last_code=APP_UNRESPONSIVE, attempts=9/);
+      return true;
+    },
+  );
+});
+
+test('computer use resolves macOS bundle_id for main executable only and handles pid reuse', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-bundle-id-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const previewBundle = join(root, 'Preview.app');
+  await mkdir(join(previewBundle, 'Contents', 'MacOS'), { recursive: true });
+  await writeFile(
+    join(previewBundle, 'Contents', 'Info.plist'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>Preview</string>
+  <key>CFBundleIdentifier</key><string>com.apple.Preview</string>
+</dict></plist>
+`,
+  );
+  const textEditBundle = join(root, 'TextEdit.app');
+  await mkdir(join(textEditBundle, 'Contents', 'MacOS'), { recursive: true });
+  await writeFile(
+    join(textEditBundle, 'Contents', 'Info.plist'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>TextEdit</string>
+  <key>CFBundleIdentifier</key><string>com.apple.TextEdit</string>
+</dict></plist>
+`,
+  );
+  const commands = [];
+  let reused = false;
+  let psFailedOnce = true;
+  const commandOutput = async (file, args) => {
+    commands.push([file, ...args]);
+    if (file === '/bin/ps') {
+      const pid = args.at(-1);
+      if (pid === '32966') {
+        if (psFailedOnce) {
+          psFailedOnce = false;
+          return '';
+        }
+        return reused
+          ? `${join(textEditBundle, 'Contents', 'MacOS', 'TextEdit')}\n`
+          : `${join(previewBundle, 'Contents', 'MacOS', 'Preview')}\n`;
+      }
+      if (pid === '32967') return `${join(previewBundle, 'Contents', 'MacOS', 'PreviewSidecar')}\n`;
+      return '';
+    }
+    if (file === '/usr/libexec/PlistBuddy' && process.platform === 'darwin')
+      return await new Promise((resolve) =>
+        execFile(file, args, { timeout: 5000 }, (error, stdout) => resolve(error ? '' : stdout)),
+      );
+    if (file === '/usr/libexec/PlistBuddy') {
+      const isTextEdit = args.at(-1)?.includes('TextEdit.app');
+      if (args.includes('Print :CFBundleExecutable'))
+        return isTextEdit ? 'TextEdit\n' : 'Preview\n';
+      return isTextEdit ? 'com.apple.TextEdit\n' : 'com.apple.Preview\n';
+    }
+    return '';
+  };
+  const desktop = await fakeDesktop(
+    t,
+    {
+      'list-apps': {
+        ok: true,
+        data: {
+          apps: [
+            { pid: 32966, name: 'Preview' },
+            { pid: 32967, name: 'PreviewSidecar' },
+            { pid: 32968, name: 'Mail', bundle_id: 'com.apple.mail' },
+          ],
+        },
+      },
+    },
+    { commandOutput },
+  );
+
+  const initial = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(initial.apps, [
+    { pid: 32966, bundle: 'Preview', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+
+  const resolved = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(resolved.apps, [
+    { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+  const plistCallsAfterResolved = commands.filter(
+    ([file]) => file === '/usr/libexec/PlistBuddy',
+  ).length;
+
+  const cached = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(cached.apps, resolved.apps);
+  assert.equal(
+    commands.filter(([file]) => file === '/usr/libexec/PlistBuddy').length,
+    plistCallsAfterResolved,
+  );
+
+  reused = true;
+  const afterReuse = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(afterReuse.apps, [
+    { pid: 32966, bundle: 'com.apple.TextEdit', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
 });
 
 async function updateDownloadFixture(t) {

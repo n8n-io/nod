@@ -14,6 +14,7 @@ export function BotChat({
   ownerId,
   state,
   streams,
+  onMessagesLoaded,
   connected,
   refresh,
   visible,
@@ -31,6 +32,7 @@ export function BotChat({
   ownerId: string;
   state: AppState;
   streams: Record<string, ActiveStream>;
+  onMessagesLoaded?(messages: Message[], settledTurnIds: string[]): void;
   connected?: boolean;
   refresh(): Promise<void>;
   visible: boolean;
@@ -52,12 +54,37 @@ export function BotChat({
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
   const request = useRef(0);
   const chatTurns = state.turns.filter((turn) => turn.botId === bot.id);
-  const version = `${chatTurns.map((turn) => `${turn.id}${turn.status}`).join()}:${bot.status}:${bot.latestReply?.id ?? ''}:${bot.lastMessage?.text ?? ''}:${bot.question ?? ''}`;
+  const passTargets = new Set(
+    (page?.messages ?? []).flatMap((message) =>
+      message.presentation?.type === 'pass' && !message.passed ? [message.presentation.botId] : [],
+    ),
+  );
+  const passedTurns = passTargets.size
+    ? state.turns
+        .filter((turn) => turn.botId && passTargets.has(turn.botId))
+        .map((turn) => turn.id)
+        .join()
+    : '';
+  const version = `${chatTurns.map((turn) => `${turn.id}${turn.status}`).join()}:${passedTurns}:${bot.status}:${bot.latestReply?.id ?? ''}:${bot.lastMessage?.text ?? ''}:${bot.question ?? ''}`;
+  const onLoaded = useRef(onMessagesLoaded);
+  onLoaded.current = onMessagesLoaded;
+  const activeTurnIds = useRef(new Set<string>());
+  activeTurnIds.current = new Set(
+    chatTurns
+      .filter((turn) => turn.status === 'queued' || turn.status === 'running')
+      .map((turn) => turn.id),
+  );
+  const activeStreams = useRef(streams);
+  activeStreams.current = streams;
   useEffect(() => {
     const current = ++request.current;
     void api<MessageHistoryPage>(`/api/bots/${bot.id}/messages`)
       .then((next) => {
         if (request.current !== current) return;
+        const settledTurnIds = Object.values(activeStreams.current)
+          .filter((stream) => stream.botId === bot.id && !activeTurnIds.current.has(stream.turnId))
+          .map((stream) => stream.turnId);
+        onLoaded.current?.(next.messages, settledTurnIds);
         loadedPages.set(bot.id, next);
         setPage(next);
         setFailure('');
