@@ -132,7 +132,7 @@ After an operation finishes, the line keeps up to four recent operations, with t
 
 ![Expanded recent activity below the current step and above the message box.](../../../assets/screens/chat-recent-activity.png)
 
-The line follows only the work on your messages. A task started in chat shows its progress on its own card, which opens from the tasks line at the end of the chat, and a question from a task or schedule shows it on the small line above that question. When your message goes to a task, the line's place shows that task's title and current step under your message. This happens when you reply to one of the task's messages or answer its question, or when Nod sends your message to the task. The task's progress stays there until it posts a message, finishes or needs you. Select it to open the task. Meanwhile, the line above an earlier question from that task shows only the task's name. While anything works, the message box says **Send another message to Nod…**. While tasks started in chat run, one line at the end of the chat counts them and says how many need you, such as "2 tasks running · 1 needs you". Select it to open a task's card. See [Tasks](/use/tasks/).
+While Nod replies, the line follows only the work on your messages. A question from a task or schedule shows on the small line above that question. When Nod isn't replying, the line shows an open task instead: its title and current step, or that it needs you. Select it to open the task. Meanwhile, the line above an earlier question from that task shows only the task's name. A badge on Nod's avatar counts the open tasks the line doesn't show; select it to open Nod's panel with all its tasks. While anything works, the message box says **Send another message to Nod…**. See [Tasks](/use/tasks/).
 
 ### Send more while Nod works
 
@@ -215,7 +215,7 @@ Nod has one main chat. `/clear` does not create a second conversation or delete 
 
 ## Stop Nod
 
-While Nod works, the status line under the chat shows its work on your messages, and each task started in chat shows its progress on its card, which opens from the tasks line at the end of the chat.
+While Nod works, the status line under the chat shows its work on your messages. When Nod isn't replying, it shows an open task, and a badge on Nod's avatar counts the other tasks.
 
 While the message box is empty, **Stop** appears beside the send button while Nod is working. Select it to stop Nod. The send button stays in place and becomes available when you type a message.
 

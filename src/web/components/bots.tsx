@@ -669,12 +669,16 @@ const PanelContext = createContext<{
   toggle(): void;
   needs: number;
   running: number;
+  open: Task[];
 }>({
   shown: false,
   toggle() {},
   needs: 0,
   running: 0,
+  open: [],
 });
+
+export const usePanel = () => useContext(PanelContext);
 
 function useFirstWork(
   chat: string,
@@ -793,7 +797,9 @@ export function PanelProvider({
     };
   }, [available]);
   return (
-    <PanelContext.Provider value={{ shown, toggle, needs, running: work.open.length - needs }}>
+    <PanelContext.Provider
+      value={{ shown, toggle, needs, running: work.open.length - needs, open: work.open }}
+    >
       {children}
       {(shown || leavingFrom === path) && (
         <BotPanel
