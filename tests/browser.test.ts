@@ -2316,15 +2316,57 @@ test('a browser that fails to start reports why through the workspace browser', 
           'The workspace browser could not start, so no page opened. The browser said: Chrome exited early (exit code: 21) for [browser data] and [browser data]',
       },
     );
-    failure = () => 'Navigation failed: net::ERR_NAME_NOT_RESOLVED';
+    failure = () => 'Navigation failed: net::ERR_NAME_NOT_RESOLVED https://private.example.test/';
     ownerStarts = true;
     await assert.rejects(
       fixture.client(directory).act('fixture', { action: 'open', url: 'https://example.com/' }),
-      { message: new BrowserActionError('browser_navigation_failed').message },
+      (error: unknown) => {
+        assert.ok(error instanceof BrowserActionError);
+        assert.equal(error.code, 'browser_navigation_failed');
+        assert.equal(error.detail, 'net::ERR_NAME_NOT_RESOLVED');
+        assert.doesNotMatch(error.message, /private.example.test/);
+        return true;
+      },
     );
   } finally {
     await fixture.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('navigation reports only known network errors and sends the request once', async () => {
+  for (const [message, detail] of [
+    ['Navigation failed: net::ERR_CONNECTION_REFUSED', 'net::ERR_CONNECTION_REFUSED'],
+    ['Navigation failed: net::ERR_PRIVATE_SITE', undefined],
+    ['Navigation timed out', 'Navigation timed out.'],
+  ] as const) {
+    const browser = await transportFixture();
+    const bridge = await harness({ computer: browser.computer });
+    try {
+      const client = bridge.client('/synthetic/failed-navigation');
+      await client.act('fixture', { action: 'open', url: 'https://prior.example.test/' });
+      const before = browser.actions.length;
+      browser.fail('navigate', message + ' https://private.example.test/');
+      await assert.rejects(
+        client.act('fixture', { action: 'open', url: 'https://example.test/' }),
+        (error: unknown) => {
+          assert.ok(error instanceof BrowserActionError);
+          assert.equal(error.code, 'browser_navigation_failed');
+          assert.equal(error.detail, detail);
+          assert.doesNotMatch(error.message, /private.example.test|ERR_PRIVATE_SITE/);
+          return true;
+        },
+      );
+      assert.equal(
+        browser.actions.slice(before).filter((action) => action === 'navigate').length,
+        1,
+      );
+      await assert.rejects(client.screenshot('fixture'), { code: 'browser_navigation_failed' });
+    } finally {
+      browser.fail();
+      await bridge.close();
+      await browser.cleanup();
+    }
   }
 });
 

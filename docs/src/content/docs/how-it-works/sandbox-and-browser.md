@@ -112,6 +112,10 @@ The browser is a separate trusted container. It doesn't share mounts or a networ
 | Language   | The owner's formatting locale, such as en-GB, sent as `Accept-Language` |
 | HTTP cache | Under `/tmp`, outside the owner's profile                               |
 
+The browser proxy checks all the addresses for a website. It blocks the connection if any address is private or reserved. If one public address does not respond, the proxy can connect to another address from the same lookup. It sends the request only once.
+
+If navigation fails, Nod checks that the tab shows the requested address before it reads a partial page. For known network errors, Nod reports the Chromium error code and omits the address from the error.
+
 ### One browser, a tab per session
 
 Nod runs one Chromium for the owner, with one profile that keeps cookies, logins and carts. Sessions share it, so two sessions on one website share its sign-in and cart. The chat, each task, each scheduled or background run and each subagent get their own window in that browser, so every session's page stays painted for screenshots and the live view. Each session has its own agent-browser session, attached to the browser over the DevTools protocol and pinned to its tab, so sessions act in parallel without touching each other's pages. All windows share the browser's network guard. Nod keeps one DevTools connection to the browser to place each session's window, track which tabs each session opened and route downloads.

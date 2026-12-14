@@ -34,6 +34,7 @@ import {
   createScreenStore,
   daemonDeadline,
   existingDaemonCommand,
+  navigationError,
   DaemonCommandError,
   DaemonTransportError,
   type StoredScreen,
@@ -1005,13 +1006,7 @@ export function createAgentBrowserComputer(options: {
       const reason = typeof response.error === 'string' ? response.error : undefined;
       const failed = Boolean(result.exitCode) || response.success === false;
       const known =
-        action !== 'navigate' || response.success !== false || reason === undefined
-          ? undefined
-          : /^Navigation failed: net::ERR_[A-Z_]+/.test(reason)
-            ? new BrowserActionError('browser_navigation_failed')
-            : /^(?:Operation|Navigation|CDP command\b.*) timed out\b/i.test(reason)
-              ? new DaemonCommandError(reason)
-              : undefined;
+        action === 'navigate' && response.success === false ? navigationError(reason) : undefined;
       if (action === 'navigate') {
         await drainInterruptedCommand(
           state,
@@ -1396,10 +1391,12 @@ export function createAgentBrowserComputer(options: {
             !signal?.aborted
           ) {
             try {
-              const loaded = new URL(await currentUrl(state, signal));
-              if (['http:', 'https:'].includes(loaded.protocol)) {
+              if ((await currentUrl(state, signal)) === url.href) {
                 const observation = await observe(state, signal);
-                if (observation.text.slice(observation.text.indexOf('\n') + 1).trim()) {
+                if (
+                  observation.url === redactBrowserUrl(url.href, state.secrets) &&
+                  observation.text.slice(observation.text.indexOf('\n') + 1).trim()
+                ) {
                   state.saved.navigationFailed = false;
                   return {
                     ...observation,
@@ -1424,12 +1421,7 @@ export function createAgentBrowserComputer(options: {
           ) {
             state.started = false;
             state.saved.navigationFailed = true;
-            const destination = new URL(url);
-            destination.search = '';
-            destination.hash = '';
-            if (redactBrowserText(destination.pathname, state.secrets) !== destination.pathname)
-              destination.pathname = '/';
-            state.saved.url = destination.href;
+            state.saved.url = resumeUrl.href;
             await saveState(state);
           }
           throw error;

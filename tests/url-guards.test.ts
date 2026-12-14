@@ -639,6 +639,12 @@ test('the browser proxy refuses private network destinations, including names th
   const guarded = createBrowserProxy({
     resolver: async () => [{ address: '192.168.1.10', family: 4 }],
   });
+  const mixed = createBrowserProxy({
+    resolver: async () => [
+      { address: '93.184.216.34', family: 4 },
+      { address: '127.0.0.1', family: 4 },
+    ],
+  });
   const open = createBrowserProxy({ privateNetwork: true });
   const status = async (proxy: ReturnType<typeof createBrowserProxy>, target: string) => {
     const { hostname, port: proxyPort } = new URL(await proxy.url());
@@ -672,15 +678,66 @@ test('the browser proxy refuses private network destinations, including names th
       `127.0.0.1:${port}`,
     ])
       assert.equal(await status(guarded, target), 400, target);
+    assert.equal(await status(mixed, 'http://rebind.example/'), 400);
+    assert.equal(await status(mixed, 'rebind.example:443'), 400);
     assert.equal(reached, 0);
     assert.equal(await status(open, `http://127.0.0.1:${port}/`), 200);
     assert.equal(reached, 1);
   } finally {
+    await mixed.dispose();
     await guarded.dispose();
     await open.dispose();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('the browser proxy connects to the next address before sending any request data', async (t) => {
+  let received = 0;
+  const server = createServer((req, res) => {
+    received++;
+    assert.equal(req.method, 'POST');
+    res.end('ok');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = (server.address() as { port: number }).port;
+  let lookups = 0;
+  const proxy = createBrowserProxy({
+    privateNetwork: true,
+    resolver: async () => {
+      lookups++;
+      return [
+        { address: '127.0.0.2', family: 4 },
+        { address: '127.0.0.1', family: 4 },
+      ];
+    },
+  });
+  t.after(async () => {
+    await proxy.dispose();
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = new URL(await proxy.url());
+  for (const method of ['POST', 'CONNECT']) {
+    const tunnel = method === 'CONNECT';
+    const dest = 'multi.invalid:' + port;
+    const req = request({
+      hostname: address.hostname,
+      port: address.port,
+      method,
+      path: tunnel ? dest : 'http://' + dest + '/',
+      headers: { host: dest },
+    });
+    const response = once(req, tunnel ? 'connect' : 'response');
+    req.end();
+    const [reply, socket] = await response;
+    socket?.destroy();
+    reply.resume();
+    assert.equal(reply.statusCode, 200);
+  }
+  assert.equal(lookups, 2);
+  assert.equal(received, 1);
 });
 
 test('connection lookups refuse a name with any private answer, whichever family is requested', async () => {
