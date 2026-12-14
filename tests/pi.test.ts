@@ -6538,10 +6538,10 @@ test('an idle chat on a paid model compacts once its prompt cache has lapsed, ke
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const chunk = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
   const start = async (
-    mode: 'compacts' | 'interrupted' | 'gate closed' | 'not kept warm' | 'free model',
+    mode: 'compacts' | 'interrupted' | 'checking' | 'gate closed' | 'not kept warm' | 'free model',
   ) => {
     const compacts = mode === 'compacts' || mode === 'not kept warm';
-    const unwarmed = mode === 'not kept warm' || mode === 'free model';
+    const unwarmed = mode === 'not kept warm' || mode === 'free model' || mode === 'checking';
     const bodies: string[] = [];
     const summaries: string[] = [];
     let summaryStarted: () => void;
@@ -6642,6 +6642,7 @@ test('an idle chat on a paid model compacts once its prompt cache has lapsed, ke
         ownerContext: 'Owner fixture context',
         keepWarm: async () => {
           decided();
+          if (mode === 'checking') await new Promise<void>((resolve) => setImmediate(resolve));
           return mode !== 'gate closed';
         },
         tools: [],
@@ -6664,7 +6665,8 @@ test('an idle chat on a paid model compacts once its prompt cache has lapsed, ke
     return {
       idle: () => (rest ? rest() : deciding),
       async finish() {
-        if (mode !== 'gate closed' && mode !== 'free model')
+        if (mode === 'checking') await deciding;
+        else if (mode !== 'gate closed' && mode !== 'free model')
           await Promise.race([
             summarising,
             setTimeout(5000, undefined, { ref: false }).then(() =>
@@ -6674,6 +6676,7 @@ test('an idle chat on a paid model compacts once its prompt cache has lapsed, ke
         if (compacts)
           while (!compactions().length) await new Promise((resolve) => setImmediate(resolve));
         await turn('FOURTH-MARKER');
+        if (mode === 'checking') assert.equal(summaries.length, 0, mode);
         const next = bodies.at(-1)!;
         assert.equal(bodies.length, 4, mode);
         assert.ok(next.includes('FOURTH-MARKER') && next.includes('THIRD-MARKER'), mode);
@@ -6689,7 +6692,9 @@ test('an idle chat on a paid model compacts once its prompt cache has lapsed, ke
     };
   };
   const cases = await Promise.all(
-    (['compacts', 'interrupted', 'gate closed', 'not kept warm', 'free model'] as const).map(start),
+    (
+      ['compacts', 'interrupted', 'checking', 'gate closed', 'not kept warm', 'free model'] as const
+    ).map(start),
   );
   t.mock.timers.enable({ apis: ['setTimeout'] });
   await Promise.all(cases.map((item) => item.idle()));

@@ -1898,7 +1898,7 @@ export function createPiAgent(options: {
           clearTimeout(timer);
           if (!compact) session.abortCompaction();
           return (closing ??= (async () => {
-            if (compact && !disposed && (await input.keepWarm?.().catch(() => false))) {
+            if (compact && !disposed) {
               settings.applyOverrides({ compaction: kept(idleKeptTokens) });
               await session.compact().catch(() => {});
             }
@@ -1911,7 +1911,11 @@ export function createPiAgent(options: {
           timer = setTimeout(run, Math.max(0, delay));
           timer.unref?.();
         };
-        settle = () => wait(() => void release(large), lapses() - Date.now());
+        settle = () =>
+          wait(async () => {
+            const compact = large && (await input.keepWarm?.().catch(() => false));
+            if (!closing) await release(compact);
+          }, lapses() - Date.now());
         wait(settle, warmIdle);
         warming.set(directory, release);
       };
