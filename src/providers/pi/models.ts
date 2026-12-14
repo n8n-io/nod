@@ -1598,7 +1598,12 @@ export async function createPiModelRuntime(
         try {
           settleBudget = await access.reserve?.(() => {
             const prices = target.cost;
-            return boundedPrice(prices)
+            const free =
+              access.definition.choice.ownerPricing === 'free' &&
+              target.provider === 'compatible' &&
+              target.id === access.definition.choice.id &&
+              target.baseUrl === access.definition.spec.baseUrl;
+            return boundedPrice(prices, free)
               ? (Buffer.byteLength(JSON.stringify(prepared)) *
                   Math.max(prices.input * 2, prices.cacheWrite, prices.cacheRead) +
                   requestedOutput(prepared, output) * prices.output) /

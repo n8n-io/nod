@@ -12135,6 +12135,7 @@ test(
                   for (let request = 0; request < 10; request++) await exact.reserve(0.1);
                   assert.equal((await exact.preparationLimit()).reservedUsd, 1);
                   assert.equal((await exact.preparationLimit()).reached, true);
+                  await assert.rejects(exact.reserve(0), /preparation allowance/);
                   await assert.rejects(exact.reserve(1e-17), /preparation allowance/);
                 });
                 await db.pool.query('DELETE FROM preparation_reservations WHERE owner_id=$1', [
@@ -12411,6 +12412,7 @@ test(
                   assert.equal(final.reached, true);
                   await preferences.update({ proactivePaused: true });
                   await ledger.withPreparation(randomUUID(), async () => {
+                    await assert.rejects(ledger.reserve(0), /preparation is paused/);
                     await assert.rejects(ledger.reserve(0.01), /preparation is paused/);
                   });
                   await ledger.withTurn(

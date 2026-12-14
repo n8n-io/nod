@@ -563,7 +563,8 @@ export function QuietHours() {
         {!draft.proactivePaused && unpriced && (
           <Notice kind="info">
             {unpriced} has no price, so automatic preparation can't stay within its allowance and
-            doesn't run. Choose a priced model in Models.
+            doesn't run. In Models, choose a priced model or set a price for an OpenAI-compatible
+            connection.
           </Notice>
         )}
       </section>

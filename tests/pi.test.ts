@@ -15570,28 +15570,23 @@ test('invalid tool calls stop before another model request and a valid repair re
 
 test('preparation reserves model cost before dispatch and blocks a request without a price', async () => {
   const { piModelTrace } = await import('../src/providers/pi/traces.ts');
-  for (const price of ['known', 'missing', 'negative']) {
-    const priced = price === 'known';
+  const custom = { input: 0, output: 10, cacheRead: 0, cacheWrite: 0 };
+  for (const price of ['known', 'missing', 'negative', 'free', 'custom']) {
+    const priced = price === 'known' || price === 'free' || price === 'custom';
     let calls = 0;
     let reservations = 0;
     const settlements: Array<number | null> = [];
     const base = smallContextAccess('compatible', 'fixture-budget', 8192);
+    const { choice, spec } = base.definition;
+    if (price === 'known') spec.cost = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 2 };
+    if (price === 'negative') spec.cost = { input: -1, output: 2, cacheRead: 0, cacheWrite: 0 };
+    if (price === 'free') choice.ownerPricing = 'free';
+    if (price === 'custom') {
+      choice.ownerPricing = custom;
+      spec.cost = custom;
+    }
     const access: ModelAccess = {
       ...base,
-      definition: {
-        ...base.definition!,
-        spec: {
-          ...base.definition!.spec,
-          cost: priced
-            ? { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 2 }
-            : {
-                input: price === 'negative' ? -1 : 0,
-                output: price === 'negative' ? 2 : 0,
-                cacheRead: 0,
-                cacheWrite: 0,
-              },
-        },
-      },
       reserve: async (estimate) => {
         const maximum = typeof estimate === 'function' ? estimate() : estimate;
         reservations++;
@@ -15600,7 +15595,9 @@ test('preparation reserves model cost before dispatch and blocks a request witho
           assert.equal(maximum, null);
           throw new Error('Synthetic preparation price is unknown.');
         }
-        assert.ok(maximum !== null && maximum > 0 && maximum < 0.02);
+        if (price === 'free') assert.equal(maximum, 0);
+        else if (price === 'custom') assert.equal(maximum, 0.001);
+        else assert.ok(maximum !== null && maximum > 0 && maximum < 0.02);
         return async (spent) => {
           settlements.push(spent);
         };
