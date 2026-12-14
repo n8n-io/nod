@@ -59,6 +59,8 @@ Both the workspace and browser containers drop all capabilities, set `no-new-pri
 | Workspace | 8 GB memory, up to 4 CPUs, 4,096 processes                 | 2 GB memory (1 GB on 8 GB or less), 2 CPUs, 1,024 processes                                                               | 2 GB memory, no CPU limit, 512 processes                   |
 | Browser   | 8 GB memory, up to 6 CPUs, 4,096 processes, read-only root | 2 GB memory (1.5 GB on 8 GB or less, or 1 GB when the VM has no compressed memory), 2 CPUs, 768 processes, read-only root | 3 GB memory, no CPU limit, 1,024 processes, read-only root |
 
+If the desktop container engine has only one CPU, Nod sets the limit to one CPU for each container.
+
 For source installs, `pnpm start` uses the Docker daemon's CPU count when it is lower than these caps. It also respects lower `NOD_WORKSPACE_CPUS` and `NOD_BROWSER_CPUS` values from the shell or `.env`. Direct Compose commands keep the listed defaults; set those variables when using a smaller Docker VM.
 
 The self-hosted server reaches Docker through a restricted proxy for its workspace and browser containers. The proxy hands each running command's stream over as a raw connection, so its HTTP time limits don't close commands that run longer. Its Compose configuration allows separate memory limits through `NOD_WORKSPACE_MEMORY` and `NOD_BROWSER_MEMORY`.

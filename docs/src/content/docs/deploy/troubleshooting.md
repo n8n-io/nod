@@ -61,7 +61,15 @@ A local Linux desktop assistant requires hardware virtualization and access to `
 
 If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
 
+### Nod cannot find the settings for an existing private computer
+
+On a Mac or Linux, Nod can find an old private computer after a reinstall. If the settings file is missing and the local database is ready, Nod creates a separate private computer. The old disk stays on your device. Nod does not copy the old workspace files or browser profiles. Sign in to websites again in the new browser.
+
+If Nod still needs to move your saved data, setup stops. Keep the old disk and [report a bug](#report-a-bug-with-a-diagnostic-report).
+
 ### Nod's private computer did not finish booting
+
+If Lima reports that the private computer is in the `Broken` state, Nod stops it and checks that it has stopped. Nod then starts it with the same disk.
 
 On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Nod stops the computer. Select **Try again**. A computer that finished setup keeps its disk. An unfinished first setup is replaced on the next attempt, as described in [Setup fails or stops partway](#setup-fails-or-stops-partway).
 
