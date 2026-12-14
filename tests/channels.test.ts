@@ -19,6 +19,7 @@ import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import {
   MessagingAttachmentError,
   MessagingConnectionError,
+  channelFailureReasons,
   type MessagingTransport,
 } from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
@@ -26,6 +27,7 @@ import {
   createWhatsAppLinkedTransport,
   isNodMessageId,
   nodMessageId,
+  whatsappDropReasons,
   type WhatsAppDrop,
 } from '../src/providers/chat-sdk/whatsapp.ts';
 import { combineMessagingTransports } from '../src/providers/chat-sdk/combined.ts';
@@ -6398,7 +6400,43 @@ test('the console failure log prints only the bounded context fields and never a
     addressing: '12025550101',
     suppressed: true,
   });
-  assert.deepEqual(printed(), { event: 'channel_message_dropped', suppressed: true });
+  assert.deepEqual(printed(), { event: 'channel_message_dropped' });
+
+  for (const reason of whatsappDropReasons) {
+    logFailure('channel_message_dropped', null, { reason, addressing: 'lid', suppressed: 0 });
+    assert.deepEqual(printed(), {
+      event: 'channel_message_dropped',
+      reason,
+      addressing: 'lid',
+      suppressed: 0,
+    });
+  }
+
+  for (const reason of [
+    'invalid_message',
+    'not_linked',
+    'other_nod',
+    'unsupported_message',
+    'unknown_sender',
+    'unsupported_type',
+  ]) {
+    logFailure('channel_inbound_dropped', null, { reason });
+    assert.equal(printed().reason, reason);
+  }
+
+  for (const reason of channelFailureReasons) {
+    logFailure('channel_connection_failed', null, { reason });
+    assert.equal(printed().reason, reason);
+  }
+
+  logFailure('channel_message_dropped', null, { reason: 'invalid_grant', addressing: 'phone' });
+  assert.deepEqual(printed(), { event: 'channel_message_dropped', addressing: 'phone' });
+
+  logFailure('channel_connection_failed', null, { reason: 'invalid_grant' });
+  assert.deepEqual(printed(), { event: 'channel_connection_failed' });
+
+  logFailure('model_sign_in_failed', null, { reason: 'from_me' });
+  assert.deepEqual(printed(), { event: 'model_sign_in_failed' });
 });
 
 test('the WhatsApp channel reports a bounded failure kind for each disconnect', async (t) => {

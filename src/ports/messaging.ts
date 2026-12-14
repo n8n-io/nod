@@ -8,14 +8,17 @@ export class MessagingAttachmentError extends Error {
   }
 }
 
-export type ChannelFailureReason =
-  | 'signed_out'
-  | 'replaced'
-  | 'forbidden'
-  | 'device_version'
-  | 'version_refused'
-  | 'session_rejected'
-  | 'disconnected';
+export const channelFailureReasons = [
+  'signed_out',
+  'replaced',
+  'forbidden',
+  'device_version',
+  'version_refused',
+  'session_rejected',
+  'disconnected',
+] as const;
+
+export type ChannelFailureReason = (typeof channelFailureReasons)[number];
 
 export interface MessagingChannel {
   id: string;

@@ -75,19 +75,22 @@ export function isNodMessageId(id: string) {
   return /^3EB0[0-9A-F]{18}$/.test(id) && id.slice(14) === nodTag(id.slice(0, 14));
 }
 
+export const whatsappDropReasons = [
+  'unsupported_chat',
+  'not_owner',
+  'from_me',
+  'own_echo',
+  'other_nod',
+  'missing_id',
+  'lid_lookup_failed',
+  'decrypt_failed',
+  'unsupported_type',
+  'resend_ignored',
+  'queue_full',
+] as const;
+
 export type WhatsAppDrop = {
-  reason:
-    | 'unsupported_chat'
-    | 'not_owner'
-    | 'from_me'
-    | 'own_echo'
-    | 'other_nod'
-    | 'missing_id'
-    | 'lid_lookup_failed'
-    | 'decrypt_failed'
-    | 'unsupported_type'
-    | 'resend_ignored'
-    | 'queue_full';
+  reason: (typeof whatsappDropReasons)[number];
   addressing: 'lid' | 'phone' | 'other';
   suppressed: number;
 };

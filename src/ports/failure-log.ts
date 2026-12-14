@@ -24,13 +24,45 @@ function httpStatus(value: unknown) {
     : undefined;
 }
 
-const consoleContextFields = ['reason', 'addressing', 'suppressed'] as const;
+const consoleReasons: Record<string, ReadonlySet<string>> = {
+  channel_message_dropped: new Set([
+    'unsupported_chat',
+    'not_owner',
+    'from_me',
+    'own_echo',
+    'other_nod',
+    'missing_id',
+    'lid_lookup_failed',
+    'decrypt_failed',
+    'unsupported_type',
+    'resend_ignored',
+    'queue_full',
+  ]),
+  channel_inbound_dropped: new Set([
+    'invalid_message',
+    'not_linked',
+    'other_nod',
+    'unsupported_message',
+    'unknown_sender',
+    'unsupported_type',
+  ]),
+  channel_connection_failed: new Set([
+    'signed_out',
+    'replaced',
+    'forbidden',
+    'device_version',
+    'version_refused',
+    'session_rejected',
+    'disconnected',
+  ]),
+};
 
-function boundedValue(value: unknown) {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'number')
-    return Number.isInteger(value) && value >= 0 && value <= 10_000 ? value : undefined;
-  return typeof value === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(value) ? value : undefined;
+const consoleAddressing = new Set(['lid', 'phone', 'other']);
+
+function boundedCount(value: unknown) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10_000
+    ? value
+    : undefined;
 }
 
 function consoleReport(event: string, error: unknown, context?: Record<string, unknown>) {
@@ -42,10 +74,13 @@ function consoleReport(event: string, error: unknown, context?: Record<string, u
     statusCode: field(statusCode),
     status: httpStatus(status),
   };
-  for (const key of consoleContextFields) {
-    const value = boundedValue(context?.[key]);
-    if (value !== undefined) report[key] = value;
-  }
+  const reason = context?.reason;
+  if (typeof reason === 'string' && consoleReasons[event]?.has(reason)) report.reason = reason;
+  const addressing = context?.addressing;
+  if (typeof addressing === 'string' && consoleAddressing.has(addressing))
+    report.addressing = addressing;
+  const suppressed = boundedCount(context?.suppressed);
+  if (suppressed !== undefined) report.suppressed = suppressed;
   return report;
 }
 
