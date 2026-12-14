@@ -513,7 +513,13 @@ test(
       });
     const onboarding = onboardingFor(ownerId);
     await onboarding.initialize();
+    const accountSession = createAccountSession({
+      accounts,
+      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
+      start: () => onboarding.complete(),
+    });
     const app = await createApp({
+      accountSession,
       speech,
       verification,
       analytics: captureAnalytics,
@@ -534,11 +540,6 @@ test(
     personal.registerRoutes(app);
     tasks.registerRoutes(app);
     vault.registerRoutes(app);
-    createAccountSession({
-      accounts,
-      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-      start: () => onboarding.complete(),
-    }).register(app);
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
@@ -5131,6 +5132,7 @@ test(
             assert.equal((await request('POST', '/api/thread/stop')).statusCode, 200);
             const later = await thread.submitUserMessage('stop-race-delete');
             await waitFor(settled(later.turnId));
+            globalThis.gc?.();
             releaseReview();
             const answered = await late;
             assert.equal(await turnStatus(answered.turnId), 'cancelled');
@@ -5342,7 +5344,7 @@ test(
           const saved = async () =>
             (
               await db.pool.query(
-                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
+                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE (response - ARRAY['threadId', 'turnId', 'messageId'])::text LIKE '%7392%'",
               )
             ).rowCount;
           const savedBefore = await saved();
@@ -5351,14 +5353,18 @@ test(
           try {
             const message = {
               threadId,
-              clientMessageId: randomUUID(),
+              clientMessageId: '73920000-0000-4000-8000-000000000001',
             };
             const accepted = await sendAudio(
               message,
               Buffer.from('Synthetic private code recording'),
             );
             assert.equal(accepted.statusCode, 200, accepted.body);
-            assert.equal(accepted.json().verificationStatus, 'submitted');
+            const receipt = accepted.json();
+            assert.equal(receipt.threadId, threadId);
+            assert.equal(receipt.turnId, waiting.turnId);
+            assert.equal(receipt.messageId, message.clientMessageId);
+            assert.equal(receipt.verificationStatus, 'submitted');
             assert.equal(privateAudioCodes.at(-1), '7392');
             assert.equal(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,
@@ -7534,6 +7540,13 @@ test(
               [ownerId, beforeSetup],
             );
           assert.equal((await landing()).statusCode, 409);
+          const initialChat = (extra: { cookie?: string; 'x-nod-account'?: string } = {}) =>
+            app.inject({
+              method: 'GET',
+              url: '/api/session',
+              headers: { ...headers, 'x-nod-initial-state': 'chat', ...extra },
+            });
+          assert.equal((await initialChat()).json().initialState, undefined);
           const complete = () => request('PATCH', '/api/account', { onboardingCompleted: true });
           for (const response of await Promise.all([complete(), complete(), complete()]))
             assert.equal(response.statusCode, 200);
@@ -7595,6 +7608,22 @@ test(
             0,
           );
           assert.equal((await request('GET', '/api/state')).json().planningTasks, false);
+          for (const extra of [{ cookie: '' }, { 'x-nod-account': 'other-owner' }]) {
+            const denied = await initialChat(extra);
+            assert.equal(denied.statusCode, 401);
+            assert.equal(denied.json().initialState, undefined);
+          }
+          assert.equal((await request('GET', '/api/session')).json().initialState, undefined);
+          const startup = await initialChat();
+          assert.equal(startup.statusCode, 200);
+          const chat = startup.json().initialState;
+          assert.equal(chat.threadId, firstThreadId);
+          assert.deepEqual(
+            chat.messages
+              .filter((message: Message) => message.id === posted.rows[1].id)
+              .map((message: Message) => message.suggestions),
+            [posted.rows[1].suggestions],
+          );
           await onboarding.complete('Alex');
           await onboarding.delivered();
           assert.deepEqual(

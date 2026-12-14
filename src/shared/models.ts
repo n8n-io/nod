@@ -182,8 +182,9 @@ export function writesCardsUnaided(provider: string, model: string) {
   const from = (pattern: RegExp, major: number) => Number(pattern.exec(id)?.[1] ?? 0) >= major;
   return (
     from(/gpt-(\d+)(?:\.\d+)?-sol/, 6) ||
-    from(/claude-(?:opus|sonnet)-(\d+)/, 5) ||
-    from(/gemini-(\d+)(?:\.\d+)?-argon/, 4) ||
+    from(/claude-(?:opus|sonnet|haiku)-(\d+)/, 5) ||
+    from(/gemini-(\d+)(?:\.\d+)?-(?:argon|neon)/, 4) ||
+    from(/deepseek-v(\d+)/, 4) ||
     from(/fable-(\d+)/, 5)
   );
 }

@@ -91,7 +91,7 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
    docker compose up -d --build --wait
    ```
 
-   The first build downloads dependencies and browser tools. Later starts reuse the images. Keep the terminal open until the command completes.
+   The first build downloads dependencies and browser tools. It also needs access to `codeload.github.com` for two speech source archives. Nod checks the size and SHA-256 hash of each archive. Later starts reuse the images. Keep the terminal open until the command completes.
 
 4. If the server is on another computer, first [open an SSH tunnel](#open-a-remote-server-without-a-domain). Then open `http://localhost:4310` on your computer. For a same-computer install, open that address directly. Copy `NOD_AUTH_TOKEN` from the server's `.env` into the access form. Finish onboarding to connect a model.
 

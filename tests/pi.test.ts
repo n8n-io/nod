@@ -7870,6 +7870,7 @@ test('a parallel batch of individually bounded tool results fits the next model 
 test('Pi recovers saved tool history across final deliveries, waits and model changes', async (t) => {
   for (const ending of ['final', 'waiting', 'switched', 'switched-summary-overflow'] as const)
     await t.test(ending, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
       const { bodies, summary, url, close } = await contextRecoveryServer(
         0,
         1,
@@ -7886,6 +7887,7 @@ test('Pi recovers saved tool history across final deliveries, waits and model ch
       const saved = join(directory, sessionId);
       await mkdir(saved);
       const manager = openLocalSession(saved);
+      if (ending === 'switched') manager.appendCompaction('Earlier synthetic summary.', null, 1000);
       const model = ending.startsWith('switched') ? 'fixture-previous' : 'fixture-context';
       const message = {
         ...fauxAssistantMessage(''),
@@ -7893,11 +7895,11 @@ test('Pi recovers saved tool history across final deliveries, waits and model ch
         provider: 'compatible',
         api: 'openai-completions' as const,
         usage: {
-          input: 151_233,
+          input: 131_233,
           output: 30,
           cacheRead: 0,
           cacheWrite: 0,
-          totalTokens: 151_263,
+          totalTokens: 131_263,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
       };
@@ -7996,6 +7998,7 @@ test('Pi recovers saved tool history across final deliveries, waits and model ch
             event.usage.status === 'succeeded',
         ),
       );
+      assert.ok(!summary(bodies[0]!));
       assert.ok(bodies.some(summary));
       const final = bodies.findLast((body) => !summary(body));
       assert.ok(JSON.stringify(final).includes('Reply OK.'));
@@ -8022,7 +8025,7 @@ test('Pi stops failed or aborted summaries without a second request', async (t) 
       const saved = join(directory, sessionId);
       await mkdir(saved);
       const manager = openLocalSession(saved);
-      for (const count of [40_000, 80_000]) {
+      for (const count of [30_000, 50_000]) {
         manager.appendMessage({
           role: 'user',
           content: 'Synthetic earlier records: ' + 'data '.repeat(count),
@@ -8413,7 +8416,13 @@ test('a browser tool or a guide loads the tools that go with it', async (t) => {
   const url = 'https://people.example.test/in/synthetic';
   const browsing = { tools: browserTools, loads: ['sign_in', 'pay'] };
   for (const { calls, tools, loads } of [
-    { ...browsing, calls: [['nod_browser', { action: 'open', url }]] },
+    {
+      ...browsing,
+      calls: [
+        ['nod_tool_search', { query: 'nod_browser', limit: 1 }],
+        ['nod_browser', { action: 'open', url }],
+      ],
+    },
     {
       tools: ['skills', 'flights'],
       loads: ['flights'],
@@ -9850,6 +9859,10 @@ test('Anthropic cache boundaries preserve the shared text, workspace suffix, lif
       { ...task, id: 'second-task' },
       true,
     ),
+  );
+  assert.equal(
+    prefix,
+    systemPrompt({ ...sandbox.workspace, path: '/workspace/first' }, undefined, undefined, false),
   );
   const bodies: Array<Record<string, any>> = [];
   for (const [path, cacheRetention] of [

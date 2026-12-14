@@ -1126,34 +1126,14 @@ let glCanvas = null;
 let glProgram = null;
 let glShaders = [];
 let uni = {};
-let state = 'untried';
-let initTimer = 0;
+let state = 'loading';
+let notify;
 let pollTimer = 0;
-const MAX = 720;
 const COMPILE_TIMEOUT = 10_000;
-const active = new Set();
-const availabilityListeners = new Set();
-
-const isAvailable = () => state === 'ok' && Boolean(gl) && !gl.isContextLost();
-
-function setState(next) {
-  if (state === next) return;
-  state = next;
-  for (const listener of availabilityListeners) listener();
-}
-
-const FAILED_KEY = `nod.clay.failed.${FRAG.length}`;
-const FAILED_FOR = 7 * 86_400_000;
 let drawn = false;
 let settling = false;
 
-function failedRecently() {
-  try {
-    return Date.now() - Number(window.localStorage.getItem(FAILED_KEY)) < FAILED_FOR;
-  } catch {
-    return false;
-  }
-}
+export const clayAvailable = () => state === 'ok' && Boolean(gl) && !gl.isContextLost();
 
 function releaseGl() {
   if (glCanvas) glCanvas.removeEventListener('webglcontextlost', onContextLost);
@@ -1178,21 +1158,14 @@ function onContextLost() {
 }
 
 function fail(persist = true) {
-  if (initTimer) {
-    window.clearTimeout(initTimer);
-    initTimer = 0;
-  }
+  if (state === 'failed') return;
+  state = 'failed';
   if (pollTimer) {
     window.clearTimeout(pollTimer);
     pollTimer = 0;
   }
   releaseGl();
-  if (persist && !drawn) {
-    try {
-      window.localStorage.setItem(FAILED_KEY, String(Date.now()));
-    } catch {}
-  }
-  setState('failed');
+  notify(persist && !drawn);
 }
 
 const KIT_BASE = { eye: [0.225, 0.13, 0.531], tilt: 0.38, hat: [0.72, 1], shape: [1, 0, 1], dome: [-0.1, 0.1, 0.62, 0.92], slab: [0, 0.545], box: [0.4, 0.33, 0.2], ear: [0.615, 0.1], headX: 0, flags: [0, 0], taper: 0 };
@@ -1277,23 +1250,20 @@ function finishProgram(prog, vs, fs) {
       uni[name] = gl.getUniformLocation(prog, name);
     }
     gl.disable(gl.BLEND);
-    setState('ok');
+    state = 'ok';
+    notify();
   } catch (err) {
     console.error('Clay renderer unavailable:', err);
     fail();
   }
 }
 
-function startInit() {
-  if (state !== 'loading') return;
+export function start(context, onChange) {
+  notify = onChange;
+  gl = context;
+  glCanvas = gl.canvas;
   try {
-    glCanvas = document.createElement('canvas');
-    glCanvas.width = glCanvas.height = MAX;
-    gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
-    if (!gl) {
-      fail();
-      return;
-    }
+    if (gl.isContextLost()) return fail();
     glCanvas.addEventListener('webglcontextlost', onContextLost);
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const vs = gl.createShader(gl.VERTEX_SHADER);
@@ -1335,29 +1305,6 @@ function startInit() {
     console.error('Clay renderer unavailable:', err);
     fail();
   }
-}
-
-function scheduleInit() {
-  if (state !== 'untried') return;
-  if (failedRecently()) {
-    state = 'failed';
-    return;
-  }
-  state = 'loading';
-  initTimer = window.setTimeout(() => {
-    initTimer = 0;
-    startInit();
-  }, 50);
-}
-
-export const clayAvailable = () => isAvailable();
-
-export function subscribeClayAvailability(listener) {
-  availabilityListeners.add(listener);
-  scheduleInit();
-  return () => {
-    availabilityListeners.delete(listener);
-  };
 }
 
 const REST = restPose();
@@ -1499,7 +1446,7 @@ function draw(ctx, px, look, pose, opts) {
   }
 
   ctx.clearRect(0, 0, px, px);
-  ctx.drawImage(glCanvas, 0, MAX - px, px, px, 0, 0, px, px);
+  ctx.drawImage(glCanvas, 0, glCanvas.height - px, px, px, 0, 0, px, px);
 }
 
 function sameFrame(prev, px, look, morph, pose) {
@@ -1544,11 +1491,12 @@ export function createClay(host, cfg, opts = {}) {
   const look = { a: first, b: first, morph: 0, color: cfg.color, head: cfg.head, face: cfg.face, body: cfg.body };
   let px = 0;
   let lastDrawn = null;
+  const maxSize = glCanvas.width;
 
   function resize(width) {
     const css = width || host.clientWidth || 48;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const next = Math.min(MAX, Math.max(16, Math.round(css * dpr)));
+    const next = Math.min(maxSize, Math.max(16, Math.round(css * dpr)));
     if (next !== px) {
       px = next;
       canvas.width = canvas.height = px;
@@ -1629,15 +1577,9 @@ export function createClay(host, cfg, opts = {}) {
       };
     },
     destroy() {
-      active.delete(redraw);
       watch?.disconnect();
       canvas.remove();
     },
   };
-  const redraw = () => {
-    lastDrawn = null;
-    api.render(lastPose || REST, 0);
-  };
-  active.add(redraw);
   return api;
 }

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link2 } from './icons';
 import { api, errorMessage } from '../lib/api';
+import { Checkbox } from './check-controls';
 import {
   Button,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -11,8 +11,8 @@ import {
   Field,
   Input,
   Notice,
-  Select,
 } from './ui';
+import Select from './select';
 
 const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },

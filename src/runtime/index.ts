@@ -88,6 +88,15 @@ function toolProgress() {
         ? new InvalidToolCallsError(message)
         : new ToolFailureError(message);
     },
+    record(result: AgentToolOutcome) {
+      if (result.error === undefined) failures.delete(result.name);
+      else if (invalidToolCall.test(result.error) || repeatedToolFailure.test(result.error)) {
+        failures.set(result.name, {
+          count: (failures.get(result.name)?.count ?? 0) + 1,
+          error: result.error,
+        });
+      }
+    },
     stopped(results: AgentToolOutcome[] = []) {
       for (const result of results) {
         if (result.error === undefined) failures.delete(result.name);
@@ -673,7 +682,7 @@ export function createAgentRuntime(dependencies: {
       name: string,
       params: unknown,
       execute: () => Promise<unknown>,
-      { nested = false, execution: source = execution } = {},
+      { nested = false, execution: source = execution, tracker = progress } = {},
     ): Promise<AgentToolResult> => {
       const label = name.replaceAll('_', ' ');
       const pending = (async () => {
@@ -715,7 +724,7 @@ export function createAgentRuntime(dependencies: {
         }
         if (
           coordinator &&
-          !nested &&
+          name !== 'codemode' &&
           taskStartRevision === revision &&
           !owed.length &&
           !handedOffTools.has(name)
@@ -725,6 +734,7 @@ export function createAgentRuntime(dependencies: {
           );
         if (
           context.spendingLimitReached &&
+          name !== 'codemode' &&
           !reportingTools.has(name) &&
           !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
         )
@@ -733,6 +743,7 @@ export function createAgentRuntime(dependencies: {
           );
         if (
           overBudget() &&
+          name !== 'codemode' &&
           !reportingTools.has(name) &&
           !(
             name === 'task' &&
@@ -928,6 +939,7 @@ export function createAgentRuntime(dependencies: {
             if (times)
               result = { ...result, content: [{ type: 'text', text: times }, ...result.content] };
           }
+          if (nested) tracker.record({ name });
           end({ status: 'succeeded', output: fullOutput === undefined ? output : toolResult });
         } catch (error) {
           if (!stopped)
@@ -953,6 +965,7 @@ export function createAgentRuntime(dependencies: {
                   browserFailure ?? (error instanceof Error ? error.message : String(error)),
                 ),
               );
+          if (nested && !signal.aborted) tracker.record({ name, error: failure });
           end({
             status: signal.aborted ? 'cancelled' : 'failed',
             error: failure,
@@ -1076,7 +1089,7 @@ export function createAgentRuntime(dependencies: {
         return { gate, settle: () => decide(gate.asked) };
       };
       const sandboxTool =
-        (source: ExecutionScope, cwd: string): AgentSessionOptions['runTool'] =>
+        (source: ExecutionScope, cwd: string, tracker = progress): AgentSessionOptions['runTool'] =>
         (name, params, run, options) => {
           const admitted = name === 'bash' ? admission() : undefined;
           const pending = guard(
@@ -1095,11 +1108,11 @@ export function createAgentRuntime(dependencies: {
                 throw new Error('The workspace command or timeout is invalid.');
               return untilAborted(run(signal), signal);
             },
-            { ...options, execution: source },
+            { ...options, execution: source, tracker },
           );
           return admitted ? pending.finally(admitted.settle) : pending;
         };
-      const bind = (turn: Turn, take: () => Promise<unknown>): AgentTool[] =>
+      const bind = (turn: Turn, take: () => Promise<unknown>, tracker = progress): AgentTool[] =>
         [
           ...nodTools(turn, skills, dependencies.documentation, dependencies.flights),
           ...(context.proactivity ? [] : connectedTools(turn)),
@@ -1134,11 +1147,8 @@ export function createAgentRuntime(dependencies: {
                     },
                     { additionalProperties: false },
                   )
-                : name === 'send_message' && !context.background
-                  ? Type.Omit(tool.parameters, ['scheduleCompleted'])
-                  : tool.parameters;
-            const deferredByRole = coordinator && (name === 'computer' || name === 'files');
-            const eager = Boolean(tool.eager && !deferredByRole);
+                : tool.parameters;
+            const eager = Boolean(tool.eager);
             const deferred = (tool as Partial<Pick<AgentTool, 'deferred'>>).deferred;
             return {
               name,
@@ -1218,7 +1228,7 @@ export function createAgentRuntime(dependencies: {
                       }
                       return execute(params);
                     },
-                    { execution: turn.execution, nested: Boolean(options?.nested) },
+                    { execution: turn.execution, nested: Boolean(options?.nested), tracker },
                   );
                 return admitted
                   ? admissions.run(admitted.gate, run).finally(admitted.settle)
@@ -1384,7 +1394,7 @@ export function createAgentRuntime(dependencies: {
             : '') ||
           partialAnswer.trim() ||
           draftText.trim();
-        const childTool = sandboxTool(source, childPath);
+        const childTool = sandboxTool(source, childPath, childProgress);
         const childTimeoutMs = 45_000;
         let childTimedOut = false;
         const childTimer = setTimeout(() => {
@@ -1408,9 +1418,13 @@ export function createAgentRuntime(dependencies: {
             systemPrompt: system,
             ownerContext: ownerContext(context),
             compactInstructions,
-            tools: bind({ ...shared, execution: source }, async () => {
-              browsed = true;
-            })
+            tools: bind(
+              { ...shared, execution: source },
+              async () => {
+                browsed = true;
+              },
+              childProgress,
+            )
               .filter((tool) => !parentTools.has(tool.name))
               .map((tool) => ({
                 ...tool,
@@ -1613,7 +1627,7 @@ export function createAgentRuntime(dependencies: {
       const opening = agent.open({
         ...execution,
         ...(context.model ? { model: context.model } : {}),
-        ...(!context.modelChosen && (context.taskContext || coordinator)
+        ...(!context.modelChosen && (context.taskContext || coordinator || context.proactivity)
           ? { lighterEffort: true }
           : {}),
         automatic: Boolean(context.automatic),

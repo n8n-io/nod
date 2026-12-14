@@ -176,11 +176,12 @@ const inflight = new Set<Promise<void>>();
 let stopping = false;
 let nextStop = new AbortController();
 let chatStop = new AbortController();
-const chatIntakes = new WeakMap<AbortSignal, AbortSignal>();
+const intakeSignals = new WeakMap<AbortSignal, { stop: AbortSignal; chat: AbortSignal }>();
 export const stopSignal = () => {
-  const signal = AbortSignal.any([nextStop.signal]);
-  chatIntakes.set(signal, chatStop.signal);
-  return signal;
+  const signals = { stop: nextStop.signal, chat: chatStop.signal };
+  const arrival = AbortSignal.any([signals.stop]);
+  intakeSignals.set(arrival, signals);
+  return arrival;
 };
 
 const burstCoalesceMs = (() => {
@@ -881,7 +882,7 @@ export async function messageIntakeSignal(
   >,
   database: Pool | PoolClient = pool,
 ) {
-  const chat = chatIntakes.get(arrival);
+  const chat = intakeSignals.get(arrival)?.chat;
   if (input.botId || (!chat && input.chatClearedAt === undefined)) return undefined;
   const threadId = input.threadId ?? (await activeThread(database)).id;
   if (await repliesOutsideChat(database, threadId, input.replyToMessageId)) return undefined;
@@ -2331,7 +2332,13 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
           'SELECT chat_restarted_at AS at FROM threads WHERE id=$1 AND owner_id=$2',
           [threadId, ownerId],
         )
-      : undefined,
+      : turn.bot_id && turn.session_id === turn.bot_id
+        ? pool.query<{ at: Date | null }>(
+            `SELECT th.created_at AS at FROM threads th JOIN bots b ON b.owner_id=th.owner_id AND b.id=$3
+             WHERE th.id=$1 AND th.owner_id=$2 AND th.created_at>b.created_at`,
+            [threadId, ownerId, turn.bot_id],
+          )
+        : undefined,
     loadConversationLanguage(
       pool,
       ownerId,

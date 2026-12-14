@@ -2277,6 +2277,10 @@ test('engine source includes startup reporting and documentation without site de
     'docs/package.json',
     'docs/src/assets/fixture.png',
     'dist/web/index.html',
+    'dist/web/assets/app-T-oXh31P.js',
+    'dist/web/assets/app-T-oXh31P.js.br',
+    'dist/web/assets/GeistMono-Core-GH_48Mzl.woff2',
+    'dist/web/fonts/GeistMono-Variable.woff2',
     'LICENSE',
     'NOTICE',
     'desktop/main/engine.mjs',
@@ -2301,6 +2305,8 @@ test('engine source includes startup reporting and documentation without site de
     'Synthetic engine fixture',
   );
   for (const path of [
+    'dist/web/assets/app-T-oXh31P.js',
+    'dist/web/fonts/GeistMono-Variable.woff2',
     'desktop/main/feedback.mjs',
     'desktop/runtime/database.mjs',
     'src/shared/environment-secrets.mjs',
@@ -2308,6 +2314,8 @@ test('engine source includes startup reporting and documentation without site de
     'src/shared/startup-feedback-facts.mjs',
   ])
     assert.equal(await readFile(join(target, path), 'utf8'), 'Synthetic engine fixture');
+  await assert.rejects(access(join(target, 'dist/web/assets/app-T-oXh31P.js.br')));
+  await assert.rejects(access(join(target, 'dist/web/assets/GeistMono-Core-GH_48Mzl.woff2')));
   await assert.rejects(access(join(target, 'docs/package.json')));
   await assert.rejects(access(join(target, 'docs/src/assets/fixture.png')));
 });
@@ -2355,10 +2363,7 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
   await mkdir(join(source, 'node_modules', '.vite'));
   await writeFile(join(source, 'node_modules', '.vite', 'build.mjs'), 'Synthetic build cache');
   await writeFile(join(source, 'node_modules', '.modules.yaml'), 'Synthetic package metadata');
-  await writeFile(
-    join(dependency, 'package.json'),
-    JSON.stringify({ name: 'synthetic-extension', type: 'module', exports: './index.mjs' }),
-  );
+  await mkdir(join(dependency, 'scripts'));
   await writeFile(join(dependency, 'assets', 'value.json'), '{"value":42}');
   await mkdir(join(dependency, 'dist', 'doc'), { recursive: true });
   await writeFile(
@@ -2370,9 +2375,10 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
     'export { default } from "./dist/doc/runtime.mjs";',
   );
   await writeFile(
-    join(dependency, 'cli.mjs'),
-    'import value from "./index.mjs"; console.log(value);',
+    join(dependency, 'scripts', 'native.mjs'),
+    'import value from "../index.mjs"; console.log(value);',
   );
+  await writeFile(join(dependency, 'cli.mjs'), 'import "./scripts/native.mjs";');
   for (const file of [
     'index.d.ts',
     'index.d.mts',
@@ -2382,7 +2388,6 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
     'test/index.test.mjs',
     'docs/index.md',
     'examples/demo.mjs',
-    'scripts/build.mjs',
     'tsconfig.json',
   ]) {
     await mkdir(dirname(join(dependency, file)), { recursive: true });
@@ -2398,6 +2403,8 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
         'synthetic-linux': '1.0.0',
         '@synthetic/intel': '1.0.0',
         'onnxruntime-node': '1.0.0',
+        esbuild: '1.0.0',
+        '@esbuild/darwin-arm64': '1.0.0',
       },
       devDependencies: { 'synthetic-tool': '1.0.0' },
     }),
@@ -2408,6 +2415,7 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
       name: 'synthetic-extension',
       type: 'module',
       exports: './index.mjs',
+      bin: './cli.mjs',
       dependencies: { 'synthetic-helper': '2.0.0' },
     }),
   );
@@ -2438,7 +2446,27 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
       await writeFile(join(directory, 'onnxruntime_binding.node'), 'synthetic native binary');
     }
   }
+  const executables = ['esbuild', '@esbuild/darwin-arm64'].map((name) =>
+    join('node_modules', name, 'bin', 'esbuild'),
+  );
+  for (const path of executables) {
+    await mkdir(dirname(join(source, path)), { recursive: true });
+    await writeFile(
+      join(source, dirname(path), '..', 'package.json'),
+      JSON.stringify({ version: '1.0.0' }),
+    );
+    await writeFile(join(source, path), 'synthetic build tool', { mode: 0o755 });
+  }
+  const libraries = join('node_modules', 'onnxruntime-node', 'bin', 'napi-v3', 'darwin', 'arm64');
+  for (const name of ['lib.1.dylib', 'lib.1.2.dylib'])
+    await writeFile(join(source, libraries, name), 'synthetic library');
   await copyEngineDependencies({ root: source, target });
+  const [tool, binary] = await Promise.all(executables.map((path) => realpath(join(target, path))));
+  assert.equal(tool, binary);
+  assert.equal(await readFile(tool, 'utf8'), 'synthetic build tool');
+  const packaged = join(target, libraries);
+  assert.equal(await readlink(join(packaged, 'lib.1.2.dylib')), 'lib.1.dylib');
+  assert.equal(await readFile(join(packaged, 'lib.1.2.dylib'), 'utf8'), 'synthetic library');
   for (const path of [
     'synthetic-linux',
     '@synthetic/intel',
@@ -2459,7 +2487,6 @@ test('packaged engine loads dynamic dependencies and binary links outside the ch
       'test',
       'docs',
       'examples',
-      'scripts',
       'tsconfig.json',
     ].map((file) => `synthetic-extension/${file}`),
   ])
