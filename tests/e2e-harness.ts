@@ -244,6 +244,10 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
         },
       };
     if (gmailCheck.text.includes('Use the fixture page if Gmail is unavailable.')) {
+      if (!requestCalls.some((part) => part.name === 'nod_tool_search'))
+        return {
+          call: { name: 'nod_tool_search', arguments: { query: 'nod_browser' } },
+        };
       if (!requestCalls.some((part) => part.name === 'nod_browser'))
         return {
           call: { name: 'nod_browser', arguments: { action: 'open', url: 'https://example.com/' } },

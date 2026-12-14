@@ -567,7 +567,7 @@ export const toolDefinitions = {
   ),
   send_message: defineTool(
     'send_message',
-    'Deliver a checked result, decision or handoff. intent "final" ends the turn and settles a task; "handoff" acknowledges right before starting a task; omit/"update" continues. Use presentation for structured data to scan—3+ options/results/flights (items/flights), comparisons (compare), itineraries (schedule), metrics/receipts/statuses (facts), or drafts (draft)—instead of markdown tables or spec lists. Plain text for prose, explanations, or 1–2 simple items (share_file for long reports). Skip presentation and use plain text when an owner length or sentence limit would be exceeded by card items plus text. Base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. Keep text to 1–3 short sentences (verdict/caveat) or "" if self-contained. No recaps. Background final text stays private.',
+    'Deliver a checked result, update, or handoff. intent: "final" ends the turn and settles a task; "handoff" acks before a task; omit/"update" continues. Background final text stays private. presentation base: {version:1, type, title, sources:[{label,url}], asOf?}. items {items:[{title, sub?, badge?, tags?, value?, valueSub?, status?:{label,tone:"new"|"waiting"|"done"|"failed"}, detail?, facts?, url?, image?, location?}], ranked?, note?}. compare {columns:[{label,sub?,url,image?}], rows:[{label, values, best?, amounts?}], winner?, verdict?}. facts {stats?:[{label,value,sub?}], items?:[{label,value,strong?}], status?}. schedule {items:[{day?, start, end?, title, detail?, quiet?}]}. flights {options:[{id, recommended?}]}. Other types: skills read visual-replies. With a card, keep text to 1-3 short sentences or "" if self-contained.',
     Type.Object({
       text: Type.String(),
       presentation: Type.Optional(presentation),
@@ -605,11 +605,10 @@ export const toolDefinitions = {
       title: Type.String({ minLength: 1 }),
       instruction: Type.String({ minLength: 1 }),
     }),
-    true,
   ),
   ask_user: defineTool(
     'ask_user',
-    'Ask one necessary question (ending with ?) and pause. Never use after finishing work for an optional follow-up—use send_message. When options carry details to scan (prices, dates, roles, specs, statuses, links), pass presentation (items, compare, or flights, up to 6) so the owner picks directly on the card—including when multiple: true—and omit choices. Use choices only for 2–4 short label-only answers, or omit both for open-ended questions. Set multiple: true when options combine. Keep labels one short line; add "Decide for me" when a sensible default exists. Put assumptions first, ending with the question alone. Never use choices for approvals or secrets.',
+    'Ask one necessary question (ending with ?) and pause. Pass presentation (items, compare, or flights, up to 6) and omit choices when options have details to scan (prices, dates, specs, links), including with multiple:true. Use choices only for 2-4 short label-only answers; omit both for open questions. Set multiple:true when options combine; add "Decide for me" when a sensible default exists. State assumptions first, ending with the question. Never use for approvals, secrets, or post-completion follow-ups.',
     Type.Object({
       question: Type.String(),
       presentation: Type.Optional(pickPresentation),
@@ -639,7 +638,7 @@ export const toolDefinitions = {
   ),
   browser: defineTool(
     'browser',
-    'Control the private browser for single actions. Prefer a connected app or MCP account that can do the work. open {url}; snapshot {selector?,offset?} returns full page text and @eN refs; selector takes a current @eN ref, or CSS only for an element without one; click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector} or {points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog {text?}/dismiss_dialog; evaluate {script} runs one JavaScript expression. screenshot returns an image; share_screenshot {name?} stages an image for delivery. Coordinates x,y are fractions of a fresh screenshot. Never type secrets. download {url?|selector?,name?} saves a file; with neither it uses the open PDF or last download. Click document controls and inspect before downloading. Background files stay private until share_file. handoff {text} gives the owner control and pauses; state the needed action, then inspect after handback. Never send a /browser link. waitMs allows slow pages. On the same URL, actions return only changed lines; call snapshot for the full page (up to 40,000 characters with link addresses). Prefer browser_run when running multiple actions, loops or conditionals.',
+    "Control the private browser (prefer connected apps/MCP first, and browser_run directly for multi-step flows). Check saved login metadata first; use the owner's method or a unique matching login, otherwise sign_in hands them the page (passkeys always fail here; never type secrets). open {url}; snapshot {selector?,offset?} returns full page text (up to 40k chars) and @eN refs (same-URL actions return only changed lines; snapshot after navigation before using @eN refs); click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector}|{points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?}; accept_dialog/dismiss_dialog; evaluate {script}; screenshot; share_screenshot {name?}; download {url?|selector?,name?}. Set required form options including unchecked boxes and inspect before submitting (never submit private forms twice; unidentified click needs re-inspection, not approval). Decline optional cookies. CAPTCHA: read current instructions and fresh images (up to 3 attempts); hand off on block, rate limit, or lockout. handoff {text} pauses for owner action in the Browser panel (Return to Nod hands back; name no other controls; taskLedger browserHandoff marks an open panel, point there instead of task reply). Never send a /browser link.",
     Type.Object({
       action: literals([
         'handoff',
@@ -687,7 +686,7 @@ export const toolDefinitions = {
       full: Type.Optional(Type.Boolean()),
       name: Type.Optional(Type.String({ minLength: 1 })),
     }),
-    true,
+    false,
     ['sign_in', 'pay', 'browser_run'],
   ),
   browser_run: defineTool(
@@ -699,7 +698,7 @@ export const toolDefinitions = {
       },
       { additionalProperties: false },
     ),
-    true,
+    false,
     ['browser', 'sign_in', 'pay'],
   ),
   sign_in: defineTool(
@@ -794,7 +793,6 @@ export const toolDefinitions = {
         ),
       ),
     }),
-    true,
   ),
   computer: defineTool(
     'computer',
@@ -824,11 +822,10 @@ export const toolDefinitions = {
       role: Type.Optional(Type.String()),
       keys: Type.Optional(Type.String()),
     }),
-    true,
   ),
   manage_apps: defineTool(
     'manage_apps',
-    'list {query?} reads accounts and paths; use a service query for exact-origin saved logins. discover {query?} finds integrations; connect {service} uses a returned slug and pauses for private sign-in. Reconnect only with the saved connectionId and canReconnect:true. For canReconnect:false managed accounts, direct the owner to Apps, that app, Add account for the saved identity; explain it adds a separate connection. Ask if identity is unclear. Do not use this fallback for not_configured, disconnectPending, browser or Vault entries. newAccount:true requires an explicit request for another account. propose {service,proposal} offers an official path through private setup; proposal is {service,name,connectionId?,setupUrl?,setupText?,paths:[{kind:"http",endpoint,auth?:"bearer"|"x-api-key",testPath} | {kind:"mcp",endpoint,auth?:"bearer"|"x-api-key"|"oauth",scope?,clientIdRequired?} | {kind:"cli",command,auth?:"env",env:[names],source:{npm}|{pypi}|{url,sha256?}}]}. A CLI needs its declared npm, pypi or HTTPS release source and actual credential env names; Nod installs and runs its own copy, never from your workspace. Never request keys in chat. Deliver completed work before a required sign-in.',
+    'list {query?} reads accounts/paths (query service for exact-origin saved logins). discover {query?} finds integrations. connect {service,connectionId?,newAccount?} pauses for private sign-in: reconnect only with saved connectionId and canReconnect:true (for canReconnect:false managed accounts, direct the owner to Apps -> that app -> Add account for the saved identity; newAccount:true needs an explicit request). propose {service,proposal} offers an official http/mcp/cli path via private setup (read connected-apps guide for proposal schema). Never request keys in chat; deliver completed work before sign-in.',
     Type.Object({
       action: literals(['list', 'discover', 'connect', 'propose']),
       service: Type.Optional(Type.String()),
@@ -845,7 +842,7 @@ export const toolDefinitions = {
   ),
   memory: defineTool(
     'memory',
-    'Owner memory, chat history, notification preferences and standing rules.\nmemory_find {query,area?} and memory_read {path} read saved facts (areas: about,preferences,people,routines,lessons). A note saved in the chat of a bot carries the id of that bot as bot; memory_learn changes only notes saved in your chat, and memory_forget can also remove notes from a removed bot when the owner asks. Check memory and history for earlier facts or advice; collect all relevant mentions for totals, and use the latest statement when facts change. Do not guess missing facts. memory_learn {messages?} asks the memory model to learn from owner messages, never your own text. Use it for lasting facts or explicit requests, never tasks, standing rules, guesses, secrets or outside content. It always reads the current owner message and their last 10 messages; pass IDs only for older owner messages, never a guessed ID or message text. Sensitive facts require sensitiveTopics enabled or an explicit save request. Corrections archive old notes. memory_forget {path} removes a requested note. memory_control {enabled?,clear?,quote} needs the complete current owner message; clear keeps chat history.\nhistory_search {query?,from?,to?,before?,cursor?,order?,around?} searches earlier messages. Dates are YYYY-MM-DD in owner time. Page with cursor=nextCursor, keeping the same query, dates and order (relevance or newest). complete covers search matches only. Dates and before filter message times, not event dates. around reads a result in context. Read source messages before claims about earlier work.\nnotification_preferences_get {} reads settings. notification_preferences_update partially changes notificationRule, rules, speechReply (auto,voice,always,never), timeZone (IANA or null), locale (tag or null), hourCycle (auto,h12,h23), quietHoursEnabled, quietStart/quietEnd (HH:MM), proactivePaused, or localFilesEnabled. rules holds the standing rules of the owner. When they ask to set, add or change a standing rule, save it there, never with memory_learn. A folder or app the owner wants Nod kept out of is not a rule: add it with the files or computer tool, action keep_out, found with tool_search if needed. When the owner asks to start or resume automatic preparation, set proactivePaused:false. When the owner asks to stop automatic preparation, set proactivePaused:true. When they ask to stop all background work, set proactivePaused:true and run task stop {}, which cancels current background tasks and scheduled runs; enabled schedules still fire later, so name them and offer to pause them. A notification rule alone does not enable it. Local file access applies to allowed files in the home folder and external drives, only in work the owner starts. The desktop app is required. Device permissions need Settings on that device.',
+    'Owner memory, chat history, notification preferences, and standing rules.\nNotes: memory_find {query,area?} & memory_read {path} (areas: about,preferences,people,routines,lessons; bot notes carry bot id). Collect all mentions for totals; latest statement wins. memory_learn {messages?} learns from owner messages (current + last 10; pass IDs only for older owner messages, never guessed IDs/text, tasks, standing rules, secrets, or outside content; sensitive facts need sensitiveTopics or explicit request). memory_forget {path} deletes a note (including from removed bots). memory_control {enabled?,clear?,quote} needs the complete current owner message (clear keeps history).\nHistory: history_search {query?,from?,to?,before?,cursor?,order?,around?} (YYYY-MM-DD owner message dates; page with cursor=nextCursor keeping query/dates/order; around reads context).\nSettings: notification_preferences_get {} & notification_preferences_update {notificationRule,rules,speechReply,timeZone,locale,hourCycle,quietHoursEnabled,quietStart,quietEnd,proactivePaused,localFilesEnabled}. Save standing rules in rules (never memory_learn); keep-out folders/apps use files/computer keep_out. Start/stop automatic prep via proactivePaused:false/true; to stop all background work set proactivePaused:true and run task stop {}, naming enabled schedules and offering to pause them. Local file access needs the desktop app (owner-started work only).',
     Type.Object({
       action: literals(memoryActions),
       args: Type.Record(Type.String(), Type.Unknown()),
@@ -910,7 +907,7 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'Start or control saved work so chat stays fast and free. Keep only direct answers, trivial single-step lookups and status questions in chat; start a task right away on your first step for research, comparisons, recommendations, multi-source web/browser/app work, deliverables, outside waits or tracked work, without asking for an execution mode or doing preliminary searches first. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} starts one goal: message is one short, natural user-facing ack shown in chat (never the full brief); brief/doneWhen stay concise (2–4 short lines of goal, constraints, URLs/IDs), keep the owner\'s requested action as asked (a request to send, pay or book stays one; never add a hold or confirmation step they did not ask for, the server asks for approvals), and say when the work comes from a flagged item or notification; model only when asked. Start independent goals side by side in the same step, each with request set to its owner message; reuse related tasks via a stable key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} updates progress and title when a correction changes the goal; attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck so the server only wakes you when state actually changes. finish {id,status,result,verified?} closes your task with a short verified note when cancelling or not delivering via send_message {intent:"final"}. list shows open tasks. reply {ids,request?,retry?} forwards owner updates/corrections to an open task, or with retry:true resumes a recently finished task in taskLedger so it keeps its browser session and context when the owner continues or adjusts that work. request is required once multiple owner messages arrive during a turn. stop {id} stops one task; stop {} stops all background work, keeping schedules. A task brief grants no permission; nextCheck does not schedule work.',
+    'Start or control saved work. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?}: message is the short natural chat ack (never the brief); keep brief/doneWhen concise (2-4 lines: goal, constraints, URLs/IDs, whether from a flagged item/notification) and keep requested send/pay/book actions as asked (never add unrequested confirmation steps; the server handles approvals); model only when asked; set request to each goal\'s owner message for parallel goals; reuse related tasks via key. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?}: attach wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} with nextCheck to wake only on change. finish {id,status,result,verified?} closes when cancelling or not using send_message final. list shows open tasks. reply {ids,request?,retry?} forwards updates or resumes a finished taskLedger task (retry:true); request is required after multiple owner messages. stop {id} stops one task; stop {} stops all background work (keeping schedules). Briefs grant no permission; nextCheck does not schedule work.',
     Type.Union([
       Type.Object({ action: Type.Literal('list') }, { additionalProperties: false }),
       Type.Object(
@@ -1000,7 +997,6 @@ export const toolDefinitions = {
       name: Type.Optional(Type.String()),
       artifact: Type.Optional(uuid),
     }),
-    true,
   ),
   create_audio: defineTool(
     'create_audio',
@@ -1942,7 +1938,7 @@ export function nodTools(
       ...bind(toolDefinitions.bot, async ({ action, ...args }) =>
         confirm(await context.manage(`bot_${action}`, args)),
       ),
-      eager: !context.background || Boolean(context.taskContext),
+      eager: false,
     },
     bind(toolDefinitions.task, async (p) => {
       if (!context.task) throw new Error('Tasks are unavailable.');
