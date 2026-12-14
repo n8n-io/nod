@@ -457,7 +457,7 @@ function Workspace({
               setIntroClosed(true);
               void account.onBotsIntroSeen();
             }}
-            onCreate={newBot}
+            onCreate={() => newBot('intro')}
           />
         </Suspense>
       )}

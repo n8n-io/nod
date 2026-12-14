@@ -14,7 +14,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
-import { botEmojis, botInstructionsLimit, botNameLimit, pickBotName } from '../../shared/bots';
+import {
+  botEmojis,
+  botInstructionsLimit,
+  botNameLimit,
+  pickBotName,
+  type BotOpenSource,
+} from '../../shared/bots';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botActivity, botLine, botPath, type Bot } from '../lib/bots';
@@ -97,8 +103,8 @@ async function changeBot(id: string, body: object) {
   return result;
 }
 
-export function newBot() {
-  window.dispatchEvent(new Event('nod:new-bot'));
+export function newBot(source: BotOpenSource) {
+  window.dispatchEvent(new CustomEvent<BotOpenSource>('nod:new-bot', { detail: source }));
 }
 
 async function removeBot(id: string) {
@@ -494,7 +500,7 @@ export function BotNav({
   return (
     <nav className="bot-nav" aria-label="Chats">
       <div className="bot-top">
-        <Button variant="ghost" size="icon" aria-label="New nod" onClick={newBot}>
+        <Button variant="ghost" size="icon" aria-label="New nod" onClick={() => newBot('sidebar')}>
           <Plus size={16} aria-hidden="true" />
         </Button>
       </div>
@@ -1001,9 +1007,11 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
   const [busy, setBusy] = useState(false);
   const taken = useRef(bots);
   const createdBot = useRef(false);
+  const source = useRef<BotOpenSource>('sidebar');
   taken.current = bots;
   useEffect(() => {
-    const show = () => {
+    const show = (event: Event) => {
+      source.current = (event as CustomEvent<BotOpenSource>).detail;
       setClayAvatar(pickBotClayAvatar(taken.current.map((bot) => bot.avatar)));
       const free = botEmojis.filter((emoji) => !taken.current.some((bot) => bot.avatar === emoji));
       const choices = free.length ? free : botEmojis;
@@ -1024,7 +1032,7 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
       const created = await api<Bot>('/api/bots', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: nextName, avatar: nextAvatar }),
+        body: JSON.stringify({ name: nextName, avatar: nextAvatar, source: source.current }),
       });
       botsChanged();
       createdBot.current = true;

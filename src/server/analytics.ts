@@ -476,8 +476,6 @@ export const analyticsRoutes = new Map<
   ['POST /api/conversation/reset', { event: 'conversation_reset' }],
   ['POST /api/thread/stop', { event: 'chat_stopped' }],
   ['POST /api/tasks/:id/stop', { event: 'task_stopped' }],
-  ['POST /api/bots', { event: 'bot_created' }],
-  ['DELETE /api/bots/:id', { event: 'bot_deleted' }],
   ['PATCH /api/preferences', settings('preferences', 'update')],
   [
     'PUT /api/channel-settings/:provider',

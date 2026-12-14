@@ -1478,6 +1478,7 @@ async function initializeApplication(
   const bots = createBots({
     pool,
     ownerId,
+    analytics: captureAnalytics,
     offerThemes: (id) => {
       void admission.run(() => botThemes.offer(id));
     },
@@ -1898,7 +1899,7 @@ async function initializeApplication(
             return withTurnLock(
               turnLock,
               async (locked) => {
-                await bots.remove(locked, thread.id, id);
+                await bots.remove(locked, thread.id, id, 'agent');
                 afterCommit(locked, refresh);
                 return { id, name: bot.name, deleted: true };
               },
@@ -1917,13 +1918,13 @@ async function initializeApplication(
                   turnLock,
                   async (locked) => {
                     if (action === 'NOD_bot_create') {
-                      const id = await bots.create(locked, botCreate.parse(args));
+                      const id = await bots.create(locked, botCreate.parse(args), 'chat');
                       afterCommit(locked, refresh);
                       return { id, name: (await bots.get(locked, id)).name };
                     }
                     const id = z.uuid().parse(args.id);
                     const { id: _id, ...change } = args;
-                    await bots.update(locked, id, botChange.parse(change));
+                    await bots.update(locked, id, botChange.parse(change), 'agent');
                     afterCommit(locked, refresh);
                     const { avatar: _avatar, ...updated } = await bots.get(locked, id);
                     return updated;

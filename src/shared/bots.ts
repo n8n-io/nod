@@ -38,6 +38,8 @@ export function pickBotName(usedNames: readonly string[]) {
   const choices = free.length ? free : botNames;
   return choices[Math.floor(Math.random() * choices.length)]!;
 }
+export const botOpenSources = ['intro', 'sidebar', 'commands'] as const;
+export type BotOpenSource = (typeof botOpenSources)[number];
 export const botJobLimit = 80;
 export const botInstructionsLimit = 2000;
 export const botGreetingLimit = 600;

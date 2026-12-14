@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { scheduleDefaultKeys } from '../shared/morning-brief.ts';
 import { modelProviders } from '../shared/models.ts';
+import { botOpenSources } from '../shared/bots.ts';
 import { messageFailures } from '../ports/agent.ts';
 
 export const analyticsVersion = z
@@ -104,6 +105,11 @@ export type SkillRefusal = (typeof skillRefusals)[number];
 const skillType = z.enum(['learned', 'added']);
 const skillSource = z.enum(['paste', 'file', 'link', 'chat', 'nod']);
 const skillChat = z.enum(['nod', 'bot']);
+const botActor = z.enum(['user', 'agent']);
+const botSetup = {
+  job: z.boolean(),
+  instructions: z.enum(['none', 'short', 'long']),
+};
 const analyticsModel = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/);
 export const modelSignInReasons = [
   'callback_server_failed',
@@ -241,8 +247,41 @@ export const analyticsEvent = z.discriminatedUnion('event', [
   z.object({ event: z.literal('conversation_reset') }).strict(),
   z.object({ event: z.literal('chat_stopped') }).strict(),
   z.object({ event: z.literal('task_stopped') }).strict(),
-  z.object({ event: z.literal('bot_created') }).strict(),
-  z.object({ event: z.literal('bot_deleted') }).strict(),
+  z
+    .object({
+      event: z.literal('bot_created'),
+      properties: z
+        .object({ source: z.enum([...botOpenSources, 'chat']).optional(), ...botSetup })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('bot_updated'),
+      properties: z
+        .object({
+          actor: botActor,
+          fields: z
+            .array(z.enum(['name', 'avatar', 'model', 'job', 'instructions']))
+            .min(1)
+            .max(5),
+          ...botSetup,
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('bot_deleted'),
+      properties: z
+        .object({
+          actor: botActor,
+          age: z.enum(['under_hour', 'under_day', 'under_week', 'week_or_more']),
+          turns: z.enum(['none', 'one_to_two', 'three_to_nine', 'ten_or_more']),
+        })
+        .strict(),
+    })
+    .strict(),
   z
     .object({
       event: z.literal('task_finished'),

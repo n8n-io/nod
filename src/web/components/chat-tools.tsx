@@ -158,7 +158,7 @@ export function ChatTools({
     {
       id: 'new-bot',
       label: 'New nod',
-      action: newBot,
+      action: () => newBot('commands'),
     },
     ...bots
       .filter((bot) => bot.id !== botId)
