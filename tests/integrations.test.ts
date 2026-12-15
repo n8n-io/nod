@@ -1,3 +1,4 @@
+import { fileStation } from '../src/providers/synology.ts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
@@ -17075,3 +17076,344 @@ test(
     }
   },
 );
+
+test('File Station keeps credentials in POST bodies, restricts operations and closes DSM sessions', async () => {
+  const endpoint = 'https://nas.example.test:5001/webapi';
+  const credential = JSON.stringify({ account: 'reader', passwd: 'synthetic & secret' });
+  const calls: string[] = [];
+  const controller = new AbortController();
+  const app = fileStation(async (url, init) => {
+    const form = new URLSearchParams(String(init?.body));
+    const method = form.get('method')!;
+    calls.push(method);
+    assert.equal(init?.method, 'POST');
+    assert.equal(init?.redirect, 'error');
+    assert.equal(
+      url,
+      endpoint + (['login', 'logout'].includes(method) ? '/auth.cgi' : '/entry.cgi'),
+    );
+    const ok = (data: unknown) => Response.json({ success: true, data });
+    if (method === 'login') {
+      assert.equal(form.get('passwd'), 'synthetic & secret');
+      return ok({ sid: 'private-session' });
+    }
+    assert.equal(form.get('_sid'), 'private-session');
+    assert.equal(form.has('passwd'), false);
+    if (method === 'list_share')
+      return ok({
+        total: 1,
+        offset: 0,
+        shares: [{ name: 'Sample', path: '/Sample', secret: 'private-session' }],
+      });
+    if (method === 'download') {
+      assert.equal(form.get('path'), '["/Sample/a.txt"]');
+      return new Response('hello', {
+        headers: { 'content-disposition': 'attachment; filename="a.txt"' },
+      });
+    }
+    if (method === 'start') return ok({ taskid: 'work' });
+    if (method === 'list') {
+      assert.equal(form.get('taskid'), '"work"');
+      controller.abort();
+      return ok({ finished: false });
+    }
+    return ok({});
+  });
+  await assert.rejects(app.run(endpoint, credential, 'delete', {}));
+  await assert.rejects(
+    app.run(endpoint, credential, 'download_file', { path: '/Sample/../other' }),
+  );
+  await assert.rejects(app.run(endpoint, credential, 'list_shares', { method: 'delete' }));
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await app.run(endpoint, credential, 'list_shares', {}), {
+    total: 1,
+    offset: 0,
+    shares: [{ name: 'Sample', path: '/Sample' }],
+  });
+  const result = (await app.run(endpoint, credential, 'download_file', {
+    path: '/Sample/a.txt',
+  })) as { content: { bytes: Uint8Array }[] };
+  assert.equal(new TextDecoder().decode(result.content[0].bytes), 'hello');
+  await assert.rejects(
+    app.run(
+      endpoint,
+      credential,
+      'search_files',
+      { folder: '/Sample', pattern: 'abc' },
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  );
+  assert.deepEqual(calls, [
+    'login',
+    'list_share',
+    'logout',
+    'login',
+    'download',
+    'logout',
+    'login',
+    'start',
+    'list',
+    'stop',
+    'clean',
+    'logout',
+  ]);
+  const denied = fileStation(async () =>
+    Response.json({ success: false, error: { code: 403, detail: 'synthetic & secret' } }),
+  );
+  await assert.rejects(
+    denied.run(endpoint, credential, 'list_shares', {}),
+    (e) => e instanceof Error && e.message.includes('403') && !e.message.includes('secret'),
+  );
+});
+
+test(
+  'Synology private setup binds DSM credentials to the approved account and removes access on disconnect',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t);
+    const ownerId = 'local-development';
+    const grantVault = await createAppGrantVault(f.pool, {
+      ownerId,
+      keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 1) },
+    });
+    let uploaded = 0;
+    const adapter = fileStation(async (url, init) => {
+      assert.equal(new URL(String(url)).origin, 'https://nas.example.test:5001');
+      if (init?.body instanceof FormData) {
+        const request = new Request(url, init);
+        assert.equal(request.headers.get('cookie'), 'id=synthetic-session');
+        assert.equal(new URL(request.url).search, '');
+        const form = await request.formData();
+        assert.equal(form.get('api'), 'SYNO.FileStation.Upload');
+        assert.equal(form.has('_sid'), false);
+        assert.equal(form.get('path'), '/Shared');
+        assert.equal(form.has('overwrite'), false);
+        const file = form.get('file') as File;
+        assert.equal(file.name, 'report.txt');
+        assert.equal(await file.text(), 'original');
+        uploaded++;
+        return Response.json({ success: true });
+      }
+      const body = new URLSearchParams(String(init?.body));
+      if (body.get('method') === 'login') {
+        assert.equal(body.get('passwd'), 'synthetic-password');
+        return Response.json({ success: true, data: { sid: 'synthetic-session' } });
+      }
+      assert.equal(body.get('_sid'), 'synthetic-session');
+      return Response.json({ success: true, data: { shares: [], offset: 0, total: 0 } });
+    });
+    const apps = new Map(bundledApps);
+    const synology = apps.get('synology')!;
+    assert.equal(synology.kind, 'mcp');
+    apps.set('synology', {
+      ...synology,
+      contract: {
+        ...synology.contract,
+        tool: { ...synology.contract.tool, name: 'trash_item' },
+        input: { path: '/Sample/report.txt' },
+      },
+    });
+    const discovered = await createDiscoveredConnections(f.pool, {
+      ownerId,
+      baseUrl: 'http://127.0.0.1:4310',
+      grantVault,
+      transport: createDiscoveredTransport(),
+      oauth: createDiscoveredOAuth(),
+      apps,
+      nativeApps: new Map([['synology', adapter]]),
+    });
+    const app = Fastify();
+    t.after(() => app.close());
+    discovered.registerRoutes(app);
+    const { url } = await discovered.signIn('synology');
+    const id = new URL(url, 'http://localhost').searchParams.get('connect');
+    const route = '/api/apps/discovery/' + id;
+    assert.equal((await app.inject(route)).json().password, true);
+    const connect = (instanceUrl: string) =>
+      app.inject({
+        method: 'POST',
+        url: route + '/instance',
+        payload: {
+          instanceUrl,
+          token: JSON.stringify({ account: 'reader', passwd: 'synthetic-password' }),
+        },
+      });
+    assert.notEqual((await connect('http://nas.example.test:5001')).statusCode, 200);
+    const unsafe = await connect('https://nas.example.test:5001');
+    assert.match(unsafe.body, /requires a read operation/);
+    apps.set('synology', synology);
+    const response = await connect('https://nas.example.test:5001');
+    assert.equal(response.statusCode, 200, response.body);
+    const servers = await discovered.servers();
+    assert.ok(!JSON.stringify(servers).includes('synthetic-password'));
+    const { connectionId, pathId } = servers[0];
+    const args = { connectionId, pathId, tool: 'list_shares' };
+    const approval = await discovered.approvalDetails('CONNECTED_MCP_CALL', args);
+    assert.deepEqual(
+      await discovered.execute(
+        'CONNECTED_MCP_CALL',
+        args,
+        undefined,
+        undefined,
+        approval.verifiedBinding,
+      ),
+      { shares: [], offset: 0, total: 0 },
+    );
+    let content = 'original';
+    const service = await createIntegrations(f.pool, {
+      ownerId,
+      provider: f.provider,
+      baseUrl: 'http://127.0.0.1:4310',
+      discovered,
+      wake: async () => {},
+      readWorkspaceFile: async () => Buffer.from(content),
+    });
+    const turn = { threadId: randomUUID(), turnId: randomUUID() };
+    const action = 'CONNECTED_MCP_CALL';
+    const prepared = await service.prepare(
+      ownerId,
+      action,
+      {
+        ...args,
+        tool: 'upload_file',
+        input: {
+          folder: '/Shared',
+          file: { workspaceFile: 'report.txt', name: 'report.txt', mimeType: 'text/plain' },
+        },
+      },
+      turn,
+      undefined,
+      true,
+    );
+    const bound = await discovered.approvalDetails(action, prepared);
+    content = 'modified';
+    await assert.rejects(
+      service.executeApproved(ownerId, action, prepared, turn, undefined, bound.verifiedBinding),
+      /changed after/,
+    );
+    assert.equal(uploaded, 0);
+    content = 'original';
+    await service.executeApproved(
+      ownerId,
+      action,
+      prepared,
+      turn,
+      undefined,
+      bound.verifiedBinding,
+    );
+    assert.equal(uploaded, 1);
+    await discovered.disconnect(connectionId, 'synology');
+    await assert.rejects(discovered.execute('CONNECTED_MCP_CALL', args));
+  },
+);
+
+test('Synology resolves each QuickConnect session without credentials and rejects a different relay identity', async () => {
+  let region = 'de9';
+  let host = 'sample-nas';
+  const origins: string[] = [];
+  const app = fileStation(async (url, init) => {
+    assert.equal(init?.redirect, 'error');
+    if (String(url) === 'https://global.quickconnect.to/Serv.php') {
+      assert.equal(init?.headers, undefined);
+      const [request] = JSON.parse(String(init?.body));
+      assert.equal(request.serverID, 'sample-nas');
+      assert.equal(request.command, 'request_tunnel');
+      assert.ok(!String(init?.body).includes('secret'));
+      return Response.json([
+        {
+          errno: 0,
+          env: { relay_region: region },
+          service: { relay_dn: 'synr-' + region + '.' + host + '.direct.quickconnect.to' },
+        },
+      ]);
+    }
+    origins.push(new URL(String(url)).origin);
+    const form = new URLSearchParams(String(init?.body));
+    if (form.get('method') === 'login') {
+      assert.equal(form.get('passwd'), 'synthetic-secret');
+      return Response.json({ success: true, data: { sid: 'private-session' } });
+    }
+    return Response.json({ success: true, data: { total: 0, offset: 0, shares: [] } });
+  });
+  const base = app.address('Sample-NAS');
+  assert.equal(base, app.address('https://quickconnect.to/sample-nas/'));
+  assert.throws(() => app.address('https://quickconnect.to/sample-nas/more'));
+  const run = () =>
+    app.run(
+      base + '/webapi',
+      JSON.stringify({ account: 'reader', passwd: 'synthetic-secret' }),
+      'list_shares',
+      {},
+    );
+  await run();
+  region = 'us2';
+  await run();
+  host = 'another-nas';
+  await assert.rejects(run(), /matching HTTPS relay/);
+  host = 'sample-nas';
+  region = 'host.invalid/';
+  await assert.rejects(run(), /matching HTTPS relay/);
+  assert.deepEqual(
+    origins,
+    ['de9', 'us2'].flatMap((r) => Array(3).fill('https://sample-nas.' + r + '.quickconnect.to')),
+  );
+});
+
+test('Synology moves to the existing share recycle folder without a delete or overwrite fallback', async () => {
+  const requests: string[] = [];
+  let refuse = false;
+  const adapter = fileStation(async (_, init) => {
+    const form = new URLSearchParams(String(init?.body));
+    const method = form.get('method')!;
+    const ok = (data: unknown) => Response.json({ success: true, data });
+    if (method === 'login') return ok({ sid: 'synthetic' });
+    if (method === 'logout') return ok({});
+    requests.push(method);
+    if (method === 'create') {
+      assert.equal(form.get('folder_path'), '["/Share"]');
+      assert.equal(form.get('name'), '["Reports"]');
+      return ok({ folders: [{ path: '/Share/Reports', name: 'Reports' }] });
+    }
+    if (method === 'rename') {
+      assert.equal(form.get('path'), '["/Share/a"]');
+      assert.equal(form.get('name'), '["b"]');
+      return ok({ files: [{ path: '/Share/b', name: 'b' }] });
+    }
+    assert.equal(form.get('api'), 'SYNO.FileStation.CopyMove');
+    assert.equal(form.get('version'), '3');
+    if (method === 'start') {
+      assert.equal(form.get('remove_src'), 'true');
+      assert.equal(form.has('overwrite'), false);
+      assert.equal(form.get('path'), '["/Share/b"]');
+      assert.equal(form.get('dest_folder_path'), refuse ? '"/Share/#recycle"' : '"/Share/Reports"');
+      if (refuse)
+        return Response.json({
+          success: false,
+          error: { code: 1000, errors: [{ code: 408, path: 'private-value' }] },
+        });
+      return ok({ taskid: 'move' });
+    }
+    assert.equal(form.get('taskid'), '"move"');
+    return ok({ finished: true });
+  });
+  const run = (tool: string, input: Record<string, unknown>) =>
+    adapter.run(
+      'https://nas.example.test/webapi',
+      JSON.stringify({ account: 'reader', passwd: 'synthetic' }),
+      tool,
+      input,
+    );
+  await assert.rejects(run('trash_item', { path: '/Share' }));
+  await assert.rejects(run('rename_item', { path: '/Share/a', name: '../b' }));
+  await assert.rejects(run('move_item', { path: '/Share/a', destination: '/Share/../Other' }));
+  await run('create_folder', { folder: '/Share', name: 'Reports' });
+  await run('rename_item', { path: '/Share/a', name: 'b' });
+  await run('move_item', { path: '/Share/b', destination: '/Share/Reports' });
+  refuse = true;
+  await assert.rejects(
+    run('trash_item', { path: '/Share/b' }),
+    (e) => e instanceof Error && e.message.includes('408') && !e.message.includes('private-value'),
+  );
+  assert.deepEqual(requests, ['create', 'rename', 'start', 'status', 'start']);
+});

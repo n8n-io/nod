@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "synology",
+  "version": "0.2.0",
+  "description": "Find, upload and organize files on your Synology NAS.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "tobymarks",
+    "url": "https://github.com/tobymarks"
+  },
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  },
+  "homepage": "https://www.synology.com"
+}

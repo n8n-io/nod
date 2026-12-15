@@ -151,7 +151,10 @@ export const appConnectionSchema = z.union([
       source: z.literal('owner'),
       path: z.string().regex(/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/),
     }),
-    authentication: z.tuple([z.literal('oauth2'), z.literal('bearer')]),
+    authentication: z.union([
+      z.tuple([z.literal('oauth2'), z.literal('bearer')]),
+      z.tuple([z.literal('password')]),
+    ]),
     hints: hints('address', 'token'),
   }),
   z.strictObject({

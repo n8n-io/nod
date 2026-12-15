@@ -1,3 +1,4 @@
+import { fileStation } from '../providers/synology.ts';
 import { homedir } from 'node:os';
 import { transaction, afterCommit } from './transaction.ts';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
@@ -1612,6 +1613,7 @@ async function initializeApplication(
     ownerId,
     baseUrl: publicOrigin,
     grantVault,
+    nativeApps: new Map([['synology', fileStation()]]),
     transport: createDiscoveredTransport(),
     oauth: createDiscoveredOAuth(),
     local: (origin) => {

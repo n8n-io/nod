@@ -1,0 +1,33 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Synology File Station",
+  "prompts": [
+    "List my shared folders on the NAS.",
+    "Find PDF invoices in /Finance and summarize the latest one.",
+    "Create a Reports folder in /Finance and upload my report there.",
+    "Rename /Finance/draft.pdf to final.pdf."
+  ],
+  "requirements": [
+    "Grant a dedicated DSM account File Station access. Give it write access only to folders where you want Nod to make changes.",
+    "Enter your QuickConnect ID or https://quickconnect.to/your-id. Nod asks Synology for the HTTPS relay before each session and sends your DSM sign-in through that relay. Disconnect Nod before transferring or releasing your ID."
+  ],
+  "limitations": [
+    "Only files visible in File Station are available. Synology Drive versions and sharing controls are unavailable.",
+    "Uploads and moves require an existing destination. Use a new name to avoid conflicts. Upload one workspace file at a time (up to 90 MB).",
+    "Trash moves an item to the existing #recycle folder of the same share. If access is blocked or the folder is missing, the move fails. Restore it manually in File Station. Nod never permanently deletes items.",
+    "Interactive two-factor sign-in is unsupported. If the relay is disabled, use a direct DSM HTTPS address with a trusted certificate."
+  ],
+  "connection": {
+    "type": "mcp",
+    "endpoint": {
+      "source": "owner",
+      "path": "/webapi"
+    },
+    "authentication": ["password"],
+    "hints": {
+      "address": "Enter your QuickConnect ID, QuickConnect link or direct DSM HTTPS address including the port."
+    }
+  },
+  "categories": ["Storage"],
+  "icon": "./io.n8n.nod/icon.svg"
+}

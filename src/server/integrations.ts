@@ -50,6 +50,7 @@ import {
   pinnedWorkspaceFiles,
   pinWorkspaceFiles,
   uploadWorkspaceFiles,
+  workspaceFileReference,
   workspaceFileSchemas,
 } from './integration-files.ts';
 import { fileBytes } from '../shared/files.ts';
@@ -1719,7 +1720,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       assertOwner(ownerId);
       if (!options.discovered)
         throw new IntegrationError('Discovered connections are unavailable.', 503);
-      return options.discovered.execute(action, args, turn, signal, expectedBinding);
+      return options.discovered.execute(action, args, turn, signal, expectedBinding, (file) => {
+        const ref = workspaceFileReference.parse(file);
+        if (!ref.sha256 || ref.size === undefined)
+          throw new IntegrationError('The upload has no verified workspace file.', 409);
+        return workspaceBytes(turn, ref, signal);
+      });
     }
     assertOwner(ownerId);
     let known: ConnectionRow | undefined;
@@ -2083,7 +2089,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     if (['CONNECTED_HTTP', 'CONNECTED_MCP_CALL', 'CONNECTED_CLI'].includes(action)) {
       if (!options.discovered)
         throw new IntegrationError('Discovered connections are unavailable.', 503);
-      await options.discovered.validate(action, args, client);
+      const native = await options.discovered.validate(action, args, client);
+      if (native && pin && hasWorkspaceFiles(args))
+        return (await pinWorkspaceFiles(args, (input) =>
+          workspaceBytes(turn, input, signal),
+        )) as Record<string, unknown>;
       return args;
     }
     const started = performance.now();

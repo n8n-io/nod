@@ -25,6 +25,7 @@ type AppMetadata = {
   categories: string[];
   endpoint?: string;
   instancePath?: string;
+  password?: boolean;
   hints?: Record<string, string>;
   scope?: string;
   icon?: { bytes: Uint8Array; mimeType: string };
@@ -279,7 +280,10 @@ export function loadAppCatalog(directory = fileURLToPath(new URL('../apps/', imp
         auth:
           connection.authentication[0] === 'oauth2'
             ? ('oauth' as const)
-            : connection.authentication[0],
+            : connection.authentication[0] === 'password'
+              ? ('bearer' as const)
+              : connection.authentication[0],
+        ...(connection.authentication[0] === 'password' ? { password: true } : {}),
         ...(endpoint ? { endpoint } : {}),
         ...(instance ? { instancePath: connection.endpoint.path } : {}),
         ...(scopes?.length ? { scope: scopes.join(' ') } : {}),

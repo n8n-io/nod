@@ -10,6 +10,19 @@ export class DiscoveredSignInRequired extends Error {
   }
 }
 
+export interface NativeApp {
+  address(value: string): string;
+  tools: DiscoveredTool[];
+  run(
+    endpoint: string,
+    credential: string,
+    name: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+    readFile?: (file: unknown) => Promise<Uint8Array>,
+  ): Promise<unknown>;
+}
+
 export interface DiscoveredTool {
   name: string;
   description?: string;
