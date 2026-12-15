@@ -138,7 +138,13 @@ function failure(message: string, statusCode = 400) {
   return Object.assign(new Error(message), { statusCode });
 }
 
-function status(row: Row): TaskStatus {
+export function taskStatus(row: {
+  state: 'open' | 'done' | 'cancelled';
+  turn_status: string | null;
+  answered: boolean;
+  waiting_for: unknown[];
+  next_check: Date | null;
+}): TaskStatus {
   if (row.state !== 'open') return row.state;
   if (row.turn_status === 'queued') return 'queued';
   if (row.turn_status === 'running') return 'working';
@@ -239,7 +245,7 @@ export function createTasks(options: {
       )
     ).rows;
     return rows.map((row) => {
-      const value = status(row);
+      const value = taskStatus(row);
       const open = row.state === 'open';
       return {
         id: row.id,
