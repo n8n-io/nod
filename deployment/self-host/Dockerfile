@@ -1,4 +1,4 @@
-FROM docker:29.8.2-cli@sha256:35cfcf893c20f2931f4909151b5407aaaeab711277de7ce8b8f521f095d54c32 AS docker
+FROM docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08 AS docker
 
 FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS dependencies
 WORKDIR /app
@@ -30,6 +30,7 @@ RUN apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+RUN test -s "$(command -v docker)" && docker --version | grep -q 'Docker version'
 COPY --from=build --chown=node:node /app/package.json ./
 COPY --from=runtime --chown=node:node /runtime ./
 COPY --from=build --chown=node:node /app/src ./src
