@@ -86,6 +86,9 @@ async function run(spec: AttemptSpec): Promise<AttemptResult> {
   const unroute = routeFixtureHosts(Object.keys(hosted), `http://${address}:${sites.port}`, {
     hermetic,
     blockEgress: hermetic,
+    modelHosts: [model.baseUrl, judgeModel.baseUrl].flatMap((url) =>
+      url ? [new URL(url).hostname] : [],
+    ),
   });
   let stack: Stack | undefined;
   let starting: Promise<Stack> | undefined;

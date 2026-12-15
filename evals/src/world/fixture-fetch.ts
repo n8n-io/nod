@@ -29,12 +29,17 @@ const providerHosts = new Set([
 export interface FixtureFetchOptions {
   hermetic?: boolean;
   blockEgress?: boolean;
+  modelHosts?: string[];
   onEgress?: (target: { transport: 'fetch' | 'https'; host: string; url: string }) => void;
 }
 
-export function isIgnoredEgressHost(host: string) {
-  const normalized = host.toLowerCase().replace(/\.+$/, '');
-  return !normalized || loopbackHosts.has(normalized) || providerHosts.has(normalized);
+function normalizeHost(host: string) {
+  return host.toLowerCase().replace(/\.+$/, '');
+}
+
+export function isIgnoredEgressHost(host: string, providers: Set<string> = providerHosts) {
+  const normalized = normalizeHost(host);
+  return !normalized || loopbackHosts.has(normalized) || providers.has(normalized);
 }
 
 function decodeBodyText(body: RequestInit['body']): string | undefined {
@@ -64,9 +69,9 @@ function hasWebSearchToolPayload(bodyText: string | undefined) {
   }
 }
 
-function isWebSearchProviderRequest(url: URL, body: RequestInit['body']) {
+function isWebSearchProviderRequest(url: URL, body: RequestInit['body'], providers: Set<string>) {
   const host = url.hostname.toLowerCase();
-  if (!providerHosts.has(host)) return false;
+  if (!providers.has(host)) return false;
   if (url.pathname.includes('/alpha/search')) return true;
   return hasWebSearchToolPayload(decodeBodyText(body));
 }
@@ -104,11 +109,15 @@ export function routeFixtureHosts(
   options: FixtureFetchOptions = {},
 ) {
   const fixture = new Set(hosts.map((host) => host.toLowerCase()));
+  const providers = new Set([
+    ...providerHosts,
+    ...(options.modelHosts ?? []).map(normalizeHost).filter(Boolean),
+  ]);
   const blockEgress = Boolean(options.hermetic && (options.blockEgress ?? true));
   const checkEgress = (transport: 'fetch' | 'https', url: URL) => {
     if (!options.hermetic) return false;
     const host = url.hostname.toLowerCase();
-    if (fixture.has(host) || isIgnoredEgressHost(host)) return false;
+    if (fixture.has(host) || isIgnoredEgressHost(host, providers)) return false;
     options.onEgress?.({ transport, host, url: url.href });
     return blockEgress;
   };
@@ -177,12 +186,12 @@ export function routeFixtureHosts(
       );
     };
     if (options.hermetic && blockEgress) {
-      if (isWebSearchProviderRequest(url, init?.body))
+      if (isWebSearchProviderRequest(url, init?.body, providers))
         return blockWebSearch(url.hostname.toLowerCase());
       if (
         request &&
         init?.body === undefined &&
-        providerHosts.has(url.hostname.toLowerCase()) &&
+        providers.has(url.hostname.toLowerCase()) &&
         request.body !== null
       ) {
         const cloned = request.clone();

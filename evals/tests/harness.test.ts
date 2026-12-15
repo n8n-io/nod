@@ -5880,6 +5880,44 @@ test('hermetic boundary blocks non-fixture egress and provider web_search while 
   }
 });
 
+test('hermetic boundary lets the configured model host through and still blocks its web_search', async () => {
+  const original = globalThis.fetch;
+  const reached: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    reached.push(String(input instanceof Request ? input.url : input));
+    return new Response('ok');
+  }) as typeof fetch;
+  const observed: string[] = [];
+  const unroute = routeFixtureHosts([], 'http://127.0.0.1:9', {
+    hermetic: true,
+    modelHosts: ['models.example.test'],
+    onEgress: (entry) => observed.push(entry.host),
+  });
+  try {
+    const response = await fetch('https://models.example.test/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'any' }),
+    });
+    assert.equal(await response.text(), 'ok');
+    await assert.rejects(
+      fetch('https://models.example.test/v1/responses', {
+        method: 'POST',
+        body: JSON.stringify({ model: 'any', tools: [{ type: 'web_search' }] }),
+      }),
+      /Hermetic eval boundary blocked live web_search request via models\.example\.test/,
+    );
+    await assert.rejects(
+      fetch('https://other.example.test/v1/chat/completions'),
+      /Hermetic eval boundary blocked external egress to other\.example\.test/,
+    );
+    assert.deepEqual(reached, ['https://models.example.test/v1/chat/completions']);
+    assert.deepEqual(observed, ['models.example.test/web_search', 'other.example.test']);
+  } finally {
+    unroute();
+    globalThis.fetch = original;
+  }
+});
+
 test('judge frames transcripts inside untrusted_execution_record and mounted capability manifest reflects world state', async () => {
   let seenPrompt = '';
   let seenSystem = '';
