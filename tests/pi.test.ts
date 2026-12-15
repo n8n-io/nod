@@ -3925,6 +3925,69 @@ test('a paused turn cannot start a subagent still preparing and failed children 
   }
 });
 
+test('sibling Pi sessions share the initial context and keep separate briefs and folders', async (t) => {
+  const { bodies, url, close } = await contextRecoveryServer();
+  t.after(close);
+  const access = smallContextAccess('compatible', 'fixture-context', 131_072);
+  access.read = async () => ({ type: 'endpoint', url, key: 'fixture-key' });
+  access.definition.spec = { ...access.definition.spec, baseUrl: url };
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-helpers-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const pi = createPiAgent({
+    provider: 'compatible',
+    sessionRoot: directory,
+    resolve: async () => access,
+  });
+  const paths = new Map<string, string>();
+  const runtime = createAgentRuntime({
+    agent: {
+      open: async (input) => {
+        if (input.ephemeral) {
+          const child = await pi.open(input);
+          return {
+            ...child,
+            prompt: async (text, images) => {
+              paths.set(text, input.workspace.path);
+              await child.prompt(text, images);
+            },
+          };
+        }
+        return {
+          resumed: false,
+          abort() {},
+          dispose() {},
+          prompt: async () => {
+            const delegate = input.tools.find((tool) => tool.name === 'delegate')!;
+            await Promise.all(
+              ['first-brief', 'second-brief'].map((instruction) =>
+                delegate.execute({ title: 'Read', instruction }),
+              ),
+            );
+          },
+        };
+      },
+      dispose: () => pi.dispose(),
+    },
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  t.after(() => runtime.dispose());
+  await runtime.runTurn({ ...context(directory), memory: 'Synthetic shared memory.' });
+  assert.equal(bodies.length, 2);
+  const [a, b] = bodies;
+  assert.deepEqual(a.tools, b.tools);
+  assert.deepEqual(a.messages.slice(0, -1), b.messages.slice(0, -1));
+  assert.ok(JSON.stringify(a.messages.slice(0, -1)).includes('Synthetic shared memory.'));
+  assert.equal(new Set(paths.values()).size, 2);
+  for (const [text, path] of paths) {
+    const requests = bodies.filter(({ messages }) => JSON.stringify(messages).includes(path));
+    assert.equal(requests.length, 1);
+    assert.ok(
+      JSON.stringify(requests[0].messages.at(-1)).includes(JSON.stringify(text).slice(1, -1)),
+    );
+  }
+});
+
 test('a subagent returns partial findings when capped at its step limit', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-delegate-cap-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -3951,7 +4014,17 @@ test('a subagent returns partial findings when capped at its step limit', async 
             for (let step = 1; step <= 6; step++) {
               await browser.execute({ action: 'open', url: `https://example.com/step-${step}` });
               assert.equal(input.shouldStop([{ name: 'browser' }]), false);
+              assert.equal(
+                (await input.nextMessages?.({ ending: false }))?.length,
+                step === 6 ? 1 : 0,
+              );
             }
+            await assert.rejects(
+              input.runTool('bash', {}, async () =>
+                assert.fail('The command ran after the limit.'),
+              ),
+              /No tool steps are left/,
+            );
             await assert.rejects(
               browser.execute({ action: 'open', url: 'https://example.com/step-7' }),
               /No tool steps are left/,
@@ -7896,6 +7969,96 @@ test('large tool results stay in workspace after a completed turn', async (t) =>
   assert.ok(sent.includes(earlier));
   assert.ok(sent.includes('workspaceFile'));
   assert.ok(!sent.includes('新'.repeat(30_000)));
+});
+
+test('Pi runs and saves every read but sends one full copy per visible result', async (t) => {
+  const { untrustedBlock, untrustedParts } = await import('../src/shared/untrusted.ts');
+  const query = { query: 'fixture', scope: ['first', 'second'] };
+  const search = (args = query) => ({ name: 'apps', args: { action: 'SEARCH_TOOLS', args } });
+  const action = { name: 'apps', args: { action: 'CREATE_DRAFT', args: query } };
+  const actions = [
+    search(),
+    search({ scope: query.scope, query: query.query }),
+    search(),
+    search(),
+    search({ ...query, scope: query.scope.toReversed() }),
+    action,
+    action,
+    search(),
+  ];
+  const { bodies, url, close } = await contextRecoveryServer(
+    0,
+    1,
+    -1,
+    false,
+    undefined,
+    actions,
+    true,
+  );
+  t.after(close);
+  const access = smallContextAccess('compatible', 'fixture-context', 131_072);
+  access.read = async () => ({ type: 'endpoint', url, key: 'fixture-key' });
+  access.definition.spec = { ...access.definition.spec, baseUrl: url };
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-reads-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const agent = createPiAgent({
+    provider: 'compatible',
+    sessionRoot: directory,
+    resolve: async () => access,
+  });
+  t.after(() => agent.dispose());
+  const execution = fakeExecution(randomUUID());
+  const first = untrustedBlock('apps', 'First record. '.repeat(800));
+  const changed = untrustedBlock('apps', 'Updated record. '.repeat(800));
+  const returned: string[] = [];
+  const session = await agent.open({
+    ...execution,
+    ...sandbox,
+    restricted: true,
+    systemPrompt: 'Inspect synthetic records.',
+    tools: [
+      {
+        name: 'apps',
+        description: 'Use the synthetic app.',
+        parameters: Type.Object({ action: Type.String(), args: Type.Any() }),
+        execute: async () => {
+          const text = returned.length < 2 ? first : changed;
+          returned.push(text);
+          return { content: [{ type: 'text', text }] };
+        },
+      },
+    ],
+    shouldStop: () => false,
+    onEvent() {},
+  });
+  await session.prompt('Review the records.', []);
+  await session.dispose();
+  assert.equal(returned.length, actions.length);
+  const saved = await readPiSessionEntries({
+    threadId: execution.threadId,
+    sessionRoot: directory,
+  });
+  const history = saved.flatMap((entry) => (entry.type === 'message' ? [entry.message] : []));
+  const reads = history.filter((message) => message.role === 'toolResult');
+  assert.deepEqual(
+    reads.map((message) => message.content),
+    returned.map((text) => [{ type: 'text', text }]),
+  );
+  const { toolResultView } = await import('../src/providers/pi/context.ts');
+  const rest = history.slice(history.indexOf(reads[0]) + 1);
+  const restored = toolResultView(rest, 0).find((message) => message.role === 'toolResult');
+  assert.deepEqual(restored, reads[1]);
+  const sent = bodies.at(-1)!.messages as { role: string; content: string }[];
+  const results = sent.filter(({ role }) => role === 'tool').map(({ content }) => content);
+  assert.equal(results.length, actions.length);
+  for (const [index, result] of results.entries()) {
+    if (index === 1 || index === 3) {
+      assert.ok(result.length < 500);
+      assert.ok(result.startsWith(untrustedParts('apps').open));
+      assert.ok(result.endsWith(untrustedParts('apps').close));
+    } else assert.equal(result, returned[index]);
+  }
+  for (const { messages } of bodies) assert.deepEqual(sent.slice(0, messages.length), messages);
 });
 
 test('a long turn extends the previous request unchanged until Pi compacts, so provider prompt caches keep hitting', async (t) => {

@@ -3069,11 +3069,56 @@ test('private entry returns page data once and stops before an observation after
   }
 });
 
+test('a reordered MCP catalog keeps each tool bound to the same account and original name', async () => {
+  const server = (service: string, names: string[]) => ({
+    name: service,
+    service,
+    connectionId: service + '-account',
+    pathId: service + '-path',
+    accountName: 'Fixture',
+    tools: names.map((name) => ({ name, inputSchema: { type: 'object' } })),
+  });
+  const servers = [
+    server('records', ['get_item', 'get-item', 't01', 't1']),
+    server('mail', ['search']),
+  ];
+  const collect = async (mcpServers: typeof servers) => {
+    const calls: unknown[] = [];
+    await fixture(
+      async (tools, _, input) => {
+        calls.push(input.ownerContext, input.compactInstructions?.ownerContext);
+        for (const [name, tool] of tools)
+          if (tool.deferred) {
+            calls.push(name);
+            await tool.execute({});
+          }
+      },
+      {
+        mcpServers,
+        integration: async (_, args) => {
+          calls.push(args);
+          return {};
+        },
+      },
+    );
+    return calls;
+  };
+  const first = await collect(servers);
+  assert.equal(first.filter((call) => typeof call === 'object').length, 5);
+  assert.deepEqual(
+    await collect(
+      servers.toReversed().map((item) => ({ ...item, tools: item.tools.toReversed() })),
+    ),
+    first,
+  );
+});
+
 test('a subagent cannot hand over its browser to the owner', async () => {
   let refused = false;
   const result = await taskFixture(async (tools, emit, execution) => {
     if (execution.parentRunId) {
-      assert.equal(tools.has('create_audio'), false);
+      for (const name of ['create_audio', 'share_file', 'react_to_message', 'bot'])
+        assert.equal(tools.has(name), false);
       await assert.rejects(
         call(tools, 'browser', { action: 'handoff', text: 'Complete sign-in.' }),
         /subagent cannot hand over/,

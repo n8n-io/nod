@@ -17,7 +17,6 @@ import {
   getPromptCacheTtlMs,
   validateToolArguments,
   type AssistantMessage,
-  type ToolResultMessage,
 } from '@earendil-works/pi-ai';
 import { Agent as Connections, Dispatcher1Wrapper, buildConnector } from 'undici';
 import { Compile } from 'typebox/compile';
@@ -40,7 +39,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { createPiModelRuntime } from './models.ts';
 import { createTurnFallback, modelKey } from './fallback.ts';
-import { modelContext } from './context.ts';
+import { largeResultSize, modelContext, toolResultView } from './context.ts';
 import { createContextOutput, toolOutputReference } from './context-output.ts';
 import { audioContext, audioEntries, audioMessage, readsNativeAudio } from './audio.ts';
 import { modelFailure, modelRequestError, piModelTrace, recordPiModelCall } from './traces.ts';
@@ -405,19 +404,22 @@ function singleDeferredName(pi: ExtensionAPI, query: string) {
   return matches.length === 1 && matches[0]!.name === query;
 }
 
-function normalizeToolSchemas(pi: ExtensionAPI) {
+function systemContext(pi: ExtensionAPI, helper: boolean) {
+  const schemas = new Map<string, unknown>();
   pi.on('context_with_system', ({ messages }) => ({
-    messages: messages.map((message) =>
-      message.role === 'system' && message.toolsAdded
-        ? {
-            ...message,
-            toolsAdded: message.toolsAdded.map((tool) => ({
-              ...tool,
-              parameters: providerToolSchema(tool.parameters) as typeof tool.parameters,
-            })),
-          }
-        : message,
-    ),
+    messages: messages.map((message) => {
+      if (message.role !== 'system') return message;
+      const toolsAdded = message.toolsAdded?.map((tool) => {
+        const key = JSON.stringify(tool.parameters);
+        if (!schemas.has(key)) schemas.set(key, providerToolSchema(tool.parameters));
+        return { ...tool, parameters: schemas.get(key) as typeof tool.parameters };
+      });
+      if (helper && message.sections?.cwd) {
+        const { cwd: _, ...sections } = message.sections;
+        return { ...message, sections, toolsAdded };
+      }
+      return { ...message, toolsAdded };
+    }),
   }));
 }
 
@@ -498,18 +500,8 @@ function recentImages(pi: ExtensionAPI, keepScreens: boolean) {
   });
 }
 
-const keptResultCharacters = 2000;
 const maxToolCallDeltaBytes = 256_000;
 const maxToolCallWhitespaceRun = 4_096;
-const readLoopTools = new Set([
-  'nod_tool_search',
-  'skills',
-  'read_source',
-  'fetch_content',
-  'web_search',
-  'files',
-  'memory',
-]);
 const preserveFormattingTools = new Set([
   'read',
   'bash',
@@ -572,28 +564,10 @@ function repairToolArgs(args: unknown, parameters: Record<string, unknown>) {
   return changed ? next : args;
 }
 
-function isReadLoop(recent: string[]) {
-  const n = recent.length;
-  if (n >= 3 && recent[n - 1] === recent[n - 2] && recent[n - 2] === recent[n - 3]) return true;
-  if (
-    n >= 4 &&
-    recent[n - 1] === recent[n - 3] &&
-    recent[n - 2] === recent[n - 4] &&
-    recent[n - 1] !== recent[n - 2]
-  )
-    return true;
-  return false;
-}
-
-function largeResultSize(result: ToolResultMessage) {
-  const size = contentText(result.content).length;
-  return size > keptResultCharacters ? size : 0;
-}
-
 function resultsDominate(messages: SessionContext['messages'], started: number) {
   let results = 0;
   let later = 0;
-  for (const message of messages) {
+  for (const message of toolResultView(messages, started)) {
     if (message.role === 'toolResult' && message.timestamp >= started && largeResultSize(message))
       results += estimateTokens(message);
     else if (results) later += estimateTokens(message);
@@ -601,30 +575,14 @@ function resultsDominate(messages: SessionContext['messages'], started: number) 
   return results > 2 * later;
 }
 
-function earlierResults(started: number) {
-  const prune = <T extends { role: string }>(messages: T[]) =>
-    messages.map((message) => {
-      if (message.role !== 'toolResult') return message;
-      const result = message as unknown as ToolResultMessage;
-      if (result.timestamp >= started) return message;
-      const size = largeResultSize(result);
-      return size
-        ? {
-            ...message,
-            content: [
-              {
-                type: 'text' as const,
-                text: `This ${result.toolName} result (${size.toLocaleString('en-US')} characters) came from an earlier request and is no longer in context. If you need its details, read the source again. Never repeat an action only to see its result.`,
-              },
-            ],
-          }
-        : message;
-    });
+function toolResults(started: number) {
   return (pi: ExtensionAPI) => {
-    pi.on('context_with_system', ({ messages }) => ({ messages: prune(messages) }));
+    pi.on('context_with_system', ({ messages }) => ({
+      messages: toolResultView(messages, started),
+    }));
     pi.on('session_before_compact', ({ preparation }) => {
-      preparation.messagesToSummarize = prune(preparation.messagesToSummarize);
-      preparation.turnPrefixMessages = prune(preparation.turnPrefixMessages);
+      preparation.messagesToSummarize = toolResultView(preparation.messagesToSummarize, started);
+      preparation.turnPrefixMessages = toolResultView(preparation.turnPrefixMessages, started);
     });
   };
 }
@@ -810,48 +768,20 @@ export function createPiAgent(options: {
         ...budget.compaction,
         keepRecentTokens: Math.round(tokens * scale),
       });
-      const recentReads: string[] = [];
       let streamGuardReason: string | undefined;
       const boundedOutput = async (
         name: string,
         run: () => ReturnType<ToolDefinition['execute']>,
         signal?: AbortSignal,
         nested = false,
-        args?: unknown,
       ) => {
         const raw = await run();
         if (nested) return raw;
-        const compactedContent = preserveFormattingTools.has(name)
+        const content = preserveFormattingTools.has(name)
           ? raw.content
           : raw.content.map((part) =>
               part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
             );
-        let loopWarning = false;
-        if (!raw.isError && args !== undefined && readLoopTools.has(name)) {
-          const action =
-            args && typeof args === 'object' && 'action' in args
-              ? String((args as { action?: unknown }).action ?? '')
-              : '';
-          const skipWrite =
-            (name === 'files' && ['write', 'edit', 'delete', 'move', 'copy'].includes(action)) ||
-            (name === 'memory' && !['search', 'list', 'read', 'get'].includes(action));
-          if (!skipWrite) {
-            try {
-              recentReads.push(name + ':' + JSON.stringify(args ?? {}));
-              if (recentReads.length > 8) recentReads.shift();
-              loopWarning = isReadLoop(recentReads);
-            } catch {}
-          }
-        }
-        const content = loopWarning
-          ? [
-              ...compactedContent,
-              {
-                type: 'text' as const,
-                text: 'Note: You already ran this exact read earlier in this turn with the same arguments. Use the result you already have or try a different approach.',
-              },
-            ]
-          : compactedContent;
         const result = { ...raw, content };
         const text = result.content
           .flatMap((part) => (part.type === 'text' ? [part.text] : []))
@@ -1013,13 +943,7 @@ export function createPiAgent(options: {
                 const output = await definition.execute(id, params, callSignal, onUpdate, context);
                 const bounded = id.includes('/')
                   ? output
-                  : await boundedOutput(
-                      definition.name,
-                      async () => output,
-                      callSignal,
-                      false,
-                      params,
-                    );
+                  : await boundedOutput(definition.name, async () => output, callSignal);
                 if (definition.name !== 'bash') return bounded;
                 const exitCode = (output.structuredContent as { exit_code?: unknown } | undefined)
                   ?.exit_code;
@@ -1090,7 +1014,6 @@ export function createPiAgent(options: {
                   ).then((result) => ({ ...result, details: result.details ?? {} })),
                 signal,
                 id.includes('/'),
-                args,
               )),
               details: {},
             };
@@ -1184,9 +1107,9 @@ export function createPiAgent(options: {
                   }),
               ]
             : []),
-          earlierResults(requestStart(manager)),
+          toolResults(requestStart(manager)),
           (pi) => recentImages(pi, model.contextWindow >= 131_072),
-          normalizeToolSchemas,
+          (pi) => systemContext(pi, ephemeral),
           audioContext(manager, readsNativeAudio(model) && Boolean(input.readAudio)),
           promptCache,
           ...(keepCache || scheduleCache
@@ -1408,7 +1331,6 @@ export function createPiAgent(options: {
                         ),
                       signal,
                       id.includes('/'),
-                      args,
                     ),
                   { nested: id.includes('/') },
                 );
@@ -1521,10 +1443,14 @@ export function createPiAgent(options: {
 
       const prepare = session.agent.prepareRequest;
       session.agent.prepareRequest = async (request, signal) => {
+        signal?.throwIfAborted();
         for (const { sourceEntry, messages } of manager.buildSessionProjection().entries) {
           if (messages.length !== 1) continue;
           const message = messages[0]!;
-          const next = await output.bound(message, model.contextWindow / 2, signal);
+          if (message.role === 'system' || !('content' in message)) continue;
+          const size = estimateTokens(message);
+          if (size <= model.contextWindow / 2) continue;
+          const next = await output.shrink(message, size, signal);
           signal?.throwIfAborted();
           if (next === message || !('content' in next)) continue;
           if (sourceEntry.type === 'compaction')
@@ -1926,7 +1852,6 @@ export function createPiAgent(options: {
         readsAudio: readsNativeAudio(model) && Boolean(input.readAudio),
         compactContext: budget.compact,
         async prompt(text, images, audio, stablePrefixes) {
-          recentReads.length = 0;
           streamGuardReason = undefined;
           cached.stable = stablePrefixes;
           const owner = input.ownerContext;
@@ -1934,7 +1859,7 @@ export function createPiAgent(options: {
           if (owner && (copy as { content?: unknown } | undefined)?.content !== owner)
             await session.sendCustomMessage(
               { customType: ownerContextType, content: owner, display: false },
-              prior.length ? undefined : { deliverAs: 'nextTurn' },
+              prior.length || ephemeral ? undefined : { deliverAs: 'nextTurn' },
             );
           try {
             if (audio && readsNativeAudio(model))

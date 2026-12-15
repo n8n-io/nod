@@ -47,6 +47,7 @@ import {
   prepareSentMemory,
   compactOwnerContext,
   firstInstruction,
+  helperPrompt,
   languageInstruction,
   observerInstruction,
   observerGuide,
@@ -59,7 +60,7 @@ import {
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { shorten } from '../shared/text.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
-import { connectedTools, mcpNamespaces, nodTools, normalizePresentationInput } from './tools.ts';
+import { connectedTools, mcpToolNames, nodTools, normalizePresentationInput } from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
@@ -226,10 +227,15 @@ function withNote(output: unknown, note: string) {
     ? { ...output, note }
     : { result: output, note };
 }
+const maxChildSteps = 6;
+const childTimeoutMs = 45_000;
 const inlineChars = 40_000;
 const imageBudget = 16 * 1024 * 1024;
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const parentTools = new Set([
+  'react_to_message',
+  'share_file',
+  'bot',
   'computer',
   'sign_in',
   'pay',
@@ -708,12 +714,8 @@ export function createAgentRuntime(dependencies: {
       if (stopped || status !== 'succeeded') throw new Error('This execution segment has stopped.');
       if (finalDelivered) throw new Error('The final answer is already delivered.');
     };
-    const servers = new Map(
-      mcpNamespaces(context.mcpServers ?? []).map(({ server, namespace }) => [
-        namespace,
-        server.name,
-      ]),
-    );
+    const catalog = mcpToolNames(context.mcpServers ?? []);
+    const servers = new Map(catalog.map(({ server, namespace }) => [namespace, server.name]));
     const computerApps = new Map<string, string>();
     const refSnapshot = (ref: unknown) => /^@?([^:\s]+):/.exec(String(ref ?? ''))?.[1];
     const learnComputerApps = (params: unknown, output: unknown) => {
@@ -1184,7 +1186,7 @@ export function createAgentRuntime(dependencies: {
       const bind = (turn: Turn, take: () => Promise<unknown>, tracker = progress): AgentTool[] =>
         [
           ...nodTools(turn, skills, dependencies.documentation, dependencies.flights),
-          ...(context.proactivity ? [] : connectedTools(turn)),
+          ...connections,
         ]
           .filter(
             (tool) =>
@@ -1316,9 +1318,10 @@ export function createAgentRuntime(dependencies: {
               compact,
             );
       const system = instructions(false);
+      const owner = ownerContext(context, catalog);
       const compactInstructions = {
         ...instructions(true),
-        ownerContext: compactOwnerContext(context),
+        ownerContext: compactOwnerContext(context, catalog),
       };
       const ownerGate = () =>
         admissions.getStore()?.admit ??
@@ -1407,6 +1410,15 @@ export function createAgentRuntime(dependencies: {
           if (host) sites.set(browserId, host);
         },
       };
+      const connections = context.proactivity ? [] : connectedTools(shared, catalog);
+      const helper = {
+        systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000),
+        ownerContext: owner,
+        compactInstructions: {
+          systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000, true),
+          ownerContext: compactInstructions.ownerContext,
+        },
+      };
       const delegate = async (title: string, instruction: string) => {
         assertActive();
         const runId = randomUUID();
@@ -1432,21 +1444,21 @@ export function createAgentRuntime(dependencies: {
         const childProgress = toolProgress();
         let childSteps = 0;
         let capped = false;
-        const maxChildSteps = 6;
-        const spent = () =>
-          Promise.reject(new Error('No tool steps are left. Answer now with what you found.'));
-        const recordFinding = (name: string, output: unknown) => {
-          partialFresh = false;
-          draftFresh = false;
-          const text = isToolResult(output)
-            ? output.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
-            : typeof output === 'string'
-              ? output
-              : JSON.stringify(output);
-          const compact = text.trim();
-          if (!compact) return;
-          childFindings.push(`${name}: ${shorten(compact, 1_500)}`);
-          if (childFindings.length > maxChildSteps) childFindings.shift();
+        let childTimedOut = false;
+        const runChildTool = async (name: string, run: () => Promise<AgentToolResult>) => {
+          if (childTimedOut) throw new Error('The helper reached its time limit.');
+          if (capped) throw new Error('No tool steps are left. Answer now with what you found.');
+          partialFresh = draftFresh = false;
+          const result = await run();
+          const text = result.content
+            .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+            .join('\n')
+            .trim();
+          if (text) {
+            childFindings.push(`${name}: ${shorten(text, 1_500)}`);
+            if (childFindings.length > maxChildSteps) childFindings.shift();
+          }
+          return result;
         };
         const collectedAnswer = () =>
           answer.trim() ||
@@ -1458,8 +1470,9 @@ export function createAgentRuntime(dependencies: {
           partialAnswer.trim() ||
           draftText.trim();
         const childTool = sandboxTool(source, childPath, childProgress);
-        const childTimeoutMs = 45_000;
-        let childTimedOut = false;
+        let child: AgentSession | undefined;
+        await context.emit('agent_start', title, { execution: source });
+        assertActive();
         const childTimer = setTimeout(() => {
           childTimedOut = true;
           void Promise.resolve()
@@ -1467,8 +1480,6 @@ export function createAgentRuntime(dependencies: {
             .catch(() => {});
         }, childTimeoutMs);
         childTimer.unref?.();
-        await context.emit('agent_start', title, { execution: source });
-        let child: AgentSession | undefined;
         try {
           child = await agent.open({
             ...source,
@@ -1478,9 +1489,7 @@ export function createAgentRuntime(dependencies: {
             ...(context.modelChosen ? {} : { lighterEffort: true }),
             automatic: Boolean(context.automatic),
             ephemeral: true,
-            ...system,
-            ownerContext: ownerContext(context),
-            compactInstructions,
+            ...helper,
             tools: bind(
               { ...shared, execution: source },
               async () => {
@@ -1491,30 +1500,34 @@ export function createAgentRuntime(dependencies: {
               .filter((tool) => !parentTools.has(tool.name))
               .map((tool) => ({
                 ...tool,
-                execute: async (params, options) => {
-                  if (capped) return spent();
-                  partialFresh = false;
-                  draftFresh = false;
-                  const result = await tool.execute(params, options);
-                  recordFinding(tool.name, result);
-                  return result;
-                },
+                execute: (params, options) =>
+                  runChildTool(tool.name, () => tool.execute(params, options)),
               })),
             workspace: { ...childWorkspace, path: childPath },
             timeZone: context.timeZone,
-            runTool: async (name, params, run, options) => {
-              if (capped) return spent();
-              partialFresh = false;
-              draftFresh = false;
-              const result = await childTool(name, params, run, options);
-              recordFinding(name, result);
-              return result;
-            },
+            runTool: (name, params, run, options) =>
+              runChildTool(name, () => childTool(name, params, run, options)),
             shouldStop: (results) => {
-              if (stopped || overBudget() || childProgress.stopped(results) || capped) return true;
-              capped = ++childSteps >= maxChildSteps;
+              if (
+                stopped ||
+                childTimedOut ||
+                overBudget() ||
+                childProgress.stopped(results) ||
+                capped
+              )
+                return true;
+              if (results?.length) capped = ++childSteps >= maxChildSteps;
               return false;
             },
+            nextMessages: async () =>
+              capped
+                ? [
+                    {
+                      text: 'This is your final call. Report the findings and limits now. No tool steps remain.',
+                      images: [],
+                    },
+                  ]
+                : [],
             onEvent: (event) => {
               countUsage(event);
               if (event.type === 'message_start') {
@@ -1547,10 +1560,11 @@ export function createAgentRuntime(dependencies: {
           });
           children.add(child);
           assertActive();
-          await child.prompt(
-            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps. When fetch_content cannot read a site the task names, open it in the browser before you report; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
-            [],
-          );
+          if (!childTimedOut)
+            await child.prompt(
+              `${currentUserTime(context.timeZone)}\nYour directory is ${childPath}.\n${title}\n${instruction}`,
+              [],
+            );
           const childFailure = childProgress.failure(dependencies.redactError ?? String);
           if (childFailure) throw childFailure;
           if (childTimedOut && !stopped) {
@@ -1702,7 +1716,7 @@ export function createAgentRuntime(dependencies: {
           ? { keepWarm: () => dependencies.keepWarm!(threadId) }
           : {}),
         ...system,
-        ownerContext: ownerContext(context),
+        ownerContext: owner,
         compactInstructions,
         tools,
         workspace,
