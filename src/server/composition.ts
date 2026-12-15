@@ -882,18 +882,26 @@ export function createDefaultAdapters(
   };
 }
 
-function appReadRefusal(error: unknown): { coded: boolean; status: 429 | 503 } | undefined {
-  const refusal = z
+function transientAppFailure(error: unknown): { coded: boolean; refusal: boolean } | undefined {
+  const failure = z
     .object({
       upstreamStatus: z.number().optional(),
       status: z.number().optional(),
       code: z.string().optional(),
+      reason: z.string().optional(),
     })
     .safeParse(error);
-  if (!refusal.success) return undefined;
-  const status = refusal.data.upstreamStatus ?? refusal.data.status;
-  if (status !== 429 && status !== 503) return undefined;
-  return { coded: connectionCode(refusal.data.code) !== undefined, status };
+  if (!failure.success) return undefined;
+  const status = failure.data.upstreamStatus ?? failure.data.status;
+  const transient =
+    status === undefined
+      ? failure.data.reason === 'timeout' || failure.data.reason === 'unavailable'
+      : status === 429 || (status >= 500 && status <= 599);
+  if (!transient) return undefined;
+  return {
+    coded: connectionCode(failure.data.code) !== undefined,
+    refusal: status === 429 || status === 503,
+  };
 }
 
 const devTools = developmentMode && !desktopMode;
@@ -3203,11 +3211,11 @@ async function initializeApplication(
               work,
             );
           } catch (error) {
-            const interactiveRefusal =
-              work === 'read' && action !== 'SEARCH_TOOLS' ? appReadRefusal(error) : undefined;
+            const interactiveFailure =
+              work === 'read' && action !== 'SEARCH_TOOLS' ? transientAppFailure(error) : undefined;
             if (
-              interactiveRefusal &&
-              !interactiveRefusal.coded &&
+              interactiveFailure &&
+              !interactiveFailure.coded &&
               !hasWorkspaceFiles(input) &&
               !adapters.integrations.connectionBackoff?.() &&
               !(await turnAlreadyCommitted()) &&
@@ -3240,14 +3248,17 @@ async function initializeApplication(
               );
             }
             const scheduledRead = scheduled && work === 'background';
-            const refusal = scheduledRead ? appReadRefusal(error) : undefined;
-            if (!refusal)
+            const failure = scheduledRead ? transientAppFailure(error) : undefined;
+            if (!failure)
               throw scheduledRead && !options.signal?.aborted
                 ? new ScheduledAppReadError(safeIntegrationFailure(error, 2_000), false)
                 : error;
-            const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
+            const unresolved = failure.refusal
+              ? new ScheduledAppReadError(safeIntegrationFailure(error))
+              : new ScheduledAppReadError(safeIntegrationFailure(error, 2_000), false);
+            const paused = () => !failure.coded && adapters.integrations.connectionBackoff?.();
             if (
-              !refusal.coded ||
+              paused() ||
               hasWorkspaceFiles(input) ||
               (await scheduledRunActed()) ||
               !(await confirmReadRetryIsReadOnly(input, options.signal, false))
@@ -3260,7 +3271,7 @@ async function initializeApplication(
             const scheduledFence = runningTurnFence(turn.turnId);
             let retryStopped: ScheduledAppReadError | undefined;
             const verifyBeforeScheduledRetry = async () => {
-              if (scheduledFence === undefined) {
+              if (scheduledFence === undefined || paused()) {
                 retryStopped = unresolved;
                 throw unresolved;
               }
@@ -3291,7 +3302,7 @@ async function initializeApplication(
               if (retryStopped) throw retryStopped;
               throw options.signal?.aborted || retried instanceof ScheduledAppReadError
                 ? retried
-                : appReadRefusal(retried)
+                : transientAppFailure(retried)?.refusal
                   ? new ScheduledAppReadError(safeIntegrationFailure(retried))
                   : new ScheduledAppReadError(safeIntegrationFailure(retried, 2_000), false);
             }

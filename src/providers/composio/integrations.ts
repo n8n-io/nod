@@ -93,17 +93,19 @@ export function providerFailure(action: string, result: Record<string, unknown>)
   });
   const dataError =
     data.error && typeof data.error === 'object' ? (data.error as Record<string, unknown>) : {};
-  const transientStatus = (value: unknown): 429 | 503 | undefined =>
-    value === 429 || value === 503 ? value : undefined;
+  const httpStatus = (value: unknown) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 400 && value <= 599
+      ? value
+      : undefined;
   const status =
-    transientStatus(data.status) ??
-    transientStatus(data.status_code) ??
-    transientStatus(data.code) ??
-    transientStatus(dataError.status) ??
-    transientStatus(dataError.status_code) ??
-    transientStatus(dataError.code) ??
-    transientStatus(result.status) ??
-    transientStatus(result.status_code);
+    httpStatus(data.status) ??
+    httpStatus(data.status_code) ??
+    httpStatus(data.code) ??
+    httpStatus(dataError.status) ??
+    httpStatus(dataError.status_code) ??
+    httpStatus(dataError.code) ??
+    httpStatus(result.status) ??
+    httpStatus(result.status_code);
   const text = [...permissions, detail || JSON.stringify(result)].join('; ');
   const log = typeof result.logId === 'string' ? ` (Composio log ${result.logId})` : '';
   const message = `Composio could not complete ${action}: ${text.slice(0, 4000)}${log}`;
@@ -113,7 +115,7 @@ export function providerFailure(action: string, result: Record<string, unknown>)
     );
   if (missingScope) return new IntegrationPermissionError(message);
   const errorLine = typeof result.error === 'string' ? result.error.trim() : '';
-  const statusMatch = /^(?:HTTP\s*|status\s+)(429|503)\b/i.exec(errorLine);
+  const statusMatch = /^(?:HTTP\s*|status\s+)([45]\d\d)\b/i.exec(errorLine);
   const slackRateLimit =
     data.ok === false &&
     typeof data.error === 'string' &&
