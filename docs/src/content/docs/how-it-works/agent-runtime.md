@@ -241,7 +241,7 @@ A call acts only once every `apps`, `memory` or `nod` call issued before it in t
 
 Pi's `codemode` tool runs model-written JavaScript in a QuickJS sandbox with no network, files or timers.
 
-Nod uses a direct call for a small lookup. When `codemode` is available, the prompt tells Pi to fetch lists inside a script, check the fields and follow the page links for the requested scope. The script can keep pages with `store` and reuse them with `load`. It returns the relevant records, counts or calculations. A missing field does not show that a list is empty.
+Nod uses a direct call for a small lookup. When `codemode` is available, the prompt tells Pi to fetch lists inside a script, check the fields and follow the page links for the requested scope. The script keeps large pages in variables. It can use `store` and `load` to share small values such as IDs or counts between calls. It returns the relevant records, counts or calculations. A missing field does not show that a list is empty.
 
 - Scripts can call the workspace, `pi-web-access`, connected MCP and normal Nod tools. Independent calls can run in parallel. Scripts have no separate model API.
 - Each nested call passes the same turn guard, account checks, order and trust check as a direct call. If a check asks you first, later calls cannot act and the question goes to chat.
