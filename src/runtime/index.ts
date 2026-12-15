@@ -855,25 +855,18 @@ export function createAgentRuntime(dependencies: {
             finalDelivered = true;
             scheduleCompleted = reply.scheduleCompleted === true;
           }
+          const taskAction =
+            name === 'task' ? (params as { action?: unknown } | null)?.action : undefined;
           if (
             name === 'share_file' ||
-            (name === 'task' &&
-              ['finish', 'stop', 'update'].includes(
-                String((params as { action?: unknown } | null)?.action),
-              ))
+            taskAction === 'finish' ||
+            taskAction === 'stop' ||
+            taskAction === 'update'
           )
             taskRecorded = true;
-          if (
-            name === 'send_message' ||
-            name === 'create_audio' ||
-            (name === 'task' &&
-              ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action)))
-          )
-            reported = true;
-          if (
-            name === 'task' &&
-            ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action))
-          ) {
+          if (name === 'send_message' || name === 'create_audio') reported = true;
+          if (taskAction === 'start' || taskAction === 'reply') {
+            if (taskAction === 'reply' || !context.scheduledRun) reported = true;
             taskStartRevision = revision;
             const request = (params as { request?: unknown }).request;
             owed = owed.filter((owedId) => owedId !== request);

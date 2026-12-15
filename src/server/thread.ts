@@ -223,6 +223,7 @@ function scheduleDelayedWake(threadId: string, startAfter: Date) {
 export type TurnSource = 'user' | 'schedule' | 'event' | 'resume' | 'task';
 export const ownerStarted = (turn = 'u') => `${turn}.source IN ('user','task','resume')`;
 export interface TurnRef {
+  scheduledRun?: boolean;
   threadId: string;
   turnId: string;
   browserId?: string;
@@ -3268,7 +3269,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           const sourcePrompt =
             bound && burst.length > 1 && bound === burst.at(-1) ? initialPrompt : undefined;
           return dependencies.task!(
-            ref,
+            scheduledRun ? { ...ref, scheduledRun } : ref,
             input,
             bound,
             prior?.id,

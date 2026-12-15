@@ -627,7 +627,8 @@ export function createTasks(options: {
             ).rows[0]
           : undefined;
       const startMessage = request.message ?? request.now ?? request.title;
-      const messageId = current.proactive
+      const silentStart = current.proactive || turn.scheduledRun;
+      const messageId = silentStart
         ? null
         : prior && resemblesTaskAcknowledgement(prior.text, startMessage, priorHandoff)
           ? prior.id
