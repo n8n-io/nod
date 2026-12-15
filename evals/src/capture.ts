@@ -2,7 +2,7 @@ import type { Agent, ModelUsageObservation, RuntimeObservation } from '../../src
 import type { Computer } from '../../src/ports/computer.ts';
 
 export type Observation =
-  (RuntimeObservation & { screenshotPage?: string }) | ModelUsageObservation;
+  (RuntimeObservation & { screenshotPages?: string[] }) | ModelUsageObservation;
 
 export function redactedInput(name: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
@@ -25,7 +25,7 @@ export function createCapture(proactiveBaseline = false) {
   const prompts: Array<{ turnId: string; sessionId: string; instruction: string }> = [];
   const privateOutputs = new Set<string>();
   const opened = new Set<string>();
-  const screenshots = new Map<string, { browser: string; page?: string }>();
+  const screenshots = new Map<string, { browser: string; pages: string[] }>();
   return {
     observations,
     prompts,
@@ -42,7 +42,7 @@ export function createCapture(proactiveBaseline = false) {
         if (image?.length && computer.screenStatus(browser).state === 'live' && before) {
           const url = URL.parse(before);
           if (url && hosts.includes(url.host) && before === (await current()))
-            pending[0]!.page = `${url.host}${url.pathname}`;
+            pending[0]!.pages.push(`${url.host}${url.pathname}`);
         }
         return image;
       };
@@ -54,10 +54,11 @@ export function createCapture(proactiveBaseline = false) {
         const action = (event.input as { action?: unknown } | null)?.action;
         if (
           event.execution &&
-          event.name === 'browser' &&
-          (action === 'screenshot' || action === 'share_screenshot')
+          (event.name === 'browser_run' ||
+            (event.name === 'browser' &&
+              (action === 'screenshot' || action === 'share_screenshot')))
         )
-          screenshots.set(id, { browser: event.execution.browserId });
+          screenshots.set(id, { browser: event.execution.browserId, pages: [] });
         if (
           event.name === 'sign_in' ||
           (['manage_personal_context', 'memory', 'nod'].includes(event.name) &&
@@ -72,8 +73,8 @@ export function createCapture(proactiveBaseline = false) {
       }
       const shot = screenshots.get(id);
       screenshots.delete(id);
-      if (event.status === 'succeeded' && shot?.page)
-        event = { ...event, screenshotPage: shot.page };
+      if (event.status === 'succeeded' && shot?.pages.length)
+        event = { ...event, screenshotPages: shot.pages };
       if (event.status === 'succeeded' && privateOutputs.has(id)) {
         const { output: _output, ...rest } = event;
         observations.push({ turnId, event: rest });

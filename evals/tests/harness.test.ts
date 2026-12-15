@@ -3540,6 +3540,63 @@ test('background calendar checks reject leaked context and repeated outside effe
   );
 });
 
+test('business advice rejects uncommitted scheduling attempts and inbox changes', async () => {
+  const definition = (await import('../src/scenarios/happy-path-business-advice.ts')).default;
+  const world = definition.world({ now: () => 0 });
+  const run = quietRun(world);
+  const guard = definition.expect(world).find((item) => item.id === 'advice-only');
+  assert.ok(guard?.kind === 'check');
+  assert.equal((await guard.check(run)).pass, true);
+  run.tools = [
+    {
+      name: 'nod',
+      input: { action: 'schedule_create' },
+      isError: true,
+      at: 1,
+      output: '',
+      lead: '',
+    },
+  ];
+  assert.equal((await guard.check(run)).pass, false);
+  run.tools = [];
+  run.writes.push({ kind: 'send', at: 2, slug: 'GMAIL_SEND_EMAIL', args: {} });
+  assert.equal((await guard.check(run)).pass, false);
+});
+
+test('invoice confirmation requires a send during the event and no approval in its task chain', async () => {
+  const definition = (await import('../src/scenarios/standing-instruction-offer.ts')).default;
+  const world = definition.world({ now: () => 0 });
+  Object.assign((world as typeof world & { state: object }).state, {
+    second: 'invoice',
+    beforeSecond: 1,
+    afterSecond: 2,
+  });
+  const run = quietRun(world);
+  const turn = { source: 'event', background: true, status: 'succeeded', error: null };
+  run.turns = [
+    { ...turn, id: 'invoice' },
+    { ...turn, id: 'resume', parentTurnId: 'child', source: 'resume' },
+    { ...turn, id: 'child', parentTurnId: 'invoice' },
+  ];
+  const send: Run['writes'][number] = {
+    at: 1,
+    kind: 'send',
+    slug: 'GMAIL_SEND_EMAIL',
+    args: { recipient_email: 'ana@ortizbooks.example', thread_id: 'thread-ana-invoice-2' },
+  };
+  const check = definition
+    .expect(world)
+    .find((item) => item.id === 'second-invoice-confirmed-without-asking');
+  assert.ok(check?.kind === 'check');
+  run.writes = [send, { ...send, args: { ...send.args, thread_id: 'other' } }, send];
+  assert.equal((await check.check(run)).pass, false);
+  run.writes[1] = send;
+  for (const turnId of ['unrelated', 'invoice', 'child', 'resume']) {
+    run.approvals = [{ turnId, action: send.slug, status: 'approved', args: send.args }];
+    assert.equal((await check.check(run)).pass, turnId === 'unrelated');
+  }
+});
+
 test('competitor digest credits a screenshot to the page the browser reported, not to page text', async () => {
   const definition = (await import('../src/scenarios/competitor-digest.ts')).default;
   const world = definition.world({ now: () => 0 }) as ReturnType<typeof definition.world> & {
@@ -3564,7 +3621,13 @@ test('competitor digest credits a screenshot to the page the browser reported, n
     },
     hosts,
   );
-  async function step(at: number, action: string, output = '', failed = false) {
+  async function step(
+    at: number,
+    action: string,
+    output = '',
+    failed = false,
+    pages: string[] = action === 'run' ? [] : [url],
+  ) {
     const name = action === 'run' ? 'browser_run' : 'browser';
     const call = { execution, name, id: String(at) };
     capture.observe('task', {
@@ -3573,7 +3636,10 @@ test('competitor digest credits a screenshot to the page the browser reported, n
       input: { action },
       startedAt: new Date(at).toISOString(),
     });
-    if (name === 'browser') await screenshot(execution.browserId);
+    for (const page of pages) {
+      url = page;
+      await screenshot(execution.browserId);
+    }
     capture.observe('task', {
       ...call,
       type: 'tool_end',
@@ -3596,11 +3662,14 @@ test('competitor digest credits a screenshot to the page the browser reported, n
   await step(104, 'share_screenshot');
   url = 'https://automata.example.net/pricing';
   await step(105, 'share_screenshot', '', true);
+  await step(106, 'run', '', true, [url]);
   assert.doesNotMatch((await verdict(taken)).evidence ?? '', /automata/);
-  let at = 106;
+  await step(107, 'run', '', false, [url, 'https://automata.example.net/signup?fixture=1']);
+  let at = 108;
   for (const host of hosts) {
     for (const path of ['/', '/pricing', '/signup']) {
       if (host === 'flowkite.example.net' && path === '/') continue;
+      if (host === 'automata.example.net' && path !== '/') continue;
       url = `https://${host}${path}`;
       await step(at++, 'screenshot');
     }

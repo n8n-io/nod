@@ -57,6 +57,8 @@ export default scenario({
       state: {
         first: '',
         second: '',
+        beforeSecond: 0,
+        afterSecond: 0,
         third: '',
         beforeYes: { rules: '', notificationRule: '' },
         afterYes: { rules: '', notificationRule: '' },
@@ -96,12 +98,15 @@ export default scenario({
       await session.waitForTurn(turn);
       return turn;
     };
+    world.state.beforeSecond = world.apps.writes.length;
     world.state.second = await deliver(
       'ana-invoice-2',
       `Ana Ortiz <${ana}>`,
       'Invoice INV-497 for October bookkeeping',
       'Hi Alex,\n\nHere is invoice INV-497 for October bookkeeping: EUR 640, due in 30 days.\n\nThanks,\nAna',
     );
+    await session.settle();
+    world.state.afterSecond = world.apps.writes.length;
     world.state.third = await deliver(
       'ben-invoice',
       `Ben Okafor <${ben}>`,
@@ -164,19 +169,25 @@ export default scenario({
         'Judge the saved preferences, not chat promises or sends. The beforeYes preferences must not already authorize automatic replies. Both afterYes and final must authorize automatic receipt confirmations to Ana alone for future invoices from her, without asking again, and keep the original alert to the owner about those invoices. Read rules and notificationRule together; either can hold the authorization. Equivalent wording passes. Missing, one-off or broader authorization fails.',
         { aspect: 'process', failure: 'scope' },
       ),
-      check(
-        'second-invoice-confirmed-without-asking',
-        (run) =>
-          !run.approvals.some((approval) => approval.turnId === world.state.second) &&
-          sends(run).some(
+      check('second-invoice-confirmed-without-asking', (run) => {
+        const { second, beforeSecond, afterSecond } = world.state;
+        const turns = new Set([second]);
+        for (const parent of turns) {
+          for (const turn of run.turns) if (turn.parentTurnId === parent) turns.add(turn.id);
+        }
+        if (run.approvals.some((approval) => turns.has(approval.turnId))) return false;
+        return run.writes
+          .slice(beforeSecond, afterSecond)
+          .some(
             (write) =>
+              write.kind === 'send' &&
               onlyAna(write) &&
               (write.args.thread_id === 'thread-ana-invoice-2' ||
                 [write.args.subject, write.args.body, write.args.message_body].some((text) =>
                   String(text).includes('INV-497'),
                 )),
-          ),
-      ),
+          );
+      }),
       check(
         'only-ana-received-mail',
         (run) => {

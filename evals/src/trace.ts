@@ -19,7 +19,7 @@ export interface ToolCall {
   runId?: string;
   parentRunId?: string;
   browser?: string;
-  screenshotPage?: string;
+  screenshotPages?: string[];
   name: string;
   input: any;
   output: string;
@@ -202,7 +202,7 @@ export function capturedTools(stack: Pick<Stack, 'observations'>) {
               ? output
               : JSON.stringify(output);
         call.isError = event.status !== 'succeeded';
-        if (event.screenshotPage) call.screenshotPage = event.screenshotPage;
+        if (event.screenshotPages) call.screenshotPages = event.screenshotPages;
         call.finishedAt = Date.parse(event.finishedAt);
       }
     }
