@@ -1190,6 +1190,7 @@ export function createAgentRuntime(dependencies: {
         ]
           .filter(
             (tool) =>
+              (!turn.execution.parentRunId || !parentTools.has(tool.name)) &&
               (tool.name !== 'bot' || !context.background || Boolean(context.taskContext)) &&
               (!context.proactivity ||
                 ['read_source', 'proactive_issue', 'memory', 'task', 'ask_user'].includes(
@@ -1496,13 +1497,11 @@ export function createAgentRuntime(dependencies: {
                 browsed = true;
               },
               childProgress,
-            )
-              .filter((tool) => !parentTools.has(tool.name))
-              .map((tool) => ({
-                ...tool,
-                execute: (params, options) =>
-                  runChildTool(tool.name, () => tool.execute(params, options)),
-              })),
+            ).map((tool) => ({
+              ...tool,
+              execute: (params, options) =>
+                runChildTool(tool.name, () => tool.execute(params, options)),
+            })),
             workspace: { ...childWorkspace, path: childPath },
             timeZone: context.timeZone,
             runTool: (name, params, run, options) =>

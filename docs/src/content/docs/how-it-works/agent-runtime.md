@@ -286,7 +286,9 @@ Nod gives the model a short description of the cards for `send_message` and `ask
 
 Each model request includes the active system prompt, tools and session history. The provider can reuse a matching prefix from its prompt cache. Building a prompt once does not remove it from later requests.
 
-Helpers get short research instructions. They share the same owner context and connected tool definitions for the turn. Each helper gets its own directory and brief after the common text. The working directory for tool calls stays separate. Within a Pi session, Nod reuses a tool schema only while its definition is unchanged.
+Helpers get short research instructions. Nod sends the instructions and owner context before each helper’s directory and brief. On the OpenAI Responses and Anthropic APIs, Nod can mark the end of the shared owner context for cache reuse. Each helper keeps its own working directory.
+
+Nod prepares the connected tool definitions once per turn. The parent and helpers reuse the checked schemas for that catalog. Within each Pi session, Nod also reuses the provider’s form of each schema. A changed schema needs a new check. After a call to `nod_browser` or `browser_run`, Nod makes the other browser tools available for the next step. It only adds tools that the session can use. Compact sessions load one tool at a time.
 
 Nod puts common tools and instructions first. The part that changes with the work follows. For example, a task that starts in chat can reuse the instructions for reading sources. It gets its own workspace path and only the tools available to that task.
 

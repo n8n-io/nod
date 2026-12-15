@@ -3988,6 +3988,56 @@ test('sibling Pi sessions share the initial context and keep separate briefs and
   }
 });
 
+test('providers receive the helper instructions and shared owner context before the private brief', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-helper-cache-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const requests: Array<Record<string, any>> = [];
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return Response.json({ error: { message: 'Synthetic stop' } }, { status: 422 });
+  });
+  const ownerContext = 'Synthetic owner context.';
+  const systemPrompt = 'Synthetic shared instructions.';
+  for (const [provider, id] of [
+    ['openai', 'gpt-6.2-sol'],
+    ['anthropic', 'claude-opus-5-5'],
+  ] as const) {
+    const credentials = await access(provider, id);
+    const agent = createPiAgent({
+      provider,
+      sessionRoot: directory,
+      resolve: async () => credentials,
+    });
+    t.after(() => agent.dispose());
+    const session = await agent.open({
+      ...fakeExecution(randomUUID()),
+      ...sandbox,
+      ephemeral: true,
+      systemPrompt,
+      ownerContext,
+      tools: [],
+      shouldStop: () => false,
+      onEvent() {},
+    });
+    t.after(() => session.dispose());
+    await session.prompt('Synthetic private brief.', []);
+    const body = requests.shift()!;
+    const messages = body.input ?? body.messages;
+    const at = messages.findIndex((message: any) => message.role === 'user');
+    const instructions = JSON.stringify(body.system ?? messages.slice(0, at));
+    assert.ok(instructions.includes(systemPrompt));
+    assert.ok(!instructions.includes(sandbox.workspace.path));
+    const first = messages[at].content[0];
+    assert.equal(first.text, ownerContext);
+    assert.equal(messages[at + 1].content[0].text, 'Synthetic private brief.');
+    if (provider === 'openai') assert.equal(first.prompt_cache_breakpoint.mode, 'explicit');
+    else {
+      assert.equal(first.cache_control.type, 'ephemeral');
+      assert.ok(JSON.stringify(body).split('"cache_control"').length - 1 <= 4);
+    }
+  }
+});
+
 test('a subagent returns partial findings when capped at its step limit', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-delegate-cap-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -8801,6 +8851,14 @@ test('a browser tool or a guide loads the tools that go with it', async (t) => {
   const url = 'https://people.example.test/in/synthetic';
   const browsing = { tools: browserTools, loads: ['sign_in', 'pay'] };
   for (const { calls, tools, loads } of [
+    {
+      tools: [...browserTools, 'browser_run'],
+      loads: ['nod_browser', 'sign_in', 'pay'],
+      calls: [
+        ['nod_tool_search', { query: 'browser_run', limit: 1 }],
+        ['browser_run', { code: 'return await page.title()' }],
+      ],
+    },
     {
       ...browsing,
       calls: [

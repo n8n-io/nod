@@ -289,20 +289,13 @@ export function compactHistory(history: RuntimeContext['history']) {
 function mcpContext(catalog: ReturnType<typeof mcpToolNames>, compact = false) {
   if (!catalog.length) return '';
   let budget = compact ? 0 : 150;
-  const lines = catalog.map(({ server, namespace, tools }) => {
+  const lines = catalog.map(({ server, namespace, tools, revision }) => {
     let index = '';
     if (tools.length && tools.length <= budget) {
       budget -= tools.length;
       const prefix = `mcp__${namespace}__`;
-      index = `; tools: ${tools
-        .map(({ name }) => name.slice(prefix.length))
-        .sort()
-        .join(' ')}`;
+      index = `; tools: ${tools.map(({ name }) => name.slice(prefix.length)).join(' ')}`;
     }
-    const revision = createHash('sha256')
-      .update(server.instructions ?? '')
-      .digest('hex')
-      .slice(0, 12);
     return `${server.name} (${server.accountName}): mcp__${namespace}__<tool>, ${tools.length} tools${index}; skills read mcp__${namespace}; guide revision ${revision}`;
   });
   const guide = compact

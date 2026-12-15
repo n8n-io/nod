@@ -8,7 +8,7 @@ import {
   type TSchema,
 } from '@sinclair/typebox';
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { answerChoiceInputSchema, answerChoicesSchema } from '../shared/answer-choices.ts';
 import {
   flightItems,
@@ -169,7 +169,7 @@ function defineTool<const N extends string, P extends TSchema>(
   description: string,
   parameters: P,
   eager = false,
-  companions: readonly string[] = [],
+  companions?: readonly string[],
 ) {
   return {
     name,
@@ -1137,6 +1137,10 @@ export function mcpToolNames(servers: NonNullable<RuntimeContext['mcpServers']>)
     .map(({ server, namespace }) => ({
       server,
       namespace,
+      revision: createHash('sha256')
+        .update(server.instructions ?? '')
+        .digest('hex')
+        .slice(0, 12),
       tools: server.tools
         .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
         .map((tool) => {

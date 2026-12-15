@@ -45,7 +45,7 @@ import { audioContext, audioEntries, audioMessage, readsNativeAudio } from './au
 import { modelFailure, modelRequestError, piModelTrace, recordPiModelCall } from './traces.ts';
 import type { ModelTraces } from '../../ports/traces.ts';
 import type { ModelAccess } from '../../ports/models.ts';
-import type { Agent, AgentEvent, AgentToolResult } from '../../ports/agent.ts';
+import type { Agent, AgentEvent, AgentTool, AgentToolResult } from '../../ports/agent.ts';
 import {
   closeInterruptedCalls,
   completeAssistantMessage,
@@ -159,6 +159,7 @@ function webParameters<T>(schema: T): T {
 }
 
 const openSchema = { type: 'object', additionalProperties: true };
+const providerToolName = (name: string) => (name === 'browser' ? 'nod_browser' : name);
 const asideCard = 'nodCard';
 
 function setCardAside(args: unknown) {
@@ -187,6 +188,15 @@ function validPatterns(value: unknown): unknown {
       return [[key, validPatterns(item)]];
     }),
   );
+}
+
+function schemaCache(convert: (schema: unknown) => unknown) {
+  const schemas = new Map<string, unknown>();
+  return (schema: unknown) => {
+    const key = JSON.stringify(schema);
+    if (!schemas.has(key)) schemas.set(key, convert(schema));
+    return schemas.get(key) as ToolDefinition['parameters'];
+  };
 }
 
 function toolSchema(schema: unknown) {
@@ -405,22 +415,24 @@ function singleDeferredName(pi: ExtensionAPI, query: string) {
 }
 
 function systemContext(pi: ExtensionAPI, helper: boolean) {
-  const schemas = new Map<string, unknown>();
-  pi.on('context_with_system', ({ messages }) => ({
-    messages: messages.map((message) => {
+  const parameters = schemaCache(providerToolSchema);
+  pi.on('context_with_system', ({ messages }) => {
+    const view = messages.map((message) => {
       if (message.role !== 'system') return message;
-      const toolsAdded = message.toolsAdded?.map((tool) => {
-        const key = JSON.stringify(tool.parameters);
-        if (!schemas.has(key)) schemas.set(key, providerToolSchema(tool.parameters));
-        return { ...tool, parameters: schemas.get(key) as typeof tool.parameters };
-      });
+      const toolsAdded = message.toolsAdded?.map((tool) => ({
+        ...tool,
+        parameters: parameters(tool.parameters),
+      }));
       if (helper && message.sections?.cwd) {
         const { cwd: _, ...sections } = message.sections;
         return { ...message, sections, toolsAdded };
       }
       return { ...message, toolsAdded };
-    }),
-  }));
+    });
+    if (helper && view[1]?.role === 'system' && isOwnerContext(view[0]!))
+      [view[0], view[1]] = [view[1], view[0]!];
+    return { messages: view };
+  });
 }
 
 function screenPixels(image: { mimeType: string; data: string }) {
@@ -626,6 +638,16 @@ export function createPiAgent(options: {
 }): Agent {
   configureWebAccess(options.configRoot ?? join(tmpdir(), 'nod-pi'));
   const promptCache = ownerPromptCache();
+  const catalogs = new WeakMap<object, ReturnType<typeof schemaCache>>();
+  const parameters = (tool: AgentTool) => {
+    if (!tool.deferred) return tool.parameters as ToolDefinition['parameters'];
+    let convert = catalogs.get(tool.deferred);
+    if (!convert) {
+      convert = schemaCache(toolSchema);
+      catalogs.set(tool.deferred, convert);
+    }
+    return convert(tool.parameters);
+  };
   const active = new Map<
     Awaited<ReturnType<typeof createAgentSession>>['session'],
     () => Promise<void>
@@ -689,6 +711,7 @@ export function createPiAgent(options: {
       const runtimeOptions: Parameters<typeof createPiModelRuntime>[1] = {
         automatic: input.automatic,
         sharedSystemPrompt: input.sharedSystemPrompt,
+        helperContext: ephemeral ? () => input.ownerContext : undefined,
         trace:
           traces &&
           ((call) =>
@@ -922,12 +945,18 @@ export function createPiAgent(options: {
         startRequest(manager);
       }
       const sandboxTools = input.restricted ? [] : createSandbox(input.workspace, input.timeZone);
+      const byName = new Map(input.tools.map((tool) => [tool.name, tool]));
+      const activate = (names: string[]) => {
+        if (!activation || !names.length) return;
+        const active = new Set(activation.getActiveTools());
+        const count = active.size;
+        for (const name of names) active.add(name);
+        if (active.size > count) activation.setActiveTools([...active]);
+      };
       const compactTools = [
         ...sandboxTools.map((tool) => tool.name),
         'nod_tool_search',
-        ...['apps', 'send_message'].filter((name) =>
-          input.tools.some((tool) => tool.name === name),
-        ),
+        ...['apps', 'send_message'].filter((name) => byName.has(name)),
       ];
       const tools: ToolDefinition[] = [
         ...sandboxTools.map((definition): ToolDefinition => ({
@@ -965,12 +994,10 @@ export function createPiAgent(options: {
           },
         })),
         ...input.tools.map((tool): ToolDefinition => ({
-          name: tool.name === 'browser' ? 'nod_browser' : tool.name,
+          name: providerToolName(tool.name),
           label: tool.name.replaceAll('_', ' '),
           description: tool.description,
-          parameters: (tool.deferred
-            ? toolSchema(tool.parameters)
-            : tool.parameters) as ToolDefinition['parameters'],
+          parameters: parameters(tool),
           ...((!input.restricted && !tool.eager) || tool.deferred || budget.compact
             ? {
                 exposure: 'deferred' as const,
@@ -995,15 +1022,13 @@ export function createPiAgent(options: {
                 : prepared;
             const started = early.get(id);
             early.delete(id);
-            const active = activation?.getActiveTools() ?? [];
-            const companions =
-              typeof tool.companions === 'function'
-                ? tool.companions(args as Record<string, unknown>)
-                : tool.companions;
-            const missing = (budget.compact ? [] : (companions ?? [])).filter(
-              (name) => !active.includes(name) && input.tools.some((item) => item.name === name),
-            );
-            if (missing.length) activation?.setActiveTools([...active, ...missing]);
+            if (!budget.compact && tool.companions) {
+              const names =
+                typeof tool.companions === 'function'
+                  ? tool.companions(args as Record<string, unknown>)
+                  : tool.companions;
+              activate(names.filter((name) => byName.has(name)).map(providerToolName));
+            }
             return {
               ...(await boundedOutput(
                 tool.name,
@@ -1020,6 +1045,7 @@ export function createPiAgent(options: {
           },
         })),
       ];
+      const definitions = new Map(tools.map((tool) => [tool.name, tool]));
       const guided = new Set<string>();
       const deferred =
         !input.restricted || budget.compact || input.tools.some((tool) => tool.deferred);
@@ -1092,9 +1118,7 @@ export function createPiAgent(options: {
                               ],
                             };
                           const guides = (loaded ?? []).flatMap((name) => {
-                            const deferred = input.tools.find(
-                              (tool) => tool.name === name,
-                            )?.deferred;
+                            const deferred = byName.get(name)?.deferred;
                             if (!deferred?.guide || guided.has(deferred.namespace)) return [];
                             guided.add(deferred.namespace);
                             return [{ type: 'text' as const, text: deferred.guide }];
@@ -1372,7 +1396,7 @@ export function createPiAgent(options: {
         ),
       ];
 
-      if (input.tools.some((tool) => tool.name === 'browser'))
+      if (byName.has('browser'))
         guidelines.push(
           'Use nod_browser for browser calls. In older procedures, browser means this tool.',
         );
@@ -1524,9 +1548,10 @@ export function createPiAgent(options: {
       const startEarly = (message: AssistantMessage, index: number) => {
         const call = message.content[index];
         if (call?.type !== 'toolCall' || early.has(call.id)) return;
-        const tool = input.tools.find((item) => item.early && item.name === call.name);
-        const definition = tools.find((item) => item.name === call.name);
-        if (!tool || !definition || !activation?.getActiveTools().includes(call.name)) return;
+        const tool = byName.get(call.name);
+        const definition = definitions.get(call.name);
+        if (!tool?.early || !definition || !activation?.getActiveTools().includes(call.name))
+          return;
         const earlier = message.content
           .slice(0, index)
           .filter(
@@ -1703,26 +1728,14 @@ export function createPiAgent(options: {
           }
         }
         if (event.type === 'message_end' && event.message.role === 'assistant') {
-          const activeNow = activation?.getActiveTools() ?? [];
-          const missingDeferred = [
-            ...new Set(
-              event.message.content
-                .filter((part) => part.type === 'toolCall')
-                .map((part) => part.name)
-                .filter(
-                  (name) =>
-                    !activeNow.includes(name) &&
-                    tools.some((tool) => tool.name === name && tool.exposure === 'deferred'),
-                ),
+          const calls = event.message.content.filter((part) => part.type === 'toolCall');
+          activate(
+            calls.flatMap(({ name }) =>
+              definitions.get(name)?.exposure === 'deferred' ? [name] : [],
             ),
-          ];
-          if (missingDeferred.length)
-            activation?.setActiveTools([...activeNow, ...missingDeferred]);
-          const overflow = isContextOverflow(event.message, model.contextWindow);
-          toolCallCount = Math.max(
-            1,
-            event.message.content.filter((part) => part.type === 'toolCall').length,
           );
+          const overflow = isContextOverflow(event.message, model.contextWindow);
+          toolCallCount = Math.max(1, calls.length);
           const sent =
             event.message.usage.input +
             event.message.usage.cacheRead +
