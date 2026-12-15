@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { bundledApps, appAccessPath, type BundledApp } from './app-catalog.ts';
 import { appRequestUrl, appRequestHeaders } from './app-requests.ts';
 import { appEnvironmentNameSchema, appDefinitionSchema } from '../shared/app-definitions.ts';
+import { httpsDomain } from '../shared/managed-callback.ts';
 import { appAccessSchema } from './app-access.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -9,6 +10,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   DiscoveredSignInRequired,
+  publicClientMetadata,
   type DiscoveredCatalog,
   type DiscoveredTool,
   type DiscoveredOAuth,
@@ -218,6 +220,11 @@ export async function createDiscoveredConnections(
 ) {
   const owner = options.ownerId;
   const apps = options.apps ?? bundledApps;
+  const callback = new URL('/api/apps/callback', options.baseUrl);
+  if (callback.hostname === 'localhost') callback.hostname = '127.0.0.1';
+  const clientDocument = httpsDomain(callback)
+    ? new URL('/oauth/client-metadata.json', callback)
+    : undefined;
   function connection(path: AccessPath): AnalyticsConnection {
     return {
       connection_method: path.kind,
@@ -508,6 +515,7 @@ export async function createDiscoveredConnections(
     const parsed = z
       .object({
         instanceUrl: z.string().trim().min(3).max(2048),
+        clientId: z.string().trim().min(1).max(500).optional(),
         token: z.string().trim().min(8).max(8192).optional(),
         returnTo: z.enum(['apps', 'onboarding', 'window', 'desktop']).optional(),
       })
@@ -602,7 +610,7 @@ export async function createDiscoveredConnections(
     try {
       return parsed.token
         ? await complete(id, { token: parsed.token, accountName: url.host })
-        : await beginOAuth(id, { returnTo: parsed.returnTo });
+        : await beginOAuth(id, { returnTo: parsed.returnTo, clientId: parsed.clientId });
     } catch (cause) {
       await pool.query(
         `UPDATE discovered_connection_proposals SET paths='[]'::jsonb,oauth_status=NULL,oauth_error=NULL,oauth_state_hash=NULL
@@ -612,13 +620,14 @@ export async function createDiscoveredConnections(
       if (
         cause instanceof DiscoveredConnectionError &&
         cause.statusCode < 500 &&
-        cause.statusCode !== 409
+        cause.statusCode !== 409 &&
+        cause.statusCode !== 422
       )
         throw cause;
       const detail = cause instanceof Error ? cause.message : 'The MCP setup failed.';
       throw error(
         `${unreachable} ${parsed.token ? String(redact(detail, parsed.token)) : detail}`,
-        502,
+        422,
       );
     }
   }
@@ -667,13 +676,24 @@ export async function createDiscoveredConnections(
       return addressProposal(service, undefined, connectionId, returnTo);
     const { id, name } = await create(official(service, connectionId), undefined, returnTo);
     const server = apps.get(service)!;
-    const access = appAccessPath(server);
-    return {
-      name,
-      ...(server.auth === 'oauth' && !('clientIdRequired' in access && access.clientIdRequired)
-        ? await beginOAuth(id, { returnTo })
-        : { url: `/apps?connect=${id}` }),
-    };
+    const setup = { name, url: `/apps?connect=${id}` };
+    if (server.auth !== 'oauth' || (server.kind === 'http' && server.clientIdRequired))
+      return setup;
+    try {
+      return { name, ...(await beginOAuth(id, { returnTo })) };
+    } catch (cause) {
+      if (
+        server.kind !== 'mcp' ||
+        !(cause instanceof DiscoveredConnectionError) ||
+        cause.statusCode !== 422
+      )
+        throw cause;
+      await pool.query(
+        'UPDATE discovered_connection_proposals SET oauth_error=$3 WHERE id=$1 AND owner_id=$2 AND oauth_status IS NULL',
+        [id, owner, cause.message],
+      );
+      return setup;
+    }
   }
   async function abandonSetup(linkHash: string, reason: 'cancelled' | 'unavailable' | 'unknown') {
     const abandoned = await transaction(async (client) => {
@@ -885,11 +905,6 @@ export async function createDiscoveredConnections(
       throw error;
     }
   }
-  function callbackUrl() {
-    const callback = new URL('/api/apps/callback', options.baseUrl);
-    if (callback.hostname === 'localhost') callback.hostname = '127.0.0.1';
-    return callback.href;
-  }
   async function beginOAuth(id: string, input: unknown, expectedStateHash?: string) {
     const { clientId, returnTo, restart, restartAttempt } = z
       .object({
@@ -911,8 +926,7 @@ export async function createDiscoveredConnections(
     let authorizationFailed = false;
     let authorizationError: unknown;
     try {
-      const result = await transaction(async (client) => {
-        const pending = await proposal(id, client, true);
+      const checkState = (pending: ProposalRow) => {
         if (
           (expectedStateHash && pending.oauth_state_hash !== expectedStateHash) ||
           (suppliedStateHash !== undefined && pending.oauth_state_hash !== suppliedStateHash)
@@ -925,6 +939,11 @@ export async function createDiscoveredConnections(
           throw error('This app is already connected.', 409);
         if (pending.oauth_status === 'completing')
           throw error('Sign-in is finishing. Wait a moment.', 409);
+        return path;
+      };
+      const prepared = await transaction(async (client) => {
+        const pending = await proposal(id, client, true);
+        const path = checkState(pending);
         let saved: { url?: string; attempt?: string; clientId?: string } | undefined;
         if (pending.oauth_state_hash) {
           saved = JSON.parse((await options.grantVault.read(pending.id, client)).value);
@@ -937,39 +956,57 @@ export async function createDiscoveredConnections(
                 [pending.id, owner, returnTo],
               );
             return {
-              url: saved.url,
-              ...(typeof saved.attempt === 'string' &&
-              /^[A-Za-z0-9_-]{43}$/.test(saved.attempt) &&
-              createHash('sha256').update(saved.attempt).digest('hex') === pending.oauth_state_hash
-                ? { attempt: saved.attempt }
-                : {}),
-            };
+              reused: {
+                url: saved.url,
+                ...(typeof saved.attempt === 'string' &&
+                /^[A-Za-z0-9_-]{43}$/.test(saved.attempt) &&
+                createHash('sha256').update(saved.attempt).digest('hex') ===
+                  pending.oauth_state_hash
+                  ? { attempt: saved.attempt }
+                  : {}),
+              },
+            } as const;
           }
         }
         const selectedClientId = clientId ?? saved?.clientId;
         if (path.clientIdRequired && !selectedClientId) throw error('Enter the client ID.');
-        attempt = pending;
-        const state = randomBytes(32).toString('base64url');
-        let started: Awaited<ReturnType<DiscoveredOAuth['begin']>>;
-        try {
-          started = await via(path).oauth.begin(
-            path.endpoint,
-            callbackUrl(),
-            state,
-            path.scope,
-            selectedClientId,
-            path.kind === 'http' ? path.oauth : undefined,
-          );
-        } catch (cause) {
-          authorizationFailed = true;
-          authorizationError = cause;
-          const reason =
-            (cause instanceof Error && (cause.message || Object(cause).errorCode)) || String(cause);
-          throw error(
-            `The service sign-in could not start: ${redactSecretText(String(reason)).slice(0, 500)}`,
-            502,
-          );
-        }
+        return {
+          pending,
+          path,
+          selectedClientId,
+          priorStateHash: pending.oauth_state_hash ?? null,
+        } as const;
+      }, pool);
+      if ('reused' in prepared) return prepared.reused;
+      attempt = prepared.pending;
+      const state = randomBytes(32).toString('base64url');
+      let started: Awaited<ReturnType<DiscoveredOAuth['begin']>>;
+      try {
+        started = await via(prepared.path).oauth.begin(
+          prepared.path.endpoint,
+          callback.href,
+          state,
+          prepared.path.scope,
+          prepared.selectedClientId,
+          prepared.path.kind === 'http'
+            ? { kind: 'http', metadata: prepared.path.oauth }
+            : { kind: 'mcp', clientMetadataUrl: clientDocument?.href },
+        );
+      } catch (cause) {
+        authorizationFailed = true;
+        authorizationError = cause;
+        const reason =
+          (cause instanceof Error && (cause.message || Object(cause).errorCode)) || String(cause);
+        throw error(
+          `The service sign-in could not start: ${redactSecretText(String(reason).replaceAll('\0', '')).slice(0, 500)}`,
+          422,
+        );
+      }
+      const result = await transaction(async (client) => {
+        const pending = await proposal(id, client, true);
+        checkState(pending);
+        if ((pending.oauth_state_hash ?? null) !== prepared.priorStateHash)
+          throw error('This sign-in changed. Use the newest window or try again.', 409);
         const updated = await client.query(
           `UPDATE discovered_connection_proposals
          SET account_name=$3,oauth_state_hash=$4,oauth_status='pending',oauth_error=NULL,link_hash=$5,callback_return_to=$6
@@ -990,7 +1027,7 @@ export async function createDiscoveredConnections(
             state: started.saved,
             url: started.url,
             attempt: state,
-            ...(selectedClientId ? { clientId: selectedClientId } : {}),
+            ...(prepared.selectedClientId ? { clientId: prepared.selectedClientId } : {}),
           }),
           client,
           new Date(Date.now() + 15 * 60_000),
@@ -1006,12 +1043,13 @@ export async function createDiscoveredConnections(
           step: authorizationFailed ? 'authorize' : 'save',
           error: authorizationFailed ? authorizationError : error,
         });
-        await pool
-          .query(
-            'UPDATE discovered_connection_proposals SET oauth_error=NULL WHERE id=$1 AND owner_id=$2',
-            [attempt.id, owner],
-          )
-          .catch((cause: unknown) => logFailure('connection_reason_clear_failed', cause));
+        if (attempt.oauth_error)
+          await pool
+            .query(
+              'UPDATE discovered_connection_proposals SET oauth_error=NULL WHERE id=$1 AND owner_id=$2 AND oauth_error=$3',
+              [attempt.id, owner, attempt.oauth_error],
+            )
+            .catch((cause: unknown) => logFailure('connection_reason_clear_failed', cause));
       }
       throw error;
     }
@@ -1740,6 +1778,11 @@ export async function createDiscoveredConnections(
     return rows.rows.flatMap((row) => row.paths.map(connection));
   }
   function registerRoutes(app: FastifyInstance) {
+    if (clientDocument)
+      app.get(clientDocument.pathname, async () => ({
+        client_id: clientDocument.href,
+        ...publicClientMetadata(callback.href),
+      }));
     app.patch<{ Params: { service: string } }>('/api/apps/mcp/:service', async (request) => {
       const { service } = request.params;
       if (!manualMcpService.test(service) || apps.has(service))
@@ -1871,9 +1914,16 @@ export async function createDiscoveredConnections(
         oauthError: row.oauth_error ?? undefined,
         authorizationUrl,
         attempt,
-        callbackUrl: row.paths.some((path) => path.kind !== 'cli' && path.clientIdRequired)
-          ? callbackUrl()
-          : undefined,
+        callbackUrl:
+          address ||
+          row.paths.some(
+            (path) =>
+              path.kind !== 'cli' &&
+              path.auth === 'oauth' &&
+              (path.kind === 'mcp' || path.clientIdRequired),
+          )
+            ? callback.href
+            : undefined,
         setupUrl: row.setup_url,
         setupText: row.setup_text,
         paths: row.paths.map((path) =>

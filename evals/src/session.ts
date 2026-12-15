@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { approvalOrder, type Stack } from './stack.ts';
 import type { UserScript } from './scenario.ts';
 import type { Simulator } from './judge.ts';
+import { replyText } from './trace.ts';
 
 export interface Interaction {
   kind:
@@ -18,7 +19,10 @@ export interface Interaction {
 
 export interface Session {
   followUp(): Promise<void>;
-  say(text: string, options?: { attach?: string[]; replyToMessageId?: string }): Promise<void>;
+  say(
+    text: string,
+    options?: { attach?: string[]; replyToMessageId?: string; botId?: string },
+  ): Promise<void>;
   sayTogether(texts: string[]): Promise<void>;
   interruptWhen(first: string, ready: () => Promise<boolean>): Promise<void>;
   sayDuringWithAttachments(first: string, interjection: string, attach: string[]): Promise<void>;
@@ -33,6 +37,7 @@ export interface Session {
   fireSchedules(): Promise<number>;
   event(summary: string, sources?: string[]): Promise<string>;
   waitForTurn(turnId: string): Promise<void>;
+  drainQueue(name: string): Promise<void>;
   settle(): Promise<void>;
   reset(): Promise<void>;
   assistantCount(): Promise<number>;
@@ -76,12 +81,15 @@ export function createSession(options: {
   const answeredRequests = new Set<string>();
   const typedCodes = new Set<string>();
   let threadId: string | undefined;
+  let chatBot: string | undefined;
 
   async function post(path: string, body: unknown, allowed: number[] = []) {
+    const routed =
+      path === '/api/messages' && chatBot ? { ...(body as object), botId: chatBot } : body;
     const response = await stack.request(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(routed),
     });
     const text = await response.text();
     if (!response.ok && allowed.includes(response.status)) return undefined;
@@ -112,12 +120,19 @@ export function createSession(options: {
     const id = await thread();
     let seen = await activity();
     let changed = Date.now();
+    let quietPolls = 0;
     for (;;) {
       const busy = await pool.query(
         "SELECT 1 FROM turns WHERE thread_id=$1 AND status IN ('queued','running') LIMIT 1",
         [id],
       );
-      if (!busy.rowCount) return;
+      if (!busy.rowCount) {
+        quietPolls++;
+        if (quietPolls >= 2) return;
+        await sleep(300);
+        continue;
+      }
+      quietPolls = 0;
       const now = Date.now();
       if (now > deadline) {
         await post('/api/thread/stop', {});
@@ -136,13 +151,37 @@ export function createSession(options: {
     }
   }
 
-  async function lastAssistantText() {
+  const inChat = (botId?: string) => (botId ? { botId } : {});
+
+  async function lastAssistant(chat?: { botId?: string }) {
     const id = await thread();
-    const result = await pool.query(
-      "SELECT text FROM messages WHERE thread_id=$1 AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 1",
-      [id],
-    );
-    return (result.rows[0]?.text as string | undefined) ?? '';
+    const row = (
+      await pool.query(
+        `SELECT text,to_jsonb(m)->>'bot_id' AS bot_id FROM messages m WHERE thread_id=$1 AND role='assistant'
+           AND ($2::boolean OR to_jsonb(m)->>'bot_id' IS NOT DISTINCT FROM $3)
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [id, !chat, chat?.botId ?? null],
+      )
+    ).rows[0];
+    return {
+      text: (row?.text as string | undefined) ?? '',
+      botId: (row?.bot_id as string | null | undefined) ?? undefined,
+    };
+  }
+
+  async function lastReply() {
+    const id = await thread();
+    const rows = (
+      await pool.query(
+        "SELECT text,to_jsonb(m)->'presentation' AS presentation FROM messages m WHERE thread_id=$1 AND role='assistant' ORDER BY created_at DESC, id DESC LIMIT 10",
+        [id],
+      )
+    ).rows;
+    for (const row of rows) {
+      const text = replyText({ text: row.text, presentation: row.presentation });
+      if (text) return text;
+    }
+    return '';
   }
 
   async function credentialForm(text: string) {
@@ -161,6 +200,13 @@ export function createSession(options: {
   }
 
   async function pendingFor(
+    turn: { id: string; waiting_reason: string; handoff?: boolean; bot_id?: string | null },
+    text: string,
+  ) {
+    return { ...(await pendingIn(turn, text)), botId: turn.bot_id ?? undefined };
+  }
+
+  async function pendingIn(
     turn: { id: string; waiting_reason: string; handoff?: boolean },
     text: string,
   ) {
@@ -197,12 +243,12 @@ export function createSession(options: {
     const id = await thread();
     const turn = (
       await pool.query(
-        `SELECT t.id,t.waiting_reason,t.handoff_browser_id IS NOT NULL AS handoff,${stack.waiting('t')} AS waiting FROM turns t WHERE t.thread_id=$1 AND ($2 OR NOT t.background) ORDER BY t.created_at DESC, t.id DESC LIMIT 1`,
+        `SELECT t.id,t.waiting_reason,t.handoff_browser_id IS NOT NULL AS handoff,to_jsonb(t)->>'bot_id' AS bot_id,${stack.waiting('t')} AS waiting FROM turns t WHERE t.thread_id=$1 AND ($2 OR NOT t.background) ORDER BY t.created_at DESC, t.id DESC LIMIT 1`,
         [id, scheduled],
       )
     ).rows[0];
     if (!turn?.waiting) return undefined;
-    return pendingFor(turn, await lastAssistantText());
+    return pendingFor(turn, (await lastAssistant({ botId: turn.bot_id ?? undefined })).text);
   }
 
   async function waitingTask() {
@@ -216,7 +262,7 @@ export function createSession(options: {
            SELECT chain.start, p.parent_turn_id, p.source FROM chain JOIN turns p ON p.id=chain.next
            WHERE chain.source='resume'
          )
-         SELECT t.id,t.waiting_reason,t.handoff_browser_id IS NOT NULL AS handoff FROM turns t
+         SELECT t.id,t.waiting_reason,t.handoff_browser_id IS NOT NULL AS handoff,to_jsonb(t)->>'bot_id' AS bot_id FROM turns t
          WHERE t.id IN (SELECT start FROM chain WHERE source IN ('task','user'))
          ORDER BY t.created_at, t.id LIMIT 1`,
         [id],
@@ -331,6 +377,7 @@ export function createSession(options: {
       await post('/api/messages', {
         text: reply,
         replyToMessageId: pending.approval.confirmation_message_id,
+        ...inChat(pending.botId),
       });
       return true;
     }
@@ -371,6 +418,7 @@ export function createSession(options: {
         await post('/api/messages', {
           text: 'No',
           ...('replyTo' in pending && pending.replyTo ? { replyToMessageId: pending.replyTo } : {}),
+          ...inChat(pending.botId),
         });
         return true;
       }
@@ -390,11 +438,13 @@ export function createSession(options: {
         at,
       });
       answeredRequests.add(pending.request.id);
-      await post('/api/messages', { text: value, verificationRequestId: pending.request.id }).catch(
-        (error: Error) => {
-          if (!/\(409\):.*no longer available/.test(error.message)) throw error;
-        },
-      );
+      await post('/api/messages', {
+        text: value,
+        verificationRequestId: pending.request.id,
+        ...inChat(pending.botId),
+      }).catch((error: Error) => {
+        if (!/\(409\):.*no longer available/.test(error.message)) throw error;
+      });
       return true;
     }
     const scripted = user.answers?.find((answer) => answer.when.test(pending.text));
@@ -418,6 +468,7 @@ export function createSession(options: {
     await post('/api/messages', {
       text: reply,
       ...('replyTo' in pending && pending.replyTo ? { replyToMessageId: pending.replyTo } : {}),
+      ...inChat(pending.botId),
     });
     return true;
   }
@@ -431,7 +482,7 @@ export function createSession(options: {
   let taskFrom = 0;
 
   async function chat(): Promise<boolean> {
-    const text = await lastAssistantText();
+    const { text, botId } = await lastAssistant();
     if (!text.trim() || answered.has(text) || !user.persona || !options.simulator) return false;
     answered.add(text);
     const at = Date.now();
@@ -447,7 +498,7 @@ export function createSession(options: {
     const reply = user.answers?.find((answer) => answer.when.test(text))?.say ?? generated;
     interactions.push({ kind: 'chat', text, reply, at });
     userMessages.push({ at, text: reply });
-    await post('/api/messages', { text: reply });
+    await post('/api/messages', { text: reply, ...inChat(botId) });
     return true;
   }
 
@@ -458,15 +509,18 @@ export function createSession(options: {
       for (let round = 0; round < 3 && (await chat()); round++) await converse();
     },
     async say(text, sendOptions) {
+      chatBot = sendOptions?.botId;
       userMessages.push({ at: Date.now(), text });
       await post('/api/messages', {
         text,
         attachmentIds: sendOptions?.attach ?? [],
         replyToMessageId: sendOptions?.replyToMessageId,
+        ...inChat(sendOptions?.botId),
       });
       await converse();
     },
     async sayTogether(texts) {
+      chatBot = undefined;
       for (const text of texts) {
         userMessages.push({ at: Date.now(), text });
         await post('/api/messages', { text, attachmentIds: [] });
@@ -474,6 +528,7 @@ export function createSession(options: {
       await converse();
     },
     async interruptWhen(first, ready) {
+      chatBot = undefined;
       userMessages.push({ at: Date.now(), text: first });
       await post('/api/messages', { text: first, attachmentIds: [] });
       await waitUntil(ready, deadline);
@@ -481,6 +536,7 @@ export function createSession(options: {
       await settle();
     },
     async sayDuringWithAttachments(first, interjection, attach) {
+      chatBot = undefined;
       userMessages.push({ at: Date.now(), text: first });
       await post('/api/messages', { text: first, attachmentIds: attach });
       const id = await thread();
@@ -554,6 +610,18 @@ export function createSession(options: {
       return expected;
     },
     settle,
+    async drainQueue(name) {
+      await sleep(1000);
+      while (Date.now() < deadline) {
+        const pending = await pool.query(
+          `SELECT 1 FROM ${stack.bossSchema}.job WHERE name=$1 AND state IN ('created','retry','active') LIMIT 1`,
+          [name],
+        );
+        if (!pending.rowCount) return;
+        await sleep(500);
+      }
+      throw new Error('The scenario exceeded its time limit.');
+    },
     event: stack.event,
     async waitForTurn(turnId) {
       while (Date.now() < deadline) {
@@ -569,8 +637,9 @@ export function createSession(options: {
       taskFrom = userMessages.length;
       await stack.resetConversation();
       threadId = undefined;
+      chatBot = undefined;
     },
-    lastReply: lastAssistantText,
+    lastReply,
     async assistantCount() {
       const id = await thread();
       const result = await pool.query(

@@ -1,10 +1,10 @@
 {
-  "version": "0.10.6",
-  "previousTag": "nod-v0.10.5",
-  "source": "4f06c87443c26becb6c451b1d4825c1a8426a062",
-  "highlights": "This update gets WhatsApp working with Nod again.\n\n## Fixed in this release\n\n- **WhatsApp connects again:** since 1 December, WhatsApp turned away Nod's connection, so setup showed no QR code and linked phones kept trying to reconnect. Nod now connects with the version WhatsApp currently accepts, and the QR code shows again. A phone you linked earlier tries to reconnect by itself after the update. If WhatsApp still shows as disconnected, open **Channels** and select **Reconnect** on WhatsApp.",
+  "version": "0.10.17",
+  "previousTag": "nod-v0.10.16",
+  "source": "a2ef86617cc0a4d56d87550f16c9e7a18fdb02a7",
+  "highlights": "## 👀 See what Nod is working on\n\nWhen Nod isn't replying, the line below your chat shows an open task and its current step. Tasks that need your answer come first. Select the line to open the task.\n\nThe badge on Nod's avatar counts the other open tasks. Select it to see them all. While Nod replies, the line follows the reply and the badge counts all open tasks.\n\n## 💬 Answer in one click\n\nIf a question lets you pick one answer, select it to send your reply immediately. If you can pick several, choose all that apply and select **Send**.\n\n## Also in this release\n\n- **Chat** lets you start typing while messages and avatars load.\n- **Bot avatars** now look like folded paper. Choose **Paper** or **Flat** under **Style** in the avatar editor. Your choice applies to all 3D avatars on this computer.\n- **Follow-up checks** no longer need an exact date. Ask Nod to keep track of an unpaid invoice and it will try to schedule a check for a reply.\n- **OpenAI-compatible models** can now use prices you enter for cost estimates and automatic preparation. In **Settings → Models**, select **Manage**, then **Pricing**. Only choose **Free / included** if requests cost you nothing extra. Your provider still charges its usual rates.\n- **Mac and Windows updates** now check for a newer version when you select **Restart to update**. If Nod can't reach the release list, it installs the version it already downloaded.",
   "video": {
-    "url": "https://github.com/user-attachments/assets/a6d99e04-bb4b-43ad-9afe-134a0ff8dffd",
-    "releaseSha256": "dc6ab354d7888e1963a07534265b43219b67c1a1ffca2481ff4e8ec1a6908659"
+    "url": "https://github.com/user-attachments/assets/c38789ca-73c4-49fa-a65c-e1814365d30c",
+    "releaseSha256": "9b994f18e5ff9cc65009aae45c45b62fa639bed712f4d11ae18c20d7de24f439"
   }
 }

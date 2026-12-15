@@ -6,6 +6,7 @@ import {
   mapTileSize,
   presentationImages,
   presentationInputSchema,
+  presentationPickChoices,
   presentationSchema,
   presentationText,
   type Presentation,
@@ -20,6 +21,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerender } from 'react-dom/static';
 import { createBrowserProxy, publicLookup } from '../src/providers/agent-browser/network.ts';
 import {
   createPublicLinkPreviewProvider,
@@ -39,7 +41,11 @@ import {
 import { setTimeout as delay } from 'node:timers/promises';
 import { createAgentBrowserComputer } from '../src/providers/agent-browser/index.ts';
 
-const render = (text: string) => renderToStaticMarkup(createElement(MessageText, { text }));
+async function markup(element: ReturnType<typeof createElement>) {
+  const { prelude } = await prerender(element);
+  return new Response(prelude).text();
+}
+const render = (text: string) => markup(createElement(MessageText, { text }));
 
 test(
   'HTML previews run local scripts but block navigation before any request leaves the frame',
@@ -280,6 +286,29 @@ test('every redirect checks DNS again and requests use the verified address', as
     assert.equal(await redirected.icon('https://example.com'), null);
     assert.equal(requests, 2);
   }
+  const text = (status: number, type: string, body: string) =>
+    createPublicLinkPreviewProvider({
+      resolver: addresses,
+      request: async () => ({
+        status,
+        headers: { 'content-type': type },
+        body: new TextEncoder().encode(body),
+      }),
+    }).text!('https://example.com/SKILL.md');
+  assert.equal(await text(200, 'text/plain', 'Steps.'), 'Steps.');
+  await assert.rejects(text(404, 'text/plain', ''), /status 404/);
+  await assert.rejects(text(200, 'text/html; charset=utf-8', '<p>Hi</p>'), /web page/);
+  let privateRequests = 0;
+  await assert.rejects(
+    createPublicLinkPreviewProvider({
+      resolver: async () => [{ address: '10.0.0.2', family: 4 }],
+      request: async () => {
+        privateRequests++;
+        return { status: 200, headers: {}, body: new Uint8Array() };
+      },
+    }).text!('https://example.com/SKILL.md'),
+  );
+  assert.equal(privateRequests, 0);
 });
 
 test('card pictures read only the page head, recheck the picture address and map tiles are cached', async () => {
@@ -510,8 +539,12 @@ test('an owner-entered address binds every request and consent page to that inst
   );
 });
 
-test('chat HTML cannot run scripts, submit forms, load trackers or link to local internals', () => {
-  const result = render(
+test('chat HTML cannot run scripts, submit forms, load trackers or link to local internals', async () => {
+  const plain = await render(
+    '[unsafe](javascript:alert) [internal](/api/state) ![remote](https://evil.example/track)',
+  );
+  assert.doesNotMatch(plain, /<(?:a|img)\b/i);
+  const result = await render(
     '<u onclick="alert(1)" style="color:red">x</u><script>alert(1)</script><style>body{display:none}</style><iframe src="https://evil.example"></iframe><form action="/api/messages"><input name="text" value="bad"></form><img src="https://evil.example/track" onerror="alert(1)"><a href="javascript:alert(1)">bad</a><a href="/api/state">internal</a>\n\n![picture](https://evil.example/pixel)',
   );
   for (const expression of [
@@ -530,7 +563,7 @@ test('chat HTML cannot run scripts, submit forms, load trackers or link to local
   assert.match(result, /<input(?=[^>]*type="checkbox")(?=[^>]*disabled="")[^>]*>/);
 });
 
-test('payment explanations cannot add links beside the private approval action', () => {
+test('payment explanations cannot add links beside the private approval action', async () => {
   const url = '/payments/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const explanation = [
     'EUR 43.20 with Visa ending 4242.',
@@ -542,7 +575,12 @@ test('payment explanations cannot add links beside the private approval action',
     '- /vault/synthetic-secret',
     '- https\\://escaped.fixture.test',
   ].join('\n');
-  const result = render(paymentInvitation(url, explanation, 'Approve payment'));
+  const html = await render(`<a href="${url}">Approve payment</a><a href="/api/state">More</a>`);
+  assert.deepEqual(
+    [...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map((match) => match[1]),
+    [url],
+  );
+  const result = await render(paymentInvitation(url, explanation, 'Approve payment'));
   assert.match(result, /<ul>/);
   assert.equal((result.match(/<li>/g) ?? []).length, 6);
   assert.deepEqual(
@@ -552,15 +590,17 @@ test('payment explanations cannot add links beside the private approval action',
   assert.match(result, /EUR 43\.20/);
   assert.match(result, /https:\/\/shop\.fixture\.test/);
   assert.match(result, /Visa ending 4242/);
-  assert.doesNotMatch(render(paymentExplanation(explanation)), /<a\b/i);
+  assert.doesNotMatch(await render(paymentExplanation(explanation)), /<a\b/i);
   assert.match(
-    render(paymentExplanation('1. Card: Visa ending 4242\n2. Shop: https://shop.fixture.test')),
+    await render(
+      paymentExplanation('1. Card: Visa ending 4242\n2. Shop: https://shop.fixture.test'),
+    ),
     /<ol>/,
   );
 });
 
-test('reply excerpts cannot load media or expose nested actions', () => {
-  const result = renderToStaticMarkup(
+test('reply excerpts cannot load media or expose nested actions', async () => {
+  const result = await markup(
     createElement(MessageQuote, {
       message: {
         id: 'quoted-message',
@@ -573,7 +613,7 @@ test('reply excerpts cannot load media or expose nested actions', () => {
   assert.doesNotMatch(result, /<(?:a|img|input|form|script|iframe)\b|onclick=|onerror=/i);
   assert.match(result, /<u>text<\/u>/);
   assert.match(result, /owned/);
-  const selected = renderToStaticMarkup(
+  const selected = await markup(
     createElement(MessageQuote, {
       message: {
         id: 'quoted-message',
@@ -598,6 +638,12 @@ test('the browser proxy refuses private network destinations, including names th
   const port = (server.address() as { port: number }).port;
   const guarded = createBrowserProxy({
     resolver: async () => [{ address: '192.168.1.10', family: 4 }],
+  });
+  const mixed = createBrowserProxy({
+    resolver: async () => [
+      { address: '93.184.216.34', family: 4 },
+      { address: '127.0.0.1', family: 4 },
+    ],
   });
   const open = createBrowserProxy({ privateNetwork: true });
   const status = async (proxy: ReturnType<typeof createBrowserProxy>, target: string) => {
@@ -632,15 +678,66 @@ test('the browser proxy refuses private network destinations, including names th
       `127.0.0.1:${port}`,
     ])
       assert.equal(await status(guarded, target), 400, target);
+    assert.equal(await status(mixed, 'http://rebind.example/'), 400);
+    assert.equal(await status(mixed, 'rebind.example:443'), 400);
     assert.equal(reached, 0);
     assert.equal(await status(open, `http://127.0.0.1:${port}/`), 200);
     assert.equal(reached, 1);
   } finally {
+    await mixed.dispose();
     await guarded.dispose();
     await open.dispose();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('the browser proxy connects to the next address before sending any request data', async (t) => {
+  let received = 0;
+  const server = createServer((req, res) => {
+    received++;
+    assert.equal(req.method, 'POST');
+    res.end('ok');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = (server.address() as { port: number }).port;
+  let lookups = 0;
+  const proxy = createBrowserProxy({
+    privateNetwork: true,
+    resolver: async () => {
+      lookups++;
+      return [
+        { address: '127.0.0.2', family: 4 },
+        { address: '127.0.0.1', family: 4 },
+      ];
+    },
+  });
+  t.after(async () => {
+    await proxy.dispose();
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = new URL(await proxy.url());
+  for (const method of ['POST', 'CONNECT']) {
+    const tunnel = method === 'CONNECT';
+    const dest = 'multi.invalid:' + port;
+    const req = request({
+      hostname: address.hostname,
+      port: address.port,
+      method,
+      path: tunnel ? dest : 'http://' + dest + '/',
+      headers: { host: dest },
+    });
+    const response = once(req, tunnel ? 'connect' : 'response');
+    req.end();
+    const [reply, socket] = await response;
+    socket?.destroy();
+    reply.resume();
+    assert.equal(reply.statusCode, 200);
+  }
+  assert.equal(lookups, 2);
+  assert.equal(received, 1);
 });
 
 test('connection lookups refuse a name with any private answer, whichever family is requested', async () => {
@@ -1237,6 +1334,10 @@ test('flight journeys preserve every leg and distinguish connections from techni
   );
   if (items.type !== 'items') throw new Error('Expected an items presentation.');
   const row = items.items[0]!;
+  assert.match(
+    presentationPickChoices(items)[0]!.description ?? '',
+    /Outbound: ND123, SA12, .* · 2026-12-01 20:15 → 08:00 · Return: .* → 20:00/,
+  );
   assert.equal(row.status?.label, 'Booked');
   assert.equal(row.route?.from.place, 'LIS');
   assert.equal(row.route?.to.place, 'BKK');
@@ -1288,7 +1389,10 @@ test('flight journeys preserve every leg and distinguish connections from techni
     ],
   }).items[0]!;
   assert.match(returnLeg.warning ?? '', /Return: Self-transfer at IST/);
-  assert.match(presentationText(items), /LIS → 08:00 BKK .*via LHR, DXB/);
+  assert.match(
+    presentationText(items),
+    /LIS 2026-12-01 → 08:00 BKK 2026-12-03 via LHR, DXB · 34h 45m/,
+  );
   const booked = presentationSchema.parse({
     ...parsed,
     options: [{ ...option, status: 'booked', bookingReference: 'SYNTH42', price: undefined }],
@@ -1664,4 +1768,20 @@ test('the browser proxy refuses a WebSocket upgrade to a private destination', a
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('print frames run only the print command, without same-origin, network or page scripts', async () => {
+  const { printSandbox, printSource } = await import('../src/web/lib/print.ts');
+  const source = printSource(
+    '<script>top.postMessage("synthetic-page-script","*")</script><p>synthetic</p>',
+    'a'.repeat(32),
+  );
+  const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(source)![1];
+  assert.deepEqual(printSandbox.split(' ').sort(), ['allow-modals', 'allow-scripts']);
+  assert.equal(
+    policy,
+    `default-src 'none'; script-src 'nonce-${'a'.repeat(32)}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'`,
+  );
+  assert.equal((source.match(/nonce="/g) ?? []).length, 1);
+  assert.ok(source.indexOf('Content-Security-Policy') < source.indexOf('synthetic-page-script'));
 });

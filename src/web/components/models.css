@@ -178,11 +178,10 @@
   line-height: 1.5;
 }
 .model-provider-option:hover:not(:disabled),
-.model-option:hover:not(:disabled) {
+.model-option[data-highlighted]:not([data-disabled]) {
   background: var(--nav-hover);
 }
-.model-provider-option:focus-visible,
-.model-option:focus-visible {
+.model-provider-option:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
@@ -206,6 +205,9 @@
 }
 .model-connection > .model-service-actions {
   margin-left: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .model-connection-avatar {
   display: grid;
@@ -213,6 +215,15 @@
   width: 24px;
   flex: 0 0 24px;
   color: var(--muted-foreground);
+}
+.model-service-identity > .model-service-attention {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+}
+.model-service-attention > svg {
+  flex: none;
 }
 .model-connection-meta.reconnect {
   color: var(--error);
@@ -237,6 +248,11 @@
 .model-accounts + .model-dialog-actions {
   justify-content: flex-start;
   padding-top: 18px;
+}
+.model-price-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 .model-key-form,
 .model-connect-methods {
@@ -382,7 +398,7 @@
 .model-option[aria-selected='true'] {
   background: var(--accent-soft);
 }
-.model-option:disabled {
+.model-option[data-disabled] {
   opacity: 0.5;
   cursor: default;
 }
@@ -480,13 +496,6 @@
 }
 .model-settings-dialog > h2 {
   margin-bottom: 20px;
-}
-.chat-bottom .model-setup {
-  min-height: 0;
-  padding: 24px 0;
-}
-.chat-bottom .model-setup > .brand-glyph {
-  display: none;
 }
 @container model-picker (max-width: 460px) {
   .model-picker-toolbar {
