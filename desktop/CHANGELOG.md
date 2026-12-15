@@ -14,6 +14,8 @@ Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](ht
 
 ### Fixes
 
+- **desktop:** Download dtc from the kernel.org CDN for Linux builds. [#2299](https://github.com/n8n-io/nod/pull/2299) (a2ef866)
+- **desktop:** Install the newest release when restarting to update. [#2300](https://github.com/n8n-io/nod/pull/2300) (6b15400)
 - **evals:** Harden hermetic egress blocking, settle polling, readability fixtures and judge framing. [#2290](https://github.com/n8n-io/nod/pull/2290) (c2c7aea)
 - **integrations:** Retry transient read-only 429/503 once and prevent web fallback escapes. [#2263](https://github.com/n8n-io/nod/pull/2263) (9aae70f)
 - **desktop:** Keep chat responsive and recover from startup failures. [commit](https://github.com/n8n-io/nod/commit/2946d5b39d43482e1e61f52d03f3877e1bb4f848) (2946d5b)
@@ -40,12 +42,12 @@ Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](ht
 
 </details>
 
-[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.16...c2c7aeacb0e6f2dd3cc3cf91b5deb65a21c6fea7)
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.16...a2ef86617cc0a4d56d87550f16c9e7a18fdb02a7)
 
 <details>
 <summary>Build details</summary>
 
-Source: `c2c7aeacb0e6f2dd3cc3cf91b5deb65a21c6fea7`
+Source: `a2ef86617cc0a4d56d87550f16c9e7a18fdb02a7`
 Previous release: `nod-v0.10.16`
 
 </details>
