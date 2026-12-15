@@ -919,14 +919,20 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'Start a task first for multi-step work, research, recommendations, comparisons, deliverables and waits. Keep schedule setup and reminders in chat. No preliminary searches. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?}. Use one short message to acknowledge. The task gets the original request. Give the completion condition once in doneWhen. Omit brief and steps unless needed for extra context or a separate goal. Include earlier constraints, URLs, IDs and any notification or flagged item in brief. Preserve the requested action, including sending, paying or booking. Never add a hold or extra confirmation. The server obtains approval. Specify model only on request. Start independent goals together with request set to each owner message. Reuse a key for related tasks. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?}. Correct titles with changed goals. With nextCheck use wakeCheck {kind:"url_change"|"file_exists",target,intervalMinutes?} to wake on change. finish {id,status,result,verified?} for cancellation or no final send_message. list open tasks. reply {ids,request?,retry?} to steer active work or resume recently finished work with retry:true. Include request for multiple messages. stop {id} or stop {} for all background work. Schedules stay enabled. A brief gives no permission.',
+    'Start a task first for multi-step work, research, recommendations, comparisons, deliverables and waits. Keep schedule setup and reminders in chat. No preliminary searches. start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?}. Use one short message to acknowledge. The task gets the original request. Give the completion condition once in doneWhen. Omit brief and steps unless needed for extra context or a separate goal. Include earlier constraints, URLs, IDs and any notification or flagged item in brief. Preserve the requested action, including sending, paying or booking. Never add a hold or extra confirmation. The server obtains approval. Specify model only on request. Start independent goals together with request set to each owner message UUID (never message text). Reuse a key for related tasks. update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} and finish {id,status,result,verified?} are only for the task’s own session (never call update/finish from chat). list open tasks. reply {ids,request?,retry?} steers an open task, or with retry:true resumes a just-finished task only when the owner’s message immediately follows that task’s last reply without an explicit reply; for any other closed task, call task start for a new task instead. Omit request unless the owner sent several messages in this turn, then pass the message UUID (currentMessageId or an owner message UUID from this turn, never prose). stop {id} or stop {} for all background work. Schedules stay enabled. A brief gives no permission.',
     Type.Union([
       taskList,
       Type.Object(
         {
           action: Type.Literal('reply'),
           ids: Type.Array(uuid, { minItems: 1 }),
-          request: Type.Optional(uuid),
+          request: Type.Optional(
+            Type.String({
+              pattern: uuid.pattern,
+              description:
+                'Optional owner message UUID (currentMessageId or an owner message UUID sent during this turn). Omit for a single message; never pass message text.',
+            }),
+          ),
           retry: Type.Optional(Type.Boolean()),
         },
         { additionalProperties: false },
@@ -939,7 +945,13 @@ export const toolDefinitions = {
         {
           ...taskStart,
           key: Type.Optional(taskKey),
-          request: Type.Optional(uuid),
+          request: Type.Optional(
+            Type.String({
+              pattern: uuid.pattern,
+              description:
+                'Optional owner message UUID (currentMessageId or an owner message UUID sent during this turn). Omit for a single message; never pass message text.',
+            }),
+          ),
           model: Type.Optional(
             Type.Object(
               {

@@ -20,12 +20,12 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
-  MessageFailure,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
   RuntimeResult,
   SkillLibrary,
+  ToolFailureReason,
 } from '../ports/agent.ts';
 import {
   appConfirmation,
@@ -74,6 +74,80 @@ const repeatedToolFailure =
   /^(?:This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run|browser_run timed out|The browser wait needs|The workspace browser (?:is unavailable|stopped answering|could not start|could not complete this action)|Nod’s private computer is unavailable|The website did not load successfully|No page is open in the browser|The page did not accept that browser action|The click was not performed because another element covers the target|The click target is not identified|Expected string for |Unknown page method: )/;
 function normalizedToolError(name: string, error: string) {
   return name === 'browser_run' ? error.replace(browserRunErrorPrefix, '') : error;
+}
+export function classifyToolFailure(
+  name: string,
+  error: unknown,
+  message: string,
+): ToolFailureReason {
+  if (name === 'send_message')
+    return error instanceof MessageRejectedError ? error.reason : 'delivery';
+  const cause = error instanceof Error ? error.cause : undefined;
+  const browser =
+    error instanceof BrowserActionError
+      ? error
+      : cause instanceof BrowserActionError
+        ? cause
+        : undefined;
+  if (browser) {
+    if (browser.code === 'browser_click_intercepted') return 'click_intercepted';
+    if (browser.code === 'browser_target_changed') return 'page_changed';
+    if (browser.code === 'browser_navigation_failed') return 'navigation_failed';
+    if (browser.code === 'browser_action_failed') return 'action_rejected';
+    if (browser.code === 'browser_not_open') return 'no_page';
+    if (browser.code === 'browser_wait_condition_required') return 'wait_condition';
+    if (
+      browser.code === 'browser_start_failed' ||
+      browser.code === 'browser_restarted' ||
+      browser.code === 'browser_sessions_busy'
+    )
+      return 'unavailable';
+  }
+  const text = normalizedToolError(name, message);
+  if (
+    invalidToolCall.test(text) ||
+    /^request must be currentMessageId|^The owner sent several messages during this turn|^Expected string for |^Unknown page method: |^page\.evaluate arguments must be JSON-serializable\.|^\[\{"code":/.test(
+      text,
+    )
+  )
+    return 'invalid_arguments';
+  if (
+    /^browser_run timed out|timed out\b/i.test(text) &&
+    (name !== 'browser_run' || /^browser_run timed out/.test(text))
+  )
+    return 'timeout';
+  if (/^That task is closed\./.test(text)) return 'task_closed';
+  if (/^This task is waiting on an open browser handoff\./.test(text)) return 'task_handoff';
+  if (
+    /^Only the task session can change its progress or result\.|^Only a chat can |^This session already has a task\./.test(
+      text,
+    )
+  )
+    return 'wrong_session';
+  if (/^No file exists at |^The artifact is unavailable\.|^Task not found\./.test(text))
+    return 'not_found';
+  if (/^Only files inside this workspace|^Files must stay within/.test(text))
+    return 'outside_workspace';
+  if (/^The click was not performed because another element/.test(text)) return 'click_intercepted';
+  if (/^Nod could not confirm it was still on the page/.test(text)) return 'page_changed';
+  if (/^The website did not load successfully/.test(text)) return 'navigation_failed';
+  if (/^The page did not accept that browser action/.test(text)) return 'action_rejected';
+  if (/^No page is open in the browser/.test(text)) return 'no_page';
+  if (/^The browser wait needs/.test(text)) return 'wait_condition';
+  if (/^The trust check |Trust could not verify|did not run because its Trust check/.test(text))
+    return 'trust_refused';
+  if (
+    /^Nod[’']s private computer is unavailable|^The workspace browser (?:is unavailable|stopped answering|could not start|could not complete)|^Workspace (?:files|file delivery|file upload) (?:are|is) unavailable|^Local files are unavailable|^Discovered connections are unavailable|^The action review model is unavailable/.test(
+      text,
+    )
+  )
+    return 'unavailable';
+  if (name === 'browser_run') return 'script_error';
+  if (/\brate.?limit|\bHTTP 429\b|\bstatus 429\b/i.test(text)) return 'rate_limited';
+  if (/\bpermission denied\b|\bHTTP 403\b|\bstatus 403\b|\bunauthorized\b|\bHTTP 401\b/i.test(text))
+    return 'permission';
+  if (/\bis unavailable\b/i.test(text)) return 'unavailable';
+  return 'other';
 }
 function toolProgress() {
   const failures = new Map<string, { count: number; error: string }>();
@@ -800,7 +874,7 @@ export function createAgentRuntime(dependencies: {
           status: 'succeeded' | 'failed' | 'cancelled';
           output?: unknown;
           error?: string;
-          failure?: MessageFailure;
+          failure?: ToolFailureReason;
         }) =>
           observe({
             execution: source,
@@ -973,9 +1047,7 @@ export function createAgentRuntime(dependencies: {
           end({
             status: signal.aborted ? 'cancelled' : 'failed',
             error: failure,
-            ...(name === 'send_message' && !signal.aborted
-              ? { failure: error instanceof MessageRejectedError ? error.reason : 'delivery' }
-              : {}),
+            ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
           if (!signal.aborted && error instanceof ScheduledAppReadError) {
             scheduledReadFailure ??= failure;
