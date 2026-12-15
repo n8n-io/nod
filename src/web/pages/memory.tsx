@@ -2151,6 +2151,9 @@ export function Memory({
           </div>
         )}
         {settingError && <Notice>{settingError}</Notice>}
+        {!skillsSection && view?.maintenanceFailure && (
+          <Notice>Memory maintenance failed: {view.maintenanceFailure.reason}</Notice>
+        )}
         {loadError && !view && (
           <Notice>
             {skillsSection ? 'Could not load your skills.' : 'Could not load your memory.'}{' '}

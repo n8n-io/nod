@@ -1200,6 +1200,7 @@ async function initializeApplication(
     ownerId,
     store: memoryStore,
     analytics: captureAnalytics,
+    redact: createErrorRedactor(secrets),
   });
   const onboardingProfile = createOnboardingProfile({
     memory,

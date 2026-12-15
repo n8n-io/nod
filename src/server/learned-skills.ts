@@ -1,21 +1,11 @@
 import { z } from 'zod';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import { skillChars, skillDescriptionChars } from '../shared/memory.ts';
-import {
-  fits,
-  skillBody,
-  skillDescription,
-  skillName,
-  unsafe,
-  type Skill,
-  type Tree,
-} from './memory-tree.ts';
+import { skillBody, skillDescription, skillName, unsafe, type Skill } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
 import type { CaptureAnalytics, MemoryChange } from './analytics.ts';
 import { skillRefusals, type SkillRefusal } from './analytics-events.ts';
 import type { AddedSkills } from './added-skills.ts';
-
-const maxSkills = 40;
 
 export const skillRefusal = (reason: SkillRefusal, message: string, statusCode?: number) =>
   Object.assign(new Error(message), {
@@ -119,30 +109,6 @@ function fail(message: string, statusCode = 400): never {
   throw Object.assign(new Error(message), { statusCode });
 }
 
-function makeRoom(tree: Tree, keep: Skill) {
-  while (!fits(tree, { preserveArchive: true })) {
-    const withHistory = tree.skills
-      .filter((skill) => skill.history?.length)
-      .toSorted((a, b) => (a.used ?? a.updated).localeCompare(b.used ?? b.updated))[0];
-    if (!withHistory) break;
-    withHistory.history = withHistory.history!.slice(1);
-    if (!withHistory.history.length) delete withHistory.history;
-  }
-  const now = new Date().toISOString();
-  let archived = 0;
-  while (tree.skills.length > maxSkills || !fits(tree)) {
-    const idle = tree.skills
-      .filter((skill) => skill !== keep && !skill.edited)
-      .toSorted((a, b) => (a.used ?? a.updated).localeCompare(b.used ?? b.updated))[0];
-    if (!idle) fail('Memory is full. Forget a note or a skill first.');
-    const { history: _history, ...kept } = idle;
-    tree.skills = tree.skills.filter((skill) => skill !== idle);
-    tree.skillArchive = [...tree.skillArchive, { ...kept, archived: now }];
-    archived++;
-  }
-  return archived;
-}
-
 export function createLearnedSkills(options: {
   memory: MemoryService;
   curator: MemoryCurator;
@@ -176,9 +142,6 @@ export function createLearnedSkills(options: {
       event: 'skill_refused',
       properties: { skill_type: 'learned', actor, reason },
     });
-  const letGo = (count: number) => {
-    for (let index = 0; index < count; index++) remembered('archive', 'background');
-  };
 
   async function prepare(
     draft: { name: string; description: string; body: string },
@@ -331,17 +294,15 @@ export function createLearnedSkills(options: {
             ...((existing?.turn ?? turn) ? { turn: existing?.turn ?? turn } : {}),
           };
           fresh.skills = [...fresh.skills.filter((item) => item !== existing), next];
-          const archived = makeRoom(fresh, next);
-          return { status: existing ? 'updated' : 'saved', name: next.name, archived };
+          return { status: existing ? 'updated' : 'saved', name: next.name };
         },
-        { client },
+        { client, keepSkill: input.name },
       );
     });
     remembered('save', actor, {
       chat,
       change: saved.status === 'saved' ? 'new' : 'update',
     });
-    letGo(saved.archived);
     return { status: saved.status, name: saved.name };
   }
 
@@ -426,7 +387,7 @@ export function createLearnedSkills(options: {
 
   async function restore(name: string, version: number) {
     const target = skillName.parse(name);
-    const archived = await memory.edit(
+    await memory.edit(
       (tree) => {
         const skill =
           tree.skills.find((item) => item.name === target) ??
@@ -454,11 +415,9 @@ export function createLearnedSkills(options: {
           stale: false,
           history,
         });
-        return makeRoom(tree, skill);
       },
-      { allowDisabled: true },
+      { allowDisabled: true, keepSkill: target },
     );
-    letGo(archived);
     remembered('save', 'owner');
   }
 
@@ -485,7 +444,7 @@ export function createLearnedSkills(options: {
     );
     if (unsafe(input.description, input.body))
       fail('Passwords, codes, card numbers and keys can’t be saved in a skill.');
-    const archived = await memory.edit(
+    await memory.edit(
       (tree) => {
         const skill =
           tree.skills.find((item) => item.name === target) ??
@@ -509,11 +468,9 @@ export function createLearnedSkills(options: {
           stale: false,
           history,
         });
-        return makeRoom(tree, skill);
       },
-      { allowDisabled: true },
+      { allowDisabled: true, keepSkill: target },
     );
-    letGo(archived);
     remembered('save', 'owner');
   }
 
@@ -529,7 +486,7 @@ export function createLearnedSkills(options: {
       fail('Passwords, codes, card numbers and keys can’t be saved in a skill.');
     if (await addedName(name.data))
       fail('A skill with this name already exists. Pick another name.', 409);
-    const archived = await memory.edit(
+    await memory.edit(
       (tree) => {
         if (tree.skills.some((item) => item.name === name.data))
           fail('A skill with this name already exists. Pick another name.', 409);
@@ -546,11 +503,9 @@ export function createLearnedSkills(options: {
           stale: false,
         };
         tree.skills.push(skill);
-        return makeRoom(tree, skill);
       },
-      { allowDisabled: true },
+      { allowDisabled: true, keepSkill: name.data },
     );
-    letGo(archived);
     remembered('create', 'owner');
     return name.data;
   }
@@ -572,7 +527,7 @@ export function createLearnedSkills(options: {
     const input = archivedSkill.parse(raw);
     if (await addedName(input.name))
       fail('A skill with this name is in use. Forget it first, then bring this one back.', 409);
-    const { name, archived } = await memory.edit(
+    const name = await memory.edit(
       (tree) => {
         const item =
           tree.skillArchive.find(
@@ -584,11 +539,10 @@ export function createLearnedSkills(options: {
         const skill: Skill = { ...kept, used: new Date().toISOString() };
         tree.skillArchive = tree.skillArchive.filter((entry) => entry !== item);
         tree.skills.push(skill);
-        return { name: skill.name, archived: makeRoom(tree, skill) };
+        return skill.name;
       },
-      { allowDisabled: true },
+      { allowDisabled: true, keepSkill: input.name },
     );
-    letGo(archived);
     remembered('save', 'owner');
     return name;
   }

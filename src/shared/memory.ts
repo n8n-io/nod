@@ -126,6 +126,11 @@ export interface LocalSkill {
   problem?: string;
 }
 
+export interface MemoryMaintenanceFailure {
+  reason: string;
+  at: string;
+}
+
 export interface MemoryView {
   saving: boolean;
   sensitive: boolean;
@@ -134,6 +139,7 @@ export interface MemoryView {
   skills: LearnedSkill[];
   skillArchive: ArchivedLearnedSkill[];
   addedSkills: AddedSkill[];
+  maintenanceFailure?: MemoryMaintenanceFailure | null;
 }
 
 export interface MemoryImported {

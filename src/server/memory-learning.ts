@@ -100,11 +100,17 @@ export function createMemoryLearning(options: {
   };
 
   async function ask(instructions: string, input: object) {
-    const reply = await options.curator
-      .curate({ task: 'reflect', instructions, input })
-      .catch((error) => logFailure('memory_maintenance_failed', error));
-    const parsed = answer.safeParse(reply);
-    return parsed.success ? parsed.data.ops : undefined;
+    try {
+      const reply = await options.curator.curate({ task: 'reflect', instructions, input });
+      const parsed = answer.safeParse(reply);
+      if (parsed.success) return { ok: true as const, ops: parsed.data.ops };
+      const error = new Error('The memory model returned an unusable response.');
+      logFailure('memory_maintenance_failed', error);
+      return { ok: false as const, error };
+    } catch (error) {
+      logFailure('memory_maintenance_failed', error);
+      return { ok: false as const, error };
+    }
   }
 
   async function batch() {
@@ -134,7 +140,8 @@ export function createMemoryLearning(options: {
         memory: JSON.stringify(indexLayout(tree, { tentative: true })),
         messages: numbered(messages),
       });
-      if (!proposed) {
+      if (!proposed.ok) {
+        await options.memory.recordMaintenanceFailure(proposed.error);
         await options.memory.edit((fresh) => {
           if (fresh.reflected !== tree.reflected) return;
           fresh.retries += 1;
@@ -143,14 +150,23 @@ export function createMemoryLearning(options: {
             fresh.retries = 0;
           }
         });
-        return;
+        return { operations: [], applied: 0, more: false, failed: true };
       }
-      ops = proposed;
+      ops = proposed.ops;
     }
     const result = await options.memory.edit((fresh) => {
       if (fresh.reflected !== tree.reflected) return;
       const known = new Set(fresh.entries.map(pathOf));
-      const { applied: operations } = applyOps(fresh, ops, messages, new Date().toISOString());
+      const { applied: operations, rejected } = applyOps(
+        fresh,
+        ops,
+        messages,
+        new Date().toISOString(),
+      );
+      if (rejected.includes('full'))
+        throw Object.assign(new Error('Memory is full. Forget a note or a skill first.'), {
+          statusCode: 400,
+        });
       const chats = new Map(messages.map((message) => [message.id, message.bot_id]));
       for (const entry of fresh.entries) {
         const bot = known.has(pathOf(entry)) ? undefined : chats.get(entry.sources[0] ?? '');
@@ -158,7 +174,12 @@ export function createMemoryLearning(options: {
       }
       fresh.reflected = mark;
       fresh.retries = 0;
-      return { operations, applied: operations.length, more: rows.length === batchSize };
+      return {
+        operations,
+        applied: operations.length,
+        more: rows.length === batchSize,
+        failed: false,
+      };
     });
     report(result?.operations ?? [], 'background');
     return result;
@@ -247,6 +268,7 @@ export function createMemoryLearning(options: {
             ordered,
             new Date().toISOString(),
             'stated',
+            { allowSkillEviction: !chat },
           );
           if (rejected.length) throw new Error(`Nothing was saved. ${notSaved(rejected)}`);
           return applied;
@@ -263,19 +285,34 @@ export function createMemoryLearning(options: {
     };
   }
 
-  async function reflect() {
+  async function reflectBatches() {
     let applied = 0;
+    let failed = false;
     for (;;) {
       const result = await batch();
       applied += result?.applied ?? 0;
-      if (!result?.more) return applied;
+      if (result?.failed) failed = true;
+      if (!result?.more) return { applied, failed };
     }
+  }
+
+  async function reflect() {
+    return (await reflectBatches()).applied;
   }
 
   async function run() {
     if (!(await options.memory.enabled())) return;
-    await options.memory.edit((tree) => repair(tree, new Date()));
-    await reflect();
+    try {
+      await options.memory.edit((tree) => repair(tree, new Date()));
+      const { failed } = await reflectBatches();
+      if (!failed) await options.memory.clearMaintenanceFailure();
+    } catch (error) {
+      if (!(await options.memory.enabled())) return;
+      logFailure('memory_maintenance_failed', error);
+      await options.memory.recordMaintenanceFailure(error).catch((recordError) => {
+        logFailure('memory_maintenance_record_failed', recordError);
+      });
+    }
   }
 
   return { reflect, remember, run };
@@ -290,7 +327,7 @@ export async function initializeMemoryLearning(options: {
   await options.boss.schedule(queue, '7 * * * *', {}, { tz: 'UTC' });
   const start = () =>
     options.boss.work(queue, async () => {
-      await options.run().catch(() => {});
+      await options.run().catch((error) => logFailure('memory_maintenance_failed', error));
     });
   if (options.consumers)
     await options.consumers.register({

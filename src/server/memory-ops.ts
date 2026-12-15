@@ -53,6 +53,7 @@ export function applyOps(
   messages: Array<{ id: string; text: string }>,
   now: string,
   origin: 'inferred' | 'stated' = 'inferred',
+  options?: { allowSkillEviction?: boolean },
 ) {
   const applied: Array<{ operation: 'archive' | 'save'; path: string; text: string }> = [];
   const rejected: Rejection[] = [];
@@ -133,7 +134,7 @@ export function applyOps(
       tree.entries = [...tree.entries, entry];
     }
     replace(op, pathOf(entry));
-    if (!fits(tree)) {
+    if (!fits(tree, options)) {
       tree.entries = previous.entries;
       tree.archive = previous.archive;
       applied.length = previous.applied;

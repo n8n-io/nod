@@ -24,6 +24,7 @@ import {
 } from '../src/server/memory-tree.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryService, importMemoryFile } from '../src/server/memory.ts';
+import { createMemoryLearning } from '../src/server/memory-learning.ts';
 import { createHistorySearch } from '../src/server/history.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
@@ -2663,12 +2664,15 @@ test('a full skill list archives the least used skill Nod wrote and the owner ca
     written = JSON.parse(new TextDecoder().decode(bytes));
     return write(key, bytes, options);
   };
+  const events: Array<{ properties: { operation: string; actor: string } }> = [];
+  const capture = (event: unknown) => events.push(event as (typeof events)[number]);
   const memory = createMemoryService({
     pool: {
       query: async () => ({ rows: [{ now: new Date().toISOString() }] }),
     } as unknown as pg.Pool,
     ownerId: 'skill-owner',
     store,
+    analytics: capture,
   });
   const curator: MemoryCurator = {
     id: 'fixture',
@@ -2678,13 +2682,12 @@ test('a full skill list archives the least used skill Nod wrote and the owner ca
       return { skill: { description: draft.description, body: draft.body } };
     },
   };
-  const events: Array<{ properties: { operation: string; actor: string } }> = [];
   const skills = createLearnedSkills({
     memory,
     curator,
     builtIn: [],
     redact: (text) => text,
-    analytics: (event) => events.push(event as (typeof events)[number]),
+    analytics: capture,
   });
   const description = 'Use when downloading a synthetic portal report.';
   const learn = (name: string, body = `Open the ${name} page.`) =>
@@ -2747,12 +2750,15 @@ test('a full skill list archives the least used skill Nod wrote and the owner ca
 });
 
 test('a full memory file still saves a new skill by letting go of an idle one', async () => {
+  const events: Array<{ properties: { operation: string } }> = [];
+  const capture = (event: unknown) => events.push(event as (typeof events)[number]);
   const memory = createMemoryService({
     pool: {
       query: async () => ({ rows: [{ now: new Date().toISOString() }] }),
     } as unknown as pg.Pool,
     ownerId: 'skill-owner',
     store: memoryObjectStore(),
+    analytics: capture,
   });
   const curator: MemoryCurator = {
     id: 'fixture',
@@ -2762,13 +2768,12 @@ test('a full memory file still saves a new skill by letting go of an idle one', 
       return { skill: { description: draft.description, body: draft.body } };
     },
   };
-  const events: Array<{ properties: { operation: string } }> = [];
   const skills = createLearnedSkills({
     memory,
     curator,
     builtIn: [],
     redact: (text) => text,
-    analytics: (event) => events.push(event as (typeof events)[number]),
+    analytics: capture,
   });
   const learn = (name: string) =>
     skills.learn(
@@ -3844,4 +3849,179 @@ test('the background saver corrects only a learned skill its task read and left 
     (skill) => skill.name === 'synthetic-portal-customer-billing-monthly-statement-csv',
   );
   assert.match(kept?.history?.at(-1)?.body ?? '', /More options/);
+});
+
+test('note saves reclaim skill history and idle skills at the 256 KiB cap while bot chats leave skills untouched', async () => {
+  const events: Array<{ properties: { kind: string; operation: string; actor: string } }> = [];
+  const store = memoryObjectStore();
+  const memory = createMemoryService({
+    pool: {
+      query: async () => ({ rows: [] }),
+    } as unknown as pg.Pool,
+    ownerId: 'cap-owner',
+    store,
+    analytics: (event) => events.push(event as (typeof events)[number]),
+  });
+  const now = new Date().toISOString();
+  const historyBody = 'Step 1: Open synthetic portal. '.repeat(120).trim();
+  await memory.edit(
+    (tree) => {
+      tree.skills = [
+        {
+          name: 'idle-flow',
+          description: 'Idle synthetic workflow.',
+          body: 'Current step. '.repeat(250).trim(),
+          learned: now,
+          updated: '2026-01-01T00:00:00.000Z',
+          version: 4,
+          history: [1, 2, 3].map((version) => ({
+            version,
+            description: `Version ${version}`,
+            body: `Version ${version}: ${historyBody}`,
+            updated: `2025-12-0${version}T00:00:00.000Z`,
+          })),
+        },
+      ];
+      for (let index = 0; fits(tree, { preserveArchive: true }); index++)
+        tree.entries.push(
+          entry({ slug: `pad-${index}`, text: `Note ${index}: `.padEnd(1800, 'a') }),
+        );
+      tree.entries.pop();
+    },
+    { allowDisabled: true },
+  );
+
+  await assert.rejects(
+    memory.add({ area: 'about', text: 'Bot note '.padEnd(2500, 'b') }, randomUUID()),
+    /Memory is full./,
+  );
+  assert.equal((await memory.load()).skills[0]?.history?.length, 3);
+
+  const savedPath = await memory.add({
+    area: 'about',
+    text: 'Owner note that reclaims skill history '.padEnd(2500, 'c'),
+  });
+  assert.ok(savedPath.startsWith('about/'));
+  const afterHistoryTrim = await memory.load();
+  assert.ok((afterHistoryTrim.skills[0]?.history?.length ?? 0) < 3);
+
+  for (let index = 0; index < 10 && (await memory.load()).skills.length > 0; index++) {
+    await memory.add({
+      area: 'preferences',
+      text: `Preference ${index} `.padEnd(2200, 'd'),
+    });
+  }
+  const afterIdleEviction = await memory.load();
+  assert.equal(afterIdleEviction.skills.length, 0);
+  assert.ok(
+    events.some(
+      (event) =>
+        event.properties.kind === 'skill' &&
+        event.properties.operation === 'archive' &&
+        event.properties.actor === 'background',
+    ),
+  );
+});
+
+test('hourly maintenance records redacted failures outside MEMORY.md without advancing watermark on full memory and clears on recovery', async () => {
+  const store = memoryObjectStore();
+  const messageId = randomUUID();
+  const messageAt = '2026-12-15T10:00:00.000000Z';
+  const initialWatermark = '2026-12-15T09:00:00.000000Z/00000000-0000-0000-0000-000000000000';
+  let messages: Array<{
+    id: string;
+    text: string;
+    bot_id: string | null;
+    at: string;
+    zone: string | null;
+  }> = [
+    {
+      id: messageId,
+      text: 'Remember my synthetic shipping schedule is every Tuesday at 09:00.',
+      bot_id: null,
+      at: messageAt,
+      zone: 'UTC',
+    },
+  ];
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.includes('AS now')) return { rows: [{ now: '2026-12-15T11:00:00.000000Z' }] };
+      if (sql.includes('FROM messages m') && sql.includes('ORDER BY m.created_at,m.id LIMIT'))
+        return { rows: messages };
+      return { rows: [] };
+    },
+  } as unknown as pg.Pool;
+  const memory = createMemoryService({
+    pool,
+    ownerId: 'maint-owner',
+    store,
+    redact: (text) => text.replaceAll('fixture-secret-token', '[redacted]'),
+  });
+  let mode: 'curator-error' | 'full' | 'ok' = 'curator-error';
+  const learning = createMemoryLearning({
+    pool,
+    ownerId: 'maint-owner',
+    memory,
+    curator: {
+      id: 'fixture',
+      configured: true,
+      curate: async () => {
+        if (mode === 'curator-error')
+          throw new Error(
+            'Upstream 503 failed with key sk-proj-abc1234567890xyz and fixture-secret-token',
+          );
+        if (mode === 'full')
+          return {
+            ops: [
+              {
+                op: 'add',
+                area: 'routines',
+                slug: 'tuesday-shipping',
+                text: 'Shipping schedule '.padEnd(3500, 'z'),
+                m: [1],
+                quote: 'synthetic shipping schedule is every Tuesday',
+                sensitive: false,
+              },
+            ],
+          };
+        return { ops: [] };
+      },
+    },
+  });
+
+  await memory.edit(
+    (tree) => {
+      tree.reflected = initialWatermark;
+      for (let index = 0; fits(tree, { preserveArchive: true }); index++)
+        tree.entries.push(
+          entry({ slug: `fill-${index}`, text: `Filled note ${index}: `.padEnd(1800, 'f') }),
+        );
+      tree.entries.pop();
+    },
+    { allowDisabled: true },
+  );
+
+  await learning.run();
+  const afterCuratorError = await memory.view();
+  assert.ok(afterCuratorError.maintenanceFailure);
+  assert.match(afterCuratorError.maintenanceFailure.reason, /Upstream 503/);
+  assert.doesNotMatch(afterCuratorError.maintenanceFailure.reason, /sk-proj-abc1234567890xyz/);
+  assert.doesNotMatch(afterCuratorError.maintenanceFailure.reason, /fixture-secret-token/);
+
+  mode = 'full';
+  await learning.run();
+  const afterFull = await memory.view();
+  assert.ok(afterFull.maintenanceFailure);
+  assert.match(afterFull.maintenanceFailure.reason, /Memory is full./);
+  assert.equal((await memory.load()).reflected, initialWatermark);
+
+  mode = 'ok';
+  messages = [];
+  await learning.run();
+  assert.equal((await memory.view()).maintenanceFailure, null);
+
+  await memory.recordMaintenanceFailure(new Error('Synthetic failure before disabling'));
+  assert.ok((await memory.view()).maintenanceFailure);
+  await memory.settings({ saving: false });
+  assert.equal((await memory.view()).maintenanceFailure, null);
 });

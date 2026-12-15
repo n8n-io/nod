@@ -14,6 +14,13 @@ import {
 
 export const areas = memoryAreas;
 export const maxBytes = 256 * 1024;
+export const maxSkills = 40;
+
+export interface CompactOptions {
+  keepSkill?: string;
+  allowSkillEviction?: boolean;
+  now?: string;
+}
 
 const digitRun = /\d+(?:[\s-]+\d+)*/g;
 const keyOrLoginLink = new RegExp(
@@ -328,31 +335,104 @@ function write(tree: Tree, archive: Archived[], skillArchive: ArchivedSkill[]) {
   );
 }
 
-export function render(tree: Tree) {
+function trimArchive(
+  tree: Tree,
+  skills: Skill[],
+  archive: Archived[],
+  skillArchive: ArchivedSkill[],
+) {
+  const nextTree = { ...tree, skills };
   const oldest = [
-    ...tree.archive.map((item) => ({ item, archived: item.archived })),
-    ...tree.skillArchive.map((item) => ({ item, archived: item.archived })),
+    ...archive.map((item) => ({ item, archived: item.archived })),
+    ...skillArchive.map((item) => ({ item, archived: item.archived })),
   ]
     .toSorted((a, b) => a.archived.localeCompare(b.archived))
     .map(({ item }) => item);
-  let bytes = write(tree, tree.archive, tree.skillArchive);
+  let nextArchive = archive;
+  let nextSkillArchive = skillArchive;
+  let bytes = write(nextTree, nextArchive, nextSkillArchive);
   for (let drop = 1; bytes.length > maxBytes && drop <= oldest.length; drop++) {
     const dropped = new Set<unknown>(oldest.slice(0, drop));
-    bytes = write(
-      tree,
-      tree.archive.filter((item) => !dropped.has(item)),
-      tree.skillArchive.filter((item) => !dropped.has(item)),
-    );
+    nextArchive = archive.filter((item) => !dropped.has(item));
+    nextSkillArchive = skillArchive.filter((item) => !dropped.has(item));
+    bytes = write(nextTree, nextArchive, nextSkillArchive);
   }
-  if (bytes.length > maxBytes)
-    throw Object.assign(new Error('Memory is full. Forget a note first.'), { statusCode: 400 });
-  return bytes;
+  return { bytes, archive: nextArchive, skillArchive: nextSkillArchive };
 }
 
-export function fits(tree: Tree, { preserveArchive = false }: { preserveArchive?: boolean } = {}) {
+export function compact(tree: Tree, options: CompactOptions = {}) {
+  const allowSkillEviction = options.allowSkillEviction ?? true;
+  const now = options.now ?? new Date().toISOString();
+  let skills = tree.skills.map((skill) =>
+    skill.history ? { ...skill, history: [...skill.history] } : { ...skill },
+  );
+  let archive = [...tree.archive];
+  let skillArchive = [...tree.skillArchive];
+  let archivedSkills = 0;
+
+  const archiveIdleSkill = () => {
+    const idle = skills
+      .filter((skill) => skill.name !== options.keepSkill && !skill.edited)
+      .toSorted((a, b) => (a.used ?? a.updated).localeCompare(b.used ?? b.updated))[0];
+    if (!idle) return false;
+    const { history: _history, ...kept } = idle;
+    skills = skills.filter((skill) => skill !== idle);
+    skillArchive = [...skillArchive, { ...kept, archived: now }];
+    archivedSkills++;
+    return true;
+  };
+
+  while (allowSkillEviction && skills.length > maxSkills) {
+    if (!archiveIdleSkill())
+      throw Object.assign(new Error('Memory is full. Forget a note or a skill first.'), {
+        statusCode: 400,
+      });
+  }
+
+  let bytes = write({ ...tree, skills }, archive, skillArchive);
+  while (allowSkillEviction && bytes.length > maxBytes) {
+    const withHistory = skills
+      .filter((skill) => skill.history?.length)
+      .toSorted((a, b) => (a.used ?? a.updated).localeCompare(b.used ?? b.updated))[0];
+    if (!withHistory) break;
+    withHistory.history = withHistory.history!.slice(1);
+    if (!withHistory.history.length) delete withHistory.history;
+    bytes = write({ ...tree, skills }, archive, skillArchive);
+  }
+
+  if (bytes.length > maxBytes) {
+    const trimmed = trimArchive(tree, skills, archive, skillArchive);
+    bytes = trimmed.bytes;
+    archive = trimmed.archive;
+    skillArchive = trimmed.skillArchive;
+  }
+
+  while (allowSkillEviction && bytes.length > maxBytes) {
+    if (!archiveIdleSkill()) break;
+    const trimmed = trimArchive(tree, skills, archive, skillArchive);
+    bytes = trimmed.bytes;
+    archive = trimmed.archive;
+    skillArchive = trimmed.skillArchive;
+  }
+
+  if (bytes.length > maxBytes)
+    throw Object.assign(new Error('Memory is full. Forget a note or a skill first.'), {
+      statusCode: 400,
+    });
+  return { bytes, archivedSkills };
+}
+
+export function render(tree: Tree, options?: CompactOptions) {
+  return compact(tree, options).bytes;
+}
+
+export function fits(
+  tree: Tree,
+  { preserveArchive = false, ...options }: CompactOptions & { preserveArchive?: boolean } = {},
+) {
   if (preserveArchive) return write(tree, tree.archive, tree.skillArchive).length <= maxBytes;
   try {
-    render(tree);
+    compact(tree, options);
     return true;
   } catch {
     return false;
@@ -441,7 +521,7 @@ export function view(
   tree: Tree,
   source: (id: string) => MemorySource,
   task: (turn: string | undefined) => string | null = () => null,
-): Omit<MemoryView, 'addedSkills'> {
+): Omit<MemoryView, 'addedSkills' | 'maintenanceFailure'> {
   const sources = (entry: Entry) =>
     entry.sources.map((id) => {
       const found = source(id);

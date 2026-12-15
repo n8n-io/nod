@@ -6,10 +6,12 @@ import { ObjectStoreConflict, type PrivateObjectStore } from '../ports/object-st
 import { snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import { captureSettingChanges } from './analytics-settings.ts';
 import { activeThreadSql } from './history.ts';
+import { redactSecretText } from './redaction.ts';
 import {
   archive,
   area,
   areaEntries,
+  compact,
   find,
   foldQuote,
   freeSlug,
@@ -24,7 +26,6 @@ import {
   parse,
   path,
   pathOf,
-  render,
   same,
   sameKey,
   slug,
@@ -37,7 +38,14 @@ import {
 } from './memory-tree.ts';
 
 const key = 'memory/MEMORY.md';
+const maintenanceKey = 'memory/maintenance.json';
+const maintenanceBytes = 4096;
+const maintenanceReasonChars = 500;
 const nilId = '00000000-0000-0000-0000-000000000000';
+const maintenanceFailureSchema = z.object({
+  reason: z.string().min(1).max(maintenanceReasonChars),
+  at: z.iso.datetime({ offset: true }),
+});
 const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
 const findInput = z.object({ query: z.string().trim().min(1), area: area.optional() }).strict();
 const readInput = z.object({ path: z.union([area, path]) }).strict();
@@ -87,10 +95,69 @@ export function createMemoryService(options: {
   ownerId: string;
   store: PrivateObjectStore & { forClient?(client: Pick<Pool, 'query'>): PrivateObjectStore };
   analytics?: CaptureAnalytics;
+  redact?: (text: string) => string;
 }) {
   const storeFor = (client?: Pick<Pool, 'query'>) =>
     client && options.store.forClient ? options.store.forClient(client) : options.store;
+  const redactReason = (value: string) =>
+    redactSecretText((options.redact ?? redactSecretText)(value))
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maintenanceReasonChars);
   let cached: { version: string; bytes: Uint8Array; tree: Tree } | undefined;
+
+  function maintenanceReason(error: unknown) {
+    const raw =
+      error instanceof Error
+        ? error.message
+        : typeof error === 'string'
+          ? error
+          : 'Memory maintenance failed.';
+    return redactReason(raw) || 'Memory maintenance failed.';
+  }
+
+  async function maintenanceFailure() {
+    const object = await options.store
+      .read(maintenanceKey, maintenanceBytes)
+      .catch(() => undefined);
+    if (!object) return null;
+    try {
+      const parsed = maintenanceFailureSchema.safeParse(
+        JSON.parse(new TextDecoder().decode(object.bytes)),
+      );
+      if (!parsed.success) return null;
+      const reason = redactReason(parsed.data.reason);
+      return reason ? { reason, at: parsed.data.at } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function recordMaintenanceFailure(error: unknown) {
+    const payload = new TextEncoder().encode(
+      JSON.stringify({
+        reason: maintenanceReason(error),
+        at: new Date().toISOString(),
+      }),
+    );
+    for (let attempt = 0; ; attempt++) {
+      const existing = await options.store
+        .read(maintenanceKey, maintenanceBytes)
+        .catch(() => undefined);
+      try {
+        await options.store.write(maintenanceKey, payload, {
+          expectedVersion: existing?.version ?? null,
+        });
+        return;
+      } catch (cause) {
+        if (!(cause instanceof ObjectStoreConflict) || attempt === 2) throw cause;
+      }
+    }
+  }
+
+  async function clearMaintenanceFailure(client?: Pick<Pool, 'query'>) {
+    await storeFor(client).remove(maintenanceKey);
+  }
 
   async function load(client?: Pick<Pool, 'query'>, mutable = false) {
     const object = await storeFor(client).read(key, maxBytes);
@@ -112,11 +179,13 @@ export function createMemoryService(options: {
       chat,
       client,
       retired,
+      keepSkill,
     }: {
       allowDisabled?: boolean;
       chat?: string | null;
       client?: Pick<Pool, 'query'>;
       retired?: ReadonlySet<string>;
+      keepSkill?: string;
     } = {},
   ): Promise<T> {
     const activeStore = storeFor(client);
@@ -125,12 +194,25 @@ export function createMemoryService(options: {
       if (!current.tree.enabled && !allowDisabled) throw new Error('Memory is turned off.');
       const result =
         chat === undefined ? change(current.tree) : within(current.tree, chat, change, retired);
-      const bytes = render(current.tree);
+      const { bytes, archivedSkills } = compact(current.tree, {
+        keepSkill,
+        allowSkillEviction: !chat,
+      });
       if (current.bytes ? Buffer.from(current.bytes).equals(bytes) : isEmpty(current.tree))
         return result;
       try {
         await activeStore.write(key, bytes, { expectedVersion: current.version });
         cached = undefined;
+        for (let index = 0; index < archivedSkills; index++)
+          options.analytics?.({
+            event: 'memory_changed',
+            properties: {
+              kind: 'skill',
+              operation: 'archive',
+              actor: 'background',
+              skill_type: 'learned',
+            },
+          });
         return result;
       } catch (error) {
         if (!(error instanceof ObjectStoreConflict) || attempt === 2) throw error;
@@ -238,6 +320,7 @@ export function createMemoryService(options: {
       },
       { allowDisabled: true, chat, client },
     );
+    if (input.enabled === false || (input.clear && !chat)) await clearMaintenanceFailure(client);
     captureSettingChanges(capture, 'agent', result.before, result.after, {
       enabled: 'memory_enabled',
     });
@@ -526,6 +609,7 @@ export function createMemoryService(options: {
       }
       return { before, after: { enabled: tree.enabled, sensitive: tree.sensitive } };
     });
+    if (input.saving === false) await clearMaintenanceFailure();
     captureSettingChanges(capture, 'owner', change.before, change.after, {
       enabled: 'memory_enabled',
       sensitive: 'memory_sensitive',
@@ -573,11 +657,14 @@ export function createMemoryService(options: {
           ).rows.map((row) => [row.id as string, String(row.prompt)])
         : [],
     );
-    return memoryView(
-      tree,
-      (source) => found.get(source) ?? { id: source, text: null, at: null, channel: null },
-      (turn) => (turn && turns.get(turn)) || null,
-    );
+    return {
+      ...memoryView(
+        tree,
+        (source) => found.get(source) ?? { id: source, text: null, at: null, channel: null },
+        (turn) => (turn && turns.get(turn)) || null,
+      ),
+      maintenanceFailure: await maintenanceFailure(),
+    };
   }
 
   return {
@@ -598,6 +685,9 @@ export function createMemoryService(options: {
     forgetArchived,
     settings,
     view,
+    maintenanceFailure,
+    recordMaintenanceFailure,
+    clearMaintenanceFailure,
     load: async () => (await load()).tree,
     find: async (raw: unknown) => {
       const input = findInput.parse(raw);
