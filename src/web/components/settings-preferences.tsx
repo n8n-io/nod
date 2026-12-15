@@ -361,6 +361,19 @@ export function GeneralPreferences({
               }
             />
           </SettingRow>
+          <SettingRow
+            label="Run workspace commands on this computer"
+            description="When your server uses the desktop workspace, commands and files run in a paired folder on this computer. Nothing runs while this is off."
+          >
+            <Switch
+              checked={native.settings.desktopWorkspace}
+              disabled={native.busy}
+              aria-label="Run workspace commands on this computer"
+              onCheckedChange={(desktopWorkspace) =>
+                void native.save({ desktopWorkspace }).catch(() => {})
+              }
+            />
+          </SettingRow>
           {desktopRuntimeAvailable() && (
             <SettingRow
               label="Keep this computer awake when plugged in"
