@@ -2876,11 +2876,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
       try {
         const url = `http://127.0.0.1:${address.port}/`;
         await computer.act('fixture', { action: 'open', url });
-        for (const args of [{ waitMs: 3000 }, { text: 'Results ready', load: 'load' as const }])
+        for (const args of [{}, { waitMs: 0 }, { text: 'Results ready', load: 'load' as const }])
           await assert.rejects(computer.act('fixture', { action: 'wait', ...args }), {
             name: 'BrowserActionError',
             code: 'browser_wait_condition_required',
           });
+        const paused = await computer.act('fixture', { action: 'wait', waitMs: 25 });
+        assert.equal(paused.url, url);
+        assert.match(paused.text, /Results ready/);
+        assert.doesNotMatch(paused.text, /condition was not met/);
         const ready = await computer.act('fixture', { action: 'wait', text: 'Results ready' });
         assert.equal(ready.url, url);
         assert.match(ready.text, /Results ready/);

@@ -68,15 +68,33 @@ import { delimit } from './untrusted.ts';
 const imageBytes = (5 * 1024 * 1024 * 3) / 4;
 const invalidToolCall =
   /^(?:Validation failed for tool |Invalid (?:arguments for tool |[\w ]+ (?:input[.:]|arguments(?: at|[.:])))|Tool \S+ not found)/;
+const browserRunErrorPrefix =
+  /^(?:Ran \d+ actions?: [^.]+\. )?(?:Action \d+ \([^)]+\) (?:failed and may have taken effect|was still running and may have taken effect|did not run)\. )?/;
 const repeatedToolFailure =
-  /^(?:This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run)/;
+  /^(?:This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run|browser_run timed out|The browser wait needs|The workspace browser (?:is unavailable|stopped answering|could not start|could not complete this action)|Nod’s private computer is unavailable|The website did not load successfully|No page is open in the browser|The page did not accept that browser action|The click was not performed because another element covers the target|The click target is not identified|Expected string for |Unknown page method: )/;
+function normalizedToolError(name: string, error: string) {
+  return name === 'browser_run' ? error.replace(browserRunErrorPrefix, '') : error;
+}
 function toolProgress() {
   const failures = new Map<string, { count: number; error: string }>();
   const failed = () => [...failures].find(([, failure]) => failure.count >= 5);
+  const track = (result: AgentToolOutcome) => {
+    if (result.error === undefined) {
+      failures.delete(result.name);
+      return;
+    }
+    const normalized = normalizedToolError(result.name, result.error);
+    if (invalidToolCall.test(normalized) || repeatedToolFailure.test(normalized)) {
+      failures.set(result.name, {
+        count: (failures.get(result.name)?.count ?? 0) + 1,
+        error: result.error,
+      });
+    }
+  };
   return {
     rejected(name: string) {
       const failure = failures.get(name);
-      return Boolean(failure && invalidToolCall.test(failure.error));
+      return Boolean(failure && invalidToolCall.test(normalizedToolError(name, failure.error)));
     },
     failure(redact: (text: string) => string) {
       const stop = failed();
@@ -85,29 +103,15 @@ function toolProgress() {
       const message = redact(
         `The ${name} tool failed five times without a successful call. Last failure: ${error}`,
       );
-      return invalidToolCall.test(error)
+      return invalidToolCall.test(normalizedToolError(name, error))
         ? new InvalidToolCallsError(message)
         : new ToolFailureError(message);
     },
     record(result: AgentToolOutcome) {
-      if (result.error === undefined) failures.delete(result.name);
-      else if (invalidToolCall.test(result.error) || repeatedToolFailure.test(result.error)) {
-        failures.set(result.name, {
-          count: (failures.get(result.name)?.count ?? 0) + 1,
-          error: result.error,
-        });
-      }
+      track(result);
     },
     stopped(results: AgentToolOutcome[] = []) {
-      for (const result of results) {
-        if (result.error === undefined) failures.delete(result.name);
-        else if (invalidToolCall.test(result.error) || repeatedToolFailure.test(result.error)) {
-          failures.set(result.name, {
-            count: (failures.get(result.name)?.count ?? 0) + 1,
-            error: result.error,
-          });
-        }
-      }
+      for (const result of results) track(result);
       return failed() !== undefined;
     },
   };
