@@ -5,7 +5,7 @@ export function combineMessagingTransports(
 ): MessagingTransport {
   const forChannel = (id: string) =>
     transports.findLast((transport) => transport.channels.some((channel) => channel.id === id));
-  return {
+  const combined: MessagingTransport = {
     get channels() {
       return [
         ...new Map(
@@ -70,4 +70,7 @@ export function combineMessagingTransports(
         throw new Error('A channel could not close.');
     },
   };
+  for (const method of ['presence', 'progress', 'pairing', 'unlink', 'cancelPairing'] as const)
+    if (!transports.some((transport) => transport[method])) delete combined[method];
+  return combined;
 }

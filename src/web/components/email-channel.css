@@ -1,0 +1,58 @@
+.dialog-content.email-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.email-form,
+.email-section,
+.email-details > :not(summary) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.email-form {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+.email-muted {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+.email-server-row,
+.email-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.email-server-row {
+  grid-template-columns: minmax(0, 1fr) 88px 136px;
+}
+.email-details {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.email-details summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.email-details summary span {
+  color: var(--muted-foreground);
+  font: 12px var(--font-mono);
+}
+.email-details > :not(summary) {
+  padding-top: 10px;
+}
+@media (max-width: 520px) {
+  .email-server-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .email-server-row > :first-child {
+    grid-column: 1 / -1;
+  }
+}

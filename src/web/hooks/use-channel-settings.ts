@@ -101,22 +101,26 @@ export function useChannelSettings({
     setSettings((current) =>
       current ? { ...current, channels: [...others(current.channels), channel] } : current,
     );
-    setData((current) =>
-      current
-        ? {
-            ...current,
-            error: null,
-            channels: [
-              ...others(current.channels),
-              {
-                provider: channel.provider,
-                status: channel.enabled ? 'configured' : 'disabled',
-                missing: [],
-              },
-            ],
-          }
-        : current,
-    );
+    setData((current) => {
+      if (!current) return current;
+      const prev = current.channels.find((i) => i.provider === channel.provider);
+      return {
+        ...current,
+        error: null,
+        channels: [
+          ...others(current.channels),
+          {
+            provider: channel.provider,
+            status: channel.enabled ? 'configured' : 'disabled',
+            missing: [],
+            ...(channel.enabled && prev?.lastMessageAt !== undefined
+              ? { lastMessageAt: prev.lastMessageAt }
+              : {}),
+            ...(channel.enabled && prev?.diagnostics ? { diagnostics: prev.diagnostics } : {}),
+          },
+        ],
+      };
+    });
   }
 
   async function perform(
@@ -144,15 +148,21 @@ export function useChannelSettings({
     }
   }
 
-  async function save(provider: ChannelProvider, body: object) {
+  async function save(
+    provider: ChannelProvider,
+    body: object,
+    suffix = '',
+    method: 'PUT' | 'PATCH' = 'PUT',
+  ) {
     if (action.current) return { ok: false };
     setError('');
     let latest: ChannelSetupSummary | undefined;
     const result = await perform(
-      `/api/channel-settings/${provider}`,
-      { method: 'PUT', body: JSON.stringify(body) },
+      `/api/channel-settings/${provider}${suffix}`,
+      { method, body: JSON.stringify(body) },
       async (message, signal) => {
-        latest = (await load())?.channels.find((item) => item.provider === provider);
+        if (method === 'PUT')
+          latest = (await load())?.channels.find((item) => item.provider === provider);
         if (!signal.aborted) setError(message);
       },
     );

@@ -1,4 +1,7 @@
-import type { ChannelLinkStatus } from '../shared/contracts.ts';
+import type { ChannelDiagnostics, ChannelLinkStatus } from '../shared/contracts.ts';
+import type { EmailSenderPolicy } from '../shared/email-policy.ts';
+
+export type InboundAcceptResult = 'committed' | 'duplicate' | 'rejected' | 'aborted';
 
 export class MessagingConnectionError extends Error {}
 
@@ -19,6 +22,8 @@ export interface MessagingChannel {
   available?: boolean;
   error?: string;
   presenceMs?: number;
+  externalPolicy?: EmailSenderPolicy;
+  diagnostics?: ChannelDiagnostics;
 }
 
 export interface MessagingAttachment {
@@ -41,6 +46,8 @@ export interface InboundMessage {
   replyToMessageId?: string;
   quotesUnknownNod?: boolean;
   sentAt: Date;
+  senderRole?: 'owner' | 'external';
+  promptContext?: string;
 }
 
 export interface InboundReaction {
@@ -113,7 +120,7 @@ export interface MessagingTransport {
   cancelPairing?(pairingId: string, restart?: boolean): Promise<boolean>;
   unlink?(): Promise<void>;
   poll?(
-    accept: (message: InboundMessage) => Promise<void>,
+    accept: (message: InboundMessage) => Promise<InboundAcceptResult>,
     pair?: (request: ChannelPairingRequest) => Promise<void>,
     react?: (reaction: InboundReaction) => Promise<void>,
     approve?: (approval: InboundApproval) => Promise<void>,
@@ -130,6 +137,7 @@ export interface MessagingTransport {
     attachments?: MessagingAttachment[];
     replyToMessageId?: string;
     replyToText?: string;
+    sourceMessageId?: string;
     attachmentFailure?: (files: { name: string; reason?: string }[]) => Promise<string | undefined>;
   }): Promise<{ id: string; ids?: string[]; approvalButtons?: true }>;
   react?(input: {
