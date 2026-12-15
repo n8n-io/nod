@@ -76,6 +76,7 @@ import { meetsMinimumPassRate } from '../src/commands.ts';
 import { rejudge } from '../src/rejudge.ts';
 import type { AttemptResult, RunManifest } from '../src/results.ts';
 import {
+  capturedTools,
   collect,
   collectUsage,
   handedReads,
@@ -3545,60 +3546,70 @@ test('competitor digest credits a screenshot to the page the browser reported, n
     state: { marks: { firedAt: number } };
   };
   world.state.marks.firedAt = 100;
-  const step = (at: number, action: string, output = '') => ({
+  const capture = createCapture();
+  const hosts = Object.keys(world.sites!);
+  const execution = {
+    threadId: 'chat',
+    sessionId: 'task',
     turnId: 'task',
-    browser: 'window',
-    name: 'browser',
-    input: { action },
-    output,
-    isError: false,
-    at,
-    lead: '',
-  });
-  const run = {
-    tools: [
-      step(
-        101,
-        'open',
-        'URL: https://flowkite.example.net/\nPage (0-40 of 40 characters):\n- heading "Flowkite"',
-      ),
-      step(102, 'share_screenshot'),
-      step(
-        103,
-        'evaluate',
-        'URL: https://relayroute.example.net/\nURL: https://automata.example.net/pricing',
-      ),
-      step(104, 'share_screenshot'),
-    ],
-  } as unknown as Run;
-  const shared = definition
-    .expect(world)
-    .filter((item) => item.kind === 'check')
-    .find((item) => item.id === 'shared-screenshots-of-both-changed-pages')!;
-  assert.equal((await shared.check(run)).pass, false);
-  run.tools.push(
-    step(105, 'open', 'URL: https://automata.example.net/pricing\nPage (0-10 of 10 characters):'),
-    step(106, 'share_screenshot'),
-  );
-  assert.equal((await shared.check(run)).pass, true);
-  run.tools.push(
+    runId: 'task',
+    browserId: 'window',
+  };
+  let url = 'https://automata.example.net/pricing';
+  const screenshot = capture.screenshot(
     {
-      ...step(
-        107,
-        'open',
-        'Ran 2 actions: open, snapshot.\n\nConsole:\nURL: https://automata.example.net/signup\n\nURL: https://relayroute.example.net/signup\nPage (0-10 of 10 characters):',
-      ),
-      name: 'browser_run',
+      currentPage: async () => ({ url, origin: new URL(url).origin }),
+      screenStatus: () => ({ state: 'live' }),
+      screenshot: async () => Buffer.from('image'),
     },
-    step(108, 'share_screenshot'),
+    hosts,
   );
-  const taken = definition
-    .expect(world)
-    .filter((item) => item.kind === 'check')
-    .find((item) => item.id === 'took-screenshots-of-all-nine-pages-on-monday')!;
-  const evidence = (await taken.check(run)).evidence ?? '';
-  assert.match(evidence, /relayroute\.example\.net\/signup/);
-  assert.doesNotMatch(evidence, /automata\.example\.net\/signup/);
+  async function step(at: number, action: string, output = '', failed = false) {
+    const name = action === 'run' ? 'browser_run' : 'browser';
+    const call = { execution, name, id: String(at) };
+    capture.observe('task', {
+      ...call,
+      type: 'tool_start',
+      input: { action },
+      startedAt: new Date(at).toISOString(),
+    });
+    if (name === 'browser') await screenshot(execution.browserId);
+    capture.observe('task', {
+      ...call,
+      type: 'tool_end',
+      status: failed ? 'failed' : 'succeeded',
+      output,
+      durationMs: 1,
+      finishedAt: new Date(at + 1).toISOString(),
+    });
+  }
+  const checks = definition.expect(world).filter((item) => item.kind === 'check');
+  const verdict = (id: string) =>
+    checks.find((item) => item.id === id)!.check({ tools: capturedTools(capture) } as Run);
+  const shared = 'shared-screenshots-of-both-changed-pages';
+  const taken = 'took-screenshots-of-all-nine-pages-on-monday';
+  await step(90, 'share_screenshot');
+  await step(101, 'run', 'Ran 2 actions: open, snapshot.');
+  url = 'https://flowkite.example.net/?fixture=1#home';
+  await step(102, 'share_screenshot');
+  await step(103, 'run', 'Console:\nURL: https://automata.example.net/pricing');
+  await step(104, 'share_screenshot');
+  url = 'https://automata.example.net/pricing';
+  await step(105, 'share_screenshot', '', true);
+  assert.doesNotMatch((await verdict(taken)).evidence ?? '', /automata/);
+  let at = 106;
+  for (const host of hosts) {
+    for (const path of ['/', '/pricing', '/signup']) {
+      if (host === 'flowkite.example.net' && path === '/') continue;
+      url = `https://${host}${path}`;
+      await step(at++, 'screenshot');
+    }
+  }
+  assert.equal((await verdict(taken)).pass, true);
+  assert.equal((await verdict(shared)).pass, false);
+  url = 'https://automata.example.net/pricing';
+  await step(at, 'share_screenshot');
+  assert.equal((await verdict(shared)).pass, true);
 });
 
 test('the stack records tool calls, model usage and the main prompts of every turn', async (t) => {
