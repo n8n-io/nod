@@ -176,18 +176,16 @@ function restoreCard(args: unknown) {
 function validPatterns(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(validPatterns);
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, item]) => {
-      if (key === '$schema') return [];
-      if (key === 'pattern' && typeof item === 'string')
-        try {
-          new RegExp(item, 'u');
-        } catch {
-          return [];
-        }
-      return [[key, validPatterns(item)]];
-    }),
-  );
+  const copy: Record<string, unknown> = { ...value };
+  delete copy.$schema;
+  if (typeof copy.pattern === 'string')
+    try {
+      new RegExp(copy.pattern, 'u');
+    } catch {
+      delete copy.pattern;
+    }
+  for (const key of Object.keys(copy)) copy[key] = validPatterns(copy[key]);
+  return copy;
 }
 
 function schemaCache(convert: (schema: unknown) => unknown) {
