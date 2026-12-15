@@ -564,6 +564,8 @@ export async function startStack(options: {
           provider: model.provider,
           resolve: () => models.resolveClassification(),
           configured: () => models.hasClassificationModel(),
+          estimateRequestUsd: estimateCancelledRequestUsd,
+          estimateAnthropicRequestUsd,
         }),
         memoryCurator: createPiMemoryCurator({
           provider: model.provider,
@@ -579,8 +581,19 @@ export async function startStack(options: {
           resolve: async () => ({ ...(await models.resolve()), effort: 'off' }),
           configured: () => models.configured,
           lightest: true,
+          estimateRequestUsd: estimateCancelledRequestUsd,
+          estimateAnthropicRequestUsd,
         }),
-        linkPreviews: createPublicLinkPreviewProvider(),
+        linkPreviews: options.hermetic
+          ? {
+              icon: async () => null,
+              image: async () => null,
+              text: async () => {
+                throw new Error('Link previews are disabled in hermetic evals.');
+              },
+              mapTile: async () => null,
+            }
+          : createPublicLinkPreviewProvider(),
         ...(options.desktop ? { desktop: options.desktop } : {}),
         model: { provider: model.provider, name: model.name, configured: true },
         ...(home
