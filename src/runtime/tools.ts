@@ -995,11 +995,17 @@ export const toolDefinitions = {
   ),
   share_file: defineTool(
     'share_file',
-    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Artifacts, except contact cards (.vcf) and location.json. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives version {id,version,type}. To update an entry from a file at another path, such as a copy in workspaceAttachments, pass its version id as artifact.',
+    'Attach a workspace file to your next reply, or deliver it on its own. Prefer Markdown via share_file for reusable reports, guides or playbooks. Check first and share each result once. Every shared file is kept in Artifacts, except contact cards (.vcf) and location.json. Sharing a file again from the same path after its content changed saves a new version of the same entry; the result gives version {id,version,type}. To update an existing artifact from a file at another path, pass its version UUID as artifact; omit artifact when sharing a new file or same-path update (never pass a file path or filename in artifact).',
     Type.Object({
       path: Type.String(),
       name: Type.Optional(Type.String()),
-      artifact: Type.Optional(uuid),
+      artifact: Type.Optional(
+        Type.String({
+          pattern: uuid.pattern,
+          description:
+            'Optional existing artifact version UUID to replace from another path. Omit for new files; never pass a file path or filename.',
+        }),
+      ),
     }),
   ),
   create_audio: defineTool(

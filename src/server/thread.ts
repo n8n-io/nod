@@ -228,6 +228,16 @@ export interface TurnRef {
   browserId?: string;
   taskMessageId?: string;
   chat?: string | null;
+  workspaceDir?: string;
+}
+
+export function turnWorkspaceDir(
+  threadId: string,
+  botId?: string | null,
+  taskId?: string | null,
+): string {
+  const root = botId ? `/workspace/${threadId}/bots/${botId}` : `/workspace/${threadId}`;
+  return taskId ? `${root}/tasks/${taskId}` : root;
 }
 
 export async function turnChat(turnId?: string | null, database: Pool | PoolClient = pool) {
@@ -2824,6 +2834,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await dependencies.startTurn?.(ref);
     const taskContext = await dependencies.taskContext?.(ref);
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
+    const workspaceDir = turnWorkspaceDir(threadId, turn.bot_id, taskContext?.id);
+    ref.workspaceDir = workspaceDir;
+    const resolveWorkspacePath = (path: string) =>
+      path && !path.includes('\0') && !path.includes('\\')
+        ? posix.resolve(workspaceDir, path)
+        : path;
     const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
     const workspacePath = join(dataRoot, 'workspaces', threadId);
@@ -3173,24 +3189,20 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         dependencies.requestCredential(ref, input, admit),
       ),
       browserStep: fenced(
-        (request: BrowserStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) =>
-          dependencies.browserStep(
+        (request: BrowserStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) => {
+          if (request.step.action !== 'upload')
+            return dependencies.browserStep(ref, request, signal, admit);
+          const base = `/workspace/${threadId}`;
+          const targetPath = resolveWorkspacePath(request.step.path);
+          if (!targetPath.startsWith(base + '/'))
+            throw new Error(`Files must stay within the task workspace (${base}).`);
+          return dependencies.browserStep(
             ref,
-            request.step.action === 'upload' && taskContext
-              ? {
-                  ...request,
-                  step: {
-                    ...request.step,
-                    path: posix.resolve(
-                      `/workspace/${threadId}/tasks/${taskContext.id}`,
-                      request.step.path,
-                    ),
-                  },
-                }
-              : request,
+            { ...request, step: { ...request.step, path: posix.relative(base, targetPath) } },
             signal,
             admit,
-          ),
+          );
+        },
       ),
       ...(dependencies.requestPayment
         ? {
@@ -3358,9 +3370,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       publish: async (path, name, target) => {
         const read = dependencies.readArtifact;
         if (!read) throw new Error('Workspace file delivery is unavailable.');
-        const targetPath = taskContext
-          ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
-          : path;
+        const targetPath = resolveWorkspacePath(path);
         const resolved = artifacts.resolvePublication(threadId, targetPath, name, target);
         await ensureCurrent();
         const bytes = Buffer.from(
@@ -3382,27 +3392,19 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             )
           );
         });
-        published.set(
-          posix.resolve(
-            `/workspace/${threadId}${taskContext ? `/tasks/${taskContext.id}` : ''}`,
-            path,
-          ),
-          artifact,
-        );
+        published.set(resolved.sourcePath, artifact);
         shared.push(artifact);
         return artifact;
       },
       readWorkspaceFile:
         dependencies.readArtifact &&
-        fenced((path, maxBytes) =>
-          dependencies.readArtifact!(
-            threadId,
-            taskContext
-              ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
-              : path,
-            maxBytes,
-          ),
-        ),
+        fenced((path, maxBytes) => {
+          const base = `/workspace/${threadId}`;
+          const targetPath = resolveWorkspacePath(path);
+          if (!targetPath.startsWith(base + '/'))
+            throw new Error(`Files must stay within the task workspace (${base}).`);
+          return dependencies.readArtifact!(threadId, posix.relative(base, targetPath), maxBytes);
+        }),
       publishScreenshot: async (bytes, name) => {
         const fileName =
           name && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/.test(name) ? name : 'screenshot.png';
