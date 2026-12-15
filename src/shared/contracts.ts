@@ -287,10 +287,11 @@ export interface AppState {
   sleepNotice?: true;
   configuration: Configuration;
 }
+export type PhoneOfferChannel = Exclude<ChannelProvider, 'signal'>;
 export interface PhoneOffer {
   turnId?: string;
   messageId?: string;
-  channels: ChannelProvider[];
+  channels: PhoneOfferChannel[];
 }
 export interface MessageHistoryPage {
   messages: Message[];
@@ -424,7 +425,7 @@ export interface Preferences {
   proactivePaused: boolean;
   localFilesEnabled: boolean;
 }
-export type ChannelProvider = 'telegram' | 'whatsapp';
+export type ChannelProvider = 'telegram' | 'whatsapp' | 'signal';
 export interface ChannelLinkStatus {
   pairingId?: string;
   state:
