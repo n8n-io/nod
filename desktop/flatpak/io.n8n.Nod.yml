@@ -54,7 +54,7 @@ modules:
       - /lib/pkgconfig
     sources:
       - type: archive
-        url: https://mirrors.edge.kernel.org/pub/software/utils/dtc/dtc-1.8.1.tar.xz
+        url: https://cdn.kernel.org/pub/software/utils/dtc/dtc-1.8.1.tar.xz
         sha256: 23526015a6f1550e0541a53fe7acea1b5a11e3697cdf3a3bdc076abc38f6045d
 
   - name: qemu
