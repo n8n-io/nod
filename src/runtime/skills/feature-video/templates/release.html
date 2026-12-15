@@ -584,7 +584,7 @@
     <div class="dotframe" style="left:20px;top:58px;width:500px;height:118px"></div>
     <p class="eyebrow" id="F${i}_eye" style="top:30px">${String(i + 1).padStart(2, '0')} · ${f.eyebrow}</p>
     <h2 class="head" id="F${i}_head" style="top:62px;font-size:46px">${f.title.map((l) => `<span class="ln">${fmt(l)}</span>`).join('')}</h2>
-    <div class="photo" id="F${i}_photo"><img src="assets/collage.png" style="transform:translate(${-i * 30}px,${(i % 2) * -60}px)"><div class="shade"></div><div class="panel">${ui}</div></div>
+    <div class="photo" id="F${i}_photo"><img src="assets/collage.jpg" style="transform:translate(${-i * 30}px,${(i % 2) * -60}px)"><div class="shade"></div><div class="panel">${ui}</div></div>
   </div>`,
         );
       });
@@ -888,7 +888,9 @@
       window.render = render;
       window.ready = Promise.all(
         ['Baumer', 'BaumerMono', 'Inter', 'GeistMono'].flatMap((f) =>
-          ['400', '500', '600', '700'].map((w) => document.fonts.load(`${w} 16px ${f}`)),
+          ['400', '500', '600', '700'].map((w) =>
+            document.fonts.load(`${w} 16px ${f}`).catch(() => []),
+          ),
         ),
       )
         .then(() => document.fonts.ready)

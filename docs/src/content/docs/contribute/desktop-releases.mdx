@@ -164,7 +164,7 @@ The publisher puts the reviewed video first when one is available, followed by t
 
 ### Make the release video
 
-The coding agent that prepares a release must try to create a video with `.claude/skills/feature-video/SKILL.md`. This also applies to releases that contain only fixes. An authorized release PR includes attaching a video that meets the skill's quality standard. It does not authorize a merge or publication.
+The coding agent that prepares a release must try to create a video with `src/runtime/skills/feature-video/SKILL.md`. This also applies to releases that contain only fixes. An authorized release PR includes attaching a video that meets the skill's quality standard. It does not authorize a merge or publication.
 
 If the video fails quality checks, cannot be made, fails validation, or cannot be uploaded, continue with text notes. Leave `video: null` in the manifest. Explain the specific reason in the PR without secrets or private content. Remove a rejected video from the PR description. Do not lower the quality standard or delay the release for a video. Normal release review and checks still apply.
 

@@ -155,6 +155,10 @@ const runtimeGraph = new Map();
 
 for (const file of [...srcFiles, ...desktopFiles]) {
   const relRoot = relative(root, file).replaceAll('\\', '/');
+  if (/^src\/runtime\/skills\/[^/]+\/(scripts|templates)\//.test(relRoot)) {
+    runtimeGraph.set(relRoot, []);
+    continue;
+  }
   const isSrc = relRoot.startsWith('src/');
   const name = isSrc ? relative(sourceRoot, file).replaceAll('\\', '/') : relRoot;
   const layer = isSrc ? name.split('/')[0] : `desktop/${relRoot.split('/')[1]}`;

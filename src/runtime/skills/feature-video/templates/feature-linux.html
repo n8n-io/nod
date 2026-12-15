@@ -842,7 +842,7 @@
       </div>
 
       <div id="BG">
-        <img src="assets/collage.png" id="BG_img" />
+        <img src="assets/collage.jpg" id="BG_img" />
         <div class="shade"></div>
         <div class="topbar" id="BG_top">
           <span>Activities</span><span class="clock">Fri 13 Nov 14:05</span
@@ -1547,7 +1547,9 @@
       window.DURATION = 27.5;
       window.ready = Promise.all(
         ['Baumer', 'BaumerMono', 'Inter', 'GeistMono'].flatMap((f) =>
-          ['400', '500', '600', '700'].map((w) => document.fonts.load(`${w} 16px ${f}`)),
+          ['400', '500', '600', '700'].map((w) =>
+            document.fonts.load(`${w} 16px ${f}`).catch(() => []),
+          ),
         ),
       )
         .then(() => document.fonts.ready)

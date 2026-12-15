@@ -8,6 +8,7 @@ import {
   readdirSync,
   rmSync,
   copyFileSync,
+  appendFileSync,
 } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
@@ -25,8 +26,12 @@ const out = resolve(outArg);
 mkdirSync(out, { recursive: true });
 const fixtures = join(mkdtempSync(join(tmpdir(), 'nod-capture-fixtures-')), 'fixtures.json');
 copyFileSync(fixtureSource, fixtures);
+let fixtureData = JSON.parse(readFileSync(fixtures, 'utf8'));
 const here = dirname(fileURLToPath(import.meta.url));
-copyFileSync(join(here, 'vite.capture.config.ts'), join(worktree, 'vite.capture.config.ts'));
+const baseUrl = plan.baseUrl ? new URL(plan.baseUrl) : undefined;
+const baseOrigin = baseUrl?.origin;
+if (!baseUrl)
+  copyFileSync(join(here, 'vite.capture.config.ts'), join(worktree, 'vite.capture.config.ts'));
 
 function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;
@@ -48,26 +53,31 @@ function findChrome() {
   }
   const system = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   if (existsSync(system)) return system;
+  for (const dir of (process.env.PATH ?? '').split(':')) {
+    if (!dir) continue;
+    for (const name of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']) {
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
   throw new Error('No Chrome found. Set CHROME to a Chrome or Chromium binary.');
 }
 
 const vitePort = Number(process.env.NOD_CAPTURE_PORT ?? 4395);
 const log = join(out, 'api.log');
 writeFileSync(log, '');
-const vite = spawn(
-  join(worktree, 'node_modules/.bin/vite'),
-  ['--config', 'vite.capture.config.ts'],
-  {
-    cwd: worktree,
-    env: {
-      ...process.env,
-      NOD_CAPTURE_FIXTURES: fixtures,
-      NOD_CAPTURE_LOG: log,
-      NOD_CAPTURE_PORT: String(vitePort),
-    },
-    stdio: 'ignore',
-  },
-);
+const vite = baseUrl
+  ? undefined
+  : spawn(join(worktree, 'node_modules/.bin/vite'), ['--config', 'vite.capture.config.ts'], {
+      cwd: worktree,
+      env: {
+        ...process.env,
+        NOD_CAPTURE_FIXTURES: fixtures,
+        NOD_CAPTURE_LOG: log,
+        NOD_CAPTURE_PORT: String(vitePort),
+      },
+      stdio: 'ignore',
+    });
 const port = 9300 + Math.floor(Math.random() * 600);
 const profile = mkdtempSync(join(tmpdir(), 'nod-capture-chrome-'));
 const vw = plan.viewport?.width ?? 900,
@@ -90,10 +100,10 @@ const cleanup = () => {
     browser.kill();
   } catch {}
   try {
-    rmSync(join(worktree, 'vite.capture.config.ts'), { force: true });
+    vite?.kill();
   } catch {}
   try {
-    vite.kill();
+    if (!baseUrl) rmSync(join(worktree, 'vite.capture.config.ts'), { force: true });
   } catch {}
   try {
     rmSync(profile, { recursive: true, force: true });
@@ -104,7 +114,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 for (let i = 0; i < 150; i++) {
   try {
-    if ((await fetch(`http://127.0.0.1:${vitePort}/`)).ok) break;
+    if (baseUrl) await fetch(`${baseOrigin}/`);
+    else if ((await fetch(`http://127.0.0.1:${vitePort}/`)).ok) break;
+    if (baseUrl) break;
   } catch {}
   await sleep(200);
 }
@@ -122,6 +134,46 @@ await new Promise((r) => ws.addEventListener('open', r, { once: true }));
 let id = 0;
 const pending = new Map();
 const errors = [];
+const send = (method, params = {}) =>
+  new Promise((ok, reject) => {
+    const n = ++id;
+    pending.set(n, { ok, reject });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+async function fulfillPaused(requestId, statusCode, payload) {
+  await send('Fetch.fulfillRequest', {
+    requestId,
+    responseCode: statusCode,
+    responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+    body: Buffer.from(JSON.stringify(payload)).toString('base64'),
+  }).catch(() => {});
+}
+async function handlePaused(params) {
+  const { requestId, request } = params;
+  try {
+    const url = new URL(request.url);
+    const accept = request.headers?.accept ?? request.headers?.Accept ?? '';
+    if (!url.pathname.startsWith('/api/') || accept.includes('text/event-stream')) {
+      await send('Fetch.continueRequest', { requestId });
+      return;
+    }
+    const path = `${url.pathname}${url.search}`;
+    const bare = url.pathname;
+    const key = `${request.method} ${path}`;
+    const hit = [key, `${request.method} ${bare}`, path, bare].find((k) => k in fixtureData);
+    appendFileSync(log, `${hit ? 'HIT ' : 'MISS'} ${key}\n`);
+    if (!hit) {
+      await fulfillPaused(requestId, 404, { error: `No fixture for ${key}` });
+      return;
+    }
+    const value = fixtureData[hit];
+    const scripted = value && typeof value === 'object' && '$respond' in value;
+    if (scripted && value.$then) Object.assign(fixtureData, value.$then);
+    await fulfillPaused(requestId, 200, scripted ? value.$respond : value);
+  } catch {
+    await send('Fetch.continueRequest', { requestId }).catch(() => {});
+  }
+}
 ws.addEventListener('message', (event) => {
   const data = JSON.parse(event.data);
   if (data.id && pending.has(data.id)) {
@@ -132,13 +184,15 @@ ws.addEventListener('message', (event) => {
     errors.push(
       data.params.exceptionDetails.exception?.description ?? data.params.exceptionDetails.text,
     );
+  else if (data.method === 'Runtime.consoleAPICalled' && data.params.type === 'error')
+    errors.push(
+      data.params.args
+        .map((a) => a.value ?? a.description ?? '')
+        .join(' ')
+        .slice(0, 600),
+    );
+  else if (data.method === 'Fetch.requestPaused') void handlePaused(data.params);
 });
-const send = (method, params = {}) =>
-  new Promise((ok, reject) => {
-    const n = ++id;
-    pending.set(n, { ok, reject });
-    ws.send(JSON.stringify({ id: n, method, params }));
-  });
 const evaluate = async (expression) => {
   const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails)
@@ -159,6 +213,9 @@ if (plan.time?.now)
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `{const o=${Date.parse(plan.time.now)}-Date.now(),D=Date;Date=class extends D{constructor(...a){a.length?super(...a):super(D.now()+o)}static now(){return D.now()+o}};}`,
   });
+if (plan.initScript)
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: plan.initScript });
+if (baseUrl) await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
 
 const find = (target) =>
   `(()=>{const t=${JSON.stringify(target)};if(t.selector)return document.querySelectorAll(t.selector)[t.index??0]??null;const all=[...document.querySelectorAll(t.within??'button,a,[role=button],summary')].filter(e=>e.offsetParent!==null&&e.textContent.trim().replace(/\\s+/g,' ')${'.includes(t.text)'});return all[t.index??0]??null;})()`;
@@ -169,7 +226,10 @@ const rectOf = (target) =>
 const shots = {};
 for (const step of plan.steps) {
   if (step.goto) {
-    await send('Page.navigate', { url: `http://127.0.0.1:${vitePort}${step.goto}` });
+    const target = step.goto.startsWith('http')
+      ? step.goto
+      : `${baseOrigin ?? `http://127.0.0.1:${vitePort}`}${step.goto}`;
+    await send('Page.navigate', { url: target });
     await sleep(step.wait ?? 2500);
   } else if (step.click) {
     const r = await rectOf(step.click);
@@ -189,8 +249,12 @@ for (const step of plan.steps) {
     });
     await sleep(step.wait ?? 300);
   } else if (step.fixtures) {
-    const data = JSON.parse(readFileSync(fixtures, 'utf8'));
-    writeFileSync(fixtures, JSON.stringify({ ...data, ...step.fixtures }, null, 2));
+    if (baseUrl) {
+      Object.assign(fixtureData, step.fixtures);
+    } else {
+      const data = JSON.parse(readFileSync(fixtures, 'utf8'));
+      writeFileSync(fixtures, JSON.stringify({ ...data, ...step.fixtures }, null, 2));
+    }
     await sleep(step.wait ?? 0);
   } else if (step.eval) {
     await evaluate(step.eval);
@@ -244,5 +308,5 @@ const misses = [
 ];
 if (misses.length) console.log(`requests without a fixture:\n${misses.join('\n')}`);
 if (errors.length) console.log(`page errors:\n${[...new Set(errors)].join('\n')}`);
-rmSync(join(worktree, 'vite.capture.config.ts'), { force: true });
+if (!baseUrl) rmSync(join(worktree, 'vite.capture.config.ts'), { force: true });
 process.exit(0);
