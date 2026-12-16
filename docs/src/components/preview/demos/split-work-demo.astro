@@ -3,8 +3,7 @@ import TeamDemo from './team-demo.astro';
 import type { PreviewScript } from '../script';
 
 const script: PreviewScript = {
-  loop: true,
-  restartAfter: 5000,
+  loop: false,
   steps: [
     { type: 'work', step: 'Researching founders', chat: 'scout', sub: 'Researching…' },
     { type: 'pause', ms: 1200 },

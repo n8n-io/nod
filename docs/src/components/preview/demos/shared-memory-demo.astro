@@ -3,8 +3,7 @@ import TeamDemo from './team-demo.astro';
 import type { PreviewScript } from '../script';
 
 const script: PreviewScript = {
-  loop: true,
-  restartAfter: 5000,
+  loop: false,
   steps: [
     { type: 'send', text: 'Who should I thank in the post about our new invoicing?' },
     { type: 'work', step: 'Checking memory', chat: 'quill', sub: 'Checking memory…' },
