@@ -147,11 +147,10 @@ function ensureWorker() {
           worker.postMessage({ id: item.id, surface: item.surface }, [item.surface]);
         }
         for (const id of workerNeeded) worker.postMessage({ need: id });
-        flushWorker();
       } else {
         workerBusy = false;
-        flushWorker();
       }
+      flushWorker();
     };
     return true;
   } catch {

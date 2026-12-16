@@ -101,12 +101,11 @@ export function startCtaNod() {
     new IntersectionObserver(
       (entries) => {
         inView = entries.some((entry) => entry.isIntersecting);
+        clearTimeout(loadTimer);
         if (inView) {
-          clearTimeout(loadTimer);
           loadTimer = setTimeout(load, 180);
           if (avatar) wander();
         } else {
-          clearTimeout(loadTimer);
           window.clearTimeout(wanderTimer);
         }
       },
