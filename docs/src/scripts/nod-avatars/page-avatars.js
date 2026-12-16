@@ -212,10 +212,10 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
     node.dataset.avatar = a.id;
     node.style.display = 'none';
     layer.append(node);
-    const avatar = createAvatar(node, { character: a.character, color: a.color, state: 'idle' }, { animated: false });
+    const avatar = createAvatar(node, { character: a.character, color: a.color, state: 'idle' }, { animated: false, pending: interactive && !ticker.reduced });
     const held = { ...restPose(), ...a.pose };
     avatar.still(held);
-    return { a, node, avatar, held, v: a, el: null, els: [], clips: [], box: null, hidden: true, near: false, drawn: 'none' };
+    return { a, node, avatar, held, v: a, el: null, els: [], clips: [], box: null, hidden: true, near: false, drawn: 'none', started: !interactive || ticker.reduced, arriving: false, wait: 0 };
   });
 
   // Set up further down only when the avatars answer the pointer.
@@ -275,6 +275,7 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
   // Puts each avatar where its anchor is now.
   function frame() {
     const o = layer.getBoundingClientRect();
+    let starting = 0;
     for (const l of lives) {
       let allow = null;
       let el = l.el;
@@ -313,6 +314,11 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
       const clip = clipFor(box, allow, hole);
       l.box = { size: p.size, x: p.x - o.left, y: p.y - o.top };
       l.hidden = clip === CLIPPED_AWAY;
+      if (!l.started && !l.hidden && p.y - p.size / 2 < window.innerHeight * 0.88 && p.y + p.size / 2 > window.innerHeight * 0.05) {
+        l.started = true;
+        l.arriving = true;
+        l.wait = 0.15 + starting++ * 0.18;
+      }
       // Looking at its focus point from where it is now.
       const fo = l.a.lookAt && foci.get(l.a.lookAt);
       // A focus point on something that comes and goes (a message in a demo

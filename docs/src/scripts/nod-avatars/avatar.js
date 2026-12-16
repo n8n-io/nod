@@ -96,8 +96,12 @@ export function createAvatar(host, config, opts = {}) {
       rig.setState(rig.state);
     },
     // Draws one given pose; used to lay motion out as a filmstrip.
-    still(pose) {
-      renderer.render(pose, 0);
+    still(pose, dt = 0) {
+      renderer.render(pose, dt);
+    },
+    arrived: () => renderer.arrived?.() ?? true,
+    land() {
+      renderer.land?.();
     },
     poke() {
       rig.poke();

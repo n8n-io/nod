@@ -294,7 +294,13 @@ export function bringToLife(lives, { pointer, centre }) {
             pose.moodR = (pose.moodR ?? held.mood) + (1 - (pose.moodR ?? held.mood)) * j;
           }
         }
-        l.avatar.still(pose);
+        let step = 0;
+        if (l.arriving) {
+          l.wait -= dt;
+          if (l.wait <= 0) step = dt;
+        }
+        l.avatar.still(pose, step);
+        if (l.arriving && l.avatar.arrived()) l.arriving = false;
       }
     },
   };

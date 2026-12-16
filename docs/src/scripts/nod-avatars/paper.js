@@ -1059,7 +1059,7 @@ export function createPaper(host, cfg, opts = {}) {
   let was = null;
   // Asked to arrive, it comes the way avatars are set to come: as scraps,
   // folded from nets, or built face by face. A change of character goes the same way.
-  let swap = opts.arrive && opts.animated !== false ? 0 : 1;
+  let swap = (opts.arrive && opts.animated !== false) || opts.pending ? 0 : 1;
   // How the one now coming is coming. The one going goes the same way.
   let how = motion();
   let unfolding = swap < 1 && how !== 'scraps';
@@ -1170,6 +1170,13 @@ export function createPaper(host, cfg, opts = {}) {
       }
       for (const [id, grow] of bodies) layers.push({ model: modelOf(id), grow, seen: 1 });
       draw(ctx, px, layers, sheet, pose, opts, eyes, size);
+    },
+    arrived: () => swap >= 1,
+    land() {
+      swap = 1;
+      was = null;
+      unfolding = false;
+      if (lastPose) api.render(lastPose);
     },
     destroy() {
       live.delete(redraw);
