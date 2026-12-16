@@ -6342,7 +6342,14 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await press('mouseup', 0);
         await click('touch', 50);
         assert.equal(input.value, '');
-        screen.focus();
+        received.length = 0;
+        const primary = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+        await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true, ...primary })));
+        assert.deepEqual(received, [{ type: 'key', key: 'Control+a' }]);
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('mouse', 50);
+        assert.equal(document.activeElement === screen, true);
         received.length = 0;
         let dispatchingKey = false;
         const key = async (key, options = {}, sameTask) => {
