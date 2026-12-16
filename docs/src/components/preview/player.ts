@@ -133,11 +133,14 @@ class Player {
 
   private async wait(ms: number) {
     if (this.instant) return;
-    const end = performance.now() + ms;
-    while (performance.now() < end) {
+    let left = ms;
+    while (left > 0) {
       if (this.pending) throw switching;
       if (!this.visible) await new Promise<void>((resolve) => (this.wake = resolve));
-      await new Promise((resolve) => setTimeout(resolve, Math.min(100, end - performance.now())));
+      if (this.pending) throw switching;
+      const start = performance.now();
+      await new Promise((resolve) => setTimeout(resolve, Math.min(100, left)));
+      left -= performance.now() - start;
     }
     if (this.pending) throw switching;
   }
@@ -323,6 +326,7 @@ class Player {
   private reset() {
     this.root.classList.remove('np-restarting');
     this.cursor?.removeAttribute('data-on');
+    this.cursor?.removeAttribute('data-press');
     this.paper?.destroy();
     this.paper = null;
     this.messages.innerHTML = this.initial.messages;
