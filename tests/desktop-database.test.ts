@@ -292,6 +292,11 @@ test(
     const reopened = await open();
     assert.equal(await kept(reopened), 'kept');
     await reopened.close();
+    const other = await openDatabase({
+      dataRoot: join(root, 'other'),
+      resourcesPath: process.cwd(),
+    });
+    opened.push(other);
     const closed = createServer();
     await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
     const { port } = closed.address() as AddressInfo;
@@ -300,13 +305,29 @@ test(
     t.after(() => {
       unrelated.kill();
     });
-    writeFileSync(
-      join(root, 'database', 'data', 'postmaster.pid'),
-      `${unrelated.pid}\n${join(root, 'database', 'data')}\n0\n${port}\n\n127.0.0.1\n0 0\nready   \n`,
-    );
-    const reused = await open();
-    assert.equal(await kept(reused), 'kept');
-    assert.equal(unrelated.exitCode, null);
-    assert.equal(unrelated.signalCode, null);
+    const data = join(root, 'database', 'data');
+    const lock = join(data, 'postmaster.pid');
+    const oldPort = Number(new URL(other.url).port);
+    const ready = (port: number, started: number) =>
+      `${unrelated.pid}\n${data}\n${started}\n${port}\n\n127.0.0.1\n0 0\nready   \n`;
+    const current = ready(oldPort, Math.floor(Date.now() / 1000));
+    writeFileSync(lock, current);
+    await assert.rejects(open(), { code: 'NOD_DATABASE_START_FAILED' });
+    assert.equal(readFileSync(lock, 'utf8'), current);
+    for (const previous of [port, oldPort]) {
+      writeFileSync(lock, ready(previous, 1));
+      const reused = await open();
+      assert.equal(await kept(reused), 'kept');
+      await reused.close();
+      assert.equal(unrelated.exitCode, null);
+      assert.equal(unrelated.signalCode, null);
+    }
+    const independent = new pg.Client({ connectionString: other.url });
+    await independent.connect();
+    try {
+      await independent.query('SELECT 1');
+    } finally {
+      await independent.end();
+    }
   },
 );

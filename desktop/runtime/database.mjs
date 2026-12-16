@@ -13,7 +13,7 @@ import {
   statfs,
   writeFile,
 } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, uptime } from 'node:os';
 import { join, resolve, win32 } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -206,6 +206,7 @@ async function lockOwner(data) {
   const lines = lock.split('\n');
   return {
     pid: Number(lines[0]),
+    started: Number(lines[2]),
     port: Number(lines[3]),
     ready: lines[7]?.trim() === 'ready',
     lock,
@@ -218,6 +219,8 @@ async function stopLeftover({ data, password, pgCtl, env, signal }) {
   for (let attempt = 0; alive(lock.pid) && attempt < 30; attempt++) {
     const client = await connect(lock.port, password, 'postgres').catch((error) => {
       if (error.code === 'ECONNREFUSED') return null;
+      const boot = Date.now() / 1000 - uptime();
+      if (error.code === '28P01' && lock.started > 0 && lock.started < boot - 1) return null;
       if (error.code !== '57P03') throw error;
     });
     if (client === null) {
