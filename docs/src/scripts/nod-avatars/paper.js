@@ -107,7 +107,7 @@ if (typeof window !== 'undefined') {
 function flushWorker() {
   if (!worker || !workerReady || workerLost || workerBusy || workerScheduled || !workerPending.size) return;
   workerScheduled = true;
-  requestAnimationFrame(() => {
+  queueMicrotask(() => {
     workerScheduled = false;
     if (!worker || !workerReady || workerLost || workerBusy || !workerPending.size) return;
     const frames = [...workerPending.values()];
@@ -243,7 +243,7 @@ const sheetOf = (color) => {
 
 function samePose(a, b) {
   for (const key in b) {
-    if (Math.abs((a[key] ?? 0) - (b[key] ?? 0)) > 0.002) return false;
+    if (Math.abs((a[key] ?? 0) - (b[key] ?? 0)) > 0.0005) return false;
   }
   return true;
 }
@@ -405,10 +405,13 @@ export function createPaper(host, cfg, opts = {}) {
       if (!px) resize();
       const moving = swap < 1 || dye < 1;
       if (!moving && lastDrawn && lastDrawn.px === px && samePose(lastDrawn.pose, p)) return;
-      const nowAt = performance.now();
-      const minGap = moving ? 16 : 42;
-      if (lastDrawAt && lastDrawn && nowAt - lastDrawAt < minGap) return;
-      lastDrawAt = nowAt;
+      if (scrolling && lastDrawn) {
+        const nowAt = performance.now();
+        if (nowAt - lastDrawAt < 32) return;
+        lastDrawAt = nowAt;
+      } else {
+        lastDrawAt = performance.now();
+      }
 
       const layers = [];
       if (unfolding) {
