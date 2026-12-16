@@ -1475,6 +1475,10 @@ export async function clearChatContext(
       [thread.id, ownerId],
     );
     await client.query(
+      'UPDATE preferences SET phone_offer_turn=NULL WHERE owner_id=$1 AND phone_offer_turn IS NOT NULL',
+      [ownerId],
+    );
+    await client.query(
       "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,created_at) VALUES($1,$2,$3,$4,'user','/clear',clock_timestamp())",
       [messageId, ownerId, thread.id, turnId],
     );

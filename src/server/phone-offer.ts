@@ -83,10 +83,12 @@ export function createPhoneOffer(dependencies: {
              FROM preferences WHERE owner_id=$1),false)
              AND EXISTS (SELECT 1 FROM (SELECT source,channel FROM chain ORDER BY depth DESC LIMIT 1) root
                WHERE root.source='user' AND root.channel='web')
-             AND NOT EXISTS (SELECT 1 FROM turns WHERE owner_id=$1 AND bot_id IS NULL
-               AND source IN ('user','resume') AND channel='web' AND NOT background
-               AND session_id=thread_id AND status='succeeded' AND id<>$2
-               AND COALESCE(source_id,'') NOT LIKE 'clear:%')
+             AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.owner_id=$1 AND t.bot_id IS NULL
+               AND t.source IN ('user','resume') AND t.channel='web' AND NOT t.background
+               AND t.session_id=t.thread_id AND t.status='succeeded' AND t.id<>$2
+               AND COALESCE(t.source_id,'') NOT LIKE 'clear:%'
+               AND EXISTS (SELECT 1 FROM messages m WHERE m.owner_id=$1 AND m.turn_id=t.id
+                 AND m.role='assistant' AND m.hidden_at IS NULL))
              AND EXISTS (SELECT 1 FROM messages WHERE owner_id=$1 AND turn_id=$2
                AND role='assistant' AND hidden_at IS NULL) AS eligible`,
           [ownerId, turnId],

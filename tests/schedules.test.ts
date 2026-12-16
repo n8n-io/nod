@@ -2484,6 +2484,10 @@ test(
             [ownerId],
           );
           await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
+          const folded = await thread.submitUserMessage('Quick follow-up folded in.', [], {
+            channel: 'web',
+          });
+          await db.pool.query(`UPDATE turns SET status='succeeded' WHERE id=$1`, [folded.turnId]);
           const first = await thread.submitUserMessage('First web question.', [], {
             channel: 'web',
           });
@@ -2505,8 +2509,7 @@ test(
             channels: providers,
           });
 
-          const answerResp = await request('POST', '/api/phone-offer', { choice: 'whatsapp' });
-          assert.equal(answerResp.statusCode, 200, answerResp.body);
+          await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
           assert.equal(await phoneOffer.pending(), undefined);
 
           const second = await thread.submitUserMessage('Second web question.', [], {
