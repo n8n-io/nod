@@ -16,6 +16,20 @@
   font-display: swap;
 }
 @font-face {
+  font-family: 'Zalando Sans';
+  src: url('../../../public/fonts/zalando-sans-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Zalando Sans';
+  src: url('../../../public/fonts/zalando-sans-latin-500-normal.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
   font-family: 'n8n Baumer Mono';
   src: url('https://n8n.io/assets/fonts/baumer/uniwidth/n8n-baumer-mono-regular.woff2')
     format('woff2');
@@ -62,7 +76,7 @@ body.lp {
   margin: 0;
   background: var(--white);
   color: var(--black);
-  font-family: 'n8n Baumer Uniwidth', sans-serif;
+  font-family: 'n8n Baumer Uniwidth', 'Zalando Sans', system-ui, sans-serif;
   font-feature-settings: 'liga' 1;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -794,7 +808,7 @@ body.lp {
 }
 
 .nod-screen {
-  --nod-font: 'n8n Baumer Uniwidth', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nod-font: 'n8n Baumer Uniwidth', 'Zalando Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --nod-ink: #191919;
   --nod-ink-2: #464646;
   --nod-muted: #676767;
