@@ -398,11 +398,6 @@ body.lp {
   opacity: 0;
   transition: opacity 320ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.lp-demo-photo.is-playing .lp-hero-video {
-  border-radius: 0;
-  background: var(--white);
-  box-shadow: none;
-}
 @media (prefers-reduced-motion: reduce) {
   .lp-demo-photo,
   .lp-demo-photo.is-playing .bg {
