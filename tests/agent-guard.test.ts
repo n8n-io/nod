@@ -684,6 +684,23 @@ test('final replies finish after persistence, retain staged files and speech, an
   }
 });
 
+test('a task does not post its raw final text again after sending a reply', async () => {
+  for (const suffix of [
+    '   ',
+    '<invoke name="synthetic"></invoke>',
+    'Synthetic result.',
+    'Synthetic result.<invoke name="synthetic"></invoke>',
+  ]) {
+    const { result, replies } = await taskFixture(async (tools, emit) => {
+      await call(tools, 'send_message', { text: 'Synthetic result.' });
+      emit({ type: 'final', text: suffix });
+    });
+    assert.deepEqual(replies, ['Synthetic result.']);
+    assert.equal(result.result, undefined);
+    assert.equal(result.spokenReply, 'Synthetic result.');
+  }
+});
+
 test('final visual delivery finishes only for a new delivered result', async () => {
   const visual: Presentation = {
     version: 1,

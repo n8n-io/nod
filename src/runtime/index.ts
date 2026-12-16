@@ -1866,7 +1866,7 @@ export function createAgentRuntime(dependencies: {
           if (event.type === 'final') {
             modelError = undefined;
             modelIncomplete = undefined;
-            if (context.taskContext) taskResult = event.text;
+            if (context.taskContext) taskResult = stripToolMarkup(event.text);
             finalText = event.text;
             answered ||= Boolean(event.text.trim());
           }
@@ -2068,16 +2068,13 @@ export function createAgentRuntime(dependencies: {
         lastNote
       )
         await deliverReply(lastNote);
-      const result =
-        context.taskContext && taskResult && taskResult.trim() !== lastReply
-          ? taskResult
-          : undefined;
-      const spokenReply = result?.trim() || lastReply;
+      const result = taskResult && !restates(taskResult, lastReply) ? taskResult : undefined;
+      const spokenReply = result || lastReply;
       const answer =
         context.taskContext && status === 'succeeded'
           ? finalDelivered
             ? lastReply || context.taskContext.title
-            : taskResult.trim()
+            : taskResult
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
