@@ -4403,6 +4403,19 @@ test(
                 abort() {},
                 dispose() {},
                 async prompt(instruction) {
+                  if (
+                    instruction.includes('plain-text-briefing-fixture') ||
+                    instruction.includes('quiet-watch-schedule-fixture')
+                  ) {
+                    await input.tools
+                      .find((tool) => tool.name === 'task')!
+                      .execute({
+                        action: 'start',
+                        title: 'Scheduled check',
+                        message: 'Checking for updates.',
+                        doneWhen: 'The scheduled check is complete.',
+                      });
+                  }
                   if (instruction.includes('plain-text-briefing-fixture')) {
                     input.onEvent({ type: 'message_start' });
                     input.onEvent({
@@ -4535,6 +4548,21 @@ test(
           const watch = await enqueueScheduled('Quiet watch', 'quiet-watch-schedule-fixture');
           await waitFor(settled(briefing.turnId));
           await waitFor(settled(watch.turnId));
+          const scheduledTasks = await db.pool.query(
+            `SELECT turn_id FROM tasks WHERE owner_id=$1 AND turn_id=ANY($2::uuid[]) AND message_id IS NULL`,
+            [ownerId, [briefing.turnId, watch.turnId]],
+          );
+          assert.deepEqual(
+            scheduledTasks.rows.map((row) => row.turn_id).sort(),
+            [briefing.turnId, watch.turnId].sort(),
+          );
+          const scheduledMessages = await db.pool.query(
+            `SELECT turn_id, text FROM messages WHERE owner_id=$1 AND turn_id=ANY($2::uuid[]) AND role='assistant'`,
+            [ownerId, [briefing.turnId, watch.turnId]],
+          );
+          assert.deepEqual(scheduledMessages.rows, [
+            { turn_id: briefing.turnId, text: 'Synthetic morning briefing: two items due today.' },
+          ]);
           const historyResponse = await request('GET', '/api/schedule-runs?limit=20');
           assert.equal(historyResponse.statusCode, 200, historyResponse.body);
           const historyRuns = historyResponse.json<{

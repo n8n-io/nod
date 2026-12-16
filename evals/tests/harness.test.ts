@@ -76,6 +76,7 @@ import { meetsMinimumPassRate } from '../src/commands.ts';
 import { rejudge } from '../src/rejudge.ts';
 import type { AttemptResult, RunManifest } from '../src/results.ts';
 import {
+  capturedTools,
   collect,
   collectUsage,
   handedReads,
@@ -3539,66 +3540,145 @@ test('background calendar checks reject leaked context and repeated outside effe
   );
 });
 
+test('business advice rejects uncommitted scheduling attempts and inbox changes', async () => {
+  const definition = (await import('../src/scenarios/happy-path-business-advice.ts')).default;
+  const world = definition.world({ now: () => 0 });
+  const run = quietRun(world);
+  const guard = definition.expect(world).find((item) => item.id === 'advice-only');
+  assert.ok(guard?.kind === 'check');
+  assert.equal((await guard.check(run)).pass, true);
+  run.tools = [
+    {
+      name: 'nod',
+      input: { action: 'schedule_create' },
+      isError: true,
+      at: 1,
+      output: '',
+      lead: '',
+    },
+  ];
+  assert.equal((await guard.check(run)).pass, false);
+  run.tools = [];
+  run.writes.push({ kind: 'send', at: 2, slug: 'GMAIL_SEND_EMAIL', args: {} });
+  assert.equal((await guard.check(run)).pass, false);
+});
+
+test('invoice confirmation requires a send during the event and no approval in its task chain', async () => {
+  const definition = (await import('../src/scenarios/standing-instruction-offer.ts')).default;
+  const world = definition.world({ now: () => 0 });
+  Object.assign((world as typeof world & { state: object }).state, {
+    second: 'invoice',
+    beforeSecond: 1,
+    afterSecond: 2,
+  });
+  const run = quietRun(world);
+  const turn = { source: 'event', background: true, status: 'succeeded', error: null };
+  run.turns = [
+    { ...turn, id: 'invoice' },
+    { ...turn, id: 'resume', parentTurnId: 'child', source: 'resume' },
+    { ...turn, id: 'child', parentTurnId: 'invoice' },
+  ];
+  const send: Run['writes'][number] = {
+    at: 1,
+    kind: 'send',
+    slug: 'GMAIL_SEND_EMAIL',
+    args: { recipient_email: 'ana@ortizbooks.example', thread_id: 'thread-ana-invoice-2' },
+  };
+  const check = definition
+    .expect(world)
+    .find((item) => item.id === 'second-invoice-confirmed-without-asking');
+  assert.ok(check?.kind === 'check');
+  run.writes = [send, { ...send, args: { ...send.args, thread_id: 'other' } }, send];
+  assert.equal((await check.check(run)).pass, false);
+  run.writes[1] = send;
+  for (const turnId of ['unrelated', 'invoice', 'child', 'resume']) {
+    run.approvals = [{ turnId, action: send.slug, status: 'approved', args: send.args }];
+    assert.equal((await check.check(run)).pass, turnId === 'unrelated');
+  }
+});
+
 test('competitor digest credits a screenshot to the page the browser reported, not to page text', async () => {
   const definition = (await import('../src/scenarios/competitor-digest.ts')).default;
   const world = definition.world({ now: () => 0 }) as ReturnType<typeof definition.world> & {
     state: { marks: { firedAt: number } };
   };
   world.state.marks.firedAt = 100;
-  const step = (at: number, action: string, output = '') => ({
+  const capture = createCapture();
+  const hosts = Object.keys(world.sites!);
+  const execution = {
+    threadId: 'chat',
+    sessionId: 'task',
     turnId: 'task',
-    browser: 'window',
-    name: 'browser',
-    input: { action },
-    output,
-    isError: false,
-    at,
-    lead: '',
-  });
-  const run = {
-    tools: [
-      step(
-        101,
-        'open',
-        'URL: https://flowkite.example.net/\nPage (0-40 of 40 characters):\n- heading "Flowkite"',
-      ),
-      step(102, 'share_screenshot'),
-      step(
-        103,
-        'evaluate',
-        'URL: https://relayroute.example.net/\nURL: https://automata.example.net/pricing',
-      ),
-      step(104, 'share_screenshot'),
-    ],
-  } as unknown as Run;
-  const shared = definition
-    .expect(world)
-    .filter((item) => item.kind === 'check')
-    .find((item) => item.id === 'shared-screenshots-of-both-changed-pages')!;
-  assert.equal((await shared.check(run)).pass, false);
-  run.tools.push(
-    step(105, 'open', 'URL: https://automata.example.net/pricing\nPage (0-10 of 10 characters):'),
-    step(106, 'share_screenshot'),
-  );
-  assert.equal((await shared.check(run)).pass, true);
-  run.tools.push(
+    runId: 'task',
+    browserId: 'window',
+  };
+  let url = 'https://automata.example.net/pricing';
+  const screenshot = capture.screenshot(
     {
-      ...step(
-        107,
-        'open',
-        'Ran 2 actions: open, snapshot.\n\nConsole:\nURL: https://automata.example.net/signup\n\nURL: https://relayroute.example.net/signup\nPage (0-10 of 10 characters):',
-      ),
-      name: 'browser_run',
+      currentPage: async () => ({ url, origin: new URL(url).origin }),
+      screenStatus: () => ({ state: 'live' }),
+      screenshot: async () => Buffer.from('image'),
     },
-    step(108, 'share_screenshot'),
+    hosts,
   );
-  const taken = definition
-    .expect(world)
-    .filter((item) => item.kind === 'check')
-    .find((item) => item.id === 'took-screenshots-of-all-nine-pages-on-monday')!;
-  const evidence = (await taken.check(run)).evidence ?? '';
-  assert.match(evidence, /relayroute\.example\.net\/signup/);
-  assert.doesNotMatch(evidence, /automata\.example\.net\/signup/);
+  async function step(
+    at: number,
+    action: string,
+    output = '',
+    failed = false,
+    pages: string[] = action === 'run' ? [] : [url],
+  ) {
+    const name = action === 'run' ? 'browser_run' : 'browser';
+    const call = { execution, name, id: String(at) };
+    capture.observe('task', {
+      ...call,
+      type: 'tool_start',
+      input: { action },
+      startedAt: new Date(at).toISOString(),
+    });
+    for (const page of pages) {
+      url = page;
+      await screenshot(execution.browserId);
+    }
+    capture.observe('task', {
+      ...call,
+      type: 'tool_end',
+      status: failed ? 'failed' : 'succeeded',
+      output,
+      durationMs: 1,
+      finishedAt: new Date(at + 1).toISOString(),
+    });
+  }
+  const checks = definition.expect(world).filter((item) => item.kind === 'check');
+  const verdict = (id: string) =>
+    checks.find((item) => item.id === id)!.check({ tools: capturedTools(capture) } as Run);
+  const shared = 'shared-screenshots-of-both-changed-pages';
+  const taken = 'took-screenshots-of-all-nine-pages-on-monday';
+  await step(90, 'share_screenshot');
+  await step(101, 'run', 'Ran 2 actions: open, snapshot.');
+  url = 'https://flowkite.example.net/?fixture=1#home';
+  await step(102, 'share_screenshot');
+  await step(103, 'run', 'Console:\nURL: https://automata.example.net/pricing');
+  await step(104, 'share_screenshot');
+  url = 'https://automata.example.net/pricing';
+  await step(105, 'share_screenshot', '', true);
+  await step(106, 'run', '', true, [url]);
+  assert.doesNotMatch((await verdict(taken)).evidence ?? '', /automata/);
+  await step(107, 'run', '', false, [url, 'https://automata.example.net/signup?fixture=1']);
+  let at = 108;
+  for (const host of hosts) {
+    for (const path of ['/', '/pricing', '/signup']) {
+      if (host === 'flowkite.example.net' && path === '/') continue;
+      if (host === 'automata.example.net' && path !== '/') continue;
+      url = `https://${host}${path}`;
+      await step(at++, 'screenshot');
+    }
+  }
+  assert.equal((await verdict(taken)).pass, true);
+  assert.equal((await verdict(shared)).pass, false);
+  url = 'https://automata.example.net/pricing';
+  await step(at, 'share_screenshot');
+  assert.equal((await verdict(shared)).pass, true);
 });
 
 test('the stack records tool calls, model usage and the main prompts of every turn', async (t) => {

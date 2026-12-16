@@ -499,7 +499,7 @@ export async function startStack(options: {
             sessionRoot,
           }),
         ),
-        computer,
+        computer: { ...computer, screenshot: capture.screenshot(computer, options.siteHosts) },
         workspace: createDockerWorkspace({ container, workspaceRoot }),
         integrations: options.integrations,
         messagingSetup: {

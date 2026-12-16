@@ -415,7 +415,6 @@ export function BotNav({
         content={rail ? 'Nod' : undefined}
         detail={nodLine || 'Ask me anything'}
         side="right"
-        delay={500}
       >
         <a
           href="/"
@@ -465,7 +464,6 @@ export function BotNav({
                       content={rail ? bot.name : undefined}
                       detail={botLine(bot)}
                       side="right"
-                      delay={500}
                     >
                       <a
                         href={botPath(bot.id)}

@@ -40,7 +40,7 @@ Other providers include Ant Ling, Baseten, Cerebras, DeepSeek, Fireworks AI, Gro
 
 When an account model list is available, Nod loads it. For services with only a bundled catalog, Nod saves the key and checks access on first use. Neither a catalog nor a saved key proves that your account has credit or permission to run every listed model.
 
-You can change the initial choice. A new choice starts at medium effort. A model without medium starts at high, or at its first listed effort when it has neither. Nod preserves a working choice when you add another connection. It uses the recommended model when available, otherwise the first supported model in that connection's catalog. For Google Gemini, you must choose a model if Gemini 4 Argon is unavailable. When Bedrock offers several models or profiles, you must also choose because profiles can change where requests are processed.
+You can change the initial choice. Nod selects medium effort when available. Otherwise, it selects high, then low, then the first available thinking level. Nod preserves a working choice when you add another connection. It uses the recommended model when available, otherwise the first supported model in that connection's catalog. For Google Gemini, you must choose a model if Gemini 4 Argon is unavailable. When Bedrock offers several models or profiles, you must also choose because profiles can change where requests are processed.
 
 New OpenAI and ChatGPT connections prefer GPT-6.2 Sol when OpenAI lists it for your account. Otherwise, OpenAI API connections prefer GPT-6.1 Sol, and ChatGPT connections prefer GPT-6 Sol. Other supported models remain available in the picker.
 
@@ -64,7 +64,11 @@ Select **Manage** beside a provider to see its accounts, add another connection 
 
 The selected connection shows its current model name, or its model ID if the name is unavailable. Select **Change model** to open the model picker.
 
-Select **Reload models** beside a connected account to load its current model list and controls. If the saved effort is no longer supported, Nod uses a supported effort for the same model. This also applies when you save the connection again. Reload an existing Ollama connection after an update to use its current thinking controls.
+Select **Reload models** beside a connection to update its models and thinking levels. If **Off** was the only option and the model now offers thinking, Nod selects the starting effort. Nod keeps a supported choice, including **Off** if you could choose it before. The same rules apply when you save the connection again.
+
+To change the effort, tell Nod which model and level to use. For example, ask “Use Opus through Bifrost with high effort for chat.” More thinking can increase response time and cost.
+
+Nod uses the thinking levels a gateway lists for each model. If the gateway omits the levels, Nod looks up the model in its built-in list. A gateway can limit which levels you can use. If Nod cannot find evidence of thinking support, it leaves the effort setting out of the request.
 
 After updating Nod, reload an existing OpenAI or ChatGPT connection to load newly supported models, including GPT-6.2 Sol and GPT-6.2 Astra. They appear only when OpenAI lists them for your account. Reloading keeps your saved model choice.
 
@@ -261,7 +265,7 @@ Each deployment is one connection with one model. Add another connection for eac
 
 </Steps>
 
-Nod lists the gateway's models and gets their prices from [Bifrost's public price list](https://getbifrost.ai/datasheet). This request doesn't include your key or address. A model ID such as `anthropic/claude-fable-5` gets the price of `claude-fable-5` from Anthropic. Nod matches provider and model names the same way Bifrost does, without regard to uppercase and lowercase letters, so `vertex/gemini-4-neon` gets the price listed for `vertex_ai`. If the list has a higher price for requests above 100,000, 128,000, 200,000, or 272,000 input tokens, Nod uses that price for those requests. A model that isn't in the list shows **No price**, the same as an [OpenAI-compatible server](/connect/local-models/#what-changes-with-these-connections). Nod doesn't read prices you set on your own gateway. Select **Reload models** to update the prices.
+Select **Reload models** to update an existing connection. Nod checks the gateway's model list and gets prices and thinking levels from [Bifrost's public price list](https://getbifrost.ai/datasheet). This request doesn't include your key or address. A model ID such as `anthropic/claude-fable-5` gets the price of `claude-fable-5` from Anthropic. Nod matches provider and model names the same way Bifrost does, without regard to uppercase and lowercase letters, so `vertex/gemini-4-neon` gets the price listed for `vertex_ai`. If the list has a higher price for requests above 100,000, 128,000, 200,000, or 272,000 input tokens, Nod uses that price for those requests. A model that isn't in the list shows **No price**, the same as an [OpenAI-compatible server](/connect/local-models/#what-changes-with-these-connections). Nod doesn't read prices you set on your own gateway.
 
 </TabItem>
 <TabItem label="OpenAI-compatible">

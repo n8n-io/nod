@@ -473,7 +473,9 @@ export function createTasks(options: {
           )
         ).rowCount;
       if (!bound)
-        throw failure('That task is closed. To continue it, reply to one of its messages.');
+        throw failure(
+          'That task is closed. Call task start for a new task, or the owner can reply directly to one of that task’s messages.',
+        );
     }
     const turnId = await enqueueTurn(text, {
       source: 'task',
@@ -627,7 +629,8 @@ export function createTasks(options: {
             ).rows[0]
           : undefined;
       const startMessage = request.message ?? request.now ?? request.title;
-      const messageId = current.proactive
+      const silentStart = current.proactive || turn.scheduledRun;
+      const messageId = silentStart
         ? null
         : prior && resemblesTaskAcknowledgement(prior.text, startMessage, priorHandoff)
           ? prior.id

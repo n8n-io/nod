@@ -41,8 +41,8 @@ test('web assets and the entry page use compression but only versioned assets st
     const file = 'assets/app-BpKM12_k.js';
     const source = Buffer.from('const items = [' + '1,'.repeat(6000) + '];');
     await writeFile(join(root, file), source);
-    const font = await readFile(new URL('../src/web/fonts/Geist-Core.woff2', import.meta.url));
-    const fontPath = 'assets/Geist-Core-Lve0G_6c.woff2';
+    const font = await readFile(new URL('../src/web/fonts/GeistMono-Core.woff2', import.meta.url));
+    const fontPath = 'assets/GeistMono-Core-GH_48Mzl.woff2';
     await writeFile(join(root, fontPath), font);
     const page = Buffer.from('<!doctype html><main>' + 'Nod '.repeat(500) + '</main>');
     await writeFile(join(root, 'index.html'), page);
@@ -1200,6 +1200,44 @@ test(
               runtimes.delete(prompt);
             }
           }
+        },
+      );
+      await t.test(
+        'bot chat and bot task turns resolve relative workspace paths from their bot folder',
+        async (test) => {
+          const botId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO bots (id, owner_id, name, job, instructions, model, uid)
+             VALUES ($1, $2, 'Analyst', 'Prepare reports', '', 'null'::jsonb, 100001)`,
+            [botId, ownerId],
+          );
+          const submitted = await threads.submitUserMessage('Held bot publish', [], { botId });
+          await waitFor(() => held.has(submitted.turnId));
+          const context = held.get(submitted.turnId)!;
+          test.after(() => release.get(submitted.turnId)!());
+          const botDir = join(dataRoot, 'workspaces', context.threadId, 'bots', botId);
+          await mkdir(join(botDir, 'outputs'), { recursive: true });
+          await writeFile(join(botDir, 'outputs', 'brief.md'), '# Bot brief\n');
+          const shared = await context.publish('outputs/brief.md');
+          assert.equal(shared.name, 'brief.md');
+          const fetched = await app.inject({ method: 'GET', url: shared.url, headers });
+          assert.equal(fetched.statusCode, 200);
+          assert.equal(fetched.body, '# Bot brief\n');
+          assert.equal(
+            Buffer.from(await context.readWorkspaceFile!('outputs/brief.md', 1024)).toString(),
+            '# Bot brief\n',
+          );
+          const base = `/workspace/${context.threadId}`;
+          await assert.rejects(
+            context.publish('/home/node/outside.md'),
+            new RegExp(`Only files inside this workspace \\(${base}\\) can be published`),
+          );
+          await assert.rejects(
+            context.readWorkspaceFile!('/home/node/outside.md', 1024),
+            new RegExp(`Files must stay within the task workspace \\(${base}\\)`),
+          );
+          release.get(submitted.turnId)!();
+          await succeeded(submitted.turnId);
         },
       );
       await t.test(

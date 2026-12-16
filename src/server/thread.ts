@@ -76,6 +76,8 @@ import type { WorkConsumers } from './work-admission.ts';
 import {
   analyticsModel,
   snapshotAnalytics,
+  turnAnalyticsSession,
+  turnEvents,
   type AnalyticsEvent,
   type CaptureAnalytics,
 } from './analytics.ts';
@@ -223,11 +225,22 @@ function scheduleDelayedWake(threadId: string, startAfter: Date) {
 export type TurnSource = 'user' | 'schedule' | 'event' | 'resume' | 'task';
 export const ownerStarted = (turn = 'u') => `${turn}.source IN ('user','task','resume')`;
 export interface TurnRef {
+  scheduledRun?: boolean;
   threadId: string;
   turnId: string;
   browserId?: string;
   taskMessageId?: string;
   chat?: string | null;
+  workspaceDir?: string;
+}
+
+export function turnWorkspaceDir(
+  threadId: string,
+  botId?: string | null,
+  taskId?: string | null,
+): string {
+  const root = botId ? `/workspace/${threadId}/bots/${botId}` : `/workspace/${threadId}`;
+  return taskId ? `${root}/tasks/${taskId}` : root;
 }
 
 export async function turnChat(turnId?: string | null, database: Pool | PoolClient = pool) {
@@ -311,6 +324,7 @@ export interface ThreadDependencies {
     turnId: string,
     operation: () => Promise<void>,
     sessionId: string,
+    analyticsSession?: string,
   ) => Promise<void>;
   taskChecks?: (threadId: string) => Promise<void>;
   taskClassification?: boolean;
@@ -2207,7 +2221,7 @@ async function drainThread(threadId: string, dependencies: ThreadDependencies) {
     const execute = () => executeTurn(turn, dependencies);
     const work = (
       dependencies.observeTurn
-        ? dependencies.observeTurn(turn.id, execute, turn.session_id)
+        ? dependencies.observeTurn(turn.id, execute, turn.session_id, turnAnalyticsSession(turn))
         : execute()
     )
       .catch((error) => logFailure('turn_unfinished', error, { threadId, turnId: turn.id }))
@@ -2824,6 +2838,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await dependencies.startTurn?.(ref);
     const taskContext = await dependencies.taskContext?.(ref);
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
+    const workspaceDir = turnWorkspaceDir(threadId, turn.bot_id, taskContext?.id);
+    ref.workspaceDir = workspaceDir;
+    const resolveWorkspacePath = (path: string) =>
+      path && !path.includes('\0') && !path.includes('\\')
+        ? posix.resolve(workspaceDir, path)
+        : path;
     const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
     const workspacePath = join(dataRoot, 'workspaces', threadId);
@@ -3173,24 +3193,20 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         dependencies.requestCredential(ref, input, admit),
       ),
       browserStep: fenced(
-        (request: BrowserStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) =>
-          dependencies.browserStep(
+        (request: BrowserStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) => {
+          if (request.step.action !== 'upload')
+            return dependencies.browserStep(ref, request, signal, admit);
+          const base = `/workspace/${threadId}`;
+          const targetPath = resolveWorkspacePath(request.step.path);
+          if (!targetPath.startsWith(base + '/'))
+            throw new Error(`Files must stay within the task workspace (${base}).`);
+          return dependencies.browserStep(
             ref,
-            request.step.action === 'upload' && taskContext
-              ? {
-                  ...request,
-                  step: {
-                    ...request.step,
-                    path: posix.resolve(
-                      `/workspace/${threadId}/tasks/${taskContext.id}`,
-                      request.step.path,
-                    ),
-                  },
-                }
-              : request,
+            { ...request, step: { ...request.step, path: posix.relative(base, targetPath) } },
             signal,
             admit,
-          ),
+          );
+        },
       ),
       ...(dependencies.requestPayment
         ? {
@@ -3268,7 +3284,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           const sourcePrompt =
             bound && burst.length > 1 && bound === burst.at(-1) ? initialPrompt : undefined;
           return dependencies.task!(
-            ref,
+            scheduledRun ? { ...ref, scheduledRun } : ref,
             input,
             bound,
             prior?.id,
@@ -3358,9 +3374,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       publish: async (path, name, target) => {
         const read = dependencies.readArtifact;
         if (!read) throw new Error('Workspace file delivery is unavailable.');
-        const targetPath = taskContext
-          ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
-          : path;
+        const targetPath = resolveWorkspacePath(path);
         const resolved = artifacts.resolvePublication(threadId, targetPath, name, target);
         await ensureCurrent();
         const bytes = Buffer.from(
@@ -3382,27 +3396,19 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             )
           );
         });
-        published.set(
-          posix.resolve(
-            `/workspace/${threadId}${taskContext ? `/tasks/${taskContext.id}` : ''}`,
-            path,
-          ),
-          artifact,
-        );
+        published.set(resolved.sourcePath, artifact);
         shared.push(artifact);
         return artifact;
       },
       readWorkspaceFile:
         dependencies.readArtifact &&
-        fenced((path, maxBytes) =>
-          dependencies.readArtifact!(
-            threadId,
-            taskContext
-              ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
-              : path,
-            maxBytes,
-          ),
-        ),
+        fenced((path, maxBytes) => {
+          const base = `/workspace/${threadId}`;
+          const targetPath = resolveWorkspacePath(path);
+          if (!targetPath.startsWith(base + '/'))
+            throw new Error(`Files must stay within the task workspace (${base}).`);
+          return dependencies.readArtifact!(threadId, posix.relative(base, targetPath), maxBytes);
+        }),
       publishScreenshot: async (bytes, name) => {
         const fileName =
           name && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/.test(name) ? name : 'screenshot.png';
@@ -3795,43 +3801,41 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         })
         .catch((error: unknown) => logFailure('turn_cancellation_failed', error));
     if (work)
-      dependencies.analytics?.({
-        event: 'turn_completed',
-        properties: {
-          ...analyticsProperties,
-          ...work,
-          outcome,
-          result:
-            outcome === 'succeeded'
-              ? replyCommitted
-                ? 'reply'
-                : taskStarted
-                  ? 'task_started'
-                  : 'no_reply'
-              : outcome === 'waiting_user' || outcome === 'waiting_credentials'
-                ? 'needs_owner'
-                : outcome,
-          duration_ms: Math.max(0, Date.now() - startedAt),
-          queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
-          ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
-          ...(waitingReason ? { waiting_reason: waitingReason } : {}),
-          ...(outcome === 'failed'
-            ? {
-                failure_reason: limited
-                  ? ('spending_limit' as const)
-                  : modelOutput
-                    ? ('model' as const)
-                    : failure,
-                ...(failure === 'model' || modelOutput
-                  ? {
-                      failure_class: modelFailure.kind,
-                      ...(modelFailure.status ? { provider_status: modelFailure.status } : {}),
-                    }
-                  : {}),
-              }
-            : {}),
-        },
-      });
+      for (const event of turnEvents({
+        ...analyticsProperties,
+        ...work,
+        outcome,
+        result:
+          outcome === 'succeeded'
+            ? replyCommitted
+              ? 'reply'
+              : taskStarted
+                ? 'task_started'
+                : 'no_reply'
+            : outcome === 'waiting_user' || outcome === 'waiting_credentials'
+              ? 'needs_owner'
+              : outcome,
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
+        ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
+        ...(waitingReason ? { waiting_reason: waitingReason } : {}),
+        ...(outcome === 'failed'
+          ? {
+              failure_reason: limited
+                ? ('spending_limit' as const)
+                : modelOutput
+                  ? ('model' as const)
+                  : failure,
+              ...(failure === 'model' || modelOutput
+                ? {
+                    failure_class: modelFailure.kind,
+                    ...(modelFailure.status ? { provider_status: modelFailure.status } : {}),
+                  }
+                : {}),
+            }
+          : {}),
+      }))
+        dependencies.analytics?.(event);
     running.delete(turnId);
     runningFences.delete(turnId);
     streamedTurns.delete(turnId);
