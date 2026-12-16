@@ -28,8 +28,9 @@ export function setFinish(name) {
 
 const MOTION = 'nod-avatar-motion-2';
 const MOTIONS = ['scraps', 'net', 'build'];
-let moves = 'net';
+let moves = 'build';
 try {
+  localStorage.removeItem('nod-avatar-motion');
   const saved = localStorage.getItem(MOTION);
   if (MOTIONS.includes(saved)) moves = saved;
 } catch {}
