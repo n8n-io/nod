@@ -299,6 +299,46 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
       }
     }
     frame(true);
+    refreshFoci();
+  }
+
+  function refreshFoci() {
+    if (!foci.size) return;
+    const o = layer.getBoundingClientRect();
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const vw = root.clientWidth;
+    for (const fo of foci.values()) {
+      if (!fo.el || !fo.el.isConnected || (fo.el !== root && fo.el.getBoundingClientRect().width === 0)) {
+        const found = findAnchors(fo.v.anchor);
+        fo.el = found.find((x) => x === root || x.getBoundingClientRect().width > 0) || null;
+      }
+      if (fo.el) {
+        const q = fo.el === root ? { left: -scrollX, top: -scrollY, width: vw, height: root.scrollHeight } : fo.el.getBoundingClientRect();
+        if (q.width > 0 || fo.el === root) {
+          fo.docPoint = {
+            x: q.left - o.left + (fo.v.anchor.fx ?? 0.5) * q.width,
+            y: q.top - o.top + (fo.v.anchor.fy ?? 0.5) * q.height,
+          };
+        } else {
+          fo.docPoint = null;
+        }
+      } else {
+        fo.docPoint = null;
+      }
+    }
+    for (const l of lives) {
+      if (!l.a.lookAt || l.hidden || !l.box) continue;
+      const fo = foci.get(l.a.lookAt);
+      if (!fo?.docPoint) continue;
+      const look = aim(l.box, fo.docPoint, l.a.turnToward ?? 0.5);
+      const sig = `${look.eyeX.toFixed(3)}|${look.eyeY.toFixed(3)}`;
+      if (sig !== l.lookSig) {
+        l.lookSig = sig;
+        Object.assign(l.held, look);
+        if (!life && l.drawn !== 'none') l.avatar.still(l.held);
+      }
+    }
   }
 
   function frame(all = false) {
@@ -358,28 +398,6 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
         l.started = true;
         l.arriving = true;
         l.wait = 0.15 + starting++ * 0.18;
-      }
-      const fo = l.a.lookAt && foci.get(l.a.lookAt);
-      if (fo && !fo.docPoint && performance.now() - (fo.sought || 0) > 400) {
-        fo.sought = performance.now();
-        const found = findAnchors(fo.v.anchor);
-        fo.el = found.find((x) => x === root || x.getBoundingClientRect().width > 0) || null;
-        if (fo.el) {
-          const q = fo.el === root ? { left: -scrollX, top: -scrollY, width: vw, height: root.scrollHeight } : fo.el.getBoundingClientRect();
-          fo.docPoint = {
-            x: q.left - o.left + (fo.v.anchor.fx ?? 0.5) * q.width,
-            y: q.top - o.top + (fo.v.anchor.fy ?? 0.5) * q.height,
-          };
-        }
-      }
-      if (fo?.docPoint && !l.hidden) {
-        const look = aim(l.box, fo.docPoint, l.a.turnToward ?? 0.5);
-        const sig = `${look.eyeX.toFixed(3)}|${look.eyeY.toFixed(3)}`;
-        if (sig !== l.lookSig) {
-          l.lookSig = sig;
-          Object.assign(l.held, look);
-          if (!life && l.drawn !== 'none') l.avatar.still(l.held);
-        }
       }
       const key = `${l.box.x.toFixed(1)}|${l.box.y.toFixed(1)}|${p.size.toFixed(1)}|${clip}|${behind}`;
       if (key === l.drawn) continue;
@@ -450,6 +468,11 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
   document.fonts?.ready.then(relayout);
   const sizes = 'ResizeObserver' in window ? new ResizeObserver(relayout) : null;
   sizes?.observe(document.body);
+  const focusTimer = foci.size
+    ? setInterval(() => {
+        if (lives.some((l) => l.a.lookAt && l.inView)) refreshFoci();
+      }, 500)
+    : 0;
 
   if (!interactive) {
     return { layout: relayout, destroy: () => teardown() };
@@ -481,6 +504,7 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
 
   function teardown() {
     if (life) ticker.remove(life);
+    clearInterval(focusTimer);
     cancelAnimationFrame(raf);
     cancelAnimationFrame(scrollQueued);
     cancelAnimationFrame(queued);

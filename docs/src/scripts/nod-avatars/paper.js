@@ -77,13 +77,14 @@ const canWorker =
 let worker = null;
 let workerReady = false;
 let workerFailed = false;
+let workerLost = false;
 let workerBusy = false;
 let workerScheduled = false;
 let workerSerial = 0;
 let scrolling = false;
 let scrollTimer = 0;
 const workerPending = new Map();
-const workerSurfaces = [];
+const workerInstances = new Map();
 const workerNeeded = new Set();
 
 if (typeof window !== 'undefined') {
@@ -104,17 +105,16 @@ if (typeof window !== 'undefined') {
 }
 
 function flushWorker() {
-  if (!worker || !workerReady || workerBusy || workerScheduled || !workerPending.size) return;
+  if (!worker || !workerReady || workerLost || workerBusy || workerScheduled || !workerPending.size) return;
   workerScheduled = true;
   requestAnimationFrame(() => {
     workerScheduled = false;
-    if (!worker || !workerReady || workerBusy || !workerPending.size) return;
-    const first = workerPending.entries().next().value;
-    if (!first) return;
-    workerPending.delete(first[0]);
+    if (!worker || !workerReady || workerLost || workerBusy || !workerPending.size) return;
+    const frames = [...workerPending.values()];
+    workerPending.clear();
     workerBusy = true;
     worker.postMessage({
-      frames: [first[1]],
+      frames,
       dark: darkPage(),
       flat: finish() === 'flat',
       style,
@@ -122,30 +122,46 @@ function flushWorker() {
   });
 }
 
+function failWorker() {
+  workerFailed = true;
+  workerReady = false;
+  workerLost = false;
+  workerBusy = false;
+  worker?.terminate();
+  worker = null;
+  workerPending.clear();
+  initMain();
+  const instances = [...workerInstances.values()];
+  workerInstances.clear();
+  for (const inst of instances) inst.fallback();
+}
+
 function ensureWorker() {
   if (worker || workerFailed || !canWorker) return Boolean(worker);
   try {
     worker = new Worker(new URL('./paper-worker.js', import.meta.url), { type: 'module' });
-    worker.onerror = () => {
-      workerFailed = true;
-      workerReady = false;
-      worker?.terminate();
-      worker = null;
-    };
+    worker.onerror = failWorker;
     worker.onmessage = ({ data }) => {
       if (data === 'failed') {
-        workerFailed = true;
-        workerReady = false;
-        worker?.terminate();
-        worker = null;
+        failWorker();
+        return;
+      }
+      if (data === 'lost') {
+        workerLost = true;
+        workerBusy = false;
+        return;
+      }
+      if (data === 'restored') {
+        workerLost = false;
+        workerBusy = false;
+        workerPending.clear();
+        for (const redraw of live) redraw();
         return;
       }
       if (data === 'ready') {
         workerReady = true;
         if (scrolling) worker.postMessage({ scrolling: true });
-        for (const item of workerSurfaces.splice(0)) {
-          worker.postMessage({ id: item.id, surface: item.surface }, [item.surface]);
-        }
+        for (const inst of [...workerInstances.values()]) inst.attach();
         for (const id of workerNeeded) worker.postMessage({ need: id });
       } else {
         workerBusy = false;
@@ -154,8 +170,7 @@ function ensureWorker() {
     };
     return true;
   } catch {
-    workerFailed = true;
-    worker = null;
+    failWorker();
     return false;
   }
 }
@@ -165,6 +180,21 @@ let mainCanvas = null;
 let mainRenderer = null;
 let mainState = 'untried';
 
+let webgl2Support = null;
+function hasWebGL2() {
+  if (webgl2Support !== null) return webgl2Support;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 1;
+    const g = probe.getContext('webgl2');
+    webgl2Support = Boolean(g);
+    g?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    webgl2Support = false;
+  }
+  return webgl2Support;
+}
+
 function initMain() {
   if (mainState !== 'untried') return mainState === 'ok';
   mainState = 'failed';
@@ -173,6 +203,15 @@ function initMain() {
     mainCanvas.width = mainCanvas.height = MAX;
     mainGl = mainCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
     if (!mainGl) return false;
+    mainCanvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      mainState = 'lost';
+    });
+    mainCanvas.addEventListener('webglcontextrestored', () => {
+      mainRenderer = createRenderer(mainGl, mainCanvas);
+      mainState = 'ok';
+      for (const redraw of live) redraw();
+    });
     mainRenderer = createRenderer(mainGl, mainCanvas);
     mainState = 'ok';
   } catch {
@@ -182,7 +221,8 @@ function initMain() {
 }
 
 export const paperAvailable = () => {
-  if (canWorker && !workerFailed) return ensureWorker() || initMain();
+  if (mainState === 'ok') return true;
+  if (canWorker && !workerFailed) return hasWebGL2() && (ensureWorker() || initMain());
   return initMain();
 };
 
@@ -209,28 +249,19 @@ function samePose(a, b) {
 }
 
 export function createPaper(host, cfg, opts = {}) {
-  const canvas = document.createElement('canvas');
-  canvas.className = 'avatar-canvas';
-  canvas.setAttribute('aria-hidden', 'true');
+  const makeCanvas = () => {
+    const el = document.createElement('canvas');
+    el.className = 'avatar-canvas';
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  };
+  let canvas = makeCanvas();
   host.append(canvas);
 
   const useWorker = !opts.models && ensureWorker();
   let wid = 0;
+  let transferred = false;
   let ctx = null;
-  if (useWorker) {
-    try {
-      wid = ++workerSerial;
-      const surface = canvas.transferControlToOffscreen();
-      if (workerReady) worker.postMessage({ id: wid, surface }, [surface]);
-      else workerSurfaces.push({ id: wid, surface });
-    } catch {
-      wid = 0;
-    }
-  }
-  if (!wid) {
-    initMain();
-    ctx = canvas.getContext('2d');
-  }
 
   const models = opts.models ?? MODELS;
   const named = (id) => (Object.hasOwn(models, id) ? id : Object.keys(models)[0]);
@@ -250,9 +281,48 @@ export function createPaper(host, cfg, opts = {}) {
   let lastDrawn = null;
   let lastDrawAt = 0;
 
-  if (wid) {
+  const fallback = () => {
+    const oldId = wid;
+    wid = 0;
+    if (oldId) {
+      workerInstances.delete(oldId);
+      workerPending.delete(oldId);
+    }
+    if (transferred) {
+      const fresh = makeCanvas();
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+      transferred = false;
+    }
+    initMain();
+    ctx = canvas.getContext('2d');
+    if (px && canvas.width !== px) canvas.width = canvas.height = px;
+    lastDrawn = null;
+    if (lastPose && swap > 0) api.render(lastPose, 0);
+  };
+
+  const attach = () => {
+    if (!wid || !worker || !workerReady || transferred) return;
+    try {
+      const surface = canvas.transferControlToOffscreen();
+      transferred = true;
+      worker.postMessage({ id: wid, surface }, [surface]);
+    } catch {
+      fallback();
+    }
+  };
+
+  if (useWorker) {
+    wid = ++workerSerial;
+    workerInstances.set(wid, { attach, fallback });
     workerNeeded.add(now);
-    if (workerReady) worker.postMessage({ need: now });
+    if (workerReady) {
+      attach();
+      worker.postMessage({ need: now });
+    }
+  } else {
+    initMain();
+    ctx = canvas.getContext('2d');
   }
 
   function resize(width) {
@@ -362,18 +432,20 @@ export function createPaper(host, cfg, opts = {}) {
       }
 
       if (wid && worker) {
-        workerPending.set(wid, {
-          id: wid,
-          px,
-          layers,
-          sheet,
-          pose: { ...p },
-          opts: { ground: Boolean(opts.ground) },
-          flat: opts.finish ? opts.finish === 'flat' : undefined,
-          eyes,
-          size,
-        });
-        flushWorker();
+        if (!workerLost) {
+          workerPending.set(wid, {
+            id: wid,
+            px,
+            layers,
+            sheet,
+            pose: { ...p },
+            opts: { ground: Boolean(opts.ground) },
+            flat: opts.finish ? opts.finish === 'flat' : undefined,
+            eyes,
+            size,
+          });
+          flushWorker();
+        }
       } else if (mainState === 'ok' && ctx) {
         const dark = darkPage();
         const resolved = layers.map((l) => ({ ...l, model: mainRenderer.modelFor(l.id, dark, models) }));
@@ -393,8 +465,9 @@ export function createPaper(host, cfg, opts = {}) {
       live.delete(redraw);
       watch?.disconnect();
       if (wid) {
+        workerInstances.delete(wid);
         workerPending.delete(wid);
-        worker?.postMessage({ id: wid });
+        if (transferred) worker?.postMessage({ id: wid });
       }
       canvas.remove();
     },

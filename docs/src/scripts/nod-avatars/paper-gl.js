@@ -2,7 +2,7 @@ import { roles, rgb, PAPER, ORANGE } from './palette.js';
 import { build, seeded } from './mesh.js';
 import { MODELS, FLOOR } from './models.js';
 
-export const MAX = 512;
+export const MAX = 960;
 export const LAMP = 384;
 export const FRAME = [0, 0.02, 0.74];
 export const FRAME_GROUND = [0, -0.02, 0.80];

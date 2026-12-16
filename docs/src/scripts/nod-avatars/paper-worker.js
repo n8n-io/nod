@@ -7,8 +7,8 @@ const failed = () => self.postMessage('failed');
 if (!gl) {
   failed();
 } else {
-  canvas.addEventListener('webglcontextlost', failed);
-  const renderer = createRenderer(gl, canvas);
+  let renderer = createRenderer(gl, canvas);
+  let contextLost = false;
   const contexts = new Map();
   const needed = new Set();
   let lastDark = false;
@@ -16,10 +16,10 @@ if (!gl) {
   let foldTimer = 0;
 
   const scheduleFold = () => {
-    if (foldTimer || scrolling) return;
+    if (foldTimer || scrolling || contextLost) return;
     foldTimer = setTimeout(() => {
       foldTimer = 0;
-      if (scrolling) return;
+      if (scrolling || contextLost) return;
       let next = null;
       for (const id of needed) {
         if (!renderer.hasModel(id, lastDark)) {
@@ -32,6 +32,21 @@ if (!gl) {
       scheduleFold();
     }, 120);
   };
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    clearTimeout(foldTimer);
+    foldTimer = 0;
+    self.postMessage('lost');
+  });
+
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    renderer = createRenderer(gl, canvas);
+    self.postMessage('restored');
+    if (!scrolling) scheduleFold();
+  });
 
   self.onmessage = ({ data }) => {
     if (data.scrolling !== undefined) {
@@ -51,12 +66,14 @@ if (!gl) {
       contexts.set(id, ctx);
     } else if (frames) {
       lastDark = dark;
-      frames.sort((a, b) => a.px - b.px);
-      for (const frame of frames) {
-        const ctx = contexts.get(frame.id);
-        if (!ctx) continue;
-        const layers = frame.layers.map((l) => ({ ...l, model: renderer.modelFor(l.id, dark) }));
-        renderer.draw(ctx, frame.px, layers, frame.sheet, frame.pose, frame.opts, frame.eyes, frame.size, style, frame.flat ?? flat);
+      if (!contextLost && !gl.isContextLost()) {
+        frames.sort((a, b) => a.px - b.px);
+        for (const frame of frames) {
+          const ctx = contexts.get(frame.id);
+          if (!ctx) continue;
+          const layers = frame.layers.map((l) => ({ ...l, model: renderer.modelFor(l.id, dark) }));
+          renderer.draw(ctx, frame.px, layers, frame.sheet, frame.pose, frame.opts, frame.eyes, frame.size, style, frame.flat ?? flat);
+        }
       }
       self.postMessage('drawn');
       if (!scrolling) scheduleFold();
