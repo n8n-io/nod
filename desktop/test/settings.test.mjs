@@ -3123,6 +3123,7 @@ test('native onboarding starts one normal backend once the database opens and ke
       initialState: 'fresh',
       allowStart: true,
       reportReady: false,
+      environment: { NOD_CLAUDE_PATH: '/synthetic/claude' },
       openDatabase: async () => {
         await storage.promise;
         return syntheticDatabase();
@@ -3158,6 +3159,7 @@ test('native onboarding starts one normal backend once the database opens and ke
     assert.equal(engine.environment.DATABASE_URL, syntheticDatabase().url);
     assert.equal(engine.environment.WORKSPACE_CONTAINER, names.workspace);
     assert.equal(engine.environment.BROWSER_CONTAINER, names.browser);
+    assert.equal(engine.environment.NOD_CLAUDE_PATH, '/synthetic/claude');
     assert.notEqual(f.status().engineReady, true);
     assert.equal(writes, 0);
     assert.equal(
