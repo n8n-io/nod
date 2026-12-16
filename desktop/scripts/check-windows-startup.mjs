@@ -52,11 +52,16 @@ async function checkResponsiveness(pid, started, result, signal, startup, limit)
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, pid, duration],
     {
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
       timeout: limit + duration + 65_000,
       signal,
     },
   );
+  let stderr = '';
+  probe.stderr.setEncoding('utf8');
+  probe.stderr.on('data', (chunk) => {
+    stderr = (stderr + chunk).slice(-4000);
+  });
   const metrics = { samples: 0, durationMs: 0, firstInteractiveMs: null, p95GapMs: 0, maxGapMs: 0 };
   result.responsiveness = metrics;
   const gaps = [];
@@ -89,11 +94,23 @@ async function checkResponsiveness(pid, started, result, signal, startup, limit)
     gaps.sort((a, b) => a - b);
     metrics.p95GapMs = gaps[Math.ceil(gaps.length * 0.95) - 1] ?? 0;
     metrics.maxGapMs = gaps.at(-1) ?? 0;
+    const failure = stderr.trim();
     assert.ok(metrics.maxGapMs <= 2000, `Nod stalled for ${metrics.maxGapMs} ms.`);
-    assert.ok(!probe.killed, 'The Windows UI Automation probe timed out.');
+    assert.ok(
+      !probe.killed,
+      failure
+        ? `The Windows UI Automation probe timed out: ${failure}`
+        : 'The Windows UI Automation probe timed out.',
+    );
     assert.notEqual(code, 2, 'Nod closed before search was available.');
     assert.notEqual(code, 3, 'Nod search lost focus before keyboard input.');
-    assert.equal(code, 0, 'Windows UI Automation failed.');
+    assert.equal(
+      code,
+      0,
+      failure
+        ? `Windows UI Automation failed (exit ${code}): ${failure}`
+        : `Windows UI Automation failed (exit ${code}).`,
+    );
     assert.ok(metrics.durationMs >= duration, 'The responsiveness check ended early.');
   } finally {
     clearTimeout(timer);

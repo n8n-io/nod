@@ -254,6 +254,7 @@ let engineFocusRequested = false;
 let resumeWindow;
 let resumePort;
 let pendingFeedback = false;
+let unacknowledgedFeedback;
 let startupFeedbackOpen = false;
 let resumeChatAfterFeedback;
 let feedbackOpeningObserved = false;
@@ -1436,7 +1437,8 @@ function waitForRenderer(window, present, onFailure) {
   window.on('unresponsive', () => {
     if (quitting || stalledRenderers.has(window)) return;
     stalledRenderers.set(window, Date.now());
-    if (window === engineWindow && pendingFeedback) showStartupFeedback();
+    if (window === engineWindow && (pendingFeedback || unacknowledgedFeedback === window))
+      showStartupFeedback();
     void writeDiagnostic(`${name} window stopped responding.`, {
       event: 'renderer_unresponsive',
       phase: status.phase,
@@ -1725,9 +1727,18 @@ function showEngine({ focus = true } = {}) {
     deliverFeedbackRequest(window);
     deliverAppLink(window);
   });
+  window.webContents.on('ipc-message', (event, channel) => {
+    if (
+      channel === 'nod:feedback:opened' &&
+      event.senderFrame === window.webContents.mainFrame &&
+      unacknowledgedFeedback === window
+    )
+      unacknowledgedFeedback = undefined;
+  });
   engineWindow.on('closed', () => {
     pendingRenderers.delete(window);
     engineWindows.delete(window);
+    if (unacknowledgedFeedback === window) unacknowledgedFeedback = undefined;
     if (resumeChatAfterFeedback === presentChat) resumeChatAfterFeedback = undefined;
     if (engineWindow === window) engineWindow = undefined;
   });
@@ -1746,6 +1757,7 @@ function showEngine({ focus = true } = {}) {
 function showStartupFeedback() {
   if (quitting) return;
   pendingFeedback = false;
+  unacknowledgedFeedback = undefined;
   const opening = !startupFeedbackOpen;
   if (opening) feedbackOpeningObserved = false;
   startupFeedbackOpen = true;
@@ -1795,6 +1807,7 @@ function deliverFeedbackRequest(window) {
   )
     return;
   pendingFeedback = false;
+  unacknowledgedFeedback = window;
   window.webContents.send('nod:feedback:open');
 }
 

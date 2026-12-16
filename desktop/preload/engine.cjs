@@ -50,8 +50,12 @@ ipcRenderer.on('nod:navigate', (_event, path) => {
 });
 
 ipcRenderer.on('nod:feedback:open', () => {
-  if (!feedbackListeners.size) pendingFeedback = true;
-  else for (const listener of feedbackListeners) listener();
+  if (!feedbackListeners.size) {
+    pendingFeedback = true;
+    return;
+  }
+  ipcRenderer.send('nod:feedback:opened');
+  for (const listener of feedbackListeners) listener();
 });
 
 ipcRenderer.on('nod:check-responsiveness', () => {
@@ -151,6 +155,7 @@ contextBridge.exposeInMainWorld('nodDesktop', {
     feedbackListeners.add(listener);
     if (pendingFeedback) {
       pendingFeedback = false;
+      ipcRenderer.send('nod:feedback:opened');
       listener();
     }
     return () => feedbackListeners.delete(listener);

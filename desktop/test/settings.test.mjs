@@ -13421,6 +13421,22 @@ test('Windows tray and stalled chat reports use one independent window even as c
   assert.ok(!chat.sent.some(([name]) => name === 'nod:feedback:open'));
   f.showFeedback();
   assert.equal(chat.sent.filter(([name]) => name === 'nod:feedback:open').length, 1);
+  chat.emit('unresponsive');
+  const fallback = f.windows[3];
+  assert.ok(fallback);
+  await f.rendererReady(fallback);
+  assert.equal(fallback.sent.filter(([name]) => name === 'nod:startup-feedback:open').length, 1);
+  chat.emit('responsive');
+  await close({ sender: fallback.webContents, senderFrame: fallback.webContents.mainFrame });
+  f.showFeedback();
+  assert.equal(chat.sent.filter(([name]) => name === 'nod:feedback:open').length, 2);
+  chat.webContents.emit(
+    'ipc-message',
+    { senderFrame: chat.webContents.mainFrame },
+    'nod:feedback:opened',
+  );
+  chat.emit('unresponsive');
+  assert.equal(f.windows.length, 4);
 });
 
 test('startup bug reports open without the engine and refuse other renderer frames', async (t) => {
