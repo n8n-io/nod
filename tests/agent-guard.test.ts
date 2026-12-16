@@ -714,6 +714,23 @@ test('a task keeps a final answer that reuses the words of a progress update', a
   assert.equal(result.spokenReply, answer);
 });
 
+test('chat keeps fenced examples and removes incomplete tool calls from a reply', async () => {
+  const example = 'Example <Parameter name="x"/>\n```xml\n<invoke name="example"></invoke>\n```';
+  for (const suffix of [
+    '<parameter name="item">',
+    '<antml:parameter name="item">',
+    '<invoke name="unfinished"><parameter name="item">fixture',
+    '<antml:invoke name="unfinished">fixture',
+  ]) {
+    const { replies, result } = await fixture(async (tools) => {
+      await call(tools, 'send_message', { intent: 'final', text: example + suffix });
+    });
+    assert.deepEqual(replies, [example]);
+    assert.equal(result.spokenReply, example);
+    assert.equal(result.result, undefined);
+  }
+});
+
 test('a task requests a missing answer and preserves code in an answer', async () => {
   const empty = await taskFixture(async (_tools, emit) => {
     emit({ type: 'final', text: '<invoke name="synthetic"></invoke>' });

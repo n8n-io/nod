@@ -580,10 +580,18 @@ export function createAgentRuntime(dependencies: {
     };
     const stripToolMarkup = (text: string) =>
       text
-        .replace(
-          /(```|~~~)[\s\S]*?\1|<((?:antml:)?(?:function_calls|invoke))\b[^>]*>[\s\S]*?<\/\2>/gi,
-          (block, fence) => (fence ? block : ''),
+        .split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/)
+        .map((part, index) =>
+          index % 2
+            ? part
+            : part
+                .replace(
+                  /<((?:antml:)?(?:invoke|function_calls))(?=\s+name\s*=|\s*>|$)[\s\S]*?(?:<\/\1>|$)/gi,
+                  '',
+                )
+                .replace(/<\/?(?:invoke|parameter|function_calls|antml:[a-z_]+)\b[^>]*>/g, ''),
         )
+        .join('')
         .replace(/[\u200b\ufeff]+$/g, '')
         .trim();
     const words = (text: string) => new Set(text.match(/[\p{L}\p{N}]+/gu) ?? []);
