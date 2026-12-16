@@ -195,19 +195,6 @@ body.lp {
   font-variant-numeric: tabular-nums;
 }
 
-.lp-dot-grid-bg {
-  position: relative;
-  isolation: isolate;
-}
-.lp-dot-grid-bg::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: url('../assets/landing/patterns/dot-grid.svg') 50% 0 / 18px 18px space repeat;
-}
-
 .lp-hero {
   display: flex;
   flex-direction: column;
@@ -1738,10 +1725,6 @@ body.lp {
   background-repeat: no-repeat;
   opacity: 0.2;
 }
-.lp-usecase-card.pat-travel::before {
-  background-image: url('../assets/landing/patterns/pattern-travel-dot.svg');
-  background-size: 6.204% 4.474%;
-}
 .lp-usecase-card.pat-finance::before {
   background-image: url('../assets/landing/patterns/pattern-finance.svg');
   background-size: 5.474% 4.289%;
@@ -2072,36 +2055,6 @@ body.lp {
     --np-h: 560 !important;
     --np-fw: 360 !important;
     --np-fh: 560 !important;
-  }
-}
-
-.lp-stamped {
-  position: relative;
-}
-.lp-stamp {
-  position: absolute;
-  top: -20px;
-  left: -12px;
-  width: 88px;
-  height: 88px;
-  transform: rotate(-12deg);
-  pointer-events: none;
-}
-.lp-stamp > img,
-.lp-stamp canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.lp-stamp.is-live > img {
-  display: none;
-}
-@media (max-width: 600px) {
-  .lp-stamp {
-    width: 52px;
-    height: 52px;
-    top: -18px;
-    left: -4px;
   }
 }
 

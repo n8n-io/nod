@@ -1,12 +1,6 @@
 ---
 import { Image } from 'astro:assets';
 import nodStamp from '../assets/preview/nod-avatar.webp';
-import fox_tangerine from '../assets/landing/nods/fox-tangerine.webp';
-import owl_mint from '../assets/landing/nods/owl-mint.webp';
-import crystal_iris from '../assets/landing/nods/crystal-iris.webp';
-import drop_sky from '../assets/landing/nods/drop-sky.webp';
-import flower_leaf from '../assets/landing/nods/flower-leaf.webp';
-import duck_butter from '../assets/landing/nods/duck-butter.webp';
 import '../styles/nod.css';
 import n8nLogo from '../assets/landing/n8n-logo.svg?url';
 import githubIcon from '../assets/landing/github.svg?url';
@@ -100,10 +94,10 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
       </header>
 
       <main class="lp-main">
-      <section class="lp-hero">
+      <section class="lp-hero" data-nod-anchor="meet-nod">
         <div class="lp-hero-top">
           <span class="lp-hero-tag mono">Research preview</span>
-          <div class="lp-hero-headline-frame lp-dot-grid-bg">
+          <div class="lp-hero-headline-frame">
             <h1 class="lp-hero-headline">
               <span class="lp-hero-name">Meet Nod</span>
             </h1>
@@ -136,10 +130,9 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
         </div>
       </section>
 
-      <section class="lp-split">
+      <section class="lp-split" data-nod-anchor="no-nod-no-action">
         <div class="lp-split-intro">
-          <div class="lp-hard-ones-frame wide with-sub lp-dot-grid-bg lp-stamped">
-            <span class="lp-stamp" aria-hidden="true"><img src={nodStamp.src} width="88" height="88" alt="" loading="lazy" decoding="async" /></span>
+          <div class="lp-hard-ones-frame wide with-sub">
             <h2>No nod, no action</h2>
             <p class="lp-hard-ones-sub">In 678 test runs, Nod took zero actions without permission.</p>
           </div>
@@ -178,14 +171,14 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
       </section>
 
       <section class="lp-hard-ones-heading">
-        <div class="lp-hard-ones-frame wide with-sub lp-dot-grid-bg">
+        <div class="lp-hard-ones-frame wide with-sub">
           <h2>Build your team</h2>
           <p class="lp-hard-ones-sub">One Nod per job, one memory between them. Each still asks before it acts.</p>
         </div>
       </section>
 
       <div class="lp-stack">
-        <div class="lp-pillar">
+        <div class="lp-pillar" data-nod-anchor="split-your-work-by-job">
           <div class="lp-claim">
             <h3 class="lp-claim-heading">Split your work by job</h3>
             <div class="lp-claim-body">
@@ -202,7 +195,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
           </div>
         </div>
 
-        <div class="lp-pillar">
+        <div class="lp-pillar" data-nod-anchor="tell-one-they-all-know">
           <div class="lp-claim">
             <h3 class="lp-claim-heading">Tell one, they all know</h3>
             <div class="lp-claim-body">
@@ -219,7 +212,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
           </div>
         </div>
 
-        <div class="lp-pillar">
+        <div class="lp-pillar" data-nod-anchor="approve-each-one">
           <div class="lp-claim">
             <h3 class="lp-claim-heading">Approve each one</h3>
             <div class="lp-claim-body">
@@ -237,9 +230,9 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
         </div>
       </div>
 
-      <section class="lp-split">
+      <section class="lp-split" data-nod-anchor="memory-like-an-elephant">
         <div class="lp-split-intro">
-          <div class="lp-hard-ones-frame lp-dot-grid-bg">
+          <div class="lp-hard-ones-frame">
             <h2>A memory like an elephant</h2>
           </div>
           <p class="lp-trust-stats-footnote">See how we test <a class="lp-stat-link" href={`${benchmarkGuide}#longmemeval-s-recall`}>recall</a>.</p>
@@ -265,7 +258,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
       </section>
 
       <section class="lp-hard-ones-heading">
-        <div class="lp-hard-ones-frame with-sub lp-dot-grid-bg">
+        <div class="lp-hard-ones-frame with-sub">
           <h2>Give it the nod</h2>
           <p class="lp-hard-ones-sub wide">The jobs early users hand off most often.</p>
         </div>
@@ -273,48 +266,42 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
 
       <div class="lp-carousel" id="hardOnesCarousel">
         <div class="lp-cards-row" id="hardOnesTrack">
-          <div class="lp-usecase-card align-bottom tone-tangerine">
-            <img class="lp-usecase-nod" src={fox_tangerine.src} alt="" loading="lazy" decoding="async" />
+          <div class="lp-usecase-card align-bottom tone-tangerine" data-nod-anchor="sales-nod">
             <p class="lp-usecase-category mono">Sales Nod</p>
             <div class="lp-usecase-body">
               <p class="lp-usecase-title">Write to whoever just raised</p>
               <p class="lp-usecase-desc">Finds 40 newly funded founders a week and drafts each first email for your OK</p>
             </div>
           </div>
-          <div class="lp-usecase-card align-top tone-mint">
-            <img class="lp-usecase-nod" src={owl_mint.src} alt="" loading="lazy" decoding="async" />
+          <div class="lp-usecase-card align-top tone-mint" data-nod-anchor="content-nod">
             <p class="lp-usecase-category mono">Content Nod</p>
             <div class="lp-usecase-body">
               <p class="lp-usecase-title">Sunday posts from the week's news</p>
               <p class="lp-usecase-desc">Reads 30 articles on your topic and leaves three LinkedIn drafts every Sunday</p>
             </div>
           </div>
-          <div class="lp-usecase-card align-bottom tone-iris">
-            <img class="lp-usecase-nod" src={crystal_iris.src} alt="" loading="lazy" decoding="async" />
+          <div class="lp-usecase-card align-bottom tone-iris" data-nod-anchor="research-nod">
             <p class="lp-usecase-category mono">Research Nod</p>
             <div class="lp-usecase-body">
               <p class="lp-usecase-title">Read the reports for you</p>
               <p class="lp-usecase-desc">A short summary with sources, from your folder and the web</p>
             </div>
           </div>
-          <div class="lp-usecase-card align-top tone-sky">
-            <img class="lp-usecase-nod" src={drop_sky.src} alt="" loading="lazy" decoding="async" />
+          <div class="lp-usecase-card align-top tone-sky" data-nod-anchor="ops-nod">
             <p class="lp-usecase-category mono">Ops Nod</p>
             <div class="lp-usecase-body">
               <p class="lp-usecase-title">Get the quotes out of your inbox</p>
               <p class="lp-usecase-desc">Names, prices and links from 60 emails and PDFs, put into a Google Sheet</p>
             </div>
           </div>
-          <div class="lp-usecase-card align-bottom tone-leaf">
-            <img class="lp-usecase-nod" src={flower_leaf.src} alt="" loading="lazy" decoding="async" />
+          <div class="lp-usecase-card align-bottom tone-leaf" data-nod-anchor="prep-nod">
             <p class="lp-usecase-category mono">Prep Nod</p>
             <div class="lp-usecase-body">
               <p class="lp-usecase-title">Know who's on every call</p>
               <p class="lp-usecase-desc">Looks up who's on each of today's calls and when you last spoke</p>
             </div>
           </div>
-          <div class="lp-usecase-card align-bottom tone-butter">
-            <img class="lp-usecase-nod" src={duck_butter.src} alt="" loading="lazy" decoding="async" />
+          <div class="lp-usecase-card align-bottom tone-butter" data-nod-anchor="finance-nod">
             <p class="lp-usecase-category mono">Finance Nod</p>
             <div class="lp-usecase-body">
               <p class="lp-usecase-title">Check all 12 accounts for you</p>
@@ -494,7 +481,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
       </div>
 
       <section class="lp-hard-ones-heading">
-        <div class="lp-hard-ones-frame final lp-dot-grid-bg">
+        <div class="lp-hard-ones-frame final">
           <h2>Give Nod its first job</h2>
           <span class="lp-cta-nod-wrap">
             <span class="lp-cta-nod" aria-hidden="true"><img src={nodStamp.src} width="76" height="76" alt="" loading="lazy" decoding="async" /></span>
@@ -564,17 +551,19 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
       import { startHeroVideo } from '../scripts/hero-video.js';
       import { startPanelStories } from '../scripts/panel-stories.js';
       import { startRoadmapLine } from '../scripts/roadmap-line.js';
-      import { startStampNod } from '../scripts/stamp-nod.js';
+      import { mountPageAvatars } from '../scripts/nod-avatars/page-avatars.js';
+      import nodPlacement from '../data/nod-placement.json';
 
       startCarousel();
       startCtaNod();
-      startStampNod();
       startDownload();
       startEqualPanels();
       startFaq();
       startRoadmapLine();
       startHeroVideo();
       startPanelStories();
+      // Nod characters, placed with the pose studio (src/data/nod-placement.json).
+      mountPageAvatars(nodPlacement);
     </script>
   </body>
 </html>
