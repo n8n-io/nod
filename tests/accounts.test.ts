@@ -4318,7 +4318,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       {
         provider: 'google',
         key: 'AIzaFixtureSetupCheckGoogleKey',
-        selected: 'gemini-4-argon',
+        selected: 'gemini-4-hydrogen',
         small: 'gemini-3.8-flash',
         error: Object.assign(
           new Error(
@@ -5205,7 +5205,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     };
     const google = await f.create('fixture-google-default', backend);
     await google.addKey('google', 'fixture-google-key');
-    assert.equal(google.view().selection?.modelId, 'gemini-4-argon');
+    assert.equal(google.view().selection?.modelId, 'gemini-4-hydrogen');
     assert.equal(google.view().selection?.effort, 'medium');
     const chosen = google.view().selection!;
     await google.addKey('mistral', 'fixture-mistral-key');
