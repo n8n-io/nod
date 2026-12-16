@@ -361,6 +361,7 @@ export interface ThreadDependencies {
     signal: AbortSignal,
   ) => Promise<{ prompt: string } | undefined>;
   stoppedOutcomes?: (turnId: string) => Promise<string[]>;
+  phoneOfferAnswered?: (client: PoolClient, turnId: string) => Promise<void>;
   bindVerificationQuestion?: (
     turnId: string,
     messageId: string,
@@ -3541,6 +3542,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             undefined,
             notice,
           );
+        if (
+          (turn.source === 'user' || turn.source === 'resume') &&
+          !turn.background &&
+          !turn.bot_id &&
+          providerChannel === 'web'
+        )
+          await dependencies.phoneOfferAnswered?.(client, turnId);
         return;
       }
       const waiting = await finishTurn(client, turnId, 'waiting', {
