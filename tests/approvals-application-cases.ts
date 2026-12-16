@@ -2758,31 +2758,66 @@ export const approvalCases = inParts(
             await t.test(
               'an app 429, 5xx or connection reset without a connection-service code retries once',
               async () => {
-                for (const refusal of [
-                  { status: 429 },
-                  { status: 502 },
-                  { status: 503 },
-                  { reason: 'unavailable' },
-                ]) {
-                  appRefusal = refusal;
-                  const before = executedApps.length;
-                  const prompt = `Synthetic retry uncoded refusal ${randomUUID()}`;
-                  plans.set(prompt, {
-                    tool: 'apps',
-                    action: 'GMAIL_GET_DRAFT',
-                    args: { draft_id: 'synthetic-draft' },
-                  });
-                  const turn = await enqueueTurn(prompt, {
-                    source: 'task',
-                    parentTurnId: parent,
-                    background: true,
-                  });
-                  for (let attempt = 0; attempt < 300 && executedApps.length === before; attempt++)
-                    await delay(10);
-                  assert.equal(executedApps.length, before + 1, JSON.stringify(refusal));
+                try {
+                  for (const refusal of [
+                    { status: 429 },
+                    { status: 502 },
+                    { status: 503 },
+                    { reason: 'unavailable' },
+                  ]) {
+                    appRefusal = refusal;
+                    const before = executedApps.length;
+                    const prompt = `Synthetic retry uncoded refusal ${randomUUID()}`;
+                    plans.set(prompt, {
+                      tool: 'apps',
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    });
+                    const turn = await enqueueTurn(prompt, {
+                      source: 'task',
+                      parentTurnId: parent,
+                      background: true,
+                    });
+                    for (
+                      let attempt = 0;
+                      attempt < 300 && executedApps.length === before;
+                      attempt++
+                    )
+                      await delay(10);
+                    assert.equal(executedApps.length, before + 1, JSON.stringify(refusal));
+                    appRefusal = undefined;
+                    await waitFor(turn, 'succeeded');
+                    assert.equal(executedApps.length, before + 2, JSON.stringify(refusal));
+                  }
+                } finally {
                   appRefusal = undefined;
-                  await waitFor(turn, 'succeeded');
-                  assert.equal(executedApps.length, before + 2, JSON.stringify(refusal));
+                }
+              },
+            );
+
+            await t.test(
+              'an unresolved app 502 or connection reset fails the scheduled run after one retry',
+              async () => {
+                try {
+                  for (const refusal of [{ status: 502 }, { reason: 'unavailable' }]) {
+                    appRefusal = refusal;
+                    const before = executedApps.length;
+                    const prompt = `Synthetic retry unresolved transient ${randomUUID()}`;
+                    plans.set(prompt, {
+                      tool: 'apps',
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    });
+                    const turn = await enqueueTurn(prompt, {
+                      source: 'task',
+                      parentTurnId: parent,
+                      background: true,
+                    });
+                    await waitFor(turn, 'failed');
+                    assert.equal(executedApps.length, before + 2, JSON.stringify(refusal));
+                  }
+                } finally {
+                  appRefusal = undefined;
                 }
               },
             );
@@ -3157,26 +3192,30 @@ export const approvalCases = inParts(
             await t.test(
               'an uncoded 502 or connection reset retries once and a 404 is not retried',
               async () => {
-                for (const [refusal, executions] of [
-                  [{ status: 502 }, 2],
-                  [{ reason: 'unavailable' }, 2],
-                  [{ status: 404 }, 1],
-                ] as const) {
-                  appRefusal = refusal;
-                  const before = executedApps.length;
-                  const prompt = `Synthetic owner retry transient ${randomUUID()}`;
-                  plans.set(prompt, {
-                    tool: 'apps',
-                    action: 'GMAIL_GET_DRAFT',
-                    args: { draft_id: 'synthetic-draft' },
-                  });
-                  const response = await request('POST', '/api/messages', { text: prompt });
-                  assert.equal(response.statusCode, 200, response.body);
-                  const turn = response.json().turnId as string;
-                  ids.push(response.json().threadId as string);
-                  await waitFor(turn, 'succeeded|failed');
-                  await delay(100);
-                  assert.equal(executedApps.length, before + executions, JSON.stringify(refusal));
+                try {
+                  for (const [refusal, executions] of [
+                    [{ status: 502 }, 2],
+                    [{ reason: 'unavailable' }, 2],
+                    [{ status: 404 }, 1],
+                  ] as const) {
+                    appRefusal = refusal;
+                    const before = executedApps.length;
+                    const prompt = `Synthetic owner retry transient ${randomUUID()}`;
+                    plans.set(prompt, {
+                      tool: 'apps',
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    });
+                    const response = await request('POST', '/api/messages', { text: prompt });
+                    assert.equal(response.statusCode, 200, response.body);
+                    const turn = response.json().turnId as string;
+                    ids.push(response.json().threadId as string);
+                    await waitFor(turn, 'succeeded|failed');
+                    await delay(100);
+                    assert.equal(executedApps.length, before + executions, JSON.stringify(refusal));
+                    appRefusal = undefined;
+                  }
+                } finally {
                   appRefusal = undefined;
                 }
               },

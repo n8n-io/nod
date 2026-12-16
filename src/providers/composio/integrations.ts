@@ -659,12 +659,15 @@ export function createComposioProvider(options: {
           signal?.throwIfAborted();
           const refusal = connectionRefusal(error, signal);
           if (refusal) throw refusal;
-          const status = proxyRequestFailure(error, signal)?.status;
+          const failure = proxyRequestFailure(error, signal);
           throw Object.assign(
             new Error(
               `The app tool schemas could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
             ),
-            status === undefined ? {} : { status },
+            failure?.status === undefined ? {} : { status: failure.status },
+            failure?.reason === 'timeout' || failure?.reason === 'unavailable'
+              ? { reason: failure.reason }
+              : {},
           );
         }
       },

@@ -13955,6 +13955,22 @@ test('a refused tool search or app request names the connection service reason a
       );
       return true;
     });
+  for (const [cause, expectedReason] of [
+    [new APIConnectionError({ message: 'synthetic reset' }), 'unavailable'],
+    [new APIConnectionTimeoutError(), 'timeout'],
+  ] as const) {
+    service.reply(() => {
+      throw cause;
+    });
+    for (const request of [
+      () => session.search('GMAIL_FETCH_EMAILS'),
+      () => session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'),
+    ])
+      await assert.rejects(request(), (error: Error & { reason?: string }) => {
+        assert.equal(error.reason, expectedReason);
+        return true;
+      });
+  }
 });
 
 test(
