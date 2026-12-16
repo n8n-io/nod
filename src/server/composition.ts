@@ -366,11 +366,11 @@ export function modelEnvironment(
   };
 }
 
-function lazyPiModelBackend(): ModelBackend {
+function lazyPiModelBackend(cacheFile: string): ModelBackend {
   let instance: Promise<ModelBackend> | undefined;
   const load = () =>
     (instance ??= import('../providers/pi/models.ts')
-      .then((m) => m.createPiModelBackend())
+      .then((m) => m.createPiModelBackend({ remoteCatalog: { cacheFile } }))
       .catch((error) => {
         instance = undefined;
         throw error;
@@ -382,8 +382,8 @@ function lazyPiModelBackend(): ModelBackend {
         return backend.connectKey(provider, credential);
       }),
     signIn: (input) => load().then((backend) => backend.signIn(input)),
-    catalog: (provider, method, credential) =>
-      load().then((backend) => backend.catalog(provider, method, credential)),
+    catalog: (provider, method, credential, options) =>
+      load().then((backend) => backend.catalog(provider, method, credential, options)),
     authorize: authorizeOpenRouter,
     exchange: (provider, secret, callback) =>
       load().then((backend) => backend.exchange(provider, secret, callback)),
@@ -578,9 +578,10 @@ export function createDefaultAdapters(
     database: pool,
     ownerId,
     keyStore,
-    backend: lazyPiModelBackend(),
+    backend: lazyPiModelBackend(join(dataRoot, 'pi', 'models-catalog.json')),
     origin: publicOrigin,
     desktop: desktopMode,
+    autoRefreshCatalog: true,
     bootstrap,
     changed: refresh,
   });

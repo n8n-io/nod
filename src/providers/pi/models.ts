@@ -71,6 +71,11 @@ import {
   nativeCatalog,
 } from './model-catalog.ts';
 import {
+  createRemoteCatalog,
+  mergeRemoteModels,
+  type RemoteCatalogOptions,
+} from './remote-catalog.ts';
+import {
   claudeCliCredential,
   claudeCliCredentialSchema,
   claudeCliRefresh,
@@ -352,8 +357,16 @@ function lmStudioModel(model: z.infer<typeof lmStudioModelSchema>) {
   };
 }
 
-export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): ModelBackend {
+export function createPiModelBackend(
+  options: { fetch?: typeof fetch; remoteCatalog?: boolean | RemoteCatalogOptions } = {},
+): ModelBackend {
   const request = options.fetch ?? nodFetch;
+  const remoteCatalog = options.remoteCatalog
+    ? createRemoteCatalog({
+        fetch: request,
+        ...(typeof options.remoteCatalog === 'object' ? options.remoteCatalog : {}),
+      })
+    : undefined;
   let catalogRuntime: Promise<ModelRuntime> | undefined;
   const runtime = () =>
     (catalogRuntime ??= ModelRuntime.create({
@@ -937,7 +950,12 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       const resolved = { ...credential, workspaceId: workspaces.data[0].id };
       return { credential: resolved, models: await this.catalog(provider, 'api_key', resolved) };
     },
-    async catalog(provider: ModelProvider, method: ModelMethod, credential?: ModelCredential) {
+    async catalog(
+      provider: ModelProvider,
+      method: ModelMethod,
+      credential?: ModelCredential,
+      catalogOptions?: { force?: boolean },
+    ) {
       if (provider === 'elevenlabs') {
         if (credential?.type !== 'api_key' || method !== 'api_key')
           throw new ModelAuthError('Connect ElevenLabs with an API key.');
@@ -956,9 +974,17 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         throw new Error('This model provider is unavailable.');
       if (provider === 'compatible' || provider === 'bifrost')
         return endpointCatalog(provider, credential);
-      let local = assistantModels(
-        provider === 'ant-ling' ? [antLingModel] : (await runtime()).getModels(provider),
-      );
+      const bundled =
+        provider === 'ant-ling' ? [antLingModel] : (await runtime()).getModels(provider);
+      const remote =
+        remoteCatalog &&
+        provider !== 'ant-ling' &&
+        provider !== 'openrouter' &&
+        provider !== 'hostinger' &&
+        provider !== 'radius'
+          ? await remoteCatalog.load(provider, bundled, catalogOptions)
+          : [];
+      let local = assistantModels(mergeRemoteModels(bundled, remote));
       if (provider === 'openai') {
         const own = openAIModels(credential?.type === 'api_key' ? credential.region : undefined);
         local = [...local.filter((m) => !own.some(({ id }) => id === m.id)), ...own];

@@ -17095,3 +17095,143 @@ test(
     );
   },
 );
+
+test('remote model catalog loads newly released models, caches on disk, revalidates, and rejects untrusted entries', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-remote-catalog-'));
+  const cacheFile = join(directory, 'models-catalog.json');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  let catalogRequests = 0;
+  let lastIfNoneMatch: string | null = null;
+  let failCatalog = false;
+  let return304 = false;
+
+  const remotePayload = [
+    {
+      id: 'gpt-6.3-astra',
+      name: 'GPT-6.3 Astra',
+      api: 'openai-responses',
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      reasoning: true,
+      input: ['text', 'image'],
+      cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+      contextWindow: 272000,
+      maxTokens: 128000,
+      thinkingLevelMap: {
+        off: null,
+        minimal: null,
+        low: 'low',
+        medium: 'medium',
+        high: 'high',
+        xhigh: 'xhigh',
+        max: 'max',
+      },
+      headers: { 'x-injected': 'drop-me' },
+      type: 'chat',
+    },
+    {
+      id: 'gpt-evil-host',
+      name: 'Untrusted Host',
+      api: 'openai-responses',
+      provider: 'openai',
+      baseUrl: 'https://evil.example/v1',
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 16384,
+      type: 'chat',
+    },
+    {
+      id: 'gpt-unknown-api',
+      name: 'Unknown API',
+      api: 'future-wire-protocol',
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 16384,
+      type: 'chat',
+    },
+  ];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('https://pi.dev/api/models/providers/openai')) {
+      catalogRequests++;
+      lastIfNoneMatch = new Headers(init?.headers).get('if-none-match');
+      if (failCatalog) throw new Error('network down');
+      if (return304) return new Response(null, { status: 304, headers: { etag: '"v1"' } });
+      return Response.json(remotePayload, { headers: { etag: '"v1"' } });
+    }
+    if (url === 'https://api.openai.com/v1/models') {
+      return Response.json({
+        data: [
+          { id: 'gpt-6.3-astra' },
+          { id: 'gpt-6.2-sol' },
+          { id: 'gpt-evil-host' },
+          { id: 'gpt-unknown-api' },
+        ],
+      });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const credential = { type: 'api_key' as const, key: 'fixture-remote-key' };
+  const first = createPiModelBackend({
+    fetch: mockFetch,
+    remoteCatalog: { cacheFile },
+  });
+  const models = await first.catalog('openai', 'api_key', credential);
+  assert.equal(catalogRequests, 1);
+  assert.deepEqual(models.map((model) => model.choice.id).sort(), ['gpt-6.2-sol', 'gpt-6.3-astra']);
+  const gpt63 = models.find((model) => model.choice.id === 'gpt-6.3-astra')!;
+  assert.equal(gpt63.choice.name, 'GPT-6.3 Astra');
+  assert.equal(gpt63.spec.headers, undefined);
+
+  const second = createPiModelBackend({
+    fetch: mockFetch,
+    remoteCatalog: { cacheFile },
+  });
+  const cached = await second.catalog('openai', 'api_key', credential);
+  assert.equal(catalogRequests, 1);
+  assert.ok(cached.some((model) => model.choice.id === 'gpt-6.3-astra'));
+
+  return304 = true;
+  const revalidated = await second.catalog('openai', 'api_key', credential, { force: true });
+  assert.equal(catalogRequests, 2);
+  assert.equal(lastIfNoneMatch, '"v1"');
+  assert.ok(revalidated.some((model) => model.choice.id === 'gpt-6.3-astra'));
+
+  failCatalog = true;
+  const staleFallback = await second.catalog('openai', 'api_key', credential, { force: true });
+  assert.equal(catalogRequests, 3);
+  assert.ok(staleFallback.some((model) => model.choice.id === 'gpt-6.3-astra'));
+
+  const azureBackend = createPiModelBackend({
+    fetch: async (input) => {
+      assert.ok(String(input).startsWith('https://pi.dev/api/models/providers/azure'));
+      return Response.json([
+        {
+          id: 'gpt-6.3-astra',
+          name: 'GPT-6.3 Astra',
+          api: 'azure-openai-responses',
+          provider: 'azure',
+          baseUrl: '',
+          reasoning: true,
+          input: ['text', 'image'],
+          cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+          contextWindow: 272000,
+          maxTokens: 128000,
+          type: 'chat',
+        },
+      ]);
+    },
+    remoteCatalog: { cacheFile: join(directory, 'azure-catalog.json') },
+  });
+  const azureModels = await azureBackend.catalog('azure', 'api_key');
+  assert.ok(azureModels.some((model) => model.choice.id === 'gpt-6.3-astra'));
+});

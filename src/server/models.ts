@@ -382,6 +382,8 @@ export function createModelService(options: {
   backend: ModelBackend;
   origin: string;
   desktop?: boolean;
+  autoRefreshCatalog?: boolean;
+  catalogRefreshIntervalMs?: number;
   bootstrap?: {
     provider: ModelProvider;
     model?: string;
@@ -452,6 +454,8 @@ export function createModelService(options: {
   let routes: ModelRoutes = {};
   let backups: ModelSelection[] = [];
   let starting: Promise<unknown> = Promise.resolve();
+  let catalogSyncTimer: ReturnType<typeof setInterval> | undefined;
+  let pendingCatalogSync: Promise<void> = Promise.resolve();
   const pendingControllers = new Set<AbortController>();
   let closed = false;
   const secrets = new Set<string>();
@@ -983,10 +987,11 @@ export function createModelService(options: {
     method: ModelMethod,
     value?: ModelCredential,
     rejected?: () => Promise<void>,
+    catalogOptions?: { force?: boolean },
   ) {
     if (value) remember(value);
     try {
-      return await backend.catalog(provider, method, value);
+      return await backend.catalog(provider, method, value, catalogOptions);
     } catch (error) {
       if (error instanceof ModelAuthError && error.requiresReconnect) await rejected?.();
       let keyPattern: RegExp | undefined;
@@ -1134,7 +1139,7 @@ export function createModelService(options: {
       state.selectionSet = true;
     }
   }
-  async function updateCatalog(id: string, signal?: AbortSignal) {
+  async function updateCatalog(id: string, signal?: AbortSignal, force = false) {
     signal?.throwIfAborted();
     const snapshot = (await store.read()).connections.find((item) => item.id === id);
     if (!snapshot) throw new ConnectionError('This model connection is unavailable.');
@@ -1144,8 +1149,12 @@ export function createModelService(options: {
     const previous = JSON.stringify(snapshot);
     let definitions: ModelDefinition[];
     try {
-      definitions = await catalog(snapshot.provider, snapshot.method, value, () =>
-        needsReconnect(id, snapshot),
+      definitions = await catalog(
+        snapshot.provider,
+        snapshot.method,
+        value,
+        () => needsReconnect(id, snapshot),
+        force ? { force: true } : undefined,
       );
       if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
         throw new ConnectionError('This connection has no supported models.');
@@ -1173,7 +1182,55 @@ export function createModelService(options: {
     const row = rows.find((row) => row.id === id);
     if (!row) throw new ConnectionError('This model connection is unavailable.');
     if (!row.managed) await read(id);
-    return updateCatalog(id);
+    return updateCatalog(id, undefined, true);
+  }
+  function syncConnectedCatalogs() {
+    if (closed) return pendingCatalogSync;
+    const controller = new AbortController();
+    pendingControllers.add(controller);
+    const run = (async () => {
+      try {
+        const targets = rows.filter(
+          (row) =>
+            !row.managed &&
+            row.status === 'connected' &&
+            !modelProviderInfo[row.provider].speechOnly,
+        );
+        for (const target of targets) {
+          if (closed || controller.signal.aborted) break;
+          try {
+            const value = await read(target.id);
+            if (!value || closed || controller.signal.aborted) continue;
+            const snapshot = (await store.read()).connections.find((item) => item.id === target.id);
+            if (!snapshot || snapshot.status !== 'connected') continue;
+            const definitions = await catalog(snapshot.provider, snapshot.method, value);
+            if (
+              !definitions.length ||
+              closed ||
+              controller.signal.aborted ||
+              JSON.stringify(definitions) === JSON.stringify(snapshot.models)
+            )
+              continue;
+            const previous = JSON.stringify(snapshot);
+            const updated = await store.change((state) => {
+              const row = state.connections.find((item) => item.id === target.id);
+              if (!row || JSON.stringify(row) !== previous) return false;
+              row.models = definitions;
+              selectDefault(state, row);
+              return true;
+            }, controller.signal);
+            if (updated) await reload();
+          } catch {}
+        }
+      } finally {
+        pendingControllers.delete(controller);
+      }
+    })();
+    pendingCatalogSync = pendingCatalogSync.then(
+      () => run,
+      () => run,
+    );
+    return pendingCatalogSync;
   }
   function signInStatus(state: string) {
     const attempt = attempts.get(state);
@@ -1678,6 +1735,14 @@ export function createModelService(options: {
           { managed: true, status: connected ? 'connected' : 'reconnect' },
         );
       }
+      if (options.autoRefreshCatalog && !closed) {
+        void syncConnectedCatalogs();
+        const intervalMs = options.catalogRefreshIntervalMs ?? 24 * 60 * 60 * 1000;
+        catalogSyncTimer = setInterval(() => {
+          void syncConnectedCatalogs();
+        }, intervalMs);
+        catalogSyncTimer.unref();
+      }
     },
     async addKey(
       provider: ModelProvider,
@@ -2072,8 +2137,13 @@ export function createModelService(options: {
     },
     async close() {
       closed = true;
+      if (catalogSyncTimer) {
+        clearInterval(catalogSyncTimer);
+        catalogSyncTimer = undefined;
+      }
       for (const controller of pendingControllers) controller.abort();
       await starting;
+      await pendingCatalogSync;
       await Promise.all([...attempts.keys()].map((state) => cancel(state, 'shutdown')));
       observers.clear();
       secrets.clear();

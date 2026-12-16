@@ -113,6 +113,7 @@ export interface ModelBackend {
     provider: ModelProvider,
     method: ModelMethod,
     credential?: ModelCredential,
+    options?: { force?: boolean },
   ): Promise<ModelDefinition[]>;
   authorize(input: { provider: 'openrouter'; redirectUri: string }): {
     url: string;

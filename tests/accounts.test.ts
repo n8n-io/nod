@@ -7287,6 +7287,166 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     );
     assert.equal(duplicated.configured, false);
   });
+
+  test('background remote catalog sync adds newly released models for existing connections while preserving selection and offline fallback', async (t) => {
+    const f = await fixture(t);
+    const { createModelService } = await import('../src/server/models.ts');
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    const directory = await mkdtemp(join(tmpdir(), 'nod-e2e-remote-catalog-'));
+    const cacheFile = join(directory, 'models-catalog.json');
+    t.after(() => rm(directory, { recursive: true, force: true }));
+
+    const initial = await f.create('fixture-owner');
+    const connectionId = await initial.addKey('openai', 'fixture-existing-key');
+    await initial.select({ connectionId, modelId: 'gpt-6.1-sol', effort: 'high' });
+    assert.deepEqual(initial.view().selection, {
+      connectionId,
+      modelId: 'gpt-6.1-sol',
+      effort: 'high',
+    });
+    assert.ok(!initial.view().connections[0]?.models.some((model) => model.id === 'gpt-6.3-astra'));
+
+    let remoteCatalogCalls = 0;
+    let remoteAvailable = true;
+    let publishSecondModel = false;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.startsWith('https://pi.dev/api/models/providers/openai')) {
+        remoteCatalogCalls++;
+        if (!remoteAvailable) throw new Error('offline');
+        const models = [
+          {
+            id: 'gpt-6.3-astra',
+            name: 'GPT-6.3 Astra',
+            api: 'openai-responses',
+            provider: 'openai',
+            baseUrl: 'https://api.openai.com/v1',
+            reasoning: true,
+            input: ['text', 'image'],
+            cost: {
+              input: 8,
+              output: 40,
+              cacheRead: 0.4,
+              cacheWrite: 10,
+              tiers: [
+                {
+                  inputTokensAbove: 272000,
+                  input: 16,
+                  output: 60,
+                  cacheRead: 0.8,
+                  cacheWrite: 20,
+                },
+              ],
+            },
+            contextWindow: 272000,
+            maxTokens: 128000,
+            type: 'chat',
+          },
+          ...(publishSecondModel
+            ? [
+                {
+                  id: 'gpt-6.4-sol',
+                  name: 'GPT-6.4 Sol',
+                  api: 'openai-responses',
+                  provider: 'openai',
+                  baseUrl: 'https://api.openai.com/v1',
+                  reasoning: true,
+                  input: ['text', 'image'],
+                  cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+                  contextWindow: 400000,
+                  maxTokens: 128000,
+                  type: 'chat',
+                },
+              ]
+            : []),
+        ];
+        return Response.json(models, { headers: { etag: publishSecondModel ? '"v2"' : '"v1"' } });
+      }
+      if (url === 'https://api.openai.com/v1/models') {
+        return Response.json({
+          data: [
+            { id: 'gpt-6.1-sol' },
+            { id: 'gpt-6-luna' },
+            { id: 'gpt-6.3-astra' },
+            ...(publishSecondModel ? [{ id: 'gpt-6.4-sol' }] : []),
+          ],
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    let notifyChanged: (() => void) | undefined;
+    const synced = new Promise<void>((resolve) => {
+      notifyChanged = resolve;
+    });
+    const upgraded = createModelService({
+      database: f.database,
+      ownerId: 'fixture-owner',
+      keyStore: f.keyStore,
+      backend: createPiModelBackend({
+        fetch: mockFetch,
+        remoteCatalog: { cacheFile },
+      }),
+      origin: 'http://127.0.0.1:4310',
+      autoRefreshCatalog: true,
+      changed: () => {
+        if (upgraded.view().connections[0]?.models.some((model) => model.id === 'gpt-6.3-astra')) {
+          notifyChanged?.();
+        }
+      },
+    });
+    try {
+      await upgraded.initialize();
+      await synced;
+
+      assert.equal(remoteCatalogCalls, 1);
+      assert.ok(
+        upgraded.view().connections[0]?.models.some((model) => model.id === 'gpt-6.3-astra'),
+      );
+      assert.deepEqual(upgraded.view().selection, {
+        connectionId,
+        modelId: 'gpt-6.1-sol',
+        effort: 'high',
+      });
+
+      publishSecondModel = true;
+      await upgraded.refreshCatalog(connectionId);
+      assert.equal(remoteCatalogCalls, 2);
+      assert.ok(upgraded.view().connections[0]?.models.some((model) => model.id === 'gpt-6.4-sol'));
+      assert.deepEqual(upgraded.view().selection, {
+        connectionId,
+        modelId: 'gpt-6.1-sol',
+        effort: 'high',
+      });
+    } finally {
+      await upgraded.close();
+    }
+
+    remoteAvailable = false;
+    const offline = createModelService({
+      database: f.database,
+      ownerId: 'fixture-owner',
+      keyStore: f.keyStore,
+      backend: createPiModelBackend({
+        fetch: mockFetch,
+        remoteCatalog: { cacheFile },
+      }),
+      origin: 'http://127.0.0.1:4310',
+      autoRefreshCatalog: true,
+    });
+    try {
+      await offline.initialize();
+      assert.deepEqual(offline.view().selection, {
+        connectionId,
+        modelId: 'gpt-6.1-sol',
+        effort: 'high',
+      });
+      assert.equal(offline.view().connections[0]?.status, 'connected');
+      assert.ok(offline.view().connections[0]?.models.some((model) => model.id === 'gpt-6.4-sol'));
+    } finally {
+      await offline.close();
+    }
+  });
 });
 
 test('API errors keep the server reason or else the status, never a response body', async (t) => {
