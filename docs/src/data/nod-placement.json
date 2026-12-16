@@ -550,39 +550,35 @@
         "shake": 0
       },
       "bp": "desktop",
-      "size": 216,
-      "layer": "front",
+      "size": 230,
+      "layer": "back",
       "anchor": {
-        "name": "hero-demo-composer",
-        "selector": ".lp-hero .lp-demo-photo .composer",
-        "label": "Message Nod\u2026",
-        "x": 442,
-        "y": 1141,
-        "w": 816,
-        "h": 98,
-        "fx": -0.1593,
-        "xedge": "left",
-        "dx": -130,
+        "name": "hero-demo-window",
+        "selector": ".lp-hero .lp-demo-photo .np-window",
+        "label": "Nod",
+        "x": 64,
+        "y": 543,
+        "w": 1312,
+        "h": 720,
+        "fx": 0.13,
         "edge": "top",
-        "dy": -131
+        "dy": -88
       },
       "at": {
         "tablet": {
           "size": 145,
-          "layer": "front",
+          "layer": "back",
           "anchor": {
-            "name": "hero-demo-composer",
-            "selector": ".lp-hero .lp-demo-photo .composer",
-            "label": "Message Nod\u2026",
-            "x": 153,
-            "y": 1130,
-            "w": 549,
-            "h": 98,
-            "fx": -0.0874,
-            "xedge": "left",
-            "dx": -48,
+            "name": "hero-demo-window",
+            "selector": ".lp-hero .lp-demo-photo .np-window",
+            "label": "Nod",
+            "x": 35,
+            "y": 532,
+            "w": 699,
+            "h": 720,
+            "fx": 0.2,
             "edge": "top",
-            "dy": -114
+            "dy": -60
           }
         },
         "phone": {
