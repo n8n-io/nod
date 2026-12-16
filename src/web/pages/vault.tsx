@@ -1,5 +1,4 @@
-import { PageTitle } from '../components/page-title';
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { ChevronRight, CreditCard, Globe, Import, KeyRound, Plus } from '../components/icons';
 import type { VaultListEntry } from '../../shared/contracts';
@@ -12,7 +11,7 @@ import { formatCardExpiry, VaultItemForm } from '../components/vault-item-form';
 import { VaultCardPayments } from '../components/vault-card';
 import { VaultImportDialog } from '../components/vault-import-dialog';
 import { originLabel } from '../lib/vault-name';
-import { cn } from '../lib/utils';
+import { clsx as cn } from 'clsx';
 import { Loading, Notice, SearchField } from '../components/ui';
 
 function subtitle(item: VaultListEntry) {
@@ -55,18 +54,42 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const returnFromImportMenu = useRef(false);
   const items = entries ?? [];
   const empty = Boolean(entries) && !items.length;
-  const split = !phone && !empty;
-  const search = query.trim().toLowerCase();
-  const visible = items
-    .filter(
-      (item) =>
-        !search ||
-        [item.label, subtitle(item), item.kind === 'card' ? '' : originLabel(item.origin)]
-          .join(' ')
-          .toLowerCase()
-          .includes(search),
-    )
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) setNarrow(entry.contentRect.width < 640);
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [root]);
+  const split = !phone && !narrow && !empty;
+  const deferredQuery = useDeferredValue(query);
+  const indexed = useMemo(
+    () =>
+      [...items]
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((item) => ({
+          item,
+          haystack: [
+            item.label,
+            subtitle(item),
+            item.kind === 'card' ? '' : originLabel(item.origin),
+          ]
+            .join(' ')
+            .toLowerCase(),
+        })),
+    [items],
+  );
+  const search = deferredQuery.trim().toLowerCase();
+  const visible = useMemo(
+    () =>
+      search
+        ? indexed.filter((entry) => entry.haystack.includes(search)).map((entry) => entry.item)
+        : indexed.map((entry) => entry.item),
+    [indexed, search],
+  );
   const selected =
     items.find((item) => item.id === selectedId) ??
     (selectedId === undefined && split && !adding ? visible[0] : undefined);
@@ -118,7 +141,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   }
 
   function closeDetail() {
-    if (split) return;
+    if (split) return false;
     if (backToUsage) {
       setChosen(false);
       setSelectedId(null);
@@ -227,6 +250,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
 
   return (
     <div
+      ref={setRoot}
       className={cn(
         'content-page secondary-page vault-page',
         split && 'is-split',
@@ -236,18 +260,16 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
     >
       {!pageMode && (
         <header className="page-heading secondary-heading">
-          <PageTitle path="/vault" />
           <div className="secondary-heading-actions">
             <ActionMenu
               label="Add to Vault"
               open={menu}
-              onOpenChange={setMenu}
-              contentClassName="vault-new-menu"
-              onCloseAutoFocus={(event) => {
-                if (!openingDialog.current) return;
-                openingDialog.current = false;
-                event.preventDefault();
+              onOpenChange={(next) => {
+                if (next) openingDialog.current = false;
+                setMenu(next);
               }}
+              contentClassName="vault-new-menu"
+              finalFocus={() => !openingDialog.current}
               trigger={
                 <button ref={newTrigger} type="button" className="button button-primary button-sm">
                   <Plus size={16} aria-hidden="true" />

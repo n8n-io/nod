@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import type { Pool } from 'pg';
 import { Compile } from 'typebox/compile';
 import { validateToolArguments } from '@earendil-works/pi-ai';
@@ -31,7 +31,8 @@ import type {
 } from '../src/ports/agent.ts';
 import { createSkillLibrary } from '../src/providers/pi/skills.ts';
 import { createDocumentation } from '../src/server/documentation.ts';
-import { coreSkills } from '../src/runtime/prompt.ts';
+import { coreSkills, forgetSentMemory, unsentMemory } from '../src/runtime/prompt.ts';
+import type { MemoryBrief } from '../src/ports/memory-recall.ts';
 import { localResultTimes } from '../src/runtime/time-context.ts';
 import { memoryActions, nodActions, toolDefinitions } from '../src/runtime/tools.ts';
 import { createAgentRuntime } from '../src/runtime/index.ts';
@@ -51,7 +52,7 @@ import { createMemoryRecall } from '../src/server/memory-recall.ts';
 import { createMemoryService } from '../src/server/memory.ts';
 import type { Presentation } from '../src/shared/presentation.ts';
 import { appToolArgs, type AppTool } from '../src/server/app-reads.ts';
-import { withoutSchemaPatterns } from '../src/shared/json-schema.ts';
+import { providerToolSchema, withoutSchemaPatterns } from '../src/shared/json-schema.ts';
 import { sourceReadSchema } from '../src/shared/proactivity.ts';
 import { memoryObjectStore } from './fixtures/object-store.ts';
 import { createCommandRedactor, createErrorRedactor } from '../src/server/redaction.ts';
@@ -193,7 +194,15 @@ async function fixture(
 
 function taskFixture(...[run, overrides = {}, runtimeOptions]: Parameters<typeof fixture>) {
   return fixture(
-    run,
+    async (tools, emit, options, request) => {
+      if (request.includes('without sending anything')) {
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: 'Synthetic task complete.' });
+        emit({ type: 'message_end', status: 'succeeded' });
+        return;
+      }
+      await run(tools, emit, options, request);
+    },
     {
       taskContext: {
         id: randomUUID(),
@@ -398,13 +407,26 @@ test('native visual replies need no filler and deduplicate only identical conten
     edges: [],
   };
   const updated = { ...visual, nodes: [{ id: 'finish', label: 'Finish' }] };
+  const choice = {
+    version: 1,
+    type: 'items',
+    title: 'Synthetic choice',
+    sources: [],
+    items: [{ title: 'One' }, { title: 'Two' }],
+    pick: { question: 'Which one?' },
+  };
   for (const background of [false, true]) {
     const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+    const failures: Array<string | undefined> = [];
     const result = await fixture(
       async (tools, emit) => {
         await assert.rejects(call(tools, 'send_message', { text: '   ' }));
         await assert.rejects(
           call(tools, 'send_message', { text: '', presentation: { ...visual, nodes: [] } }),
+        );
+        await assert.rejects(
+          call(tools, 'send_message', { text: '', presentation: choice, intent: 'final' }),
+          /Unrecognized key: "pick"/,
         );
         const first = await call(tools, 'send_message', { text: '', presentation: visual });
         const repeated = await call(tools, 'send_message', { text: '  ', presentation: visual });
@@ -432,7 +454,19 @@ test('native visual replies need no filler and deduplicate only identical conten
           delivered.push({ text, ...(presentation ? { presentation } : {}) });
         },
       },
+      {
+        observe: (_turnId, event) => {
+          if (event.type === 'tool_end' && event.name === 'send_message')
+            failures.push(event.failure);
+        },
+      },
     );
+    assert.deepEqual(failures.slice(0, 3), [
+      'empty_message',
+      'invalid_presentation',
+      'invalid_presentation',
+    ]);
+    assert.ok(failures.slice(3).every((failure) => failure === undefined));
     assert.equal(result.result.status, 'succeeded');
     assert.deepEqual(delivered, [
       { text: '', presentation: visual },
@@ -445,7 +479,18 @@ test('native visual replies need no filler and deduplicate only identical conten
 
 test('a card still invalid after one correction is dropped so its text reaches the owner', async () => {
   const delivered: Array<{ text: string; presentation?: Presentation }> = [];
-  const invalid = { type: 'items', title: 'Synthetic options', items: [] };
+  const failures: Array<string | undefined> = [];
+  const invalid = {
+    type: 'items',
+    title: 'Synthetic options',
+    items: [
+      {
+        sub: 'Synthetic detail',
+        status: { label: 'Waiting', tone: 'waiting' },
+        image: { artifactId: randomUUID(), alt: 'Synthetic photo' },
+      },
+    ],
+  };
   const result = await fixture(
     async (tools, emit, options) => {
       const first = await call(tools, 'send_message', {
@@ -456,11 +501,11 @@ test('a card still invalid after one correction is dropped so its text reaches t
       assert.match(first.message, /Invalid send_message arguments at \/presentation/);
       assert.equal(options.shouldStop([{ name: 'send_message', error: first.message }]), false);
       await assert.rejects(
-        call(tools, 'send_message', {
-          text: 'Choose one synthetic option.',
-          presentation: { ...invalid, pick: { question: 'Which?' } },
+        call(tools, 'ask_user', {
+          question: 'Which synthetic option?',
+          presentation: invalid,
         }),
-        /Invalid send_message arguments at \/presentation/,
+        /Invalid ask_user arguments at \/presentation/,
       );
       await assert.rejects(
         call(tools, 'send_message', { text: ' ', presentation: invalid }),
@@ -485,9 +530,62 @@ test('a card still invalid after one correction is dropped so its text reaches t
         delivered.push({ text, ...(presentation ? { presentation } : {}) });
       },
     },
+    {
+      observe: (_turnId, event) => {
+        if (event.type === 'tool_end' && event.name === 'send_message')
+          failures.push(event.failure);
+      },
+    },
   );
   assert.equal(result.result.status, 'succeeded');
-  assert.deepEqual(delivered, [{ text: 'The synthetic comparison is ready.' }]);
+  assert.deepEqual(delivered, [
+    {
+      text: 'The synthetic comparison is ready.\n\nSynthetic options\nSynthetic detail\nWaiting\nSynthetic photo',
+    },
+  ]);
+  assert.deepEqual(failures, ['invalid_presentation', 'invalid_presentation', undefined]);
+});
+
+test('a dropped draft card keeps its message in the text, after an error that named every problem', async () => {
+  const delivered: Array<{ text: string; presentation?: Presentation }> = [];
+  const draft = {
+    version: 1,
+    type: 'draft',
+    title: 'Reply to the synthetic client',
+    sources: [],
+    to: [{ email: 'client@synthetic.example' }],
+    subject: 'Re: Synthetic proposal',
+    body: 'The synthetic price covers three screens.',
+  };
+  const result = await fixture(
+    async (tools, _emit, options) => {
+      const first = await call(tools, 'send_message', {
+        text: 'Saved. Not sent.',
+        presentation: draft,
+        intent: 'final',
+      }).catch((error: unknown) => error);
+      assert.ok(first instanceof Error);
+      assert.match(first.message, /\/presentation\/status/);
+      assert.equal(first.message.match(/\/presentation\/to\/0:/g)?.length, 1);
+      assert.equal(options.shouldStop([{ name: 'send_message', error: first.message }]), false);
+      await call(tools, 'send_message', {
+        text: 'Saved. Not sent.',
+        presentation: { ...draft, status: 'draft' },
+        intent: 'final',
+      });
+    },
+    {
+      reply: async (text, _id, _replyTo, presentation) => {
+        delivered.push({ text, ...(presentation ? { presentation } : {}) });
+      },
+    },
+  );
+  assert.equal(result.result.status, 'succeeded');
+  assert.deepEqual(delivered, [
+    {
+      text: 'Saved. Not sent.\n\nReply to the synthetic client\nclient@synthetic.example\nRe: Synthetic proposal\nThe synthetic price covers three screens.',
+    },
+  ]);
 });
 
 test('final replies finish after persistence, retain staged files and speech, and leave later messages queued', async () => {
@@ -1813,7 +1911,10 @@ test('documentation search ranks sections, bounds reads and cannot read files ou
   await writeFile(join(directory, 'private.md'), 'OutsideSecretMarker');
   await symlink(join(directory, 'private.md'), join(root, 'private.md'));
   await symlink(directory, join(root, 'outside'));
-  await writeFile(join(root, 'index.md'), '---\ntitle: What is Nod\n---\nFixture documentation.');
+  await writeFile(
+    join(root, 'index.md'),
+    '---\ntitle: What is Nod\n---\nFixture documentation.\n\n## What Nod can do\n\nFixture capabilities.',
+  );
   await writeFile(join(root, 'noisy.md'), '---\ntitle: Nod apps\n---\nNod. New status.');
   for (let index = 0; index < 9; index++)
     await writeFile(
@@ -1827,6 +1928,7 @@ test('documentation search ranks sections, bounds reads and cannot read files ou
   );
   const docs = createDocumentation(root);
   assert.equal((await docs.search('What is Nod?'))[0].id, 'index');
+  assert.equal((await docs.search('What can you do?'))[0].id, 'index#what-nod-can-do');
   const results = await docs.search('zero data retention');
   assert.equal(results[0].id, 'trust/privacy#zero-data-retention');
   assert.equal(results[0].url, 'https://nod.n8n.io/docs/trust/privacy/#zero-data-retention');
@@ -2617,8 +2719,13 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
             code: `
               const opened = await page.open('https://example.com/results');
               const title = await page.evaluate('document.title');
+              const fnTitle = await page.evaluate(() => document.title);
+              const argTitle = await page.evaluate((prefix, n) => prefix + n, 'item-', 2);
+              const undefArg = await page.evaluate((a, b) => [a, b], undefined, 3);
+              await page.wait({ waitMs: 25 });
+              await page.wait(15);
               await page.fill('#query', 'Synthetic query');
-              return { title, url: opened.url };
+              return { title, fnTitle, argTitle, undefArg, url: opened.url };
             `,
           }),
         ),
@@ -2629,6 +2736,12 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
       outputs.push(text(await call(tools, 'browser', { action: 'scroll', direction: 'down' })));
       outputs.push(text(await call(tools, 'browser', { action: 'snapshot' })));
 
+      await assert.rejects(
+        call(tools, 'browser_run', {
+          code: `await page.evaluate((x) => x, () => 1);`,
+        }),
+        /JSON-serializable/,
+      );
       await assert.rejects(
         call(tools, 'browser_run', {
           code: `return (() => {}).constructor('return process.env')();`,
@@ -2771,7 +2884,11 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
         act: async (_id, step, signal) => {
           acted.push({
             action: step.action,
-            target: step.selector ?? step.url ?? step.script ?? '',
+            target:
+              step.selector ??
+              step.url ??
+              step.script ??
+              (step.waitMs !== undefined ? String(step.waitMs) : ''),
             observe: step.observe,
           });
           if (step.selector === '#slow-before-throw') {
@@ -2797,7 +2914,19 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
     },
   );
   assert.equal(acted[0]?.observe, false);
-  assert.equal(acted[2]?.observe, false);
+  assert.equal(acted[1]?.action, 'evaluate');
+  assert.equal(acted[1]?.target, 'document.title');
+  assert.equal(acted[2]?.action, 'evaluate');
+  assert.match(acted[2]!.target, /^\(\(\) => document\.title\)\(\)$/);
+  assert.equal(acted[3]?.action, 'evaluate');
+  assert.match(acted[3]!.target, /^\(\(prefix, n\) => prefix \+ n\)\("item-",2\)$/);
+  assert.equal(acted[4]?.action, 'evaluate');
+  assert.match(acted[4]!.target, /^\(\(a, b\) => \[a, b\]\)\(undefined,3\)$/);
+  assert.equal(acted[5]?.action, 'wait');
+  assert.equal(acted[5]?.target, '25');
+  assert.equal(acted[6]?.action, 'wait');
+  assert.equal(acted[6]?.target, '15');
+  assert.equal(acted[7]?.observe, false);
   assert.ok(!acted.some((item) => item.target === '#after-broken'));
   assert.ok(!acted.some((item) => item.target === '#after-approve'));
   assert.deepEqual(checked, ['#broken', '#refused', '#approve']);
@@ -2940,11 +3069,56 @@ test('private entry returns page data once and stops before an observation after
   }
 });
 
+test('a reordered MCP catalog keeps each tool bound to the same account and original name', async () => {
+  const server = (service: string, names: string[]) => ({
+    name: service,
+    service,
+    connectionId: service + '-account',
+    pathId: service + '-path',
+    accountName: 'Fixture',
+    tools: names.map((name) => ({ name, inputSchema: { type: 'object' } })),
+  });
+  const servers = [
+    server('records', ['get_item', 'get-item', 't01', 't1']),
+    server('mail', ['search']),
+  ];
+  const collect = async (mcpServers: typeof servers) => {
+    const calls: unknown[] = [];
+    await fixture(
+      async (tools, _, input) => {
+        calls.push(input.ownerContext, input.compactInstructions?.ownerContext);
+        for (const [name, tool] of tools)
+          if (tool.deferred) {
+            calls.push(name);
+            await tool.execute({});
+          }
+      },
+      {
+        mcpServers,
+        integration: async (_, args) => {
+          calls.push(args);
+          return {};
+        },
+      },
+    );
+    return calls;
+  };
+  const first = await collect(servers);
+  assert.equal(first.filter((call) => typeof call === 'object').length, 5);
+  assert.deepEqual(
+    await collect(
+      servers.toReversed().map((item) => ({ ...item, tools: item.tools.toReversed() })),
+    ),
+    first,
+  );
+});
+
 test('a subagent cannot hand over its browser to the owner', async () => {
   let refused = false;
   const result = await taskFixture(async (tools, emit, execution) => {
     if (execution.parentRunId) {
-      assert.equal(tools.has('create_audio'), false);
+      for (const name of ['create_audio', 'share_file', 'react_to_message', 'bot'])
+        assert.equal(tools.has(name), false);
       await assert.rejects(
         call(tools, 'browser', { action: 'handoff', text: 'Complete sign-in.' }),
         /subagent cannot hand over/,
@@ -3073,21 +3247,11 @@ test('bug report actions stay out of background work without a task', async () =
     { background: true, manage },
   );
   assert.deepEqual(managed, []);
-  await fixture(
+  await taskFixture(
     async (tools) => {
       await call(tools, 'nod', draft);
     },
-    {
-      background: true,
-      manage,
-      taskContext: {
-        id: randomUUID(),
-        title: 'Synthetic task',
-        brief: 'Find the synthetic result.',
-        doneWhen: 'The result is delivered.',
-        revision: 1,
-      },
-    },
+    { background: true, manage },
   );
   assert.deepEqual(managed, ['bug_report_draft']);
 });
@@ -3745,6 +3909,56 @@ test('external regex removal keeps valid compound arguments and shared definitio
   });
   assert.equal(Compile(nested as never).Check({ value: { value: 'not-a-match' } }), true);
   assert.deepEqual(withoutSchemaPatterns(nested), nested);
+  const providerInput = {
+    properties: {
+      type: { const: 'items', type: 'string' },
+      const: { const: 'literal-property' },
+      action: {
+        enum: ['list', 'read'],
+        anyOf: [
+          { const: 'list', type: 'string' },
+          { const: 'read', type: 'string' },
+        ],
+      },
+      variant: {
+        oneOf: [
+          {
+            type: 'object',
+            properties: { version: { type: 'number', const: 1 }, payload: { type: 'string' } },
+            required: ['version', 'payload'],
+          },
+          {
+            type: 'object',
+            properties: { version: { type: 'number', const: 2 }, count: { type: 'number' } },
+            required: ['version', 'count'],
+          },
+        ],
+      },
+      tags: { items: { const: 'pinned' } },
+    },
+    required: ['type', 'action'],
+  };
+  const providerNormalized = providerToolSchema(providerInput);
+  assert.deepEqual(providerToolSchema(providerNormalized), providerNormalized);
+  for (const candidate of [
+    {
+      type: 'items',
+      const: 'literal-property',
+      action: 'list',
+      variant: { version: 1, payload: 'ok' },
+      tags: ['pinned'],
+    },
+    { type: 'items', action: 'other' },
+    { type: 'other', action: 'list' },
+    { type: 'items', action: 'read', variant: { version: 3, payload: 'bad' } },
+    { type: 'items', action: 'read', tags: ['unpinned'] },
+  ]) {
+    assert.equal(
+      Compile(providerNormalized as never).Check(candidate),
+      Compile(providerInput as never).Check(candidate),
+    );
+  }
+  assert.deepEqual(providerToolSchema({ const: undefined }), {});
 });
 
 test(
@@ -3934,6 +4148,22 @@ test('repeated input, sign-in and action review failures stop while source text 
       'The workspace command did not run. Trust could not verify permission for all of its effects.',
     ],
     ['bash', 'The workspace command did not run because its Trust check failed: HTTP 503.'],
+    [
+      'browser_run',
+      'Ran 1 action: open. Action 2 (open) was still running and may have taken effect. browser_run timed out after 60s.',
+    ],
+    [
+      'browser_run',
+      'Ran 2 actions: open, scroll. Action 3 (click) failed and may have taken effect. The page did not accept that browser action. Take a fresh snapshot and use a current control.',
+    ],
+    [
+      'browser_run',
+      'Action 1 (open) failed and may have taken effect. The workspace browser is unavailable.',
+    ],
+    [
+      'browser',
+      'The click was not performed because another element covers the target. Inspect the page again and dismiss the covering dialog or choose another visible control before retrying.',
+    ],
   ]) {
     let calls = 0;
     await assert.rejects(
@@ -3999,4 +4229,727 @@ test('delegated tool failure limits do not stop the parent or carry into another
   });
   assert.equal(children, 2);
   assert.equal(result.result.status, 'succeeded');
+});
+
+test('scheduled runs never drop substantive plain text and keep conditional watch checks quiet', async () => {
+  let nudgePrompts = 0;
+  const nudged = await fixture(
+    async (tools, emit, _options, request) => {
+      nudgePrompts++;
+      if (nudgePrompts === 1) {
+        emit({ type: 'message_start' });
+        emit({ type: 'text_delta', text: 'Synthetic morning briefing: three calendar items.' });
+        emit({ type: 'final', text: 'Synthetic morning briefing: three calendar items.' });
+        emit({ type: 'message_end', status: 'succeeded' });
+        return;
+      }
+      assert.match(request, /send_message/);
+      assert.match(request, /NO_REPLY/);
+      await call(tools, 'send_message', {
+        text: 'Synthetic morning briefing: three calendar items.',
+      });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(nudgePrompts, 2);
+  assert.equal(nudged.result.status, 'succeeded');
+  assert.deepEqual(nudged.replies, ['Synthetic morning briefing: three calendar items.']);
+
+  let fallbackPrompts = 0;
+  const fallback = await fixture(
+    async (_tools, emit) => {
+      fallbackPrompts++;
+      const text = 'Synthetic daily digest delivered even when the model emits plain text twice.';
+      emit({ type: 'message_start' });
+      emit({ type: 'text_delta', text });
+      emit({ type: 'final', text });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(fallbackPrompts, 2);
+  assert.equal(fallback.result.status, 'succeeded');
+  assert.deepEqual(fallback.replies, [
+    'Synthetic daily digest delivered even when the model emits plain text twice.',
+  ]);
+
+  let silentToolPrompts = 0;
+  const silentToolCheck = await fixture(
+    async (tools, emit) => {
+      silentToolPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'text_delta', text: 'Checking synthetic inbox before reading messages.' });
+      emit({ type: 'message_end', beforeTool: 'apps' });
+      await call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(silentToolPrompts, 1);
+  assert.deepEqual(silentToolCheck.replies, []);
+
+  let quietPrompts = 0;
+  const quiet = await fixture(
+    async (_tools, emit) => {
+      quietPrompts++;
+      emit({ type: 'message_start' });
+      emit({
+        type: 'final',
+        text: `NO_REPLY — ${'checked synthetic sources with nothing new to report '.repeat(5)}`,
+      });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(quietPrompts, 1);
+  assert.deepEqual(quiet.replies, []);
+
+  let lowercaseQuietPrompts = 0;
+  const lowercaseQuiet = await fixture(
+    async (_tools, emit) => {
+      lowercaseQuietPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'Checked synthetic feed — no_reply.' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(lowercaseQuietPrompts, 1);
+  assert.deepEqual(lowercaseQuiet.replies, []);
+
+  const senderText = 'Synthetic storage alert from no_reply@example.test: free space by Friday.';
+  let senderPrompts = 0;
+  const sender = await fixture(
+    async (_tools, emit) => {
+      senderPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: senderText });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(senderPrompts, 2);
+  assert.deepEqual(sender.replies, [senderText]);
+
+  let watchNudgePrompts = 0;
+  const watchConfirmedQuiet = await fixture(
+    async (_tools, emit) => {
+      watchNudgePrompts++;
+      emit({ type: 'message_start' });
+      emit({
+        type: 'final',
+        text: watchNudgePrompts === 1 ? 'Checked synthetic inbox; no matching alert.' : 'NO_REPLY',
+      });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(watchNudgePrompts, 2);
+  assert.deepEqual(watchConfirmedQuiet.replies, []);
+
+  let politeDeclinePrompts = 0;
+  const politeDecline = await fixture(
+    async (_tools, emit) => {
+      politeDeclinePrompts++;
+      emit({ type: 'message_start' });
+      emit({
+        type: 'final',
+        text:
+          politeDeclinePrompts === 1
+            ? 'Checked synthetic alerts; all systems healthy.'
+            : 'Nothing new to report this time.',
+      });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(politeDeclinePrompts, 2);
+  assert.deepEqual(politeDecline.replies, []);
+
+  let reminderNoChangesPrompts = 0;
+  const reminderNoChanges = await fixture(
+    async (_tools, emit) => {
+      reminderNoChangesPrompts++;
+      emit({ type: 'message_start' });
+      emit({
+        type: 'final',
+        text: 'Reminder: no changes to your 9am dentist tomorrow; bring your insurance card.',
+      });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(reminderNoChangesPrompts, 2);
+  assert.deepEqual(reminderNoChanges.replies, [
+    'Reminder: no changes to your 9am dentist tomorrow; bring your insurance card.',
+  ]);
+
+  let failedNudgePrompts = 0;
+  const failedNudge = await fixture(
+    async (_tools, emit) => {
+      failedNudgePrompts++;
+      if (failedNudgePrompts === 1) {
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: 'Synthetic weekly summary ready before nudge 429.' });
+        emit({ type: 'message_end', status: 'succeeded' });
+        return;
+      }
+      emit({ type: 'message_start' });
+      emit({
+        type: 'error',
+        message: '429 Too Many Requests',
+        failure: { kind: 'rate_limited', status: 429 },
+      });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(failedNudgePrompts, 2);
+  assert.equal(failedNudge.result.status, 'succeeded');
+  assert.deepEqual(failedNudge.replies, ['Synthetic weekly summary ready before nudge 429.']);
+
+  const scheduledTask = await fixture(
+    async (tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'text_delta', text: 'Synthetic scheduled task progress note.' });
+      emit({ type: 'message_end', status: 'succeeded', beforeTool: 'apps' });
+      await call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      taskContext: {
+        id: randomUUID(),
+        title: 'Synthetic scheduled task',
+        brief: 'Complete the scheduled task.',
+        doneWhen: 'The note is delivered.',
+        revision: 1,
+      },
+    },
+  );
+  assert.equal(scheduledTask.result.status, 'succeeded');
+  assert.deepEqual(scheduledTask.replies, ['Synthetic scheduled task progress note.']);
+
+  let observedPrompts = 0;
+  const observedWatch = await fixture(
+    async (tools, emit) => {
+      observedPrompts++;
+      if (observedPrompts === 1) {
+        await call(tools, 'nod', {
+          action: 'schedule_record_observation',
+          args: {
+            status: 'verified',
+            sourceUrl: 'https://example.test/feed',
+            value: '0',
+            summary: 'No new items in synthetic feed.',
+          },
+        });
+      }
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'Recorded observation; threshold not met.' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(observedPrompts, 1);
+  assert.deepEqual(observedWatch.replies, []);
+
+  let sharedFilePrompts = 0;
+  const sharedFileRun = await fixture(
+    async (tools, emit) => {
+      sharedFilePrompts++;
+      await call(tools, 'share_file', { path: 'synthetic-report.md' });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      publish: async () => ({
+        id: randomUUID(),
+        name: 'synthetic-report.md',
+        mimeType: 'text/markdown',
+        size: 32,
+        url: '/api/artifacts/synthetic-report',
+      }),
+    },
+  );
+  assert.equal(sharedFilePrompts, 1);
+  assert.deepEqual(sharedFileRun.replies, []);
+});
+
+describe('memory evidence resend', () => {
+  const message = (id: string) => ({
+    id,
+    role: 'user',
+    text: `text ${id}`,
+    at: '2026-01-01T00:00:00Z',
+    shortened: false,
+  });
+  const brief = (ids: string[]): MemoryBrief => ({
+    mode: 'recall',
+    facts: [],
+    messages: ids.map(message),
+    searches: [{ query: 'q', totalMatches: ids.length, complete: true, nextCursor: null }],
+  });
+
+  test('a resumed session gets only memory it has not seen', () => {
+    const first = unsentMemory('s1', brief(['a', 'b']), 'record');
+    assert.deepEqual(
+      first.messages.map((m) => m.id),
+      ['a', 'b'],
+    );
+    const second = unsentMemory('s1', brief(['a', 'b', 'c']), 'reuse');
+    assert.deepEqual(
+      second.messages.map((m) => m.id),
+      ['c'],
+    );
+    assert.equal(second.alreadyInConversation, 2);
+    assert.equal(second.searches.length, 1);
+    const corrected = { ...message('a'), text: 'Updated text.' };
+    const update = { ...brief([]), messages: [corrected, message('b')] };
+    assert.deepEqual(unsentMemory('s1', update, 'reuse').messages, [corrected]);
+    assert.deepEqual(unsentMemory('s1', update, 'reuse').messages, []);
+    assert.deepEqual(unsentMemory('s1', brief(['a', 'b']), 'reuse').messages, [message('a')]);
+  });
+
+  test('a fresh session resends everything and sessions do not share state', () => {
+    unsentMemory('s2', brief(['a']), 'record');
+    assert.deepEqual(
+      unsentMemory('s3', brief(['a']), 'reuse').messages.map((m) => m.id),
+      ['a'],
+    );
+    assert.deepEqual(
+      unsentMemory('s2', brief(['a']), 'record').messages.map((m) => m.id),
+      ['a'],
+    );
+  });
+
+  test('items cut by the prompt budget are sent on a later turn', () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `m${i}`);
+    const all = ids.map((id) => ({ ...message(id), text: 'x'.repeat(1000) }));
+    const first = unsentMemory('s4', { ...brief([]), messages: all }, 'record');
+    assert.ok(first.messages.length > 0 && first.messages.length < ids.length);
+    const sent = new Set(first.messages.map((m) => m.id));
+    const second = unsentMemory('s4', { ...brief([]), messages: all }, 'reuse');
+    assert.ok(second.messages.length > 0);
+    assert.ok(second.messages.every((m) => !sent.has(m.id)));
+  });
+
+  test('forgetting a session, as after compaction, sends everything again', () => {
+    unsentMemory('s5', brief(['a', 'b']), 'record');
+    forgetSentMemory('s5');
+    assert.deepEqual(
+      unsentMemory('s5', brief(['a', 'b']), 'reuse').messages.map((m) => m.id),
+      ['a', 'b'],
+    );
+  });
+
+  test('a skip turn sends the full block and clears the record', () => {
+    unsentMemory('s6', brief(['a', 'b']), 'record');
+    assert.deepEqual(
+      unsentMemory('s6', brief(['a', 'b']), 'skip').messages.map((m) => m.id),
+      ['a', 'b'],
+    );
+    assert.deepEqual(
+      unsentMemory('s6', brief(['a', 'b']), 'reuse').messages.map((m) => m.id),
+      ['a', 'b'],
+    );
+  });
+
+  const dentist = {
+    path: 'people/dentist',
+    area: 'people',
+    text: 'Dentist: Dr. Okafor.',
+    status: 'active',
+    updated: '2026-01-01T00:00:00Z',
+    edited: null,
+    expires: null,
+    learnedFrom: null,
+    sources: [{ id: 'src1', at: '2026-01-01T00:00:00Z', channel: null }],
+    fact: { subject: 'dentist', value: 'Dr. Okafor' },
+  };
+  const withFacts = (...facts: object[]) => ({ ...brief([]), facts }) as unknown as MemoryBrief;
+
+  test('an identical fact on a later turn is not sent again', () => {
+    unsentMemory('s7', withFacts(dentist), 'record');
+    const same = unsentMemory('s7', withFacts({ ...dentist }), 'reuse');
+    assert.equal(same.facts.length, 0);
+    assert.equal(same.alreadyInConversation, 1);
+  });
+
+  const changes: Record<string, object> = {
+    expires: { expires: '2026-02-01T00:00:00Z' },
+    edited: { edited: '2026-01-05T00:00:00Z' },
+    updated: { updated: '2026-01-06T00:00:00Z' },
+    structured: { fact: { subject: 'dentist', value: 'Dr. Lindqvist' } },
+    source: { sources: [{ id: 'src2', at: '2026-01-01T00:00:00Z', channel: null }] },
+  };
+  for (const [name, change] of Object.entries(changes))
+    test(`a fact whose ${name} changed is sent again`, () => {
+      const session = `s7-${name}`;
+      unsentMemory(session, withFacts(dentist), 'record');
+      const next = unsentMemory(session, withFacts({ ...dentist, ...change }), 'reuse');
+      assert.equal(next.facts.length, 1);
+      assert.deepEqual(unsentMemory(session, withFacts(dentist), 'reuse').facts, [dentist]);
+    });
+
+  test('facts rendered in shortened form are not sent again next turn', () => {
+    const facts = Array.from({ length: 120 }, (_, index) => ({
+      path: `notes/n${index}`,
+      area: 'notes',
+      text: 'x'.repeat(500),
+      status: 'active',
+      updated: '2026-01-01T00:00:00Z',
+      edited: null,
+      expires: null,
+      learnedFrom: null,
+      sources: [],
+    }));
+    const all = { ...brief([]), facts } as unknown as MemoryBrief;
+    const first = unsentMemory('s8', all, 'record');
+    assert.ok(first.facts.length > 0 && first.facts.length < facts.length);
+    const sent = new Set(first.facts.map(({ path }) => path));
+    const second = unsentMemory('s8', all, 'reuse');
+    assert.ok(second.facts.length > 0);
+    assert.ok(second.facts.every(({ path }) => !sent.has(path)));
+  });
+});
+
+describe('memory evidence resend through the runtime', () => {
+  type Message = MemoryBrief['messages'][number];
+  const message = (id: string) => ({
+    id,
+    role: 'user',
+    text: `owner said ${id}`,
+    at: '2026-01-01T00:00:00Z',
+    shortened: false,
+  });
+  const brief = (ids: string[]): MemoryBrief => ({
+    mode: 'recall',
+    facts: [],
+    messages: ids.map(message),
+    searches: [],
+  });
+
+  function parse(text: string): unknown {
+    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+  }
+
+  function memory(text: string) {
+    const request = parse(text) as { memoryForThisRequest?: string };
+    if (typeof request.memoryForThisRequest !== 'string') return undefined;
+    return parse(request.memoryForThisRequest) as {
+      messages: Array<{ id: string }>;
+      alreadyInConversation?: number;
+    };
+  }
+
+  const ids = (text: string) => memory(text)?.messages.map((item) => item.id);
+
+  async function harness(t: test.TestContext) {
+    const directory = await mkdtemp(join(tmpdir(), 'nod-resend-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const state = {
+      resumed: false,
+      compact: false,
+      compactDuring: false,
+      fail: false,
+      prompts: [] as string[],
+      brief: brief([]),
+    };
+    const agent: Agent = {
+      async open(options) {
+        return {
+          resumed: state.resumed,
+          compactContext: state.compact,
+          abort() {},
+          dispose() {},
+          async prompt(text) {
+            state.prompts.push(text);
+            if (state.compactDuring)
+              options.onEvent({
+                type: 'provider_usage',
+                usage: {
+                  id: randomUUID(),
+                  provider: 'fixture',
+                  category: 'agent',
+                  operation: 'compaction',
+                  model: 'fixture',
+                  turnId: options.turnId,
+                  status: 'succeeded',
+                  durationMs: 1,
+                },
+              });
+            if (state.fail) throw new Error('model unavailable');
+            options.onEvent({ type: 'final', text: 'ok' });
+          },
+        };
+      },
+      dispose() {},
+    };
+    const makeRuntime = () => {
+      const instance = createAgentRuntime({
+        agent,
+        computer: fakeComputer(),
+        workspace: fakeWorkspace(),
+        prepareMemory: async () => state.brief,
+      });
+      t.after(() => instance.dispose());
+      return instance;
+    };
+    let runtime = makeRuntime();
+    const sessionId = `s${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const turn = async (
+      next: {
+        ids: string[];
+        messages?: Message[];
+        resumed?: boolean;
+        compact?: boolean;
+        compactDuring?: boolean;
+        fail?: boolean;
+      },
+      extra: Partial<RuntimeContext> = {},
+      session = sessionId,
+    ) => {
+      state.brief = next.messages ? { ...brief([]), messages: next.messages } : brief(next.ids);
+      state.resumed = next.resumed ?? true;
+      state.compact = next.compact ?? false;
+      state.compactDuring = next.compactDuring ?? false;
+      state.fail = next.fail ?? false;
+      await runtime.runTurn({
+        ...({} as RuntimeContext),
+        threadId: `t-${session}`,
+        sessionId: session,
+        turnId: randomUUID(),
+        prompt: 'what did I say?',
+        history: [],
+        attachments: [],
+        memory: '',
+        workspacePath: directory,
+        signal: new AbortController().signal,
+        emit: async () => {},
+        reply: async () => {},
+        delta: () => {},
+        ...extra,
+      });
+      return state.prompts.at(-1)!;
+    };
+    return {
+      turn,
+      sessionId,
+      restart: () => {
+        runtime = makeRuntime();
+      },
+    };
+  }
+
+  test('a resumed conversation gets only evidence it has not seen', async (t) => {
+    const { turn } = await harness(t);
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b'], resumed: false })), ['a', 'b']);
+    const second = await turn({ ids: ['a', 'b', 'c'] });
+    assert.deepEqual(ids(second), ['c']);
+    assert.equal(memory(second)?.alreadyInConversation, 2);
+  });
+
+  test('a new excerpt matters when the full source is missing or has changed', async (t) => {
+    const { turn } = await harness(t);
+    const history = [{ id: 'a', role: 'user', text: 'First item. Second item.' }];
+    const selection = (text: string) => ({
+      ids: [],
+      messages: ['a', 'b'].map((id) => ({ ...message(id), text, shortened: true })),
+    });
+    const first = await turn({ ...selection('First item.'), resumed: false }, { history });
+    assert.deepEqual(ids(first), ['a', 'b']);
+    const next = await turn(selection('Second item.'), { history });
+    assert.deepEqual(ids(next), ['b']);
+    history[0]!.text = 'First item. Revised item.';
+    const changed = await turn(selection('Revised item.'), { history });
+    assert.deepEqual(ids(changed), ['a', 'b']);
+  });
+
+  test('a compact turn resets the record, so the next normal turn sends everything', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    await turn({ ids: ['a', 'b', 'c'] });
+    const compact = await turn({ ids: ['a', 'b', 'c'], compact: true });
+    assert.deepEqual(ids(compact), ['a', 'b', 'c']);
+    assert.equal(memory(compact)?.alreadyInConversation, undefined);
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b', 'c'] })), ['a', 'b', 'c']);
+  });
+
+  test('a lost record, as after a restart, sends everything again', async (t) => {
+    const { turn, restart } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    restart();
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b'] })), ['a', 'b']);
+  });
+
+  test('sessions do not share what they have seen', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a'], resumed: false });
+    assert.deepEqual(ids(await turn({ ids: ['a'] }, {}, 'other-session')), ['a']);
+  });
+
+  test('a compaction during a turn makes the next turn send everything again', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b', 'c'], compactDuring: true })), ['c']);
+    const after = await turn({ ids: ['a', 'b', 'c'] });
+    assert.deepEqual(ids(after), ['a', 'b', 'c']);
+    assert.equal(memory(after)?.alreadyInConversation, undefined);
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b', 'c', 'd'] })), ['d']);
+  });
+
+  test('scheduled turns always carry the full evidence', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    const first = await turn({ ids: ['a', 'b'] }, { scheduleCache: 'short' });
+    const second = await turn({ ids: ['a', 'b'] }, { scheduleCache: 'short' });
+    assert.deepEqual(ids(first), ['a', 'b']);
+    assert.deepEqual(ids(second), ['a', 'b']);
+    assert.equal(memory(second)?.alreadyInConversation, undefined);
+  });
+
+  test('proactive turns always carry the full evidence', async (t) => {
+    const { turn } = await harness(t);
+    const proactivity = {
+      instructions: 'Fixture observer.',
+      issues: [],
+      sources: [],
+      read: async () => ({}),
+      update: async () => ({}),
+    };
+    await turn({ ids: ['a', 'b'], resumed: false }, { background: true, proactivity });
+    const next = await turn({ ids: ['a', 'b'] }, { background: true, proactivity });
+    assert.deepEqual(ids(next), ['a', 'b']);
+    assert.equal(memory(next)?.alreadyInConversation, undefined);
+  });
+
+  test('a normal turn after a scheduled turn gets the full evidence', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a'], resumed: false });
+    await turn({ ids: ['a', 'b'] }, { scheduleCache: 'short' });
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b', 'c'] })), ['a', 'b', 'c']);
+  });
+
+  test('a normal turn after a proactive turn gets the full evidence', async (t) => {
+    const { turn } = await harness(t);
+    const proactivity = {
+      instructions: 'Fixture observer.',
+      issues: [],
+      sources: [],
+      read: async () => ({}),
+      update: async () => ({}),
+    };
+    await turn({ ids: ['a'], resumed: false });
+    await turn({ ids: ['a', 'b'] }, { background: true, proactivity });
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b', 'c'] })), ['a', 'b', 'c']);
+  });
+
+  test('automatic turns always carry the full evidence', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    const automatic = await turn({ ids: ['a', 'b'] }, { automatic: true });
+    assert.deepEqual(ids(automatic), ['a', 'b']);
+    assert.equal(memory(automatic)?.alreadyInConversation, undefined);
+    assert.deepEqual(ids(await turn({ ids: ['a', 'b'] })), ['a', 'b']);
+  });
+
+  test('a turn that fails before finishing does not mark its evidence as seen', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    await assert.rejects(turn({ ids: ['a', 'b', 'c'], fail: true }));
+    const retry = await turn({ ids: ['a', 'b', 'c'] });
+    assert.deepEqual(ids(retry), ['c']);
+    assert.equal(memory(retry)?.alreadyInConversation, 2);
+  });
+
+  test('a fresh session starts with an empty record even when its first turn fails', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a'], resumed: false });
+    await assert.rejects(turn({ ids: [], resumed: false, fail: true }));
+    assert.deepEqual(ids(await turn({ ids: ['a'] })), ['a']);
+  });
+
+  test('a turn that compacts and then fails forgets earlier evidence too', async (t) => {
+    const { turn } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    await assert.rejects(turn({ ids: ['a', 'b', 'c'], compactDuring: true, fail: true }));
+    const retry = await turn({ ids: ['a', 'b', 'c'] });
+    assert.deepEqual(ids(retry), ['a', 'b', 'c']);
+    assert.equal(memory(retry)?.alreadyInConversation, undefined);
+  });
+
+  test('the omitted count survives the final budget when the block is nearly full', async (t) => {
+    const { turn } = await harness(t);
+    const budget = 32_000;
+    const wide = (id: string): Message => ({ ...message(id), text: 'x'.repeat(500) });
+    const name = (index: number) => `m${String(index).padStart(3, '0')}`;
+    const shortLength = (items: Message[]) =>
+      JSON.stringify({
+        mode: 'recall',
+        shortened: true,
+        facts: [],
+        messages: items.map((item) => ({
+          ...item,
+          text: item.text.slice(0, 400),
+          shortened: true,
+        })),
+        searches: [],
+      }).length;
+    const items: Message[] = [];
+    while (shortLength([...items, wide(name(items.length))]) <= budget)
+      items.push(wide(name(items.length)));
+    if (budget - shortLength(items) < 10) items.pop();
+    const last = items.at(-1)!;
+    last.id += 'p'.repeat(budget - shortLength(items) - 10);
+    const everything = [message('a'), ...items];
+    await turn({ ids: [], messages: [message('a')], resumed: false });
+    const second = await turn({ ids: [], messages: everything });
+    assert.equal(memory(second)?.alreadyInConversation, 1);
+    assert.deepEqual(ids(await turn({ ids: [], messages: everything })), [last.id]);
+  });
+});
+
+test('ownerContext reports computer use independently of localFiles availability', async () => {
+  const { ownerContext } = await import('../src/runtime/prompt.ts');
+  const base = {
+    threadId: 't',
+    sessionId: 's',
+    turnId: 'u',
+    prompt: '',
+    history: [],
+    workspacePath: '/tmp',
+    signal: new AbortController().signal,
+    attachments: [],
+    emit: async () => {},
+    reply: async () => {},
+    delta: () => {},
+    publish: async () => ({ id: '', name: '', mimeType: 'text/plain', size: 0, url: '' }),
+    requestCredential: async () => ({ handoff: true as const }),
+    integration: async () => ({}),
+    manage: async () => ({}),
+  };
+  const computerOnly = ownerContext({ ...base, computerUse: true });
+  assert.match(computerOnly, /use apps on it with the computer tool/);
+  assert.doesNotMatch(computerOnly, /cannot reach the owner's computer/);
+  const computerOffOnly = ownerContext({ ...base, computerUseOff: true });
+  assert.match(computerOffOnly, /Settings → Computer use/);
+  assert.doesNotMatch(computerOffOnly, /cannot reach the owner's computer/);
+  const neither = ownerContext(base);
+  assert.match(neither, /cannot reach the owner's computer/);
+  const both = ownerContext({ ...base, localFiles: true, computerUse: true });
+  assert.match(
+    both,
+    /work with files on the owner's computer.*use apps on it with the computer tool/,
+  );
 });

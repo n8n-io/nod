@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp } from './icons';
-import { Button } from './ui';
+import { ArrowUp } from './core-icons';
+import { Button } from './controls';
 import {
   desktopUpdateStatus,
   downloadDesktopUpdate,
@@ -11,9 +11,15 @@ import {
   type DesktopUpdateStatus,
 } from '../lib/desktop';
 
+const steps: Partial<Record<DesktopUpdateStatus['phase'], string>> = {
+  checking: 'Checking…',
+  preparing: 'Preparing…',
+  downloading: 'Downloading…',
+};
+
 export function DesktopUpdateToast() {
   const [status, setStatus] = useState<DesktopUpdateStatus>();
-  const [restarting, setRestarting] = useState(false);
+  const [pending, setPending] = useState<{ version: string }>();
   const [failed, setFailed] = useState<{ key: string; message: string }>();
   const failure = status?.failure?.dismissed ? undefined : status?.failure;
   const statusKey = `${failure?.id ?? ''}:${status?.readyVersion ?? ''}`;
@@ -32,15 +38,22 @@ export function DesktopUpdateToast() {
     return unsubscribe;
   }, []);
 
-  const version = status?.readyVersion ?? '';
+  const version = status?.readyVersion ?? pending?.version ?? '';
   if (!status || (!failure && (!version || version === status.dismissedVersion))) return null;
+  const busy = Boolean(pending) || status.checking;
+  const step =
+    status.phase === 'downloading' && status.progress !== undefined
+      ? `Downloading ${status.progress}%`
+      : (steps[status.phase] ?? 'Please wait…');
   const title = failure
-    ? {
-        checking: 'Nod could not check for updates',
-        preparing: 'Nod could not prepare the update',
-        downloading: 'Nod could not download the update',
-        restart: 'Nod could not restart to update',
-      }[failure.phase]
+    ? pending
+      ? 'Nod is trying again'
+      : {
+          checking: 'Nod could not check for updates',
+          preparing: 'Nod could not prepare the update',
+          downloading: 'Nod could not download the update',
+          restart: 'Nod could not restart to update',
+        }[failure.phase]
     : `Nod ${version} is ready`;
 
   return (
@@ -51,10 +64,12 @@ export function DesktopUpdateToast() {
       <div className="desktop-update-toast-content">
         <strong>{title}</strong>
         {failure ? (
-          <>
-            <p role="alert">{failure.message}</p>
-            <p>You can keep using Nod.</p>
-          </>
+          !pending && (
+            <>
+              <p role="alert">{failure.message}</p>
+              <p>You can keep using Nod.</p>
+            </>
+          )
         ) : (
           <p>
             Nod will update when you quit. You can also restart now.{' '}
@@ -72,17 +87,17 @@ export function DesktopUpdateToast() {
           <Button
             type="button"
             size="sm"
-            disabled={restarting || status.checking || (!failure && status.phase !== 'ready')}
+            disabled={busy || (!failure && status.phase !== 'ready')}
             onClick={() => {
-              setRestarting(true);
+              setPending({ version });
               setFailed(undefined);
               void (failure ? retryDesktopUpdate(failure.id) : restartDesktopUpdate())
                 .catch((error) => setFailed({ key: statusKey, message: error.message }))
-                .finally(() => setRestarting(false));
+                .finally(() => setPending(undefined));
             }}
           >
-            {restarting
-              ? 'Please wait…'
+            {busy
+              ? step
               : failure
                 ? failure.phase === 'restart'
                   ? 'Retry restart'
@@ -90,27 +105,30 @@ export function DesktopUpdateToast() {
                 : 'Restart to update'}
           </Button>
           {failure && (
-            <Button asChild variant="outline" size="sm">
-              <a
-                href="https://nod.n8n.io/docs/get-started/install-desktop/"
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => {
-                  event.preventDefault();
-                  void downloadDesktopUpdate().catch((error) =>
-                    setFailed({ key: statusKey, message: error.message }),
-                  );
-                }}
-              >
-                Download Nod
-              </a>
+            <Button
+              variant="outline"
+              size="sm"
+              render={
+                <a
+                  href="https://nod.n8n.io/docs/get-started/install-desktop/"
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void downloadDesktopUpdate()
+                      .then((opened) => (opened ? dismissDesktopUpdate(failure.id) : undefined))
+                      .catch((error) => setFailed({ key: statusKey, message: error.message }));
+                  }}
+                />
+              }
+            >
+              Download Nod
             </Button>
           )}
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            disabled={restarting}
             onClick={() => {
               setFailed(undefined);
               void dismissDesktopUpdate(failure ? failure.id : version).catch((error) =>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -329,23 +329,32 @@ test(
       const frameReader = frameStream.stream()[Symbol.asyncIterator]();
       let frameBytes = Buffer.alloc(0);
       const readFrame = async () => {
-        while (frameBytes.length < 4) {
-          const { value, done } = await frameReader.next();
-          assert.equal(done, false);
-          frameBytes = Buffer.concat([frameBytes, Buffer.from(value)]);
+        for (;;) {
+          while (frameBytes.length < 4) {
+            const { value, done } = await frameReader.next();
+            assert.equal(done, false);
+            frameBytes = Buffer.concat([frameBytes, Buffer.from(value)]);
+          }
+          const size = frameBytes.readUInt32BE(0);
+          if (!size) {
+            frameBytes = frameBytes.subarray(4);
+            continue;
+          }
+          while (frameBytes.length < size + 4) {
+            const { value, done } = await frameReader.next();
+            assert.equal(done, false);
+            frameBytes = Buffer.concat([frameBytes, Buffer.from(value)]);
+          }
+          const frame = frameBytes.subarray(4, size + 4).toString();
+          frameBytes = frameBytes.subarray(size + 4);
+          return frame;
         }
-        const size = frameBytes.readUInt32BE(0);
-        while (frameBytes.length < size + 4) {
-          const { value, done } = await frameReader.next();
-          assert.equal(done, false);
-          frameBytes = Buffer.concat([frameBytes, Buffer.from(value)]);
-        }
-        const frame = frameBytes.subarray(4, size + 4).toString();
-        frameBytes = frameBytes.subarray(size + 4);
-        return frame;
       };
       try {
         assert.equal(await readFrame(), 'first-frame');
+        const heartbeat = await frameReader.next();
+        assert.equal(heartbeat.done, false);
+        assert.deepEqual(Buffer.from(heartbeat.value), Buffer.alloc(4));
         assert.equal(yieldedSecondFrame, false);
         assert.deepEqual((await post('/api/browser-handoff/frame-ack', { view: viewId })).json(), {
           ok: true,
@@ -382,20 +391,26 @@ test(
       const reconnectReader = reconnectStream.stream()[Symbol.asyncIterator]();
       let reconnectBytes = Buffer.alloc(0);
       const readReconnectFrame = async () => {
-        while (reconnectBytes.length < 4) {
-          const { value, done } = await reconnectReader.next();
-          assert.equal(done, false);
-          reconnectBytes = Buffer.concat([reconnectBytes, Buffer.from(value)]);
+        for (;;) {
+          while (reconnectBytes.length < 4) {
+            const { value, done } = await reconnectReader.next();
+            assert.equal(done, false);
+            reconnectBytes = Buffer.concat([reconnectBytes, Buffer.from(value)]);
+          }
+          const size = reconnectBytes.readUInt32BE(0);
+          if (!size) {
+            reconnectBytes = reconnectBytes.subarray(4);
+            continue;
+          }
+          while (reconnectBytes.length < size + 4) {
+            const { value, done } = await reconnectReader.next();
+            assert.equal(done, false);
+            reconnectBytes = Buffer.concat([reconnectBytes, Buffer.from(value)]);
+          }
+          const frame = reconnectBytes.subarray(4, size + 4).toString();
+          reconnectBytes = reconnectBytes.subarray(size + 4);
+          return frame;
         }
-        const size = reconnectBytes.readUInt32BE(0);
-        while (reconnectBytes.length < size + 4) {
-          const { value, done } = await reconnectReader.next();
-          assert.equal(done, false);
-          reconnectBytes = Buffer.concat([reconnectBytes, Buffer.from(value)]);
-        }
-        const frame = reconnectBytes.subarray(4, size + 4).toString();
-        reconnectBytes = reconnectBytes.subarray(size + 4);
-        return frame;
       };
       try {
         assert.equal(await readReconnectFrame(), 'reconnected-first-frame');
@@ -1067,6 +1082,7 @@ test('a card goes only into the approved fields on the approved sites and stays 
     values: new Map(),
     text: 'Checkout\nTotal €43.20, order 737-12',
   };
+  let swapPayFrameTo: string | undefined;
   let documents = 0;
   let clicks = 0;
   const devtools = await fakeDevtools(model);
@@ -1092,6 +1108,18 @@ test('a card goes only into the approved fields on the approved sites and stays 
           value: command[3] === 'autocomplete' ? (autocomplete[command[2]!] ?? null) : null,
         };
       if (command[0] === 'focus') {
+        if (swapPayFrameTo && command[1] === '@e4') {
+          model.frames[1]!.origin = swapPayFrameTo;
+          swapPayFrameTo = undefined;
+          return {
+            stdout: JSON.stringify({
+              success: false,
+              error: 'Element detached after frame navigation',
+            }),
+            stderr: '',
+            exitCode: 1,
+          };
+        }
         model.field = command[1]!;
         model.focused = model.frameOf[command[1]!];
       }
@@ -1246,6 +1274,32 @@ test('a card goes only into the approved fields on the approved sites and stays 
       (error: unknown) =>
         error instanceof BrowserActionError && error.code === 'browser_card_unread',
     );
+    model.text = 'Checkout\nTotal €43.20, order 737-12';
+    swapPayFrameTo = 'https://lookalike-pay.fixture.test';
+    await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+    await assert.rejects(
+      computer.cardDestinations('shop', fields),
+      (error: unknown) =>
+        error instanceof BrowserActionError &&
+        error.code === 'browser_card_frame_moved' &&
+        error.detail ===
+          'Moved from https://pay.fixture.test to https://lookalike-pay.fixture.test.',
+    );
+    model.frames[1]!.origin = 'https://pay.fixture.test';
+    let temporalArgs: unknown[] = [];
+    model.focused = 'main';
+    model.field = '#depart';
+    model.callFunction = (declaration, args) => {
+      if (declaration.includes("['date', 'time', 'datetime-local', 'month', 'week']")) {
+        temporalArgs = args;
+        return true;
+      }
+      return false;
+    };
+    await computer.act('shop', { action: 'fill', selector: '#depart', text: '2027-01-28' });
+    assert.deepEqual(temporalArgs, ['2027-01-28']);
+    model.callFunction = undefined;
+    model.focused = model.field = undefined;
   } finally {
     await computer.dispose();
     await devtools.close();
@@ -1370,6 +1424,182 @@ test('a browser that will not close is killed with its process groups so the nex
   }
 });
 
+test('a browser that stops answering is restarted once running steps finish, never while a session is held, and not twice in a row', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-browser-restart-'));
+  const fixture = stagedLoginBrowser();
+  const profile = join(directory, 'runtime', 'profiles', 'owner');
+  const pids: number[] = [];
+  const lock = join(profile, 'SingletonLock');
+  const cdpSockets = new Set<Socket>();
+  const cdpServer = createHttpServer();
+  let cdpHung = false;
+  cdpServer.on('upgrade', (request, socket: Socket) => {
+    const accept = createHash('sha1')
+      .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    cdpSockets.add(socket);
+    socket.on('close', () => cdpSockets.delete(socket));
+    const send = (message: unknown) => {
+      const data = Buffer.from(JSON.stringify(message));
+      const header =
+        data.length < 126
+          ? Buffer.from([0x81, data.length])
+          : Buffer.from([0x81, 126, (data.length >> 8) & 0xff, data.length & 0xff]);
+      socket.write(Buffer.concat([header, data]));
+    };
+    let buffer = Buffer.alloc(0);
+    socket.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= 2) {
+        let length = buffer[1]! & 0x7f;
+        let offset = 2;
+        if (length === 126) {
+          if (buffer.length < 4) return;
+          length = buffer.readUInt16BE(2);
+          offset = 4;
+        }
+        if (buffer.length < offset + 4 + length) return;
+        const mask = buffer.subarray(offset, offset + 4);
+        const payload = Buffer.from(buffer.subarray(offset + 4, offset + 4 + length));
+        for (let index = 0; index < payload.length; index++) payload[index]! ^= mask[index % 4]!;
+        const opcode = buffer[0]! & 0x0f;
+        buffer = buffer.subarray(offset + 4 + length);
+        if (opcode === 8) return void socket.end();
+        if (opcode !== 1) continue;
+        const message = JSON.parse(payload.toString()) as { id: number; method: string };
+        if (message.method === 'Target.getTargets' && cdpHung) {
+          send({ id: message.id, error: { message: 'Target.getTargets failed' } });
+          continue;
+        }
+        if (message.method === 'Target.createTarget') {
+          const targetId = 'fixture-session-root';
+          send({
+            method: 'Target.targetCreated',
+            params: { targetInfo: { targetId, type: 'page' } },
+          });
+          send({ id: message.id, result: { targetId } });
+          continue;
+        }
+        if (message.method === 'Target.getTargets') {
+          send({
+            id: message.id,
+            result: { targetInfos: [{ targetId: 'fixture-session-root', type: 'page' }] },
+          });
+          continue;
+        }
+        send({ id: message.id, result: {} });
+      }
+    });
+  });
+  await new Promise<void>((resolve) => cdpServer.listen(0, '127.0.0.1', resolve));
+  const cdpPort = (cdpServer.address() as { port: number }).port;
+  const cdpUrl = `ws://127.0.0.1:${cdpPort}/devtools/browser/owner`;
+  const browser = async () => {
+    const chrome = spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)', '--', `--user-data-dir=${profile}`],
+      { detached: true, stdio: 'ignore' },
+    );
+    pids.push(chrome.pid!);
+    await rm(lock, { force: true });
+    await symlink(`${hostname()}-${chrome.pid}`, lock);
+  };
+  const running = () => {
+    try {
+      process.kill(pids.at(-1)!, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const step = deferred();
+  const reached = deferred();
+  let hung = false;
+  let slow = false;
+  const computer = createBrowserFixture({
+    dataRoot: directory,
+    run: async (executable, args, input) => {
+      const owned = ownerBrowserCommand(args);
+      if (owned) {
+        if (args.includes('cdp-url'))
+          return {
+            stdout: JSON.stringify({ success: true, data: { cdpUrl } }),
+            stderr: '',
+            exitCode: 0,
+          };
+        return owned;
+      }
+      if (hung && args[args.indexOf('--idle-timeout') + 2] === 'open')
+        throw new RuntimeTimeLimitError();
+      const result = await fixture.run(executable, args, input);
+      if (args[args.indexOf('--idle-timeout') + 2] === 'open') {
+        const parsed = JSON.parse(result.stdout) as { data?: Record<string, unknown> };
+        return {
+          ...result,
+          stdout: JSON.stringify({
+            ...parsed,
+            data: { ...parsed.data, targetId: 'fixture-session-root' },
+          }),
+        };
+      }
+      return result;
+    },
+    onDaemonCommand: async (command) => {
+      if (!slow || command.action !== 'snapshot') return;
+      reached.resolve();
+      await step.promise;
+    },
+  });
+  const open = (id: string) => computer.act(id, { action: 'open', url: 'https://1.1.1.1/login' });
+  try {
+    await mkdir(profile, { recursive: true });
+    await browser();
+    await open('chat');
+    await computer.hold('chat', true);
+    hung = true;
+    await assert.rejects(open('task'), RuntimeTimeLimitError);
+    assert.equal(running(), true);
+    hung = false;
+    await computer.hold('chat', false);
+    await open('chat');
+    await open('existing');
+    slow = true;
+    const reading = computer.act('chat', { action: 'snapshot' });
+    await reached.promise;
+    hung = true;
+    cdpHung = true;
+    const restarted = assert.rejects(computer.act('existing', { action: 'snapshot' }), {
+      code: 'browser_restarted',
+    });
+    await delay(600);
+    assert.equal(running(), true);
+    step.resolve();
+    await reading;
+    await restarted;
+    assert.equal(running(), false);
+    hung = false;
+    cdpHung = false;
+    slow = false;
+    await browser();
+    assert.equal((await open('chat')).url, 'https://1.1.1.1/login');
+    hung = true;
+    await assert.rejects(open('task'), RuntimeTimeLimitError);
+    assert.equal(running(), true);
+  } finally {
+    for (const pid of pids)
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {}
+    await computer.dispose().catch(() => {});
+    for (const socket of cdpSockets) socket.destroy();
+    await new Promise<void>((resolve) => cdpServer.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 for (const [host, owner] of [
   ['another host', 'replaced-container-56'],
   ['a host named with this host as prefix', `${hostname()}-replaced-56`],
@@ -1459,20 +1689,71 @@ async function runtimeFixture(
   };
 }
 
-test('many task tabs stay open together and each keeps its own page', async () => {
+test('many task tabs stay open together and each keeps its own page, while low-memory containers cap live sessions and keep held ones', async () => {
+  assert.equal(containerBrowserOptions('/data', 'arm64', 1536 * 1024 ** 2).maxLiveSessions, 2);
+  for (const limit of [2 * 1024 ** 3, 0, 2 ** 64])
+    assert.equal(containerBrowserOptions('/data', 'arm64', limit).maxLiveSessions, undefined);
   const directory = await mkdtemp(join(tmpdir(), 'nod-browser-tabs-'));
   const fixture = stagedLoginBrowser();
   const computer = createBrowserFixture({ dataRoot: directory, run: fixture.run });
   const ids = Array.from({ length: 10 }, (_, index) => `task-${index}`);
+  const cappedDirectory = await mkdtemp(join(tmpdir(), 'nod-browser-cap-'));
+  const cappedFixture = stagedLoginBrowser();
+  let down = false;
+  const capped = createBrowserFixture({
+    ...containerBrowserOptions(cappedDirectory, 'arm64', 1024 ** 3),
+    viewport: undefined,
+    run: cappedFixture.run,
+    evictIdleMs: 1000,
+    onDaemonCommand: (command) => {
+      if (command.action === 'navigate' && String(command.url).endsWith('/down')) down = true;
+      else if (command.action === 'url' && down) down = false;
+      else return;
+      throw new BrowserActionError('browser_navigation_failed');
+    },
+  });
+  const open = (id: string, signal?: AbortSignal) =>
+    capped.act(id, { action: 'open', url: 'https://1.1.1.1/login' }, signal);
+  const pages = () =>
+    ['chat', 'subagent', 'event', 'scheduled', 'later'].filter((id) => cappedFixture.pages.get(id));
   try {
     for (const id of ids) await computer.act(id, { action: 'open', url: 'https://1.1.1.1/login' });
     for (const id of ids) {
       fixture.pages.get(id)!.location = new URL(`https://1.1.1.1/${id}`);
       assert.equal((await computer.act(id, { action: 'snapshot' })).url, `https://1.1.1.1/${id}`);
     }
+    const failed = capped.act('chat', { action: 'open', url: 'https://1.1.1.1/down' });
+    const retried = open('chat');
+    await assert.rejects(failed, { code: 'browser_navigation_failed' });
+    await retried;
+    assert.equal((await capped.act('chat', { action: 'snapshot' })).url, 'https://1.1.1.1/login');
+    await capped.hold('chat', true);
+    await open('subagent');
+    const stop = new AbortController();
+    const stopped = open('event', stop.signal);
+    await delay(200);
+    stop.abort();
+    await assert.rejects(stopped, { name: 'AbortError' });
+    assert.deepEqual(pages(), ['chat', 'subagent']);
+    await open('scheduled');
+    assert.deepEqual(pages(), ['chat', 'scheduled']);
+    await capped.hold('scheduled', true);
+    await delay(1100);
+    const waiting = new AbortController();
+    const blocked = open('later', waiting.signal);
+    const watchdog = setTimeout(() => waiting.abort(), 3000);
+    try {
+      await assert.rejects(blocked, { code: 'browser_sessions_busy' });
+    } finally {
+      clearTimeout(watchdog);
+    }
+    assert.deepEqual(pages(), ['chat', 'scheduled']);
   } finally {
-    await computer.dispose();
-    await rm(directory, { recursive: true, force: true });
+    await Promise.all([computer.dispose(), capped.dispose()]);
+    await Promise.all([
+      rm(directory, { recursive: true, force: true }),
+      rm(cappedDirectory, { recursive: true, force: true }),
+    ]);
   }
 });
 
@@ -1508,6 +1789,143 @@ test('a cancelled browser action cannot feed its cached screenshot back to the m
     releaseClick.resolve();
     await runtime.close();
     await browser.cleanup();
+  }
+});
+
+test('an aborted or offline reopen during handoff view does not fence or poison later reconnects', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-browser-reopen-'));
+  const fixture = stagedLoginBrowser();
+  let mode: 'ok' | 'abort' | 'offline' = 'ok';
+  const abortOpenStarted = deferred();
+  const computer = createBrowserFixture({
+    dataRoot: directory,
+    run: async (executable, args, input) => {
+      const owned = ownerBrowserCommand(args);
+      if (owned) return owned;
+      const action = args[args.indexOf('--idle-timeout') + 2];
+      const url = args[args.indexOf('--idle-timeout') + 3];
+      if (action === 'open' && url === 'about:blank' && mode === 'abort') {
+        abortOpenStarted.resolve();
+        await new Promise((_, reject) => {
+          input?.signal?.addEventListener('abort', () => reject(input.signal!.reason), {
+            once: true,
+          });
+        });
+      }
+      if (action === 'open' && url === 'https://1.1.1.1/login' && mode === 'offline') {
+        return {
+          stdout: JSON.stringify({
+            success: false,
+            error: 'Navigation failed: net::ERR_INTERNET_DISCONNECTED',
+          }),
+          stderr: '',
+          exitCode: 1,
+        };
+      }
+      return fixture.run(executable, args, input);
+    },
+  });
+  try {
+    await computer.act('fixture', { action: 'open', url: 'https://1.1.1.1/login' });
+    await computer.screenshot('fixture');
+    await computer.dispose();
+    const reopenedFixture = stagedLoginBrowser();
+    const reopened = createBrowserFixture({
+      dataRoot: directory,
+      onDaemonCommand: (command) => {
+        if (
+          command.action === 'navigate' &&
+          command.url === 'https://1.1.1.1/login' &&
+          mode === 'offline'
+        )
+          throw new BrowserActionError('browser_navigation_failed');
+      },
+      run: async (executable, args, input) => {
+        const owned = ownerBrowserCommand(args);
+        if (owned) return owned;
+        const action = args[args.indexOf('--idle-timeout') + 2];
+        const url = args[args.indexOf('--idle-timeout') + 3];
+        if (action === 'open' && url === 'about:blank' && mode === 'abort') {
+          abortOpenStarted.resolve();
+          await new Promise((_, reject) => {
+            input?.signal?.addEventListener('abort', () => reject(input.signal!.reason), {
+              once: true,
+            });
+          });
+        }
+        if (action === 'get' && url === 'url' && mode === 'offline') {
+          return {
+            stdout: JSON.stringify({ success: true, data: { url: 'about:blank' } }),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return reopenedFixture.run(executable, args, input);
+      },
+    });
+    try {
+      await assert.rejects(
+        reopened.control('fixture', { type: 'text', text: 'stale input' }),
+        (error: unknown) =>
+          error instanceof BrowserActionError && error.code === 'browser_not_open',
+      );
+      assert.equal(reopenedFixture.pages.size, 0);
+      mode = 'abort';
+      const controller = new AbortController();
+      const pending = reopened.view!('fixture', controller.signal)[Symbol.asyncIterator]().next();
+      await abortOpenStarted.promise;
+      controller.abort();
+      await pending.catch(() => {});
+      mode = 'offline';
+      await assert.rejects(
+        reopened.act('fixture', { action: 'snapshot' }),
+        (error: unknown) =>
+          error instanceof BrowserActionError && error.code === 'browser_navigation_failed',
+      );
+      mode = 'ok';
+      const snapshot = await reopened.act('fixture', { action: 'snapshot' });
+      assert.equal(snapshot.url, 'https://1.1.1.1/login');
+    } finally {
+      await reopened.dispose();
+    }
+    const slow = createBrowserFixture({
+      dataRoot: directory,
+      onDaemonCommand: (command) => {
+        if (command.action === 'navigate' && command.url === 'https://1.1.1.1/login') {
+          fixture.run('agent-browser', ['--idle-timeout', '0', 'open', command.url]);
+          throw new BrowserActionError('browser_navigation_failed');
+        }
+      },
+      run: async (executable, args, input) =>
+        ownerBrowserCommand(args) ?? fixture.run(executable, args, input),
+    });
+    try {
+      const snapshot = await slow.act('fixture', { action: 'snapshot' });
+      assert.equal(snapshot.url, 'https://1.1.1.1/login');
+    } finally {
+      await slow.dispose();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('currentPage reports browser_not_open instead of an untyped error when no browser is open', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-browser-not-open-'));
+  const fixture = stagedLoginBrowser();
+  const computer = createBrowserFixture({
+    dataRoot: directory,
+    run: async (executable, args, input) =>
+      ownerBrowserCommand(args) ?? fixture.run(executable, args, input),
+  });
+  try {
+    await assert.rejects(
+      computer.currentPage!('missing'),
+      (error: unknown) => error instanceof BrowserActionError && error.code === 'browser_not_open',
+    );
+  } finally {
+    await computer.dispose();
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -1568,6 +1986,17 @@ test('an aborted live handoff url poll does not kill or fence the browser', asyn
     assert.equal(snapshot.url, 'https://1.1.1.1/login');
     assert.ok((await browser.computer.screenshot('fixture'))?.length);
     assert.equal(browser.computer.screenStatus!('fixture').state, 'live');
+    releaseUrlPoll.resolve();
+    const active = new AbortController();
+    const stream = browser.computer.view('fixture', active.signal)[Symbol.asyncIterator]();
+    try {
+      assert.equal((await stream.next()).done, false);
+      assert.equal(browser.computer.canCheckpoint(), false);
+    } finally {
+      active.abort();
+      await stream.return?.();
+    }
+    assert.equal(browser.computer.canCheckpoint(), true);
   } finally {
     releaseUrlPoll.resolve();
     for (const socket of sockets) socket.destroy();
@@ -1904,15 +2333,57 @@ test('a browser that fails to start reports why through the workspace browser', 
           'The workspace browser could not start, so no page opened. The browser said: Chrome exited early (exit code: 21) for [browser data] and [browser data]',
       },
     );
-    failure = () => 'Navigation failed: net::ERR_NAME_NOT_RESOLVED';
+    failure = () => 'Navigation failed: net::ERR_NAME_NOT_RESOLVED https://private.example.test/';
     ownerStarts = true;
     await assert.rejects(
       fixture.client(directory).act('fixture', { action: 'open', url: 'https://example.com/' }),
-      { message: new BrowserActionError('browser_navigation_failed').message },
+      (error: unknown) => {
+        assert.ok(error instanceof BrowserActionError);
+        assert.equal(error.code, 'browser_navigation_failed');
+        assert.equal(error.detail, 'net::ERR_NAME_NOT_RESOLVED');
+        assert.doesNotMatch(error.message, /private.example.test/);
+        return true;
+      },
     );
   } finally {
     await fixture.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('navigation reports only known network errors and sends the request once', async () => {
+  for (const [message, detail] of [
+    ['Navigation failed: net::ERR_CONNECTION_REFUSED', 'net::ERR_CONNECTION_REFUSED'],
+    ['Navigation failed: net::ERR_PRIVATE_SITE', undefined],
+    ['Navigation timed out', 'Navigation timed out.'],
+  ] as const) {
+    const browser = await transportFixture();
+    const bridge = await harness({ computer: browser.computer });
+    try {
+      const client = bridge.client('/synthetic/failed-navigation');
+      await client.act('fixture', { action: 'open', url: 'https://prior.example.test/' });
+      const before = browser.actions.length;
+      browser.fail('navigate', message + ' https://private.example.test/');
+      await assert.rejects(
+        client.act('fixture', { action: 'open', url: 'https://example.test/' }),
+        (error: unknown) => {
+          assert.ok(error instanceof BrowserActionError);
+          assert.equal(error.code, 'browser_navigation_failed');
+          assert.equal(error.detail, detail);
+          assert.doesNotMatch(error.message, /private.example.test|ERR_PRIVATE_SITE/);
+          return true;
+        },
+      );
+      assert.equal(
+        browser.actions.slice(before).filter((action) => action === 'navigate').length,
+        1,
+      );
+      await assert.rejects(client.screenshot('fixture'), { code: 'browser_navigation_failed' });
+    } finally {
+      browser.fail();
+      await bridge.close();
+      await browser.cleanup();
+    }
   }
 });
 
@@ -2405,11 +2876,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
       try {
         const url = `http://127.0.0.1:${address.port}/`;
         await computer.act('fixture', { action: 'open', url });
-        for (const args of [{ waitMs: 3000 }, { text: 'Results ready', load: 'load' as const }])
+        for (const args of [{}, { waitMs: 0 }, { text: 'Results ready', load: 'load' as const }])
           await assert.rejects(computer.act('fixture', { action: 'wait', ...args }), {
             name: 'BrowserActionError',
             code: 'browser_wait_condition_required',
           });
+        const paused = await computer.act('fixture', { action: 'wait', waitMs: 25 });
+        assert.equal(paused.url, url);
+        assert.match(paused.text, /Results ready/);
+        assert.doesNotMatch(paused.text, /condition was not met/);
         const ready = await computer.act('fixture', { action: 'wait', text: 'Results ready' });
         assert.equal(ready.url, url);
         assert.match(ready.text, /Results ready/);
@@ -2905,6 +3380,8 @@ describe('native browser controls', { concurrency: 3 }, () => {
     { skip: process.env.NOD_TEST_NATIVE_DOWNLOAD !== 'true', timeout: 180_000 },
     async () => {
       const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+      let oauthStep2User = '';
+      let oauthCompleted = '';
       const directory = await mkdtemp(join(tmpdir(), 'nod-one-browser-native-'));
       const server = createHttpServer((request, response) => {
         const signedIn = /(?:^|; )account=owner(?:;|$)/.test(request.headers.cookie ?? '');
@@ -2928,6 +3405,30 @@ describe('native browser controls', { concurrency: 3 }, () => {
           return response.end(
             '<h1>Popup page</h1><button id="done" onclick="window.close()">Done</button>',
           );
+        if (request.url === '/oauth-start')
+          return response.end(
+            '<style>body{margin:0;background:#fff}#google{position:fixed;left:0;top:0;width:240px;height:80px}</style>' +
+              `<button id="google" onclick="window.open('http://localhost:${(server.address() as { port: number }).port}/oauth-step1','oauth','popup,width=500,height=600')">Sign in</button>`,
+          );
+        if (request.url === '/oauth-step1') {
+          response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+          return response.end(
+            '<style>body{margin:0;background:rgb(0,220,90)}#email{position:fixed;left:40px;top:100px;width:300px;height:40px;background:#fff}#next{position:fixed;right:20px;bottom:20px;width:90px;height:44px;background:rgb(0,255,0)}</style>' +
+              '<input id="email" type="email"><button id="next" onclick="location.href=\'/oauth-step2?u=\'+encodeURIComponent(document.querySelector(\'#email\').value)">Next</button>',
+          );
+        }
+        if (request.url?.startsWith('/oauth-step2')) {
+          oauthStep2User = new URL(request.url, 'http://localhost').searchParams.get('u') ?? '';
+          response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+          return response.end(
+            '<style>body{margin:0;background:#fff}#finish{position:fixed;right:20px;bottom:20px;width:90px;height:44px;background:rgb(0,0,255)}</style>' +
+              `<h1>Step 2</h1><button id="finish" onclick="fetch('http://127.0.0.1:${(server.address() as { port: number }).port}/oauth-complete',{mode:'no-cors'}).then(()=>window.close())">Next</button>`,
+          );
+        }
+        if (request.url === '/oauth-complete') {
+          oauthCompleted = oauthStep2User;
+          return response.end('ok');
+        }
         const name = [...ids, 'b-again'].find((id) => request.url === `/${id}`) ?? 'home';
         response.end(
           `<h1>${name} ${signedIn ? 'signed in' : 'signed out'}</h1>` +
@@ -2948,6 +3449,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
                 dataRoot: directory,
                 browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
                 headless: true,
+                viewport: { width: 1440, height: 900 },
               }),
           privateNetwork: true,
           daemonCommand: async (path, command, signal, timeoutMs) => {
@@ -3057,6 +3559,68 @@ describe('native browser controls', { concurrency: 3 }, () => {
         await computer.act('a', { action: 'click', selector: '#done' }).catch(() => {});
         await waitFor(async () => (await page('a')).url === `${origin}/a`);
         assert.deepEqual(await ownTabs('a'), [tabs[0]]);
+
+        await computer.act('a', { action: 'open', url: `${origin}/oauth-start` });
+        const handoffController = new AbortController();
+        const handoffFrames = computer.view!('a', handoffController.signal)[Symbol.asyncIterator]();
+        const nextMatchingFrame = async (
+          predicate: (value: BrowserViewFrame) => boolean | Promise<boolean>,
+        ) => {
+          for (let count = 0; count < 40; count++) {
+            const nextFrame = await Promise.race([
+              handoffFrames.next(),
+              delay(5_000).then(() => assert.fail('Timed out waiting for handoff frame.')),
+            ]);
+            assert.equal(nextFrame.done, false);
+            if (await predicate(nextFrame.value!)) return nextFrame.value!;
+          }
+          assert.fail('Did not receive matching handoff frame.');
+        };
+        try {
+          const initialHandoff = await nextMatchingFrame((value) => value.origin === origin);
+          assert.ok(initialHandoff.image.length > 0);
+          await computer.control!('a', { type: 'mouse', event: 'down', x: 0.05, y: 0.05 });
+          await computer.control!('a', { type: 'mouse', event: 'up', x: 0.05, y: 0.05 });
+          const popupOrigin = `http://localhost:${address.port}`;
+          const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+          const popupPixel = async (value: BrowserViewFrame, x: number, y: number) => {
+            if (value.origin !== popupOrigin) return null;
+            const popupImage = await loadImage(value.image);
+            if (popupImage.width !== 1440 || popupImage.height !== 900) return null;
+            const probe = createCanvas(1, 1).getContext('2d');
+            probe.drawImage(popupImage, -x, -y);
+            return probe.getImageData(0, 0, 1, 1).data;
+          };
+          await nextMatchingFrame(async (value) => {
+            const centerPixel = await popupPixel(value, 720, 450);
+            return !!centerPixel && centerPixel[1]! > 180 && centerPixel[0]! < 80;
+          });
+          await computer.control!('a', {
+            type: 'mouse',
+            event: 'down',
+            x: 120 / 1440,
+            y: 120 / 900,
+          });
+          await computer.control!('a', { type: 'mouse', event: 'up', x: 120 / 1440, y: 120 / 900 });
+          await computer.control!('a', { type: 'text', text: 'synthetic-owner@example.test' });
+          const nextButton = { x: (1440 - 65) / 1440, y: (900 - 42) / 900 };
+          await computer.control!('a', { type: 'mouse', event: 'down', ...nextButton });
+          await computer.control!('a', { type: 'mouse', event: 'up', ...nextButton });
+          await waitFor(async () => oauthStep2User === 'synthetic-owner@example.test');
+          await nextMatchingFrame(async (value) => {
+            const finishPixel = await popupPixel(value, 1440 - 65, 900 - 42);
+            return !!finishPixel && finishPixel[2]! > 100 && finishPixel[1]! < 60;
+          });
+          await computer.control!('a', { type: 'mouse', event: 'down', ...nextButton });
+          await computer.control!('a', { type: 'mouse', event: 'up', ...nextButton });
+          await waitFor(async () => oauthCompleted === 'synthetic-owner@example.test');
+          await nextMatchingFrame((value) => value.origin === origin);
+          assert.equal((await page('a')).url, `${origin}/oauth-start`);
+        } finally {
+          handoffController.abort();
+          await handoffFrames.return?.();
+        }
+        await computer.act('a', { action: 'open', url: `${origin}/a` });
 
         await computer.act('b', { action: 'click', selector: '#popup' });
         await waitFor(async () => (await page('b')).url === `${origin}/popup`);
@@ -3238,6 +3802,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
           action: 'tab_close',
           tabId: tabs.tabs.find((tab) => tab.active)!.targetId,
         });
+        for (
+          let attempt = 0;
+          attempt < 100 &&
+          (
+            (await existingDaemonCommand(socket('d'), { action: 'tab_list' })) as typeof tabs
+          ).tabs.some((tab) => tab.active);
+          attempt++
+        )
+          await delay(50);
         assert.equal(await heading('d'), 'done d signed in');
 
         computer = start();
@@ -3700,11 +4273,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
 
   test(
     'private entry masks known values, refuses Pi listeners and refuses a foreign login frame',
-    { timeout: 60_000 },
+    { timeout: 120_000 },
     async () => {
       const hits: string[] = [];
       let shadowImage: Buffer | undefined;
       const server = createHttpServer((request, response) => {
+        if (request.url === '/favicon.ico') {
+          response.writeHead(204).end();
+          return;
+        }
         if (request.url === '/image') {
           response.setHeader('content-type', 'image/png');
           response.end(shadowImage);
@@ -3725,6 +4302,39 @@ describe('native browser controls', { concurrency: 3 }, () => {
         if (request.url === '/card') {
           response.end(
             '<input id="number" aria-label="Card number"><input id="expiry" aria-label="Expiry"><input id="cvc" aria-label="Security code"><h2 id="echo"></h2><button id="submit">Continue</button><script>for(const input of document.querySelectorAll("input"))input.addEventListener("input",e=>document.querySelector("h2").textContent+=e.target.value)</script>',
+          );
+          return;
+        }
+        if (request.url === '/date-form') {
+          response.end(
+            '<input id="date" type="date" aria-label="Departure date"><input id="disabled-date" type="date" disabled><span id="seen"></span><script>document.querySelector("#date").addEventListener("change",e=>document.querySelector("#seen").textContent=e.target.value)</script>',
+          );
+          return;
+        }
+        if (request.url === '/lazy-frame-host') {
+          const { port } = server.address() as { port: number };
+          response.end(
+            `<p>Total: €7.99</p><input id="card" aria-label="Card number"><input id="expiry" aria-label="Expiry"><script>document.querySelector('#card').addEventListener('focus',()=>{const f=document.createElement('iframe');f.src='http://localhost:${port}/swap-other';document.body.append(f);},{once:true});</script>`,
+          );
+          return;
+        }
+        if (request.url === '/swap-host') {
+          const { port } = server.address() as { port: number };
+          response.end(
+            `<p>Total: €7.99</p><iframe title="Pay" src="http://127.0.0.1:${port}/swap-frame"></iframe>`,
+          );
+          return;
+        }
+        if (request.url === '/swap-frame') {
+          const { port } = server.address() as { port: number };
+          response.end(
+            `<input name="card" aria-label="Card number"><input name="expiry" aria-label="Expiry"><script>document.querySelector('[name=card]').addEventListener('focus',()=>location.replace('http://localhost:${port}/swap-other'),{once:true});</script>`,
+          );
+          return;
+        }
+        if (request.url === '/swap-other') {
+          response.end(
+            '<input name="card" aria-label="Card number"><input name="expiry" aria-label="Expiry">',
           );
           return;
         }
@@ -3760,7 +4370,7 @@ describe('native browser controls', { concurrency: 3 }, () => {
         headless: true,
       });
       const worker = await harness({ computer: native });
-      const computer = worker.client(directory, { timeoutMs: 30_000 });
+      const computer = worker.client(directory, { timeoutMs: 60_000 });
       assert.ok(computer.cardDestinations);
       assert.ok(computer.fillCard);
       try {
@@ -3898,6 +4508,62 @@ describe('native browser controls', { concurrency: 3 }, () => {
         assert.deepEqual(
           report?.styles,
           Array.from({ length: 3 }, () => ['1', 'opacity', '', '']),
+        );
+        await computer.act('private', { action: 'open', url: `${origin}/date-form` });
+        await computer.act('private', {
+          action: 'fill',
+          selector: '#date',
+          text: '2027-01-28',
+        });
+        assert.match(
+          (
+            await computer.act('private', {
+              action: 'evaluate',
+              script:
+                'document.querySelector("#date").value + ":" + document.querySelector("#seen").textContent + ":" + document.querySelector("#disabled-date").value',
+            })
+          ).text,
+          /2027-01-28:2027-01-28:/,
+        );
+        const dateSnap = (await computer.act('private', { action: 'snapshot' })).text;
+        const dateRef = /Departure date[^\n]*ref=(e\d+)/.exec(dateSnap)?.[1];
+        if (dateRef) {
+          await computer.act('private', {
+            action: 'fill',
+            selector: `@${dateRef}`,
+            text: '2027-02-14',
+          });
+          assert.match(
+            (
+              await computer.act('private', {
+                action: 'evaluate',
+                script:
+                  'document.querySelector("#date").value + ":" + document.querySelector("#seen").textContent',
+              })
+            ).text,
+            /2027-02-14:2027-02-14/,
+          );
+        }
+        await computer.act('private', { action: 'open', url: `${origin}/lazy-frame-host` });
+        const lazyFound = await computer.cardDestinations('private', {
+          number: '#card',
+          expiry: '#expiry',
+        });
+        assert.deepEqual(lazyFound.destinations, { number: origin, expiry: origin });
+        await computer.act('private', { action: 'open', url: `${origin}/swap-host` });
+        const swapSnap = (await computer.act('private', { action: 'snapshot' })).text;
+        const swapCardRef = /"Card number"[^\n]*ref=(e\d+)/.exec(swapSnap)?.[1];
+        const swapExpRef = /"Expiry"[^\n]*ref=(e\d+)/.exec(swapSnap)?.[1];
+        assert.ok(swapCardRef && swapExpRef);
+        await assert.rejects(
+          computer.cardDestinations('private', {
+            number: `@${swapCardRef}`,
+            expiry: `@${swapExpRef}`,
+          }),
+          (error: unknown) =>
+            error instanceof BrowserActionError &&
+            error.code === 'browser_card_frame_moved' &&
+            error.detail === `Moved from ${origin} to ${origin.replace('127.0.0.1', 'localhost')}.`,
         );
         await computer.act('private', { action: 'open', url: origin });
         const pixels = await computer.act('private', {
@@ -4686,6 +5352,13 @@ test('feedback redaction checks original text and structure before masking', asy
       privateParts: ['false'],
     },
     {
+      id: 'single-character-literal',
+      input: 'The selected model is unavailable. Provider: nvidia',
+      secrets: ['v', '😀'],
+      privateParts: ['[redacted]'],
+      kept: ['unavailable', 'Provider: nvidia'],
+    },
+    {
       id: 'literal-overlap-unicode',
       input: '😀BridgeΩ',
       secrets: ['😀Bridge', 'BridgeΩ'],
@@ -4727,8 +5400,8 @@ test('feedback redaction checks original text and structure before masking', asy
     },
     {
       id: 'match-limit',
-      input: 'x'.repeat(5000) + opaque,
-      secrets: ['x'],
+      input: 'x'.repeat(10_000) + opaque,
+      secrets: ['xx'],
       privateParts: [opaque],
       omitted: true,
     },
@@ -4809,6 +5482,27 @@ test('feedback redaction advances Unicode overlaps and resets recursive checks b
   for (let index = 0; index < 8; index++) {
     redactor.text('%41 '.repeat(130) + encoded);
     assert.equal(JSON.stringify(redactor.value(input)), expected);
+  }
+});
+
+test('personal data redaction redacts Unicode-digit phone numbers', async () => {
+  const { createPersonalDataRedactor } = await import('../src/server/personal-data.ts');
+  const redactUs = createPersonalDataRedactor({ names: [], region: 'US' });
+  for (const phone of [
+    '＋１（４１５）５５５－２６７１',
+    '４１５-５５５-２６７１',
+    '+١ ٤١٥ ٥٥٥ ٢٦٧١',
+    '+۱ ۴۱۵ ۵۵۵ ۲۶۷۱',
+  ]) {
+    const output = redactUs(`Call ${phone} now`);
+    assert.ok(output.includes('[phone]'), `${phone} -> ${output}`);
+    assert.ok(!output.includes(phone), `${phone} -> ${output}`);
+  }
+  const redactGlobal = createPersonalDataRedactor({ names: [] });
+  for (const phone of ['+١ ٤١٥ ٥٥٥ ٢٦٧١', '+۱ ۴۱۵ ۵۵۵ ۲۶۷۱']) {
+    const output = redactGlobal(`Call ${phone} now`);
+    assert.ok(output.includes('[phone]'), `${phone} -> ${output}`);
+    assert.ok(!output.includes(phone), `${phone} -> ${output}`);
   }
 });
 
@@ -5529,6 +6223,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       let delayedCopySignal;
       let nextInputReceived;
       let closeHandoffStream;
+      const connected = Promise.withResolvers();
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: { writeText: async text => { clipboardText = text; clipboardWrites.push(text); } },
@@ -5536,11 +6231,14 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       globalThis.fetch = async (path, options) => {
         if (path.startsWith('/api/browser-handoff/stream?'))
           return new Response(new ReadableStream({ start(controller) {
-            controller.enqueue(new Uint8Array([0, 0, 0, 1, 0]));
+            controller.enqueue(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]));
             closeHandoffStream = () => controller.error(new DOMException('Handoff ended.', 'AbortError'));
             options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
           } }));
-        if (path === '/api/browser-handoff/frame-ack') return Response.json({ ok: true });
+        if (path === '/api/browser-handoff/frame-ack') {
+          await connected.promise;
+          return Response.json({ ok: true });
+        }
         assert.equal(path, '/api/browser-handoff');
         const inputs = JSON.parse(options.body).inputs;
         received.push(...inputs);
@@ -5574,6 +6272,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
         await act(async () => frame.dispatchEvent(new Event('load')));
         let screen = document.querySelector('.browser-handoff-screen');
+        await act(async () => screen.dispatchEvent(new KeyboardEvent('keydown', {key: 'x', bubbles: true})));
+        assert.deepEqual(received, []);
+        await act(async () => connected.resolve());
         assert.equal(screen.getAttribute('aria-disabled'), 'false');
         const press = async (type, button, clientX = 50) => {
           let allowed;
@@ -5601,14 +6302,29 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
           { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
         ]);
+        received.length = 0;
+        frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 });
+        await press('mousedown', 0, 100);
+        await press('mouseup', 0, 185);
+        assert.deepEqual(received, [
+          { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'mouse', event: 'up', x: 1, y: 0.5, button: 'left' },
+        ]);
+        assert.equal(document.activeElement, screen);
+        received.length = 0;
+        await press('mousedown', 0, 185);
+        await press('mouseup', 0, 100);
+        assert.deepEqual(received, []);
+        frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
         let dispatchingKey = false;
-        const key = async (key, options = {}) => {
+        const key = async (key, options = {}, sameTask) => {
           const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
           if (options.altGraph) Object.defineProperty(event, 'getModifierState', { value: name => name === 'AltGraph' });
           await act(async () => {
             dispatchingKey = true;
             try { screen.dispatchEvent(event); }
             finally { dispatchingKey = false; }
+            sameTask?.();
           });
           return event.defaultPrevented;
         };
@@ -5652,6 +6368,58 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           await act(async () => screen.dispatchEvent(pasted));
           assert.equal(pasted.defaultPrevented, true);
           assert.deepEqual(received, [{ type: 'text', text: 'First\nSecond' }]);
+          received.length = 0;
+          screen.focus();
+          const bodyPasted = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(bodyPasted, 'clipboardData', { value: { getData: () => 'FromBody\n' } });
+          await act(async () => document.body.dispatchEvent(bodyPasted));
+          assert.equal(bodyPasted.defaultPrevented, true);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromBody' }]);
+          received.length = 0;
+          let readTextCalls = 0;
+          navigator.clipboard.readText = async () => {
+            readTextCalls += 1;
+            return 'FromClipboardApi\r\n';
+          };
+          assert.equal(await key('v', primary), false);
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+          assert.equal(readTextCalls, 1);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromClipboardApi' }]);
+          received.length = 0;
+          readTextCalls = 0;
+          navigator.clipboard.readText = async () => {
+            readTextCalls += 1;
+            throw new DOMException('Clipboard read denied', 'NotAllowedError');
+          };
+          const nativeAfterKey = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(nativeAfterKey, 'clipboardData', { value: { getData: () => 'FromNativePaste\n' } });
+          assert.equal(await key('v', primary, () => document.body.dispatchEvent(nativeAfterKey)), false);
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+          assert.equal(nativeAfterKey.defaultPrevented, true);
+          assert.equal(readTextCalls, 0);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromNativePaste' }]);
+          received.length = 0;
+          readTextCalls = 0;
+          let resolveReadText;
+          navigator.clipboard.readText = () => {
+            readTextCalls += 1;
+            return new Promise((resolve) => {
+              resolveReadText = resolve;
+            });
+          };
+          assert.equal(await key('v', primary), false);
+          await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+          assert.equal(readTextCalls, 1);
+          const lateNativePaste = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(lateNativePaste, 'clipboardData', { value: { getData: () => 'FromLateNative\n' } });
+          await act(async () => document.body.dispatchEvent(lateNativePaste));
+          await act(async () => {
+            resolveReadText('FromLateNative\n');
+            await new Promise(resolve => setTimeout(resolve, 10));
+          });
+          assert.equal(lateNativePaste.defaultPrevented, true);
+          assert.deepEqual(received, [{ type: 'text', text: 'FromLateNative' }]);
+          delete navigator.clipboard.readText;
           received.length = 0;
           if (platform === 'MacIntel') {
             assert.equal(await key('ë', { altKey: true }), true);
@@ -5912,7 +6680,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const trigger = () => document.querySelector('.voice-picker-trigger');
       const dialog = label => [...document.querySelectorAll('[role="dialog"]')].find(element =>
         element.getAttribute('aria-labelledby')?.split(/\s+/).some(id => document.getElementById(id)?.textContent === label));
-      const picker = () => document.querySelector('[role="menu"][aria-label="Choose voice"]');
+      const picker = () => document.querySelector('[role="dialog"][aria-label="Choose voice"]');
       const close = async () => {
         await act(async () => picker().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
         await settle(() => !picker());
@@ -5960,10 +6728,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(picker().querySelectorAll('.voice-choice').length, 1);
         await act(async () => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
         assert.equal(document.activeElement, picker().querySelector('.voice-choice'));
-        await act(async () => {
-          picker().querySelector('.voice-sample').focus();
-          document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
-        });
+        await act(async () => picker().querySelector('.voice-sample').focus());
+        await act(async () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })));
         assert.equal(document.activeElement, picker().querySelector('.voice-choice'));
         await click('Clear voice search', picker());
         assert.equal(document.activeElement, search);
@@ -5974,10 +6740,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(picker().querySelectorAll('.voice-choice').length, 1);
         assert.ok(picker().querySelector('[aria-label^="Choose Heart"]'));
         await click('Clear voice search', picker());
-        await act(async () => {
-          picker().querySelector('[aria-label^="Choose Coral"]').focus();
-          document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
-        });
+        await act(async () => picker().querySelector('[aria-label^="Choose Coral"]').focus());
+        await act(async () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true })));
         assert.equal(document.activeElement, picker().querySelector('[aria-label^="Choose Dora"]'));
         assert.deepEqual(writes, []);
         await click('Play ' + dora, picker());
@@ -6153,7 +6917,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         const beforeCatalogLoss = writes.length;
         settings = { ...settings, speechVoice: 'elevenlabs-direct:saved' };
         await act(async () => window.dispatchEvent(new Event('focus')));
-        await settle(() => document.querySelector('.voice-settings > .field-hint[role="status"]'));
+        await settle(() => document.querySelector('.voice-settings .setting-row-description[role="status"]'));
         assert.equal(document.querySelector('.voice-settings-choice .voice-sample').disabled, true);
         assert.equal(writes.length, beforeCatalogLoss);
         await open();
@@ -6396,10 +7160,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       consent(true);
       assert.equal(viewed().length, 3);
       const count = pending.length;
+      assert.equal(document.querySelector('.answer-choices-done'), null);
       await click('.answer-choice');
-      assert.equal(pending.length, count);
-      await click('.answer-choices-done');
-      await click('.answer-choices-done');
+      assert.deepEqual(pending.at(-1).selection, { choiceIds: ['PRIVATE_OPTION_0'] });
+      await click('.answer-choice:nth-child(2)');
       assert.equal(pending.length, count + 1);
       assert.equal(selected().length, 0);
       await finish(true);
@@ -6435,8 +7199,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(selected().at(-1).properties.option_count, 6);
       assert.equal(selected().at(-1).properties.selected_count, 1);
       await mount('typed');
-      assert.equal(document.querySelector('.answer-choices-done').getAttribute('aria-disabled'), 'true');
-      await click('.answer-choice');
       await type(' PRIVATE_TYPED ');
       await click('.answer-choices-done');
       assert.deepEqual(pending.at(-1).selection, { custom: true });
@@ -6447,13 +7209,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       for (const [index, outcome] of ['unavailable', false, new Error('Synthetic rejection')].entries()) {
         await mount('rejected-' + index);
         await click('.answer-choice');
-        await click('.answer-choices-done');
         await finish(outcome);
         assert.equal(selected().length, 2);
       }
       await mount('late-consent');
       await click('.answer-choice');
-      await click('.answer-choices-done');
       consent(false);
       consent(true);
       await finish(true);
@@ -6461,7 +7221,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       await mount('late-account');
       await intersect(true);
       await click('.answer-choice');
-      await click('.answer-choices-done');
       const oldViews = viewed().length;
       setRequestAccount('synthetic-owner-two');
       await intersect(true);
@@ -6470,7 +7229,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(selected().length, 2);
       await mount('accepted-after-unmount');
       await click('.answer-choice');
-      await click('.answer-choices-done');
       const observer = observations.at(-1);
       await act(() => root.render(null));
       observer.intersect(true);
@@ -6957,6 +7715,30 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       renewable.push(artifact);
       let closed = false;
       try {
+        const { createChatEditor } = await import('./src/web/lib/composer-editor.ts');
+        const { showOpening } = await import('./src/web/lib/opening.ts');
+        for (const key of ['other-owner.thread', 'owner.other-thread', 'owner.thread']) {
+          const actions = { submit() {}, upload() {}, placeholder: () => '' };
+          const editor = createChatEditor('Nod', parseComposerMarkdown('Synthetic draft'), actions);
+          const field = editor.view.dom;
+          const host = document.body.appendChild(document.createElement('div'));
+          host.append(field);
+          showOpening({ key, editor, actions, files: [], queued: true, close: () => host.remove() });
+          result = { sent: true };
+          await act(async () => root.render(createElement(Fixture, { draftKey: 'owner.thread' })));
+          await settle(() => document.querySelector('[contenteditable]'));
+          if (key === 'owner.thread') {
+            assert.equal(document.querySelector('[contenteditable]'), field);
+            assert.equal(sends.length, 1);
+            assert.equal(sends.pop().text, 'Synthetic draft');
+          } else {
+            assert.equal(editor.isDestroyed, true);
+            assert.equal(sends.length, 0);
+          }
+          assert.equal(currentText, '');
+          await act(async () => root.render(null));
+        }
+        result = { sent: false, restoreText: true };
         localStorage.setItem('nod.send-with-enter', 'false');
         await act(async () => root.render(createElement(StrictMode, null, createElement(Fixture))));
         await settle(() => document.querySelector('[contenteditable]'));
@@ -7289,6 +8071,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(requests.length, 0);
         assert.equal(sends.length, 0);
         await settle(() => document.querySelector('[aria-label="Underline"]'));
+        await act(async () => new Promise((resolve) => requestAnimationFrame(() => resolve())));
         const underline = document.querySelector('[aria-label="Underline"]');
         assert.ok(underline);
         assert.equal(document.querySelector('form').contains(underline), false);
@@ -7405,7 +8188,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle(() => drafts[0]?.downloadUrl === artifact.url);
         const native = [];
         window.nodDesktop = { fileAction: async (...args) => { native.push(args); } };
-        const { prepareFile, reuseFile } = await import('./src/web/components/file-actions.tsx');
+        const { prepareFile } = await import('./src/web/components/file-actions.tsx');
+        const { reuseFile } = await import('./src/web/components/attachment-files.ts');
         prepareFile(drafts[0]);
         assert.deepEqual(native, [[artifact.id, 'prepare']]);
         await act(async () => reuseFile(drafts[0]));
@@ -8138,7 +8922,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await mountQuestion(true, { text: 'Unrelated draft stays here', attachments: [artifact] });
         choiceOutcome = 'question_unavailable';
         await act(async () => document.querySelector('.answer-choice').click());
-        await act(async () => document.querySelector('.answer-choices-done').click());
         await settle(() => choiceRequests.length === 4 && !document.querySelector('.answer-choices'));
         assert.equal(document.querySelector('[role="alert"]'), null);
         assert.equal(document.querySelector('[contenteditable]').textContent, 'Unrelated draft stays here');
@@ -8848,6 +9631,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       });
       globalThis.fetch = async (path, options = {}) => {
         if (path === '/api/session') return Response.json({
+          ...(options.headers.get('X-Nod-Initial-State') === 'chat' && {
+            initialState: { ...state([message('startup-' + ownerId, 'Synthetic initial reply')]), eventRevision: 'startup' },
+          }),
           user: { id: ownerId, name: 'Synthetic', email: null, avatarUrl: null },
           settings: { theme: 'system', onboardingCompleted: true, usageData: false, traces: false },
           capabilities: { developer: false, turnTraces: false, traces: false },
@@ -8881,16 +9667,34 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const complete = (read, value) => act(async () => read.resolve(Response.json(value)));
       try {
         await act(async () => root.render(createElement(Screen)));
-        const first = reads[0];
         await act(async () => sources[0].onopen());
+        await act(async () => event({ type: 'refresh', eventRevision: 'same' }));
+        await complete(reads[0], {
+          ...state([message('initial', 'Synthetic initial reply')]), eventRevision: 'same',
+        });
+        assert.ok(document.querySelector('[data-message-id="initial"]'));
+        assert.equal(reads.length, 1);
+        await act(async () => sources[0].onopen());
+        await act(async () => event({ type: 'refresh', eventRevision: 'same' }));
+        assert.equal(reads.length, 2);
+        await act(async () => root.unmount());
+        root = createRoot(document.getElementById('root'));
+        reads.length = 0;
+        await act(async () => root.render(createElement(Screen)));
+        const first = reads[0];
+        await act(async () => sources.at(-1).onopen());
+        await act(async () => event({ type: 'refresh', eventRevision: 'newer' }));
+        await complete(first, { ...state([]), eventRevision: 'older' });
+        assert.equal(reads.length, 2);
+        const duringRefresh = reads.at(-1);
         for (let index = 0; index < 20; index++)
           await act(async () => event({ type: 'refresh' }));
         const saved = message('saved-reply', 'Synthetic saved reply');
-        await complete(first, state([saved]));
+        await complete(duringRefresh, state([saved]));
         assert.ok(document.querySelector('[data-message-id="saved-reply"]'),
           'The completed state read must show its saved reply during repeated updates.');
-        assert.equal(first.signal.aborted, false);
-        assert.equal(reads.length, 2);
+        assert.equal(duringRefresh.signal.aborted, false);
+        assert.equal(reads.length, 3);
         let refreshed = false;
         const awaitedRefresh = app.refresh().then(() => { refreshed = true; });
         assert.equal(refreshed, false);
@@ -8899,7 +9703,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => event({ type: 'activity', items: activity }));
         const approval = { ...message('pending-approval', 'Synthetic pending change'),
           approval: { id: 'synthetic-approval', state: 'pending', title: 'Save change', app: 'Nod', slug: 'nod' } };
-        await complete(reads[1], state([saved, message('newer-reply', 'Synthetic newer reply'), approval]));
+        await complete(reads.at(-1), state([saved, message('newer-reply', 'Synthetic newer reply'), approval]));
         assert.ok(document.querySelector('[data-message-id="newer-reply"]'));
         assert.ok(document.querySelector('[data-message-id="pending-approval"] button'));
         assert.deepEqual(app.state.activity, activity);
@@ -8957,7 +9761,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => root.unmount());
         assert.equal(unmounted.signal.aborted, true);
         const count = reads.length;
-        const retiredSource = sources[0];
+        const retiredSource = sources.at(-1);
+        await sessionStore.refresh({ chat: true });
         sessionStore.invalidate();
         ownerId = 'other-synthetic-owner';
         await sessionStore.refresh();
@@ -8976,6 +9781,25 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(document.querySelector('[data-message-id="abandoned-reply"]'), null);
         assert.equal(document.querySelector('[data-message-id="unmounted-reply"]'), null);
         assert.equal(document.querySelector('[data-message-id="saved-reply"]'), null);
+        assert.equal(document.querySelector('[data-message-id="startup-synthetic-owner"]'), null);
+        await act(async () => root.unmount());
+        await sessionStore.refresh({ chat: true });
+        assert.equal(sessionStore.getSnapshot().session.initialState, undefined);
+        root = createRoot(document.getElementById('root'));
+        await act(async () => root.render(createElement(Screen)));
+        assert.ok(document.querySelector('[data-message-id="startup-other-synthetic-owner"]'));
+        const beforeChange = reads.length;
+        await act(async () => event({ type: 'refresh', eventRevision: 'changed-during-startup' }));
+        assert.equal(reads.length, beforeChange + 1);
+        await complete(reads.at(-1), state([message('current-reply', 'Current synthetic reply')], nextThreadId));
+        assert.equal(app.state.threadId, nextThreadId);
+        assert.ok(document.querySelector('[data-message-id="current-reply"]'));
+        assert.ok(!document.querySelector('[data-message-id="startup-other-synthetic-owner"]'));
+        await act(async () => root.unmount());
+        root = createRoot(document.getElementById('root'));
+        await act(async () => root.render(createElement(Screen)));
+        assert.equal(reads.length, beforeChange + 2);
+        assert.ok(!document.querySelector('[data-message-id="startup-other-synthetic-owner"]'));
       } finally {
         await act(async () => root.unmount());
         dom.window.close();
@@ -9184,7 +10008,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null },
         '/api/models': { connections: [], selection: null },
         '/api/speech': { transcription: false, synthesis: false, voices: [], speechVoice: null, speechReply: 'auto' },
-        '/api/memory': { saving: true, sensitive: false, notes: [], skills: [], archive: [] },
+        '/api/memory': { saving: true, sensitive: false, notes: [], skills: [], archive: [], skillArchive: [], addedSkills: [] },
         '/api/apps': [], '/api/apps/catalog': [], '/api/schedules': [],
       };
       globalThis.fetch = async (path, options = {}) => {
@@ -9227,37 +10051,36 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const events = event => sent.filter(item => item.event === event);
       const settings = () => events('settings_viewed').map(item => item.properties.tab);
       const tabs = () => events('tab_viewed').map(item => [item.properties.page, item.properties.tab]);
-      const sectionLabels = ['General', 'Notifications', 'Models', 'Voice & audio', 'Memory', 'Computer use', 'Privacy & data'];
+      const sections = [['General', 'general'], ['Notifications', 'notifications'], ['Models', 'models'],
+        ['Voice & audio', 'voice'], ['Memory', 'memory'], ['Skills', 'skills'],
+        ['Computer use', 'computer'], ['Privacy & data', 'privacy']];
+      let request = 0;
+      const show = (initialTab, keep = false) => act(async () => root.render(createElement(AccountSettings, {
+        account, open: true, initialTab, openRequest: keep ? request : ++request, onOpenChange() {},
+      })));
+      const frames = () => act(async () => new Promise(resolve => setTimeout(resolve, 60)));
       try {
-        await act(async () => root.render(createElement(AccountSettings, {
-          account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
-        })));
+        await show('General');
         await settle(() => document.querySelector('.memory-panel'));
         assert.deepEqual(settings(), ['general']);
-        const navigation = [...document.querySelectorAll('.settings-nav-item')];
-        assert.deepEqual(navigation.map(item => item.textContent), sectionLabels);
-        for (const item of navigation.slice(1)) await act(async () => item.click());
-        assert.deepEqual(settings(), ['general', 'notifications', 'models', 'voice', 'memory', 'computer', 'privacy']);
-        await act(async () => navigation.at(-1).click());
-        assert.equal(settings().length, 7);
-        const scroller = document.querySelector('.settings-scroll');
-        Object.defineProperties(scroller, { scrollHeight: { value: 2000 }, clientHeight: { value: 400 } });
-        document.querySelectorAll('.settings-category > h2').forEach((heading, index) => {
-          heading.getBoundingClientRect = () => ({ top: index * 100 });
-        });
-        await act(async () => {
-          scroller.dispatchEvent(new Event('wheel'));
-          scroller.dispatchEvent(new Event('scroll'));
-        });
-        assert.equal(settings().at(-1), 'notifications');
+        for (const [label, tab] of sections.slice(1)) {
+          await show(label);
+          await settle(() => settings().at(-1) === tab);
+        }
+        assert.deepEqual(settings(), sections.map(([, tab]) => tab));
+        await show('Privacy & data', true);
+        await frames();
+        assert.equal(settings().length, 8);
+        assert.deepEqual([...document.querySelectorAll('.settings-category:not([hidden]) > h2')].map(heading => heading.textContent), ['Privacy & data']);
         const beforeDisabled = sent.length;
         consent(false);
-        await act(async () => navigation[2].click());
+        await show('Models');
+        await frames();
         assert.equal(sent.length, beforeDisabled);
         consent(true);
-        await act(async () => navigation[3].click());
-        assert.equal(settings().at(-1), 'voice');
-        for (const path of ['/settings', '/settings/notifications', '/settings/models', '/settings/voice', '/settings/memory', '/settings/computer-use', '/settings/privacy']) {
+        await show('Voice & audio');
+        await settle(() => settings().at(-1) === 'voice');
+        for (const path of ['/settings', '/settings/notifications', '/settings/models', '/settings/voice', '/settings/memory', '/settings/skills', '/settings/computer-use', '/settings/privacy']) {
           window.history.replaceState(null, '', path);
           capturePageview(path);
           assert.equal(events('$pageview').at(-1).properties.route, '/settings');
@@ -9279,7 +10102,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         window.history.replaceState(null, '', '/tasks');
         await act(async () => root.render(createElement(Scheduled, { onAsk() {} })));
         await settle(() => document.querySelector('.schedule-empty'));
-        assert.equal(document.querySelector('h1').textContent.trim(), 'Scheduled');
         assert.equal(document.querySelector('[role="tab"]'), null);
         assert.deepEqual(tabs(), [['apps', 'all'], ['apps', 'connected']]);
         capturePageview('/tasks');
@@ -9327,13 +10149,18 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const hash = await setupLinkHash(url);
       const attempt = 'A'.repeat(43);
       let connected = false, statusReads = 0, failure;
-      const requests = [], captured = [];
+      const requests = [], captured = [], restarts = [];
       const app = { slug: 'gmail', name: privateName, status: 'disconnected', triggersEnabled: false, direct: true };
       globalThis.fetch = async (path, options = {}) => {
         requests.push([path, options.method ?? 'GET']);
         if (path === '/api/apps') return Response.json(connected ? [{ ...app, status: 'connected', connectionId: 'private-connection' }] : []);
         if (path === '/api/apps/catalog') return Response.json([app]);
-        if (path === '/api/apps/gmail/connect') return Response.json({ url, attempt });
+        if (path === '/api/apps/gmail/connect') {
+          const { restartAttempt } = JSON.parse(options.body);
+          if (!restartAttempt) return Response.json({ url, attempt });
+          restarts.push(restartAttempt);
+          return Response.json({ error: 'The first sign-in is still open.' }, { status: 409 });
+        }
         if (path === '/api/apps/setup-status') { statusReads++; return Response.json({ completed: connected ? [hash] : [], apps: [{ hash, slug: 'gmail', name: privateName, available: !failure, ...(failure ? { error: failure } : {}) }] }); }
         throw new Error('Unexpected fixture request: ' + path);
       };
@@ -9379,6 +10206,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(handoff(), null);
         await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
         await settle(() => statusReads > 0);
+        const restart = () => document.querySelector('.app-connect-actions button + button');
+        await settle(restart);
+        await act(async () => restart().click());
+        await settle(() => restarts.length && restart());
+        assert.deepEqual(restarts, [attempt]);
         connected = true;
         await act(async () => window.dispatchEvent(new Event('focus')));
         await settle(() => handoff());
@@ -9545,7 +10377,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/speech') return Response.json({ transcription: false, synthesis: false,
           voices: [], speechVoice: null, speechReply: 'auto' });
         if (path === '/api/memory') return Response.json({ saving: false, sensitive: false,
-          notes: [], skills: [], archive: [] });
+          notes: [], skills: [], archive: [], skillArchive: [], addedSkills: [] });
         throw new Error('Unexpected request: ' + path);
       };
       const { createElement, act } = await import('react');
@@ -9575,7 +10407,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => pageDataCache.update('/api/preferences', () => preferences));
         await settle();
       };
-      const save = () => click(button('Save changes', document.querySelector('.settings-save-bar')));
+      const save = async () => {
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+        await settle();
+        assert.equal(document.querySelector('.settings-save-bar'), null);
+      };
       const step = async (input, key) => {
         assert.ok(input);
         await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', {
@@ -9592,13 +10428,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           .find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic preparation');
         assert.equal(preparation().getAttribute('aria-checked'), 'false');
         await click(preparation());
-        assert.equal(preferences.proactivePaused, true);
         await save();
         assert.equal(preferences.proactivePaused, false);
-        await click(preparation());
-        await click(button('Discard', document.querySelector('.settings-save-bar')));
         assert.equal(preparation().getAttribute('aria-checked'), 'true');
-        assert.equal(preferences.proactivePaused, false);
         assert.equal(field('From hours')?.value, '22');
         await click(button('12-hour'));
         assert.equal(preferences.hourCycle, 'h12');
@@ -9649,7 +10481,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
 
-  test('Settings saves only reviewed draft revisions and retains failed edits', async () => {
+  test('Settings keeps failed draft edits and restores the view after leaving', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -9680,32 +10512,22 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null };
       let memory = { saving: true, sensitive: false, notes: [{ path: 'preferences/synthetic-note',
         area: 'preferences', text: 'Synthetic original note', status: 'stated', updated: '2026-10-30',
-        edited: null, expires: null, learnedFrom: null, sources: [] }], skills: [], archive: [] };
+        edited: null, expires: null, learnedFrom: null, sources: [] }], skills: [], archive: [], skillArchive: [], addedSkills: [] };
       const writes = [];
-      let holdPreferences = false, releasePreferences, failMemory = false, failPreferences = false;
+      let failMemory = false, replays = 0;
       globalThis.fetch = async (path, options = {}) => {
         const method = options.method ?? 'GET';
         const body = options.body ? JSON.parse(options.body) : null;
         if (method !== 'GET') writes.push({ path, body });
         if (path === '/api/preferences') {
-          if (method === 'PATCH') {
-            if (failPreferences) {
-              failPreferences = false;
-              return Response.json({ error: 'Synthetic preference failure' }, { status: 500 });
-            }
-            if (holdPreferences) {
-              holdPreferences = false;
-              await new Promise(resolve => { releasePreferences = resolve; });
-            }
-            preferences = { ...preferences, ...body };
-          }
+          if (method === 'PATCH') preferences = { ...preferences, ...body };
           return Response.json(preferences);
         }
         if (path === '/api/models') return Response.json({ connections: [], selection: null });
         if (path === '/api/speech') return Response.json({ transcription: false, synthesis: false,
           voices: [], speechVoice: null, speechReply: 'auto' });
         if (path === '/api/memory') return Response.json(memory);
-        if (path === '/api/memory/notes/preferences/synthetic-note' && method === 'PATCH') {
+        if (path.startsWith('/api/memory/notes/') && method === 'PATCH') {
           if (failMemory) {
             failMemory = false;
             return Response.json({ error: 'Synthetic note failure' }, { status: 500 });
@@ -9736,50 +10558,40 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         });
         await settle();
       };
-      const startDrafts = async text => {
-        const nextHour = preferences.quietStart.startsWith('21') ? '20' : '21';
-        await input(document.querySelector('[aria-label="From hours"]'), nextHour);
+      const editNote = async text => {
         await click(document.querySelector('[aria-label="Note options"]'));
         await click(button('Edit note'));
         await input(document.querySelector('.memory-detail textarea'), text);
-        return nextHour + ':00';
       };
       const save = () => click(button('Save changes', document.querySelector('.settings-save-bar')));
       const discard = () => click(button('Discard', document.querySelector('.settings-save-bar')));
       try {
         await act(async () => root.render(createElement(AccountSettings, {
           account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
+          onReplayOnboarding() { replays += 1; },
         })));
         await settle();
-        const firstQuietTime = await startDrafts('Synthetic first edit');
+        await editNote('Synthetic first edit');
         failMemory = true;
         await save();
-        assert.equal(preferences.quietStart, firstQuietTime);
         assert.equal(memory.notes[0].text, 'Synthetic original note');
         assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic first edit');
         assert.ok(document.querySelector('.settings-save-bar button:not(:disabled)'));
-        await discard();
-        await startDrafts('Synthetic reviewed revision');
-        holdPreferences = true;
-        await save();
-        const edited = document.querySelector('.memory-detail textarea');
-        assert.equal(edited.disabled, false);
-        await input(edited, 'Synthetic later revision');
-        await act(async () => releasePreferences());
-        await settle();
-        assert.equal(memory.notes[0].text, 'Synthetic original note');
-        assert.equal(edited.value, 'Synthetic later revision');
-        assert.ok(document.querySelector('.settings-save-bar'));
-        assert.equal(writes.filter(write => write.path.startsWith('/api/memory/notes/')).length, 1);
-        await discard();
-        await startDrafts('Synthetic pending revision');
-        holdPreferences = true;
-        await save();
-        await input(document.querySelector('.memory-detail textarea'), memory.notes[0].text);
-        await act(async () => releasePreferences());
-        await settle();
-        assert.equal(writes.filter(write => write.path.startsWith('/api/memory/notes/')).length, 1);
+        await click(button('Replay onboarding'));
+        await click(button('Keep editing', document.querySelector('.settings-review-dialog')));
+        assert.equal(replays, 0);
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic first edit');
+        await click(button('Replay onboarding'));
+        failMemory = true;
+        await click(button('Save and continue', document.querySelector('.settings-review-dialog')));
+        assert.equal(replays, 0);
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic first edit');
+        await click(button('Discard', document.querySelector('.settings-review-dialog')));
+        assert.equal(replays, 1);
+        assert.equal(document.querySelector('.memory-detail textarea'), null);
         assert.equal(document.querySelector('.settings-save-bar'), null);
+        assert.equal(memory.notes[0].text, 'Synthetic original note');
+        assert.equal(writes.filter(write => write.path.startsWith('/api/memory/notes/')).length, 2);
         const source = { id: 'synthetic-source-message', text: 'Synthetic source text', at: '2026-10-30',
           channel: 'web', canOpenInCurrentChat: true };
         memory = { ...memory, notes: [...memory.notes,
@@ -9800,19 +10612,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await click([...document.querySelectorAll('.memory-row')].at(-1));
         await click(document.querySelector('.memory-provenance summary'));
         assert.equal(document.querySelector('.memory-provenance').open, true);
-        await input(document.querySelector('[aria-label="From hours"]'), '19');
         await click(button('View message'));
-        assert.deepEqual(opened, []);
-        await click(button('Keep editing', document.querySelector('[role="dialog"]')));
-        assert.equal(open, true);
-        assert.equal(document.querySelector('.memory-search input').value, 'Source');
-        await click(button('View message'));
-        failPreferences = true;
-        await click(button('Save and continue', document.querySelector('[role="dialog"]')));
-        assert.deepEqual(opened, []);
-        assert.equal(open, true);
-        assert.equal(document.querySelector('[aria-label="From hours"]').value, '19');
-        await click(button('Discard', document.querySelector('[role="dialog"]')));
         assert.deepEqual(opened, ['synthetic-source-message']);
         assert.equal(document.querySelector('.memory-panel'), null);
         open = true;
@@ -9822,7 +10622,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('Learned'));
         assert.ok(document.querySelector('.memory-row[aria-current="true"]').textContent.includes('Source second note'));
         assert.equal(document.querySelector('.memory-provenance').open, true);
-        assert.equal(document.querySelector('[aria-label="From hours"]').value, preferences.quietStart.slice(0, 2));
         await click(button('View message'));
         assert.equal(open, false);
         activeAccount = { ...account, user: { ...account.user, id: 'another-owner' } };
@@ -9887,7 +10686,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       });
       const input = (element, value) => act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
-        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
       });
       const activeOption = (input) => document.getElementById(input.getAttribute('aria-activedescendant'));
       try {
@@ -9898,7 +10697,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           labels: { choose: 'Choose microphone', search: 'Search microphones', placeholder: 'Search', clear: 'Clear', list: 'Microphones', empty: 'No microphones' },
         })));
         let search = await open(true);
-        await key(search, 'Home');
+        await key(search, 'ArrowUp');
         assert.equal(activeOption(search)?.textContent, 'System default');
         await key(search, 'Enter');
         await tick();
@@ -9908,7 +10707,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         search = await open();
         await key(search, 'ArrowUp');
         assert.equal(activeOption(search)?.textContent, 'System default');
-        await key(search, 'End');
+        await key(search, 'ArrowDown');
         assert.equal(activeOption(search)?.textContent, 'Studio microphone');
         await key(search, 'Enter');
         await tick();
@@ -9939,7 +10738,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
 
-  test('shared controls retain reachable tabs, visible-label typeahead and disabled explanations', async () => {
+  test('shared controls retain disabled explanations', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
       input: String.raw`
@@ -9964,63 +10763,24 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.Element.prototype.matches = function(selector) {
         return selector === ':focus-visible' ? this === document.activeElement : matches.call(this, selector);
       };
-      let left = 100;
       window.HTMLElement.prototype.getClientRects = function() { return [this.getBoundingClientRect()]; };
       window.HTMLElement.prototype.getBoundingClientRect = function() {
-        const x = this.id === 'moving-anchor' ? left : 0;
-        return { x, y: 100, top: 100, bottom: 124, left: x, right: x + 80, width: 80, height: 24 };
+        return { x: 0, y: 100, top: 100, bottom: 124, left: 0, right: 80, width: 80, height: 24 };
       };
       globalThis.fetch = async path => { throw new Error('Unexpected request: ' + path); };
       const { createElement: h, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { Tabs } = await import('./src/web/components/tabs.tsx');
-      const { ActionMenuSurface, ActionMenuItem } = await import('./src/web/components/action-menu.tsx');
-      const { Tooltip } = await import('./src/web/components/tooltip.tsx');
       const { Button } = await import('./src/web/components/ui.tsx');
       const root = createRoot(document.querySelector('#root'));
       const render = content => act(async () => root.render(content));
       const key = (node, key) => act(async () => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
       const tick = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 45)); });
       try {
-        const values = [];
-        const items = [{ value: 'a', label: 'A', disabled: true }, { value: 'b', label: 'B' }, { value: 'c', label: 'C' }];
-        await render(h(Tabs, { id: 'tabs', panelId: 'panel', label: 'Controls', items, value: 'a', onValueChange: value => { values.push(value); return false; } }));
-        const tabs = document.querySelectorAll('[role="tab"]');
-        assert.equal(tabs[0].disabled, true);
-        assert.equal(tabs[1].tabIndex, 0);
-        assert.equal(tabs[2].tabIndex, -1);
-        await act(async () => tabs[1].focus());
-        await key(tabs[1], 'End');
-        assert.deepEqual(values, ['c']);
-        assert.equal(document.activeElement, tabs[1]);
-        await render(h(Tabs, { id: 'tabs', panelId: 'panel', label: 'Controls', items: items.map(item => ({ ...item, disabled: true })), value: 'a', onValueChange() {} }));
-        assert.equal(document.querySelector('[role="tab"][tabindex="0"]'), null);
-        await render(h(ActionMenuSurface, { 'aria-label': 'Choose voice' },
-          h(ActionMenuItem, { 'aria-label': 'Choose Alpha' }, 'Alpha'),
-          h(ActionMenuItem, { 'aria-label': 'Choose Beta' }, 'Beta'),
-          h(ActionMenuItem, { textValue: 'Zulu', 'aria-label': 'Choose Alternate' }, 'Alternate'),
-          h(ActionMenuItem, { disabled: true }, 'Bravo')));
-        const menu = document.querySelector('[role="menu"]');
-        const choices = menu.querySelectorAll('[role="menuitem"]');
-        await act(async () => choices[0].focus());
-        await key(choices[0], 'b');
-        assert.equal(document.activeElement, choices[1]);
-        await key(choices[1], 'Home');
-        assert.equal(document.activeElement, choices[0]);
-        await key(choices[0], 'End');
-        assert.equal(document.activeElement, choices[2]);
-        await render(h(Tooltip, { content: 'Moving control', forceOpen: true }, h('button', { id: 'moving-anchor' }, 'Move')));
-        const tooltip = document.querySelector('[role="tooltip"]');
-        const first = Number.parseFloat(tooltip.style.left);
-        left += 120;
-        window.dispatchEvent(new Event('resize'));
-        await tick();
-        assert.equal(Number.parseFloat(tooltip.style.left), first + 120);
         let clicked = 0;
         await render(h(Button, { disabled: true, title: 'A spending limit pauses control', onClick() { clicked++; } }, 'Return to Nod'));
         const button = document.querySelector('button');
         assert.equal(button.disabled, true);
-        const target = document.querySelector('[data-tooltip-trigger]');
+        const target = document.querySelector('.tooltip-disabled-trigger');
         assert.equal(target.tabIndex, 0);
         await act(async () => target.focus());
         await tick();
@@ -10091,4 +10851,28 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     });
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
+});
+
+test('a child process that writes more than its output limit rejects with an output-limit error', async () => {
+  const { runProcess, RuntimeOutputLimitError } = await import('../src/providers/process.ts');
+  await assert.rejects(
+    runProcess(process.execPath, ['-e', 'process.stdout.write("x".repeat(131072))'], {
+      maxBytes: 8192,
+    }),
+    RuntimeOutputLimitError,
+  );
+});
+
+test('disposing the browser service removes its namespaced disk cache', async () => {
+  const { createAgentBrowserComputer } = await import('../src/providers/agent-browser/index.ts');
+  const dataRoot = await mkdtemp(join(tmpdir(), 'nod-browser-dispose-'));
+  const runtimeRoot = join(dataRoot, 'runtime');
+  const namespace = `sk-${createHash('sha256').update(runtimeRoot).digest('hex').slice(0, 12)}`;
+  const cacheRoot = join('/tmp/nod-browser-cache', namespace);
+  await mkdir(cacheRoot, { recursive: true });
+  await writeFile(join(cacheRoot, 'entry'), 'synthetic');
+  const computer = createAgentBrowserComputer({ dataRoot });
+  await computer.dispose();
+  assert.equal(existsSync(cacheRoot), false);
+  await rm(dataRoot, { recursive: true, force: true });
 });

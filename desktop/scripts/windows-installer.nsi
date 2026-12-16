@@ -164,8 +164,36 @@ Section "nod"
       SetErrorLevel 1
       Abort
   resources_moved:
+  ClearErrors
   File /r "${APP_DIR}\*"
+  IfErrors install_failed
+  IfFileExists "$INSTDIR\resources\engine\src\shared\app-pages.json" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\initdb.exe" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\postgres.exe" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\pg_ctl.exe" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\libpq.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\libintl-9.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\libiconv-2.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\libcrypto-3-x64.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\libssl-3-x64.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\icuuc67.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\icudt67.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\vcruntime140.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\vcruntime140_1.dll" 0 install_failed
+  IfFileExists "$INSTDIR\resources\engine\postgres\bin\msvcp140.dll" 0 install_failed
+  Goto install_verified
+  install_failed:
+    IfFileExists "$INSTDIR\previous-resources\*.*" 0 install_abort
+      RMDir /r "$INSTDIR\resources"
+      Rename "$INSTDIR\previous-resources" "$INSTDIR\resources"
+    install_abort:
+    MessageBox MB_ICONSTOP "Nod could not finish extracting its files. Check free disk space and close any program using the Nod folder, then run this installer again." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  install_verified:
+  ClearErrors
   Rename "$INSTDIR\previous-resources\engine\windows-runtime\guest.tar.gz" "$INSTDIR\resources\engine\windows-runtime\guest.tar.gz"
+  ClearErrors
   RMDir /r "$INSTDIR\previous-resources"
   IfFileExists "$EXEDIR\nod-Runtime-win32-x64.tar.gz" 0 runtime_copied
     ClearErrors

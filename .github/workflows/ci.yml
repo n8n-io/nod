@@ -119,8 +119,8 @@ jobs:
             command -v "$program" >/dev/null || missing+=("${program,,}")
           done
           if (( ${#missing[@]} )); then
-            sudo apt-get update -qq -o Acquire::Retries=3
-            sudo apt-get install -o Acquire::Retries=3 --yes --no-install-recommends "${missing[@]}"
+            sudo apt-get update -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+            sudo apt-get install -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --yes --no-install-recommends "${missing[@]}"
           fi
           chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           if [[ "$chrome" != /usr/bin/chromium ]]; then
@@ -456,7 +456,7 @@ jobs:
         run: node desktop/scripts/build-windows.mjs
       - name: Check WSL recovery and occupied install locations
         run: node desktop/scripts/check-windows.mjs
-      - name: Set up on the latest release, update to this build and start again
+      - name: Install the latest release, update, restart and check the sidebar and picker avatars
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

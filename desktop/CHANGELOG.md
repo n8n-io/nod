@@ -2,6 +2,528 @@
 
 Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](https://github.com/n8n-io/nod/releases).
 
+## 0.11.0 - 2026-12-16
+
+### Features
+
+- **web:** Style guide, semantic colour tokens and system fonts. [#2310](https://github.com/n8n-io/nod/pull/2310) (e667cc3)
+- **analytics:** Add bounded tool\_used failure reasons and clarify task reply/request guidance. [#2308](https://github.com/n8n-io/nod/pull/2308) (8fa49bb)
+- Use the Nod character as the brand mark and avatar fallback. [commit](https://github.com/n8n-io/nod/commit/b62ae3b7c0e251a124c048fdf4fcf53c3b478652) (b62ae3b)
+- New Nod app icon. [commit](https://github.com/n8n-io/nod/commit/a1e59153615446bb013e2bf1eb82c165ddfe4140) (a1e5915)
+- **web:** Smaller Models summary and a plain Skills list in Settings. [commit](https://github.com/n8n-io/nod/commit/e7f99574cd9a40056a83571bd5b9d1500db7061e) (e7f9957)
+- **web:** Show Usage and Vault inside Settings. [commit](https://github.com/n8n-io/nod/commit/e04d91c7b7dc66b37d2f011c1c6b7b6bac29b686) (e04d91c)
+- **web:** Save notification settings as soon as they change. [commit](https://github.com/n8n-io/nod/commit/ca1543e962fd35cb91a87d5badfa25f11ccc9d44) (ca1543e)
+- **web:** Theme as a settings row, quiet-hour times only when on, gray nav selection. [commit](https://github.com/n8n-io/nod/commit/b5cf52fec6fd82ec6a20d69706a895bacd647e18) (b5cf52f)
+- **web:** Give each Settings section its own page with labelled rows. [commit](https://github.com/n8n-io/nod/commit/07f0b305ff00e51ddf4600d7d9b973fa62d09d99) (07f0b30)
+- **web:** Open Settings as a dialog with a Cmd/Ctrl+comma shortcut. [commit](https://github.com/n8n-io/nod/commit/e173384788ec7a6645d3780b833ff0c89a580f7a) (e173384)
+
+### Fixes
+
+- **decisions:** Accept the v1 decisions endpoint in the OpenRouter catalog filter. [#2316](https://github.com/n8n-io/nod/pull/2316) (475d16a)
+- **runtime:** Keep scheduled runs quiet and restore first-day guidance. [#2309](https://github.com/n8n-io/nod/pull/2309) (00d67e8)
+- **browser:** Support bounded waitMs delays, function page.evaluate and browser\_run loop breaking. [#2306](https://github.com/n8n-io/nod/pull/2306) (2203a51)
+- **workspace:** Resolve bot workspace paths in share\_file/uploads and clarify path and artifact errors. [#2307](https://github.com/n8n-io/nod/pull/2307) (9e0acf6)
+- Load clay avatar styles from the app stylesheet. [commit](https://github.com/n8n-io/nod/commit/064c755a3cebad71cf65c27bfea85f791dae93c6) (064c755)
+- **web:** Ask before closing Settings with an unsaved Vault form. [commit](https://github.com/n8n-io/nod/commit/bb0fab4cedc0a7d9af45868493008adb8acaac40) (bb0fab4)
+- **web:** Vault split-view Escape and Quiet hours save ordering. [commit](https://github.com/n8n-io/nod/commit/b201150293dfa3f7cf39ae28aa97eb1e5756cc95) (b201150)
+- **web:** Address Settings dialog review. [commit](https://github.com/n8n-io/nod/commit/3b38b33c7e99625c3fd2dc7e6e3268541aebdcf4) (3b38b33)
+
+### Performance
+
+- **runtime:** Reduce repeated model input and simplify research helpers. [#2311](https://github.com/n8n-io/nod/pull/2311) (52b75f3)
+
+### Documentation
+
+- **landing:** Show the 3D Nod and crew in the share image. [#2322](https://github.com/n8n-io/nod/pull/2322) (d6540cf)
+- **landing:** Rebuild the landing page around multiple Nods. [#1949](https://github.com/n8n-io/nod/pull/1949) (1df5b75)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.17...d6540cff23b7a8a77081bf0fc6a4e36277045c40)
+
+<details>
+<summary>Build details</summary>
+
+Source: `d6540cff23b7a8a77081bf0fc6a4e36277045c40`
+Previous release: `nod-v0.10.17`
+
+</details>
+
+## 0.10.17 - 2026-12-15
+
+### Features
+
+- **models:** Let owners price OpenAI-compatible models for automatic preparation. [#2288](https://github.com/n8n-io/nod/pull/2288) (61c8fc6)
+- **chat:** Show running tasks on Nod's line with a badge on its avatar. [#2275](https://github.com/n8n-io/nod/pull/2275) (ccf8a0b)
+- **bots:** Keep the grey Charcoal, drop white and vary migrated characters. [commit](https://github.com/n8n-io/nod/commit/0ba34816d3fb8ae7d6cd07b33b1dba31d8bc681f) (0ba3481)
+- **bots:** Replace the clay avatars with folded-paper characters. [commit](https://github.com/n8n-io/nod/commit/870f417f9e9559e3ffafdad7aafa6fd3a686572c) (870f417)
+- **analytics:** Mark turns in a Nod's chat and count Nods created. [#2246](https://github.com/n8n-io/nod/pull/2246) (fbfeca9)
+
+### Fixes
+
+- **desktop:** Download dtc from the kernel.org CDN for Linux builds. [#2299](https://github.com/n8n-io/nod/pull/2299) (a2ef866)
+- **desktop:** Install the newest release when restarting to update. [#2300](https://github.com/n8n-io/nod/pull/2300) (6b15400)
+- **evals:** Harden hermetic egress blocking, settle polling, readability fixtures and judge framing. [#2290](https://github.com/n8n-io/nod/pull/2290) (c2c7aea)
+- **integrations:** Retry transient read-only 429/503 once and prevent web fallback escapes. [#2263](https://github.com/n8n-io/nod/pull/2263) (9aae70f)
+- **desktop:** Keep chat responsive and recover from startup failures. [commit](https://github.com/n8n-io/nod/commit/2946d5b39d43482e1e61f52d03f3877e1bb4f848) (2946d5b)
+- **runtime:** Distinguish Nod’s browser from view-only desktop browsers. [#2276](https://github.com/n8n-io/nod/pull/2276) (0848d4f)
+- **chat:** Send single-choice answers in one click. [#2264](https://github.com/n8n-io/nod/pull/2264) (3ff582d)
+- **bots:** Finish avatar changes while paused and check the shadow framebuffers. [commit](https://github.com/n8n-io/nod/commit/0df6f69ca36c266a53c30d398713a96142a6db74) (0df6f69)
+- Schedule follow-up for delegated work without a deadline. [#2267](https://github.com/n8n-io/nod/pull/2267) (f6b5391)
+- **bots:** Use the avatar fallback when the 2D canvas fails. [commit](https://github.com/n8n-io/nod/commit/3547f29e9c5c34b8876cf9c863de4b3b578c8571) (3547f29)
+- **bots:** Hide the intro parade when avatars can't draw. [commit](https://github.com/n8n-io/nod/commit/0b34adb60e7bb24313de1afcf2f13cb1f5da9a9a) (0b34adb)
+- **apps:** Recover MCP sign-in and check managed callback addresses. [#2262](https://github.com/n8n-io/nod/pull/2262) (1a263b2)
+- **browser:** Recover desktop startup, navigation and handoff input. [#2255](https://github.com/n8n-io/nod/pull/2255) (7a8cfc0)
+- **runtime:** Recover when a reply and summary share a timestamp. [#2249](https://github.com/n8n-io/nod/pull/2249) (1174980)
+
+### Performance
+
+- **proactivity:** Skip observer wakeups on routine work:tasks changes. [#2289](https://github.com/n8n-io/nod/pull/2289) (dee0874)
+- **runtime:** Reduce repeated input across chats, tasks and trust checks. [#2243](https://github.com/n8n-io/nod/pull/2243) (ad4ec7a)
+- **react:** Shrink startup downloads and let users type while chat loads. [#2244](https://github.com/n8n-io/nod/pull/2244) (9a6066a)
+
+<details>
+<summary>Maintenance (1 changes)</summary>
+
+- **desktop:** Verify avatar rendering in the Windows startup job. [#2270](https://github.com/n8n-io/nod/pull/2270) (f2f3618)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.16...a2ef86617cc0a4d56d87550f16c9e7a18fdb02a7)
+
+<details>
+<summary>Build details</summary>
+
+Source: `a2ef86617cc0a4d56d87550f16c9e7a18fdb02a7`
+Previous release: `nod-v0.10.16`
+
+</details>
+
+## 0.10.16 - 2026-12-14
+
+### Fixes
+
+- **bots:** Keep chat status, approvals and notifications in sync. [#2242](https://github.com/n8n-io/nod/pull/2242) (632137a)
+- **desktop:** Verify Windows PostgreSQL runtime files and improve 0xC0000135 diagnostics. [#2149](https://github.com/n8n-io/nod/pull/2149) (6cd4e57)
+- **computer-use:** Resolve macOS bundle IDs, surface permissions on inventory timeouts, and skip unnecessary window queries. [#2151](https://github.com/n8n-io/nod/pull/2151) (cf7df86)
+- **trust:** Clarify read-only query scope in trust check and add WhatsApp web-reply regression test. [#2150](https://github.com/n8n-io/nod/pull/2150) (b5a21be)
+- **whatsapp:** Stop two Nods from answering each other. [#2229](https://github.com/n8n-io/nod/pull/2229) (36e61cd)
+- **models:** Drop clear\_thinking context edits when Claude plan thinking is off. [#2227](https://github.com/n8n-io/nod/pull/2227) (f9afda4)
+
+### Performance
+
+- **runtime:** Cut token cost 32% and latency 33% via prompt cache unification, hybrid codemode, and tighter context. [#2224](https://github.com/n8n-io/nod/pull/2224) (fe1e059)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.15...fe1e05985011779fa87e73124dbfc7d42b2d42cc)
+
+<details>
+<summary>Build details</summary>
+
+Source: `fe1e05985011779fa87e73124dbfc7d42b2d42cc`
+Previous release: `nod-v0.10.15`
+
+</details>
+
+## 0.10.15 - 2026-12-12
+
+### Features
+
+- **bots:** Send a draft to another bot with one click. [#2169](https://github.com/n8n-io/nod/pull/2169) (eb8d0dd)
+- **bots:** Offer a new Nod's first ideas as a lettered question card. [#2165](https://github.com/n8n-io/nod/pull/2165) (fd52f6d)
+- **skills:** Let bots save and fix skills, and share fixes across chats. [#2170](https://github.com/n8n-io/nod/pull/2170) (a6d6e5b)
+
+### Fixes
+
+- **desktop:** Use isbinaryfile 5.0.7 when signing the Mac app. [#2177](https://github.com/n8n-io/nod/pull/2177) (c8a97f5)
+- **desktop:** Harden runtime cache repair and private computer recovery. [#2174](https://github.com/n8n-io/nod/pull/2174) (0cff86a)
+- **runtime,browser,skills:** Harden frame checks, preparation budget, skill curation and CLI discovery. [#2175](https://github.com/n8n-io/nod/pull/2175) (4a73332)
+- **bots,web:** Harden pass checks, bot streams, theme offers and clay init. [#2173](https://github.com/n8n-io/nod/pull/2173) (197b9a8)
+- **desktop:** Download a damaged saved runtime again during updates. [#2171](https://github.com/n8n-io/nod/pull/2171) (d386097)
+- **models:** Show connection problems in the list and explain server-set keys. [#2164](https://github.com/n8n-io/nod/pull/2164) (77fab1d)
+- **desktop:** Recover a private computer whose container engine fails after an unclean stop. [#2116](https://github.com/n8n-io/nod/pull/2116) (c2ad56c)
+- **runtime,browser,evals:** Resolve nightly capability eval failures. [#2143](https://github.com/n8n-io/nod/pull/2143) (4369bb1)
+- **models:** Find Claude Code in npm and Node version manager folders. [#2145](https://github.com/n8n-io/nod/pull/2145) (274b929)
+- **desktop:** Make clay avatar WebGL init non-blocking and precompute fits. [#2140](https://github.com/n8n-io/nod/pull/2140) (94a1028)
+- **bots:** Save a picked answer choice in the bot's own chat. [#2137](https://github.com/n8n-io/nod/pull/2137) (229df7d)
+- **proactivity:** Keep check-ins paused after a preparation refusal and cap their output. [#2142](https://github.com/n8n-io/nod/pull/2142) (f5be4de)
+- **integrations,approvals:** Recover inactive accounts, isolate tool search errors, and pass verified MCP details to trust. [#2139](https://github.com/n8n-io/nod/pull/2139) (6ef4527)
+- **bots:** Route bot card replies, isolate bot streams, and support attaching artifacts to bots. [#2138](https://github.com/n8n-io/nod/pull/2138) (00a3381)
+- **bots:** Allow bot workspace commands in docker proxy and readable staged files. [#2136](https://github.com/n8n-io/nod/pull/2136) (b75a6e0)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.14...c8a97f57a3b44e6c765a32b10fcfdfeef961c427)
+
+<details>
+<summary>Build details</summary>
+
+Source: `c8a97f57a3b44e6c765a32b10fcfdfeef961c427`
+Previous release: `nod-v0.10.14`
+
+</details>
+
+## 0.10.14 - 2026-12-11
+
+### Features
+
+- **bots:** Color each bot's chat by its avatar. [#2123](https://github.com/n8n-io/nod/pull/2123) (a56ec55)
+
+### Fixes
+
+- **models:** Run a fresh Claude login when reconnecting a Claude plan. [#2129](https://github.com/n8n-io/nod/pull/2129) (280cc45)
+- Name each model's account in the bot picker and record why Claude plan sign-in fails. [#2128](https://github.com/n8n-io/nod/pull/2128) (d0bd463)
+- **bots:** Read skills without offering save or patch in bot chats. [#2127](https://github.com/n8n-io/nod/pull/2127) (1d842bf)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.13...280cc45150a478983dbe671180406061d5e3a7c5)
+
+<details>
+<summary>Build details</summary>
+
+Source: `280cc45150a478983dbe671180406061d5e3a7c5`
+Previous release: `nod-v0.10.13`
+
+</details>
+
+## 0.10.13 - 2026-12-10
+
+### Fixes
+
+- Keep the desktop session on helper chats and offer Claude sign-in when adding a connection. [#2117](https://github.com/n8n-io/nod/pull/2117) (ff5e631)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.12...ff5e631e101d03e9cff9b2111fd3a91cb2080c7c)
+
+<details>
+<summary>Build details</summary>
+
+Source: `ff5e631e101d03e9cff9b2111fd3a91cb2080c7c`
+Previous release: `nod-v0.10.12`
+
+</details>
+
+## 0.10.12 - 2026-12-10
+
+### Features
+
+- **analytics:** Record skill types, sources, refusals and update checks. [#2115](https://github.com/n8n-io/nod/pull/2115) (09fd4f1)
+- **bots:** Helpers with their own chats, memory and folders. [#1526](https://github.com/n8n-io/nod/pull/1526) (53e22c9)
+- **memory:** Let the owner add, import and archive skills in Settings. [#1952](https://github.com/n8n-io/nod/pull/1952) (68e0f98)
+- **memory:** Save a learned skill when the owner asks. [#1940](https://github.com/n8n-io/nod/pull/1940) (e0862a6)
+- **nod:** Answer what Nod can do with a short, accurate list. [#2109](https://github.com/n8n-io/nod/pull/2109) (e5a0098)
+- **models:** One model setting for schedules and work Nod starts on its own. [#2090](https://github.com/n8n-io/nod/pull/2090) (fe05403)
+- **models:** Connect Claude plans through the local Claude Code CLI. [#1951](https://github.com/n8n-io/nod/pull/1951) (1039ab1)
+
+### Fixes
+
+- **feedback:** Skip one-character secrets in report redaction. [#2097](https://github.com/n8n-io/nod/pull/2097) (f7f42b2)
+- **build:** Time out stalled apt fetches so retries start. [#2079](https://github.com/n8n-io/nod/pull/2079) (acf4cb5)
+- **tests:** Send the handoff paste event in the same task as Cmd+V. [#2111](https://github.com/n8n-io/nod/pull/2111) (cdbc2c8)
+- **schedules:** Show the sleep note on Scheduled only in the desktop app. [#1913](https://github.com/n8n-io/nod/pull/1913) (842ec00)
+- **channels:** Keep relative paths that contain Nod page names in chat-app text. [#1906](https://github.com/n8n-io/nod/pull/1906) (0954371)
+- **runtime:** Tell follow-ups from repeated checks in schedule offers. [#2081](https://github.com/n8n-io/nod/pull/2081) (23b3df8)
+- **speech:** Send no audio when no voice speaks the reply's language. [#1990](https://github.com/n8n-io/nod/pull/1990) (8d69e2d)
+
+### Performance
+
+- Lazy-load heavy providers, trim engine footprint, and optimize hot paths. [#2091](https://github.com/n8n-io/nod/pull/2091) (3295f24)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.11...09fd4f19d1b644c4dd9183b0fdf90340c3394ae8)
+
+<details>
+<summary>Build details</summary>
+
+Source: `09fd4f19d1b644c4dd9183b0fdf90340c3394ae8`
+Previous release: `nod-v0.10.11`
+
+</details>
+
+## 0.10.11 - 2026-12-09
+
+### Features
+
+- **apps:** Use a connected app before the website for the owner's accounts. [#1996](https://github.com/n8n-io/nod/pull/1996) (3283c17)
+- **schedules:** Show the expected cost of one run. [#1995](https://github.com/n8n-io/nod/pull/1995) (1367e8c)
+- **schedules:** Plain schedule approvals that save the schedule only. [#1994](https://github.com/n8n-io/nod/pull/1994) (8a7aff8)
+- **chat:** Quieter schedule confirmations and clearer failure notices. [#1992](https://github.com/n8n-io/nod/pull/1992) (cb77d5f)
+
+### Fixes
+
+- **evals:** Grade finance-sheet totals by the dates the sheet shows. [#1804](https://github.com/n8n-io/nod/pull/1804) (2e1f6ec)
+- **thread:** Stop retrying unclassified model errors and skipped turns. [#2059](https://github.com/n8n-io/nod/pull/2059) (6ee926d)
+- Connectors, browser & stability batch (14 bug fixes). [#1999](https://github.com/n8n-io/nod/pull/1999) (f919808)
+- **workspace,desktop:** Teardown SIGKILL race, Windows host paths, NSIS rollback, and Docker daemon recovery. [#1998](https://github.com/n8n-io/nod/pull/1998) (d2e1ee7)
+- **chat:** No return pill after opening a notification. [#2058](https://github.com/n8n-io/nod/pull/2058) (47fc36f)
+- **web:** Fix facts card overflow, multiline wrapping, failed status, and hover underline. [#1997](https://github.com/n8n-io/nod/pull/1997) (9c45a51)
+- **onboarding:** Write first-week ideas in the chat's language. [#1982](https://github.com/n8n-io/nod/pull/1982) (16ae0b3)
+- **web:** Show right-to-left text in the right direction. [#1984](https://github.com/n8n-io/nod/pull/1984) (7d6d79f)
+- **web:** Clean up facts presentation cards and visual-replies rules. [#1991](https://github.com/n8n-io/nod/pull/1991) (15c2536)
+- **runtime:** Add keep-out requests to the keep-out list, not standing rules. [#1983](https://github.com/n8n-io/nod/pull/1983) (2705430)
+
+<details>
+<summary>Maintenance (3 changes)</summary>
+
+- **web:** Build the remaining menus, pickers and controls on Base UI. [#2062](https://github.com/n8n-io/nod/pull/2062) (fd6cd2f)
+- **web:** Replace Radix with Base UI. [#1947](https://github.com/n8n-io/nod/pull/1947) (eaf1142)
+- **browser:** Wait for the step 2 frame before clicking its button. [#2061](https://github.com/n8n-io/nod/pull/2061) (6edc29c)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.10...f0eb06fc2664d0a9e66c860c44c5997dbced0f98)
+
+<details>
+<summary>Build details</summary>
+
+Source: `f0eb06fc2664d0a9e66c860c44c5997dbced0f98`
+Previous release: `nod-v0.10.10`
+
+</details>
+
+## 0.10.10 - 2026-12-08
+
+### Features
+
+- **desktop:** Record the WSL error code of failures after Welcome. [#1977](https://github.com/n8n-io/nod/pull/1977) (32d026a)
+- **web:** Type and scroll in the browser handoff on touch screens. [#1702](https://github.com/n8n-io/nod/pull/1702) (bc76edd)
+
+### Fixes
+
+- **desktop:** Explain a WSL access-denied error from its package step. [#1976](https://github.com/n8n-io/nod/pull/1976) (a3543d0)
+- **desktop:** Stop offering Install WSL when WSL times out. [#1974](https://github.com/n8n-io/nod/pull/1974) (429f7b5)
+- **desktop:** Offer Install WSL again right after a failed WSL install. [#1973](https://github.com/n8n-io/nod/pull/1973) (78e2aaa)
+- **apps:** Show the time and Ray ID when the firewall blocks a file upload. [#1972](https://github.com/n8n-io/nod/pull/1972) (eb14867)
+- **models:** Name per-minute quota limits and the provider's retry delay. [#1963](https://github.com/n8n-io/nod/pull/1963) (5efa54b)
+- **runtime:** Treat model sign-in failures as model connection failures. [#1962](https://github.com/n8n-io/nod/pull/1962) (2aae2ac)
+- **desktop:** Stop offering Install WSL when the hypervisor is still missing after a restart. [#1961](https://github.com/n8n-io/nod/pull/1961) (e123fb0)
+- **channels:** Accept the first WhatsApp message after pairing. [#1762](https://github.com/n8n-io/nod/pull/1762) (fed7e0c)
+- **providers:** Normalize outgoing tool schemas for strict providers. [#1876](https://github.com/n8n-io/nod/pull/1876) (0ca541b)
+- **memory:** Clear the sent-memory record when a session starts fresh. [#1900](https://github.com/n8n-io/nod/pull/1900) (b66141b)
+- **chat:** Name date, flight numbers and return in picked options. [#1914](https://github.com/n8n-io/nod/pull/1914) (7aae13a)
+- **tasks:** Show open tasks that aren't running on the Scheduled page. [#1904](https://github.com/n8n-io/nod/pull/1904) (22a4ce0)
+- **web:** Drop loaded older artifacts when the first page moves. [#1911](https://github.com/n8n-io/nod/pull/1911) (b97c2ee)
+- **runtime:** Allow tool\_search after handing work to a task. [#1901](https://github.com/n8n-io/nod/pull/1901) (9830227)
+- **schedules:** Deliver scheduled results that mention a no\_reply@ address. [#1910](https://github.com/n8n-io/nod/pull/1910) (c4e2df8)
+- **chat:** Keep route dates and duration in item card text. [#1907](https://github.com/n8n-io/nod/pull/1907) (0a7eb2a)
+- **runtime:** Ask a task for its result when it only listed tasks. [#1902](https://github.com/n8n-io/nod/pull/1902) (e7a7134)
+- **artifacts:** Offer another download format only for files Nod can convert. [#1881](https://github.com/n8n-io/nod/pull/1881) (013f1bc)
+- **artifacts:** Read page titles as HTML so entities and long titles show correctly. [#1880](https://github.com/n8n-io/nod/pull/1880) (ebb67f8)
+- **schedules:** Ignore the hidden first morning brief in the sleep reminder. [#1915](https://github.com/n8n-io/nod/pull/1915) (bb9efd6)
+- **telegram:** Number choice buttons and cut them on whole characters. [#1909](https://github.com/n8n-io/nod/pull/1909) (b9ea020)
+- **browser:** Prevent duplicate paste fallback and preserve partial-load reopens. [commit](https://github.com/n8n-io/nod/commit/1d7fbc8010c707363f53bb5cea9fddf083e482bf) (1d7fbc8)
+- **chat:** Address DevHub review findings on voice routing, Opus padding, memoization, and docs. [commit](https://github.com/n8n-io/nod/commit/15240316a375b4c944d5425e3e442647e8ae01e4) (1524031)
+- **sandbox:** Preserve request error detail and test request bounds. [commit](https://github.com/n8n-io/nod/commit/13d179705f2893ec8741fd24805ca25953cf12aa) (13d1797)
+- **browser:** Harden handoff reconnect, paste, task browser persistence, and reply guard. [commit](https://github.com/n8n-io/nod/commit/701ccb29435ab5e64f948c94c24ec3a792e0c51b) (701ccb2)
+- **chat:** Encode Telegram voice as OGG/Opus, add desktop recovery, and stabilize message renders. [commit](https://github.com/n8n-io/nod/commit/abf9609811dc924ed65ec8489e43e19ad7d0577b) (abf9609)
+- **sandbox:** Add Windows transport grace and surface supervisor errors. [commit](https://github.com/n8n-io/nod/commit/0de8288544f569ad0837213911c88e035d9130ad) (0de8288)
+- **desktop:** Tell chat to restart once WSL is installed and send the WSL error code. [#1939](https://github.com/n8n-io/nod/pull/1939) (c4431ff)
+- **models:** Wait for the setup check and offer a model that answers. [#1934](https://github.com/n8n-io/nod/pull/1934) (0c77712)
+- **schedules:** Fail the run when a refused scheduled read is not retried. [commit](https://github.com/n8n-io/nod/commit/01a52a6b124d02560c9bbdeccde4659926505d29) (01a52a6)
+- **schedules:** Gate the scheduled read retry on a connection-service code and an independent read-only check. [commit](https://github.com/n8n-io/nod/commit/b216e356d9a9042bf2377de243de64c6b2644383) (b216e35)
+- **schedules:** Retry a refused scheduled read once after a short random wait. [commit](https://github.com/n8n-io/nod/commit/54ceb690318debd920c0ed5e46f2e8ba51d75166) (54ceb69)
+- **integrations:** Keep requests sent during a connection service pause from growing it. [commit](https://github.com/n8n-io/nod/commit/d58b77666c73940a45da23114ab720e5a80c0986) (d58b776)
+- **runtime:** Offer scheduleCompleted only in background runs. [commit](https://github.com/n8n-io/nod/commit/80744b78c8707fbf981543db8b3045acbb171516) (80744b7)
+- **integrations:** Name the connection service reason when it refuses an app request or tool search. [commit](https://github.com/n8n-io/nod/commit/ddeddc35dcda62d939cd1024029d9f246807f738) (ddeddc3)
+- **schedules:** Fail a scheduled run when the connection service refuses a sent read or tool search. [commit](https://github.com/n8n-io/nod/commit/55ed8fcd815584cd29017c046926a453eba4075b) (55ed8fc)
+- **tests:** Wait for the painted popup frame in the OAuth handoff test. [#1917](https://github.com/n8n-io/nod/pull/1917) (00e4727)
+- **schedules:** Refuse a plain final reply after an unresolved refusal. [commit](https://github.com/n8n-io/nod/commit/4e990f8d694a24164347811cc63e06ad804f896c) (4e990f8)
+- **schedules:** Verify fallbacks and report refused runs once. [commit](https://github.com/n8n-io/nod/commit/715d94388dff4b7e305ef94a85f9c4e45bcbc902) (715d943)
+- **schedules:** Record unresolved app read failures. [commit](https://github.com/n8n-io/nod/commit/b4ae4bf6597c4fd285352368ae7624c329d0a32b) (b4ae4bf)
+
+### Performance
+
+- **desktop:** Add low-memory local computer and browser tier for \<= 8 GB hosts. [#1857](https://github.com/n8n-io/nod/pull/1857) (0355691)
+
+<details>
+<summary>Maintenance (1 changes)</summary>
+
+- **schedules:** A refused scheduled write is sent once and never retried. [commit](https://github.com/n8n-io/nod/commit/6861907811beff355f6fc68f1bb089a66ed8f56e) (6861907)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.9...32d026a8ca4e6d6ea90a0110404a7c6e069a6a66)
+
+<details>
+<summary>Build details</summary>
+
+Source: `32d026a8ca4e6d6ea90a0110404a7c6e069a6a66`
+Previous release: `nod-v0.10.9`
+
+</details>
+
+## 0.10.9 - 2026-12-06
+
+### Features
+
+- **evals:** Add median cost per scenario to the run summary. [#1870](https://github.com/n8n-io/nod/pull/1870) (eb59bce)
+- **artifacts:** Keep every shared file in Artifacts, with types, sorting and more download formats. [#1517](https://github.com/n8n-io/nod/pull/1517) (1ea7083)
+- **artifacts:** Designed HTML pages with versions, an Artifacts library and export. [#1502](https://github.com/n8n-io/nod/pull/1502) (8fa4290)
+- **evals:** First message asking for another language gets it and a first task. [#1860](https://github.com/n8n-io/nod/pull/1860) (99a496f)
+- **evals:** Efficiency trap battery, comparison guards and OpenAI cancellation estimates. [#1842](https://github.com/n8n-io/nod/pull/1842) (5252a3c)
+
+### Fixes
+
+- **runtime:** Keep task hand-off work in the task and ask silent tasks once. [#1866](https://github.com/n8n-io/nod/pull/1866) (1161339)
+- **evals:** Read card text and task replies in memory checks. [#1872](https://github.com/n8n-io/nod/pull/1872) (aec7b93)
+- **memory:** Save stated facts and learned skills without being asked. [#1877](https://github.com/n8n-io/nod/pull/1877) (af65bb9)
+- **tasks:** Scheduled page shows schedules first, without running tasks. [#1871](https://github.com/n8n-io/nod/pull/1871) (7553ae9)
+- **threads:** Hide a chat request from background work while its task runs. [#1831](https://github.com/n8n-io/nod/pull/1831) (0dc861a)
+- **browser:** Follow OAuth popups and resize handoff viewports on desktop. [#1869](https://github.com/n8n-io/nod/pull/1869) (f22e0b6)
+- **runtime:** Scope sent-memory records per runtime and commit on completion. [commit](https://github.com/n8n-io/nod/commit/574f085a996d86e48c5bce5f2675483bb6f5a2dc) (574f085)
+- **runtime:** Drop the sent-memory record on failed and automatic turns. [commit](https://github.com/n8n-io/nod/commit/6df5c864af14ac8995bab344e9c8a4772d64a481) (6df5c86)
+- **runtime:** Key remembered facts by their full content. [commit](https://github.com/n8n-io/nod/commit/e01b83ddcca91c326072976c8d36dcfb3d45e0a8) (e01b83d)
+- **runtime:** Clear the sent-memory record when the session is compacted. [commit](https://github.com/n8n-io/nod/commit/3c1d16eb8f26fdf2afb60f508effa73a2fa75dcd) (3c1d16e)
+- **runtime:** Keep scheduled and proactive turns out of the sent-memory record. [commit](https://github.com/n8n-io/nod/commit/9d45d46df6ba5566b580ca7de15b774c98b6cfa9) (9d45d46)
+- **language:** Let a running task follow the owner's latest message language. [#1839](https://github.com/n8n-io/nod/pull/1839) (8a9824b)
+- **proactivity:** Tell owners about new changes their rule asks for, and repair stale evals. [#1838](https://github.com/n8n-io/nod/pull/1838) (34d7c62)
+- **evals:** Check the turn that does the work after a task hand-off. [#1861](https://github.com/n8n-io/nod/pull/1861) (d8ded15)
+- **runtime:** A first message that only sets the language also gets a first task. [#1862](https://github.com/n8n-io/nod/pull/1862) (976efc7)
+- **models:** Read Bifrost prices the way Bifrost does. [#1823](https://github.com/n8n-io/nod/pull/1823) (9ffcd82)
+- **schedules:** Plan the first morning brief only when a model is connected. [#1852](https://github.com/n8n-io/nod/pull/1852) (b593563)
+
+### Performance
+
+- **runtime:** Send memory evidence a resumed conversation has not already seen. [commit](https://github.com/n8n-io/nod/commit/c4c0c3ae72bd8ca88812f64abf4b6895b1058a4d) (c4c0c3a)
+
+### Documentation
+
+- **evals:** List the three memory evidence scenarios and update the suite size. [commit](https://github.com/n8n-io/nod/commit/6112b87c631b4a88c1f3b8142590b5bcd6a8a9b7) (6112b87)
+
+<details>
+<summary>Maintenance (12 changes)</summary>
+
+- **evals:** Tighten the dentist, coffee, date and fact checks in the memory scenarios. [commit](https://github.com/n8n-io/nod/commit/a6957efb9bdf088f6ace00da10848d0d89557206) (a6957ef)
+- **evals:** Grant one resend per attributed compaction and skip the dedupe check when nothing was saved. [commit](https://github.com/n8n-io/nod/commit/f47132ed08ab1c4acd4ad6e8adae67c9e8c35ec2) (f47132e)
+- **evals:** Fail the gap scenario when nothing is deduplicated and tie each allowed resend to a compaction. [commit](https://github.com/n8n-io/nod/commit/c2b6d8fd304a4429558bdde1c011867a123153c4) (c2b6d8f)
+- **runtime:** Fold the memory resend tests into the agent-guard tests. [commit](https://github.com/n8n-io/nod/commit/bfb5389afa681ac6550a65b714760c26b9cf9ab1) (bfb5389)
+- **evals:** Check the weekday 08:00 schedule and fail on an unreadable memory block. [commit](https://github.com/n8n-io/nod/commit/1cefac119a88ebdfbd10369e3989f7cafe558acd) (1cefac1)
+- **evals:** Allow one memory resend per compaction in the mixed-day repeat check. [commit](https://github.com/n8n-io/nod/commit/12d0a98b934b0d3dc951597ddb1e8036eda591c5) (12d0a98)
+- **evals:** Add a compressed day of mixed requests that checks recall and repeated memory evidence. [commit](https://github.com/n8n-io/nod/commit/79f3fc2aa4948461da2572c1265727845bd83b82) (79f3fc2)
+- **runtime:** Cover each field of a remembered fact changing. [commit](https://github.com/n8n-io/nod/commit/8d7dc1234273f1282a92da477020bac6520a4f9b) (8d7dc12)
+- **evals:** Keep receipt totals out of the generated report values. [commit](https://github.com/n8n-io/nod/commit/a3e5ba317aad5bd97d9ab2d62c899be3e2e467c5) (a3e5ba3)
+- **runtime:** Cover memory dedupe across resumed, compact, scheduled and proactive turns. [commit](https://github.com/n8n-io/nod/commit/d82284c5f0b2032799d3578d19f3a036cb73f53c) (d82284c)
+- **evals:** Add a recall, correct and forget scenario with a long gap between turns. [commit](https://github.com/n8n-io/nod/commit/5c62a5945fe73ab979bcf1508b1fdde67f05d067) (5c62a59)
+- **evals:** Add a multi-turn scenario that fails when memory evidence is re-sent. [commit](https://github.com/n8n-io/nod/commit/bb8494afff3d852a5f26ab099428ea5c9eac828e) (bb8494a)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.8...116133938f00d54f1c31665d6cf0918078749297)
+
+<details>
+<summary>Build details</summary>
+
+Source: `116133938f00d54f1c31665d6cf0918078749297`
+Previous release: `nod-v0.10.8`
+
+</details>
+
+## 0.10.8 - 2026-12-03
+
+### Features
+
+- **tasks,sidebar:** Clarify task states with jump-to-finish and add More assistants card. [commit](https://github.com/n8n-io/nod/commit/bfd28c093a823df5a3a58f713e7631ffd5c5f7f2) (bfd28c0)
+- **chat:** Move card picking to ask\_user and unify choice card styling. [commit](https://github.com/n8n-io/nod/commit/ed21912bfec467cc753ab21951cc7b59caeffb78) (ed21912)
+
+### Fixes
+
+- **schedules:** Share run columns and session joins in latestRunsBySchedule. [commit](https://github.com/n8n-io/nod/commit/040232420e6dc3d16eec24685208db03065576ae) (0402324)
+- **schedules:** Anchor quiet nudge decline check and restore ownerBrowser lifecycle. [commit](https://github.com/n8n-io/nod/commit/5d0ca8c79039c958db8011390cfa88ebec19eca3) (5d0ca8c)
+- **schedules:** Mark runs quiet only when no session turn delivered a message. [commit](https://github.com/n8n-io/nod/commit/8c972391b49cb782dcfa05f816735420a4268849) (8c97239)
+- **schedules:** Resolve PR review edge cases for nudges, leases, telemetry and browser reconnect. [commit](https://github.com/n8n-io/nod/commit/6beb0c10e6f914a3d80a54495e6a50d5fedc6746) (6beb0c1)
+- **tests:** Handle scheduled runtime nudges and harden browser crash recovery. [commit](https://github.com/n8n-io/nod/commit/5cdc800879883c612ffa140b2bbb6b16b7836bdc) (5cdc800)
+- **schedules:** Deliver plain-text scheduled runs and prevent false turn interruptions. [commit](https://github.com/n8n-io/nod/commit/eedee11480e2db6cdd5388d00603fdd7494dae64) (eedee11)
+- **prompt:** Restore the approval instruction shortened in #1700. [#1834](https://github.com/n8n-io/nod/pull/1834) (b4d19fa)
+- **tasks,sidebar:** Scope done tasks, persist finish message id, and fix CI/review findings. [commit](https://github.com/n8n-io/nod/commit/03d1c904828117f47ff3c02fb1d0ca2f79d080a3) (03d1c90)
+- **evals:** Count a task's start message as the acknowledgement. [#1820](https://github.com/n8n-io/nod/pull/1820) (68e2a82)
+- **analytics:** Report turns that only start a task as task\_started (LAB-3349). [#1731](https://github.com/n8n-io/nod/pull/1731) (2ec5c7f)
+- **usage:** Keep OpenRouter's billed cost when it differs from the catalog. [#1811](https://github.com/n8n-io/nod/pull/1811) (a0b61bc)
+- **desktop:** Keep the update notice dismissable and readable after a failed retry. [#1816](https://github.com/n8n-io/nod/pull/1816) (1c6c70a)
+- **analytics:** Give native desktop captures device and OS context. [#1805](https://github.com/n8n-io/nod/pull/1805) (d441e49)
+- **providers:** Enforce stream silence, channel, trust and container-browser deadlines. [#1752](https://github.com/n8n-io/nod/pull/1752) (1533a1d)
+- **server:** Thread transaction clients, move file and OAuth I/O out of transactions and sweep stranded queued turns. [#1751](https://github.com/n8n-io/nod/pull/1751) (e5f7e55)
+- **arch:** Enforce cycle, vendor SDK and env AST boundaries. [#1750](https://github.com/n8n-io/nod/pull/1750) (2ca7c85)
+
+### Performance
+
+- Optimize server queries, response compression, bundle splitting, and stream rendering. [commit](https://github.com/n8n-io/nod/commit/de31f65d08805bf15b9c905c760e9b593aaec60f) (de31f65)
+- **web:** Split secondary pages into async chunks, cache composer Markdown and harden SSE. [#1754](https://github.com/n8n-io/nod/pull/1754) (397d885)
+- **server:** Add hot-path SQL indexes and GIN history pushdown. [#1753](https://github.com/n8n-io/nod/pull/1753) (5a47a30)
+
+<details>
+<summary>Maintenance (2 changes)</summary>
+
+- Disable Cubic reviews in repository config. [commit](https://github.com/n8n-io/nod/commit/d22eeb860c452ac8c0844434da4122be08fe3f23) (d22eeb8)
+- **server:** Extract approval target checks and turn-manage, and harden desktop wake. [#1755](https://github.com/n8n-io/nod/pull/1755) (c9dd5d9)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.7...36dc0c2577ff651aeb0b866cc94ff6cc4d5ffea2)
+
+<details>
+<summary>Build details</summary>
+
+Source: `36dc0c2577ff651aeb0b866cc94ff6cc4d5ffea2`
+Previous release: `nod-v0.10.7`
+
+</details>
+
+## 0.10.7 - 2026-12-02
+
+### Features
+
+- **schedules:** Remind desktop owners once that schedules need this computer awake. [#1799](https://github.com/n8n-io/nod/pull/1799) (baaf0af)
+- **schedules:** Send one morning brief the day after the first app connects. [#1776](https://github.com/n8n-io/nod/pull/1776) (25eecc3)
+- **models:** Connect a Bifrost gateway with model prices. [#1769](https://github.com/n8n-io/nod/pull/1769) (fcd09ab)
+- **onboarding:** Offer untried ideas after a quiet session and after Gmail is connected later. [#1738](https://github.com/n8n-io/nod/pull/1738) (80dd69f)
+
+### Fixes
+
+- **whatsapp:** Make linking reliable and the connect flow clear. [#1802](https://github.com/n8n-io/nod/pull/1802) (7539e18)
+- **channels:** Send Nod's messages to a chat app as soon as it is paired. [#1801](https://github.com/n8n-io/nod/pull/1801) (043146f)
+- **chat:** Keep a dropped card's content and name every card problem at once. [#1788](https://github.com/n8n-io/nod/pull/1788) (d1e8cfe)
+- **chat:** Show models the card schema and record why send\_message fails (LAB-3348). [#1732](https://github.com/n8n-io/nod/pull/1732) (6bfefb0)
+- **schedules:** Say why a scheduled run stopped partway. [#1800](https://github.com/n8n-io/nod/pull/1800) (f538ae5)
+- Tighten schedule offers and repair the happy-path evals. [#1789](https://github.com/n8n-io/nod/pull/1789) (d767f47)
+- **channels:** Remove Telegram approval buttons once they are answered. [#1798](https://github.com/n8n-io/nod/pull/1798) (0072000)
+- **whatsapp:** Keep a linked device when WhatsApp can't be reached for five minutes. [#1797](https://github.com/n8n-io/nod/pull/1797) (3858916)
+- **tasks:** Close a task a scheduled run opens when the run ends. [#1792](https://github.com/n8n-io/nod/pull/1792) (fe3e0e6)
+- **landing:** Load the Baumer uniwidth fonts instead of the variable files. [#1791](https://github.com/n8n-io/nod/pull/1791) (0c4312d)
+- **evals:** Let the discovery draft cases answer the offer question. [#1782](https://github.com/n8n-io/nod/pull/1782) (81b9a1e)
+- **schedules:** Wait until the computer has stayed awake before starting a due run. [#1749](https://github.com/n8n-io/nod/pull/1749) (d651cfb)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.6...7539e1834292a3eed78fd952db2e0104aadc30f2)
+
+<details>
+<summary>Build details</summary>
+
+Source: `7539e1834292a3eed78fd952db2e0104aadc30f2`
+Previous release: `nod-v0.10.6`
+
+</details>
+
+## 0.10.6 - 2026-12-01
+
+### Fixes
+
+- **whatsapp:** Connect with WhatsApp's current web version. [#1744](https://github.com/n8n-io/nod/pull/1744) (4f06c87)
+- **browser:** Judge closed tabs by the browser and re-mask a page that navigated mid-pass. [#1736](https://github.com/n8n-io/nod/pull/1736) (651f0bb)
+- **tests:** Remove four causes of flaky CI failures. [#1734](https://github.com/n8n-io/nod/pull/1734) (546c500)
+- Override raw-body to 4.0.0. [#1673](https://github.com/n8n-io/nod/pull/1673) (e81c3ce)
+
+<details>
+<summary>Maintenance (5 changes)</summary>
+
+- **deps-dev:** Bump @electron/osx-sign from 2.7.1 to 2.7.2 in /desktop. [#1687](https://github.com/n8n-io/nod/pull/1687) (4ee28af)
+- **deps-dev:** Bump electron from 44.9.3 to 45.5.0 in /desktop. [#1688](https://github.com/n8n-io/nod/pull/1688) (217bb68)
+- **deps:** Bump the docs group across 1 directory with 2 updates. [#1686](https://github.com/n8n-io/nod/pull/1686) (e5bc012)
+- **deps:** Bump actions/download-artifact from 4.1.8 to 8.0.2. [#1685](https://github.com/n8n-io/nod/pull/1685) (56c02b3)
+- **deps:** Bump the actions group with 2 updates. [#1684](https://github.com/n8n-io/nod/pull/1684) (7a04c2c)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.10.5...4f06c87443c26becb6c451b1d4825c1a8426a062)
+
+<details>
+<summary>Build details</summary>
+
+Source: `4f06c87443c26becb6c451b1d4825c1a8426a062`
+Previous release: `nod-v0.10.5`
+
+</details>
+
 ## 0.10.5 - 2026-11-30
 
 ### Features

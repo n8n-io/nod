@@ -44,21 +44,46 @@ export interface DiscoveredTransport {
     signal?: AbortSignal,
   ): Promise<unknown>;
 }
-import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
-import type {
-  OAuthClientInformationMixed,
-  OAuthTokens,
-} from '@modelcontextprotocol/sdk/shared/auth.js';
+export interface DiscoveredOAuthTokens {
+  access_token: string;
+  token_type: string;
+  expires_in?: number;
+  scope?: string;
+  refresh_token?: string;
+  [key: string]: unknown;
+}
+
+export interface DiscoveredOAuthServerMetadata {
+  issuer: string;
+  authorization_response_iss_parameter_supported?: boolean;
+}
+
+export interface DiscoveredOAuthDiscovery {
+  authorizationServerUrl: string;
+  resourceMetadataUrl?: string;
+  resourceMetadata?: Record<string, unknown>;
+  authorizationServerMetadata?: DiscoveredOAuthServerMetadata;
+}
 
 export type DiscoveredOAuthState = {
   redirectUri: string;
   scope?: string;
-  clientInformation?: OAuthClientInformationMixed;
-  tokens?: OAuthTokens;
+  clientInformation?: { client_id: string; [key: string]: unknown };
+  tokens?: DiscoveredOAuthTokens;
   expiresAt?: number;
   verifier?: string;
-  discovery?: OAuthDiscoveryState;
+  discovery?: DiscoveredOAuthDiscovery;
 };
+
+export function publicClientMetadata(redirectUri: string) {
+  return {
+    client_name: 'Nod',
+    redirect_uris: [redirectUri],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  };
+}
 
 export interface DiscoveredOAuth {
   begin(
@@ -67,7 +92,8 @@ export interface DiscoveredOAuth {
     state: string,
     scope?: string,
     clientId?: string,
-    metadata?: AppOAuthMetadata,
+    source?:
+      { kind: 'http'; metadata?: AppOAuthMetadata } | { kind: 'mcp'; clientMetadataUrl?: string },
   ): Promise<{ url: string; saved: DiscoveredOAuthState }>;
   finish(
     endpoint: string,

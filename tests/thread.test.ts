@@ -30,6 +30,7 @@ import {
   ModelRequestError,
   InvalidToolCallsError,
   OutputLimitError,
+  PreparationLimitError,
   ToolFailureError,
   type RuntimeContext,
   type RuntimeResult,
@@ -40,6 +41,7 @@ import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/objec
 import { createAgentRuntime, webTarget } from '../src/runtime/index.ts';
 import { compactOwnerContext, firstInstruction, ownerContext } from '../src/runtime/prompt.ts';
 import { createPreferencesStore } from '../src/server/preferences.ts';
+import { createCommunication } from '../src/server/communication.ts';
 import type { ThreadDependencies } from '../src/server/thread.ts';
 import type {
   Artifact,
@@ -435,6 +437,10 @@ test(
     const discarded: string[] = [];
     const planInputs: Array<{ owner: string; input: object }> = [];
     let planAnswer: (owner: string) => unknown = () => null;
+    let followAnswer: unknown = { offer: null };
+    const followInputs: object[] = [];
+    let languageAnswer: unknown = null;
+    const languageInputs: object[] = [];
     let planGate: Promise<void> | undefined;
     const suggestionApps = new Map<string, Connection[]>();
     const onboardingFor = (
@@ -452,6 +458,14 @@ test(
             return configured();
           },
           curate: async ({ task, input }) => {
+            if (task === 'ideas' && 'conversationLanguage' in input) {
+              languageInputs.push(structuredClone(input));
+              return languageAnswer;
+            }
+            if (task === 'ideas') {
+              followInputs.push(structuredClone(input));
+              return followAnswer;
+            }
             assert.equal(task, 'plan');
             planInputs.push({ owner, input: structuredClone(input) });
             await planGate;
@@ -499,7 +513,13 @@ test(
       });
     const onboarding = onboardingFor(ownerId);
     await onboarding.initialize();
+    const accountSession = createAccountSession({
+      accounts,
+      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
+      start: () => onboarding.complete(),
+    });
     const app = await createApp({
+      accountSession,
       speech,
       verification,
       analytics: captureAnalytics,
@@ -520,11 +540,6 @@ test(
     personal.registerRoutes(app);
     tasks.registerRoutes(app);
     vault.registerRoutes(app);
-    createAccountSession({
-      accounts,
-      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-      start: () => onboarding.complete(),
-    }).register(app);
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
@@ -599,9 +614,11 @@ test(
     let beforeRuntimeFailure = async (_context: RuntimeContext) => {};
     let presentInterruption: NonNullable<ThreadDependencies['present']> = async () =>
       interruptedText;
+    let shouldSkipTurn: (sourceId: string) => Promise<boolean> | boolean = () => false;
     const dependencies: ThreadDependencies = {
       browserStep: async () => 'run',
       taskChecks: (threadId) => tasks.resumeDue(threadId),
+      skipTurn: async (sourceId) => Boolean(await shouldSkipTurn(sourceId)),
       analytics: captureAnalytics,
       currentModel: () => ({
         provider: 'compatible',
@@ -2184,15 +2201,28 @@ test(
           const savedTask = randomUUID();
           const taskTurn = randomUUID();
           const anchor = randomUUID();
+          const schedule = randomUUID();
           t.after(async () => {
             await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [savedTask]);
             await db.pool.query('DELETE FROM tasks WHERE id=$1', [savedTask]);
             await db.pool.query('DELETE FROM messages WHERE reply_to_message_id=$1', [anchor]);
             await db.pool.query('DELETE FROM messages WHERE id=$1', [anchor]);
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [schedule]);
+            await db.pool.query('DELETE FROM schedules WHERE id=$1', [schedule]);
           });
           await db.pool.query(
             "INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,started_at) VALUES($1,'local-development',$3,'user','Do not repeat','running',false,now()),($2,'local-development',$3,'schedule','Do not repeat quietly','running',true,now())",
             [foreground, background, threadId],
+          );
+          await db.pool.query(
+            `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+             VALUES($1,$2,'Restart schedule fixture','Do not repeat quietly','0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+            [schedule, ownerId],
+          );
+          await db.pool.query(
+            `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+             VALUES($1,$2,$3,0,$4,'Restart schedule fixture',$5,now(),'Europe/Lisbon')`,
+            [randomUUID(), ownerId, schedule, randomUUID(), background],
           );
           await db.pool.query(
             "INSERT INTO messages(id,owner_id,thread_id,role,text) VALUES($1,$2,$3,'assistant','Saved task fixture')",
@@ -2252,6 +2282,17 @@ test(
           assert.deepEqual(await interruptedReplies(background), [
             { text: interruptedText, thread_id: threadId },
           ]);
+          const restartNotice = (
+            await db.pool.query(
+              "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant'",
+              [background],
+            )
+          ).rows[0]?.presentation;
+          assert.equal(restartNotice?.type, 'schedule-run');
+          assert.equal(restartNotice?.scheduleId, schedule);
+          assert.equal(restartNotice?.outcome, 'failed');
+          assert.ok(String(restartNotice?.reason ?? '').trim());
+          assert.equal(restartNotice?.link, undefined);
           assert.deepEqual(await interruptedReplies(taskTurn), [
             { text: interruptedText, thread_id: threadId },
           ]);
@@ -2908,6 +2949,94 @@ test(
         }
       });
 
+      await t.test('a running task reads the language of newer finished chat only', async (t) => {
+        await waitFor(settledThread);
+        const previousObserver = inspectObserver;
+        const prompt = 'Vergleiche bitte die synthetischen Preise für die Sprachprüfung.';
+        const later = 'Which synthetic newsletter name fits the language check?';
+        const pending = 'Synthetic pending request for the language check.';
+        const seen: Array<string | undefined> = [];
+        const written: Array<{
+          languageContext: {
+            conversationLanguage?: { owner?: { text: string } };
+            userMessages: Array<{ text: string }>;
+          };
+        }> = [];
+        const writer = createCommunication({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, input) => {
+            written.push(structuredClone(input) as (typeof written)[number]);
+            return { text: 'Synthetic notice.' };
+          },
+        });
+        let taskTurn = '';
+        let resume!: () => void;
+        const resumed = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        inspectObserver = async (context) => {
+          if (context.prompt !== prompt) return;
+          if (!context.taskContext) {
+            await context.task!({
+              action: 'start',
+              title: 'Synthetic language check',
+              message: 'Ich vergleiche die synthetischen Preise.',
+              doneWhen: 'Synthetic prices compared',
+              now: 'Comparing synthetic prices',
+            });
+            return { status: 'succeeded' };
+          }
+          taskTurn = context.turnId;
+          seen.push(context.conversationLanguage?.owner?.text);
+          await resumed;
+          seen.push((await context.currentLanguage!()).owner?.text);
+          await writer.present(
+            threadId,
+            { kind: 'media_failure', reason: 'text_too_long' },
+            undefined,
+            context.turnId,
+          );
+          await context.task!({
+            action: 'finish',
+            id: context.taskContext.id,
+            status: 'done',
+            result: 'Synthetic prices compared.',
+          });
+          return { status: 'succeeded' };
+        };
+        block(pending);
+        t.after(() => {
+          inspectObserver = previousObserver;
+          resume();
+          release(pending);
+        });
+        const request = await thread.submitUserMessage(prompt);
+        await waitFor(settled(request.turnId));
+        await waitFor(() => seen.length === 1);
+        const finished = await thread.submitUserMessage(later);
+        await waitFor(settled(finished.turnId));
+        const active = await thread.submitUserMessage(pending);
+        await waitFor(() => Boolean(ran(active.turnId)));
+        resume();
+        await waitFor(() => seen.length === 2);
+        release(pending);
+        await waitFor(settled(active.turnId));
+        await waitFor(settled(taskTurn));
+        await waitFor(
+          async () =>
+            !(
+              await db.pool.query(
+                `SELECT 1 FROM ${bossSchema}.job WHERE name='thread-drain' AND state<>'completed'`,
+              )
+            ).rowCount,
+        );
+        assert.deepEqual(seen, [prompt, later]);
+        assert.equal(written[0]?.languageContext.conversationLanguage?.owner?.text, later);
+        assert.equal(written[0]?.languageContext.userMessages.at(-1)?.text, later);
+        assert.ok(!written[0]?.languageContext.userMessages.some((m) => m.text === pending));
+      });
+
       await t.test('a failed task check enqueue keeps its planned time', async (t) => {
         await waitFor(settledThread);
         const previousChecks = dependencies.taskChecks;
@@ -3397,6 +3526,7 @@ test(
             ],
             [{ kind: 'tools_unsupported', status: 99400 }, { failure_class: 'tools_unsupported' }],
             [undefined, { failure_class: 'unknown' }],
+            [{ kind: 'preparation_limit' }, { failure_reason: 'preparation_limit' }],
           ] as const;
           for (const [index, [failure, expected]] of failures.entries()) {
             const prompt = `Synthetic analytics model failure ${index}`;
@@ -3533,7 +3663,7 @@ test(
             }
           };
           const start = await thread.submitUserMessage('Synthetic owner task creation');
-          await completed(start.turnId, 'immediate', true, 'no_reply');
+          await completed(start.turnId, 'immediate', true, 'task_started');
           const taskTurn = async (messageId: string) =>
             (
               await db.pool.query<{ id: string }>(
@@ -4192,6 +4322,508 @@ test(
         },
       );
 
+      await t.test('a scheduled run cut off partway says why and offers Run now', async (t) => {
+        await waitFor(settledThread);
+        const scheduleId = randomUUID();
+        const stranded = randomUUID();
+        const desktopBefore = dependencies.desktopRuntime;
+        dependencies.desktopRuntime = true;
+        t.after(async () => {
+          dependencies.desktopRuntime = desktopBefore;
+          release('cut-off asleep fixture');
+          await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [scheduleId]);
+          await db.pool.query('DELETE FROM schedules WHERE id=$1', [scheduleId]);
+        });
+        await db.pool.query(
+          `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+           VALUES($1,$2,'cut-off fixture','cut-off fixture','0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+          [scheduleId, ownerId],
+        );
+        const recordRun = (turnId: string) =>
+          db.pool.query(
+            `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+             VALUES($1,$2,$3,0,$4,'cut-off fixture',$5,now(),'Europe/Lisbon')`,
+            [randomUUID(), ownerId, scheduleId, randomUUID(), turnId],
+          );
+        const notice = async (turnId: string) => {
+          await waitFor(settled(turnId));
+          const shown = async () =>
+            (
+              await db.pool.query(
+                "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant'",
+                [turnId],
+              )
+            ).rows as Array<{ presentation: Record<string, unknown> | null }>;
+          await waitFor(async () => (await shown()).length === 1);
+          const [{ presentation }] = (await shown()) as [{ presentation: Record<string, unknown> }];
+          assert.equal(presentation?.type, 'schedule-run');
+          assert.equal(presentation?.scheduleId, scheduleId);
+          assert.equal(presentation?.outcome, 'failed');
+          assert.ok(String(presentation?.reason ?? '').trim());
+          return { reason: presentation?.reason, link: presentation?.link };
+        };
+
+        block('cut-off asleep fixture');
+        const asleep = await thread.enqueueTurn('cut-off asleep fixture', {
+          source: 'schedule',
+          sourceId: `schedule:${scheduleId}:${randomUUID()}`,
+          background: true,
+        });
+        await recordRun(asleep);
+        await waitFor(() => Boolean(ran(asleep)));
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,started_at) VALUES($1,$2,$3,'schedule','cut-off stranded fixture','running',true,now())",
+          [stranded, ownerId, threadId],
+        );
+        await recordRun(stranded);
+        await db.pool.query(
+          "UPDATE turns SET lease_expires_at=now()-interval '1 second',fence_token=fence_token+1 WHERE id=ANY($1::uuid[])",
+          [[asleep, stranded]],
+        );
+        await thread.sweepExpiredTurns({ desktop: true });
+
+        const paused = await notice(asleep);
+        const restarted = await notice(stranded);
+        assert.equal(await turnStatus(asleep), 'failed');
+        assert.equal(paused.link, 'server');
+        assert.equal(restarted.link, undefined);
+        assert.notEqual(paused.reason, restarted.reason);
+      });
+
+      await t.test(
+        'scheduled runs deliver plain-text briefings, keep watch checks quiet, and survive transient retries and sleep lease expiry without interrupted telemetry',
+        async (t) => {
+          await waitFor(settledThread);
+          const created: string[] = [];
+          const previousObserver = inspectObserver;
+          const scheduleRuntime = createAgentRuntime({
+            agent: {
+              open: async (input) => ({
+                resumed: false,
+                abort() {},
+                dispose() {},
+                async prompt(instruction) {
+                  if (
+                    instruction.includes('plain-text-briefing-fixture') ||
+                    instruction.includes('quiet-watch-schedule-fixture')
+                  ) {
+                    await input.tools
+                      .find((tool) => tool.name === 'task')!
+                      .execute({
+                        action: 'start',
+                        title: 'Scheduled check',
+                        message: 'Checking for updates.',
+                        doneWhen: 'The scheduled check is complete.',
+                      });
+                  }
+                  if (instruction.includes('plain-text-briefing-fixture')) {
+                    input.onEvent({ type: 'message_start' });
+                    input.onEvent({
+                      type: 'text_delta',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({
+                      type: 'final',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({ type: 'message_end', status: 'succeeded' });
+                    return;
+                  }
+                  if (instruction.includes('You ended this scheduled run with plain text')) {
+                    input.onEvent({ type: 'message_start' });
+                    input.onEvent({
+                      type: 'text_delta',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({
+                      type: 'final',
+                      text: 'Synthetic morning briefing: two items due today.',
+                    });
+                    input.onEvent({ type: 'message_end', status: 'succeeded' });
+                    return;
+                  }
+                  input.onEvent({ type: 'message_start' });
+                  input.onEvent({ type: 'final', text: 'NO_REPLY' });
+                  input.onEvent({ type: 'message_end', status: 'succeeded' });
+                },
+              }),
+              dispose() {},
+            },
+            computer: fakeComputer(),
+            workspace: fakeWorkspace(),
+          });
+          t.after(async () => {
+            inspectObserver = previousObserver;
+            await scheduleRuntime.dispose();
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=ANY($1::uuid[])', [
+              created,
+            ]);
+            await db.pool.query('DELETE FROM schedules WHERE id=ANY($1::uuid[])', [created]);
+          });
+
+          const enqueueScheduled = async (title: string, prompt: string) =>
+            transaction(async (client) => {
+              const scheduleId = randomUUID();
+              const runId = randomUUID();
+              created.push(scheduleId);
+              await client.query(
+                `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,next_run_at)
+                 VALUES($1,$2,$3,$4,'0 8 * * *','Europe/Lisbon',now()+interval '1 day')`,
+                [scheduleId, ownerId, title, prompt],
+              );
+              const turnId = await thread.enqueueTurn(prompt, {
+                source: 'schedule',
+                sourceId: `schedule:${scheduleId}:${randomUUID()}`,
+                background: true,
+                client,
+              });
+              await client.query(
+                `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone)
+                 VALUES($1,$2,$3,0,$4,$5,$6,now(),'Europe/Lisbon')`,
+                [runId, ownerId, scheduleId, randomUUID(), title, turnId],
+              );
+              return { scheduleId, runId, turnId };
+            }, db.pool);
+
+          let transientAttempts = 0;
+          let sleepEntered!: () => void;
+          const enteredSleep = new Promise<void>((resolve) => {
+            sleepEntered = resolve;
+          });
+          let wakeSleep!: () => void;
+          const releaseSleep = new Promise<void>((resolve) => {
+            wakeSleep = resolve;
+          });
+
+          inspectObserver = async (context) => {
+            if (
+              context.prompt === 'plain-text-briefing-fixture' ||
+              context.prompt === 'quiet-watch-schedule-fixture'
+            ) {
+              assert.equal(context.scheduledRun, true);
+              return scheduleRuntime.runTurn(context);
+            }
+            if (context.prompt === 'transient-schedule-retry-fixture') {
+              transientAttempts++;
+              if (transientAttempts === 1)
+                throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                  failure: { kind: 'rate_limited', status: 429 },
+                });
+              await context.reply('Synthetic briefing after transient retry.');
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === 'quota-schedule-no-retry-fixture')
+              throw Object.assign(new ModelRequestError('Synthetic quota exhausted'), {
+                failure: { kind: 'quota_exhausted', status: 429 },
+              });
+            if (context.prompt === 'unknown-schedule-no-retry-fixture')
+              throw new ModelRequestError('Automatic requests to this model are paused.');
+            if (context.prompt === 'skipped-event-no-retry-fixture') {
+              shouldSkipTurn = (sourceId) => sourceId.startsWith('proactivity:');
+              throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                failure: { kind: 'rate_limited', status: 429 },
+              });
+            }
+            if (context.prompt === 'skip-turn-error-event-fixture') {
+              shouldSkipTurn = async () => {
+                throw new Error('Synthetic skipTurn read failure');
+              };
+              throw Object.assign(new ModelRequestError('Synthetic upstream 429'), {
+                failure: { kind: 'rate_limited', status: 429 },
+              });
+            }
+            if (context.prompt === 'sleep-wake-schedule-fixture') {
+              sleepEntered();
+              await releaseSleep;
+              await context.reply('Synthetic briefing delivered after wake.');
+              return { status: 'succeeded' };
+            }
+            return undefined;
+          };
+
+          const briefing = await enqueueScheduled(
+            'Morning briefing',
+            'plain-text-briefing-fixture',
+          );
+          const watch = await enqueueScheduled('Quiet watch', 'quiet-watch-schedule-fixture');
+          await waitFor(settled(briefing.turnId));
+          await waitFor(settled(watch.turnId));
+          const scheduledTasks = await db.pool.query(
+            `SELECT turn_id FROM tasks WHERE owner_id=$1 AND turn_id=ANY($2::uuid[]) AND message_id IS NULL`,
+            [ownerId, [briefing.turnId, watch.turnId]],
+          );
+          assert.deepEqual(
+            scheduledTasks.rows.map((row) => row.turn_id).sort(),
+            [briefing.turnId, watch.turnId].sort(),
+          );
+          const scheduledMessages = await db.pool.query(
+            `SELECT turn_id, text FROM messages WHERE owner_id=$1 AND turn_id=ANY($2::uuid[]) AND role='assistant'`,
+            [ownerId, [briefing.turnId, watch.turnId]],
+          );
+          assert.deepEqual(scheduledMessages.rows, [
+            { turn_id: briefing.turnId, text: 'Synthetic morning briefing: two items due today.' },
+          ]);
+          const historyResponse = await request('GET', '/api/schedule-runs?limit=20');
+          assert.equal(historyResponse.statusCode, 200, historyResponse.body);
+          const historyRuns = historyResponse.json<{
+            runs: Array<{
+              id: string;
+              status: string;
+              messageId: string | null;
+              messagePreview: string | null;
+              messageText: string | null;
+              quiet?: boolean;
+            }>;
+          }>().runs;
+          const briefingRun = historyRuns.find((entry) => entry.id === briefing.runId);
+          assert.equal(briefingRun?.status, 'succeeded');
+          assert.ok(briefingRun?.messageId);
+          assert.equal(briefingRun?.quiet, false);
+          assert.equal(
+            briefingRun?.messageText,
+            'Synthetic morning briefing: two items due today.',
+          );
+          const watchRun = historyRuns.find((entry) => entry.id === watch.runId);
+          assert.equal(watchRun?.status, 'succeeded');
+          assert.equal(watchRun?.messageId, null);
+          assert.equal(watchRun?.messageText, null);
+          assert.equal(watchRun?.quiet, true);
+          await db.pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [
+            briefingRun!.messageId,
+          ]);
+          const hiddenHistory = (await request('GET', '/api/schedule-runs?limit=20'))
+            .json<{ runs: Array<{ id: string; messageId: string | null; quiet?: boolean }> }>()
+            .runs.find((entry) => entry.id === briefing.runId);
+          assert.equal(hiddenHistory?.messageId, null);
+          assert.equal(hiddenHistory?.quiet, false);
+          const listed = (await request('GET', '/api/schedules')).json<
+            Array<{
+              id: string;
+              lastRun: { id: string; messageId: string | null; quiet?: boolean } | null;
+            }>
+          >();
+          assert.equal(
+            listed.find((entry) => entry.id === briefing.scheduleId)?.lastRun?.quiet,
+            false,
+          );
+          assert.equal(listed.find((entry) => entry.id === watch.scheduleId)?.lastRun?.quiet, true);
+          await db.pool.query('UPDATE messages SET hidden_at=NULL WHERE id=$1', [
+            briefingRun!.messageId,
+          ]);
+
+          const beforeAnalytics = analyticsEvents.length;
+          const retried = await enqueueScheduled(
+            'Transient retry briefing',
+            'transient-schedule-retry-fixture',
+          );
+          await waitFor(settled(retried.turnId));
+          assert.equal(transientAttempts, 2);
+          assert.equal(await turnStatus(retried.turnId), 'succeeded');
+          assert.equal(
+            (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [retried.turnId]))
+              .rows[0]?.retry_count,
+            1,
+          );
+          const retryWindowStarts = analyticsEvents
+            .slice(beforeAnalytics)
+            .filter(
+              (event) =>
+                event.event === 'turn_started' && event.properties.work_type === 'scheduled',
+            );
+          const retryWindowEvents = analyticsEvents
+            .slice(beforeAnalytics)
+            .filter(
+              (event) =>
+                event.event === 'turn_completed' && event.properties.work_type === 'scheduled',
+            );
+          assert.equal(retryWindowStarts.length, retryWindowEvents.length);
+          assert.equal(
+            retryWindowEvents.some((event) => event.properties.outcome === 'interrupted'),
+            false,
+          );
+          assert.deepEqual(
+            retryWindowEvents.map((event) => event.properties.outcome),
+            ['retried', 'succeeded'],
+          );
+          assert.equal(
+            retryWindowEvents.find(
+              (event) => event.properties.run_id === analyticsRuns.get(retried.turnId),
+            )?.properties.outcome,
+            'succeeded',
+          );
+
+          const quota = await enqueueScheduled(
+            'Quota exhausted schedule',
+            'quota-schedule-no-retry-fixture',
+          );
+          await waitFor(settled(quota.turnId));
+          assert.equal(await turnStatus(quota.turnId), 'failed');
+          assert.equal(
+            (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [quota.turnId]))
+              .rows[0]?.retry_count,
+            0,
+          );
+
+          const unknownFailure = await enqueueScheduled(
+            'Unknown failure schedule',
+            'unknown-schedule-no-retry-fixture',
+          );
+          await waitFor(settled(unknownFailure.turnId));
+          await waitFor(() =>
+            analyticsEvents.some(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(unknownFailure.turnId),
+            ),
+          );
+          assert.equal(await turnStatus(unknownFailure.turnId), 'failed');
+          assert.equal(
+            (
+              await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [
+                unknownFailure.turnId,
+              ])
+            ).rows[0]?.retry_count,
+            0,
+          );
+          assert.deepEqual(
+            analyticsEvents
+              .filter(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(unknownFailure.turnId),
+              )
+              .map((event) => event.properties.outcome),
+            ['failed'],
+          );
+
+          try {
+            const proactiveTurnId = await thread.enqueueTurn('skipped-event-no-retry-fixture', {
+              source: 'event',
+              sourceId: `proactivity:${randomUUID()}`,
+              background: true,
+            });
+            await waitFor(settled(proactiveTurnId));
+            await waitFor(() =>
+              analyticsEvents.some(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(proactiveTurnId),
+              ),
+            );
+            assert.equal(await turnStatus(proactiveTurnId), 'failed');
+            assert.equal(
+              (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [proactiveTurnId]))
+                .rows[0]?.retry_count,
+              0,
+            );
+            assert.deepEqual(
+              analyticsEvents
+                .filter(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(proactiveTurnId),
+                )
+                .map((event) => event.properties.outcome),
+              ['failed'],
+            );
+          } finally {
+            shouldSkipTurn = () => false;
+          }
+
+          try {
+            const skipErrorTurnId = await thread.enqueueTurn('skip-turn-error-event-fixture', {
+              source: 'event',
+              sourceId: `proactivity:${randomUUID()}`,
+              background: true,
+            });
+            await waitFor(settled(skipErrorTurnId));
+            await waitFor(() =>
+              analyticsEvents.some(
+                (event) =>
+                  event.event === 'turn_completed' &&
+                  event.properties.run_id === analyticsRuns.get(skipErrorTurnId),
+              ),
+            );
+            assert.equal(await turnStatus(skipErrorTurnId), 'failed');
+            assert.equal(
+              (await db.pool.query('SELECT retry_count FROM turns WHERE id=$1', [skipErrorTurnId]))
+                .rows[0]?.retry_count,
+              0,
+            );
+            assert.deepEqual(
+              analyticsEvents
+                .filter(
+                  (event) =>
+                    event.event === 'turn_completed' &&
+                    event.properties.run_id === analyticsRuns.get(skipErrorTurnId),
+                )
+                .map((event) => event.properties.outcome),
+              ['failed'],
+            );
+          } finally {
+            shouldSkipTurn = () => false;
+          }
+
+          const sleeping = await enqueueScheduled(
+            'Sleep wake schedule',
+            'sleep-wake-schedule-fixture',
+          );
+          await enteredSleep;
+          const beforeSleepAnalytics = analyticsEvents.length;
+          const orphanTurnId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status,background,started_at,lease_expires_at,fence_token)
+             VALUES($1,$2,$3,$1,'schedule','orphan-crashed-turn','running',true,now()-interval '5 minutes',now()-interval '2 minutes',1)`,
+            [orphanTurnId, ownerId, threadId],
+          );
+          await db.pool.query(
+            "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
+            [sleeping.turnId],
+          );
+          const swept = await thread.sweepExpiredTurns({ present: presentInterruption });
+          assert.equal(swept, 1);
+          assert.equal(await turnStatus(orphanTurnId), 'failed');
+          assert.equal(await turnStatus(sleeping.turnId), 'running');
+          assert.equal(
+            (
+              await db.pool.query<{ renewed: boolean }>(
+                'SELECT lease_expires_at>now() AS renewed FROM turns WHERE id=$1',
+                [sleeping.turnId],
+              )
+            ).rows[0]?.renewed,
+            true,
+          );
+          await db.pool.query(
+            "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
+            [sleeping.turnId],
+          );
+          wakeSleep();
+          await waitFor(settled(sleeping.turnId));
+          assert.equal(await turnStatus(sleeping.turnId), 'succeeded');
+          assert.equal(
+            analyticsEvents
+              .slice(beforeSleepAnalytics)
+              .some(
+                (event) =>
+                  event.event === 'turn_completed' && event.properties.outcome === 'interrupted',
+              ),
+            false,
+          );
+          assert.deepEqual(
+            (
+              await db.pool.query(
+                "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'",
+                [sleeping.turnId],
+              )
+            ).rows.map((row) => row.text),
+            ['Synthetic briefing delivered after wake.'],
+          );
+          await db.pool.query('DELETE FROM turn_events WHERE turn_id=$1', [orphanTurnId]);
+          await db.pool.query('DELETE FROM messages WHERE turn_id=$1', [orphanTurnId]);
+          await db.pool.query('DELETE FROM turns WHERE id=$1', [orphanTurnId]);
+        },
+      );
+
       await t.test(
         'an uploaded attachment stays in the thread workspace for later turns',
         async () => {
@@ -4528,6 +5160,7 @@ test(
             assert.equal((await request('POST', '/api/thread/stop')).statusCode, 200);
             const later = await thread.submitUserMessage('stop-race-delete');
             await waitFor(settled(later.turnId));
+            globalThis.gc?.();
             releaseReview();
             const answered = await late;
             assert.equal(await turnStatus(answered.turnId), 'cancelled');
@@ -4736,32 +5369,36 @@ test(
           await waitFor(settled(waiting.turnId));
           const before = (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0]
             .n;
+          const saved = async () =>
+            (
+              await db.pool.query(
+                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE (response - ARRAY['threadId', 'turnId', 'messageId'])::text LIKE '%7392%'",
+              )
+            ).rowCount;
+          const savedBefore = await saved();
           transcript = '7392';
           chatReady = false;
           try {
             const message = {
               threadId,
-              clientMessageId: randomUUID(),
+              clientMessageId: '73920000-0000-4000-8000-000000000001',
             };
             const accepted = await sendAudio(
               message,
               Buffer.from('Synthetic private code recording'),
             );
             assert.equal(accepted.statusCode, 200, accepted.body);
-            assert.equal(accepted.json().verificationStatus, 'submitted');
+            const receipt = accepted.json();
+            assert.equal(receipt.threadId, threadId);
+            assert.equal(receipt.turnId, waiting.turnId);
+            assert.equal(receipt.messageId, message.clientMessageId);
+            assert.equal(receipt.verificationStatus, 'submitted');
             assert.equal(privateAudioCodes.at(-1), '7392');
             assert.equal(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,
               before,
             );
-            assert.equal(
-              (
-                await db.pool.query(
-                  "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
-                )
-              ).rowCount,
-              0,
-            );
+            assert.equal(await saved(), savedBefore);
             const calls = transcriptions.length;
             assert.deepEqual(
               (await sendAudio(message, Buffer.from('Synthetic private code recording'))).json(),
@@ -5128,9 +5765,27 @@ test(
             const followUpMessages = await assistantMessages(followUp.turnId);
             assert.equal(followUpMessages.length, 3);
             assert.equal(followUpMessages[2].reply_to_message_id, followUpMessages[0].id);
+            const readsOutsideTurnLock: boolean[] = [];
             dependencies.readArtifact = async (workspace, path) => {
               assert.equal(workspace, threadId);
               assert.equal(path, 'spoken-update.txt');
+              const probe = await admin.connect();
+              try {
+                await probe.query('BEGIN');
+                readsOutsideTurnLock.push(
+                  await probe
+                    .query(
+                      `SELECT id FROM ${schema}.turns WHERE status='running' FOR NO KEY UPDATE NOWAIT`,
+                    )
+                    .then(
+                      (result) => result.rowCount! > 0,
+                      () => false,
+                    ),
+                );
+                await probe.query('ROLLBACK');
+              } finally {
+                probe.release();
+              }
               return readFile(join(root, 'workspaces', workspace, path));
             };
             for (const mode of ['voice', 'always'] as const) {
@@ -5159,6 +5814,8 @@ test(
                 Buffer.from('Synthetic generated audio'),
               );
             }
+            assert.ok(readsOutsideTurnLock.length >= 2);
+            assert.ok(readsOutsideTurnLock.every(Boolean));
             synthesisError = new Error('Synthetic unavailable voice');
             const failure = await thread.submitUserMessage('audio-failure-fixture');
             await waitFor(settled(failure.turnId));
@@ -5189,6 +5846,36 @@ test(
           }
         },
       );
+      await t.test('a queued turn with no drain job runs after the queued-turn sweep', async () => {
+        const stranded = randomUUID();
+        const active = await thread.activeThread();
+        await db.pool.query(
+          `DELETE FROM ${bossSchema}.job WHERE name='thread-drain' AND data->>'threadId'=$1`,
+          [active.id],
+        );
+        await db.pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status) VALUES($1,$2,$3,$3,'user','audio-text-fixture','queued')",
+          [stranded, ownerId, active.id],
+        );
+        await delay(50);
+        assert.equal(await turnStatus(stranded), 'queued');
+        assert.equal(
+          (
+            await db.pool.query(
+              `SELECT 1 FROM ${bossSchema}.job WHERE name='thread-drain' AND data->>'threadId'=$1`,
+              [active.id],
+            )
+          ).rowCount,
+          0,
+        );
+        await createTriage({
+          signal: async () => {},
+          due: async () => {},
+          sweep: () => thread.sweepTurns(),
+        }).heartbeat();
+        await waitFor(settled(stranded));
+        assert.equal(await turnStatus(stranded), 'succeeded');
+      });
 
       await t.test(
         'Auto leaves spoken delivery to the agent while preserving conversation, ownership and stop',
@@ -5712,6 +6399,241 @@ test(
           dependencies.executeConfirmation = previousConfirmation;
         }
       });
+
+      await t.test(
+        'a bot chat runs in its own session and keeps its messages, owner words, approvals and stop to itself',
+        async () => {
+          await waitFor(settledThread);
+          const runTurn = dependencies.runTurn;
+          const contexts: RuntimeContext[] = [];
+          let releaseHeld!: () => void;
+          const held = new Promise<void>((resolve) => {
+            releaseHeld = resolve;
+          });
+          let releaseSteer!: () => void;
+          const steer = new Promise<void>((resolve) => {
+            releaseSteer = resolve;
+          });
+          const taken: string[] = [];
+          dependencies.runTurn = async (context) => {
+            contexts.push(context);
+            if (context.prompt === 'Synthetic bot steer') {
+              await steer;
+              taken.push(...(await context.takeMessages!()).map((message) => message.id));
+            }
+            if (context.prompt === 'Synthetic bot hold')
+              await Promise.race([
+                held,
+                new Promise((resolve) =>
+                  context.signal.addEventListener('abort', resolve, { once: true }),
+                ),
+              ]);
+            await context.reply(`Synthetic reply to ${context.prompt}`);
+            return { status: 'succeeded' };
+          };
+          const bot = randomUUID();
+          const created: string[] = [];
+          const { recentOwnerWords } = await import('../src/server/owner-instructions.ts');
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,avatar,model,uid) VALUES($1,$2,'Synthetic bot','Synthetic job','🧾','{"connectionId":"00000000-0000-4000-8000-000000000000","modelId":"synthetic","effort":"medium"}',100000)`,
+              [bot, ownerId],
+            );
+            const main = await thread.submitUserMessage('Synthetic main request');
+            created.push(main.turnId);
+            await waitFor(settled(main.turnId));
+            const chat = await thread.submitUserMessage('Synthetic bot request', [], {
+              botId: bot,
+            });
+            created.push(chat.turnId);
+            await waitFor(settled(chat.turnId));
+            const chatTurn = (
+              await db.pool.query('SELECT session_id,background FROM turns WHERE id=$1', [
+                chat.turnId,
+              ])
+            ).rows[0];
+            assert.equal(chatTurn.session_id, bot);
+            assert.equal(chatTurn.background, false);
+            const stamped = (
+              await db.pool.query(
+                'SELECT turn_id,role,bot_id FROM messages WHERE turn_id=ANY($1::uuid[]) ORDER BY created_at',
+                [[main.turnId, chat.turnId]],
+              )
+            ).rows;
+            assert.deepEqual(
+              stamped.map((row) => [row.turn_id === chat.turnId, row.role, row.bot_id]),
+              [
+                [false, 'user', null],
+                [false, 'assistant', null],
+                [true, 'user', bot],
+                [true, 'assistant', bot],
+              ],
+            );
+            const botContext = contexts.find((context) => context.turnId === chat.turnId)!;
+            assert.equal(botContext.sessionId, bot);
+            assert.equal(botContext.bot?.id, bot);
+            assert.ok(botContext.bots?.some((item) => item.id === bot));
+            assert.ok(!botContext.history.some((item) => item.text.includes('Synthetic main')));
+            const next = await thread.submitUserMessage('Synthetic second main request');
+            created.push(next.turnId);
+            await waitFor(settled(next.turnId));
+            const mainContext = contexts.find((context) => context.turnId === next.turnId)!;
+            assert.equal(mainContext.bot, undefined);
+            assert.ok(mainContext.history.some((item) => item.text === 'Synthetic main request'));
+            assert.ok(!mainContext.history.some((item) => item.text.includes('Synthetic bot')));
+            const botReply = stamped.length
+              ? (
+                  await db.pool.query(
+                    "SELECT id FROM messages WHERE turn_id=$1 AND role='assistant'",
+                    [chat.turnId],
+                  )
+                ).rows[0].id
+              : undefined;
+            await assert.rejects(
+              thread.submitUserMessage('Synthetic cross-chat reply', [], {
+                replyToMessageId: botReply,
+              }),
+              /another chat/,
+            );
+            const sharedClientMessageId = randomUUID();
+            const firstBotTurn = await thread.submitUserMessage('Synthetic shared id message', [], {
+              botId: bot,
+              clientMessageId: sharedClientMessageId,
+            });
+            created.push(firstBotTurn.turnId);
+            await waitFor(settled(firstBotTurn.turnId));
+            const sameBotRetry = await thread.submitUserMessage('Synthetic shared id message', [], {
+              botId: bot,
+              clientMessageId: sharedClientMessageId,
+            });
+            assert.equal(sameBotRetry.turnId, firstBotTurn.turnId);
+            assert.equal(sameBotRetry.messageId, firstBotTurn.messageId);
+            await assert.rejects(
+              thread.submitUserMessage('Synthetic shared id message', [], {
+                clientMessageId: sharedClientMessageId,
+              }),
+              (error: unknown) => (error as { statusCode?: number }).statusCode === 409,
+            );
+            const otherBot = randomUUID();
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,avatar,model,uid) VALUES($1,$2,'Synthetic second bot','Synthetic job','🧾','{"connectionId":"00000000-0000-4000-8000-000000000000","modelId":"synthetic","effort":"medium"}',100001)`,
+              [otherBot, ownerId],
+            );
+            try {
+              await assert.rejects(
+                thread.submitUserMessage('Synthetic shared id message', [], {
+                  botId: otherBot,
+                  clientMessageId: sharedClientMessageId,
+                }),
+                (error: unknown) => (error as { statusCode?: number }).statusCode === 409,
+              );
+            } finally {
+              await db.pool.query('UPDATE bots SET archived_at=now() WHERE id=$1', [otherBot]);
+            }
+            const botWords = await recentOwnerWords(
+              db.pool,
+              ownerId,
+              threadId,
+              [chat.messageId],
+              null,
+              chat.turnId,
+            );
+            const mainWords = await recentOwnerWords(
+              db.pool,
+              ownerId,
+              threadId,
+              [next.messageId],
+              null,
+              next.turnId,
+            );
+            const texts = (words: unknown) => JSON.stringify(words);
+            assert.match(texts(botWords), /Synthetic bot request/);
+            assert.doesNotMatch(texts(botWords), /Synthetic main request/);
+            assert.match(texts(mainWords), /Synthetic main request/);
+            assert.doesNotMatch(texts(mainWords), /Synthetic bot request/);
+
+            const scoped = await createApprovals(
+              async () => ({}),
+              undefined,
+              async (reply) => (reply === 'yes' ? true : undefined),
+              async () => 'Synthetic saved action confirmation.',
+            );
+            const approvalTurn = randomUUID();
+            created.push(approvalTurn);
+            const approvalAsk = randomUUID();
+            await db.pool.query(
+              `INSERT INTO turns(id,owner_id,thread_id,session_id,source,message_id,prompt,status,started_at)
+               VALUES($1,$2,$3,$4,'user',$5,'Synthetic bot approval','running',now())`,
+              [approvalTurn, ownerId, threadId, bot, approvalAsk],
+            );
+            await db.pool.query(
+              "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id) VALUES($1,$2,'user','Synthetic bot approval',$3,$4)",
+              [approvalAsk, ownerId, threadId, approvalTurn],
+            );
+            await scoped.request({ threadId, turnId: approvalTurn }, 'FIXTURE_WRITE', {});
+            await db.pool.query(
+              "UPDATE turns SET status='waiting',waiting_reason='approval' WHERE id=$1",
+              [approvalTurn],
+            );
+            const confirmation = (
+              await db.pool.query(
+                'SELECT m.bot_id FROM approvals a JOIN messages m ON m.id=a.confirmation_message_id WHERE a.turn_id=$1',
+                [approvalTurn],
+              )
+            ).rows[0];
+            assert.equal(confirmation.bot_id, bot);
+            assert.equal(
+              await scoped.chat.answer({ text: 'yes', channel: 'web', threadId }),
+              undefined,
+            );
+            assert.equal(
+              (await scoped.chat.answer({ text: 'yes', channel: 'web', threadId, botId: bot }))
+                ?.approved,
+              true,
+            );
+            await db.pool.query("UPDATE turns SET status='cancelled' WHERE id=$1", [approvalTurn]);
+
+            const steered = await thread.submitUserMessage('Synthetic bot steer', [], {
+              botId: bot,
+            });
+            created.push(steered.turnId);
+            await waitFor(() => contexts.some((context) => context.turnId === steered.turnId));
+            const follow = await thread.submitUserMessage('Synthetic bot follow-up', [], {
+              botId: bot,
+            });
+            const elsewhere = await thread.submitUserMessage('Synthetic main follow-up');
+            created.push(follow.turnId, elsewhere.turnId);
+            releaseSteer();
+            await waitFor(settled(steered.turnId));
+            await waitFor(settled(elsewhere.turnId));
+            assert.deepEqual(taken, [follow.messageId]);
+            assert.equal(await turnStatus(follow.turnId), 'succeeded');
+            assert.ok(!contexts.some((context) => context.turnId === follow.turnId));
+            assert.equal(
+              contexts.find((context) => context.turnId === elsewhere.turnId)?.sessionId,
+              threadId,
+            );
+
+            const hold = await thread.submitUserMessage('Synthetic bot hold', [], { botId: bot });
+            created.push(hold.turnId);
+            await waitFor(() => contexts.some((context) => context.turnId === hold.turnId));
+            await thread.stopThread();
+            assert.equal(await turnStatus(hold.turnId), 'running');
+            await thread.stopThread(undefined, { botId: bot });
+            await waitFor(settled(hold.turnId));
+            assert.equal(await turnStatus(hold.turnId), 'cancelled');
+          } finally {
+            releaseHeld();
+            releaseSteer();
+            dependencies.runTurn = runTurn;
+            await db.pool.query(
+              "UPDATE turns SET status='cancelled',finished_at=now() WHERE id=ANY($1::uuid[]) AND status IN ('queued','running','waiting')",
+              [created],
+            );
+            await db.pool.query('UPDATE bots SET archived_at=now() WHERE id=$1', [bot]);
+          }
+        },
+      );
 
       await t.test(
         'answer choices bind owned pending questions across sessions and reject stale or altered submissions',
@@ -6646,6 +7568,13 @@ test(
               [ownerId, beforeSetup],
             );
           assert.equal((await landing()).statusCode, 409);
+          const initialChat = (extra: { cookie?: string; 'x-nod-account'?: string } = {}) =>
+            app.inject({
+              method: 'GET',
+              url: '/api/session',
+              headers: { ...headers, 'x-nod-initial-state': 'chat', ...extra },
+            });
+          assert.equal((await initialChat()).json().initialState, undefined);
           const complete = () => request('PATCH', '/api/account', { onboardingCompleted: true });
           for (const response of await Promise.all([complete(), complete(), complete()]))
             assert.equal(response.statusCode, 200);
@@ -6707,6 +7636,22 @@ test(
             0,
           );
           assert.equal((await request('GET', '/api/state')).json().planningTasks, false);
+          for (const extra of [{ cookie: '' }, { 'x-nod-account': 'other-owner' }]) {
+            const denied = await initialChat(extra);
+            assert.equal(denied.statusCode, 401);
+            assert.equal(denied.json().initialState, undefined);
+          }
+          assert.equal((await request('GET', '/api/session')).json().initialState, undefined);
+          const startup = await initialChat();
+          assert.equal(startup.statusCode, 200);
+          const chat = startup.json().initialState;
+          assert.equal(chat.threadId, firstThreadId);
+          assert.deepEqual(
+            chat.messages
+              .filter((message: Message) => message.id === posted.rows[1].id)
+              .map((message: Message) => message.suggestions),
+            [posted.rows[1].suggestions],
+          );
           await onboarding.complete('Alex');
           await onboarding.delivered();
           assert.deepEqual(
@@ -7325,6 +8270,8 @@ test(
             analytics: captureAnalytics,
           });
           const title = 'Draft replies to the Juniper workshop thread';
+          const other = 'Summarize the Juniper channel every Friday';
+          const reply = 'Reply in the Juniper channel';
           const cards = (tasks: Array<Record<string, string>>) => ({
             intro: 'Choose a first task.',
             tasks: tasks.map((task): Record<string, string> => ({ id: randomUUID(), ...task })),
@@ -7343,6 +8290,7 @@ test(
               origin: 'learned',
             },
             { kind: 'ongoing', title, source: 'slack', origin: 'learned' },
+            { kind: 'ongoing', title: other, source: 'slack', origin: 'learned' },
             {
               kind: 'ongoing',
               title: 'Brief me on new email every morning',
@@ -7363,7 +8311,7 @@ test(
           const offerMessages = async () =>
             (
               await db.pool.query(
-                "SELECT text,suggestions,turn_id FROM messages WHERE owner_id=$1 AND thread_id=$2 AND suggestions->>'offer'='true'",
+                "SELECT text,suggestions,turn_id FROM messages WHERE owner_id=$1 AND thread_id=$2 AND suggestions->>'offer'='true' ORDER BY created_at,id",
                 [ownerId, (await thread.activeThread()).id],
               )
             ).rows;
@@ -7414,19 +8362,14 @@ test(
             ]);
           suggestionApps.set(ownerId, [slack, gmail]);
           try {
-            for (const mode of [
-              'wrote_again',
-              'started_card',
-              'cleared',
-              'nothing_prepared',
-              'unread_source',
-              'disconnected',
-              'telegram',
-            ]) {
+            for (const [mode, expected] of [
+              ['wrote_again', [title, reply]],
+              ['started_card', [other, reply]],
+              ['nothing_prepared', ['Brief me on my day every morning']],
+            ] as const) {
               const first = await fresh(
                 mode === 'nothing_prepared' ? generic : learned,
-                mode === 'started_card' ? title : mode === 'cleared' ? '/clear' : undefined,
-                mode === 'unread_source' ? ['gmail'] : undefined,
+                mode === 'started_card' ? title : undefined,
               );
               await quietFor(first.turnId);
               if (mode === 'wrote_again') {
@@ -7434,10 +8377,94 @@ test(
                 await waitFor(settled(again.turnId));
                 await quietFor(again.turnId);
               }
+              await offers.offer();
+              const sent = await offerMessages();
+              assert.deepEqual(
+                sent.map((message) =>
+                  message.suggestions.tasks.map((task: { title: string }) => task.title),
+                ),
+                [expected],
+                mode,
+              );
+              assert.equal(/Slack/.test(sent[0].text), mode !== 'nothing_prepared', mode);
+            }
+            assert.equal(
+              (await offerMessages())[0].text,
+              'I can also brief you on your day every morning. Want me to set it up?',
+            );
+            const french = await fresh(generic, 'Parle-moi toujours en français, s’il te plaît');
+            await quietFor(french.turnId);
+            const pitchFr =
+              'Je peux aussi te faire un point sur ta journée chaque matin. Tu veux que je le mette en place ?';
+            languageAnswer = {
+              intro: pitchFr,
+              items: [],
+              closing: null,
+              titles: ['Fais-moi un point sur ma journée chaque matin'],
+            };
+            await offers.offer();
+            languageAnswer = null;
+            const [translated] = await offerMessages();
+            assert.equal(translated.text, pitchFr);
+            assert.equal(translated.suggestions.intro, pitchFr);
+            assert.deepEqual(
+              translated.suggestions.tasks.map((task: { title: string; request?: string }) => [
+                task.title,
+                task.request,
+              ]),
+              [
+                [
+                  'Fais-moi un point sur ma journée chaque matin',
+                  'Brief me on my day every morning',
+                ],
+              ],
+            );
+            assert.match(JSON.stringify(languageInputs.at(-1)), /Parle-moi toujours en français/);
+            const again = await thread.submitUserMessage('Merci, je regarde ça plus tard');
+            await waitFor(settled(again.turnId));
+            await quietFor(again.turnId);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET offered_at=now()-interval '2 days' WHERE owner_id=$1",
+              [ownerId],
+            );
+            await offers.offer();
+            assert.equal((await offerMessages()).length, 1);
+            const withLink = await fresh(generic, 'Parle-moi toujours en français, s’il te plaît');
+            await quietFor(withLink.turnId);
+            languageAnswer = {
+              intro: 'Je peux aussi te faire un point chaque matin sur nod.example. Tu veux ?',
+              items: [],
+              closing: null,
+              titles: ['Fais-moi un point sur ma journée chaque matin'],
+            };
+            await offers.offer();
+            languageAnswer = null;
+            assert.equal(
+              (await offerMessages())[0].text,
+              'I can also brief you on your day every morning. Want me to set it up?',
+            );
+            for (const mode of [
+              'cleared',
+              'unread_source',
+              'disconnected',
+              'telegram',
+              'question',
+            ]) {
+              const first = await fresh(
+                learned,
+                mode === 'cleared' ? '/clear' : undefined,
+                mode === 'unread_source' ? ['gmail'] : undefined,
+              );
+              await quietFor(first.turnId);
               if (mode === 'telegram')
                 await db.pool.query("UPDATE turns SET channel='telegram' WHERE id=$1", [
                   first.turnId,
                 ]);
+              if (mode === 'question')
+                await db.pool.query(
+                  `INSERT INTO messages(id,owner_id,role,text,thread_id,answer_choices) VALUES($1,$2,'assistant','Synthetic question',$3,'{"multiple":false,"options":[]}')`,
+                  [randomUUID(), ownerId, first.threadId],
+                );
               suggestionApps.set(ownerId, mode === 'disconnected' ? [gmail] : [slack, gmail]);
               await offers.offer();
               assert.deepEqual(await offerMessages(), [], mode);
@@ -7447,10 +8474,17 @@ test(
             const eventsBefore = analyticsEvents.length;
             await offers.offer();
             assert.deepEqual(await offerMessages(), []);
-            await quietFor(first.turnId, '25 hours');
+            await quietFor(first.turnId);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET posted_at=now()-interval '8 days' WHERE owner_id=$1",
+              [ownerId],
+            );
             await offers.offer();
             assert.deepEqual(await offerMessages(), []);
-            await quietFor(first.turnId);
+            await db.pool.query(
+              'UPDATE onboarding_suggestions SET posted_at=now() WHERE owner_id=$1',
+              [ownerId],
+            );
             quiet = true;
             await offers.offer();
             quiet = false;
@@ -7497,7 +8531,7 @@ test(
             assert.equal(offered[0].suggestions.offer, true);
             assert.deepEqual(
               offered[0].suggestions.tasks.map((task: { title: string }) => task.title),
-              [title],
+              [title, reply],
             );
             assert.match(offered[0].text, /Slack/);
             assert.equal(
@@ -7518,7 +8552,7 @@ test(
             assert.equal(offerEvents()[0]!.properties.kind, 'ongoing');
             assert.doesNotMatch(JSON.stringify(offerEvents()), /Juniper|slack/i);
 
-            const accepted = await thread.submitUserMessage(title);
+            const accepted = await thread.submitUserMessage('1');
             await waitFor(settled(accepted.turnId));
             assert.equal(
               await assertStartedByOwner(db.pool, ownerId, accepted, 'Not started by the owner.'),
@@ -7534,6 +8568,19 @@ test(
                 ['onboarding_offer_answered', true],
               ],
             );
+            await quietFor(accepted.turnId);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET offered_at=now()-interval '2 days' WHERE owner_id=$1",
+              [ownerId],
+            );
+            await offers.offer();
+            await offers.offer();
+            assert.deepEqual(
+              (await offerMessages()).map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [[title, reply], [other]],
+            );
 
             const second = await fresh({
               ...learned,
@@ -7545,7 +8592,7 @@ test(
               (await offerMessages()).map((message) =>
                 message.suggestions.tasks.map((task: { title: string }) => task.title),
               ),
-              [['Reply in the Juniper channel']],
+              [[other, reply]],
             );
             const typed = await thread.submitUserMessage('Yes');
             await waitFor(settled(typed.turnId));
@@ -7564,10 +8611,213 @@ test(
               [
                 ['onboarding_offer_sent', 'ongoing'],
                 ['onboarding_offer_answered', true],
-                ['onboarding_offer_sent', 'immediate'],
+                ['onboarding_offer_sent', 'ongoing'],
+                ['onboarding_offer_sent', 'ongoing'],
                 ['onboarding_offer_answered', false],
               ],
             );
+
+            const linear = {
+              connectionId: randomUUID(),
+              slug: 'linear',
+              name: 'Linear',
+              status: 'connected',
+            } as Connection;
+            const inbox = { ...gmail, connectionId: randomUUID() } as Connection;
+            const reads: string[] = [];
+            const account = (app: Connection) => ({
+              connectionId: app.connectionId!,
+              binding: app.connectionId!,
+              slug: app.slug,
+              name: app.name,
+            });
+            const late = createOnboardingSuggestions({
+              ownerId,
+              timeZone: async () => 'UTC',
+              answers: async () => [],
+              telegram: async () => false,
+              connectable: async () => ['notion'],
+              mailCheck: async (emails) => emails.map(() => false),
+              analytics: captureAnalytics,
+              curator: {
+                id: 'fixture',
+                configured: true,
+                curate: async ({ input }) =>
+                  'tools' in input
+                    ? {
+                        reads: [
+                          {
+                            tool: (input.tools as Array<{ name: string }>)[0]!.name,
+                            args: { limit: 2 },
+                          },
+                        ],
+                      }
+                    : {
+                        intro: 'Choose a task.',
+                        tasks: [
+                          {
+                            kind: 'now',
+                            title: 'Triage the Juniper backlog',
+                            pitch: 'triage your Juniper backlog.',
+                            source: 'gmail',
+                          },
+                          {
+                            kind: 'ongoing',
+                            title: 'Review new Juniper issues every Monday',
+                            pitch: 'review your new Juniper issues every Monday',
+                            source: 'gmail',
+                          },
+                          {
+                            kind: 'ongoing',
+                            title: 'Brief me on Juniper mail every morning',
+                            pitch: 'brief you on Juniper mail every morning',
+                            source: 'gmail',
+                            daily: true,
+                          },
+                        ],
+                      },
+              },
+              discovery: {
+                accounts: async () => (suggestionApps.get(ownerId) ?? []).map(account),
+                search: async () => ({
+                  tools: {
+                    LINEAR_ISSUES: {
+                      description: 'Read recent issues',
+                      inputSchema: {
+                        type: 'object',
+                        properties: { limit: { type: 'integer', minimum: 1, maximum: 10 } },
+                        required: ['limit'],
+                        additionalProperties: false,
+                      },
+                    },
+                  },
+                }),
+                read: async (app) => {
+                  reads.push(app.slug);
+                  return [{ from: 'no-reply@notion.so', subject: 'Synthetic Juniper page' }];
+                },
+                current: async (accounts) =>
+                  accounts.every((entry) =>
+                    (suggestionApps.get(ownerId) ?? []).some(
+                      (app) => app.connectionId === entry.connectionId,
+                    ),
+                  ),
+              },
+            });
+            const quietOwner = await fresh(learned);
+            await quietFor(quietOwner.turnId);
+            await late.offer();
+            assert.equal((await offerMessages()).length, 1);
+            suggestionApps.set(ownerId, [slack, gmail, linear, inbox]);
+            await late.offer();
+            assert.equal((await offerMessages()).length, 1);
+            assert.deepEqual(reads, ['gmail']);
+            await db.pool.query(
+              "UPDATE onboarding_suggestions SET suggestions=jsonb_set(suggestions,'{freshAt}',to_jsonb(now()-interval '3 minutes')) WHERE owner_id=$1",
+              [ownerId],
+            );
+            const lateBefore = analyticsEvents.length;
+            const lastQuiet = () =>
+              db.pool
+                .query('SELECT offered_at FROM onboarding_suggestions WHERE owner_id=$1', [ownerId])
+                .then((result) => result.rows[0].offered_at.getTime());
+            const quietAt = await lastQuiet();
+            await late.offer();
+            await late.offer();
+            assert.equal(await lastQuiet(), quietAt);
+            const joined = await offerMessages();
+            assert.deepEqual(
+              joined.map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [
+                [title, reply],
+                [
+                  'Brief me on Juniper mail every morning',
+                  'Triage the Juniper backlog',
+                  'Review new Juniper issues every Monday',
+                ],
+              ],
+            );
+            assert.match(
+              joined[1].text,
+              /Gmail[\s\S]*Brief you on Juniper mail every morning[\s\S]*Triage your Juniper backlog/,
+            );
+            assert.deepEqual(joined[1].suggestions.apps, ['notion']);
+            assert.deepEqual(reads, ['gmail']);
+            assert.deepEqual(
+              analyticsEvents
+                .slice(lateBefore)
+                .filter(({ event }) => event === 'onboarding_offer_sent')
+                .map(({ properties }) => properties.trigger),
+              ['connected'],
+            );
+
+            const capped = await fresh(learned);
+            await quietFor(capped.turnId);
+            const earlier = Array.from({ length: 3 }, () => randomUUID());
+            for (const id of earlier)
+              await db.pool.query(
+                "INSERT INTO messages(id,owner_id,role,text,thread_id,suggestions,created_at) VALUES($1,$2,'assistant','Offer',$3,$4,now()-interval '1 hour')",
+                [
+                  id,
+                  ownerId,
+                  capped.threadId,
+                  JSON.stringify({ intro: 'Offer', tasks: [], offer: true }),
+                ],
+              );
+            await offers.offer();
+            assert.equal((await offerMessages()).length, 3);
+            await db.pool.query(
+              `UPDATE messages SET suggestions=suggestions||'{"connected":true}' WHERE id=$1`,
+              [earlier[0]],
+            );
+            await offers.offer();
+            assert.equal((await offerMessages()).length, 4);
+
+            const linked = await fresh(learned);
+            await quietFor(linked.turnId);
+            followAnswer = {
+              offer: 'See https://synthetic.example for the Juniper notes. Want me to open it?',
+              title: 'Open the Juniper notes',
+              kind: 'now',
+            };
+            await offers.offer();
+            assert.deepEqual(
+              (await offerMessages()).map((message) =>
+                message.suggestions.tasks.map((task: { title: string }) => task.title),
+              ),
+              [[title, reply]],
+            );
+            const continued = await fresh(learned, 'Compare synthetic Juniper quotes');
+            await quietFor(continued.turnId);
+            const next = 'I compared the Juniper quotes. Want me to check for new ones every week?';
+            followAnswer = {
+              offer: next,
+              title: 'Check for new Juniper quotes every week',
+              kind: 'ongoing',
+            };
+            const asked = followInputs.length;
+            const followBefore = analyticsEvents.length;
+            await offers.offer();
+            await offers.offer();
+            const follow = await offerMessages();
+            assert.equal(follow.length, 1);
+            assert.equal(follow[0].text, next);
+            assert.equal(follow[0].turn_id, null);
+            assert.equal(followInputs.length, asked + 1);
+            assert.ok(
+              JSON.stringify(followInputs.at(-1)).includes('Compare synthetic Juniper quotes'),
+            );
+            const followEvents = analyticsEvents
+              .slice(followBefore)
+              .filter(({ event }) => event === 'onboarding_offer_sent');
+            assert.deepEqual(
+              followEvents.map(({ properties }) => [properties.kind, properties.source]),
+              [['ongoing', 'conversation']],
+            );
+            assert.doesNotMatch(JSON.stringify(followEvents), /Juniper/);
+            followAnswer = { offer: null };
           } finally {
             suggestionApps.delete(ownerId);
             await waitFor(settledThread);
@@ -9126,6 +10376,13 @@ test(
               endOfDay,
               startOfDay,
             ]);
+            const from = '2019-01-16T00:30:00+09:00';
+            const to = '2019-01-15T15:30:00Z';
+            assert.deepEqual(await search({ from, to }), [startOfDay]);
+            assert.deepEqual(await search({ from, to: '2019-01-16T14:29:59.999Z' }), [startOfDay]);
+            await assert.rejects(search({ from: '2019-01-15T15:30:01Z', to: from }));
+            await assert.rejects(search({ from: '2019-01-15T15:30:01' }));
+            await assert.rejects(search({ from, to: '2019-01-16' }));
           } finally {
             if (previousZone)
               await db.pool.query('UPDATE preferences SET time_zone=$2 WHERE owner_id=$1', [
@@ -10228,6 +11485,7 @@ test(
                     0,
                   );
                   assert.notEqual(child!.sessionId, ran(observer)!.sessionId);
+                  assert.equal(child!.currentLanguage, undefined);
                   assert.equal(
                     await engine.context({ turnId: child!.turnId, threadId: currentThread }),
                     undefined,
@@ -10480,11 +11738,30 @@ test(
                 try {
                   const context = await paged.context({ turnId: id, threadId: currentThread });
                   assert.ok(context?.screen);
-                  const result = await context.screen!({}, new AbortController().signal);
+                  const signal = new AbortController().signal;
+                  const result = await context.screen!({}, signal);
                   assert.ok(Array.isArray(result));
                   assert.equal(result.length, 4);
                   assert.deepEqual(pages, [undefined, '1', '2', '3']);
-                  assert.match(JSON.stringify(result), /needs_owner_choice/);
+                  const observed = result as Array<{
+                    read: { sourceId: string };
+                    result: {
+                      sourceId: string;
+                      checkedAt: string;
+                      remainingReads: number;
+                      records: Array<{ id: string; data: { state: string } }>;
+                    };
+                  }>;
+                  for (const [page, { read, result: batch }] of observed.entries()) {
+                    assert.equal(batch.sourceId, sourceId);
+                    assert.equal(read.sourceId, batch.sourceId);
+                    assert.ok(Number.isFinite(Date.parse(batch.checkedAt)));
+                    assert.ok(!('sourceId' in batch.records[0]));
+                    assert.equal(batch.records[0].id, `fixture-page-${page}`);
+                  }
+                  const last = observed[3]!.result;
+                  assert.equal(last.records[0].data.state, 'needs_owner_choice');
+                  assert.ok(last.remainingReads >= 0);
                 } finally {
                   await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [id]);
                 }
@@ -10688,6 +11965,280 @@ test(
               },
             );
             await t.test(
+              'routine work:tasks changes skip the observer without an attention call, while failures, needs_you, waits, events, unavailable records, incomplete scans and tracked matters still reach it',
+              async () => {
+                await reset();
+                let decisions = 0;
+                const currentDecisions = (): number => decisions;
+                type TaskPage = {
+                  records: Array<{
+                    id: string;
+                    version: string;
+                    available: boolean;
+                    data: Record<string, unknown>;
+                  }>;
+                  nextCursor?: string;
+                };
+                let pages: TaskPage[] = [
+                  {
+                    records: [
+                      {
+                        id: 'task-1',
+                        version: 't1',
+                        available: true,
+                        data: { state: 'open', status: 'working', waiting_for: [], result: '' },
+                      },
+                    ],
+                  },
+                ];
+                const gated = createProactivity({
+                  ...options,
+                  sources: async () => [
+                    {
+                      id: 'work:tasks',
+                      label: 'Your saved work',
+                      description: 'Saved task state.',
+                      revision: 'tasks-v1',
+                      readable: true,
+                      changeToken: 'tok-1',
+                    },
+                  ],
+                  read: async (_turn, query) => {
+                    const pageIndex = query.cursor ? Number(query.cursor) : 0;
+                    const page = pages[pageIndex] ?? pages.at(-1)!;
+                    return {
+                      checkedAt: new Date().toISOString(),
+                      records: page.records,
+                      ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+                    };
+                  },
+                  curator: {
+                    id: 'fixture',
+                    configured: true,
+                    curate: async () => {
+                      decisions++;
+                      return { review: true };
+                    },
+                  },
+                });
+                const claimSource = async (
+                  events: Array<{ signal: number; summary: string }> = [],
+                ) => {
+                  await db.pool.query(
+                    `INSERT INTO proactive_sources(owner_id,source_id,label,status,revision,claimed_turn,signal_version,claimed_signal,inspected_signal,cursor,events)
+                     VALUES($1,'work:tasks','Your saved work','pending','tasks-v1',$2,1,1,0,NULL,$3::jsonb)
+                     ON CONFLICT(owner_id,source_id) DO UPDATE SET
+                       status='pending',revision='tasks-v1',claimed_turn=$2,signal_version=1,claimed_signal=1,inspected_signal=0,cursor=NULL,scan_turn_id=NULL,events=$3::jsonb`,
+                    [ownerId, turnId, JSON.stringify(events)],
+                  );
+                };
+                const screenBatch = async () => {
+                  gated.release(turnId);
+                  const context = (await gated.context(ref))!;
+                  return context.screen!({}, new AbortController().signal);
+                };
+                await claimSource();
+                assert.equal(await screenBatch(), true);
+                assert.equal(decisions, 0);
+
+                await claimSource();
+                pages = [
+                  {
+                    records: [
+                      {
+                        id: 'task-1',
+                        version: 't1-p1',
+                        available: true,
+                        data: { state: 'open', status: 'queued', waiting_for: [], result: '' },
+                      },
+                    ],
+                    nextCursor: '1',
+                  },
+                  {
+                    records: [
+                      {
+                        id: 'task-2',
+                        version: 't2-p2',
+                        available: true,
+                        data: { state: 'done', status: 'done', waiting_for: [], result: 'Done.' },
+                      },
+                    ],
+                  },
+                ];
+                assert.equal(await screenBatch(), true);
+                assert.equal(decisions, 0);
+
+                const cases: Array<[string, TaskPage[], number]> = [
+                  [
+                    'failed status',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 't-failed',
+                            available: true,
+                            data: { state: 'open', status: 'failed', waiting_for: [], result: '' },
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'needs_you status',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 't-needs-you',
+                            available: true,
+                            data: {
+                              state: 'open',
+                              status: 'needs_you',
+                              waiting_for: [],
+                              result: '',
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'waiting_for entry',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 't-waiting',
+                            available: true,
+                            data: {
+                              state: 'open',
+                              status: 'waiting',
+                              waiting_for: [{ who: 'owner', via: 'chat' }],
+                              result: '',
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'unavailable record',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 'unavailable',
+                            available: false,
+                            data: {},
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'incomplete multi-page scan',
+                    Array.from({ length: 13 }, (_, index) => ({
+                      records: [
+                        {
+                          id: `task-page-${index}`,
+                          version: `tp-${index}`,
+                          available: true,
+                          data: { state: 'open', status: 'working', waiting_for: [], result: '' },
+                        },
+                      ],
+                      nextCursor: String(index + 1),
+                    })),
+                    0,
+                  ],
+                ];
+                for (const [label, nextPages, expectedCuratorDelta] of cases) {
+                  const previousDecisions = currentDecisions();
+                  await claimSource();
+                  pages = nextPages;
+                  const result = await screenBatch();
+                  assert.ok(Array.isArray(result), `${label} should reach the observer`);
+                  assert.equal(currentDecisions() - previousDecisions, expectedCuratorDelta, label);
+                }
+
+                {
+                  const previousDecisions = currentDecisions();
+                  await claimSource([{ signal: 1, summary: 'Task check reported a blocker.' }]);
+                  pages = [
+                    {
+                      records: [
+                        {
+                          id: 'task-1',
+                          version: 't-event',
+                          available: true,
+                          data: { state: 'open', status: 'working', waiting_for: [], result: '' },
+                        },
+                      ],
+                    },
+                  ];
+                  const withEvent = await screenBatch();
+                  assert.ok(Array.isArray(withEvent), 'events should reach the observer');
+                  assert.equal(currentDecisions() - previousDecisions, 1);
+                }
+
+                {
+                  const previousDecisions = currentDecisions();
+                  await claimSource();
+                  await db.pool.query(
+                    `INSERT INTO proactive_issues(id,owner_id,identity,proposal,sources,state,policy)
+                     VALUES($1,$2,'matter-task-1',$3::jsonb,$4::jsonb,'open','policy-1')`,
+                    [
+                      randomUUID(),
+                      ownerId,
+                      JSON.stringify({
+                        matterKey: 'matter-task-1',
+                        primary: { sourceId: 'work:tasks', id: 'task-1' },
+                        category: 'tasks',
+                        title: 'Tracked task',
+                        summary: 'Tracked summary',
+                        benefit: 'Benefit',
+                        delayCost: 'Delay cost',
+                        draft: 'Draft',
+                        unknowns: [],
+                        impact: 'medium',
+                        deadline: null,
+                      }),
+                      JSON.stringify([
+                        {
+                          sourceId: 'work:tasks',
+                          id: 'task-1',
+                          version: 't-old',
+                          revision: 'tasks-v1',
+                        },
+                      ]),
+                    ],
+                  );
+                  pages = [
+                    {
+                      records: [
+                        {
+                          id: 'task-1',
+                          version: 't-linked',
+                          available: true,
+                          data: { state: 'done', status: 'done', waiting_for: [], result: 'Done.' },
+                        },
+                      ],
+                    },
+                  ];
+                  const linked = await screenBatch();
+                  assert.ok(Array.isArray(linked), 'linked open matters should reach the observer');
+                  assert.equal(currentDecisions() - previousDecisions, 0);
+                }
+              },
+            );
+            await t.test(
               'quiet hours hold source changes for one morning batch without reads',
               async () => {
                 await reset();
@@ -10886,6 +12437,7 @@ test(
                   for (let request = 0; request < 10; request++) await exact.reserve(0.1);
                   assert.equal((await exact.preparationLimit()).reservedUsd, 1);
                   assert.equal((await exact.preparationLimit()).reached, true);
+                  await assert.rejects(exact.reserve(0), /preparation allowance/);
                   await assert.rejects(exact.reserve(1e-17), /preparation allowance/);
                 });
                 await db.pool.query('DELETE FROM preparation_reservations WHERE owner_id=$1', [
@@ -10919,6 +12471,67 @@ test(
                 await db.pool.query('DELETE FROM preferences WHERE owner_id=$1', [decimalOwner]);
               }
             });
+            await t.test(
+              'a refused preparation request keeps check-ins paused until that size fits',
+              async () => {
+                const refusedOwner = `synthetic-refused-${randomUUID()}`;
+                const refused = createLedger({ pool: db.pool, ownerId: refusedOwner });
+                await refused.initialize();
+                try {
+                  await db.pool.query(
+                    'INSERT INTO preferences(owner_id,proactive_paused) VALUES($1,false)',
+                    [refusedOwner],
+                  );
+                  await refused.setLimits({ preparationUsd: 5 });
+                  await refused.withPreparation(randomUUID(), async () => {
+                    await assert.rejects(refused.reserve(6), PreparationLimitError);
+                    await assert.rejects(refused.reserve(5.5), PreparationLimitError);
+                  });
+                  await refused.withPreparation(randomUUID(), async () => {
+                    const settle = await refused.reserve(0.01);
+                    await settle(0);
+                  });
+                  assert.deepEqual(
+                    {
+                      reached: (await refused.preparationLimit()).reached,
+                      exhausted: (await refused.preparationLimit()).exhausted,
+                    },
+                    { reached: true, exhausted: false },
+                  );
+                  const restarted = createLedger({ pool: db.pool, ownerId: refusedOwner });
+                  assert.equal((await restarted.preparationLimit()).reached, true);
+                  await refused.setLimits({ preparationUsd: 5.75 });
+                  assert.equal((await refused.preparationLimit()).reached, true);
+                  await refused.setLimits({ preparationUsd: 7 });
+                  assert.equal((await refused.preparationLimit()).reached, false);
+                  await refused.setLimits({ preparationUsd: 5 });
+                  assert.equal((await refused.preparationLimit()).reached, true);
+                  await restarted.clearPreparationDecline();
+                  assert.equal((await refused.preparationLimit()).reached, false);
+                  await refused.withPreparation(randomUUID(), async () => {
+                    await assert.rejects(refused.reserve(6), PreparationLimitError);
+                  });
+                  await refused.setLimits({ preparationUsd: 7 });
+                  await refused.withPreparation(randomUUID(), async () => {
+                    const settle = await refused.reserve(6);
+                    await settle(0);
+                  });
+                  await refused.setLimits({ preparationUsd: 5 });
+                  assert.equal((await refused.preparationLimit()).reached, false);
+                } finally {
+                  await db.pool.query('DELETE FROM preparation_declines WHERE owner_id=$1', [
+                    refusedOwner,
+                  ]);
+                  await db.pool.query('DELETE FROM preparation_reservations WHERE owner_id=$1', [
+                    refusedOwner,
+                  ]);
+                  await db.pool.query('DELETE FROM spending_limits WHERE owner_id=$1', [
+                    refusedOwner,
+                  ]);
+                  await db.pool.query('DELETE FROM preferences WHERE owner_id=$1', [refusedOwner]);
+                }
+              },
+            );
             await t.test('all spending limit changes use the preparation lock', async () => {
               const previous = await ledger.limits();
               const previousPreparation = await ledger.preparationLimit();
@@ -11097,9 +12710,11 @@ test(
                   const final = await ledger.preparationLimit();
                   assert.ok(Math.abs(final.spentUsd - 0.3) < 1e-12);
                   assert.equal(final.reservedUsd, 0);
-                  assert.equal(final.reached, false);
+                  assert.equal(final.exhausted, false);
+                  assert.equal(final.reached, true);
                   await preferences.update({ proactivePaused: true });
                   await ledger.withPreparation(randomUUID(), async () => {
+                    await assert.rejects(ledger.reserve(0), /preparation is paused/);
                     await assert.rejects(ledger.reserve(0.01), /preparation is paused/);
                   });
                   await ledger.withTurn(
@@ -11419,73 +13034,41 @@ test(
               assert.equal((await engine.view()).issues.length, 1);
               assert.equal(await delivered(), 1);
             });
-            await t.test('evidence expires while a save waits for the owner lock', async () => {
-              await reset();
-              const { lockKey } = await import('../src/server/locks.ts');
-              const held = await db.pool.connect();
-              await held.query('BEGIN');
-              const pid = (await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-              let queued = false;
-              let locked: Promise<void> | undefined;
-              const loaded = createProactivity({
-                ...options,
-                sources: async (client?: import('pg').PoolClient) => {
-                  const catalog = await options.sources();
-                  if (client && !queued) {
-                    queued = true;
-                    const writer = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0]
-                      .pid;
-                    locked = lockKey(held, `proactivity:${ownerId}`);
-                    await waitFor(async () =>
-                      Boolean(
-                        (
-                          await client.query('SELECT $1=ANY(pg_blocking_pids($2)) AS waiting', [
-                            writer,
-                            pid,
-                          ])
-                        ).rows[0].waiting,
-                      ),
-                    );
-                  }
-                  return catalog;
-                },
-              });
-              const pending = Promise.allSettled([loaded.save(ref, proposal())]);
-              let expired: boolean | null = null;
-              try {
-                await waitFor(() => Boolean(locked));
-                await locked;
-                let started: Date | undefined;
-                await waitFor(async () => {
-                  started = (
-                    await db.pool.query(
-                      'SELECT xact_start FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
-                      [pid],
-                    )
-                  ).rows[0]?.xact_start;
-                  return !!started;
+            await t.test(
+              'evidence that expires before a locked save checks it is refused',
+              async () => {
+                await reset();
+                let writes = 0;
+                let expired: boolean | null = null;
+                const loaded = createProactivity({
+                  ...options,
+                  sources: async (client?: import('pg').PoolClient) => {
+                    const catalog = await options.sources();
+                    if (client && writes++ === 1) {
+                      const started = (await client.query('SELECT now() AS at')).rows[0].at;
+                      await db.pool.query(
+                        "UPDATE proactive_evidence SET checked_at=$2::timestamptz-interval '119.9 seconds' WHERE owner_id=$1",
+                        [ownerId, started],
+                      );
+                      await delay(250);
+                      expired = (
+                        await db.pool.query(
+                          "SELECT bool_and(checked_at<clock_timestamp()-interval '2 minutes') AS expired FROM proactive_evidence WHERE owner_id=$1",
+                          [ownerId],
+                        )
+                      ).rows[0].expired;
+                    }
+                    return catalog;
+                  },
                 });
-                await db.pool.query(
-                  "UPDATE proactive_evidence SET checked_at=$2::timestamptz-interval '119.9 seconds' WHERE owner_id=$1",
-                  [ownerId, started],
-                );
-                await delay(250);
-                expired = (
-                  await db.pool.query(
-                    "SELECT bool_and(checked_at<clock_timestamp()-interval '2 minutes') AS expired FROM proactive_evidence WHERE owner_id=$1",
-                    [ownerId],
-                  )
-                ).rows[0].expired;
-              } finally {
-                await held.query('COMMIT');
-                held.release();
-              }
-              const results = await pending;
-              assert.equal(expired, true);
-              assert.equal(results[0].status, 'rejected');
-              assert.equal(await delivered(), 0);
-              assert.equal((await engine.view()).issues.length, 0);
-            });
+                const results = await Promise.allSettled([loaded.save(ref, proposal())]);
+                assert.equal(writes, 2);
+                assert.equal(expired, true);
+                assert.equal(results[0].status, 'rejected');
+                assert.equal(await delivered(), 0);
+                assert.equal((await engine.view()).issues.length, 0);
+              },
+            );
             await t.test('Stop ends a proactive save blocked by a database row lock', async () => {
               await reset();
               const held = await db.pool.connect();
@@ -11612,6 +13195,22 @@ test(
                   assert.equal(first.available, true);
                   assert.equal(JSON.stringify(first).includes(secret), false);
                   assert.equal(first.data.title, 'Owned review');
+                  assert.equal(first.data.status, 'working');
+                  const failedTurnId = randomUUID();
+                  await db.pool.query(
+                    "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status) VALUES($1,$2,$3,$4,'task','check','failed')",
+                    [failedTurnId, ownerId, ref.threadId, own],
+                  );
+                  await db.pool.query('UPDATE tasks SET turn_id=$2 WHERE id=$1', [
+                    own,
+                    failedTurnId,
+                  ]);
+                  const afterFailedTurn = (await read(own)).records[0];
+                  assert.equal(afterFailedTurn.data.status, 'failed');
+                  const failedToken = (await reader.sources())[0].changeToken;
+                  await db.pool.query('UPDATE tasks SET turn_id=$2 WHERE id=$1', [own, turnId]);
+                  assert.notEqual((await reader.sources())[0].changeToken, failedToken);
+                  await db.pool.query('DELETE FROM turns WHERE id=$1', [failedTurnId]);
                   const hidden = (await read(foreign)).records[0];
                   assert.equal(hidden.available, false);
                   assert.equal(JSON.stringify(hidden).includes('Foreign content'), false);
@@ -11769,6 +13368,7 @@ test(
             await waitFor(settled(research));
             assert.equal(await turnStatus(research), 'waiting');
             assert.equal(ran(research)?.takeMessages, undefined);
+            assert.equal(ran(research)?.currentLanguage, undefined);
             const messages = (
               await db.pool.query('SELECT text,attachments FROM messages WHERE turn_id=$1', [
                 research,
@@ -11821,6 +13421,8 @@ test(
                 'Which account should I use?',
               ])
                 assert.ok(!history.some((message) => message.text === text), text);
+              assert.notEqual(ran(resumed.id)!.conversationLanguage?.owner?.text, pending);
+              assert.equal(ran(resumed.id)!.currentLanguage, undefined);
               assert.equal(
                 (await db.pool.query('SELECT id FROM messages WHERE turn_id=$1', [resumed.id]))
                   .rowCount,
@@ -11858,6 +13460,118 @@ test(
             dependencies.readArtifact = previousRead;
             release(pending);
             if (active) await waitFor(settled(active.turnId));
+          }
+        },
+      );
+      await t.test(
+        'background work does not see a chat request while the task it started is running',
+        async () => {
+          const request = `Handed-off request fixture ${randomUUID()}`;
+          const ack = 'Starting the handed-off fixture work.';
+          const resumed = `Handed-off resume fixture ${randomUUID()}`;
+          const retried = `Handed-off retry fixture ${randomUUID()}`;
+          const event = `handed-off-event-${randomUUID()}`;
+          const original = dependencies.runTurn;
+          let taskId = '';
+          block(request);
+          block(resumed);
+          block(retried);
+          dependencies.runTurn = async (context) => {
+            if (context.prompt === retried) {
+              runs.push(context);
+              if (context.sessionId !== context.threadId) await waiting.get(retried);
+              else await context.task!({ action: 'reply', ids: [taskId], retry: true });
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === request && context.sessionId === context.threadId) {
+              runs.push(context);
+              await context.task!({
+                action: 'start',
+                title: 'Synthetic handed-off work',
+                message: ack,
+                doneWhen: 'Synthetic handed-off work is done',
+                now: 'Working',
+              });
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === event) {
+              runs.push(context);
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === request) {
+              runs.push(context);
+              await waiting.get(request);
+              return { status: 'waiting_user', message: 'Which synthetic calendar should I use?' };
+            }
+            if (context.prompt.startsWith(resumed)) {
+              runs.push(context);
+              await waiting.get(resumed);
+              await context.reply('Synthetic handed-off work is done.');
+              return { status: 'succeeded' };
+            }
+            return original(context);
+          };
+          const eventContext = async () => {
+            const turnId = await thread.enqueueTurn(event, { source: 'event', background: true });
+            await waitFor(settled(turnId));
+            const context = ran(turnId)!;
+            return JSON.stringify([context.history, context.conversationLanguage]);
+          };
+          try {
+            const chat = await thread.submitUserMessage(request, [], { channel: 'web' });
+            await waitFor(settled(chat.turnId));
+            assert.equal(await turnStatus(chat.turnId), 'succeeded');
+            const task = (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE parent_turn_id=$1 AND source='task'",
+                [chat.turnId],
+              )
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(task)));
+            const during = await eventContext();
+            assert.equal(await turnStatus(task), 'running');
+            assert.ok(!during.includes(request));
+            assert.ok(!during.includes(ack));
+            release(request);
+            await waitFor(settled(task));
+            assert.equal(await turnStatus(task), 'waiting');
+            await thread.resumeAfterPayment(task, resumed);
+            const resume = (
+              await db.pool.query<{ id: string }>('SELECT id FROM turns WHERE source_id=$1', [
+                `credentials:${task}`,
+              ])
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(resume)));
+            assert.ok(!(await eventContext()).includes(request));
+            release(resumed);
+            await waitFor(settled(resume));
+            assert.ok((await eventContext()).includes(request));
+            taskId = (
+              await db.pool.query<{ task_id: string }>('SELECT task_id FROM turns WHERE id=$1', [
+                task,
+              ])
+            ).rows[0]!.task_id;
+            await db.pool.query("UPDATE tasks SET state='done',closed_at=now() WHERE id=$1", [
+              taskId,
+            ]);
+            const again = await thread.submitUserMessage(retried, [], { channel: 'web' });
+            await waitFor(settled(again.turnId));
+            const retry = (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE message_id=$1 AND source='task'",
+                [again.messageId],
+              )
+            ).rows[0]!.id;
+            await waitFor(() => Boolean(ran(retry)));
+            assert.ok(!(await eventContext()).includes(retried));
+            release(retried);
+            await waitFor(settled(retry));
+            assert.ok((await eventContext()).includes(retried));
+          } finally {
+            release(request);
+            release(resumed);
+            release(retried);
+            dependencies.runTurn = original;
           }
         },
       );
@@ -12218,6 +13932,28 @@ test(
               reason: /Quota exceeded\./,
               advice:
                 /retry delay is about 24 hours\. Check its daily limit or choose another model\./,
+            },
+            {
+              prompt: 'model-minute-quota-fixture',
+              error:
+                prefix +
+                JSON.stringify({
+                  error: {
+                    code: 429,
+                    status: 'RESOURCE_EXHAUSTED',
+                    message: 'You exceeded your current quota.',
+                    details: [
+                      {
+                        quotaId: 'GenerateContentInputTokensPerModelPerMinute-FreeTier',
+                        retryDelay: '57s',
+                      },
+                    ],
+                  },
+                }),
+              reason: /You exceeded your current quota\./,
+              code: /GenerateContentInputTokensPerModelPerMinute-FreeTier/,
+              advice:
+                /limit of input tokens per minute\. The provider's retry delay is about 57 seconds\. Wait and try again, shorten the conversation, or choose another model\./,
             },
             {
               prompt: 'model-daily-quota-message-fixture',
@@ -12713,6 +14449,73 @@ test(
           assert.equal(sends, 3);
         },
       );
+
+      await t.test(
+        'selecting a card interaction option on a bot question submits the reply to that bot chat',
+        async () => {
+          const { createCardInteractions } = await import('../src/server/card-interactions.ts');
+          const active = await thread.activeThread(db.pool);
+          const botId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO bots(id,owner_id,name,job,avatar,model,uid) VALUES($1,'local-development','Alex','Helper','clay:a','{}',100099)`,
+            [botId],
+          );
+          const opt1 = randomUUID();
+          const opt2 = randomUUID();
+          const submitted = await thread.submitUserMessage('Check my roster', [], { botId });
+          await waitFor(settled(submitted.turnId));
+          await db.pool.query(
+            "UPDATE turns SET status='waiting', waiting_reason='question' WHERE id=$1",
+            [submitted.turnId],
+          );
+          const questionMsgId = await thread.insertAssistantMessage(
+            db.pool as never,
+            { threadId: active.id, turnId: submitted.turnId, chat: botId },
+            'Which shift should I update?',
+            [],
+            undefined,
+            null,
+            undefined,
+            {
+              options: [
+                { id: opt1, label: 'Morning' },
+                { id: opt2, label: 'Evening' },
+              ],
+              multiple: false,
+            },
+          );
+          const store = createCardInteractions(db.pool, 'local-development');
+          const interactionId = await store.openInteraction(db.pool, {
+            threadId: active.id,
+            messageId: questionMsgId,
+            turnId: submitted.turnId,
+            sessionId: botId,
+            options: [
+              { id: opt1, label: 'Morning' },
+              { id: opt2, label: 'Evening' },
+            ],
+          });
+          const res = await request('POST', `/api/interactions/${interactionId}/select`, {
+            optionIds: [opt1],
+          });
+          assert.equal(res.statusCode, 200);
+          const body = res.json() as {
+            status: string;
+            submitted?: { messageId?: string; turnId?: string };
+          };
+          assert.equal(body.status, 'selected');
+          assert.ok(body.submitted?.messageId);
+          if (body.submitted?.turnId) await waitFor(settled(body.submitted.turnId));
+          const replyRow = (
+            await db.pool.query<{ bot_id: string | null; reply_to_message_id: string | null }>(
+              'SELECT bot_id, reply_to_message_id FROM messages WHERE id=$1',
+              [body.submitted.messageId],
+            )
+          ).rows[0];
+          assert.equal(replyRow?.bot_id, botId);
+          assert.equal(replyRow?.reply_to_message_id, questionMsgId);
+        },
+      );
     } finally {
       for (const resolve of gates.values()) resolve();
       events.off('event', onEvent);
@@ -12737,7 +14540,7 @@ const memoryFixture = async (tables: string[] = []) => {
   url.searchParams.set('options', `-c search_path=${schema}`);
   const pool = new pg.Pool({ connectionString: url.href });
   await pool.query(
-    "CREATE TABLE threads (id uuid PRIMARY KEY, owner_id text NOT NULL, archived_at timestamptz); CREATE TABLE messages (id uuid PRIMARY KEY, owner_id text NOT NULL, role text NOT NULL, text text NOT NULL, turn_id uuid, thread_id uuid, suggestions jsonb, approval_answer boolean, attachments jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE turns (id uuid PRIMARY KEY, owner_id text NOT NULL, channel text, message_id uuid, withdrawn boolean NOT NULL DEFAULT false); CREATE TABLE preferences (owner_id text PRIMARY KEY, time_zone text)",
+    "CREATE TABLE threads (id uuid PRIMARY KEY, owner_id text NOT NULL, archived_at timestamptz); CREATE TABLE messages (id uuid PRIMARY KEY, owner_id text NOT NULL, role text NOT NULL, text text NOT NULL, turn_id uuid, thread_id uuid, suggestions jsonb, approval_answer boolean, attachments jsonb NOT NULL DEFAULT '[]', bot_id uuid, created_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE turns (id uuid PRIMARY KEY, owner_id text NOT NULL, channel text, message_id uuid, withdrawn boolean NOT NULL DEFAULT false); CREATE TABLE preferences (owner_id text PRIMARY KEY, time_zone text); CREATE TABLE bots (id uuid PRIMARY KEY, owner_id text NOT NULL, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), archived_at timestamptz)",
   );
   for (const table of tables) await pool.query(table);
   const ownerId = 'memory-fixture-owner';
@@ -12786,6 +14589,65 @@ const memoryFixture = async (tables: string[] = []) => {
     },
   };
 };
+
+test(
+  'each chat changes only the notes saved in it and reads every note',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async () => {
+    const { pool, ownerId, store, close } = await memoryFixture();
+    try {
+      const penny = randomUUID();
+      const memory = createMemoryService({ pool, ownerId, store });
+      const owners = async () =>
+        Object.fromEntries(
+          (await memory.load()).entries.map((entry) => [entry.text, entry.bot ?? 'nod']),
+        );
+      const home = await memory.add({ area: 'about', text: 'Lives in Barcelona.' }, null);
+      const bill = { area: 'about', text: 'Pays Iberdrola for electricity.' };
+      let billPath = await memory.add(bill, penny);
+      assert.deepEqual(await owners(), {
+        'Lives in Barcelona.': 'nod',
+        'Pays Iberdrola for electricity.': penny,
+      });
+      await memory.edit(
+        (tree) => {
+          tree.entries = [];
+          tree.archive = [];
+        },
+        { chat: penny },
+      );
+      assert.deepEqual(await owners(), { 'Lives in Barcelona.': 'nod' });
+      await assert.rejects(
+        memory.edit(
+          (tree) => {
+            tree.entries[0]!.text = 'Lives in Madrid.';
+          },
+          { chat: penny },
+        ),
+        /another chat/,
+      );
+      assert.deepEqual(await owners(), { 'Lives in Barcelona.': 'nod' });
+      billPath = await memory.add(bill, penny);
+      await assert.rejects(memory.forget(home, undefined, penny), /only your own notes/);
+      await assert.rejects(memory.forget(billPath, undefined, null), /only your own notes/);
+      assert.equal(await memory.note(home, penny), undefined);
+      assert.equal(await memory.note(billPath, penny), bill.text);
+      assert.deepEqual(
+        (await memory.find({ query: 'Iberdrola' })).map((note) => note.bot),
+        [penny],
+      );
+      await pool.query(
+        "INSERT INTO bots(id,owner_id,name,archived_at) VALUES($1,$2,'Penny',now())",
+        [penny, ownerId],
+      );
+      assert.equal(await memory.note(billPath, null), bill.text);
+      await memory.forget(billPath, undefined, null);
+      assert.deepEqual(await owners(), { 'Lives in Barcelona.': 'nod' });
+    } finally {
+      await close();
+    }
+  },
+);
 
 test(
   'owner memory keeps evidence, replacements and every note across sessions',
@@ -13762,6 +15624,8 @@ test(
     const f = await feedbackFixture(t);
     const { buildFeedbackReport } = await import('../src/server/bug-report.ts');
     await f.pool.query(`
+      CREATE TABLE threads(id text,owner_id text,archived_at timestamptz);
+      CREATE TABLE bots(id uuid,owner_id text,name text,job text,instructions text DEFAULT '',model jsonb,created_at timestamptz DEFAULT now(),archived_at timestamptz);
       CREATE TABLE messages(id uuid,owner_id text,turn_id uuid,role text,text text,attachments jsonb DEFAULT '[]',reply_to_message_id uuid,created_at timestamptz DEFAULT now());
       CREATE TABLE turns(id uuid,owner_id text,parent_turn_id uuid,session_id uuid,source text,channel text,status text,error text,background boolean,waiting_reason text,created_at timestamptz DEFAULT now(),started_at timestamptz,finished_at timestamptz,proactive boolean);
       CREATE TABLE turn_events(id uuid,turn_id uuid,run_id uuid,parent_run_id uuid,session_id uuid,call_id uuid,type text,summary text,created_at timestamptz DEFAULT now());
@@ -13929,7 +15793,7 @@ test(
           ]),
         ],
       );
-      await f.pool.query(`INSERT INTO model_settings VALUES($1,$2,'{"background":"light"}')`, [
+      await f.pool.query(`INSERT INTO model_settings VALUES($1,$2,'{"schedule":"light"}')`, [
         owner,
         { connectionId: modelConnection, modelId: 'qwen2.5-coder:7b', effort: 'low' },
       ]);
@@ -14262,8 +16126,7 @@ test(
           model: 'qwen2.5-coder:7b',
           effort: 'low',
         },
-        schedule: null,
-        background: 'light',
+        schedule: 'light',
       },
     ]);
     assert.deepEqual(report.modelConnections[0].models, [
@@ -14404,6 +16267,215 @@ test(
       Buffer.from(f.state.envelopes.at(-1)!.report!.data, 'base64').toString(),
       snapshot.content,
     );
+  },
+);
+
+test(
+  'feedback diagnostics include redacted bot metadata, chat tags, and report chat origin',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const f = await feedbackFixture(t);
+    const { buildFeedbackReport } = await import('../src/server/bug-report.ts');
+    await f.pool.query(`
+      CREATE TABLE threads(id text,owner_id text,archived_at timestamptz);
+      CREATE TABLE bots(id uuid,owner_id text,name text,job text,instructions text DEFAULT '',model jsonb,created_at timestamptz DEFAULT now(),archived_at timestamptz);
+      CREATE TABLE messages(id uuid,owner_id text,turn_id uuid,bot_id uuid,role text,text text,attachments jsonb DEFAULT '[]',reply_to_message_id uuid,created_at timestamptz DEFAULT now());
+      CREATE TABLE turns(id uuid,owner_id text,parent_turn_id uuid,session_id uuid,bot_id uuid,source text,channel text,status text,error text,background boolean,waiting_reason text,created_at timestamptz DEFAULT now(),started_at timestamptz,finished_at timestamptz,proactive boolean);
+      CREATE TABLE turn_events(id uuid,turn_id uuid,run_id uuid,parent_run_id uuid,session_id uuid,call_id uuid,type text,summary text,created_at timestamptz DEFAULT now());
+      CREATE TABLE tasks(id uuid,owner_id text,turn_id uuid,session_id uuid,bot_id uuid,state text,step_index integer,steps jsonb,revision integer,applied_revision integer,updated_at timestamptz DEFAULT now());
+      CREATE TABLE model_connections(id uuid,owner_id text,provider text,method text,status text,managed boolean,models jsonb,request_failures jsonb,created_at timestamptz DEFAULT now());
+      CREATE TABLE schedules(id uuid,owner_id text,bot_id uuid,kind text,enabled boolean,next_run_at timestamptz,created_at timestamptz DEFAULT now());
+      CREATE TABLE schedule_runs(id uuid,owner_id text,schedule_id uuid,turn_id uuid,created_at timestamptz DEFAULT now());
+    `);
+    const ownerId = randomUUID();
+    const otherOwner = randomUUID();
+    const threadId = randomUUID();
+    const bot1Id = randomUUID();
+    const bot2Id = randomUUID();
+    const archivedBotId = randomUUID();
+    const foreignBotId = randomUUID();
+    const modelConnectionId = randomUUID();
+    const mainTurnId = randomUUID();
+    const bot1TurnId = randomUUID();
+    const bot2TurnId = randomUUID();
+    const sessionId = randomUUID();
+
+    const dataRoot = await mkdtemp(join(tmpdir(), 'feedback-bots-'));
+    t.after(() => rm(dataRoot, { recursive: true, force: true }));
+    const teamDir = join(dataRoot, 'workspaces', threadId, 'team');
+    await mkdir(teamDir, { recursive: true });
+    await writeFile(join(teamDir, `${bot1Id}.md`), '# SecretBotOne · Private Note Content\n');
+    await writeFile(join(teamDir, `${bot2Id}.md`), '');
+
+    await f.pool.query('INSERT INTO threads(id,owner_id,archived_at) VALUES($1,$2,NULL)', [
+      threadId,
+      ownerId,
+    ]);
+    await f.pool.query(
+      `INSERT INTO model_connections(id,owner_id,provider,method,status,managed,models,request_failures)
+       VALUES($1,$2,'anthropic','api_key','connected',false,'[]','{}')`,
+      [modelConnectionId, ownerId],
+    );
+    await f.pool.query(
+      `INSERT INTO bots(id,owner_id,name,job,instructions,model,created_at,archived_at) VALUES
+       ($1,$2,'SecretBotOne','Private inbox triage','Always reply to Acme Corp',$3,now()-interval '2 hours',NULL),
+       ($4,$2,'SecretBotTwo','Private calendar sync','   ',NULL,now()-interval '1 hour',NULL),
+       ($5,$2,'ArchivedSecretBot','Old job','Old instructions',NULL,now()-interval '3 hours',now()-interval '10 minutes'),
+       ($6,$7,'ForeignBot','Foreign job','Foreign instructions',NULL,now()-interval '1 hour',NULL)`,
+      [
+        bot1Id,
+        ownerId,
+        JSON.stringify({
+          connectionId: modelConnectionId,
+          modelId: 'claude-sonnet-4-5',
+          effort: 'medium',
+        }),
+        bot2Id,
+        archivedBotId,
+        foreignBotId,
+        otherOwner,
+      ],
+    );
+    await f.pool.query(
+      `INSERT INTO turns(id,owner_id,session_id,bot_id,source,channel,status,background,proactive,created_at) VALUES
+       ($1,$2,$3,NULL,'user','web','succeeded',false,false,now()-interval '3 minutes'),
+       ($4,$2,$3,$5,'schedule','web','running',false,false,now()-interval '2 minutes'),
+       ($6,$2,$3,$7,'user','web','waiting',false,false,now()-interval '1 minute')`,
+      [mainTurnId, ownerId, sessionId, bot1TurnId, bot1Id, bot2TurnId, bot2Id],
+    );
+    await f.pool.query(
+      `INSERT INTO messages(id,owner_id,turn_id,bot_id,role,text,created_at) VALUES
+       ($1,$2,$3,NULL,'user','Main chat question',now()-interval '3 minutes'),
+       ($4,$2,$5,$6,'assistant','Bot one reply',now()-interval '2 minutes')`,
+      [randomUUID(), ownerId, mainTurnId, randomUUID(), bot1TurnId, bot1Id],
+    );
+    await f.pool.query(
+      `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,state,step_index,steps,revision,applied_revision,updated_at) VALUES
+       ($1,$2,$3,$4,NULL,'open',0,'["a"]',1,1,now()-interval '2 minutes'),
+       ($5,$2,$6,$4,$7,'done',1,'["a","b"]',2,2,now()-interval '1 minute')`,
+      [randomUUID(), ownerId, mainTurnId, sessionId, randomUUID(), bot1TurnId, bot1Id],
+    );
+    await f.pool.query(
+      `INSERT INTO schedules(id,owner_id,bot_id,kind,enabled,next_run_at) VALUES
+       ($1,$2,NULL,'recurring',true,now()+interval '1 hour'),
+       ($3,$2,$4,'recurring',true,now()+interval '1 hour'),
+       ($5,$2,$4,'once',false,now()+interval '2 hours')`,
+      [randomUUID(), ownerId, randomUUID(), bot1Id, randomUUID()],
+    );
+
+    const encoded = await buildFeedbackReport({
+      pool: f.pool,
+      ownerId,
+      dataRoot,
+      client: { stream: 'open', chat: bot1Id },
+      profile: async () => ({ names: [] }),
+    });
+    for (const secret of [
+      bot1Id,
+      bot2Id,
+      archivedBotId,
+      foreignBotId,
+      'SecretBotOne',
+      'SecretBotTwo',
+      'ArchivedSecretBot',
+      'ForeignBot',
+      'Private inbox triage',
+      'Always reply to Acme Corp',
+      'Private Note Content',
+      'Private calendar sync',
+    ])
+      assert.ok(!encoded.includes(secret), `leaked: ${secret}`);
+
+    const report = JSON.parse(encoded);
+    assert.equal(report.client.chat, 'b1');
+    assert.deepEqual(report.bots, [
+      {
+        id: 'b1',
+        status: 'working',
+        model: {
+          connection: report.modelConnections[0].id,
+          model: 'claude-sonnet-4-5',
+          effort: 'medium',
+        },
+        scheduleCount: 2,
+        hasInstructions: true,
+        hasTeamNote: true,
+      },
+      {
+        id: 'b2',
+        status: 'needs_you',
+        model: null,
+        scheduleCount: 0,
+        hasInstructions: false,
+        hasTeamNote: false,
+      },
+    ]);
+    assert.deepEqual(
+      report.turns.map((row: any) => row.botId),
+      ['main', 'b1', 'b2'],
+    );
+    assert.deepEqual(
+      report.messages.map((row: any) => row.botId),
+      ['main', 'b1'],
+    );
+    assert.deepEqual(report.tasks.map((row: any) => row.botId).sort(), ['b1', 'main']);
+    assert.deepEqual(report.schedules.map((row: any) => row.botId).sort(), ['b1', 'b1', 'main']);
+
+    const fromMain = JSON.parse(
+      await buildFeedbackReport({
+        pool: f.pool,
+        ownerId,
+        dataRoot,
+        client: { chat: 'main' },
+        profile: async () => ({ names: [] }),
+      }),
+    );
+    assert.equal(fromMain.client.chat, 'main');
+
+    const fromOutsideChat = JSON.parse(
+      await buildFeedbackReport({
+        pool: f.pool,
+        ownerId,
+        dataRoot,
+        client: { chat: null },
+        profile: async () => ({ names: [] }),
+      }),
+    );
+    assert.equal(fromOutsideChat.client.chat, null);
+
+    const fromForeignBot = await buildFeedbackReport({
+      pool: f.pool,
+      ownerId,
+      dataRoot,
+      client: { chat: foreignBotId },
+      profile: async () => ({ names: [] }),
+    });
+    assert.ok(!fromForeignBot.includes(foreignBotId));
+    assert.equal(JSON.parse(fromForeignBot).client.chat, 'unknown');
+
+    const runtime = await f.open(ownerId, (_activity, _errors, _errorsAvailable, client) =>
+      buildFeedbackReport({
+        pool: f.pool,
+        ownerId,
+        dataRoot,
+        client,
+        profile: async () => ({ names: [] }),
+      }),
+    );
+    const viaApi = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/feedback/report',
+      payload: { client: { chat: bot2Id } },
+    });
+    assert.equal(viaApi.statusCode, 200);
+    const apiReport = JSON.parse(viaApi.json<{ content: string }>().content);
+    assert.equal(apiReport.client.chat, 'b2');
+    const badChat = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/feedback/report',
+      payload: { client: { chat: 'not-a-uuid' } },
+    });
+    assert.ok(badChat.statusCode >= 400);
   },
 );
 
@@ -15135,6 +17207,20 @@ test('a web search label keeps a known secret out even when operators or quotes 
   );
   assert.deepEqual(label, { detail: 'forecast' });
   assert.doesNotMatch(JSON.stringify(label), /alpha|beta/);
+  assert.deepEqual(
+    webTarget('skills', { action: 'read', name: 'fernway-synthetic-alpha-beta' }, (text) =>
+      text.replace('synthetic-alpha-beta', '[hidden]'),
+    ),
+    { detail: 'fernway [hidden]' },
+  );
+  assert.deepEqual(webTarget('skills', { action: 'list' }, String), {});
+  assert.deepEqual(webTarget('skills', { action: 'save', name: 'fernway-invoice' }, String), {
+    detail: 'fernway invoice',
+  });
+  assert.deepEqual(
+    webTarget('skills', { action: 'read', name: 'browser' }, String, (name) => name === 'browser'),
+    {},
+  );
   for (const emoji of ['🎉', '👨‍👩‍👧', '🇵🇹'])
     assert.deepEqual(
       webTarget('web_search', { query: `${'x'.repeat(38)}${emoji} party` }, String),
@@ -15156,8 +17242,9 @@ test(
     const pool = new pg.Pool({ connectionString: url.href });
     try {
       await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY, owner_id text NOT NULL, archived_at timestamptz);
-        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid, session_id uuid, source text,
+        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid, session_id uuid, bot_id uuid, source text,
           status text, channel text DEFAULT 'web', message_id uuid, created_at timestamptz DEFAULT now(), started_at timestamptz);
+        CREATE TABLE bots(id uuid PRIMARY KEY, owner_id text NOT NULL);
         CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, session_id uuid, title text, now_text text,
           message_id uuid, created_at timestamptz DEFAULT now());
         CREATE TABLE turn_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), turn_id uuid, type text, summary text DEFAULT '',
@@ -15280,6 +17367,21 @@ test(
           (entry) => entry.summary === 'Handled local files' && entry.site === 'Local files',
         ),
       );
+      await pool.query(
+        "INSERT INTO turn_events(turn_id,type,summary,detail) VALUES($1,'tool_complete','skills',NULL),($1,'tool_complete','skills','fernway invoice'),($1,'tool_complete','skills save','fernway refund')",
+        [chat],
+      );
+      const skillActions = (await live()).recent;
+      assert.ok(
+        skillActions?.some((entry) => entry.summary === 'Used your “fernway invoice” skill'),
+      );
+      assert.ok(
+        skillActions?.some((entry) => entry.summary === 'Saved your “fernway refund” skill'),
+      );
+      assert.ok(!skillActions?.some((entry) => entry.summary === 'Used a skill'));
+      await pool.query("DELETE FROM turn_events WHERE turn_id=$1 AND summary LIKE 'skills%'", [
+        chat,
+      ]);
       const mainRun = randomUUID();
       const helperRun = randomUUID();
       const recentCall = randomUUID();
@@ -15577,8 +17679,9 @@ test(
     };
     try {
       await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY, owner_id text NOT NULL, archived_at timestamptz);
-        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid, session_id uuid, source text,
+        CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid, session_id uuid, bot_id uuid, source text,
           status text, channel text DEFAULT 'web', message_id uuid, created_at timestamptz DEFAULT now(), started_at timestamptz);
+        CREATE TABLE bots(id uuid PRIMARY KEY, owner_id text NOT NULL);
         CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, session_id uuid, title text, now_text text,
           message_id uuid, created_at timestamptz DEFAULT now());
         CREATE TABLE turn_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), turn_id uuid, type text, summary text DEFAULT '',
@@ -15645,7 +17748,7 @@ test(
       await pool.query(`
         CREATE TABLE threads(id uuid PRIMARY KEY, owner_id text NOT NULL);
         CREATE TABLE turns(id uuid PRIMARY KEY, owner_id text NOT NULL, status text NOT NULL DEFAULT 'waiting', waiting_reason text, finished_at timestamptz);
-        CREATE TABLE messages(id uuid PRIMARY KEY, owner_id text NOT NULL);
+        CREATE TABLE messages(id uuid PRIMARY KEY, owner_id text NOT NULL, bot_id uuid);
         CREATE TABLE tasks(id uuid PRIMARY KEY, owner_id text NOT NULL, revision integer NOT NULL DEFAULT 1);
         CREATE TABLE card_offers (
           id text NOT NULL, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),

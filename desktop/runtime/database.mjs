@@ -13,22 +13,73 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { availablePort, execute } from './index.mjs';
+import { availablePort, execute } from './assets.mjs';
 
 const stateVersion = 1;
+const windowsDllNotFound = 0xc0000135;
 
-function toolEnvironment() {
-  if (process.platform !== 'win32') return { PATH: '/usr/bin:/bin', HOME: homedir() };
+export const WINDOWS_POSTGRES_REQUIRED_FILES = [
+  'initdb.exe',
+  'postgres.exe',
+  'pg_ctl.exe',
+  'libpq.dll',
+  'libintl-9.dll',
+  'libiconv-2.dll',
+  'libcrypto-3-x64.dll',
+  'libssl-3-x64.dll',
+  'icuuc67.dll',
+  'icudt67.dll',
+  'vcruntime140.dll',
+  'vcruntime140_1.dll',
+  'msvcp140.dll',
+];
+
+export function toolEnvironment(tools, platform = process.platform, sourceEnv = process.env) {
+  if (platform !== 'win32') return { PATH: '/usr/bin:/bin', HOME: homedir() };
   const environment = Object.fromEntries(
     ['SYSTEMROOT', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP'].flatMap((key) =>
-      process.env[key] ? [[key, process.env[key]]] : [],
+      sourceEnv[key] ? [[key, sourceEnv[key]]] : [],
     ),
   );
-  environment.PATH = join(environment.SYSTEMROOT || 'C:\\Windows', 'System32');
+  const system32 = win32.join(environment.SYSTEMROOT || 'C:\\Windows', 'System32');
+  environment.PATH = tools ? `${tools};${system32}` : system32;
   return environment;
+}
+
+export async function missingWindowsDatabaseFiles(tools) {
+  const missing = [];
+  for (const file of WINDOWS_POSTGRES_REQUIRED_FILES)
+    if (!(await exists(join(tools, file)))) missing.push(file);
+  return missing;
+}
+
+export async function databaseFailure(
+  code,
+  message,
+  cause,
+  { tools, details, platform = process.platform } = {},
+) {
+  if (platform === 'win32' && tools) {
+    const missing = await missingWindowsDatabaseFiles(tools).catch(() => []);
+    if (missing.length)
+      return failure(
+        'NOD_DATABASE_RUNTIME_MISSING',
+        `${message} Required database files are missing from the Nod installation (${missing.join(', ')}). Reinstall Nod or check whether security software quarantined files in the Nod folder.`,
+        cause,
+        details,
+      );
+    if (cause?.exitCode === windowsDllNotFound)
+      return failure(
+        code,
+        `${message} Windows could not load a required library (0xC0000135). Reinstall Nod or check whether security software is blocking Nod's database files.`,
+        cause,
+        details,
+      );
+  }
+  return failure(code, message, cause, details);
 }
 
 async function exists(path) {
@@ -189,7 +240,6 @@ async function stopLeftover({ data, password, pgCtl, env, signal }) {
 export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
   const root = join(resolve(dataRoot), 'database');
   const statePath = join(root, 'state.json');
-  const env = toolEnvironment();
   await mkdir(root, { recursive: true, mode: 0o700 });
   for (const entry of await readdir(root))
     if (/\.[a-f0-9]{12}\.(?:tmp|password)$/.test(entry))
@@ -208,6 +258,7 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
   const data = join(nativeRoot, 'data');
   const log = join(nativeRoot, 'postgres.log');
   const tools = await nativePath(join(resolve(resourcesPath), 'postgres', 'bin'));
+  const env = toolEnvironment(tools);
   const tool = (name) => join(tools, process.platform === 'win32' ? `${name}.exe` : name);
   const pgCtl = tool('pg_ctl');
   if (!(await exists(join(data, 'PG_VERSION')))) {
@@ -249,7 +300,12 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
       await rm(temporary, { recursive: true, force: true }).catch(() => {});
       signal?.throwIfAborted();
       await checkSpace(root);
-      throw failure('NOD_DATABASE_SETUP_FAILED', 'Nod could not create its database.', cause);
+      throw await databaseFailure(
+        'NOD_DATABASE_SETUP_FAILED',
+        'Nod could not create its database.',
+        cause,
+        { tools },
+      );
     } finally {
       await rm(passwordFile, { force: true });
     }
@@ -274,7 +330,7 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
             '--timeout',
             '300',
             '--options',
-            `-p ${port}`,
+            `-p ${port} -c shared_buffers=32MB -c work_mem=2MB -c maintenance_work_mem=32MB -c effective_cache_size=128MB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=128MB -c min_wal_size=32MB -c max_connections=32`,
           ],
           { env, stdio: ['ignore', output.fd, output.fd], windowsHide: true },
         );
@@ -318,11 +374,11 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
         continue;
       }
       await checkSpace(root);
-      throw failure(
+      throw await databaseFailure(
         'NOD_DATABASE_START_FAILED',
         'Nod could not start its database.',
         cause,
-        details,
+        { tools, details },
       );
     }
   }
@@ -402,6 +458,7 @@ export async function moveDatabase({ source, target, schema, signal, space }) {
   const [pre, post] = await Promise.all([schema('pre-data'), schema('post-data')]);
   const legacy = new pg.Client({ connectionString: source, connectionTimeoutMillis: 10_000 });
   const host = new pg.Client({ connectionString: target, connectionTimeoutMillis: 10_000 });
+  for (const client of [legacy, host]) client.on('error', () => {});
   await legacy.connect();
   try {
     await host.connect();
@@ -418,10 +475,9 @@ export async function moveDatabase({ source, target, schema, signal, space }) {
       );
       await legacy.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       await host.query('BEGIN');
-      try {
-        await host.query(pre.replace(restrictLine, ''));
-        const tables = (
-          await legacy.query(`
+      await host.query(pre.replace(restrictLine, ''));
+      const tables = (
+        await legacy.query(`
             SELECT format('%I.%I', n.nspname, c.relname) AS name,
               string_agg(format('%I', a.attname), ',' ORDER BY a.attnum) AS columns
             FROM pg_class c
@@ -436,47 +492,41 @@ export async function moveDatabase({ source, target, schema, signal, space }) {
                 WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
               )
             GROUP BY 1 ORDER BY 1`)
-        ).rows;
-        for (const { name, columns } of tables) {
-          signal?.throwIfAborted();
-          await pipeline(
-            legacy.query(copyTo(`COPY ${name} (${columns}) TO STDOUT (FORMAT binary)`)),
-            host.query(copyFrom(`COPY ${name} (${columns}) FROM STDIN (FORMAT binary)`)),
-            { signal },
+      ).rows;
+      for (const { name, columns } of tables) {
+        signal?.throwIfAborted();
+        await pipeline(
+          legacy.query(copyTo(`COPY ${name} (${columns}) TO STDOUT (FORMAT binary)`)),
+          host.query(copyFrom(`COPY ${name} (${columns}) FROM STDIN (FORMAT binary)`)),
+          { signal },
+        );
+        const [copied, original] = await Promise.all([
+          host.query(`SELECT count(*)::text AS count FROM ${name}`),
+          legacy.query(`SELECT count(*)::text AS count FROM ${name}`),
+        ]);
+        if (copied.rows[0].count !== original.rows[0].count)
+          throw new Error(
+            `The copy of ${name} has ${copied.rows[0].count} rows instead of ${original.rows[0].count}.`,
           );
-          const [copied, original] = await Promise.all([
-            host.query(`SELECT count(*)::text AS count FROM ${name}`),
-            legacy.query(`SELECT count(*)::text AS count FROM ${name}`),
-          ]);
-          if (copied.rows[0].count !== original.rows[0].count)
-            throw new Error(
-              `The copy of ${name} has ${copied.rows[0].count} rows instead of ${original.rows[0].count}.`,
-            );
-        }
-        const sequences = (
-          await legacy.query(`
+      }
+      const sequences = (
+        await legacy.query(`
             SELECT format('%I.%I', schemaname, sequencename) AS name
             FROM pg_sequences
             WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`)
-        ).rows;
-        for (const { name } of sequences) {
-          const sequence = (
-            await legacy.query(`SELECT last_value::text AS value, is_called FROM ${name}`)
-          ).rows[0];
-          await host.query('SELECT pg_catalog.setval($1::regclass, $2::bigint, $3)', [
-            name,
-            sequence.value,
-            sequence.is_called,
-          ]);
-        }
-        await host.query(post.replace(restrictLine, ''));
-        await host.query('COMMIT');
-      } catch (error) {
-        await host.query('ROLLBACK').catch(() => {});
-        throw error;
-      } finally {
-        await legacy.query('ROLLBACK').catch(() => {});
+      ).rows;
+      for (const { name } of sequences) {
+        const sequence = (
+          await legacy.query(`SELECT last_value::text AS value, is_called FROM ${name}`)
+        ).rows[0];
+        await host.query('SELECT pg_catalog.setval($1::regclass, $2::bigint, $3)', [
+          name,
+          sequence.value,
+          sequence.is_called,
+        ]);
       }
+      await host.query(post.replace(restrictLine, ''));
+      await host.query('COMMIT');
     } finally {
       await host.end().catch(() => {});
     }
