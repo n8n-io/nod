@@ -407,7 +407,7 @@ export function createPaper(host, cfg, opts = {}) {
       if (!moving && lastDrawn && lastDrawn.px === px && samePose(lastDrawn.pose, p)) return;
       if (scrolling && lastDrawn) {
         const nowAt = performance.now();
-        if (nowAt - lastDrawAt < 32) return;
+        if (nowAt - lastDrawAt < 66) return;
         lastDrawAt = nowAt;
       } else {
         lastDrawAt = performance.now();
