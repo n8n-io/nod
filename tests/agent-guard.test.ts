@@ -719,8 +719,8 @@ test('chat keeps fenced examples and removes incomplete tool calls from a reply'
   for (const suffix of [
     '<parameter name="item">',
     '<antml:parameter name="item">',
-    '<invoke name="unfinished"><parameter name="item">fixture',
-    '<antml:invoke name="unfinished">fixture',
+    '<invoke name="unfinished"><parameter name="item">',
+    '<antml:invoke name="unfinished">',
   ]) {
     const { replies, result } = await fixture(async (tools) => {
       await call(tools, 'send_message', { intent: 'final', text: example + suffix });
@@ -728,6 +728,18 @@ test('chat keeps fenced examples and removes incomplete tool calls from a reply'
     assert.deepEqual(replies, [example]);
     assert.equal(result.spokenReply, example);
     assert.equal(result.result, undefined);
+  }
+  for (const text of [
+    'Use the <invoke> tag. Keep the rest.',
+    'Pass a `<parameter>` here. Write <parameter values, then if a > b stop.',
+    'See `<invoke name="example"></invoke>` in this example.',
+    '<invoke name="example">\nThe answer is 42.',
+    '```xml\n<invoke name="example">\nThe answer is 42.',
+  ]) {
+    const { replies } = await fixture(async (tools) => {
+      await call(tools, 'send_message', { intent: 'final', text });
+    });
+    assert.deepEqual(replies, [text]);
   }
 });
 
