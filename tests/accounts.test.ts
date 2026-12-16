@@ -4899,6 +4899,34 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     for (const access of captured) assert.equal(await access.read(), undefined);
   });
 
+  test('Bifrost reload replaces a forced off setting and keeps a later choice to turn thinking off', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    const modelId = 'gateway/fixture';
+    let sheet = {};
+    const backend = createPiModelBackend({
+      fetch: async (url) =>
+        Response.json(
+          String(url) === 'https://getbifrost.ai/datasheet' ? sheet : { data: [{ id: modelId }] },
+        ),
+    });
+    const owner = await f.create('fixture-bifrost', backend);
+    const id = await owner.addEndpoint('http://127.0.0.1:1/v1', undefined, 'bifrost');
+    const off = { connectionId: id, modelId, effort: 'off' as const };
+    assert.deepEqual(owner.view().selection, off);
+    await owner.setRoute('schedule', off);
+    await owner.setBackups([off]);
+    sheet = { [modelId]: { reasoning_effort_levels: ['none', 'low', 'medium', 'high'] } };
+    await owner.refreshCatalog(id);
+    assert.equal((await owner.resolve()).effort, 'medium');
+    assert.deepEqual(owner.view().routes.schedule, { ...off, effort: 'medium' });
+    assert.deepEqual(owner.view().backups, [{ ...off, effort: 'medium' }]);
+    await owner.select(off);
+    await owner.refreshCatalog(id);
+    assert.equal((await owner.resolve()).effort, 'off');
+    assert.deepEqual(owner.view().routes.schedule, { ...off, effort: 'medium' });
+  });
+
   test('model refresh and saved connections repair unsupported efforts and keep valid selections', async (t) => {
     const f = await fixture(t);
     const definition = (await f.backend.catalog('openrouter', 'api_key')).find(
