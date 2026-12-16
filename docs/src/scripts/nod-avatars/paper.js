@@ -96,8 +96,7 @@ if (typeof window !== 'undefined') {
     scrollTimer = setTimeout(() => {
       scrolling = false;
       if (worker && workerReady) worker.postMessage({ scrolling: false });
-      flushWorker();
-    }, 240);
+    }, 180);
   };
   window.addEventListener('scroll', markScrolling, { passive: true });
   window.addEventListener('wheel', markScrolling, { passive: true });
@@ -105,11 +104,11 @@ if (typeof window !== 'undefined') {
 }
 
 function flushWorker() {
-  if (scrolling || !worker || !workerReady || workerBusy || workerScheduled || !workerPending.size) return;
+  if (!worker || !workerReady || workerBusy || workerScheduled || !workerPending.size) return;
   workerScheduled = true;
   requestAnimationFrame(() => {
     workerScheduled = false;
-    if (scrolling || !worker || !workerReady || workerBusy || !workerPending.size) return;
+    if (!worker || !workerReady || workerBusy || !workerPending.size) return;
     const first = workerPending.entries().next().value;
     if (!first) return;
     workerPending.delete(first[0]);
@@ -316,10 +315,6 @@ export function createPaper(host, cfg, opts = {}) {
       lastDrawn = null;
     },
     render(pose, dt = 0) {
-      if (scrolling && wid) {
-        lastPose = pose || restPose();
-        return;
-      }
       if (swap < 1) {
         if (dt <= 0 && swap === 0) {
           lastPose = pose;
@@ -342,7 +337,7 @@ export function createPaper(host, cfg, opts = {}) {
       const moving = swap < 1 || dye < 1;
       if (!moving && lastDrawn && lastDrawn.px === px && samePose(lastDrawn.pose, p)) return;
       const nowAt = performance.now();
-      const minGap = moving ? (scrolling ? 32 : 0) : (scrolling ? 66 : 42);
+      const minGap = moving ? 16 : 42;
       if (lastDrawAt && lastDrawn && nowAt - lastDrawAt < minGap) return;
       lastDrawAt = nowAt;
 
