@@ -204,7 +204,12 @@ async function lockOwner(data) {
   const lock = await readFile(join(data, 'postmaster.pid'), 'utf8').catch(() => undefined);
   if (lock === undefined) return undefined;
   const lines = lock.split('\n');
-  return { pid: Number(lines[0]), port: Number(lines[3]) };
+  return {
+    pid: Number(lines[0]),
+    port: Number(lines[3]),
+    ready: lines[7]?.trim() === 'ready',
+    lock,
+  };
 }
 
 async function stopLeftover({ data, password, pgCtl, env, signal }) {
@@ -212,9 +217,14 @@ async function stopLeftover({ data, password, pgCtl, env, signal }) {
   if (!lock) return;
   for (let attempt = 0; alive(lock.pid) && attempt < 30; attempt++) {
     const client = await connect(lock.port, password, 'postgres').catch((error) => {
-      if (error.code !== '57P03') return null;
+      if (error.code === 'ECONNREFUSED') return null;
+      if (error.code !== '57P03') throw error;
     });
-    if (client === null) break;
+    if (client === null) {
+      if (lock.ready && (await lockOwner(data))?.lock === lock.lock)
+        await rm(join(data, 'postmaster.pid'), { force: true });
+      return;
+    }
     if (client) {
       const directory = await client
         .query("SELECT current_setting('data_directory') AS value")
@@ -228,7 +238,7 @@ async function stopLeftover({ data, password, pgCtl, env, signal }) {
         [directory, data].map((path) => stat(path, { bigint: true })),
       );
       if (!active.ino || active.dev !== expected.dev || active.ino !== expected.ino) return;
-      if ((await lockOwner(data))?.pid !== lock.pid) return;
+      if ((await lockOwner(data))?.lock !== lock.lock) return;
       return execute(
         pgCtl,
         ['stop', '--pgdata', data, '--mode', 'fast', '--wait', '--timeout', '60'],
