@@ -6,35 +6,35 @@ const script: PreviewScript = {
   loop: true,
   restartAfter: 5000,
   steps: [
-    { type: 'send', text: 'Send the first emails to the founders you found.' },
-    { type: 'work', step: 'Preparing 12 emails', chat: 'scout', sub: 'Preparing…' },
+    { type: 'send', text: 'Send this month’s invoices to your clients.' },
+    { type: 'work', step: 'Preparing 8 invoices', chat: 'penny', sub: 'Preparing…' },
     { type: 'pause', ms: 2600 },
     {
       type: 'reply',
-      text: 'The **12 emails** are ready. Each one goes from your Gmail.',
-      chat: 'scout',
+      text: 'The **8 invoices** are ready. Each one goes from your Gmail.',
+      chat: 'penny',
       sub: 'Waiting for your OK',
-      choices: { title: 'Send all 12 emails?', options: ['Send all 12', 'Not now'] },
+      choices: { title: 'Send all 8 invoices?', options: ['Send all 8', 'Not now'] },
     },
     { type: 'pause', ms: 1800 },
     { type: 'choose', index: 0 },
-    { type: 'work', step: 'Sending emails', chat: 'scout', sub: 'Sending…' },
+    { type: 'work', step: 'Sending invoices', chat: 'penny', sub: 'Sending…' },
     { type: 'pause', ms: 2600 },
     {
       type: 'reply',
-      text: 'Sent **12 emails**. I’ll tell you when someone replies.',
-      chat: 'scout',
-      sub: '12 emails sent',
+      text: 'Sent **8 invoices**. I’ll tell you when one gets paid.',
+      chat: 'penny',
+      sub: '8 invoices sent',
     },
   ],
 };
 ---
 
 <TeamDemo
-  chat="scout"
+  chat="penny"
   script={script}
   focus={{ x: 330, y: -24, width: 880, height: 474, zoom: 1.4, rounded: true }}
   class={Astro.props.class}
   subs={{ quill: 'Waiting for your OK' }}
-  label="Scout's chat: Scout asks before sending 12 emails, and sends them when you approve. Quill's request in its own chat still waits for your OK."
+  label="Penny's chat: Penny asks before sending 8 invoices, and sends them when you approve. Quill's request in its own chat still waits for your OK."
 />
