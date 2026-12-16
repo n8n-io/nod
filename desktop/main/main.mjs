@@ -590,21 +590,21 @@ const showWslRestart = () =>
 let wslInstalledBeforeBoot = false;
 let wslStartFailure;
 
+const wslRecoverySteps = {
+  HCS_E_HYPERV_NOT_INSTALLED:
+    'Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
+  HCS_E_SERVICE_NOT_AVAILABLE:
+    'Select Try again. If it still fails, check that Virtual Machine Platform is on and Windows can start the Hyper-V Host Compute Service (vmcompute).',
+};
+
 function showWslRecovery() {
   if (!wslStartFailure || quitting) return;
   const code = runtimeFailureFacts?.wslCode;
-  if (code === 'HCS_E_HYPERV_NOT_INSTALLED')
-    return showWslStep(
-      `WSL is installed, but Windows can’t start its virtual machine (HCS_E_HYPERV_NOT_INSTALLED). Check that virtualization is on in your PC’s firmware (BIOS or UEFI) and that Virtual Machine Platform is on in Windows. If Windows runs in a virtual machine, check nested virtualization. Then restart your PC. ${wslStartFailure}`,
-    );
-  if (code === 'HCS_E_SERVICE_NOT_AVAILABLE')
-    return showWslStep(
-      `Windows couldn’t start the WSL virtual machine (HCS_E_SERVICE_NOT_AVAILABLE). Select Try again. If it still fails, check that Virtual Machine Platform is on and Windows can start the Hyper-V Host Compute Service (vmcompute). ${wslStartFailure}`,
-    );
-  showWslStep(
-    `WSL setup finished, but Nod still can’t start WSL after the restart. Run wsl.exe --status in a terminal and check for updates with wsl.exe --update. ${wslStartFailure}`,
-    true,
-  );
+  const steps = wslRecoverySteps[code];
+  const guidance = steps
+    ? `WSL is installed, but Windows can’t start its virtual machine (${code}). ${steps}`
+    : 'WSL setup finished, but Nod still can’t start WSL after the restart. Run wsl.exe --status in a terminal and check for updates with wsl.exe --update.';
+  showWslStep(`${guidance} ${wslStartFailure}`, !steps);
 }
 
 async function installWslOnce() {
