@@ -2033,11 +2033,15 @@ body.lp {
   --np-fy: 0 !important;
   --np-fw: 960 !important;
   --np-fh: 600 !important;
-  --np-zoom: 1 !important;
+  --np-zoom: calc(760 / 960) !important;
   --np-tr: 1 !important;
   --np-br: 1 !important;
   --np-bl: 1 !important;
   --np-tl: 1 !important;
+}
+.lp-pillar:nth-child(1) .lp-preview .np-window {
+  left: max(0px, calc(50% - var(--np-fw) * 0.5px * var(--np-scale)));
+  right: auto;
 }
 .lp-pillar:nth-child(n + 2) .lp-preview .np-stage {
   --np-w: 760 !important;
@@ -2060,10 +2064,6 @@ body.lp {
     --np-fw: 256 !important;
     --np-fh: 340 !important;
     --np-zoom: 1.3 !important;
-  }
-  .lp-pillar:nth-child(1) .lp-preview .np-window {
-    left: max(0px, calc(50% - var(--np-fw) * 0.5px * var(--np-scale)));
-    right: auto;
   }
   .lp-pillar:nth-child(n + 2) .lp-preview .np-stage {
     --np-w: 360 !important;
