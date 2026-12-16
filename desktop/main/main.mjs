@@ -255,6 +255,7 @@ let resumeWindow;
 let resumePort;
 let pendingFeedback = false;
 let startupFeedbackOpen = false;
+let resumeChatAfterFeedback;
 let feedbackOpeningObserved = false;
 let engine;
 let engineFailure;
@@ -1576,6 +1577,7 @@ function showSettings(section = 'general', loading = false) {
       connectionSettingsOpen = false;
       onboardingSetupOpen = false;
       startupFeedbackOpen = false;
+      resumeChatAfterFeedback = undefined;
     }
   });
   void window
@@ -1685,27 +1687,8 @@ function showEngine({ focus = true } = {}) {
     () => {
       if (quitting || window.isDestroyed()) return;
       if (!remoteConnection) observeMainRenderer(window, captureDesktopEvent);
-      if (startupFeedbackOpen) return;
-      const startup = setupWindow;
-      if (startup && !startup.isDestroyed()) {
-        window.setBounds(startup.getNormalBounds());
-        const waiting = pendingRenderers.has(startup);
-        if (startup.isMinimized()) window.minimize();
-        else if (startup.isVisible() || waiting) {
-          if (startup.isFocused() || waiting) window.show();
-          else window.showInactive();
-          if (startup.isMaximized()) window.maximize();
-        }
-        startup.destroy();
-      } else if (!previousSetup || engineFocusRequested) {
-        if (focus || engineFocusRequested) window.show();
-        else window.showInactive();
-      }
-      deliverFeedbackRequest(window);
-      deliverAppLink(window);
-      void loaded.then(() => {
-        if (!quitting && !window.isDestroyed() && replayingProductOnboarding) showEngine();
-      });
+      if (startupFeedbackOpen) resumeChatAfterFeedback = presentChat;
+      else presentChat();
     },
     (reason) => {
       welcomeNavigation ||= initialWelcome;
@@ -1716,6 +1699,28 @@ function showEngine({ focus = true } = {}) {
         void showSettings('general', true);
     },
   );
+  function presentChat() {
+    const startup = setupWindow;
+    if (startup && !startup.isDestroyed()) {
+      window.setBounds(startup.getNormalBounds());
+      const waiting = pendingRenderers.has(startup);
+      if (startup.isMinimized()) window.minimize();
+      else if (startup.isVisible() || waiting) {
+        if (startup.isFocused() || waiting) window.show();
+        else window.showInactive();
+        if (startup.isMaximized()) window.maximize();
+      }
+      startup.destroy();
+    } else if (!previousSetup || engineFocusRequested) {
+      if (focus || engineFocusRequested) window.show();
+      else window.showInactive();
+    }
+    deliverFeedbackRequest(window);
+    deliverAppLink(window);
+    void loaded.then(() => {
+      if (!quitting && !window.isDestroyed() && replayingProductOnboarding) showEngine();
+    });
+  }
   window.webContents.on('did-finish-load', () => {
     deliverFeedbackRequest(window);
     deliverAppLink(window);
@@ -1723,6 +1728,7 @@ function showEngine({ focus = true } = {}) {
   engineWindow.on('closed', () => {
     pendingRenderers.delete(window);
     engineWindows.delete(window);
+    if (resumeChatAfterFeedback === presentChat) resumeChatAfterFeedback = undefined;
     if (engineWindow === window) engineWindow = undefined;
   });
   const destination = nativePreferencesPending
@@ -4381,8 +4387,14 @@ else {
       ipcMain.handle('nod:startup-feedback:close', (event) => {
         allowSetup(event);
         startupFeedbackOpen = false;
+        if (resumeChatAfterFeedback) return resumeChatAfterFeedback();
         if (enginePreferencesReady && status.phase === 'ready') {
-          if (engineWindow && !connectionSettingsOpen && !onboardingSetupOpen)
+          if (
+            engineWindow &&
+            !pendingRenderers.has(engineWindow) &&
+            !connectionSettingsOpen &&
+            !onboardingSetupOpen
+          )
             setupWindow.destroy();
           showEngine();
         }

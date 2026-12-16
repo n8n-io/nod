@@ -3380,6 +3380,8 @@ test('native windows wait for owned renderer readiness before replacing startup'
     'minimized',
     'closed',
     'resized',
+    'report-before-renderer',
+    'report-before-service',
     'late-load-failure',
     'early-load-failure',
     'load-failure',
@@ -3401,6 +3403,7 @@ test('native windows wait for owned renderer readiness before replacing startup'
           ),
         {
           initialState: scenario.startsWith('upgrade-') ? 'upgrade' : 'fresh',
+          platform: scenario.startsWith('report-') ? 'win32' : undefined,
           argv: scenario.includes('replay') ? ['--onboarding'] : [],
           allowStart: true,
           readyRenderers: false,
@@ -3524,6 +3527,30 @@ test('native windows wait for owned renderer readiness before replacing startup'
         loaded.resolve();
         await new Promise(setImmediate);
         assert.equal(engine.isVisible(), false);
+        if (scenario.startsWith('report-')) {
+          f.setReady(false);
+          f.trayMenu()
+            .find((item) => item.label === 'Report bug…')
+            .click();
+          setup.bounds = { x: 150, y: 75, width: 1300, height: 900 };
+          if (scenario === 'report-before-service') await f.rendererReady(engine);
+          else f.setReady(true);
+          assert.ok(setup.isVisible());
+          assert.ok(!engine.isVisible());
+          await f.handlers.get('nod:startup-feedback:close')({
+            sender: setup.webContents,
+            senderFrame: setup.webContents.mainFrame,
+          });
+          if (scenario === 'report-before-renderer') {
+            assert.ok(setup.isVisible());
+            assert.ok(!engine.isVisible());
+            await f.rendererReady(engine);
+          }
+          assert.ok(engine.isVisible());
+          assert.deepEqual(engine.getBounds(), setup.getNormalBounds());
+          assert.ok(setup.isDestroyed());
+          return;
+        }
         if (!['foreground', 'resized'].includes(scenario)) setup.focused = false;
         if (scenario === 'resized') setup.bounds = { x: 150, y: 75, width: 1300, height: 900 };
         if (scenario === 'minimized') {

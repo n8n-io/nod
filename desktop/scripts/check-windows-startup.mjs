@@ -44,19 +44,30 @@ async function install(path) {
   assert.ok(await present(application));
 }
 
-async function checkResponsiveness(pid, started, result, signal) {
+async function checkResponsiveness(pid, started, result, signal, startup, limit) {
   const duration = process.env.NOD_WINDOWS_SMOKE === '1' ? 30_000 : 120_000;
   const script = fileURLToPath(new URL('./windows-responsiveness.ps1', import.meta.url));
   const probe = spawn(
     powershell,
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, pid, duration],
-    { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: duration + 65_000, signal },
+    {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: limit + duration + 65_000,
+      signal,
+    },
   );
   const metrics = { samples: 0, durationMs: 0, firstInteractiveMs: null, p95GapMs: 0, maxGapMs: 0 };
   result.responsiveness = metrics;
   const gaps = [];
   let received;
-  let timer = setTimeout(() => probe.kill(), 60_000);
+  let timer;
+  void startup.then(
+    () => {
+      if (!signal.aborted && !metrics.samples) timer = setTimeout(() => probe.kill(), 60_000);
+    },
+    () => {},
+  );
   const closed = new Promise((resolve, reject) => {
     probe.once('error', reject);
     probe.once('close', resolve);
@@ -112,9 +123,11 @@ async function launch(
   if (responsive) receipt.launches.push(result);
   const controller = new AbortController();
   try {
+    const startup = waitForStartup(result, seen, started, limit, reported, controller.signal);
     await Promise.all([
-      waitForStartup(result, seen, started, limit, reported, controller.signal),
-      responsive && checkResponsiveness(app.pid, started, result, controller.signal),
+      startup,
+      responsive &&
+        checkResponsiveness(app.pid, started, result, controller.signal, startup, limit),
     ]);
   } finally {
     controller.abort();
