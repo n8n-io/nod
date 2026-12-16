@@ -1,4 +1,7 @@
-import appTheme from '../../../../src/web/theme.css?raw';
+import theme from '../../../../src/web/theme.css?raw';
+import tones from '../../../../src/web/tones.css?raw';
+
+const appTheme = theme + '\n' + tones;
 
 const dark = ":root[data-theme='dark']";
 
