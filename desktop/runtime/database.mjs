@@ -9,6 +9,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   statfs,
   writeFile,
 } from 'node:fs/promises';
@@ -38,7 +39,7 @@ export const WINDOWS_POSTGRES_REQUIRED_FILES = [
 ];
 
 export function toolEnvironment(tools, platform = process.platform, sourceEnv = process.env) {
-  if (platform !== 'win32') return { PATH: '/usr/bin:/bin', HOME: homedir() };
+  if (platform !== 'win32') return { PATH: '/usr/bin:/bin', HOME: homedir(), LC_ALL: 'C' };
   const environment = Object.fromEntries(
     ['SYSTEMROOT', 'USERPROFILE', 'LOCALAPPDATA', 'TEMP', 'TMP'].flatMap((key) =>
       sourceEnv[key] ? [[key, sourceEnv[key]]] : [],
@@ -222,19 +223,20 @@ async function stopLeftover({ data, password, pgCtl, env, signal }) {
           () => undefined,
         )
         .finally(() => client.end().catch(() => {}));
-      if (directory && resolve(directory).toLowerCase() === resolve(data).toLowerCase()) {
-        await execute(
-          pgCtl,
-          ['stop', '--pgdata', data, '--mode', 'fast', '--wait', '--timeout', '60'],
-          { env, signal, timeout: 90_000 },
-        );
-        return;
-      }
-      break;
+      if (!directory) return;
+      const [active, expected] = await Promise.all(
+        [directory, data].map((path) => stat(path, { bigint: true })),
+      );
+      if (!active.ino || active.dev !== expected.dev || active.ino !== expected.ino) return;
+      if ((await lockOwner(data))?.pid !== lock.pid) return;
+      return execute(
+        pgCtl,
+        ['stop', '--pgdata', data, '--mode', 'fast', '--wait', '--timeout', '60'],
+        { env, signal, timeout: 90_000 },
+      );
     }
     await delay(1000, undefined, { signal });
   }
-  await rm(join(data, 'postmaster.pid'), { force: true });
 }
 
 export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent }) {

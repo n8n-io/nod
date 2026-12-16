@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:net';
@@ -191,6 +192,52 @@ test(
       /missing/,
     );
     assert.deepEqual(await tables(await open(broken)), []);
+  },
+);
+
+test(
+  'a restart finds the same database through a different profile path',
+  { skip: !existsSync(binaries) },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'nod-restart-'));
+    const profile = join(root, 'profile');
+    const alias = join(root, 'alias');
+    const resourcesPath = process.cwd();
+    const data = join(profile, 'database', 'data');
+    const ctl = join(
+      resourcesPath,
+      'postgres',
+      'bin',
+      process.platform === 'win32' ? 'pg_ctl.exe' : 'pg_ctl',
+    );
+    const lock = join(data, 'postmaster.pid');
+    let restarted: HostDatabase | undefined;
+    t.after(async () => {
+      if (restarted) await restarted.close();
+      else if (existsSync(lock))
+        execFileSync(ctl, ['stop', '-D', data, '-m', 'fast', '-w'], { stdio: 'ignore' });
+      await rm(root, { force: true, recursive: true });
+    });
+    const initial = await openDatabase({ dataRoot: profile, resourcesPath });
+    await initial.close();
+    await symlink(profile, alias, 'junction');
+    execFileSync(
+      ctl,
+      [
+        'start',
+        '-D',
+        data,
+        '-l',
+        join(root, 'fixture.log'),
+        '-o',
+        `-p ${new URL(initial.url).port}`,
+        '-w',
+      ],
+      { env: { ...process.env, LC_ALL: 'C' } },
+    );
+    const previous = readFileSync(lock, 'utf8').split('\n')[0];
+    restarted = await openDatabase({ dataRoot: alias, resourcesPath });
+    assert.notEqual(readFileSync(lock, 'utf8').split('\n')[0], previous);
   },
 );
 
