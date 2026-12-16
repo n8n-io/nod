@@ -3274,6 +3274,7 @@ test('proactive work has no write routes and cannot send model text', async () =
       const reads = [
         'memory_read',
         'memory_find',
+        'user_model_read',
         'history_search',
         'notification_preferences_get',
       ];
@@ -3364,9 +3365,13 @@ test('proactive work has no write routes and cannot send model text', async () =
       },
       manage: async (action) => {
         assert.ok(
-          ['memory_read', 'memory_find', 'history_search', 'notification_preferences_get'].includes(
-            action,
-          ),
+          [
+            'memory_read',
+            'memory_find',
+            'user_model_read',
+            'history_search',
+            'notification_preferences_get',
+          ].includes(action),
         );
         return {};
       },

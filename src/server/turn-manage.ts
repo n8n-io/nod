@@ -298,6 +298,13 @@ export function createTurnManage(options: {
         signal,
       );
     }
+    if (action === 'user_model_update') {
+      const origin = await turnOrigin(turn.turnId);
+      if (!origin || !['user', 'task'].includes(origin.source))
+        throw new Error(
+          'Only work the owner started, in chat or a task, can update the owner model.',
+        );
+    }
     if (action === 'channels_get')
       return untrustedBlock(
         'channels',

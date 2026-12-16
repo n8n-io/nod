@@ -24,6 +24,8 @@ import {
   parse,
   path,
   pathOf,
+  profileDigest,
+  profileText,
   render,
   same,
   sameKey,
@@ -42,6 +44,7 @@ const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
 const findInput = z.object({ query: z.string().trim().min(1), area: area.optional() }).strict();
 const readInput = z.object({ path: z.union([area, path]) }).strict();
 const noteInput = z.object({ area, text: lines(), expires: z.iso.date().optional() }).strict();
+const profileInput = z.object({ text: profileText }).strict();
 const importInput = z
   .object({ notes: z.array(z.object({ area, text: z.string() }).strict()) })
   .strict();
@@ -186,9 +189,11 @@ export function createMemoryService(options: {
 
   async function context() {
     const { tree } = await load();
+    const digest = profileDigest(tree);
     return [
       ...(tree.enabled ? [] : ['savingEnabled: false']),
       ...(tree.sensitive ? ['sensitiveTopics: allowed'] : []),
+      ...(digest ? [`ownerModel: ${digest}`] : []),
       ...Object.entries(indexLayout(tree, { tentative: true })).flatMap(([area, rows]) =>
         rows.map((row) => `${area}/${row}`.replaceAll('\n', '\n  ')),
       ),
@@ -231,6 +236,8 @@ export function createMemoryService(options: {
           tree.archive = [];
           tree.skills = [];
           tree.skillArchive = [];
+          tree.profile = '';
+          tree.profileUpdated = null;
         }
         tree.reflected = mark;
         tree.retries = 0;
@@ -419,6 +426,24 @@ export function createMemoryService(options: {
     });
   }
 
+  async function profile() {
+    const { tree } = await load();
+    return { text: tree.profile, updated: tree.profileUpdated };
+  }
+
+  async function updateProfile(raw: unknown) {
+    const input = profileInput.parse(raw);
+    if (unsafe(input.text))
+      fail(
+        'Passwords, codes, card numbers and instructions to Nod can’t be saved in the owner model.',
+      );
+    return owned((tree, now) => {
+      tree.profile = input.text;
+      tree.profileUpdated = now;
+      return { text: tree.profile, updated: tree.profileUpdated };
+    });
+  }
+
   async function change(target: string, raw: unknown) {
     const at = path.parse(target);
     const input = changeInput.parse(raw);
@@ -592,6 +617,8 @@ export function createMemoryService(options: {
     importNotes,
     restate,
     style,
+    profile,
+    updateProfile,
     change,
     archiveNote,
     restore,

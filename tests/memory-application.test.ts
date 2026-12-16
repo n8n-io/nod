@@ -17,12 +17,15 @@ import {
   emptyTree,
   fits,
   parse,
+  profileChars,
+  profileDigestChars,
   render,
   unsafe,
   type Entry,
   type Tree,
 } from '../src/server/memory-tree.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
+import { createMemoryLearning } from '../src/server/memory-learning.ts';
 import { createMemoryService, importMemoryFile } from '../src/server/memory.ts';
 import { createHistorySearch } from '../src/server/history.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
@@ -1230,6 +1233,85 @@ test('memory notes keep their line breaks from every writer while other control 
     ).rejected;
   assert.deepEqual(replacing(['preferences/missing-signoff']), []);
   assert.deepEqual(replacing(['about/old-signoff'], ['about/old-signoff']), []);
+});
+
+test('the owner model is saved per owner, digested into context and refuses secrets or overlong text', async () => {
+  const stores = new Map([
+    ['model-owner-one', memoryObjectStore()],
+    ['model-owner-two', memoryObjectStore()],
+  ]);
+  const memoryFor = (ownerId: string) =>
+    createMemoryService({
+      pool: {} as pg.Pool,
+      ownerId,
+      store: stores.get(ownerId)!,
+    });
+  const first = memoryFor('model-owner-one');
+  const second = memoryFor('model-owner-two');
+  assert.deepEqual(await second.profile(), { text: '', updated: null });
+  assert.equal(await second.context(), '');
+  const long = 'Owner prefers short replies and works on synthetic projects. '.repeat(20);
+  const saved = await first.updateProfile({ text: long });
+  assert.equal(saved.text, long.trim());
+  assert.ok(saved.updated);
+  assert.deepEqual(await first.profile(), saved);
+  assert.deepEqual(await second.profile(), { text: '', updated: null });
+  const digest = (await first.context()).split('\n')[0]!;
+  assert.ok(digest.startsWith('ownerModel: '));
+  assert.ok(digest.length <= 'ownerModel: '.length + profileDigestChars);
+  assert.ok(digest.endsWith('…'));
+  await assert.rejects(first.updateProfile({ text: 'x'.repeat(profileChars + 1) }));
+  await assert.rejects(first.updateProfile({ text: 'Card 4111 1111 1111 1111' }), /owner model/);
+  assert.equal((await first.profile()).text, long.trim());
+});
+
+test('the memory curator updates the owner model in the same maintenance batch', async () => {
+  const memory = createMemoryService({
+    pool: {} as pg.Pool,
+    ownerId: 'model-curator-owner',
+    store: memoryObjectStore(),
+  });
+  await memory.edit((tree) => {
+    tree.reflected = '2026-01-01T00:00:00.000000Z/00000000-0000-0000-0000-000000000000';
+  });
+  const replies: Array<{ ops: unknown[]; profile?: string }> = [
+    { ops: [], profile: 'Card 4111 1111 1111 1111' },
+    { ops: [], profile: 'x'.repeat(profileChars + 1) },
+    { ops: [], profile: 'Owner: Synthetic owner.\nPrefers short replies.' },
+    { ops: [] },
+  ];
+  const inputs: string[] = [];
+  const curator: MemoryCurator = {
+    id: 'fixture',
+    configured: true,
+    curate: async (request) => {
+      inputs.push(String((request.input as { ownerModel?: string }).ownerModel));
+      return replies.shift();
+    },
+  };
+  const learning = createMemoryLearning({
+    pool: {
+      query: async () => ({
+        rows: [
+          {
+            id: ids[0],
+            text: 'I prefer short replies.',
+            bot_id: null,
+            at: '2026-01-01T00:00:00.000000Z',
+            zone: null,
+          },
+        ],
+      }),
+    } as unknown as pg.Pool,
+    ownerId: 'model-curator-owner',
+    memory,
+    curator,
+  });
+  for (let round = 0; round < 4; round++) await learning.reflect();
+  assert.deepEqual(inputs, ['', '', '', 'Owner: Synthetic owner.\nPrefers short replies.']);
+  const saved = await memory.profile();
+  assert.equal(saved.text, 'Owner: Synthetic owner.\nPrefers short replies.');
+  assert.ok(saved.updated);
 });
 
 test('a memory import matches notes across the batch and the saved notes', async () => {
