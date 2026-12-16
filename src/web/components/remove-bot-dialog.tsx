@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { api, errorMessage } from '../lib/api';
-import { botPath, botsChanged, toast, type Bot } from '../lib/bots';
-import { replaceNavigation } from '../lib/navigation';
+import { botsChanged, toast, type Bot } from '../lib/bots';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from './ui';
 
 async function removeBot(id: string) {
   await api(`/api/bots/${id}`, { method: 'DELETE' });
-  if (window.location.pathname === botPath(id)) replaceNavigation('/');
   botsChanged();
 }
 
