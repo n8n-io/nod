@@ -6,7 +6,7 @@ export function startHeroVideo() {
   play.addEventListener('click', () => {
     const frame = document.createElement('iframe');
     frame.src = `https://www.youtube-nocookie.com/embed/${slot.dataset.youtube}?autoplay=1&rel=0&playsinline=1`;
-    frame.title = 'Nod Update: Run Multiple AI Agents';
+    frame.title = 'One month of Nod: meet the new crew';
     frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     frame.allowFullscreen = true;
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
