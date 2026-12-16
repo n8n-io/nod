@@ -17,7 +17,7 @@ const services = {
   openai: { url: 'https://api.openai.com/v1/decisions', model: 'gpt-6-luna', rate: 0.1 },
   openrouter: {
     url: 'https://openrouter.ai/api/alpha/decisions',
-    model: 'typesafe/jev-1.14',
+    model: 'typesafe/jev-1.13',
     rate: 0.042,
   },
   typesafe: {
