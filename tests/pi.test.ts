@@ -4277,7 +4277,7 @@ test('trust mode selects available Jev, Decider and OpenAI before the small LLM'
         data: catalog.map((id) => ({
           id,
           architecture: { input_modalities: ['text'], output_modalities: ['decisions'] },
-          endpoints: ['/api/alpha/decisions'],
+          endpoints: ['/api/v1/decisions'],
         })),
       });
     }
