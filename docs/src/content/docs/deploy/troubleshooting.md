@@ -143,7 +143,7 @@ On Windows, an unfinished import is replaced on the next attempt. Nod removes it
 
 Before another import, Nod removes a partial disk only from a generated folder named in its valid unfinished-import record. Older and unknown folders are kept.
 
-During startup, Nod checks each Docker network and container. If Docker returns incomplete data, Nod reads it once more. If the second reply is also incomplete, setup stops. Nod creates a missing network only if Docker confirms that it is missing.
+During startup, Nod checks each Docker network and container. If Docker returns incomplete data, Nod asks for a compact copy once. If the second reply is also incomplete, setup stops. Nod creates a missing network only if Docker confirms that it is missing.
 
 Startup repairs the private computer instead of stopping:
 

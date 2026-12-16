@@ -657,7 +657,8 @@ async function inspectDocker(runDocker, kind, name, optional = false) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let output;
     try {
-      output = await runDocker([kind, 'inspect', name]);
+      const format = attempt ? ['--format', '[{{json .}}]'] : [];
+      output = await runDocker([kind, 'inspect', ...format, name]);
     } catch (error) {
       const reason = error.details || error.message;
       if (

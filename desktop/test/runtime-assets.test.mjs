@@ -4887,11 +4887,19 @@ test('runtime networks parse docker output that arrives with WSL diagnostics', a
     `process.stderr.write(Buffer.from(${JSON.stringify(warning)}));\nprocess.stdout.write(${JSON.stringify(JSON.stringify([network]))});`,
   );
   const runDocker = (args, extra = {}) => execute(process.execPath, [docker, ...args], extra);
-  await ensureNetwork(runDocker, {
-    name: 'nod-control-fixture',
-    subnet: '172.30.1.0/24',
-    bridge: 'nod-control',
-  });
+  const expected = { name: 'nod-control-fixture', subnet: '172.30.1.0/24', bridge: 'nod-control' };
+  await ensureNetwork(runDocker, expected);
+  await writeFile(
+    docker,
+    `process.stderr.write(Buffer.concat([Buffer.from(${JSON.stringify(warning)}), Buffer.from("Error response from daemon: network nod-control-fixture not found")])); process.exitCode = 1;`,
+  );
+  const calls = [];
+  await ensureNetwork(async (args) => {
+    calls.push(args[1]);
+    if (calls.length === 1) return runDocker(args);
+    return JSON.stringify([network]);
+  }, expected);
+  assert.deepEqual(calls, ['inspect', 'create', 'inspect']);
 });
 
 test('runtime networks reject isolation drift before any workload can start', async () => {
@@ -4924,13 +4932,17 @@ test('runtime networks reject isolation drift before any workload can start', as
     await assert.rejects(ensureNetwork(async () => JSON.stringify([drifted]), expected));
   }
   await ensureNetwork(async () => JSON.stringify([network]), expected);
+  const inspections = [
+    ['network', 'inspect', expected.name],
+    ['network', 'inspect', '--format', '[{{json .}}]', expected.name],
+  ];
   for (const partial of ['', '[{"Driver":', '[]']) {
     const calls = [];
     await ensureNetwork(async (args) => {
       calls.push(args);
-      return calls.length === 1 ? partial : JSON.stringify([network]);
+      return args.includes('--format') ? JSON.stringify([network]) : partial;
     }, expected);
-    assert.deepEqual(calls, Array(2).fill(['network', 'inspect', expected.name]));
+    assert.deepEqual(calls, inspections);
   }
   const calls = [];
   await assert.rejects(
@@ -4939,7 +4951,7 @@ test('runtime networks reject isolation drift before any workload can start', as
       return '[{';
     }, expected),
   );
-  assert.deepEqual(calls, Array(2).fill(['network', 'inspect', expected.name]));
+  assert.deepEqual(calls, inspections);
   calls.length = 0;
   await assert.rejects(
     ensureNetwork(async (args) => {
