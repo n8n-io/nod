@@ -5,22 +5,29 @@ import { createServer } from 'node:http';
 import { fork } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import Fastify from 'fastify';
 import pg from 'pg';
 import { markdownToPlainText } from 'chat';
 import { channelReply, createChannels } from '../src/server/channels.ts';
+import { logFailure } from '../src/server/failure-log.ts';
 import { channelConnected } from '../src/server/phone-offer.ts';
 import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
-import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
+import {
+  MessagingAttachmentError,
+  MessagingConnectionError,
+  channelFailureReasons,
+  type MessagingTransport,
+} from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
   createWhatsAppLinkedTransport,
   isNodMessageId,
   nodMessageId,
+  whatsappDropReasons,
   type WhatsAppDrop,
 } from '../src/providers/chat-sdk/whatsapp.ts';
 import { combineMessagingTransports } from '../src/providers/chat-sdk/combined.ts';
@@ -1618,6 +1625,193 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   const refused = await restarted.transport.pairing!();
   assert.equal(refused.state, 'failed');
   assert.match(refused.error ?? '', /\(405\)\. Update Nod/);
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+});
+
+const whatsappFailureTransport = (t: TestContext) => {
+  const saved = new Map<string, string>();
+  const sockets: EventEmitter[] = [];
+  const transport = createWhatsAppLinkedTransport({
+    store: {
+      open: async () => ({
+        get: async (slot) => saved.get(slot),
+        set: async (entries) => {
+          for (const [slot, value] of Object.entries(entries))
+            if (value === null) saved.delete(slot);
+            else saved.set(slot, value);
+        },
+        clear: async () => saved.clear(),
+        close: async () => {},
+      }),
+    },
+    createSocket: () => {
+      const events = new EventEmitter();
+      sockets.push(events);
+      return { ev: events, end: () => {} } as never;
+    },
+  });
+  t.after(() => transport.close());
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const reject = (code: number) =>
+    sockets.at(-1)!.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: code } } },
+    });
+  return { transport, saved, sockets, settle, reject };
+};
+
+test('WhatsApp retries a rejected session with backoff and stops after five with re-link guidance', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { transport, saved, sockets, settle, reject } = whatsappFailureTransport(t);
+  await transport.pairing!();
+  sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' } });
+  await settle();
+  const linked = saved.get('creds');
+  assert.match(linked ?? '', /12025550102/);
+
+  reject(500);
+  await settle();
+  assert.equal((await transport.pairing!()).state, 'disconnected');
+  assert.match(
+    (await transport.pairing!()).error ?? '',
+    /rejected the saved device session \(500\)\. Nod is trying to reconnect/,
+  );
+  assert.equal(transport.channels[0].available, false);
+  assert.equal(transport.channels[0].error, (await transport.pairing!()).error);
+  assert.equal(sockets.length, 1);
+  t.mock.timers.tick(1_999);
+  await settle();
+  assert.equal(sockets.length, 1);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(sockets.length, 2);
+  assert.equal(saved.get('creds'), linked);
+
+  reject(500);
+  await settle();
+  t.mock.timers.tick(3_999);
+  await settle();
+  assert.equal(sockets.length, 2);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(sockets.length, 3);
+
+  for (const rejection of [3, 4]) {
+    reject(500);
+    await settle();
+    assert.equal((await transport.pairing!()).state, 'disconnected');
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.ok(sockets.length > rejection);
+  }
+  const beforeBound = sockets.length;
+  reject(500);
+  await settle();
+  const stopped = await transport.pairing!();
+  assert.equal(stopped.state, 'failed');
+  assert.match(stopped.error ?? '', /rejected the saved device session \(500\) 5 times/);
+  assert.match(stopped.error ?? '', /Start again/);
+  assert.doesNotMatch(stopped.error ?? '', /Select Reconnect/);
+  assert.equal(saved.get('creds'), linked);
+  t.mock.timers.tick(10 * 60_000);
+  await settle();
+  assert.equal(sockets.length, beforeBound);
+});
+
+test('WhatsApp restarts the rejected-session count when the session carries a message', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { transport, sockets, settle, reject } = whatsappFailureTransport(t);
+  await transport.pairing!();
+  sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' } });
+  await settle();
+
+  for (let cycle = 0; cycle < 6; cycle++) {
+    sockets.at(-1)!.emit('connection.update', { connection: 'open' });
+    sockets.at(-1)!.emit('messages.upsert', {
+      type: 'notify',
+      messages: [{ key: { remoteJid: '12025550103@s.whatsapp.net', id: `fixture-${cycle}` } }],
+    });
+    await settle();
+    reject(500);
+    await settle();
+    assert.equal((await transport.pairing!()).state, 'disconnected');
+    t.mock.timers.tick(60_000);
+    await settle();
+  }
+  assert.ok(sockets.length >= 6);
+});
+
+test('WhatsApp backs off a rejection that follows an open and still stops after five', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { transport, sockets, settle, reject } = whatsappFailureTransport(t);
+  await transport.pairing!();
+  sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+  await settle();
+
+  for (const delay of [2_000, 4_000, 8_000, 16_000]) {
+    sockets.at(-1)!.emit('connection.update', { connection: 'open' });
+    await settle();
+    reject(500);
+    await settle();
+    assert.equal((await transport.pairing!()).state, 'disconnected');
+    const before = sockets.length;
+    t.mock.timers.tick(delay - 1);
+    await settle();
+    assert.equal(sockets.length, before);
+    t.mock.timers.tick(1);
+    await settle();
+    assert.equal(sockets.length, before + 1);
+  }
+
+  sockets.at(-1)!.emit('connection.update', { connection: 'open' });
+  await settle();
+  reject(500);
+  await settle();
+  const stopped = await transport.pairing!();
+  assert.equal(stopped.state, 'failed');
+  assert.match(stopped.error ?? '', /rejected the saved device session \(500\) 5 times/);
+});
+
+test('WhatsApp stops on sign-out, replaced, forbidden and mismatched-device disconnects', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [code, state, message, clears] of [
+    [401, 'logged_out', /signed out this device \(401\)/, true],
+    [440, 'failed', /another session \(440\)/, false],
+    [403, 'failed', /refused this device \(403\)/, false],
+    [411, 'failed', /rejected the device version \(411\)/, false],
+  ] as const) {
+    const { transport, saved, sockets, settle, reject } = whatsappFailureTransport(t);
+    await transport.pairing!();
+    sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+    await settle();
+    reject(code);
+    const stopped = await transport.pairing!();
+    assert.equal(stopped.state, state);
+    assert.match(stopped.error ?? '', message);
+    assert.equal(transport.channels[0].error, stopped.error);
+    t.mock.timers.tick(10 * 60_000);
+    await settle();
+    assert.equal(sockets.length, 1);
+    assert.equal(saved.has('creds'), !clears);
+    await transport.close();
+  }
+});
+
+test('WhatsApp keeps retrying a lost connection and keeps the saved link', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { transport, saved, sockets, settle, reject } = whatsappFailureTransport(t);
+  await transport.pairing!();
+  sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+  await settle();
+  reject(408);
+  await settle();
+  assert.equal((await transport.pairing!()).state, 'disconnected');
+  assert.match((await transport.pairing!()).error ?? '', /408/);
+  t.mock.timers.tick(1_000);
+  await settle();
+  assert.equal(sockets.length, 2);
   assert.match(saved.get('creds') ?? '', /12025550102/);
 });
 
@@ -6183,3 +6377,161 @@ test(
     assert.deepEqual(seenSignals, [true, true]);
   },
 );
+
+test('the console failure log prints only the bounded context fields and never an identifier', (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const printed = () => JSON.parse(String(logged.mock.calls.at(-1)!.arguments[0]));
+
+  logFailure('channel_message_dropped', null, {
+    provider: 'whatsapp',
+    reason: 'from_me',
+    addressing: 'phone',
+    suppressed: 2,
+  });
+  assert.deepEqual(printed(), {
+    event: 'channel_message_dropped',
+    reason: 'from_me',
+    addressing: 'phone',
+    suppressed: 2,
+  });
+
+  logFailure('channel_message_dropped', null, {
+    reason: '12025550101@s.whatsapp.net',
+    addressing: '12025550101',
+    suppressed: true,
+  });
+  assert.deepEqual(printed(), { event: 'channel_message_dropped' });
+
+  for (const reason of whatsappDropReasons) {
+    logFailure('channel_message_dropped', null, { reason, addressing: 'lid', suppressed: 0 });
+    assert.deepEqual(printed(), {
+      event: 'channel_message_dropped',
+      reason,
+      addressing: 'lid',
+      suppressed: 0,
+    });
+  }
+
+  for (const reason of [
+    'invalid_message',
+    'not_linked',
+    'other_nod',
+    'unsupported_message',
+    'unknown_sender',
+    'unsupported_type',
+  ]) {
+    logFailure('channel_inbound_dropped', null, { reason });
+    assert.equal(printed().reason, reason);
+  }
+
+  for (const reason of channelFailureReasons) {
+    logFailure('channel_connection_failed', null, { reason });
+    assert.equal(printed().reason, reason);
+  }
+
+  logFailure('channel_message_dropped', null, { reason: 'invalid_grant', addressing: 'phone' });
+  assert.deepEqual(printed(), { event: 'channel_message_dropped', addressing: 'phone' });
+
+  logFailure('channel_connection_failed', null, { reason: 'invalid_grant' });
+  assert.deepEqual(printed(), { event: 'channel_connection_failed' });
+
+  logFailure('model_sign_in_failed', null, { reason: 'from_me' });
+  assert.deepEqual(printed(), { event: 'model_sign_in_failed' });
+});
+
+test('the WhatsApp channel reports a bounded failure kind for each disconnect', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const open = async () => {
+    const saved = new Map<string, string>();
+    const sockets: EventEmitter[] = [];
+    const transport = createWhatsAppLinkedTransport({
+      store: {
+        open: async () => ({
+          get: async (slot) => saved.get(slot),
+          set: async (entries) => {
+            for (const [slot, value] of Object.entries(entries))
+              if (value === null) saved.delete(slot);
+              else saved.set(slot, value);
+          },
+          clear: async () => saved.clear(),
+          close: async () => {},
+        }),
+      },
+      createSocket: () => {
+        const events = new EventEmitter();
+        sockets.push(events);
+        return { ev: events, end: () => {} } as never;
+      },
+    });
+    t.after(() => transport.close());
+    await transport.pairing!();
+    return { transport, saved, sockets };
+  };
+  const close = (sockets: EventEmitter[], code?: number) =>
+    sockets.at(-1)!.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: code } } },
+    });
+
+  for (const [code, reason] of [
+    [401, 'signed_out'],
+    [403, 'forbidden'],
+    [411, 'device_version'],
+    [440, 'replaced'],
+    [408, 'disconnected'],
+    [500, 'session_rejected'],
+  ] as const) {
+    const { transport, sockets } = await open();
+    close(sockets, code);
+    await settle();
+    assert.equal(transport.channels[0].reason, reason);
+    assert.equal(transport.channels[0].error, (await transport.pairing!()).error);
+  }
+
+  const refused = await open();
+  for (let rejection = 0; rejection < 3; rejection++) {
+    close(refused.sockets, 405);
+    await settle();
+    t.mock.timers.tick(60_000);
+    await settle();
+  }
+  assert.equal((await refused.transport.pairing!()).state, 'failed');
+  assert.equal(refused.transport.channels[0].reason, 'version_refused');
+
+  const recovered = await open();
+  recovered.sockets[0].emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+  await settle();
+  close(recovered.sockets, 408);
+  await settle();
+  assert.equal(recovered.transport.channels[0].reason, 'disconnected');
+  t.mock.timers.tick(1_000);
+  await settle();
+  recovered.sockets.at(-1)!.emit('connection.update', { connection: 'open' });
+  await settle();
+  assert.equal(recovered.transport.channels[0].reason, undefined);
+  assert.equal(recovered.transport.channels[0].error, undefined);
+
+  const unknown = await open();
+  close(unknown.sockets, undefined);
+  await settle();
+  assert.equal(unknown.transport.channels[0].reason, 'disconnected');
+});
+
+test('the connection failure log prints its bounded kind and never the channel message', (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  logFailure(
+    'channel_connection_failed',
+    new MessagingConnectionError(
+      'Telegram polling failed (HTTP 409): Conflict: another poll is active.',
+    ),
+    { provider: 'telegram', reason: 'disconnected' },
+  );
+  assert.deepEqual(JSON.parse(String(logged.mock.calls[0].arguments[0])), {
+    event: 'channel_connection_failed',
+    name: 'Error',
+    reason: 'disconnected',
+  });
+});

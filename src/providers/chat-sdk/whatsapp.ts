@@ -18,6 +18,7 @@ import { splitMessage } from '@chat-adapter/whatsapp';
 import type { ChannelSession, ChannelSessionStore } from '../../ports/channel-session.ts';
 import { MessagingAttachmentError } from '../../ports/messaging.ts';
 import type {
+  ChannelFailureReason,
   ChannelPairingRequest,
   InboundMessage,
   InboundReaction,
@@ -47,6 +48,15 @@ const numberOf = (jid: string | null | undefined) => {
   return /^\d{7,15}@s\.whatsapp\.net$/.test(normalized) ? normalized.split('@')[0] : undefined;
 };
 const qrLifetimeMs = 60_000;
+const failureReasons: Record<number, ChannelFailureReason> = {
+  [DisconnectReason.loggedOut]: 'signed_out',
+  [DisconnectReason.connectionReplaced]: 'replaced',
+  [DisconnectReason.forbidden]: 'forbidden',
+  [DisconnectReason.multideviceMismatch]: 'device_version',
+  [DisconnectReason.badSession]: 'session_rejected',
+  405: 'version_refused',
+};
+const sessionRejectLimit = 5;
 
 function nodTag(prefix: string) {
   return createHash('sha256')
@@ -65,19 +75,22 @@ export function isNodMessageId(id: string) {
   return /^3EB0[0-9A-F]{18}$/.test(id) && id.slice(14) === nodTag(id.slice(0, 14));
 }
 
+export const whatsappDropReasons = [
+  'unsupported_chat',
+  'not_owner',
+  'from_me',
+  'own_echo',
+  'other_nod',
+  'missing_id',
+  'lid_lookup_failed',
+  'decrypt_failed',
+  'unsupported_type',
+  'resend_ignored',
+  'queue_full',
+] as const;
+
 export type WhatsAppDrop = {
-  reason:
-    | 'unsupported_chat'
-    | 'not_owner'
-    | 'from_me'
-    | 'own_echo'
-    | 'other_nod'
-    | 'missing_id'
-    | 'lid_lookup_failed'
-    | 'decrypt_failed'
-    | 'unsupported_type'
-    | 'resend_ignored'
-    | 'queue_full';
+  reason: (typeof whatsappDropReasons)[number];
   addressing: 'lid' | 'phone' | 'other';
   suppressed: number;
 };
@@ -114,6 +127,7 @@ export function createWhatsAppLinkedTransport(options: {
   const lifetime = new AbortController();
   let versionChecked = true;
   let refused = 0;
+  let rejected = 0;
   const createSocket =
     options.createSocket ??
     (async (configuration: Parameters<typeof makeWASocket>[0]) => {
@@ -159,9 +173,13 @@ export function createWhatsAppLinkedTransport(options: {
       error,
     };
     channel.error = error;
+    channel.reason = undefined;
     clearTimeout(reconnect);
     clearTimeout(expiry);
     socket?.end(undefined);
+  }
+  function sessionWorked() {
+    rejected = 0;
   }
   function save(values: Record<string, string | null>) {
     const pending = writes.then(async () => {
@@ -477,6 +495,7 @@ export function createWhatsAppLinkedTransport(options: {
       error: undefined,
     };
     channel.error = undefined;
+    channel.reason = undefined;
     const current = await createSocket({
       auth,
       logger: silent,
@@ -526,6 +545,7 @@ export function createWhatsAppLinkedTransport(options: {
     });
     current.ev.on('messages.upsert', (event) => {
       if (closed || halted || socket !== current) return;
+      sessionWorked();
       if (event.requestId && event.type !== 'notify')
         return drop('resend_ignored', event.messages[0]);
       const idle = !pending.length && !pairing;
@@ -565,6 +585,7 @@ export function createWhatsAppLinkedTransport(options: {
         };
         channel.available = true;
         channel.error = undefined;
+        channel.reason = undefined;
         if (!linkedAt) {
           linkedAt = Date.now() - 2000;
           void save({ 'intake-start': String(linkedAt) }).catch(() => {});
@@ -577,6 +598,7 @@ export function createWhatsAppLinkedTransport(options: {
         const code = (
           update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
         )?.output?.statusCode;
+        const failureReason = failureReasons[code ?? 0] ?? 'disconnected';
         if (code === DisconnectReason.loggedOut) {
           stop('logged_out', `WhatsApp signed out this device (${code}). Start again to link it.`);
           void clearSaved().catch(() => {
@@ -587,18 +609,15 @@ export function createWhatsAppLinkedTransport(options: {
           });
         } else if (
           code === DisconnectReason.connectionReplaced ||
-          code === DisconnectReason.badSession ||
           code === DisconnectReason.forbidden ||
           code === DisconnectReason.multideviceMismatch
         ) {
           const reason =
             code === DisconnectReason.connectionReplaced
               ? 'WhatsApp replaced this connection with another session'
-              : code === DisconnectReason.badSession
-                ? 'WhatsApp rejected the saved device session'
-                : code === DisconnectReason.forbidden
-                  ? 'WhatsApp refused this device'
-                  : 'WhatsApp rejected the device version';
+              : code === DisconnectReason.forbidden
+                ? 'WhatsApp refused this device'
+                : 'WhatsApp rejected the device version';
           stop(
             'failed',
             `${reason} (${code}). Select Reconnect. If it still fails, check Linked Devices in WhatsApp.`,
@@ -610,9 +629,19 @@ export function createWhatsAppLinkedTransport(options: {
               ? 'WhatsApp turned down this version of Nod (405). Update Nod, then select Reconnect.'
               : 'WhatsApp turned down this version of Nod (405). Nod could not check the current WhatsApp version at web.whatsapp.com. Check the internet connection or firewall, then select Reconnect.',
           );
+        } else if (code === DisconnectReason.badSession && ++rejected >= sessionRejectLimit) {
+          stop(
+            'failed',
+            `WhatsApp rejected the saved device session (${code}) ${sessionRejectLimit} times. Select Start again and scan a new code to link this device again.`,
+          );
         } else {
           if (code !== 405) refused = 0;
-          state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
+          const retries = code === DisconnectReason.badSession ? rejected : attempt++;
+          const cause =
+            code === DisconnectReason.badSession
+              ? `WhatsApp rejected the saved device session (${code})`
+              : `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}`;
+          state.error = `${cause}. Nod is trying to reconnect.`;
           channel.error = state.error;
           clearTimeout(reconnect);
           reconnect = setTimeout(
@@ -620,10 +649,11 @@ export function createWhatsAppLinkedTransport(options: {
               void connect().catch((cause) =>
                 stop('failed', 'Nod could not reconnect to WhatsApp. Select Reconnect.', cause),
               ),
-            Math.min(60_000, 1000 * 2 ** Math.min(attempt++, 6)),
+            Math.min(60_000, 1000 * 2 ** Math.min(retries, 6)),
           );
           reconnect.unref();
         }
+        channel.reason = failureReason;
       }
     });
   }
@@ -718,6 +748,7 @@ export function createWhatsAppLinkedTransport(options: {
     });
     if (!result?.key.id || result.key.id !== id)
       throw new Error('WhatsApp delivery was not confirmed.');
+    sessionWorked();
     quiet(current, jid);
     return id;
   }
@@ -915,6 +946,7 @@ export function createWhatsAppLinkedTransport(options: {
       halted = true;
       channel.available = false;
       channel.error = undefined;
+      channel.reason = undefined;
       state = { state: 'failed' };
       clearTimeout(reconnect);
       clearTimeout(expiry);
