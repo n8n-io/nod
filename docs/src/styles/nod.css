@@ -808,7 +808,8 @@ body.lp {
 }
 
 .nod-screen {
-  --nod-font: 'n8n Baumer Uniwidth', 'Zalando Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nod-font:
+    'n8n Baumer Uniwidth', 'Zalando Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --nod-ink: #191919;
   --nod-ink-2: #464646;
   --nod-muted: #676767;
@@ -2081,12 +2082,24 @@ body.lp {
 .lp-usecase-card[class*='tone-']::before {
   content: none;
 }
-.tone-tangerine { --tone: #ffa15c; }
-.tone-mint { --tone: #72d9ca; }
-.tone-iris { --tone: #b09ef9; }
-.tone-sky { --tone: #72c5f9; }
-.tone-leaf { --tone: #85d97d; }
-.tone-butter { --tone: #f3d761; }
+.tone-tangerine {
+  --tone: #ffa15c;
+}
+.tone-mint {
+  --tone: #72d9ca;
+}
+.tone-iris {
+  --tone: #b09ef9;
+}
+.tone-sky {
+  --tone: #72c5f9;
+}
+.tone-leaf {
+  --tone: #85d97d;
+}
+.tone-butter {
+  --tone: #f3d761;
+}
 .lp-usecase-nod {
   position: absolute !important;
   z-index: 0 !important;
@@ -2108,13 +2121,27 @@ body.lp {
   background: color-mix(in oklch, var(--tone) 45%, white);
   color: var(--black);
 }
-#roadmapTrack li:nth-child(7n + 1) { --tone: #ff91ac; }
-#roadmapTrack li:nth-child(7n + 2) { --tone: #ffa15c; }
-#roadmapTrack li:nth-child(7n + 3) { --tone: #f3d761; }
-#roadmapTrack li:nth-child(7n + 4) { --tone: #85d97d; }
-#roadmapTrack li:nth-child(7n + 5) { --tone: #72d9ca; }
-#roadmapTrack li:nth-child(7n + 6) { --tone: #72c5f9; }
-#roadmapTrack li:nth-child(7n) { --tone: #b09ef9; }
+#roadmapTrack li:nth-child(7n + 1) {
+  --tone: #ff91ac;
+}
+#roadmapTrack li:nth-child(7n + 2) {
+  --tone: #ffa15c;
+}
+#roadmapTrack li:nth-child(7n + 3) {
+  --tone: #f3d761;
+}
+#roadmapTrack li:nth-child(7n + 4) {
+  --tone: #85d97d;
+}
+#roadmapTrack li:nth-child(7n + 5) {
+  --tone: #72d9ca;
+}
+#roadmapTrack li:nth-child(7n + 6) {
+  --tone: #72c5f9;
+}
+#roadmapTrack li:nth-child(7n) {
+  --tone: #b09ef9;
+}
 
 .lp-cta-nod-wrap {
   position: relative;

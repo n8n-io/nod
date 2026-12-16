@@ -19,13 +19,16 @@ export function startCtaNod() {
   const wander = () => {
     window.clearTimeout(wanderTimer);
     if (reduced) return;
-    wanderTimer = window.setTimeout(() => {
-      if (!wrap.matches(':hover')) {
-        place(spot > 0.5 ? 0.15 + Math.random() * 0.3 : 0.55 + Math.random() * 0.3);
-        window.setTimeout(() => avatar?.poke(), 520);
-      }
-      wander();
-    }, 3800 + Math.random() * 2600);
+    wanderTimer = window.setTimeout(
+      () => {
+        if (!wrap.matches(':hover')) {
+          place(spot > 0.5 ? 0.15 + Math.random() * 0.3 : 0.55 + Math.random() * 0.3);
+          window.setTimeout(() => avatar?.poke(), 520);
+        }
+        wander();
+      },
+      3800 + Math.random() * 2600,
+    );
   };
 
   const lookAt = (event) => {
@@ -72,7 +75,11 @@ export function startCtaNod() {
   import('../../../src/web/lib/clay/avatar.js').then((module) => {
     const mount = () => {
       if (avatar || !module.clayAvailable()) return;
-      avatar = module.createAvatar(host, { character: 'nod', color: 'pink', state: 'idle' }, { arrive: true });
+      avatar = module.createAvatar(
+        host,
+        { character: 'nod', color: 'pink', state: 'idle' },
+        { arrive: true },
+      );
       host.classList.add('is-live');
       wander();
     };
