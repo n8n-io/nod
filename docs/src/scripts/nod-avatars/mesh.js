@@ -625,61 +625,121 @@ function folding(all, nets, stride) {
   // folded when it appears, which skips the sheet at its most tangled.
   const HEAD = 0.35;
   const folded = (v) => HEAD + (1 - HEAD) * out(v);
-  const pieces = nets.map((net, i) => ({
-    net,
-    // Where a piece cut from the eyes' ink (a nose, a beak, nostrils) sits: it
-    // is not folded, but pops on with the eyes once the card has closed.
-    middle: mul(net.order.map((f) => all[net.first + f].c).reduce(add, [0, 0, 0]), 1 / net.order.length),
-    most: Math.max(1, ...net.depth),
-    // The body first; what is stuck on it follows close behind.
-    start: i === 0 ? 0 : 0.06 + (0.14 * (i - 1)) / Math.max(1, nets.length - 2),
-    // Each sheet: its root turned to face us, its middle set where it will stand.
-    sheets: new Map(net.roots.map(({ face, centre, mid, wide }) => {
+  const pieces = nets.map((net, i) => {
+    const sheets = new Map(net.roots.map(({ face, centre, mid, wide }) => {
       const n = all[net.first + face].n;
       const axis = cross(n, [0, 0, 1]);
       return [face, { centre, mid, spin: Math.atan2(len(axis), n[2]), u: len(axis) > 1e-6 ? unit(axis) : [1, 0, 0], small: Math.min(1, 0.62 / wide) }];
-    })),
-  }));
+    }));
+    const nFaces = net.order.length;
+    const sheetOf = new Array(nFaces);
+    for (let f = 0; f < nFaces; f++) sheetOf[f] = sheets.get(net.sheet[f]);
+    return {
+      net,
+      middle: mul(net.order.map((f) => all[net.first + f].c).reduce(add, [0, 0, 0]), 1 / nFaces),
+      most: Math.max(1, ...net.depth),
+      start: i === 0 ? 0 : 0.06 + (0.14 * (i - 1)) / Math.max(1, nets.length - 2),
+      sheetOf,
+      nowR: new Float64Array(nFaces * 9),
+      nowD: new Float64Array(nFaces * 3),
+    };
+  });
   return (t, data) => {
-    for (const { net, middle, most, start, sheets } of pieces) {
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const { net, middle, most, start, sheetOf, nowR, nowD } = pieces[pi];
+      const order = net.order;
       if (net.ink) {
         const k = out((t - 0.8) / 0.12);
-        for (const f of net.order) {
-          const fi = net.first + f, face = all[fi];
-          for (let j = 0; j < 3; j++) data.set(add(middle, mul(sub(face.p[j], middle), k)), (fi * 3 + j) * stride);
+        const mx = middle[0], my = middle[1], mz = middle[2];
+        for (let oi = 0; oi < order.length; oi++) {
+          const fi = net.first + order[oi];
+          const fp = all[fi].p;
+          for (let j = 0; j < 3; j++) {
+            const p = fp[j];
+            const o = (fi * 3 + j) * stride;
+            data[o] = mx + (p[0] - mx) * k;
+            data[o + 1] = my + (p[1] - my) * k;
+            data[o + 2] = mz + (p[2] - mz) * k;
+          }
         }
         continue;
       }
       const s = within((t - start) / (1 - start));
       const e = folded(s);
-      // It springs into view.
       const pop = out(s / 0.18);
-      const now = new Array(net.order.length);
-      for (const f of net.order) {
-        const face = all[net.first + f];
-        // From face on to where it belongs, and from small enough to see whole to its own size.
-        const { centre, mid, spin, u, small } = sheets.get(net.sheet[f]);
-        const size = (small + (1 - small) * e) * pop;
-        const at = (p) => add(mid, mul(sub(p, mid), size));
-        let m;
-        if (net.parent[f] < 0) {
-          const turn = hinge([0, 0, 0], u, spin * (1 - e));
-          m = { r: turn.r, d: mul(sub(mid, apply(turn.r, centre)), 1 - e) };
-        } else {
-          // Folds nearer the middle close a touch before the edges of the sheet.
-          const lag = (0.12 * (net.depth[f] - 1)) / most;
-          const k = folded((s - lag) / 0.88);
-          const { o, u: axis, a } = net.turn[f];
-          m = then(now[net.parent[f]], hinge(o, axis, a * (1 - k)));
-        }
-        now[f] = m;
+      const invE = 1 - e;
+      for (let oi = 0; oi < order.length; oi++) {
+        const f = order[oi];
         const fi = net.first + f;
-        const nrm = apply(m.r, face.n), c = at(place(m, face.c));
+        const face = all[fi];
+        const { centre, mid, spin, u, small } = sheetOf[f];
+        const size = (small + (1 - small) * e) * pop;
+        const rOff = f * 9;
+        const dOff = f * 3;
+        const par = net.parent[f];
+        let r0, r1, r2, r3, r4, r5, r6, r7, r8, dx, dy, dz;
+        if (par < 0) {
+          const a = spin * invE;
+          const c = Math.cos(a), sn = Math.sin(a), k = 1 - c;
+          const ux = u[0], uy = u[1], uz = u[2];
+          r0 = c + ux * ux * k; r1 = ux * uy * k - uz * sn; r2 = ux * uz * k + uy * sn;
+          r3 = uy * ux * k + uz * sn; r4 = c + uy * uy * k; r5 = uy * uz * k - ux * sn;
+          r6 = uz * ux * k - uy * sn; r7 = uz * uy * k + ux * sn; r8 = c + uz * uz * k;
+          const cx = centre[0], cy = centre[1], cz = centre[2];
+          dx = (mid[0] - (r0 * cx + r1 * cy + r2 * cz)) * invE;
+          dy = (mid[1] - (r3 * cx + r4 * cy + r5 * cz)) * invE;
+          dz = (mid[2] - (r6 * cx + r7 * cy + r8 * cz)) * invE;
+        } else {
+          const lag = (0.12 * (net.depth[f] - 1)) / most;
+          const kf = folded((s - lag) / 0.88);
+          const tr = net.turn[f];
+          const a = tr.a * (1 - kf);
+          const c = Math.cos(a), sn = Math.sin(a), k = 1 - c;
+          const ux = tr.u[0], uy = tr.u[1], uz = tr.u[2];
+          const h0 = c + ux * ux * k, h1 = ux * uy * k - uz * sn, h2 = ux * uz * k + uy * sn;
+          const h3 = uy * ux * k + uz * sn, h4 = c + uy * uy * k, h5 = uy * uz * k - ux * sn;
+          const h6 = uz * ux * k - uy * sn, h7 = uz * uy * k + ux * sn, h8 = c + uz * uz * k;
+          const ox = tr.o[0], oy = tr.o[1], oz = tr.o[2];
+          const hd0 = ox - (h0 * ox + h1 * oy + h2 * oz);
+          const hd1 = oy - (h3 * ox + h4 * oy + h5 * oz);
+          const hd2 = oz - (h6 * ox + h7 * oy + h8 * oz);
+          const pr = par * 9, pd = par * 3;
+          const m0 = nowR[pr], m1 = nowR[pr + 1], m2 = nowR[pr + 2];
+          const m3 = nowR[pr + 3], m4 = nowR[pr + 4], m5 = nowR[pr + 5];
+          const m6 = nowR[pr + 6], m7 = nowR[pr + 7], m8 = nowR[pr + 8];
+          r0 = m0 * h0 + m1 * h3 + m2 * h6; r1 = m0 * h1 + m1 * h4 + m2 * h7; r2 = m0 * h2 + m1 * h5 + m2 * h8;
+          r3 = m3 * h0 + m4 * h3 + m5 * h6; r4 = m3 * h1 + m4 * h4 + m5 * h7; r5 = m3 * h2 + m4 * h5 + m5 * h8;
+          r6 = m6 * h0 + m7 * h3 + m8 * h6; r7 = m6 * h1 + m7 * h4 + m8 * h7; r8 = m6 * h2 + m7 * h5 + m8 * h8;
+          dx = m0 * hd0 + m1 * hd1 + m2 * hd2 + nowD[pd];
+          dy = m3 * hd0 + m4 * hd1 + m5 * hd2 + nowD[pd + 1];
+          dz = m6 * hd0 + m7 * hd1 + m8 * hd2 + nowD[pd + 2];
+        }
+        nowR[rOff] = r0; nowR[rOff + 1] = r1; nowR[rOff + 2] = r2;
+        nowR[rOff + 3] = r3; nowR[rOff + 4] = r4; nowR[rOff + 5] = r5;
+        nowR[rOff + 6] = r6; nowR[rOff + 7] = r7; nowR[rOff + 8] = r8;
+        nowD[dOff] = dx; nowD[dOff + 1] = dy; nowD[dOff + 2] = dz;
+        const fn = face.n;
+        const nx = r0 * fn[0] + r1 * fn[1] + r2 * fn[2];
+        const ny = r3 * fn[0] + r4 * fn[1] + r5 * fn[2];
+        const nz = r6 * fn[0] + r7 * fn[1] + r8 * fn[2];
+        const fc = face.c;
+        const mx = mid[0], my = mid[1], mz = mid[2];
+        const cx = mx + (r0 * fc[0] + r1 * fc[1] + r2 * fc[2] + dx - mx) * size;
+        const cy = my + (r3 * fc[0] + r4 * fc[1] + r5 * fc[2] + dy - my) * size;
+        const cz = mz + (r6 * fc[0] + r7 * fc[1] + r8 * fc[2] + dz - mz) * size;
+        const fp = face.p;
         for (let k = 0; k < 3; k++) {
+          const p = fp[k];
           const o = (fi * 3 + k) * stride;
-          data.set(at(place(m, face.p[k])), o);
-          data.set(nrm, o + 3);
-          data.set(c, o + 6);
+          data[o] = mx + (r0 * p[0] + r1 * p[1] + r2 * p[2] + dx - mx) * size;
+          data[o + 1] = my + (r3 * p[0] + r4 * p[1] + r5 * p[2] + dy - my) * size;
+          data[o + 2] = mz + (r6 * p[0] + r7 * p[1] + r8 * p[2] + dz - mz) * size;
+          data[o + 3] = nx;
+          data[o + 4] = ny;
+          data[o + 5] = nz;
+          data[o + 6] = cx;
+          data[o + 7] = cy;
+          data[o + 8] = cz;
         }
       }
     }

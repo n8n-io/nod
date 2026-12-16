@@ -16,14 +16,15 @@ export function startCtaNod() {
     host.style.setProperty('--spot', String(spot));
   };
 
+  let inView = !('IntersectionObserver' in window);
   const wander = () => {
     window.clearTimeout(wanderTimer);
-    if (reduced) return;
+    if (reduced || !inView) return;
     wanderTimer = window.setTimeout(
       () => {
-        if (!wrap.matches(':hover')) {
+        if (inView && !wrap.matches(':hover')) {
           place(spot > 0.5 ? 0.15 + Math.random() * 0.3 : 0.55 + Math.random() * 0.3);
-          window.setTimeout(() => avatar?.poke(), 520);
+          window.setTimeout(() => inView && avatar?.poke(), 520);
         }
         wander();
       },
@@ -72,18 +73,46 @@ export function startCtaNod() {
 
   place(spot);
 
-  import('../../../src/web/lib/clay/avatar.js').then((module) => {
-    const mount = () => {
-      if (avatar || !module.clayAvailable()) return;
-      avatar = module.createAvatar(
-        host,
-        { character: 'nod', color: 'pink', state: 'idle' },
-        { arrive: true },
-      );
-      host.classList.add('is-live');
-      wander();
-    };
-    mount();
-    module.subscribeClayAvailability(mount);
-  });
+  let loaded = false;
+  let loadTimer = 0;
+  const load = () => {
+    if (loaded) return;
+    loaded = true;
+    import('../../../src/web/lib/clay/avatar.js').then((module) => {
+      const mount = () => {
+        if (avatar || !module.clayAvailable()) return;
+        avatar = module.createAvatar(
+          host,
+          { character: 'nod', color: 'pink', state: 'idle' },
+          { arrive: true },
+        );
+        host.classList.add('is-live');
+        wander();
+      };
+      const schedule = () => {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(mount, { timeout: 600 });
+        else setTimeout(mount, 120);
+      };
+      schedule();
+      module.subscribeClayAvailability(mount);
+    });
+  };
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(
+      (entries) => {
+        inView = entries.some((entry) => entry.isIntersecting);
+        if (inView) {
+          clearTimeout(loadTimer);
+          loadTimer = setTimeout(load, 180);
+          if (avatar) wander();
+        } else {
+          clearTimeout(loadTimer);
+          window.clearTimeout(wanderTimer);
+        }
+      },
+      { rootMargin: '300px' },
+    ).observe(wrap);
+  } else {
+    load();
+  }
 }

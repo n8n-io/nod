@@ -115,9 +115,13 @@ class Player {
         ]),
       ),
     };
+    root.classList.add('is-offscreen');
     new IntersectionObserver(
       ([entry]) => {
         this.visible = entry.intersectionRatio >= 0.4;
+        const onScreen = entry.isIntersecting;
+        root.classList.toggle('is-offscreen', !onScreen);
+        (this.paper as { setPaused?: (p: boolean) => void } | null)?.setPaused?.(!onScreen);
         if (this.visible) this.wake?.();
       },
       { threshold: [0, 0.4] },
@@ -163,6 +167,7 @@ class Player {
     slot.append(host);
     slot.classList.add('av-playing');
     this.paper = module.createAvatar(host, { character, color, state: 'thinking' });
+    (this.paper as { setPaused?: (p: boolean) => void } | null)?.setPaused?.(!this.visible);
   }
 
   private setSub(chat: string | undefined, text: string) {

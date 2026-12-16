@@ -99,6 +99,14 @@ export function createAvatar(host, config, opts = {}) {
     still(pose, dt = 0) {
       renderer.render(pose, dt);
     },
+    setSize(css) {
+      renderer.setSize?.(css);
+    },
+    setPaused(next) {
+      if (!animated) return;
+      if (next) ticker.remove(api);
+      else if (playing) ticker.add(api);
+    },
     arrived: () => renderer.arrived?.() ?? true,
     land() {
       renderer.land?.();

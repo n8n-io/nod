@@ -360,11 +360,10 @@
   padding: 0 16px 0 10px;
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: var(--radius-full);
-  background: var(--glass);
+  background: rgb(255 255 255 / 0.94);
   box-shadow:
     0 4px 12px color-mix(in srgb, var(--black) 6%, transparent),
     0 1px 2px var(--shadow-color);
-  backdrop-filter: saturate(180%) blur(20px);
 }
 
 .np .chat-pill-name {
@@ -387,8 +386,7 @@
   padding: 0 5px;
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: var(--radius-full);
-  background: var(--glass);
-  backdrop-filter: saturate(180%) blur(20px);
+  background: rgb(255 255 255 / 0.94);
 }
 
 .np .button {
@@ -709,6 +707,10 @@
   align-items: center;
   gap: 10px;
   min-height: 28px;
+}
+
+.np-player.is-offscreen .live-line-current {
+  animation-play-state: paused;
 }
 
 .np .live-line-current {

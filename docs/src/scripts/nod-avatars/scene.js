@@ -176,7 +176,12 @@ export function bringToLife(lives, { pointer, centre, calm = 0 }) {
       const p = pointer();
       const engaged = p && performance.now() - p.at < 3500;
       for (const l of lives) {
-        if (l.hidden) continue;
+        if (l.hidden || l.inView === false) continue;
+        if (l.started === false) continue;
+        if (l.arriving && l.wait > 0) {
+          l.wait -= dt;
+          if (l.wait > 0) continue;
+        }
         const { a, held } = l;
         const pose = { ...held };
         if (!reduced) {
@@ -296,11 +301,7 @@ export function bringToLife(lives, { pointer, centre, calm = 0 }) {
             pose.moodR = (pose.moodR ?? held.mood) + (1 - (pose.moodR ?? held.mood)) * j;
           }
         }
-        let step = 0;
-        if (l.arriving) {
-          l.wait -= dt;
-          if (l.wait <= 0) step = dt;
-        }
+        const step = l.arriving ? dt : 0;
         l.avatar.still(pose, step);
         if (l.arriving && l.avatar.arrived()) l.arriving = false;
       }
