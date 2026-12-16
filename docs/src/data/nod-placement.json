@@ -525,7 +525,6 @@
       "turnToward": 0.5,
       "idleGlance": 0.5,
       "hover": "none",
-      "lookAt": "pii7w2",
       "pose": {
         "openL": 1,
         "openR": 1,
@@ -534,12 +533,12 @@
         "scrunchL": 0,
         "scrunchR": 0,
         "eyeScale": 1,
-        "eyeX": 0.7452413135250993,
-        "eyeY": 0.6667948594698258,
+        "eyeX": -0.4,
+        "eyeY": 0.2,
         "follow": 1,
         "reach": 0,
-        "turn": 14.904826270501985,
-        "tilt": -45,
+        "turn": -12,
+        "tilt": -30,
         "nod": 0.5,
         "squash": 0,
         "bob": 0,
@@ -550,7 +549,7 @@
         "shake": 0
       },
       "bp": "desktop",
-      "size": 230,
+      "size": 200,
       "layer": "back",
       "anchor": {
         "name": "hero-demo-window",
@@ -563,7 +562,7 @@
         "edge": "top",
         "dy": 500,
         "xedge": "left",
-        "dx": 12
+        "dx": -14
       },
       "at": {
         "tablet": {
@@ -580,7 +579,7 @@
             "edge": "top",
             "dy": 490,
             "xedge": "left",
-            "dx": 8
+            "dx": -2
           }
         },
         "phone": {
