@@ -830,11 +830,19 @@ test('decision catalog filters native text decisions, expires and refuses failed
           architecture: { input_modalities: ['image'], output_modalities: ['decisions'] },
           endpoints: ['/api/alpha/decisions'],
         },
+        {
+          id: 'perplexity/pplx-decider-v1.2',
+          architecture: { input_modalities: ['text', 'image'], output_modalities: ['decisions'] },
+          endpoints: ['/api/v1/decisions'],
+        },
       ],
     });
   });
   const catalog = createOpenRouterDecisionCatalog();
-  assert.deepEqual([...(await catalog('fixture-key'))], ['typesafe/jev-1.14']);
+  assert.deepEqual(
+    [...(await catalog('fixture-key'))],
+    ['typesafe/jev-1.14', 'perplexity/pplx-decider-v1.2'],
+  );
   await catalog('fixture-key');
   assert.equal(calls, 1);
   t.mock.timers.tick(300_000);

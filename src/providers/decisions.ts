@@ -17,7 +17,7 @@ const services = {
   openai: { url: 'https://api.openai.com/v1/decisions', model: 'gpt-6-luna', rate: 0.1 },
   openrouter: {
     url: 'https://openrouter.ai/api/alpha/decisions',
-    model: 'typesafe/jev-1.13',
+    model: 'typesafe/jev-1.14',
     rate: 0.042,
   },
   typesafe: {
@@ -84,7 +84,7 @@ export function createOpenRouterDecisionCatalog() {
           ({ architecture, endpoints }) =>
             architecture.input_modalities.includes('text') &&
             architecture.output_modalities.includes('decisions') &&
-            endpoints.includes('/api/alpha/decisions'),
+            (endpoints.includes('/api/alpha/decisions') || endpoints.includes('/api/v1/decisions')),
         )
         .map(({ id }) => id),
     );
