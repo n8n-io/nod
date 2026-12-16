@@ -316,7 +316,7 @@ function catalogEfforts(catalog: ModelRuntime) {
 
 function gatewayThinking(
   entry: z.infer<typeof gatewayModel>,
-  lookup: ReturnType<typeof catalogEfforts>,
+  known: string[] | undefined,
   price?: BifrostPrice,
 ) {
   const { reasoning, supported_parameters: parameters } = entry;
@@ -335,13 +335,12 @@ function gatewayThinking(
     required || price?.thinking_always_on === true || price?.supports_reasoning_disable === false;
   if (price?.reasoning_effort_levels?.length)
     return effortMap(price.reasoning_effort_levels, mandatory);
-  const known = lookup(entry.id);
   const fallback =
     (supported ||
       price?.supports_reasoning === true ||
       price?.supports_reasoning_effort === true) &&
     !known?.some((level) => level !== 'none')
-      ? ['low', 'medium', 'high']
+      ? ['none', 'low', 'medium', 'high']
       : (known ?? []);
   const offered = ['none', ...levels].filter((level) => {
     const flag = price?.[`supports_${level}_reasoning_effort`];
@@ -580,7 +579,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           const price = bifrostPrice(prices, entry.id);
           const thinkingLevelMap = known?.efforts
             ? effortMap(known.efforts)
-            : gatewayThinking(entry, lookup, price);
+            : gatewayThinking(entry, lookup(entry.id), price);
           const reportedContext =
             known?.contextWindow ??
             entry.context_length ??
@@ -1163,7 +1162,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         )
         .map((m) => {
           const known = local.find((model) => model.id === m.id);
-          const thinkingLevelMap = gatewayThinking(m, lookup);
+          const thinkingLevelMap = gatewayThinking(m, lookup(`${provider}/${m.id}`));
           return definition({
             ...known,
             id: m.id,

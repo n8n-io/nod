@@ -4927,6 +4927,49 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.deepEqual(owner.view().routes.schedule, { ...off, effort: 'medium' });
   });
 
+  test('OpenRouter reload uses the router catalog and keeps a saved Off when the service omits levels', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    const modelId = 'fixture/optional';
+    let levels: string[] | undefined = ['none', 'high'];
+    const backend = createPiModelBackend({
+      fetch: async (url) => {
+        if (String(url).endsWith('/key')) return Response.json({ data: {} });
+        return Response.json({
+          data: [
+            modelId,
+            'fixture/required',
+            'deepseek/deepseek-v4-pro',
+            'google/gemini-2.5-pro',
+          ].map((id) => ({
+            id,
+            name: id,
+            context_length: 32768,
+            supported_parameters: ['tools', 'reasoning'],
+            reasoning: { mandatory: id === 'fixture/required', supported_efforts: levels },
+            architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+            pricing: { prompt: 0, completion: 0 },
+          })),
+        });
+      },
+    });
+    const owner = await f.create('fixture-router-efforts', backend);
+    const id = await owner.addKey('openrouter', 'fixture-router-key');
+    await owner.select({ connectionId: id, modelId, effort: 'off' });
+    levels = undefined;
+    await owner.refreshCatalog(id);
+    assert.equal((await owner.resolve()).effort, 'off');
+    const [, required, ...known] = owner.view().connections[0].models;
+    assert.ok(!required.efforts.includes('off'));
+    const bundled = await backend.catalog('openrouter', 'api_key');
+    for (const model of known)
+      assert.deepEqual(
+        model.efforts,
+        bundled.find((m) => m.choice.id === model.id)?.choice.efforts,
+        model.id,
+      );
+  });
+
   test('model refresh and saved connections repair unsupported efforts and keep valid selections', async (t) => {
     const f = await fixture(t);
     const definition = (await f.backend.catalog('openrouter', 'api_key')).find(
