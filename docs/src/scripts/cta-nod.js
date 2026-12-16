@@ -36,13 +36,34 @@ export function startCtaNod() {
     avatar.look([clamp(x, -0.7, 0.7), clamp(y, -0.3, 0.3)]);
   };
 
+  let target = null;
+  let frame = 0;
+  let last = 0;
+  const follow = (now) => {
+    const dt = Math.min(0.05, (now - (last || now)) / 1000);
+    last = now;
+    if (target === null) {
+      frame = 0;
+      last = 0;
+      host.classList.remove('is-following');
+      return;
+    }
+    place(spot + (target - spot) * (1 - Math.exp(-12 * dt)));
+    frame = requestAnimationFrame(follow);
+  };
+
   wrap.addEventListener('pointermove', (event) => {
     lookAt(event);
     if (reduced) return;
     const box = button.getBoundingClientRect();
-    place((event.clientX - box.left) / box.width);
+    target = clamp((event.clientX - box.left) / box.width, 0.12, 0.88);
+    host.classList.add('is-following');
+    if (!frame) frame = requestAnimationFrame(follow);
   });
-  wrap.addEventListener('pointerleave', () => avatar?.look(null));
+  wrap.addEventListener('pointerleave', () => {
+    target = null;
+    avatar?.look(null);
+  });
   button.addEventListener('pointerenter', () => avatar?.poke());
   button.addEventListener('focus', () => avatar?.poke());
 

@@ -2128,6 +2128,9 @@ body.lp {
 .lp-cta-nod.is-live > img {
   display: none;
 }
+.lp-cta-nod.is-following {
+  transition: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .lp-cta-nod {
     transition: none;
