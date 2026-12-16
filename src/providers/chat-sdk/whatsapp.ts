@@ -114,7 +114,7 @@ export function createWhatsAppLinkedTransport(options: {
   const lifetime = new AbortController();
   let versionChecked = true;
   let refused = 0;
-  let lastSessionFailure = 0;
+  let retrySessionAfter = 0;
   const createSocket =
     options.createSocket ??
     (async (configuration: Parameters<typeof makeWASocket>[0]) => {
@@ -556,6 +556,7 @@ export function createWhatsAppLinkedTransport(options: {
         clearTimeout(expiry);
         attempt = 0;
         refused = 0;
+        if (retrySessionAfter === Infinity) retrySessionAfter = Date.now() + 60_000;
         quiet(current);
         state = {
           ...state,
@@ -573,7 +574,6 @@ export function createWhatsAppLinkedTransport(options: {
         state.linkedAt = new Date(linkedAt).toISOString();
       }
       if (update.connection === 'close') {
-        const wasConnected = channel.available;
         channel.available = false;
         state = { ...state, state: 'disconnected', qr: undefined, expiresAt: undefined };
         const code = (
@@ -590,9 +590,7 @@ export function createWhatsAppLinkedTransport(options: {
         } else if (
           code === DisconnectReason.connectionReplaced ||
           (code === DisconnectReason.badSession &&
-            (!auth.creds.me ||
-              (lastSessionFailure > 0 &&
-                (!wasConnected || Date.now() - lastSessionFailure < 60_000)))) ||
+            (!auth.creds.me || Date.now() < retrySessionAfter)) ||
           code === DisconnectReason.forbidden ||
           code === DisconnectReason.multideviceMismatch
         ) {
@@ -616,7 +614,7 @@ export function createWhatsAppLinkedTransport(options: {
               : 'WhatsApp turned down this version of Nod (405). Nod could not check the current WhatsApp version at web.whatsapp.com. Check the internet connection or firewall, then select Reconnect.',
           );
         } else {
-          if (code === DisconnectReason.badSession) lastSessionFailure = Date.now();
+          if (code === DisconnectReason.badSession) retrySessionAfter = Infinity;
           if (code !== 405) refused = 0;
           state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;

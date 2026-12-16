@@ -1638,6 +1638,17 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.notEqual(savedLink.events, firstSocket);
   savedLink.events.emit('connection.update', { connection: 'open' });
   assert.equal((await savedLink.transport.pairing!()).state, 'connected');
+  await fiveMinutes();
+  savedLink.events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 408 } } },
+  });
+  await fiveMinutes();
+  const laterSocket = savedLink.events;
+  savedLink.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(savedLink.events, laterSocket);
+  assert.equal((await savedLink.transport.pairing!()).state, 'connecting');
   await savedLink.transport.close();
 
   const unstable = await start(saved);
