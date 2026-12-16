@@ -418,7 +418,7 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
   document.addEventListener('pointerleave', leave);
   document.addEventListener('pointerdown', down, { passive: true });
 
-  life = bringToLife(lives, { pointer: () => pointer, centre: (l) => l.box || { x: 0, y: 0, size: 1 } });
+  life = bringToLife(lives, { pointer: () => pointer, centre: (l) => l.box || { x: 0, y: 0, size: 1 }, calm: 0.5 });
   ticker.add(life);
 
   function teardown() {

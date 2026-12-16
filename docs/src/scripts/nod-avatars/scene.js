@@ -163,9 +163,11 @@ const OWN = new Set(['breath', 'follow', 'reach']);
 //   centre:  (life) => { x, y, size }, where the avatar is now
 //
 // Returns a ticker client: ticker.add() it.
-export function bringToLife(lives, { pointer, centre }) {
+export function bringToLife(lives, { pointer, centre, calm = 0 }) {
+  const still = 1 - calm;
+  const rare = 1 + calm * 2;
   for (const l of lives) {
-    Object.assign(l, { hoverK: 0, hovering: false, playing: null, playT: 0, playEnd: Infinity, rig: null, look: [0, 0], lookK: 0, glance: null, glanceK: 0, glanceAt: 1.5 + Math.random() * 4, poke: 0, pokeV: l.pokeV ?? 0, joy: l.joy ?? 0, blinkAt: 1 + Math.random() * 3, blink: 1, phase: Math.random() * 6.28 });
+    Object.assign(l, { hoverK: 0, hovering: false, playing: null, playT: 0, playEnd: Infinity, rig: null, look: [0, 0], lookK: 0, glance: null, glanceK: 0, glanceAt: (1.5 + Math.random() * 4) * rare, poke: 0, pokeV: l.pokeV ?? 0, joy: l.joy ?? 0, blinkAt: 1 + Math.random() * 3, blink: 1, phase: Math.random() * 6.28 });
   }
   let t = 0;
   return {
@@ -184,19 +186,19 @@ export function bringToLife(lives, { pointer, centre }) {
           if (engaged && (a.pointerFollow ?? 0.6) > 0) {
             const c = centre(l);
             const d = Math.hypot(p.x - c.x, p.y - c.y) / c.size;
-            reach = (a.pointerFollow ?? 0.6) * (1 - smooth(2.5, 7, d));
+            reach = (a.pointerFollow ?? 0.6) * still * (1 - smooth(2.5, 7, d));
             if (reach > 0.01) want = aim(c, p, turnK);
           }
           l.lookK = damp(l.lookK, want ? reach : 0, 2.5, dt);
           if (want) l.look = [damp(l.look[0], want.eyeX, 5, dt), damp(l.look[1], want.eyeY, 5, dt)];
 
           // Looking around when nothing else holds its attention.
-          const idle = a.idleGlance ?? 0.5;
+          const idle = (a.idleGlance ?? 0.5) * still;
           if (idle > 0 && l.lookK < 0.15) {
             if ((l.glanceAt -= dt) <= 0) {
               if (l.glance) {
                 l.glance = null;
-                l.glanceAt = 2.5 + Math.random() * 4.5;
+                l.glanceAt = (2.5 + Math.random() * 4.5) * rare;
               } else {
                 const side = Math.random() < 0.5 ? -1 : 1;
                 l.glance = { eyeX: side * (0.35 + Math.random() * 0.5) * idle * 1.4, eyeY: (Math.random() * 0.7 - 0.4) * idle * 1.4, tilt: side * Math.random() * 5 * idle };
@@ -274,7 +276,7 @@ export function bringToLife(lives, { pointer, centre }) {
           }
 
           // Breathing, and a blink now and then that keeps each eye's own opening.
-          pose.breath = Math.sin(t * 1.65 + l.phase);
+          pose.breath = Math.sin(t * 1.65 + l.phase) * still;
           if ((l.blinkAt -= dt) <= 0) {
             l.blink = 0;
             l.blinkAt = 2.2 + Math.random() * 3.8;
