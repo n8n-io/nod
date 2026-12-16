@@ -6,7 +6,7 @@ export function startHeroVideo() {
   play.addEventListener('click', () => {
     const frame = document.createElement('iframe');
     frame.src = `https://www.youtube-nocookie.com/embed/${slot.dataset.youtube}?autoplay=1&rel=0&playsinline=1`;
-    frame.title = 'One month of Nod: meet the new crew';
+    frame.title = "Nod: What's New";
     frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     frame.allowFullscreen = true;
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
