@@ -12,12 +12,6 @@ import pencilComposeIcon from '../assets/landing/pencil-compose.svg?url';
 import graduationCapIcon from '../assets/landing/graduation-cap.svg?url';
 import downloadIcon from '../assets/landing/download.svg?url';
 import heroVideoPoster from '../assets/landing/update-video-poster.jpg';
-import demoAv1 from '../assets/video/nod-demo-1080.av1.mp4?url';
-import demoAv1Small from '../assets/video/nod-demo-720.av1.mp4?url';
-import demoHevc from '../assets/video/nod-demo-1080.hevc.mp4?url';
-import demoHevcSmall from '../assets/video/nod-demo-720.hevc.mp4?url';
-import demoH264 from '../assets/video/nod-demo-1080.h264.mp4?url';
-import demoH264Small from '../assets/video/nod-demo-720.h264.mp4?url';
 import socialImage from '../assets/landing/og.png';
 import ApproveEachDemo from '../components/preview/demos/approve-each-demo.astro';
 import SharedMemoryDemo from '../components/preview/demos/shared-memory-demo.astro';
@@ -320,7 +314,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
 
       <div class="lp-demo-photo lp-demo-video">
         <div class="lp-hero-video">
-          <button type="button" class="lp-video-play" id="heroPlayBtn" aria-label="Play video">
+          <button type="button" class="lp-video-play" id="heroPlayBtn" aria-label="Play Leo's video: Nod Update: Run Multiple AI Agents">
             <Image
               src={heroVideoPoster}
               alt=""
@@ -332,14 +326,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
             />
             <span class="lp-video-play-icon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 2.5v11l9-5.5z"></path></svg></span>
           </button>
-          <video id="heroVideo" controls playsinline preload="none" poster={heroVideoPoster.src} width="1920" height="1080" aria-label="Nod demo video" hidden>
-            <source src={demoAv1Small} media="(max-width: 719px)" type='video/mp4; codecs="av01.0.05M.10, mp4a.40.2"' />
-            <source src={demoAv1} type='video/mp4; codecs="av01.0.08M.10, mp4a.40.2"' />
-            <source src={demoHevcSmall} media="(max-width: 719px)" type='video/mp4; codecs="hvc1.1.6.L93.B0, mp4a.40.2"' />
-            <source src={demoHevc} type='video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"' />
-            <source src={demoH264Small} media="(max-width: 719px)" type="video/mp4" />
-            <source src={demoH264} type="video/mp4" />
-          </video>
+          <div id="heroVideo" data-youtube="Hdm_PB7M-mM" hidden></div>
         </div>
       </div>
 

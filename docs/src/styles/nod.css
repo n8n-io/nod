@@ -417,6 +417,7 @@ body.lp {
     0 clamp(3px, 1.5vw, 24px) clamp(6px, 3vw, 48px) rgba(0, 0, 0, 0.16);
 }
 .lp-hero-video video,
+.lp-hero-video iframe,
 .lp-video-play,
 .lp-video-play img {
   position: absolute;
