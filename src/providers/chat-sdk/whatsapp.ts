@@ -114,6 +114,7 @@ export function createWhatsAppLinkedTransport(options: {
   const lifetime = new AbortController();
   let versionChecked = true;
   let refused = 0;
+  let lastSessionFailure = 0;
   const createSocket =
     options.createSocket ??
     (async (configuration: Parameters<typeof makeWASocket>[0]) => {
@@ -588,7 +589,10 @@ export function createWhatsAppLinkedTransport(options: {
           });
         } else if (
           code === DisconnectReason.connectionReplaced ||
-          (code === DisconnectReason.badSession && !wasConnected) ||
+          (code === DisconnectReason.badSession &&
+            (!auth.creds.me ||
+              (lastSessionFailure > 0 &&
+                (!wasConnected || Date.now() - lastSessionFailure < 60_000)))) ||
           code === DisconnectReason.forbidden ||
           code === DisconnectReason.multideviceMismatch
         ) {
@@ -596,7 +600,7 @@ export function createWhatsAppLinkedTransport(options: {
             code === DisconnectReason.connectionReplaced
               ? 'WhatsApp replaced this connection with another session'
               : code === DisconnectReason.badSession
-                ? 'WhatsApp rejected the saved device session'
+                ? 'WhatsApp could not keep the device session open'
                 : code === DisconnectReason.forbidden
                   ? 'WhatsApp refused this device'
                   : 'WhatsApp rejected the device version';
@@ -612,6 +616,7 @@ export function createWhatsAppLinkedTransport(options: {
               : 'WhatsApp turned down this version of Nod (405). Nod could not check the current WhatsApp version at web.whatsapp.com. Check the internet connection or firewall, then select Reconnect.',
           );
         } else {
+          if (code === DisconnectReason.badSession) lastSessionFailure = Date.now();
           if (code !== 405) refused = 0;
           state.error = `WhatsApp disconnected${Number.isInteger(code) ? ` (${code})` : ''}. Nod is trying to reconnect.`;
           channel.error = state.error;

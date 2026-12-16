@@ -1546,7 +1546,7 @@ test('Telegram voice, contact and location replies still send when the message t
 
 test('WhatsApp keeps a linked device through outages and stops after repeated 405s', async (t) => {
   type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   };
@@ -1630,6 +1630,26 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.match(rejected.error ?? '', /500/);
   assert.match(saved.get('creds') ?? '', /12025550102/);
   await linked.transport.close();
+
+  const savedLink = await start(saved);
+  const firstSocket = savedLink.events;
+  savedLink.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(savedLink.events, firstSocket);
+  savedLink.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await savedLink.transport.pairing!()).state, 'connected');
+  await savedLink.transport.close();
+
+  const unstable = await start(saved);
+  unstable.events.emit('connection.update', { connection: 'open' });
+  unstable.events.emit('connection.update', serverError);
+  t.mock.timers.tick(1000);
+  await settle();
+  unstable.events.emit('connection.update', { connection: 'open' });
+  unstable.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.equal((await unstable.transport.pairing!()).state, 'failed');
+  await unstable.transport.close();
 
   const restarted = await start(saved);
   restarted.events.emit('connection.update', {
