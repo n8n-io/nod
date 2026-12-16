@@ -721,6 +721,8 @@ test('chat keeps fenced examples and removes incomplete tool calls from a reply'
     '<antml:parameter name="item">',
     '<invoke name="unfinished"><parameter name="item">',
     '<antml:invoke name="unfinished">',
+    '<function_calls>\n<invoke name="example">\n<parameter name="item">',
+    '<antml:function_calls>\n<antml:invoke name="example">',
   ]) {
     const { replies, result } = await fixture(async (tools) => {
       await call(tools, 'send_message', { intent: 'final', text: example + suffix });
@@ -744,12 +746,17 @@ test('chat keeps fenced examples and removes incomplete tool calls from a reply'
 });
 
 test('a task requests a missing answer and preserves code in an answer', async () => {
-  const empty = await taskFixture(async (_tools, emit) => {
-    emit({ type: 'final', text: '<invoke name="synthetic"></invoke>' });
-  });
-  assert.equal(empty.result.completed, 'Synthetic task complete.');
-  assert.deepEqual(empty.replies, [empty.result.completed]);
-  assert.equal(empty.result.result, undefined);
+  for (const text of [
+    '<invoke name="synthetic"></invoke>',
+    '<function_calls>\n<invoke name="synthetic">',
+  ]) {
+    const empty = await taskFixture(async (_tools, emit) => {
+      emit({ type: 'final', text });
+    });
+    assert.equal(empty.result.completed, 'Synthetic task complete.');
+    assert.deepEqual(empty.replies, [empty.result.completed]);
+    assert.equal(empty.result.result, undefined);
+  }
   const example =
     'Example <Parameter name="x"/>\n```xml\n<invoke name="example"></invoke>\n```\nAn open <invoke tag.';
   const code = await taskFixture(async (_tools, emit) => {

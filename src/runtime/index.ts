@@ -581,7 +581,7 @@ export function createAgentRuntime(dependencies: {
     const stripToolMarkup = (text: string) =>
       text
         .replace(
-          /(`+|~{3,})[\s\S]*?(?:\1|$)|<((?:antml:)?(?:invoke|function_calls))\b[^<>\r\n]*>[\s\S]*?<\/\2>|(?:<(?:antml:)?(?:invoke|parameter) name="[^"<>\r\n]+">\s*)+$/g,
+          /(`+|~{3,})[\s\S]*?(?:\1|$)|<((?:antml:)?(?:invoke|function_calls))\b[^<>\r\n]*>[\s\S]*?<\/\2>|(?:<(?:antml:)?(?:function_calls|(?:invoke|parameter) name="[^"<>\r\n]+")>\s*)+$/g,
           (match, code) => (code ? match : ''),
         )
         .replace(/[\u200b\ufeff]+$/g, '')
