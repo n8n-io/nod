@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { modelServiceError } from '../model-error.ts';
 import {
   ChannelSetupFailure,
+  discordSnowflake,
+  discordToken,
   telegramSecret,
   type ChannelSetupVerifier,
 } from '../../ports/channel-settings.ts';
@@ -48,6 +50,18 @@ const whatsappInput = z
     policyConfirmed: z.literal(true),
   })
   .strict();
+const discordInput = z
+  .object({
+    botToken: z.string().trim().max(512).regex(discordToken),
+    allowedUserId: z.string().trim().regex(discordSnowflake),
+    allowedGuildId: z
+      .string()
+      .trim()
+      .regex(discordSnowflake)
+      .or(z.literal('').transform(() => undefined))
+      .optional(),
+  })
+  .strict();
 
 function publicWebhook(value: string | undefined, provider: string, expected?: string) {
   if (!value) return undefined;
@@ -84,11 +98,11 @@ function unreachable(error: unknown) {
 export function createChatSdkSetupVerifier(
   options: {
     fetch?: typeof fetch;
-    webhookUrl?: (provider: 'telegram' | 'whatsapp') => string;
+    webhookUrl?: (provider: 'telegram' | 'whatsapp' | 'discord') => string;
   } = {},
 ): ChannelSetupVerifier {
   const request = options.fetch ?? fetch;
-  function endpoint(value: string | undefined, provider: 'telegram' | 'whatsapp') {
+  function endpoint(value: string | undefined, provider: 'telegram' | 'whatsapp' | 'discord') {
     const expected = options.webhookUrl?.(provider);
     if (expected && value && new URL(value).href !== new URL(expected).href)
       throw new ChannelSetupFailure('invalid_input');
@@ -103,7 +117,9 @@ export function createChatSdkSetupVerifier(
     const service =
       target.hostname === 'api.telegram.org'
         ? `Telegram ${target.pathname.split('/').at(-1)}`
-        : 'WhatsApp Cloud API';
+        : target.hostname === 'discord.com'
+          ? `Discord ${target.pathname.split('/').at(-1)}`
+          : 'WhatsApp Cloud API';
     const lost = (error: unknown) => {
       const reason = unreachable(error);
       return new ChannelSetupFailure(
@@ -180,6 +196,42 @@ export function createChatSdkSetupVerifier(
               ...(webhookEndpoint
                 ? { webhookUrl: webhookEndpoint, webhookStatus: 'registration_pending' as const }
                 : {}),
+            },
+          };
+        }
+        if (provider === 'discord') {
+          const parsed = discordInput.safeParse(input);
+          if (!parsed.success) throw new ChannelSetupFailure('invalid_input');
+          const value = parsed.data;
+          const me = await json(
+            'https://discord.com/api/v10/users/@me',
+            { headers: { Authorization: `Bot ${value.botToken}` } },
+            [value.botToken],
+          );
+          const account = z
+            .object({
+              id: z.string().regex(discordSnowflake),
+              username: z.string().min(1).max(100),
+              global_name: z.string().max(100).nullish(),
+              bot: z.literal(true),
+            })
+            .parse(me);
+          return {
+            environment: {
+              DISCORD_ENABLED: 'true',
+              DISCORD_MODE: 'gateway',
+              DISCORD_BOT_TOKEN: value.botToken,
+              DISCORD_APPLICATION_ID: account.id,
+              DISCORD_ALLOWED_USER_ID: value.allowedUserId,
+              ...(value.allowedGuildId ? { DISCORD_ALLOWED_GUILD_ID: value.allowedGuildId } : {}),
+            },
+            summary: {
+              provider,
+              enabled: true,
+              accountName: account.global_name || account.username,
+              accountHandle: `@${account.username}`,
+              allowedUserId: value.allowedUserId,
+              mode: 'gateway',
             },
           };
         }

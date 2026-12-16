@@ -127,6 +127,12 @@ export function channelSetupBody(
       botToken: fields.botToken?.trim(),
       webhookUrl,
     };
+  if (provider === 'discord')
+    return {
+      botToken: fields.botToken?.trim(),
+      allowedUserId: fields.allowedUserId?.trim(),
+      allowedGuildId: fields.allowedGuildId?.trim(),
+    };
   return {
     accessToken: fields.accessToken?.trim(),
     appSecret: fields.appSecret?.trim(),

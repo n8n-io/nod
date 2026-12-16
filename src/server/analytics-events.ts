@@ -250,7 +250,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
       event: z.literal('channel_connection_observed'),
       properties: z
         .object({
-          channel: z.enum(['telegram', 'whatsapp']),
+          channel: z.enum(['telegram', 'whatsapp', 'discord']),
           state: z.enum(['disabled', 'setup_pending', 'connected', 'configured_unverified']),
         })
         .strict(),
@@ -414,7 +414,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
         .object({
           section: z.enum(['account', 'preferences', 'channels', 'models', 'trust', 'memory']),
           operation: z.enum(['update', 'connect_started', 'disconnect']),
-          channel: z.enum(['telegram', 'whatsapp']).optional(),
+          channel: z.enum(['telegram', 'whatsapp', 'discord']).optional(),
         })
         .strict(),
     })

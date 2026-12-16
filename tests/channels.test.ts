@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { fork } from 'node:child_process';
@@ -15,6 +15,12 @@ import { createAgentReactionService } from '../src/server/agent-reactions.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
+import { discordInbound, discordReaction } from '../src/providers/chat-sdk/discord.ts';
+import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
+import {
+  createChannelSettings,
+  managedChannelEnvironment,
+} from '../src/server/channel-settings.ts';
 import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
@@ -6181,5 +6187,328 @@ test(
     ]);
     assert.equal(waOutcome, 'aborted');
     assert.deepEqual(seenSignals, [true, true]);
+  },
+);
+
+test('Discord registers its settings, keeps the bot token private, and admits only the allowed account', async () => {
+  const token = 'fixture-discord-token-never-live';
+  const applicationId = '900000000000000001';
+  const userId = '800000000000000002';
+  const guildId = '700000000000000003';
+  const source = (overrides: Record<string, unknown> = {}) => ({
+    id: '600000000000000004',
+    channel_id: '500000000000000005',
+    author: { id: userId, username: 'fixture-user', global_name: 'Fixture User' },
+    content: `<@${applicationId}> Synthetic request`,
+    timestamp: '2026-01-02T03:04:05.000Z',
+    attachments: [],
+    ...overrides,
+  });
+  const options = {
+    accountId: applicationId,
+    applicationId,
+    allowedUserId: userId,
+    allowedGuildId: guildId,
+    request: async () => {
+      throw new Error('No download was expected.');
+    },
+    threadId: (guild: string, channel: string) => `discord:${guild}:${channel}`,
+  };
+  const transport = createChatSdkTransport(
+    {} as pg.Pool,
+    {
+      DISCORD_ENABLED: 'true',
+      DISCORD_MODE: 'gateway',
+      DISCORD_BOT_TOKEN: token,
+      DISCORD_APPLICATION_ID: applicationId,
+      DISCORD_ALLOWED_USER_ID: userId,
+      DISCORD_ALLOWED_GUILD_ID: guildId,
+    },
+    { fetch: options.request },
+  );
+  try {
+    const channel = transport.channels.find((item) => item.id === 'discord');
+    assert.deepEqual(channel, {
+      id: 'discord',
+      status: 'configured',
+      missing: [],
+      accountId: applicationId,
+      allowedSenderIds: [userId],
+      supportsAttachments: true,
+      presenceMs: 3000,
+    });
+    assert.equal(JSON.stringify(channel).includes(token), false);
+  } finally {
+    await transport.close();
+  }
+
+  const direct = discordInbound(source(), options);
+  assert.equal(direct?.text, 'Synthetic request');
+  assert.equal(direct?.threadId, 'discord:@me:500000000000000005');
+  assert.equal(direct?.senderId, userId);
+  assert.equal(direct?.accountId, applicationId);
+  assert.equal(
+    discordInbound(source({ author: { id: '400000000000000006', username: 'other' } }), options),
+    undefined,
+  );
+  assert.equal(
+    discordInbound(
+      source({ author: { id: userId, username: 'fixture-user', bot: true } }),
+      options,
+    ),
+    undefined,
+  );
+  assert.equal(
+    discordInbound(
+      source({ guild_id: '300000000000000007', content: 'In another server' }),
+      options,
+    ),
+    undefined,
+  );
+  const inGuild = discordInbound(source({ guild_id: guildId }), options);
+  assert.equal(inGuild?.threadId, `discord:${guildId}:500000000000000005`);
+  assert.equal(discordInbound(source({ content: '', attachments: [] }), options), undefined);
+  const reaction = {
+    user_id: userId,
+    channel_id: '500000000000000005',
+    message_id: '600000000000000004',
+    emoji: { id: null, name: '👍' },
+  };
+  assert.deepEqual(discordReaction(reaction, true, options), {
+    channelId: 'discord',
+    accountId: applicationId,
+    senderId: userId,
+    messageId: '600000000000000004',
+    reaction: '👍',
+  });
+  assert.equal(
+    discordReaction({ ...reaction, user_id: '400000000000000006' }, true, options),
+    undefined,
+  );
+  assert.equal(discordReaction(reaction, false, options)?.reaction, null);
+
+  const verifier = createChatSdkSetupVerifier({
+    fetch: async (url, init) => {
+      assert.equal(String(url), 'https://discord.com/api/v10/users/@me');
+      assert.equal(new Headers(init?.headers).get('authorization'), `Bot ${token}`);
+      return Response.json({
+        id: applicationId,
+        username: 'fixture_bot',
+        global_name: 'Fixture Bot',
+        bot: true,
+      });
+    },
+  });
+  const verified = await verifier.verify('discord', {
+    botToken: token,
+    allowedUserId: userId,
+    allowedGuildId: guildId,
+  });
+  assert.equal(verified.environment.DISCORD_BOT_TOKEN, token);
+  assert.equal(verified.environment.DISCORD_APPLICATION_ID, applicationId);
+  assert.equal(verified.environment.DISCORD_ALLOWED_USER_ID, userId);
+  assert.equal(verified.environment.DISCORD_ALLOWED_GUILD_ID, guildId);
+  assert.equal(verified.environment.DISCORD_MODE, 'gateway');
+  assert.deepEqual(verified.summary, {
+    provider: 'discord',
+    enabled: true,
+    accountName: 'Fixture Bot',
+    accountHandle: '@fixture_bot',
+    allowedUserId: userId,
+    mode: 'gateway',
+  });
+  assert.equal(JSON.stringify(verified.summary).includes(token), false);
+  await assert.rejects(
+    verifier.verify('discord', { botToken: 'short', allowedUserId: userId }),
+    /invalid_input/,
+  );
+
+  const managed = managedChannelEnvironment({
+    DISCORD_BOT_TOKEN: token,
+    DISCORD_APPLICATION_ID: applicationId,
+    DISCORD_ALLOWED_USER_ID: userId,
+  }).discord!;
+  assert.equal(managed.DISCORD_ENABLED, 'true');
+  assert.equal(managed.DISCORD_MODE, 'gateway');
+  assert.equal(managed.DISCORD_BOT_TOKEN, token);
+});
+
+test(
+  'a Discord message from the allowed account routes to the owner conversation and a stranger is ignored',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const schema = `test_discord_route_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    try {
+      const owner = 'local-development';
+      const threadId = await createFixtureTables(pool, owner);
+      const applicationId = '900000000000000001';
+      const userId = '800000000000000002';
+      const message = (id: string, senderId: string) => ({
+        id,
+        channel_id: '500000000000000005',
+        author: { id: senderId, username: 'fixture-user' },
+        content: 'Synthetic Discord request',
+        timestamp: '2026-01-02T03:04:05.000Z',
+        attachments: [],
+      });
+      const transport: MessagingTransport = {
+        channels: [
+          {
+            id: 'discord',
+            status: 'configured',
+            missing: [],
+            accountId: applicationId,
+            allowedSenderIds: [userId],
+          },
+        ],
+        async receive(request) {
+          const body = JSON.parse(Buffer.from(request.body).toString());
+          const inbound = discordInbound(body, {
+            accountId: applicationId,
+            applicationId,
+            allowedUserId: userId,
+            request: globalThis.fetch,
+            threadId: (guild, channel) => `discord:${guild}:${channel}`,
+          });
+          return { status: 200, body: { ok: true }, ...(inbound ? { messages: [inbound] } : {}) };
+        },
+        async post() {
+          return { id: 'fixture-sent' };
+        },
+        async close() {},
+      };
+      const submitted: Array<{ text: string; channel: string }> = [];
+      const channels = await createChannels(pool, {
+        ownerId: owner,
+        transport,
+        subscribe: () => () => {},
+        submit: async (text, sourceId, client, channel) => {
+          const turnId = randomUUID();
+          submitted.push({ text, channel });
+          await client.query(
+            `INSERT INTO turns(id,owner_id,thread_id,source,status,channel,channel_source_id)
+             VALUES($1,$2,$3,'user','queued',$4,$5)`,
+            [turnId, owner, threadId, channel, sourceId],
+          );
+          return turnId;
+        },
+      });
+      const app = Fastify();
+      channels.registerRoutes(app);
+      try {
+        const send = (body: object) =>
+          app.inject({
+            method: 'POST',
+            url: '/api/webhooks/discord',
+            headers: { 'content-type': 'application/json' },
+            payload: body,
+          });
+        assert.equal((await send(message('600000000000000004', userId))).statusCode, 200);
+        await channels.drain();
+        assert.equal(submitted.length, 1);
+        assert.match(submitted[0].channel, /^discord:[a-f0-9]{32}$/);
+        const routed = (
+          await pool.query("SELECT thread_id FROM turns WHERE channel LIKE 'discord:%'")
+        ).rows;
+        assert.deepEqual(
+          routed.map((row) => row.thread_id),
+          [threadId],
+        );
+        assert.equal(
+          (await send(message('600000000000000006', '400000000000000007'))).statusCode,
+          200,
+        );
+        await channels.drain();
+        assert.equal(submitted.length, 1);
+      } finally {
+        await app.close();
+        await channels.close();
+      }
+    } finally {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  'Discord settings save the bot token encrypted and never return it',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const schema = `test_discord_settings_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    try {
+      const token = 'fixture-discord-token-never-live';
+      const applicationId = '900000000000000001';
+      const userId = '800000000000000002';
+      const app = Fastify();
+      const applied: Record<string, string>[] = [];
+      const settings = await createChannelSettings(pool, {
+        ownerId: 'local-development',
+        keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 3) },
+        verifier: createChatSdkSetupVerifier({
+          fetch: async (url) => {
+            assert.equal(String(url), 'https://discord.com/api/v10/users/@me');
+            return Response.json({ id: applicationId, username: 'fixture_bot', bot: true });
+          },
+        }),
+        apply: async (environment) => {
+          applied.push(environment);
+        },
+      });
+      settings.registerRoutes(app);
+      try {
+        const saved = await app.inject({
+          method: 'PUT',
+          url: '/api/channel-settings/discord',
+          payload: { botToken: token, allowedUserId: userId },
+        });
+        assert.equal(saved.statusCode, 200, saved.body);
+        assert.equal(saved.body.includes(token), false);
+        assert.equal(saved.json().channel.provider, 'discord');
+        assert.equal(saved.json().channel.mode, 'gateway');
+        assert.equal(saved.json().channel.allowedUserId, userId);
+        const status = await app.inject({ url: '/api/channel-settings' });
+        assert.equal(status.statusCode, 200);
+        assert.equal(status.body.includes(token), false);
+        assert.equal(
+          status
+            .json()
+            .channels.find((channel: { provider: string }) => channel.provider === 'discord')
+            .enabled,
+          true,
+        );
+        assert.equal((await settings.environment()).DISCORD_BOT_TOKEN, token);
+        assert.equal(applied.at(-1)?.DISCORD_BOT_TOKEN, token);
+        const rows = JSON.stringify((await pool.query('SELECT * FROM channel_settings')).rows);
+        assert.equal(rows.includes(token), false);
+        const removed = await app.inject({
+          method: 'DELETE',
+          url: '/api/channel-settings/discord',
+        });
+        assert.equal(removed.statusCode, 200);
+        assert.equal((await settings.environment()).DISCORD_ENABLED, 'false');
+        assert.equal(applied.at(-1)?.DISCORD_ENABLED, 'false');
+        assert.equal(applied.at(-1)?.DISCORD_BOT_TOKEN, undefined);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
   },
 );

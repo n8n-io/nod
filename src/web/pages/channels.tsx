@@ -48,6 +48,11 @@ const providers = [
     name: 'WhatsApp',
     description: 'Chat with Nod in WhatsApp.',
   },
+  {
+    id: 'discord' as const,
+    name: 'Discord',
+    description: 'Chat with Nod in Discord.',
+  },
 ];
 const channelStatus = {
   'needs-setup': 'Needs setup',
@@ -257,7 +262,7 @@ function ChannelCard({
   );
   const needsPairing = Boolean(
     setup?.enabled &&
-    ((provider.id === 'telegram' && !setup.allowedUserId) ||
+    ((['telegram', 'discord'].includes(provider.id) && !setup.allowedUserId) ||
       (setup.mode === 'linked' && setup.connectionState !== 'connected')),
   );
   const retrying =
@@ -434,6 +439,7 @@ export function Channels() {
     };
   });
   const telegramSetup = channels[0].setup;
+  const discordSetup = channels.find((channel) => channel.provider.id === 'discord')?.setup;
   const telegramStatus = telegramState(telegramSetup);
   const telegramUrl = telegramBotUrl(telegramSetup?.accountHandle);
   const telegramWaiting = editing === 'telegram' && telegramStatus.waiting;
@@ -639,7 +645,11 @@ export function Channels() {
           initialFocus={() => document.querySelector<HTMLButtonElement>('[data-keep-channel]')}
           finalFocus={false}
         >
-          <DialogTitle>Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?</DialogTitle>
+          <DialogTitle>
+            Disconnect{' '}
+            {removing === 'whatsapp' ? 'WhatsApp' : removing === 'discord' ? 'Discord' : 'Telegram'}
+            ?
+          </DialogTitle>
           <DialogDescription>
             Nod will stop receiving messages here. You can connect again later.
           </DialogDescription>
@@ -700,7 +710,7 @@ export function Channels() {
               </div>
               <div className="compact-account" data-analytics-private>
                 <span className="app-account-avatar" aria-hidden="true">
-                  {editing === 'telegram' ? <Bot size={18} /> : <UserRound size={18} />}
+                  {editing === 'whatsapp' ? <UserRound size={18} /> : <Bot size={18} />}
                 </span>
                 <div className="compact-account-details">
                   <span className="compact-account-name">
@@ -731,7 +741,7 @@ export function Channels() {
                   </Button>
                 </div>
               </div>
-              {editing === 'telegram' && (
+              {(editing === 'telegram' || editing === 'discord') && (
                 <div className="channel-authorized-account" data-analytics-private>
                   <span className="app-account-avatar" aria-hidden="true">
                     <UserRound size={18} />
@@ -739,9 +749,11 @@ export function Channels() {
                   <div className="compact-account-details">
                     <span className="channel-identity-label">Allowed account</span>
                     <span className="compact-account-name">
-                      {telegramSetup?.pairedUser || 'Your Telegram account'}
+                      {editing === 'telegram'
+                        ? telegramSetup?.pairedUser || 'Your Telegram account'
+                        : discordSetup?.allowedUserId || 'Your Discord account'}
                     </span>
-                    {telegramSetup?.pairedUsername && (
+                    {editing === 'telegram' && telegramSetup?.pairedUsername && (
                       <span className="compact-account-email">
                         @{telegramSetup.pairedUsername.replace(/^@/, '')}
                       </span>
@@ -826,6 +838,72 @@ export function Channels() {
                   </Button>
                 )}
               </div>
+            </>
+          ) : editing === 'discord' ? (
+            <>
+              <DialogTitle className="channel-wizard-title">
+                <img src="/logos/discord.svg" alt="" width={24} height={24} />
+                Connect Discord
+              </DialogTitle>
+              <DialogDescription>
+                Nod answers only the Discord account you allow, in direct messages or in the server
+                you name.
+              </DialogDescription>
+              {error && <Notice>{error}</Notice>}
+              <form onSubmit={(event) => void submit(event)}>
+                <Field
+                  label="Bot token"
+                  hint="From the Bot page of your Discord application. It stays encrypted and is never shown again."
+                >
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    required
+                    autoFocus
+                    spellCheck={false}
+                    data-analytics-private
+                    value={fields.botToken ?? ''}
+                    onChange={(event) =>
+                      setFields((current) => ({ ...current, botToken: event.target.value }))
+                    }
+                  />
+                </Field>
+                <Field
+                  label="Your Discord user ID"
+                  hint="Only messages from this account are accepted. Enable developer mode in Discord to copy an ID."
+                >
+                  <Input
+                    inputMode="numeric"
+                    pattern="[0-9]+"
+                    required
+                    value={fields.allowedUserId ?? ''}
+                    onChange={(event) =>
+                      setFields((current) => ({ ...current, allowedUserId: event.target.value }))
+                    }
+                  />
+                </Field>
+                <Field
+                  label="Server ID"
+                  hint="Optional. Without it, Nod answers only direct messages."
+                >
+                  <Input
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={fields.allowedGuildId ?? ''}
+                    onChange={(event) =>
+                      setFields((current) => ({ ...current, allowedGuildId: event.target.value }))
+                    }
+                  />
+                </Field>
+                <div className="channel-wizard-actions">
+                  <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={close}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={busy}>
+                    {busy ? 'Verifying…' : 'Connect Discord'}
+                  </Button>
+                </div>
+              </form>
             </>
           ) : !whatsappCloud ? (
             <>
