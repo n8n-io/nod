@@ -190,6 +190,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  width: 100%;
+  min-width: 0;
 }
 
 .np .bot-top {
@@ -205,6 +207,8 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 56px;
   padding: 10px 12px;
   border-radius: 8px;
@@ -524,9 +528,9 @@
 
 .np .message-body {
   max-width: 100%;
-  padding: 10px 16px;
+  padding: 8px 16px;
   border-radius: var(--chat-radius);
-  background: var(--muted);
+  background: var(--color-bg-subtle);
 }
 
 .np .message-user .message-body {
@@ -548,19 +552,19 @@
   font-weight: 600;
 }
 
-.np .message-bubble:has(> .message-body > .action-card) {
+.np .message-bubble:has(> .message-body > :is(.action-card, .np-artifact)) {
   width: 100%;
   max-width: min(100% - 24px, 680px);
 }
 
-.np .message-body:has(> .action-card) {
+.np .message-body:has(> :is(.action-card, .np-artifact)) {
   flex: 1;
   width: 100%;
   padding: 0;
   background: transparent;
 }
 
-.np .message-body:has(> .action-card) > .message-text {
+.np .message-body:has(> :is(.action-card, .np-artifact)) > .message-text {
   width: fit-content;
   max-width: 100%;
   margin-bottom: 8px;
@@ -658,7 +662,7 @@
   color: var(--color-text-tertiary);
 }
 
-.np .message[data-np-new] {
+.np :is(.message, .thinking)[data-np-new] {
   animation: np-message-in 280ms var(--ease-enter) both;
 }
 
@@ -902,7 +906,7 @@
     background: none;
     -webkit-text-fill-color: currentColor;
   }
-  .np .message[data-np-new],
+  .np :is(.message, .thinking)[data-np-new],
   .np .composer-caret {
     animation: none;
   }
@@ -914,4 +918,133 @@
 
 .np-player.np-restarting .conversation-scroll {
   opacity: 0;
+}
+
+.np .np-artifact {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  width: 340px;
+  max-width: 100%;
+  margin-top: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-tertiary);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--color-text);
+}
+
+.np .np-artifact-preview {
+  position: relative;
+  height: 76px;
+  overflow: hidden;
+  border-right: 1px solid var(--color-border-tertiary);
+  background: var(--color-bg-strong);
+}
+
+.np .np-artifact-sheet {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  transform: scale(0.22);
+  transform-origin: top left;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.06);
+}
+
+.np .np-artifact-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1.4fr 0.9fr;
+  font-size: 18px;
+  line-height: 34px;
+  color: #3a3a3a;
+  border-bottom: 2px solid #ececec;
+}
+
+.np .np-artifact-row > span {
+  padding: 0 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  border-right: 2px solid #ececec;
+}
+
+.np .np-artifact-row.is-head {
+  font-weight: 600;
+  color: #1d6b3f;
+  background: #e7f4ec;
+}
+
+.np .np-artifact-details {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.np .np-artifact-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: #1f8a4c;
+  background: #e7f4ec;
+}
+
+.np .np-artifact-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.np .np-artifact-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.np .np-artifact-meta {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-tertiary);
+}
+
+.np .np-artifact-page {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  padding: 22px 24px;
+  transform: scale(0.22);
+  transform-origin: top left;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.06);
+  color: #3a3a3a;
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.np .np-artifact-title {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  color: #1a1a1a;
+}
+
+.np .np-artifact.is-doc .np-artifact-icon {
+  color: #c4561b;
+  background: #fdeee4;
 }

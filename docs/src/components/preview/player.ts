@@ -1,4 +1,10 @@
-import type { PreviewChat, PreviewChoices, PreviewScript, PreviewStep } from './script';
+import type {
+  PreviewArtifact,
+  PreviewChat,
+  PreviewChoices,
+  PreviewScript,
+  PreviewStep,
+} from './script';
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -23,6 +29,56 @@ function element(tag: string, className: string, text?: string) {
 
 function badge(index: number) {
   return element('span', 'choice-card-badge', String.fromCharCode(65 + index));
+}
+
+const sheetIcon =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg>';
+
+const docIcon =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
+
+function artifactCard(artifact: PreviewArtifact) {
+  const card = element('div', 'np-artifact');
+  const preview = element('span', 'np-artifact-preview');
+  if (artifact.kind === 'doc') {
+    card.classList.add('is-doc');
+    const page = element('span', 'np-artifact-page');
+    page.append(element('span', 'np-artifact-title', artifact.title));
+    artifact.lines.forEach((line) => page.append(element('span', '', line)));
+    preview.append(page);
+  } else {
+    const sheet = element('span', 'np-artifact-sheet');
+    [artifact.columns, ...artifact.rows].forEach((cells, index) => {
+      const row = element('span', index ? 'np-artifact-row' : 'np-artifact-row is-head');
+      cells.forEach((cell) => row.append(element('span', '', cell)));
+      sheet.append(row);
+    });
+    preview.append(sheet);
+  }
+  const details = element('span', 'np-artifact-details');
+  const icon = element('span', 'np-artifact-icon');
+  icon.innerHTML = artifact.kind === 'doc' ? docIcon : sheetIcon;
+  const text = element('span', 'np-artifact-text');
+  text.append(
+    element('span', 'np-artifact-name', artifact.name),
+    element('span', 'np-artifact-meta', artifact.meta),
+  );
+  details.append(icon, text);
+  card.append(preview, details);
+  return card;
+}
+
+const idleWords = [
+  'Nodding along…',
+  'Following the thread…',
+  'Joining the dots…',
+  'Lining things up…',
+  'Squinting at the details…',
+];
+
+function stillWorking(steps: PreviewStep[], index: number) {
+  const next = steps.slice(index + 1).find((step) => step.type !== 'pause' && step.type !== 'sub');
+  return next?.type === 'work' || next?.type === 'reply';
 }
 
 function choiceCard(choices: PreviewChoices) {
@@ -91,6 +147,7 @@ class Player {
   private pending: HTMLElement | null = null;
   private look: { paper: string; src?: string } | null = null;
   private running = false;
+  private idle = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -165,9 +222,9 @@ class Player {
     if (!module || this.paper || !slot.isConnected) return;
     const host = element('span', 'av-live');
     slot.append(host);
-    slot.classList.add('av-playing');
     this.paper = module.createAvatar(host, { character, color, state: 'thinking' });
     (this.paper as { setPaused?: (p: boolean) => void } | null)?.setPaused?.(!this.visible);
+    setTimeout(() => slot.classList.add('av-playing'), 400);
   }
 
   private setSub(chat: string | undefined, text: string) {
@@ -196,10 +253,17 @@ class Player {
     this.send.removeAttribute('data-disabled');
   }
 
-  private append(role: 'user' | 'assistant', text: string, choices?: PreviewChoices) {
+  private append(
+    role: 'user' | 'assistant',
+    text: string,
+    choices?: PreviewChoices,
+    artifact?: PreviewArtifact,
+  ) {
     const message = this.template(role);
     richText(message.querySelector('.message-text p')!, text);
-    if (choices) message.querySelector('.message-body')!.append(choiceCard(choices));
+    const body = message.querySelector('.message-body')!;
+    if (artifact) body.append(artifactCard(artifact));
+    if (choices) body.append(choiceCard(choices));
     if (!this.instant) message.setAttribute('data-np-new', '');
     this.messages.insertBefore(message, this.working);
     this.follow();
@@ -249,7 +313,7 @@ class Player {
     this.cursor?.removeAttribute('data-on');
   }
 
-  private async run(step: PreviewStep) {
+  private async run(step: PreviewStep, busy = false) {
     switch (step.type) {
       case 'compose':
         for (let index = 1; index <= step.text.length; index++) {
@@ -270,7 +334,14 @@ class Player {
         return;
       case 'work':
         this.step.textContent = step.step;
-        this.working.hidden = false;
+        if (this.working.hidden) {
+          this.working.hidden = false;
+          if (!this.instant) {
+            this.working.removeAttribute('data-np-new');
+            void this.working.offsetWidth;
+            this.working.setAttribute('data-np-new', '');
+          }
+        }
         this.composer.setAttribute('data-working', '');
         this.renderDraft(false);
         this.setSub(step.chat, step.sub ?? step.step);
@@ -278,10 +349,13 @@ class Player {
         this.follow();
         return;
       case 'reply':
-        this.working.hidden = true;
-        this.composer.removeAttribute('data-working');
+        if (busy) this.step.textContent = idleWords[this.idle++ % idleWords.length];
+        else {
+          this.working.hidden = true;
+          this.composer.removeAttribute('data-working');
+        }
         this.renderDraft(false);
-        this.append('assistant', step.text, step.choices);
+        this.append('assistant', step.text, step.choices, step.artifact);
         this.setSub(step.chat, step.sub ?? step.text);
         await this.wait(400);
         return;
@@ -366,12 +440,14 @@ class Player {
 
   private async play() {
     if (this.instant) {
-      for (const step of this.script.steps) await this.run(step);
+      for (const [index, step] of this.script.steps.entries())
+        await this.run(step, stillWorking(this.script.steps, index));
       return;
     }
     do {
       await this.wait(500);
-      for (const step of this.script.steps) await this.run(step);
+      for (const [index, step] of this.script.steps.entries())
+        await this.run(step, stillWorking(this.script.steps, index));
       if (!this.script.loop) return;
       await this.wait(this.script.restartAfter ?? 4000);
       this.root.classList.add('np-restarting');

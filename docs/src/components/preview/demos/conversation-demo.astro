@@ -13,86 +13,14 @@ import PreviewStage from '../preview-stage.astro';
 import Sidebar from '../sidebar.astro';
 import SidebarChat from '../sidebar-chat.astro';
 import Working from '../working.astro';
-import type { PreviewChat, PreviewScript } from '../script';
+import type { PreviewChat } from '../script';
+import { botStory, heroBots, heroNod } from './hero-story';
 
 type Props = {
   class?: string;
 };
 
-const nodScript: PreviewScript = {
-  loop: true,
-  restartAfter: 6000,
-  steps: [
-    { type: 'send', text: 'Set up a kickoff with the Brightside team next week and prepare an agenda.' },
-    { type: 'work', step: 'Reading your calendar', chat: 'nod', sub: 'Reading your calendar…' },
-    { type: 'pause', ms: 1800 },
-    { type: 'work', step: 'Checking the team’s availability', chat: 'nod', sub: 'Checking availability…' },
-    { type: 'pause', ms: 1800 },
-    {
-      type: 'reply',
-      text: 'All 5 people from Brightside are free at two times next week.',
-      chat: 'nod',
-      sub: 'Which time works?',
-      choices: { title: 'Which time works for the kickoff?', options: ['Tuesday at 10:00', 'Thursday at 14:00'] },
-    },
-    { type: 'pause', ms: 1000 },
-    { type: 'choose', index: 1 },
-    { type: 'pause', ms: 600 },
-    { type: 'compose', text: 'Add the onboarding plan to the agenda.' },
-    { type: 'send' },
-    { type: 'work', step: 'Drafting the agenda', chat: 'nod', sub: 'Drafting the agenda…' },
-    { type: 'pause', ms: 2400 },
-    {
-      type: 'reply',
-      text: 'The agenda covers introductions, Q1 goals, the **onboarding plan** and next steps.',
-      chat: 'nod',
-      sub: 'Where should it happen?',
-      choices: {
-        title: 'Where should the kickoff happen?',
-        options: ['Video call', 'Our office', 'Brightside’s office'],
-      },
-    },
-    { type: 'pause', ms: 1000 },
-    { type: 'choose', index: 0 },
-    { type: 'work', step: 'Preparing the invite', chat: 'nod', sub: 'Preparing the invite…' },
-    { type: 'pause', ms: 1600 },
-    {
-      type: 'reply',
-      text: 'Ready to invite 5 people to the kickoff on **Thursday at 14:00**, with a video link and the agenda attached.',
-      chat: 'nod',
-      sub: 'Waiting for your OK',
-      choices: { title: 'Send the invite to Brightside?', options: ['Send invite', 'Not now'] },
-    },
-    { type: 'pause', ms: 1000 },
-    { type: 'choose', index: 0 },
-    { type: 'work', step: 'Sending the invite', chat: 'nod', sub: 'Sending…' },
-    { type: 'pause', ms: 2000 },
-    {
-      type: 'reply',
-      text: 'Sent. The kickoff is on **Thursday at 14:00**, and the agenda is in the invite. I’ll share notes after the call.',
-      chat: 'nod',
-      sub: 'Kickoff with Brightside is booked',
-    },
-  ],
-};
-
-const chat = (
-  id: string,
-  ask: string,
-  work: string,
-  reply: string,
-  sub: string,
-): PreviewScript => ({
-  loop: true,
-  restartAfter: 5000,
-  steps: [
-    { type: 'compose', text: ask },
-    { type: 'send' },
-    { type: 'work', step: work, chat: id, sub: `${work}…` },
-    { type: 'pause', ms: 2600 },
-    { type: 'reply', text: reply, chat: id, sub },
-  ],
-});
+const avatars = { drop, planet, pencil, crystal };
 
 const placeholders = (name: string) => ({
   placeholder: `Message ${name}…`,
@@ -100,63 +28,23 @@ const placeholders = (name: string) => ({
 });
 
 const chats: Record<string, PreviewChat> = {
-  nod: { name: 'Nod', paper: 'nod:pink', ...placeholders('Nod'), script: nodScript },
-  inbox: {
-    name: 'Inbox',
-    tone: 'sky',
-    paper: 'drop:sky',
-    ...placeholders('Inbox'),
-    script: chat(
-      'inbox',
-      'Which emails need a reply today?',
-      'Reading your inbox',
-      'Three: **Anna** about the invoice, **Leo** about Friday’s demo and a contract from **Brightside**. Want drafts?',
-      '3 emails need a reply',
-    ),
-  },
-  trips: {
-    name: 'Trips',
-    tone: 'butter',
-    paper: 'planet:butter',
-    ...placeholders('Trips'),
-    script: chat(
-      'trips',
-      'Find me a cheap flight to Lisbon in May.',
-      'Comparing flights',
-      'The cheapest is **Friday 9 May**, €142 return. Prices go up on Saturday, so I’d book soon.',
-      'Lisbon flights are cheaper on Friday',
-    ),
-  },
-  writer: {
-    name: 'Writer',
-    tone: 'tangerine',
-    paper: 'pencil:tangerine',
-    ...placeholders('Writer'),
-    script: chat(
-      'writer',
-      'Draft this week’s newsletter from my notes.',
-      'Reading this week’s notes',
-      'Your draft is ready: **3 stories** in 420 words, with your usual sign-off.',
-      'Your newsletter draft is ready',
-    ),
-  },
-  research: {
-    name: 'Research',
-    tone: 'iris',
-    paper: 'crystal:iris',
-    ...placeholders('Research'),
-    script: chat(
-      'research',
-      'Is the new e-bike worth buying?',
-      'Reading reviews',
-      'Mostly yes. **4 reviews** praise the range, but two mention a weak rear brake.',
-      'Found 4 reviews of the new e-bike',
-    ),
-  },
+  nod: { name: 'Nod', paper: 'nod:pink', ...placeholders('Nod'), script: heroNod },
+  ...Object.fromEntries(
+    heroBots.map((bot) => [
+      bot.id,
+      {
+        name: bot.name,
+        tone: bot.tone,
+        paper: `${bot.character}:${bot.tone}`,
+        ...placeholders(bot.name),
+        script: botStory(bot),
+      },
+    ]),
+  ),
 };
 ---
 
-<Player script={nodScript} chats={chats}>
+<Player script={heroNod} chats={chats}>
   <PreviewStage
     class={Astro.props.class}
     width={1312}
@@ -170,10 +58,9 @@ const chats: Record<string, PreviewChat> = {
         <SidebarChat main current select id="nod" name="Nod" sub="Ask me anything" />
         <hr class="bot-divider" aria-hidden="true" />
         <div class="bot-list">
-          <SidebarChat select id="inbox" name="Inbox" sub="3 emails need a reply" avatar={drop} />
-          <SidebarChat select id="trips" name="Trips" sub="Lisbon flights are cheaper on Friday" avatar={planet} />
-          <SidebarChat select id="writer" name="Writer" sub="Your newsletter draft is ready" avatar={pencil} />
-          <SidebarChat select id="research" name="Research" sub="Found 4 reviews of the new e-bike" avatar={crystal} />
+          {heroBots.map((bot) => (
+            <SidebarChat select id={bot.id} name={bot.name} sub={bot.sub} avatar={avatars[bot.character]} />
+          ))}
         </div>
       </Sidebar>
       <ChatPage>
