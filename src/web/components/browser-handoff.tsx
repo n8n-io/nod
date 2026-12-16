@@ -293,8 +293,9 @@ export function BrowserHandoff({
     if (!at) return;
     if (kind === 'down') {
       event.preventDefault();
-      if (keyboard.current && document.activeElement === keyboard.current) forget();
-      else screen.current?.focus({ preventScroll: true });
+      forget();
+      if (document.activeElement !== keyboard.current)
+        screen.current?.focus({ preventScroll: true });
       pressed.current = button;
     }
     queue({ type: 'mouse', event: kind, ...at, ...(kind === 'move' ? {} : { button }) });
@@ -767,6 +768,14 @@ export function BrowserHandoff({
             onMouseDown={(event) => mouse(event, 'down')}
             onMouseUp={(event) => mouse(event, 'up')}
             onMouseLeave={release}
+            onClick={(event) => {
+              if (!live || busy || !keyboard.current) return;
+              const pointer = (event.nativeEvent as PointerEvent).pointerType;
+              if (pointer ? pointer !== 'touch' : !window.matchMedia('(pointer: coarse)').matches)
+                return;
+              if (point(event.currentTarget, event.clientX, event.clientY))
+                keyboard.current.focus({ preventScroll: true });
+            }}
             onContextMenu={(event) => event.preventDefault()}
           />
         )}
