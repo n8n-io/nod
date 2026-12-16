@@ -572,6 +572,7 @@ export function createWhatsAppLinkedTransport(options: {
         state.linkedAt = new Date(linkedAt).toISOString();
       }
       if (update.connection === 'close') {
+        const wasConnected = channel.available;
         channel.available = false;
         state = { ...state, state: 'disconnected', qr: undefined, expiresAt: undefined };
         const code = (
@@ -587,7 +588,7 @@ export function createWhatsAppLinkedTransport(options: {
           });
         } else if (
           code === DisconnectReason.connectionReplaced ||
-          code === DisconnectReason.badSession ||
+          (code === DisconnectReason.badSession && !wasConnected) ||
           code === DisconnectReason.forbidden ||
           code === DisconnectReason.multideviceMismatch
         ) {

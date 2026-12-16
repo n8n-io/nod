@@ -1551,7 +1551,7 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   };
   const start = async (saved: Map<string, string>) => {
-    const events = new EventEmitter();
+    let events: EventEmitter;
     const transport = createWhatsAppLinkedTransport({
       store: {
         open: async () => ({
@@ -1565,11 +1565,19 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
           close: async () => {},
         }),
       },
-      createSocket: () => ({ ev: events, end: () => {} }) as unknown as ReturnType<Factory>,
+      createSocket: () => {
+        events = new EventEmitter();
+        return { ev: events, end: () => {} } as unknown as ReturnType<Factory>;
+      },
     });
     t.after(() => transport.close());
     await transport.pairing!();
-    return { transport, events };
+    return {
+      transport,
+      get events() {
+        return events;
+      },
+    };
   };
   const fiveMinutes = async () => {
     t.mock.timers.tick(5 * 60_000);
@@ -1598,6 +1606,30 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
   assert.match(saved.get('creds') ?? '', /12025550102/);
   await scanned.transport.close();
+
+  const linked = await start(saved);
+  const original = linked.events;
+  const serverError = {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 500 } } },
+  };
+  linked.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await linked.transport.pairing!()).state, 'connected');
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(linked.events, original);
+  assert.equal((await linked.transport.pairing!()).state, 'connecting');
+  linked.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await linked.transport.pairing!()).state, 'connected');
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  const rejected = await linked.transport.pairing!();
+  assert.equal(rejected.state, 'failed');
+  assert.match(rejected.error ?? '', /500/);
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+  await linked.transport.close();
 
   const restarted = await start(saved);
   restarted.events.emit('connection.update', {
