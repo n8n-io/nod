@@ -701,6 +701,36 @@ test('a task does not post its raw final text again after sending a reply', asyn
   }
 });
 
+test('a task keeps a final answer that reuses the words of a progress update', async () => {
+  const answer = 'The report is ready for the team.';
+  const { result } = await taskFixture(async (tools, emit) => {
+    await call(tools, 'send_message', {
+      text: 'I will check if the report is ready for the team.',
+    });
+    emit({ type: 'final', text: answer });
+  });
+  assert.equal(result.result, answer);
+  assert.equal(result.completed, answer);
+  assert.equal(result.spokenReply, answer);
+});
+
+test('a task requests a missing answer and preserves code in an answer', async () => {
+  const empty = await taskFixture(async (_tools, emit) => {
+    emit({ type: 'final', text: '<invoke name="synthetic"></invoke>' });
+  });
+  assert.equal(empty.result.completed, 'Synthetic task complete.');
+  assert.deepEqual(empty.replies, [empty.result.completed]);
+  assert.equal(empty.result.result, undefined);
+  const example =
+    'Example <Parameter name="x"/>\n```xml\n<invoke name="example"></invoke>\n```\nAn open <invoke tag.';
+  const code = await taskFixture(async (_tools, emit) => {
+    emit({ type: 'final', text: example });
+  });
+  assert.equal(code.result.completed, example);
+  assert.deepEqual(code.replies, [example]);
+  assert.equal(code.result.result, undefined);
+});
+
 test('final visual delivery finishes only for a new delivered result', async () => {
   const visual: Presentation = {
     version: 1,
