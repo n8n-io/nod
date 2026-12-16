@@ -237,7 +237,7 @@ export function mountPageAvatars(placement, { interactive = true, zIndex = 40, o
     }
     for (const l of lives) if (l.els.length && l.el !== root) l.near = l.els.some((x) => nearby.has(x));
     wake();
-  }, { rootMargin: '300px' }) : null;
+  }, { root: document, rootMargin: '300px' }) : null;
 
   // Which element each avatar is pinned to at this width, and what clips it.
   function layout() {
