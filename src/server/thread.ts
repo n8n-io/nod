@@ -616,12 +616,19 @@ async function assertReplyTarget(
   botId?: string | null,
 ) {
   if (!messageId) return;
-  const target = await client.query<{ bot_id: string | null }>(
-    `SELECT bot_id FROM messages WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND hidden_at IS NULL${lock ? ' FOR SHARE' : ''}`,
+  const target = await client.query<{ bot_id: string | null; parent_bot_id: string | null }>(
+    `SELECT m.bot_id,
+      (SELECT p.bot_id FROM messages p WHERE p.id=m.reply_to_message_id AND p.owner_id=m.owner_id AND p.thread_id=m.thread_id AND p.hidden_at IS NULL AND m.turn_id IS NULL AND m.role='assistant') AS parent_bot_id
+     FROM messages m WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL${lock ? ' FOR SHARE' : ''}`,
     [messageId, ownerId, threadId],
   );
   if (!target.rowCount) throw httpError('The reply is unavailable in this conversation.', 404);
-  if (botId !== undefined && target.rows[0]!.bot_id !== botId)
+  const row = target.rows[0]!;
+  if (
+    botId !== undefined &&
+    row.bot_id !== botId &&
+    !(row.bot_id === null && row.parent_bot_id === botId)
+  )
     throw Object.assign(httpError('That message belongs to another chat.', 409), {
       code: 'chat_mismatch',
     });

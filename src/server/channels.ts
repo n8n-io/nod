@@ -38,6 +38,26 @@ import { pendingAnswerChoicesSql } from './answer-choices.ts';
 
 const replyCommand = /^\/(memory|context|usage)(?:@[A-Za-z0-9_]+)?$/i;
 const taskCommand = /^\/(tasks|status|stop|clear)(?:@[A-Za-z0-9_]+)?$/i;
+
+export async function channelReplyBot(
+  client: Pick<Pool, 'query'>,
+  ownerId: string,
+  channel: string,
+  id?: string,
+) {
+  if (!id) return undefined;
+  return (
+    await client.query<{ bot_id: string }>(
+      `SELECT COALESCE(m.bot_id, p.bot_id) AS bot_id FROM messages m
+       JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent'
+       JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id
+       LEFT JOIN messages p ON p.id=m.reply_to_message_id AND p.owner_id=m.owner_id
+         AND p.thread_id=m.thread_id AND p.hidden_at IS NULL AND m.turn_id IS NULL AND m.role='assistant'
+       WHERE m.owner_id=$1 AND m.id=$2 AND i.channel=$3 AND COALESCE(m.bot_id, p.bot_id) IS NOT NULL AND m.hidden_at IS NULL`,
+      [ownerId, id, channel],
+    )
+  ).rows[0]?.bot_id;
+}
 const activeRelaySql = `m.bot_id=t.bot_id AND t.state='open' AND NOT ${laterSupersedingTurnSql}
   AND (t.report_main OR EXISTS (SELECT 1 FROM tasks parent
     WHERE parent.owner_id=t.owner_id AND parent.id=t.coordinator_id AND parent.state='open'))`;

@@ -391,11 +391,11 @@ export function createTasks(options: {
        LEFT JOIN messages parent ON parent.id=m.reply_to_message_id AND parent.owner_id=m.owner_id AND parent.thread_id=m.thread_id
        LEFT JOIN turns pt ON pt.id=parent.turn_id AND pt.owner_id=parent.owner_id
        WHERE t.owner_id=$1 AND u.thread_id=$2 AND m.id=$3 AND m.hidden_at IS NULL
-         AND ${availableTaskSql}
+         AND t.state<>'cancelled' AND ${availableTaskSql}
          AND ((t.bot_id IS NOT DISTINCT FROM m.bot_id AND ${taskMessageSql}) OR
            (m.bot_id IS NULL AND t.main_message_id IS NOT NULL AND (
              (t.main_message_id=m.id AND t.state='open' AND t.report_main)
-             OR (m.turn_id IS NULL AND m.role='assistant' AND (m.reply_to_message_id=t.message_id OR m.reply_to_message_id=t.main_message_id))
+             OR (m.turn_id IS NULL AND m.role='assistant' AND (pt.task_id=t.id OR m.reply_to_message_id=t.message_id OR m.reply_to_message_id=t.main_message_id))
              OR (m.speaker_bot_id=t.bot_id AND mt.task_id=t.id))))
          ORDER BY t.updated_at DESC LIMIT 1`,
         [ownerId, threadId, messageId],

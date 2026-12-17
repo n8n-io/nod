@@ -160,7 +160,7 @@ import {
 } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
-import { createChannels } from './channels.ts';
+import { channelReplyBot, createChannels } from './channels.ts';
 import { channelConnected, createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
@@ -3542,21 +3542,8 @@ async function initializeApplication(
     const messaging = setup
       ? await setup.create(await channelSettings!.environment())
       : adapters.messaging!;
-    const relayBot = async (
-      channel: string,
-      id?: string,
-      client: Pick<typeof pool, 'query'> = pool,
-    ) =>
-      id
-        ? (
-            await client.query<{ bot_id: string }>(
-              `SELECT m.bot_id FROM messages m JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent'
-      JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id
-      WHERE m.owner_id=$1 AND m.id=$2 AND i.channel=$3 AND m.bot_id IS NOT NULL AND m.hidden_at IS NULL`,
-              [ownerId, id, channel],
-            )
-          ).rows[0]?.bot_id
-        : undefined;
+    const relayBot = (channel: string, id?: string, client: Pick<typeof pool, 'query'> = pool) =>
+      channelReplyBot(client, ownerId, channel, id);
     channels = await createChannels(pool, {
       admission,
       ownerId,

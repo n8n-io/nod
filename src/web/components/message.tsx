@@ -371,7 +371,9 @@ function withMentions(text: string, message: Message, bots: Bot[]) {
     const href = bot ? botPath(bot.id) : `#mention-${pin.botId}`;
     const prefix = value.slice(0, start);
     const bang = /(?:^|[^\\])(?:\\\\)*!$/.test(prefix);
-    return `${bang ? `${prefix.slice(0, -1)}\\!` : prefix}[@${label}](${href})${value.slice(end)}`;
+    const slash = /(?:^|[^\\])(?:\\\\)*\\$/.test(prefix);
+    const safePrefix = bang ? `${prefix.slice(0, -1)}\\!` : slash ? `${prefix}\\` : prefix;
+    return `${safePrefix}[@${label}](${href})${value.slice(end)}`;
   }, text);
 }
 

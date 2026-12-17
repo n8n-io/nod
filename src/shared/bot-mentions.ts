@@ -9,7 +9,7 @@ export function resolveMentions(
   const pinned = new Map(selected.map((item) => [item.offset, item]));
   const result: BotMention[] = [];
   const tokens =
-    /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|``[^\n]*?``|`[^`\n]*`|\[[^\]]*\]\([^)]*\)|@/gu;
+    /(?:^|\n)[ \t]{0,3}```[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}```[ \t]*(?=\n|$)|$)|(?:^|\n)[ \t]{0,3}~~~[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}~~~[ \t]*(?=\n|$)|$)|\\\\|\\[`[]|(`+)[^\n]*?\1|\[(?:\\.|[^\]\n])*\]\([^)\s\n]*\)|@/gu;
   for (let token = tokens.exec(text); token && result.length < 100; token = tokens.exec(text)) {
     if (token[0] !== '@') continue;
     const offset = token.index;

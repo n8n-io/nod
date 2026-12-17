@@ -6948,6 +6948,1293 @@ test(
         },
       );
       await t.test(
+        'handoff 1A: partial-outcome fan-out wakes coordinator after lease-expiry sweep on last child',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const botA = randomUUID();
+          const botB = randomUUID();
+          const botC = randomUUID();
+          const contexts: RuntimeContext[] = [];
+          let botCTurnId: string | undefined;
+          let releaseC!: () => void;
+          const holdC = new Promise<void>((resolve) => {
+            releaseC = resolve;
+          });
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES
+               ($1,$4,'FanoutA','Job A','{}',100101),
+               ($2,$4,'FanoutB','Job B','{}',100102),
+               ($3,$4,'FanoutC','Job C','{}',100103)`,
+              [botA, botB, botC, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              contexts.push(context);
+              if (!context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Fanout Coordinator',
+                  doneWhen: 'All three combined',
+                  assignments: [
+                    { botId: botA, title: 'Child A', doneWhen: 'Done A' },
+                    { botId: botB, title: 'Child B', doneWhen: 'Done B' },
+                    { botId: botC, title: 'Child C', doneWhen: 'Done C' },
+                  ],
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botA) {
+                await context.reply('Child A finished cleanly');
+                await context.task!({
+                  action: 'finish',
+                  id: context.taskContext.id,
+                  status: 'done',
+                  result: 'A result',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botB) {
+                await context.task!({
+                  action: 'finish',
+                  id: context.taskContext.id,
+                  status: 'cancelled',
+                  result: 'B cancelled without message',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botC) {
+                botCTurnId = context.turnId;
+                await Promise.race([
+                  holdC,
+                  new Promise<void>((resolve) =>
+                    context.signal.addEventListener('abort', () => resolve(), { once: true }),
+                  ),
+                ]);
+                return { status: 'succeeded' };
+              }
+              await context.reply('Coordinator synthesized');
+              return { status: 'succeeded', completed: 'Coordinator synthesized' };
+            };
+            const main = await thread.submitUserMessage('Run 3-bot fan-out');
+            await waitFor(settled(main.turnId));
+            await waitFor(
+              async () =>
+                Boolean(botCTurnId) &&
+                contexts.some((c) => c.bot?.id === botA) &&
+                contexts.some((c) => c.bot?.id === botB) &&
+                (await turnStatus(contexts.find((c) => c.bot?.id === botA)!.turnId)) ===
+                  'succeeded' &&
+                (await turnStatus(contexts.find((c) => c.bot?.id === botB)!.turnId)) ===
+                  'succeeded' &&
+                (await turnStatus(botCTurnId!)) === 'running',
+            );
+            assert.equal(
+              contexts.some((c) => c.taskContext?.title === 'Fanout Coordinator'),
+              false,
+            );
+            await db.pool.query(
+              "UPDATE turns SET lease_expires_at=now()-interval '1 second',fence_token=fence_token+1 WHERE id=$1",
+              [botCTurnId],
+            );
+            await thread.sweepTurns();
+            await waitFor(
+              async () =>
+                contexts.some((c) => c.taskContext?.title === 'Fanout Coordinator') &&
+                (await settledThread()),
+            );
+            const coordinator = contexts.find((c) => c.taskContext?.title === 'Fanout Coordinator');
+            assert.ok(coordinator);
+            assert.deepEqual(
+              coordinator.taskContext?.untrustedResults
+                ?.map((row) => (row as { status: string }).status)
+                .sort(),
+              ['cancelled', 'done', 'failed'],
+            );
+            const childTurnIds = contexts
+              .filter((c) => c.bot?.id === botA || c.bot?.id === botB || c.bot?.id === botC)
+              .map((c) => c.turnId);
+            assert.equal(
+              (
+                await db.pool.query(
+                  'SELECT 1 FROM messages WHERE turn_id=ANY($1::uuid[]) AND bot_id IS NULL AND speaker_bot_id IS NOT NULL',
+                  [childTurnIds],
+                )
+              ).rowCount,
+              0,
+            );
+          } finally {
+            releaseC();
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, botB, botC]]);
+          }
+        },
+      );
+      await t.test(
+        'handoff 1B: concurrent coordinator stop vs child completion vs owner steering settles cleanly',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const { createCardInteractions } = await import('../src/server/card-interactions.ts');
+          const botA = randomUUID();
+          const botB = randomUUID();
+          const contexts: RuntimeContext[] = [];
+          let releaseA!: () => void;
+          let releaseB!: () => void;
+          const barrierA = new Promise<void>((resolve) => {
+            releaseA = resolve;
+          });
+          const barrierB = new Promise<void>((resolve) => {
+            releaseB = resolve;
+          });
+          let childACtx: RuntimeContext | undefined;
+          let childBCtx: RuntimeContext | undefined;
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES
+               ($1,$3,'RaceA','Job A','{}',100111),
+               ($2,$3,'RaceB','Job B','{}',100112)`,
+              [botA, botB, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              contexts.push(context);
+              if (!context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Race Coordinator',
+                  doneWhen: 'Combined race',
+                  assignments: [
+                    { botId: botA, title: 'Race Child A', doneWhen: 'Done A' },
+                    { botId: botB, title: 'Race Child B', doneWhen: 'Done B' },
+                  ],
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botA) {
+                childACtx = context;
+                await Promise.race([
+                  barrierA,
+                  new Promise<void>((resolve) =>
+                    context.signal.addEventListener('abort', () => resolve(), { once: true }),
+                  ),
+                ]);
+                if (context.signal.aborted) return { status: 'succeeded' };
+                await context.reply('Child A raced to done');
+                return { status: 'succeeded', completed: 'Child A raced to done' };
+              }
+              if (context.bot?.id === botB) {
+                childBCtx = context;
+                await Promise.race([
+                  barrierB,
+                  new Promise<void>((resolve) =>
+                    context.signal.addEventListener('abort', () => resolve(), { once: true }),
+                  ),
+                ]);
+                return { status: 'succeeded' };
+              }
+              await context.reply('Unexpected synthesis');
+              return { status: 'succeeded', completed: 'Unexpected synthesis' };
+            };
+            const main = await thread.submitUserMessage('Start race coordinator');
+            await waitFor(settled(main.turnId));
+            await waitFor(
+              async () =>
+                Boolean(childACtx && childBCtx) &&
+                (await turnStatus(childACtx!.turnId)) === 'running' &&
+                (await turnStatus(childBCtx!.turnId)) === 'running',
+            );
+            const allTasks = await tasks.read();
+            const childBTask = allTasks.find((item) => item.id === childBCtx!.sessionId)!;
+            const parentId = childBTask.delegation!.parentId!;
+            const parentTask = allTasks.find((item) => item.id === parentId)!;
+            const interactions = createCardInteractions(db.pool, ownerId);
+            const interactionId = await interactions.openInteraction(db.pool, {
+              threadId: childBCtx!.threadId,
+              messageId: childBTask.messageId!,
+              turnId: childBCtx!.turnId,
+              sessionId: childBCtx!.sessionId,
+              taskId: childBTask.id,
+              taskRevision: childBTask.revision,
+              options: [{ id: 'opt-1', label: 'Option 1' }],
+            });
+            const [stopRes, , steerRes] = await Promise.allSettled([
+              request('POST', `/api/tasks/${parentId}/stop`),
+              (async () => {
+                releaseA();
+              })(),
+              thread.submitUserMessage(
+                'Steer parent concurrently',
+                [],
+                { replyToMessageId: parentTask.messageId! },
+                undefined,
+                tasks.resolveReply,
+              ),
+            ]);
+            releaseB();
+            assert.equal(stopRes.status, 'fulfilled');
+            assert.equal(stopRes.value.statusCode, 200);
+            if (steerRes.status === 'fulfilled') {
+              await waitFor(settled(steerRes.value.turnId));
+            }
+            await waitFor(async () => {
+              const active = await db.pool.query(
+                "SELECT 1 FROM turns WHERE owner_id=$1 AND session_id=ANY($2::uuid[]) AND status IN ('queued','running')",
+                [ownerId, [parentId, childACtx!.sessionId, childBCtx!.sessionId]],
+              );
+              return !active.rowCount && (await settledThread());
+            });
+            const parentRow = (
+              await db.pool.query<{ state: string }>('SELECT state FROM tasks WHERE id=$1', [
+                parentId,
+              ])
+            ).rows[0]!;
+            assert.equal(parentRow.state, 'cancelled');
+            assert.equal(
+              contexts.some((c) => c.taskContext?.title === 'Race Coordinator'),
+              false,
+            );
+            const interactionRow = (
+              await db.pool.query<{ status: string }>(
+                'SELECT status FROM card_interactions WHERE id=$1',
+                [interactionId],
+              )
+            ).rows[0]!;
+            assert.equal(interactionRow.status, 'cancelled');
+            assert.equal(
+              (
+                await db.pool.query(
+                  'SELECT 1 FROM tasks WHERE coordinator_id=$1 AND main_result_id IS NOT NULL',
+                  [parentId],
+                )
+              ).rowCount,
+              0,
+            );
+          } finally {
+            releaseA();
+            releaseB();
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, botB]]);
+          }
+        },
+      );
+      await t.test(
+        'handoff 2A: scoped stop matrix isolates botId, main background/delegated, and global stop',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const botA = randomUUID();
+          const botB = randomUUID();
+          const botC = randomUUID();
+          const contexts: RuntimeContext[] = [];
+          const releases: Array<() => void> = [];
+          const holdUntilAbort = (signal: AbortSignal) =>
+            new Promise<void>((resolve) => {
+              releases.push(resolve);
+              signal.addEventListener('abort', () => resolve(), { once: true });
+            });
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES
+               ($1,$4,'ScopeA','Job A','{}',100121),
+               ($2,$4,'ScopeB','Job B','{}',100122),
+               ($3,$4,'ScopeC','Job C','{}',100123)`,
+              [botA, botB, botC, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              contexts.push(context);
+              if (context.prompt === 'Start main bg' && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Main BG',
+                  doneWhen: 'Main BG done',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Start botA standalone' && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  botId: botA,
+                  title: 'BotA Standalone',
+                  doneWhen: 'BotA done',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Start coord botB' && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Coord B',
+                  doneWhen: 'Coord B done',
+                  assignments: [{ botId: botB, title: 'BotB Child', doneWhen: 'BotB done' }],
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Start botC private' && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'BotC Private',
+                  doneWhen: 'BotC done',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Stop botB only') {
+                await context.task!({ action: 'stop', botId: botB });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Stop main scope') {
+                await context.task!({ action: 'stop' });
+                return { status: 'succeeded' };
+              }
+              if (context.taskContext?.title === 'Coord B') {
+                await context.reply('Coord B woke');
+                return { status: 'succeeded', completed: 'Coord B woke' };
+              }
+              await holdUntilAbort(context.signal);
+              return context.signal.aborted
+                ? { status: 'succeeded' }
+                : { status: 'succeeded', completed: 'Finished' };
+            };
+
+            const s1 = await thread.submitUserMessage('Start main bg');
+            await waitFor(settled(s1.turnId));
+            const s2 = await thread.submitUserMessage('Start botA standalone');
+            await waitFor(settled(s2.turnId));
+            const s3 = await thread.submitUserMessage('Start coord botB');
+            await waitFor(settled(s3.turnId));
+            const s4 = await thread.submitUserMessage('Start botC private', [], { botId: botC });
+            await waitFor(settled(s4.turnId));
+
+            const findTask = async (title: string) =>
+              (await tasks.read()).find((item) => item.title === title);
+            await waitFor(async () => {
+              const t1 = await findTask('Main BG');
+              const t2 = await findTask('BotA Standalone');
+              const t3 = await findTask('BotB Child');
+              const t4 = await findTask('BotC Private');
+              return (
+                t1?.status === 'working' &&
+                t2?.status === 'working' &&
+                t3?.status === 'working' &&
+                t4?.status === 'working'
+              );
+            });
+
+            const stopB = await thread.submitUserMessage('Stop botB only');
+            await waitFor(settled(stopB.turnId));
+            await waitFor(async () => (await findTask('Coord B'))?.status === 'done');
+            assert.equal((await findTask('BotB Child'))?.status, 'cancelled');
+            assert.equal((await findTask('Main BG'))?.status, 'working');
+            assert.equal((await findTask('BotA Standalone'))?.status, 'working');
+            assert.equal((await findTask('BotC Private'))?.status, 'working');
+
+            const s3b = await thread.submitUserMessage('Start coord botB');
+            await waitFor(settled(s3b.turnId));
+            await waitFor(async () =>
+              (await tasks.read()).some(
+                (item) => item.title === 'BotB Child' && item.status === 'working',
+              ),
+            );
+
+            const stopMain = await thread.submitUserMessage('Stop main scope');
+            await waitFor(settled(stopMain.turnId));
+            await waitFor(async () => {
+              const list = await tasks.read();
+              return (
+                list.find((item) => item.title === 'Main BG')?.status === 'cancelled' &&
+                list.find((item) => item.title === 'BotA Standalone')?.status === 'cancelled' &&
+                list
+                  .filter((item) => item.title === 'BotB Child')
+                  .every((item) => item.status === 'cancelled') &&
+                list
+                  .filter((item) => item.title === 'Coord B')
+                  .every((item) => item.status === 'done' || item.status === 'cancelled')
+              );
+            });
+            assert.equal((await findTask('BotC Private'))?.status, 'working');
+
+            const activeThreadId = (
+              await transaction((client) => thread.lockThread(client), db.pool)
+            ).id;
+            const globalCancelled = await transaction(
+              (client) => thread.cancelTurns(client, activeThreadId, { all: true }),
+              db.pool,
+            );
+            thread.abortTurns(globalCancelled.ids);
+            await waitFor(async () => (await findTask('BotC Private'))?.status === 'cancelled');
+          } finally {
+            for (const releaseFn of releases) releaseFn();
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, botB, botC]]);
+          }
+        },
+      );
+      await t.test(
+        'handoff 4A: shared-request withdrawal preserves owner words on single-task stop and withdraws on global stop',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const { recentOwnerWords } = await import('../src/server/owner-instructions.ts');
+          const botA = randomUUID();
+          const botB = randomUUID();
+          let ctxA: RuntimeContext | undefined;
+          let ctxB: RuntimeContext | undefined;
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES
+               ($1,$3,'SharedA','Job A','{}',100131),
+               ($2,$3,'SharedB','Job B','{}',100132)`,
+              [botA, botB, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              if (!context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  botId: botA,
+                  title: 'Shared Task A',
+                  doneWhen: 'Done A',
+                });
+                await context.task!({
+                  action: 'start',
+                  botId: botB,
+                  title: 'Shared Task B',
+                  doneWhen: 'Done B',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botA) {
+                ctxA = context;
+                return { status: 'waiting_user', message: 'A needs detail?' };
+              }
+              ctxB = context;
+              return { status: 'waiting_user', message: 'B needs detail?' };
+            };
+            const m1 = await thread.submitUserMessage('Shared owner request for both bots');
+            await waitFor(settled(m1.turnId));
+            await waitFor(
+              async () =>
+                Boolean(ctxA && ctxB) &&
+                (await turnStatus(ctxA!.turnId)) === 'waiting' &&
+                (await turnStatus(ctxB!.turnId)) === 'waiting',
+            );
+            const stopA = await request('POST', `/api/tasks/${ctxA!.sessionId}/stop`);
+            assert.equal(stopA.statusCode, 200);
+            const afterSingleStop = await recentOwnerWords(
+              db.pool,
+              ownerId,
+              ctxB!.threadId,
+              [],
+              ctxB!.sessionId,
+              ctxB!.turnId,
+            );
+            assert.ok(afterSingleStop.words.userMessages.some((m) => m.id === m1.messageId));
+            await thread.stopThread(undefined, { all: true });
+            const afterGlobalStop = await recentOwnerWords(
+              db.pool,
+              ownerId,
+              ctxB!.threadId,
+              [],
+              ctxB!.sessionId,
+              ctxB!.turnId,
+            );
+            assert.equal(
+              afterGlobalStop.words.userMessages.some((m) => m.id === m1.messageId),
+              false,
+            );
+          } finally {
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, botB]]);
+          }
+        },
+      );
+      await t.test(
+        'handoff 4B: bot deletion mid-delegation and mid-mention wakes coordinator and rejects stale mention/reply',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const { createBots } = await import('../src/server/bots.ts');
+          const botA = randomUUID();
+          const botB = randomUUID();
+          const bots = createBots({ pool: db.pool, ownerId });
+          const contexts: RuntimeContext[] = [];
+          let childACtx: RuntimeContext | undefined;
+          let childBCtx: RuntimeContext | undefined;
+          let releaseA!: () => void;
+          const holdA = new Promise<void>((resolve) => {
+            releaseA = resolve;
+          });
+          let replyError: unknown;
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES
+               ($1,$3,'DeleteA','Job A','{}',100141),
+               ($2,$3,'DeleteB','Job B','{}',100142)`,
+              [botA, botB, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              contexts.push(context);
+              if (context.prompt === 'Start delete race' && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Delete Coordinator',
+                  doneWhen: 'Combined after delete',
+                  assignments: [
+                    { botId: botA, title: 'Delete Child A', doneWhen: 'Done A' },
+                    { botId: botB, title: 'Delete Child B', doneWhen: 'Done B' },
+                  ],
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Reply to deleted botA' && !context.taskContext) {
+                try {
+                  await context.task!({ action: 'reply', ids: [childACtx!.sessionId] });
+                } catch (error) {
+                  replyError = error;
+                }
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botB) {
+                childBCtx = context;
+                await context.reply('B done');
+                return { status: 'succeeded', completed: 'B done' };
+              }
+              if (context.bot?.id === botA) {
+                childACtx = context;
+                await Promise.race([
+                  holdA,
+                  new Promise<void>((resolve) =>
+                    context.signal.addEventListener('abort', () => resolve(), { once: true }),
+                  ),
+                ]);
+                return { status: 'succeeded' };
+              }
+              await context.reply('Coordinator synthesized after delete');
+              return { status: 'succeeded', completed: 'Coordinator synthesized after delete' };
+            };
+            const main = await thread.submitUserMessage('Start delete race');
+            await waitFor(settled(main.turnId));
+            await waitFor(
+              async () =>
+                Boolean(childACtx && childBCtx) &&
+                (await turnStatus(childBCtx!.turnId)) === 'succeeded' &&
+                (await turnStatus(childACtx!.turnId)) === 'running',
+            );
+            await Promise.allSettled([
+              db.cancellationTransaction(async (client) => {
+                await bots.remove(
+                  client,
+                  (await thread.lockThread(client, ownerId)).id,
+                  botA,
+                  'user',
+                );
+              }, db.pool),
+              sendJson({
+                text: '@DeleteA concurrent check',
+                mentions: [{ botId: botA, name: 'DeleteA', offset: 0 }],
+              }),
+              thread.submitUserMessage('Reply to deleted botA'),
+            ]);
+            await waitFor(
+              async () =>
+                contexts.some((c) => c.taskContext?.title === 'Delete Coordinator') &&
+                (await settledThread()),
+            );
+            const coordinator = contexts.find((c) => c.taskContext?.title === 'Delete Coordinator');
+            assert.ok(coordinator);
+            assert.deepEqual(
+              coordinator.taskContext?.untrustedResults
+                ?.map((row) => ({
+                  name: (row as { name: string }).name,
+                  status: (row as { status: string }).status,
+                }))
+                .sort((a, b) => a.name.localeCompare(b.name)),
+              [
+                { name: 'DeleteA', status: 'cancelled' },
+                { name: 'DeleteB', status: 'done' },
+              ],
+            );
+            const postDeletePin = await sendJson({
+              text: '@DeleteA post-delete check',
+              mentions: [{ botId: botA, name: 'DeleteA', offset: 0 }],
+            });
+            assert.equal(postDeletePin.statusCode, 409);
+            replyError = undefined;
+            const postDeleteReply = await thread.submitUserMessage('Reply to deleted botA');
+            await waitFor(settled(postDeleteReply.turnId));
+            assert.equal((replyError as { statusCode?: number })?.statusCode, 404);
+          } finally {
+            releaseA();
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, botB]]);
+          }
+        },
+      );
+      await t.test(
+        'handoff 4C: private bot-chat retry and main-chat retry keep report_main isolated',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const botA = randomUUID();
+          const botB = randomUUID();
+          let taskId: string | undefined;
+          let runCount = 0;
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES
+               ($1,$3,'RetryA','Job A','{}',100151),
+               ($2,$3,'RetryB','Job B','{}',100152)`,
+              [botA, botB, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              if (context.prompt === 'Delegate to RetryA' && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  botId: botA,
+                  title: 'Retry Target',
+                  doneWhen: 'Retry complete',
+                });
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Private botB message' && context.bot?.id === botB) {
+                await context.reply('Private botB reply');
+                return { status: 'succeeded' };
+              }
+              if (context.prompt === 'Main chat retry' && !context.bot && !context.taskContext) {
+                await context.task!({ action: 'reply', ids: [taskId!], retry: true });
+                return { status: 'succeeded' };
+              }
+              if (
+                context.prompt === 'BotA chat retry' &&
+                context.bot?.id === botA &&
+                !context.taskContext
+              ) {
+                await context.task!({ action: 'reply', ids: [taskId!], retry: true });
+                return { status: 'succeeded' };
+              }
+              if (context.bot?.id === botA && context.taskContext) {
+                taskId = context.taskContext.id;
+                runCount++;
+                await context.reply(`RetryA run ${runCount}`);
+                return { status: 'succeeded', completed: `RetryA run ${runCount}` };
+              }
+              await context.reply('Default');
+              return { status: 'succeeded' };
+            };
+            const initial = await thread.submitUserMessage('Delegate to RetryA');
+            await waitFor(settled(initial.turnId));
+            await waitFor(async () => runCount === 1 && (await settledThread()));
+            assert.ok(taskId);
+            const botBPrivate = await thread.submitUserMessage('Private botB message', [], {
+              botId: botB,
+            });
+            await waitFor(settled(botBPrivate.turnId));
+
+            const mainRetry = await thread.submitUserMessage('Main chat retry');
+            await waitFor(settled(mainRetry.turnId));
+            await waitFor(async () => runCount === 2 && (await settledThread()));
+            assert.equal(
+              (
+                await db.pool.query<{ report_main: boolean }>(
+                  'SELECT report_main FROM tasks WHERE id=$1',
+                  [taskId],
+                )
+              ).rows[0]!.report_main,
+              true,
+            );
+            assert.equal(
+              (
+                await db.pool.query(
+                  "SELECT 1 FROM messages WHERE owner_id=$1 AND bot_id IS NULL AND speaker_bot_id=$2 AND text='RetryA run 2'",
+                  [ownerId, botA],
+                )
+              ).rowCount,
+              1,
+            );
+
+            const botRetry = await thread.submitUserMessage('BotA chat retry', [], { botId: botA });
+            await waitFor(settled(botRetry.turnId));
+            await waitFor(async () => runCount === 3 && (await settledThread()));
+            assert.equal(
+              (
+                await db.pool.query<{ report_main: boolean }>(
+                  'SELECT report_main FROM tasks WHERE id=$1',
+                  [taskId],
+                )
+              ).rows[0]!.report_main,
+              false,
+            );
+            assert.equal(
+              (
+                await db.pool.query(
+                  "SELECT 1 FROM messages WHERE owner_id=$1 AND bot_id IS NULL AND speaker_bot_id=$2 AND text='RetryA run 3'",
+                  [ownerId, botA],
+                )
+              ).rowCount,
+              0,
+            );
+            assert.equal(
+              (
+                await db.pool.query(
+                  "SELECT 1 FROM messages WHERE owner_id=$1 AND bot_id=$2 AND text='RetryA run 3'",
+                  [ownerId, botA],
+                )
+              ).rowCount,
+              1,
+            );
+          } finally {
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, botB]]);
+          }
+        },
+      );
+      await t.test(
+        'parity P1-P4: client-server mention parity under Tiptap serialization, rename/archive, idempotency, and bounds',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const { getSchema } = await import('@tiptap/core');
+          const { createComposerExtensions } = await import('../src/web/lib/composer-editor.ts');
+          const { composerMarkdown, composerDisplayMarkdown } =
+            await import('../src/web/lib/composer-markdown.ts');
+          const schema = getSchema(createComposerExtensions({ submit() {}, upload() {} }));
+          const botA = randomUUID();
+          const archivedBot = randomUUID();
+          const contexts: RuntimeContext[] = [];
+          const hadWindow = 'window' in globalThis;
+          const previousWindow = (globalThis as { window?: unknown }).window;
+          (globalThis as { window?: unknown }).window = {
+            location: { origin: 'http://localhost:3000' },
+          };
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid,archived_at) VALUES
+               ($1,$3,'ParityBot','Parity job','{}',100161,NULL),
+               ($2,$3,'ArchivedParity','Old job','{}',100162,now())`,
+              [botA, archivedBot, ownerId],
+            );
+            dependencies.runTurn = async (context) => {
+              contexts.push(context);
+              await context.reply('ok');
+              return { status: 'succeeded' };
+            };
+
+            const p1Docs = [
+              {
+                type: 'doc',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      { type: 'text', text: 'alice@example.com ' },
+                      { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: 'doc',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      { type: 'text', text: '!' },
+                      { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: 'doc',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      { type: 'text', text: '`' },
+                      { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
+                      { type: 'text', text: '`' },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: 'doc',
+                content: [
+                  { type: 'paragraph', content: [{ type: 'text', text: '```' }] },
+                  {
+                    type: 'paragraph',
+                    content: [{ type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } }],
+                  },
+                ],
+              },
+            ];
+            for (const docJson of p1Docs) {
+              const doc = schema.nodeFromJSON(docJson);
+              const pins: Array<{
+                botId: string;
+                name: string;
+                offset: number;
+                displayOffset?: number;
+              }> = [];
+              const text = composerMarkdown(doc, pins);
+              const displayText = composerDisplayMarkdown(doc, pins);
+              const res = await sendJson({ text, displayText, mentions: pins });
+              assert.equal(res.statusCode, 200);
+              const body = res.json() as SubmitMessageResponse;
+              await waitFor(settled(body.turnId));
+            }
+
+            await db.pool.query("UPDATE bots SET name='ParityRenamed' WHERE id=$1", [botA]);
+            const renamedRes = await sendJson({
+              text: '@ParityBot check after rename',
+              mentions: [{ botId: botA, name: 'ParityBot', offset: 0 }],
+            });
+            assert.equal(renamedRes.statusCode, 200);
+            const renamedBody = renamedRes.json() as SubmitMessageResponse;
+            await waitFor(settled(renamedBody.turnId));
+            const renamedCtx = contexts.find((c) => c.turnId === renamedBody.turnId);
+            assert.equal(renamedCtx?.mentions?.[0]?.id, botA);
+            assert.equal(renamedCtx?.mentions?.[0]?.name, 'ParityRenamed');
+            assert.equal(renamedCtx?.mentions?.[0]?.label, 'ParityBot');
+
+            const archivedRes = await sendJson({
+              text: '@ArchivedParity check',
+              mentions: [{ botId: archivedBot, name: 'ArchivedParity', offset: 0 }],
+            });
+            assert.equal(archivedRes.statusCode, 409);
+
+            const foreignRes = await sendJson({
+              text: '@GhostBot check',
+              mentions: [{ botId: randomUUID(), name: 'GhostBot', offset: 0 }],
+            });
+            assert.equal(foreignRes.statusCode, 409);
+
+            const clientMessageId = randomUUID();
+            const dupPayload = {
+              clientMessageId,
+              text: '@ParityRenamed idempotent ping',
+              mentions: [{ botId: botA, name: 'ParityRenamed', offset: 0 }],
+            };
+            const firstDup = await sendJson(dupPayload);
+            const secondDup = await sendJson(dupPayload);
+            assert.equal(firstDup.statusCode, 200);
+            assert.equal(secondDup.statusCode, 200);
+            const firstBody = firstDup.json() as SubmitMessageResponse;
+            const secondBody = secondDup.json() as SubmitMessageResponse;
+            assert.equal(firstBody.messageId, secondBody.messageId);
+            assert.equal(firstBody.turnId, secondBody.turnId);
+            await waitFor(settled(firstBody.turnId));
+            assert.equal(
+              (await db.pool.query('SELECT 1 FROM messages WHERE id=$1', [firstBody.messageId]))
+                .rowCount,
+              1,
+            );
+
+            const token = '@ParityRenamed ';
+            const text101 = token.repeat(101).trim();
+            const pins101 = Array.from({ length: 101 }, (_, i) => ({
+              botId: botA,
+              name: 'ParityRenamed',
+              offset: i * token.length,
+            }));
+            const overPinned = await sendJson({ text: text101, mentions: pins101 });
+            assert.equal(overPinned.statusCode, 400);
+
+            const text105 = token.repeat(105).trim();
+            const freeTextRes = await sendJson({ text: text105 });
+            assert.equal(freeTextRes.statusCode, 200);
+            const freeTextBody = freeTextRes.json() as SubmitMessageResponse;
+            await waitFor(settled(freeTextBody.turnId));
+            const savedMentions = (
+              await db.pool.query<{ mentions: unknown[] }>(
+                'SELECT mentions FROM messages WHERE id=$1',
+                [freeTextBody.messageId],
+              )
+            ).rows[0]!.mentions;
+            assert.equal(savedMentions.length, 100);
+          } finally {
+            if (hadWindow) (globalThis as { window?: unknown }).window = previousWindow;
+            else delete (globalThis as { window?: unknown }).window;
+            dependencies.runTurn = run;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[botA, archivedBot]]);
+          }
+        },
+      );
+      await t.test(
+        'chaos 5: seeded deterministic server chaos runner preserves all global SQL invariants',
+        async () => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const { createBots } = await import('../src/server/bots.ts');
+          const botsService = createBots({ pool: db.pool, ownerId });
+          const seed = Math.trunc(Number(process.env.CHAOS_SEED ?? '2365')) || 2365;
+          let state = seed >>> 0;
+          const rand = () => {
+            state = (state + 0x6d2b79f5) | 0;
+            let t = Math.imul(state ^ (state >>> 15), 1 | state);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+          const pick = <T>(items: T[]): T => items[Math.floor(rand() * items.length)]!;
+
+          const allBotIds: string[] = [];
+          const liveBots: Array<{ id: string; name: string }> = [];
+          let botSeq = 0;
+          const spawnBot = async () => {
+            botSeq++;
+            const id = randomUUID();
+            const name = `ChaosBot${botSeq}`;
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES($1,$2,$3,'Chaos job','{}',$4)`,
+              [id, ownerId, name, 100200 + botSeq],
+            );
+            allBotIds.push(id);
+            liveBots.push({ id, name });
+            return { id, name };
+          };
+
+          const heldBots = new Map<
+            string,
+            {
+              turnId: string;
+              taskId: string;
+              botId: string;
+              resolve: (action: 'done' | 'cancelled' | 'ask') => void;
+            }
+          >();
+          const mainActions = new Map<string, (context: RuntimeContext) => Promise<void>>();
+          const operationLog: Array<{ step: number; op: string; detail?: string }> = [];
+          let stepIndex = 0;
+
+          const checkInvariants = async (atQuiescence: boolean) => {
+            if (atQuiescence) {
+              const stranded = await db.pool.query(
+                `SELECT p.id FROM turns p
+                 JOIN tasks parent ON parent.id=p.task_id AND parent.owner_id=p.owner_id
+                 WHERE p.owner_id=$1 AND p.status='queued' AND p.start_after='infinity'
+                   AND parent.state='open'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM tasks c JOIN turns u ON u.id=c.turn_id AND u.owner_id=c.owner_id
+                     WHERE c.owner_id=p.owner_id AND c.coordinator_id=p.task_id
+                       AND (u.status IN ('queued','running') OR (c.state='open' AND u.status NOT IN ('failed','cancelled')))
+                   )`,
+                [ownerId],
+              );
+              assert.equal(
+                stranded.rowCount,
+                0,
+                `Stranded coordinator turns: ${JSON.stringify(stranded.rows)}`,
+              );
+              const executingApprovals = await db.pool.query(
+                "SELECT id FROM approvals WHERE owner_id=$1 AND status='executing'",
+                [ownerId],
+              );
+              assert.equal(
+                executingApprovals.rowCount,
+                0,
+                `Stuck executing approvals: ${JSON.stringify(executingApprovals.rows)}`,
+              );
+            }
+            const leakedMain = await db.pool.query(
+              `SELECT m.id,t.id AS task_id FROM messages m
+               JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+               JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
+               WHERE m.owner_id=$1 AND m.bot_id IS NULL AND m.speaker_bot_id IS NOT NULL
+                 AND (t.coordinator_id IS NOT NULL OR (m.turn_id=t.turn_id AND t.report_main=false))`,
+              [ownerId],
+            );
+            assert.equal(
+              leakedMain.rowCount,
+              0,
+              `Main-chat speaker_bot_id leak from report_main=false task: ${JSON.stringify(leakedMain.rows)}`,
+            );
+            const archivedTasks = await db.pool.query(
+              `SELECT t.id FROM tasks t JOIN bots b ON b.id=t.bot_id AND b.owner_id=t.owner_id
+               WHERE t.owner_id=$1 AND b.archived_at IS NOT NULL AND t.state='open'`,
+              [ownerId],
+            );
+            assert.equal(
+              archivedTasks.rowCount,
+              0,
+              `Open tasks on archived bots: ${JSON.stringify(archivedTasks.rows)}`,
+            );
+            const archivedTurns = await db.pool.query(
+              `SELECT u.id,u.status FROM turns u JOIN bots b ON b.id=u.bot_id AND b.owner_id=u.owner_id
+               WHERE u.owner_id=$1 AND b.archived_at IS NOT NULL AND u.status IN ('queued','running','waiting')`,
+              [ownerId],
+            );
+            assert.equal(
+              archivedTurns.rowCount,
+              0,
+              `Active turns on archived bots: ${JSON.stringify(archivedTurns.rows)}`,
+            );
+          };
+
+          try {
+            for (let i = 0; i < 4; i++) await spawnBot();
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              const handler = mainActions.get(context.prompt);
+              if (handler && !context.taskContext) {
+                mainActions.delete(context.prompt);
+                try {
+                  await handler(context);
+                } catch {}
+                return { status: 'succeeded' };
+              }
+              if (context.bot && context.taskContext) {
+                const action = await new Promise<'done' | 'cancelled' | 'ask' | 'aborted'>(
+                  (resolve) => {
+                    const entry = {
+                      turnId: context.turnId,
+                      taskId: context.taskContext!.id,
+                      botId: context.bot!.id,
+                      resolve: (value: 'done' | 'cancelled' | 'ask') => {
+                        heldBots.delete(context.turnId);
+                        resolve(value);
+                      },
+                    };
+                    heldBots.set(context.turnId, entry);
+                    context.signal.addEventListener(
+                      'abort',
+                      () => {
+                        heldBots.delete(context.turnId);
+                        resolve('aborted');
+                      },
+                      { once: true },
+                    );
+                  },
+                );
+                if (action === 'aborted') return { status: 'succeeded' };
+                if (action === 'ask')
+                  return { status: 'waiting_user', message: 'Need chaos input?' };
+                if (action === 'cancelled') {
+                  await context.task!({
+                    action: 'finish',
+                    id: context.taskContext.id,
+                    status: 'cancelled',
+                    result: 'Chaos bot cancelled',
+                  });
+                  return { status: 'succeeded' };
+                }
+                await context.reply('Chaos bot done');
+                return { status: 'succeeded', completed: 'Chaos bot done' };
+              }
+              await context.reply('Chaos reply');
+              return { status: 'succeeded', completed: 'Chaos reply' };
+            };
+
+            const totalSteps = 44;
+            while (stepIndex < totalSteps) {
+              if (liveBots.length < 2) await spawnBot();
+              const batchSize = Math.min(totalSteps - stepIndex, 2 + Math.floor(rand() * 3));
+              const ops: Array<Promise<unknown>> = [];
+              for (let b = 0; b < batchSize; b++) {
+                stepIndex++;
+                const currentStep = stepIndex;
+                const roll = rand();
+                if (roll < 0.14) {
+                  const target = pick(liveBots);
+                  const key = `chaos-delegate-${currentStep}`;
+                  operationLog.push({
+                    step: currentStep,
+                    op: 'startDelegation',
+                    detail: target.name,
+                  });
+                  mainActions.set(key, async (ctx) => {
+                    await ctx.task!({
+                      action: 'start',
+                      botId: target.id,
+                      title: `Del ${currentStep}`,
+                      doneWhen: 'Done',
+                    });
+                  });
+                  ops.push(thread.submitUserMessage(key));
+                } else if (roll < 0.28 && liveBots.length >= 2) {
+                  const chosen = [...liveBots]
+                    .sort(() => rand() - 0.5)
+                    .slice(0, 2 + (rand() > 0.5 && liveBots.length >= 3 ? 1 : 0));
+                  const key = `chaos-coord-${currentStep}`;
+                  operationLog.push({
+                    step: currentStep,
+                    op: 'startCoordinator',
+                    detail: chosen.map((c) => c.name).join(','),
+                  });
+                  mainActions.set(key, async (ctx) => {
+                    await ctx.task!({
+                      action: 'start',
+                      title: `Coord ${currentStep}`,
+                      doneWhen: 'Combined',
+                      assignments: chosen.map((c, idx) => ({
+                        botId: c.id,
+                        title: `C${currentStep}-${idx}`,
+                        doneWhen: 'Done',
+                      })),
+                    });
+                  });
+                  ops.push(thread.submitUserMessage(key));
+                } else if (roll < 0.44 && heldBots.size > 0) {
+                  const entry = pick([...heldBots.values()]);
+                  const outcome = rand() < 0.7 ? 'done' : 'cancelled';
+                  operationLog.push({ step: currentStep, op: 'botFinish', detail: outcome });
+                  ops.push(Promise.resolve().then(() => entry.resolve(outcome)));
+                } else if (roll < 0.54 && heldBots.size > 0) {
+                  const entry = pick([...heldBots.values()]);
+                  operationLog.push({ step: currentStep, op: 'botAsk', detail: entry.taskId });
+                  ops.push(Promise.resolve().then(() => entry.resolve('ask')));
+                } else if (roll < 0.64 && heldBots.size > 0) {
+                  const entry = pick([...heldBots.values()]);
+                  operationLog.push({ step: currentStep, op: 'botFail', detail: entry.turnId });
+                  ops.push(
+                    (async () => {
+                      await db.pool.query(
+                        "UPDATE turns SET lease_expires_at=now()-interval '1 second',fence_token=fence_token+1 WHERE id=$1 AND status='running'",
+                        [entry.turnId],
+                      );
+                      await thread.sweepTurns();
+                    })(),
+                  );
+                } else if (roll < 0.76) {
+                  operationLog.push({ step: currentStep, op: 'replyToTask' });
+                  ops.push(
+                    (async () => {
+                      const list = await tasks.read();
+                      const candidate = list.find(
+                        (item) =>
+                          item.botId &&
+                          liveBots.some((live) => live.id === item.botId) &&
+                          (item.status === 'needs_you' || item.status === 'done'),
+                      );
+                      if (!candidate) return;
+                      if (rand() < 0.5 && candidate.questionMessageId) {
+                        await thread.submitUserMessage(
+                          `Chaos answer ${currentStep}`,
+                          [],
+                          { replyToMessageId: candidate.questionMessageId },
+                          undefined,
+                          tasks.resolveReply,
+                        );
+                      } else {
+                        const key = `chaos-retry-${currentStep}`;
+                        const fromBot = rand() < 0.5;
+                        mainActions.set(key, async (ctx) => {
+                          await ctx.task!({
+                            action: 'reply',
+                            ids: [candidate.id],
+                            retry: candidate.status === 'done',
+                          });
+                        });
+                        await thread.submitUserMessage(
+                          key,
+                          [],
+                          fromBot ? { botId: candidate.botId! } : undefined,
+                        );
+                      }
+                    })(),
+                  );
+                } else if (roll < 0.86) {
+                  operationLog.push({ step: currentStep, op: 'scopedStop' });
+                  ops.push(
+                    (async () => {
+                      const mode = rand();
+                      if (mode < 0.4) {
+                        const list = await tasks.read();
+                        const open = list.find(
+                          (item) => item.status === 'working' || item.status === 'needs_you',
+                        );
+                        if (open) await request('POST', `/api/tasks/${open.id}/stop`);
+                      } else if (mode < 0.75) {
+                        const target = pick(liveBots);
+                        await thread.stopThread(undefined, { botId: target.id });
+                      } else {
+                        await thread.stopThread();
+                      }
+                    })(),
+                  );
+                } else if (roll < 0.93 && liveBots.length > 1) {
+                  const victimIndex = Math.floor(rand() * liveBots.length);
+                  const [victim] = liveBots.splice(victimIndex, 1);
+                  operationLog.push({ step: currentStep, op: 'archiveBot', detail: victim.name });
+                  ops.push(
+                    db.cancellationTransaction(async (client) => {
+                      await botsService.remove(
+                        client,
+                        (await thread.lockThread(client, ownerId)).id,
+                        victim.id,
+                        'user',
+                      );
+                    }, db.pool),
+                  );
+                } else if (roll < 0.97) {
+                  operationLog.push({ step: currentStep, op: 'sweepTurns' });
+                  ops.push(thread.sweepTurns());
+                } else {
+                  const target = pick(liveBots);
+                  operationLog.push({
+                    step: currentStep,
+                    op: 'submitMainMessage',
+                    detail: target.name,
+                  });
+                  ops.push(
+                    sendJson({
+                      text: `@${target.name} chaos ping ${currentStep}`,
+                      mentions: [{ botId: target.id, name: target.name, offset: 0 }],
+                    }),
+                  );
+                }
+              }
+              await Promise.allSettled(ops);
+              await delay(25);
+              await checkInvariants(false);
+            }
+
+            for (const entry of [...heldBots.values()]) entry.resolve('done');
+            await waitFor(async () => {
+              for (const entry of [...heldBots.values()]) entry.resolve('done');
+              const active = await db.pool.query(
+                "SELECT 1 FROM turns u JOIN threads th ON th.id=u.thread_id AND th.archived_at IS NULL WHERE u.owner_id=$1 AND (u.status='running' OR (u.status='queued' AND (u.start_after IS NULL OR u.start_after<=now())))",
+                [ownerId],
+              );
+              return !active.rowCount && heldBots.size === 0;
+            }, 20_000);
+            await delay(100);
+            await checkInvariants(true);
+          } catch (error) {
+            console.error(JSON.stringify({ seed, step: stepIndex, operationLog }, null, 2));
+            throw error;
+          } finally {
+            for (const entry of [...heldBots.values()]) entry.resolve('done');
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await waitFor(settledThread);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [allBotIds]);
+          }
+        },
+      );
+      await t.test(
         'a bot chat runs in its own session and keeps its messages, owner words, approvals and stop to itself',
         async () => {
           await waitFor(settledThread);
