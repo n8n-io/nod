@@ -1364,17 +1364,11 @@ export function Chat({
     [streamEntries],
   );
   const hasActiveStreams = streamingMessages.length > 0;
-  const visiblePersistedMessages = useMemo(() => {
-    const persistedUnreadIndex = persistedDisplayMessages.findIndex(
-      (message) => message.id === unreadBoundary,
-    );
-    return persistedUnreadIndex > 0
-      ? [
-          ...collapseScreenshotMessages(persistedDisplayMessages.slice(0, persistedUnreadIndex)),
-          ...collapseScreenshotMessages(persistedDisplayMessages.slice(persistedUnreadIndex)),
-        ]
-      : collapseScreenshotMessages(persistedDisplayMessages);
-  }, [persistedDisplayMessages, unreadBoundary]);
+  const { messages: visiblePersistedMessages, groupedRows } = useMemo(
+    () => collapseScreenshotMessages(persistedDisplayMessages, unreadBoundary),
+    [persistedDisplayMessages, unreadBoundary],
+  );
+  const focusRowId = focusTarget && (groupedRows.get(focusTarget.id) ?? focusTarget.id);
   const visibleMessages = useMemo(
     () =>
       streamingMessages.length
@@ -1713,7 +1707,7 @@ export function Chat({
     }
     const target = Array.from(
       scroll.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [],
-    ).find((element) => element.dataset.messageId === focusTarget.id);
+    ).find((element) => element.dataset.messageId === focusRowId);
     if (target) {
       stickToBottom.current = false;
       const version = focusRequest.current;
@@ -1747,7 +1741,7 @@ export function Chat({
     }
     setFocusTarget(null);
     setError('Could not find that message in this chat.');
-  }, [focusTarget, loadingHistory, historyPage, hasEarlier, historyError, visible]);
+  }, [focusTarget, focusRowId, loadingHistory, historyPage, hasEarlier, historyError, visible]);
   async function recover(selection?: ModelSelection) {
     setRecovering(true);
     try {

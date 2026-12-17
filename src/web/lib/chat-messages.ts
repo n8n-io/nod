@@ -46,8 +46,9 @@ export function mergeMessages(
     );
 }
 
-export function collapseScreenshotMessages(messages: Message[]) {
+export function collapseScreenshotMessages(messages: Message[], unreadBoundary?: string | null) {
   const result: Message[] = [];
+  const groupedRows = new Map<string, string>();
   let previousWasScreenshot = false;
   for (const message of messages) {
     const artifact = message.attachments[0];
@@ -65,7 +66,12 @@ export function collapseScreenshotMessages(messages: Message[]) {
       !message.replyToMessageId &&
       !message.replyTo;
     const previous = result.at(-1);
-    if (isScreenshot && previousWasScreenshot && previous?.turnId === message.turnId) {
+    if (
+      isScreenshot &&
+      previousWasScreenshot &&
+      previous?.turnId === message.turnId &&
+      message.id !== unreadBoundary
+    ) {
       const attachments = [...previous.attachments, artifact];
       result[result.length - 1] = {
         ...previous,
@@ -73,10 +79,11 @@ export function collapseScreenshotMessages(messages: Message[]) {
         attachments,
         createdAt: message.createdAt,
       };
+      groupedRows.set(message.id, previous.id);
     } else result.push(isScreenshot ? { ...message, text: '' } : message);
     previousWasScreenshot = isScreenshot;
   }
-  return result;
+  return { messages: result, groupedRows };
 }
 
 export function suggestedTaskStatus(
