@@ -2804,6 +2804,75 @@ test('links navigate without a check unless they send a known form', async () =>
   assert.deepEqual(seen, ['@form-link', '@button']);
 });
 
+test('a hash-routed draft is checked with only its own typing and named wrappers do not force a check', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox?compose=first';
+  const seen: Array<{ selector?: string; typed: string[] }> = [];
+  const draft = [{ role: 'dialog', name: 'New Message' }];
+  const controls = new Map([
+    ['@body', [{ role: 'textbox', name: 'Message Body' }, ...draft]],
+    [
+      '@to',
+      [
+        { role: 'combobox', name: 'To recipients' },
+        { role: 'group', name: 'Recipients' },
+        ...draft,
+      ],
+    ],
+    [
+      '@inside-button',
+      [
+        { role: 'textbox', name: 'Quantity' },
+        { role: 'button', name: 'Buy' },
+      ],
+    ],
+    ['@send', [{ role: 'button', name: 'Send' }, ...draft]],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'Old subject' });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Old draft line\nOld closing',
+      });
+      url = 'https://mail.example.test/mail/u/0/#inbox?compose=second';
+      await call(tools, 'browser', { action: 'click', selector: '@body' });
+      await call(tools, 'browser', { action: 'click', selector: '@to' });
+      await call(tools, 'browser', { action: 'click', selector: '@inside-button' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'New subject' });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hello Sam,\nSee you tomorrow.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+    },
+    {
+      browserStep: async ({ step, typed }) => {
+        seen.push({ selector: step.selector, typed: [...typed] });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? ''),
+        }),
+        act: async () => ({ url, text: 'Synthetic mail' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { selector: '@body', typed: ['Old subject'] },
+    { selector: '@inside-button', typed: [] },
+    { selector: '@body', typed: ['New subject'] },
+    { selector: '@send', typed: ['New subject', 'Hello Sam,\nSee you tomorrow.'] },
+  ]);
+});
+
 test('browser_run executes multi-step scripts with isolation, Trust checks, diffs, step limits and non-catchable approval pauses', async () => {
   let url = 'https://example.com/start';
   let pageBody = 'Line A\nLine B\nLine C\nLine D\nLine E';
