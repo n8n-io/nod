@@ -542,6 +542,7 @@ export async function createDiscoveredConnections(
       : `${typedPath}${server.instancePath}`;
     let endpoint = `${url.origin}${servicePath}`;
     let local = false;
+    let named: string | undefined;
     await options.transport.validateEndpoint(endpoint).catch(async () => {
       if (pending.service !== 'n8n' || !options.local)
         throw error(`Use a public HTTPS address for ${server.name}.`);
@@ -577,7 +578,9 @@ export async function createDiscoveredConnections(
           .then((checked) => {
             endpoint = checked;
           })
-          .catch(() => {});
+          .catch(() => {
+            named = resource.host;
+          });
     });
     const path = {
       kind: 'mcp',
@@ -606,7 +609,9 @@ export async function createDiscoveredConnections(
         ? `${server.name} MCP setup failed.`
         : parsed.token
           ? `Nod could not use this token at ${url.host}. Check the address and the token in ${server.name} under Settings, Instance-level MCP.`
-          : `${server.name} did not answer at ${url.host}. Check the address, and turn on MCP access in ${server.name} under Settings, Instance-level MCP.`;
+          : named
+            ? `${server.name} at ${url.host} gives its address as ${named}, so its sign-in can't start from here. Set N8N_EDITOR_BASE_URL in ${server.name} to ${url.origin}, or use an access token instead.`
+            : `${server.name} did not answer at ${url.host}. Check the address, and turn on MCP access in ${server.name} under Settings, Instance-level MCP.`;
     try {
       return parsed.token
         ? await complete(id, { token: parsed.token, accountName: url.host })
