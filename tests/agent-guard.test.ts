@@ -4763,6 +4763,58 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.deepEqual(sharedFileRun.replies, []);
 });
 
+test('a silent scheduled run never sends a placeholder-only reply and is asked to record its observation', async () => {
+  for (const nudge of ['repeat', 'fail'] as const) {
+    let prompts = 0;
+    const run = await fixture(
+      async (_tools, emit) => {
+        prompts++;
+        emit({ type: 'message_start' });
+        if (prompts > 1 && nudge === 'fail') {
+          emit({
+            type: 'error',
+            message: '429 Too Many Requests',
+            failure: { kind: 'rate_limited', status: 429 },
+          });
+          return;
+        }
+        emit({ type: 'text_delta', text: '\u23f3' });
+        emit({ type: 'final', text: ' \u23f3 ' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { background: true, scheduledRun: true },
+    );
+    assert.equal(prompts, 2);
+    assert.equal(run.result.status, 'succeeded');
+    assert.deepEqual(run.replies, []);
+  }
+
+  let observedPrompts = 0;
+  const observed = await fixture(
+    async (tools, emit, _options, request) => {
+      observedPrompts++;
+      if (observedPrompts === 2) {
+        assert.match(request, /schedule_record_observation/);
+        await call(tools, 'nod', {
+          action: 'schedule_record_observation',
+          args: {
+            status: 'verified',
+            sourceUrl: 'https://example.test/status',
+            value: 'ok',
+            summary: 'Synthetic status check succeeded.',
+          },
+        });
+      }
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '\u23f3' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(observedPrompts, 2);
+  assert.deepEqual(observed.replies, []);
+});
+
 describe('memory evidence resend', () => {
   const message = (id: string) => ({
     id,
