@@ -2832,12 +2832,18 @@ test('a draft is checked with its own typing across address rewrites and named a
       '@select',
       [{ role: 'checkbox', name: 'Select' }, { role: 'region', name: 'Conversations' }, page],
     ],
+    ['@star', [{ role: 'checkbox', name: 'Starred' }, page]],
+    [
+      '@other-draft',
+      [{ role: 'link', name: 'Draft to Ann' }, { role: 'region', name: 'Drafts' }, page],
+    ],
     ['@compose', [{ role: 'button', name: 'Compose' }, page]],
     ['@send', [{ role: 'button', name: 'Send' }, ...draft]],
   ]);
   const moves: Record<string, string> = {
     '@compose': 'https://mail.example.test/mail/u/0/#inbox?compose=new',
     '@send': 'https://mail.example.test/mail/u/0/#inbox',
+    '@other-draft': 'https://mail.example.test/mail/u/0/#drafts?compose=ann',
   };
   await taskFixture(
     async (tools) => {
@@ -2854,8 +2860,9 @@ test('a draft is checked with its own typing across address rewrites and named a
       await call(tools, 'browser', { action: 'click', selector: '@inside-button' });
       await call(tools, 'browser', { action: 'click', selector: '@thread' });
       await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'sam@example.test' });
-      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'New subject' });
       url = 'https://mail.example.test/mail/u/0/#inbox?compose=saved';
+      await call(tools, 'browser', { action: 'press', selector: '@to', key: 'Tab' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'New subject' });
       await call(tools, 'browser', {
         action: 'type',
         selector: '@body',
@@ -2863,6 +2870,19 @@ test('a draft is checked with its own typing across address rewrites and named a
       });
       await call(tools, 'browser', { action: 'click', selector: '@send' });
       await call(tools, 'browser', { action: 'press', selector: '@select', key: 'e' });
+      await call(tools, 'browser', { action: 'press', selector: '@star', key: 's' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'First secret' });
+      await call(tools, 'browser', {
+        action: 'open',
+        url: 'https://mail.example.test/mail/u/0/#inbox?compose=second',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'Second secret' });
+      await call(tools, 'browser', { action: 'back' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'Third secret' });
+      await call(tools, 'browser', { action: 'click', selector: '@other-draft' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
     },
     {
       browserStep: async ({ step, typed }) => {
@@ -2878,7 +2898,10 @@ test('a draft is checked with its own typing across address rewrites and named a
           controls: controls.get(step?.selector ?? ''),
         }),
         act: async (_id, step) => {
-          url = moves[('selector' in step && step.selector) || ''] ?? url;
+          if (step.action === 'open') url = step.url ?? url;
+          else if (step.action === 'back')
+            url = 'https://mail.example.test/mail/u/0/#inbox?compose=first';
+          else url = moves[('selector' in step && step.selector) || ''] ?? url;
           return { url, text: 'Synthetic mail' };
         },
       }),
@@ -2889,12 +2912,17 @@ test('a draft is checked with its own typing across address rewrites and named a
     { selector: '@compose', typed: ['Old subject', 'Old draft line\nOld closing'] },
     { selector: '@inside-button', typed: [] },
     { selector: '@thread', typed: [] },
+    { selector: '@to', typed: ['sam@example.test'] },
     { selector: '@body', typed: ['sam@example.test', 'New subject'] },
     {
       selector: '@send',
       typed: ['sam@example.test', 'New subject', 'Hello Sam,\nSee you tomorrow.'],
     },
     { selector: '@select', typed: [] },
+    { selector: '@star', typed: ['e'] },
+    { selector: '@send', typed: [] },
+    { selector: '@send', typed: [] },
+    { selector: '@send', typed: [] },
   ]);
 });
 

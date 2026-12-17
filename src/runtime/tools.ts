@@ -1099,6 +1099,8 @@ function bind<P extends TSchema>(
   } as NodTool;
 }
 
+const pageAddress = (url: string) => (URL.canParse(url) ? new URL(url).href : url);
+
 function pageKey(url: string) {
   try {
     const page = new URL(url);
@@ -1358,7 +1360,7 @@ export function nodTools(
   let typedPage = '';
   let typedAddress = '';
   let typed: string[] = [];
-  let committed = false;
+  let leftFrom: string | undefined;
   let pressing = false;
   const differ = createPageDiffer();
   const recordObservation = (
@@ -1368,11 +1370,11 @@ export function nodTools(
   ) => {
     turn.visited(browserId, page.url);
     const key = pageKey(page.url);
-    const address = URL.canParse(page.url) ? new URL(page.url).href : page.url;
-    const left =
-      address !== typedAddress &&
-      (moves.has(step.action) || (committed && !['type', 'fill'].includes(step.action)));
-    committed = false;
+    const address = pageAddress(page.url);
+    const left = moves.has(step.action)
+      ? address !== typedAddress
+      : leftFrom !== undefined && address !== leftFrom && !['type', 'fill'].includes(step.action);
+    leftFrom = undefined;
     typedAddress = address;
     const same = !typedPage || (typedPage === key && !left);
     if (key !== typedPage || left) {
@@ -1426,7 +1428,7 @@ export function nodTools(
       }
     | { output: unknown }
   > => {
-    committed = false;
+    leftFrom = undefined;
     if (!context.browserStep) return { binding: {} };
     checkSignal.throwIfAborted();
     const page = await computer.currentPage(
@@ -1453,7 +1455,8 @@ export function nodTools(
       !page.dialog &&
       ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
       !(step.action === 'press' && isEnterKey(step.key))
-    )
+    ) {
+      if (['link', 'tab'].includes(control.role)) leftFrom = pageAddress(page.url);
       return {
         binding: {
           expectOrigin: page.origin,
@@ -1462,6 +1465,7 @@ export function nodTools(
         },
         ...(choice ? { choice } : {}),
       };
+    }
     const verdict = await context.browserStep({
       step,
       page,
@@ -1470,7 +1474,7 @@ export function nodTools(
     });
     checkSignal.throwIfAborted();
     if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict)) {
-      committed = true;
+      leftFrom = pageAddress(page.url);
       return {
         ...(verdict === 'run' ? {} : { record: verdict.record }),
         binding: {
@@ -1494,7 +1498,7 @@ export function nodTools(
     options?: { observe?: boolean; signal?: AbortSignal },
   ): Promise<{ page: BrowserObservation; choice?: string } | { output: unknown }> => {
     const activeSignal = options?.signal ?? signal;
-    committed = false;
+    leftFrom = undefined;
     if (step.action === 'evaluate' && context.browserStep)
       try {
         return { page: await computer.act(browserId, { ...step, readOnly: true }, activeSignal) };
