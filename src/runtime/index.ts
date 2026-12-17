@@ -1942,7 +1942,7 @@ export function createAgentRuntime(dependencies: {
       const fallback =
         observer?.text ??
         scheduled?.text ??
-        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact));
+        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis));
       const audio = nativeAudio(context.attachments, fallback);
       const nativeContext = audio
         ? {
@@ -1982,9 +1982,7 @@ export function createAgentRuntime(dependencies: {
       };
       await session!.prompt(
         audio
-          ? instruct(
-              firstInstruction(nativeContext, resumed && !compact, omitted, analysis, compact),
-            )
+          ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
           : fallback,
         images,
         audio,
