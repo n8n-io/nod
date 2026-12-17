@@ -167,41 +167,41 @@ function preCompactionSystemMessage(source: SessionManager, compactionId: string
 }
 
 function rebaseSession(source: SessionManager, next: SessionManager) {
-  const context = source.buildContextEntries();
+  const projection = source.buildSessionProjection();
   const audio = audioEntries(source);
   const recordings = new Map(audio.map((entry) => [entry.id, entry]));
-  const projected = new Map(
-    source.buildSessionProjection().entries.map((entry) => [entry.sourceEntry.id, entry.messages]),
-  );
-  const current = new Set(context.map((entry) => entry.id));
+  const current = new Set(projection.entries.map(({ sourceEntry }) => sourceEntry.id));
   const copyRecording = (entry: (typeof audio)[number]) =>
     next.appendCustomMessageEntry(entry.customType, entry.content, entry.display, entry.details);
   for (const entry of audio.slice(-2)) if (!current.has(entry.id)) copyRecording(entry);
   const started = requestStart(source);
   if (started) next.appendCustomEntry(requestEntry, { at: started });
-  const preCompactionSystem =
-    context[0]?.type === 'compaction'
-      ? (context[0].systemMessage ?? preCompactionSystemMessage(source, context[0].id))
-      : undefined;
-  if (preCompactionSystem) {
-    next.appendMessage(preCompactionSystem as Parameters<typeof next.appendMessage>[0]);
-  }
-  let images = [...projected.values()]
-    .flat()
-    .reduce(
-      (count, message) =>
-        message.role === 'toolResult'
-          ? count + message.content.filter((part) => part.type === 'image').length
-          : count,
-      0,
-    );
-  for (const entry of context) {
-    if (entry.type === 'compaction')
-      next.appendCompaction(entry.summary, null, entry.tokensBefore, entry.details);
-    else if (entry.type === 'custom_message' && recordings.has(entry.id))
+  let images = projection.messages.reduce(
+    (count, message) =>
+      message.role === 'toolResult'
+        ? count + message.content.filter((part) => part.type === 'image').length
+        : count,
+    0,
+  );
+  for (const { sourceEntry: entry, messages } of projection.entries) {
+    if (entry.type === 'compaction') {
+      if (!messages.length) continue;
+      const system =
+        messages.find((message) => message.role === 'system') ??
+        preCompactionSystemMessage(source, entry.id);
+      if (system) next.appendMessage(system);
+      next.appendCompaction(
+        entry.summary,
+        null,
+        entry.tokensBefore,
+        entry.details,
+        entry.fromHook,
+        entry.usage,
+      );
+    } else if (entry.type === 'custom_message' && recordings.has(entry.id))
       copyRecording(recordings.get(entry.id)!);
     else if (entry.type === 'custom_message' && entry.customType === 'nod-audio-input') {
-      for (const message of projected.get(entry.id) ?? [])
+      for (const message of messages)
         if (message.role === 'custom')
           next.appendMessage({
             role: 'user',
@@ -209,7 +209,7 @@ function rebaseSession(source: SessionManager, next: SessionManager) {
             timestamp: message.timestamp,
           });
     } else if (entry.type === 'message') {
-      for (const message of projected.get(entry.id) ?? [])
+      for (const message of messages)
         next.appendMessage(
           ('content' in message && Array.isArray(message.content)
             ? {
