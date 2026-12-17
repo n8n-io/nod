@@ -287,9 +287,9 @@ export function calendarEventTarget(result: unknown, expectedId: string) {
 }
 
 const fieldKeys: Array<[string, string[]]> = [
-  ['To', ['recipient_email', 'to', 'extra_recipients']],
-  ['Cc', ['cc']],
-  ['Bcc', ['bcc']],
+  ['To', ['recipient_email', 'to', 'extra_recipients', 'to_recipients']],
+  ['Cc', ['cc', 'cc_emails', 'cc_recipients']],
+  ['Bcc', ['bcc', 'bcc_emails', 'bcc_recipients']],
   ['Channel', ['channel']],
   ['Subject', ['subject']],
 ];
