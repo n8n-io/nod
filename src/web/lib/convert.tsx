@@ -35,19 +35,34 @@ export function tabSeparated(name: string, mimeType: string) {
 
 export function csvDelimiter(text: string, name: string, mimeType: string) {
   if (tabSeparated(name, mimeType)) return '\t';
-  const counts = new Map([
-    [',', 0],
-    [';', 0],
-    ['\t', 0],
-  ]);
+  const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 };
+  const quotedBoundaries = { ...counts };
+  let afterQuotedField = -1;
   let quoted = false;
-  for (const char of text) {
-    if (char === '"') quoted = !quoted;
-    else if (quoted) continue;
-    else if (char === '\n' || char === '\r') break;
-    else if (counts.has(char)) counts.set(char, counts.get(char)! + 1);
+  let fieldStart = true;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (quoted) {
+      if (char === '"') {
+        if (text[index + 1] === '"') index++;
+        else {
+          quoted = false;
+          afterQuotedField = index + 1;
+        }
+      }
+    } else if (char === '\r' || char === '\n') break;
+    else if (char === ',' || char === ';' || char === '\t') {
+      counts[char]++;
+      if (index === afterQuotedField || text[index + 1] === '"') quotedBoundaries[char]++;
+      fieldStart = true;
+    } else {
+      quoted = fieldStart && char === '"';
+      fieldStart = false;
+    }
   }
-  return [...counts].sort((a, b) => b[1] - a[1])[0][0];
+  return Object.keys(counts).sort(
+    (a, b) => counts[b] - counts[a] || quotedBoundaries[b] - quotedBoundaries[a],
+  )[0];
 }
 
 const plainNumber = /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/;
