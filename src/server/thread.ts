@@ -3818,22 +3818,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
-      failure = result.failure === 'no_message' ? 'unknown' : 'connection_service';
-      await failTurn(
-        turnId,
-        dependencies.present,
-        result.error ?? 'The connection service refused a scheduled app read.',
-        {
-          expected: true,
-          failure,
-          cause: {
-            reason: (result.error ?? 'The connection service refused a scheduled app read.').slice(
-              0,
-              2_000,
-            ),
-          },
-        },
-      );
+      failure = result.failure === 'connection_service' ? 'connection_service' : 'unknown';
+      const error = result.error ?? 'A scheduled app read failed.';
+      await failTurn(turnId, dependencies.present, error, {
+        expected: true,
+        failure,
+        cause: { reason: error.slice(0, 2_000) },
+      });
       return;
     }
     outcome = signal.aborted ? 'cancelled' : result.status;

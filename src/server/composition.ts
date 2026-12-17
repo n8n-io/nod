@@ -3239,8 +3239,12 @@ async function initializeApplication(
                 verifyBeforeRetryDispatch,
               );
             }
-            const refusal = scheduled && work === 'background' ? appReadRefusal(error) : undefined;
-            if (!refusal) throw error;
+            const scheduledRead = scheduled && work === 'background';
+            const refusal = scheduledRead ? appReadRefusal(error) : undefined;
+            if (!refusal)
+              throw scheduledRead && !options.signal?.aborted
+                ? new ScheduledAppReadError(safeIntegrationFailure(error), false)
+                : error;
             const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
             if (
               !refusal.coded ||
@@ -3277,9 +3281,12 @@ async function initializeApplication(
                 verifyBeforeScheduledRetry,
               );
             } catch (retried) {
-              throw appReadRefusal(retried)
-                ? new ScheduledAppReadError(safeIntegrationFailure(retried))
-                : retried;
+              throw options.signal?.aborted || retried instanceof ScheduledAppReadError
+                ? retried
+                : new ScheduledAppReadError(
+                    safeIntegrationFailure(retried),
+                    appReadRefusal(retried) !== undefined,
+                  );
             }
           }
         };

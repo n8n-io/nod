@@ -491,6 +491,10 @@ export function createAgentRuntime(dependencies: {
     let modelFailure: ModelFailure | undefined;
     let modelIncomplete: 'output' | 'context' | undefined;
     let scheduledReadFailure: string | undefined;
+    let appReadFailure: string | undefined;
+    let appReadSucceeded = false;
+    const scheduleBlocked = () =>
+      scheduledReadFailure ?? (appReadSucceeded ? undefined : appReadFailure);
     let fallbackSucceeded = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
@@ -930,16 +934,13 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
-          if (
-            reply?.scheduleCompleted &&
-            (!scheduledReadFailure || !fallbackSucceeded || reply.intent !== 'final')
-          )
+          if (reply?.scheduleCompleted && (!fallbackSucceeded || reply.intent !== 'final'))
             throw new Error(
-              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a connection service refusal.',
+              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a failed app read.',
             );
-          if (scheduledReadFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
+          if (scheduleBlocked() && reply?.intent === 'final' && !reply.scheduleCompleted)
             throw new Error(
-              'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
+              'A failed app read blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
             );
           const runNested = () => untilAborted(nestedCalls.run(nested, execute), signal);
           const output =
@@ -947,7 +948,13 @@ export function createAgentRuntime(dependencies: {
               ? await context.holdProgress(runNested)
               : await runNested();
           signal.throwIfAborted();
-          if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
+          if (scheduleBlocked() && name !== 'send_message') fallbackSucceeded = true;
+          if (
+            name === 'apps' &&
+            output !== confirmationNotice &&
+            (params as { action?: unknown }).action !== 'SEARCH_TOOLS'
+          )
+            appReadSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
           if (reply?.intent === 'final' && revision === requestRevision) {
             if ((output as ReplyDelivery).delivered) {
@@ -1082,11 +1089,12 @@ export function createAgentRuntime(dependencies: {
             ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
           if (!signal.aborted && error instanceof ScheduledAppReadError) {
-            scheduledReadFailure = failure;
+            if (error.refused) scheduledReadFailure ??= failure;
+            else appReadFailure ??= failure;
             fallbackSucceeded = false;
             scheduleCompleted = false;
             throw new Error(
-              `${failure}\nContinue with any available fallback. If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this refusal still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
+              `${failure}\n${error.refused ? 'Continue with any available fallback.' : 'Correct the call or read another source; the run fails only if no app read succeeds.'} If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this failure still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
             );
           }
           if (
@@ -2041,7 +2049,7 @@ export function createAgentRuntime(dependencies: {
       ) {
         const undelivered = stripToolMarkup(finalText);
         const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
-        if (!quietEnding && (undelivered || (!taskRecorded && !scheduledReadFailure))) {
+        if (!quietEnding && (undelivered || (!taskRecorded && !scheduleBlocked()))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
@@ -2130,8 +2138,13 @@ export function createAgentRuntime(dependencies: {
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
-      if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure, failure: 'connection_service' };
+      const blocked = scheduleBlocked();
+      if (status === 'succeeded' && blocked && !scheduleCompleted)
+        return {
+          status: 'failed',
+          error: blocked,
+          failure: scheduledReadFailure ? 'connection_service' : 'unknown',
+        };
       if (status === 'succeeded' && silentSchedule)
         return {
           status: 'failed',

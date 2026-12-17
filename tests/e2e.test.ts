@@ -22,7 +22,7 @@ test(
       ['search', refused, [['a refused tool search fails the run', false, false]]],
       [
         'search-failed',
-        /HTTP 401: Synthetic Gmail sign-in expired/,
+        /upstream HTTP 401: .*Synthetic Gmail sign-in expired/,
         [['a tool search that fails for another reason fails the run', false, false]],
       ],
     ] as const) {
