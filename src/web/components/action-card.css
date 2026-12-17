@@ -51,6 +51,10 @@
   gap: 8px;
   padding: 16px;
 }
+.action-card-actions .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .action-card-actions .button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;

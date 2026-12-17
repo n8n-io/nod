@@ -85,7 +85,7 @@ function renderedCodeValues(markdown: string) {
   return values;
 }
 
-test('cancellation approval shows distinct approval and refusal controls', () => {
+test('approval and refusal controls stay distinct when their labels share a first word', () => {
   type Node = DefaultTreeAdapterMap['node'];
   const label = (node: Node): string => {
     if ('attrs' in node && node.attrs.some((attribute) => attribute.name === 'aria-hidden'))
@@ -93,9 +93,10 @@ test('cancellation approval shows distinct approval and refusal controls', () =>
     if ('value' in node) return node.value;
     return 'childNodes' in node ? node.childNodes.map(label).join('') : '';
   };
-  for (const title of ['Cancel', 'Cancel booking']) {
+  for (const [title, decline] of [['Cancel'], ['Cancel booking'], ['Cancel booking', 'Cancel']]) {
     const approval = {
       id: 'synthetic-approval',
+      decline,
       state: 'pending' as const,
       title,
       app: '',
@@ -116,7 +117,7 @@ test('cancellation approval shows distinct approval and refusal controls', () =>
       visit(parseFragment(html));
       assert.equal(buttons.length, 2);
       assert.equal(new Set(buttons).size, 2);
-      assert.ok(buttons.includes('No'));
+      assert.ok(buttons.includes(decline ?? 'No'));
     }
   }
 });
