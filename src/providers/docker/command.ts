@@ -101,6 +101,8 @@ const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,
 import ctypes
 try: ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)
 except Exception: pass
+sys.stdout.write('{"type":"ready"}\\n')
+sys.stdout.flush()
 def read_request():
  buf=bytearray()
  while True:
@@ -334,8 +336,44 @@ const byteSize = (bytes: number) =>
       ? `${bytes / 1024} KB`
       : `${bytes}-byte`;
 
+const enginePrivateKey =
+  /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g;
+const engineBearer = /\bBearer\s+[A-Za-z0-9+/_.=:~-]+/gi;
+const engineBasic = /\bBasic\s+[A-Za-z0-9+/_.=:-]+/gi;
+const engineHeader =
+  /\b(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)\s*:\s*[^\r\n]+/gi;
+const engineTokens =
+  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g;
+const engineSecretAssignment =
+  /(\b(?:password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|credential|credentials)\s*[:=]\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;}&]+)/gi;
+const engineSecretQuery =
+  /([?&#](?:access_token|refresh_token|id_token|token|code|state|key|api_key|secret|password|signature|sig|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|x-goog-credential)=)[^\s&"'<>]*/gi;
+const engineSocket = /(?:unix|npipe):\/\/[^\s"',;)]+?(?=[.,;:!?]*(?:\s|$|["',;)]))/gi;
+const engineUrl = /https?:\/\/[^\s"',;)]+?(?=[.,;:!?]*(?:\s|$|["',;)]))/gi;
+const engineWindowsPath =
+  /(^|[\s"'(:=])(?:[A-Za-z]:\\|\\\\)[^\s"',;)]+?(?=[.,;:!?]*(?:\s|$|["',;)]))/g;
+const engineUnixPath = /(^|[\s"'(:=])(?:\/[A-Za-z0-9._~@+-]+){2,}\/?(?=[.,;:!?]*(?:\s|$|["',;)]))/g;
+
+export function sanitizeEngineDetail(value: string) {
+  return value
+    .replace(enginePrivateKey, '[redacted]')
+    .replace(engineBearer, 'Bearer [redacted]')
+    .replace(engineBasic, 'Basic [redacted]')
+    .replace(engineHeader, '[redacted]')
+    .replace(engineTokens, '[redacted]')
+    .replace(engineSecretAssignment, '$1[redacted]')
+    .replace(engineSecretQuery, '$1[redacted]')
+    .replace(engineSocket, '[socket]')
+    .replace(engineUrl, '[url]')
+    .replace(engineWindowsPath, '$1[path]')
+    .replace(engineUnixPath, '$1[path]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(-500);
+}
+
 export class WorkspaceCommandError extends Error {
-  stop?: (signal?: AbortSignal) => Promise<void>;
+  stop?: (signal?: AbortSignal, options?: { retry?: boolean }) => Promise<void>;
   constructor(
     readonly uncertain: boolean,
     message: string,
@@ -489,11 +527,15 @@ function runSupervisedCommand(options: {
     let child: CommandProcess;
     try {
       child = options.launch();
-    } catch {
+    } catch (error) {
+      const detail = error instanceof Error ? sanitizeEngineDetail(error.message) : '';
+      const suffix = detail && !/[.!?]$/.test(detail) ? '.' : '';
       return reject(
         new WorkspaceCommandError(
-          true,
-          'The workspace is unavailable. Start its container and restart Nod.',
+          false,
+          detail
+            ? `Workspace command failed to start: ${detail}${suffix}`
+            : 'Workspace command failed to start.',
         ),
       );
     }
@@ -501,13 +543,21 @@ function runSupervisedCommand(options: {
     const errors: Buffer[] = [];
     let incoming = '';
     let size = 0;
+    let ready = false;
+    let startFailed = false;
+    let startOutput = '';
     let settled = false;
     let cancelling = false;
     let response: { code: number; reason: string | null } | undefined;
     let drain: ReturnType<typeof setTimeout> | undefined;
+    let startDrain: ReturnType<typeof setTimeout> | undefined;
     let exceeded: 'timeout' | 'limit' | undefined;
     const timer = setTimeout(
       () => {
+        if (!ready) {
+          finishStartFailure(null, 'timed out waiting for the workspace supervisor');
+          return;
+        }
         exceeded ??= 'timeout';
         cancel();
       },
@@ -519,9 +569,43 @@ function runSupervisedCommand(options: {
     const cleanup = () => {
       clearTimeout(timer);
       clearTimeout(drain);
-      options.signal?.removeEventListener('abort', cancel);
+      clearTimeout(startDrain);
+      options.signal?.removeEventListener('abort', onAbort);
     };
     let transportError = '';
+    const failStart = (message: string) => {
+      if (settled) return;
+      settled = true;
+      logFailure('workspace_command_failed', new Error(message));
+      cleanup();
+      child.stdin.destroy();
+      child.kill('SIGKILL');
+      reject(new WorkspaceCommandError(false, message));
+    };
+    const finishStartFailure = (code: number | null, fallback?: string) => {
+      const stderrText = sanitizeEngineDetail(transportError);
+      const stdoutText = sanitizeEngineDetail(startOutput);
+      const engine =
+        stderrText && stdoutText && stderrText !== stdoutText
+          ? `${stderrText}; ${stdoutText}`
+          : stderrText || stdoutText;
+      const detail =
+        fallback && engine
+          ? `${fallback}: ${engine}`
+          : engine || fallback || (code !== null && code !== 0 ? `exit code ${code}` : '');
+      if (detail) {
+        const suffix = /[.!?]$/.test(detail) ? '' : '.';
+        failStart(`Workspace command failed to start: ${detail}${suffix}`);
+      } else {
+        failStart('Workspace command failed to start.');
+      }
+    };
+    const beginStartFailure = (extra: string) => {
+      startFailed = true;
+      startOutput = (startOutput + extra).slice(-1000);
+      incoming = '';
+      startDrain ??= setTimeout(() => finishStartFailure(null), 500);
+    };
     const unavailable = (reason: string) => {
       if (settled) return;
       settled = true;
@@ -540,25 +624,66 @@ function runSupervisedCommand(options: {
       if (!response) child.stdin.write('{"type":"cancel"}\n');
       const drainMs = options.drainTimeoutMs ?? 8000;
       drain = setTimeout(() => {
-        const detail = transportError.trim();
+        const detail = sanitizeEngineDetail(transportError);
         unavailable(
           `it did not confirm it stopped within ${drainMs / 1000} seconds${detail ? ` (${detail})` : ''}`,
         );
       }, drainMs);
     }
-    options.signal?.addEventListener('abort', cancel, { once: true });
-    child.on('error', (error) => unavailable(`its command stream failed (${error.message})`));
-    child.stdin.on('error', (error) => unavailable(`its command stream failed (${error.message})`));
+    function onAbort() {
+      if (!ready) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        child.stdin.destroy();
+        child.kill('SIGKILL');
+        reject(new WorkspaceCommandError(false, 'Task cancelled.'));
+        return;
+      }
+      cancel();
+    }
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+    const streamError = (error: Error) => {
+      const detail = sanitizeEngineDetail(error.message);
+      if (!ready) {
+        const message = detail || 'command stream failed';
+        failStart(
+          `Workspace command failed to start: ${message}${/[.!?]$/.test(message) ? '' : '.'}`,
+        );
+      } else {
+        unavailable(`its command stream failed (${detail})`);
+      }
+    };
+    child.on('error', streamError);
+    child.stdin.on('error', streamError);
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
-      transportError = (transportError + chunk).slice(-500);
+      transportError = (transportError + chunk).slice(-1000);
     });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
+      if (settled) return;
+      if (startFailed) {
+        startOutput = (startOutput + chunk).slice(-1000);
+        return;
+      }
       incoming += chunk;
       for (let end = incoming.indexOf('\n'); end >= 0; end = incoming.indexOf('\n')) {
         const line = incoming.slice(0, end);
         incoming = incoming.slice(end + 1);
+        if (!ready) {
+          try {
+            const frame = JSON.parse(line);
+            if (frame && frame.type === 'ready') {
+              ready = true;
+              child.stdin.write(request);
+              if (options.signal?.aborted) cancel();
+              continue;
+            }
+          } catch {}
+          beginStartFailure(`${line}\n${incoming}`);
+          return;
+        }
         try {
           const frame = JSON.parse(line);
           if (response) throw new Error();
@@ -598,19 +723,33 @@ function runSupervisedCommand(options: {
             else (frame.type === 'stdout' ? output : errors).push(bytes);
           } else throw new Error();
         } catch {
-          const detail = transportError.trim();
+          const detail = sanitizeEngineDetail(transportError);
           return unavailable(
             `its supervisor sent an invalid response${detail ? ` (${detail})` : ''}`,
           );
         }
       }
-      if (Buffer.byteLength(incoming) > 32768)
+      if (!ready) {
+        if (Buffer.byteLength(incoming) > 8192) beginStartFailure(incoming);
+      } else if (Buffer.byteLength(incoming) > 32768) {
         unavailable('its supervisor sent an invalid response');
+      }
     });
     child.on('close', (code) => {
       if (settled) return;
+      if (!ready) {
+        if (incoming) {
+          startOutput = (startOutput + incoming).slice(-1000);
+          incoming = '';
+        }
+        finishStartFailure(code);
+        return;
+      }
       if (code !== 0 || !response || incoming) {
-        const detail = [code === null ? '' : `exit code ${code}`, transportError.trim()]
+        const detail = [
+          code === null ? '' : `exit code ${code}`,
+          sanitizeEngineDetail(transportError),
+        ]
           .filter(Boolean)
           .join(': ');
         return unavailable(
@@ -644,7 +783,6 @@ function runSupervisedCommand(options: {
         exitCode: response.code,
       });
     });
-    child.stdin.write(request);
-    if (options.signal?.aborted) cancel();
+    if (options.signal?.aborted) onAbort();
   });
 }

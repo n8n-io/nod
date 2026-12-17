@@ -131,9 +131,33 @@ finally:
 `;
 
 const daemonUnavailable =
-  /cannot connect to the docker daemon|is the docker daemon running|error during connect|write eof|connection refused|container .* is not running|no such container|container .* is restarting/i;
+  /cannot connect to the docker daemon|is the docker daemon running|error during connect|write eof|unexpected eof|connection refused|connection reset|econnreset|err_connection_reset|broken pipe|socket hang up|(?:returned|status|http(?:\/\d(?:\.\d)?)?)\s+50[234]\b|\b50[234]\s+(?:bad gateway|service unavailable|gateway timeout)\b|bad gateway|service unavailable|gateway timeout|timed out waiting for the workspace supervisor|container .* is not running|no such container|container .* is restarting/i;
 const daemonRecoveryTimeoutMs = 15_000;
 const daemonRecoveryIntervalMs = 250;
+const defaultProbeCooldownMs = 2_000;
+
+function isTransientRuntimeFailure(cause: unknown) {
+  return daemonUnavailable.test(cause instanceof Error ? cause.message : String(cause));
+}
+
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
 
 export function createDockerWorkspace(options: {
   container: string;
@@ -143,6 +167,7 @@ export function createDockerWorkspace(options: {
   available?(): boolean;
   recoveryTimeoutMs?: number;
   recoveryIntervalMs?: number;
+  probeCooldownMs?: number;
 }): Workspace {
   const ready = options.ready;
   const recoveryTimeoutMs = options.recoveryTimeoutMs ?? daemonRecoveryTimeoutMs;
@@ -159,7 +184,13 @@ export function createDockerWorkspace(options: {
     } catch (error) {
       if (error instanceof WorkspaceCommandError && error.uncertain && error.stop) {
         const stop = error.stop;
-        error.stop = async (signal) => {
+        error.stop = async (signal, stopOptions) => {
+          if (stopOptions?.retry === false) {
+            signal?.throwIfAborted();
+            if (ready) await ready(signal);
+            await stop(signal);
+            return;
+          }
           const deadline = Date.now() + recoveryTimeoutMs;
           let waitMs = recoveryIntervalMs;
           while (true) {
@@ -169,11 +200,7 @@ export function createDockerWorkspace(options: {
               return;
             } catch (cause) {
               const remaining = deadline - Date.now();
-              if (
-                signal?.aborted ||
-                remaining <= 0 ||
-                !daemonUnavailable.test(cause instanceof Error ? cause.message : String(cause))
-              )
+              if (signal?.aborted || remaining <= 0 || !isTransientRuntimeFailure(cause))
                 throw cause;
               if (ready) await ready(signal);
               const wait = Math.min(waitMs, deadline - Date.now());
@@ -206,6 +233,8 @@ export function createDockerWorkspace(options: {
         spawn: options.spawn,
       }),
     available: options.available,
+    canRecover: isTransientRuntimeFailure,
+    probeCooldownMs: options.probeCooldownMs,
   });
 }
 
@@ -232,28 +261,103 @@ export function createCommandWorkspace(options: {
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
   available?(): boolean;
+  canRecover?(cause: unknown): boolean;
+  probeCooldownMs?: number;
 }): Workspace {
-  let unavailable: string | undefined;
+  type StopCheck = (signal?: AbortSignal, options?: { retry?: boolean }) => Promise<void>;
+  type Fence = {
+    message: string;
+    baseError: string;
+    recoverable: boolean;
+    stops: Set<StopCheck>;
+    nextProbeAt: number;
+  };
+  const probeCooldownMs = options.probeCooldownMs ?? defaultProbeCooldownMs;
+  let fence: Fence | undefined;
   let disposed = false;
   let lifecycle = new AbortController();
   const shutdown = new AbortController();
   let recovery: Promise<string | undefined> | undefined;
   const pending = new Set<Promise<unknown>>();
+  const fenceMessage = (baseError: string, cause: unknown, recoverable: boolean) => {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    return recoverable
+      ? `${baseError} Nod could not confirm that its processes stopped: ${detail}`
+      : `${baseError} Nod could not confirm that its processes stopped: ${detail} Restart Nod before continuing.`;
+  };
+  const activeFence = () => fence;
+  const recordFencedStop = (active: Fence, error: WorkspaceCommandError) => {
+    if (!error.stop) {
+      active.recoverable = false;
+      active.stops.clear();
+      active.message = fenceMessage(
+        active.baseError,
+        new Error('Its processes cannot be checked.'),
+        false,
+      );
+      return active.message;
+    }
+    if (active.recoverable) active.stops.add(error.stop);
+    return active.message;
+  };
   function recover(error: WorkspaceCommandError) {
-    if (unavailable) return Promise.resolve(unavailable);
+    const existing = activeFence();
+    if (existing) return Promise.resolve(recordFencedStop(existing, error));
     const current = (async (previous) => {
       lifecycle.abort();
       await Promise.allSettled([previous, ...pending]);
-      if (unavailable) return unavailable;
+      const settledFence = activeFence();
+      if (settledFence) return recordFencedStop(settledFence, error);
       try {
         if (!error.stop) throw new Error('Its processes cannot be checked.');
-        await error.stop(shutdown.signal);
+        await error.stop(shutdown.signal, { retry: true });
         lifecycle = new AbortController();
+        return undefined;
       } catch (cause) {
-        unavailable ??= `${error.message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Restart Nod before continuing.`;
-        return unavailable;
+        const recoverable = Boolean(error.stop && options.canRecover?.(cause));
+        fence ??= {
+          message: fenceMessage(error.message, cause, recoverable),
+          baseError: error.message,
+          recoverable,
+          stops: recoverable && error.stop ? new Set([error.stop]) : new Set(),
+          nextProbeAt: Date.now() + probeCooldownMs,
+        };
+        return fence.message;
       }
     })(recovery);
+    recovery = current;
+    void current.finally(() => {
+      if (recovery === current) recovery = undefined;
+    });
+    return current;
+  }
+  function recheck() {
+    if (recovery) return recovery;
+    const active = fence;
+    if (!active?.recoverable || active.stops.size === 0 || disposed)
+      return Promise.resolve(active?.message);
+    const current = (async () => {
+      try {
+        for (const stop of [...active.stops]) {
+          await stop(shutdown.signal, { retry: false });
+          active.stops.delete(stop);
+        }
+        if (fence === active && active.stops.size === 0) {
+          fence = undefined;
+          lifecycle = new AbortController();
+        }
+        return fence?.message;
+      } catch (cause) {
+        if (fence === active) {
+          const recoverable = Boolean(options.canRecover?.(cause));
+          active.recoverable = recoverable;
+          if (!recoverable) active.stops.clear();
+          active.message = fenceMessage(active.baseError, cause, recoverable);
+          active.nextProbeAt = Date.now() + probeCooldownMs;
+        }
+        return fence?.message;
+      }
+    })();
     recovery = current;
     void current.finally(() => {
       if (recovery === current) recovery = undefined;
@@ -264,9 +368,18 @@ export function createCommandWorkspace(options: {
     run: (signal: AbortSignal) => Promise<CommandResult>,
     signal?: AbortSignal,
   ) {
-    while (recovery) await recovery;
+    let waited: string | undefined;
+    while (recovery) waited = await awaitWithSignal(recovery, signal);
     if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
-    if (unavailable) throw new Error(unavailable);
+    if (waited) throw new Error(waited);
+    if (fence) {
+      const blocked =
+        fence.recoverable && fence.stops.size > 0
+          ? await awaitWithSignal(recheck(), signal)
+          : fence.message;
+      if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
+      if (blocked) throw new Error(blocked);
+    }
     const operation = run(signal ? AbortSignal.any([signal, lifecycle.signal]) : lifecycle.signal);
     pending.add(operation);
     try {
@@ -296,7 +409,15 @@ export function createCommandWorkspace(options: {
       );
     return result;
   }
-  const available = () => !disposed && !unavailable && options.available?.() !== false;
+  const available = () => {
+    if (disposed || options.available?.() === false) return false;
+    if (!fence) return true;
+    if (fence.recoverable && fence.stops.size > 0 && !recovery && Date.now() >= fence.nextProbeAt) {
+      fence.nextProbeAt = Date.now() + probeCooldownMs;
+      void recheck().catch(() => {});
+    }
+    return false;
+  };
   return {
     connectedCliAvailable: Boolean(options.runConnectedCommand),
     ...(options.retireBot
@@ -319,7 +440,7 @@ export function createCommandWorkspace(options: {
       disposed = true;
       shutdown.abort();
       lifecycle.abort();
-      await Promise.allSettled([...pending]);
+      await Promise.allSettled([recovery, ...pending]);
     },
     async writeArtifact(id, path, bytes, signal) {
       threadIdentity(id);

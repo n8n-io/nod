@@ -674,6 +674,7 @@ function fakeDocker(
       else if (args[0] === '/usr/bin/python3')
         void check(args).then(({ code, stderr }) => exit(index, code, null, stderr));
     });
+    setImmediate(() => child.stdout.emit('data', JSON.stringify({ type: 'ready' }) + '\n'));
     return child as unknown as ReturnType<WorkspaceCommandLauncher>;
   };
   const exit = (index: number, code: number, reason: string | null = null, stderr = '') => {
@@ -735,6 +736,8 @@ test('an uncertain command is stopped once and the workspace keeps working', asy
   const first = execute(docker.session, 'first');
   const second = execute(docker.session, 'second');
   try {
+    await docker.launches[0]!.request;
+    await docker.launches[1]!.request;
     docker.launches[0]!.child.stderr.emit('data', 'synthetic transport error\n');
     docker.launches[0]!.child.emit('close', 1);
     await docker.launches[1]!.cancelled;
@@ -974,6 +977,7 @@ test('the workspace stays fenced when a live process cannot be read', async () =
   const reason =
     /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart Nod before continuing\./;
   try {
+    await docker.launches[0]!.request;
     docker.launches[0]!.child.emit('close', 137);
     await assert.rejects(first, reason);
     await assert.rejects(execute(docker.session, 'ok'), reason);
@@ -3675,6 +3679,11 @@ test('docker workspace polls through transient daemon or container restarts with
       stop: 'Error response from daemon: Container deadbeef is restarting, wait until the container is running\n',
       withReady: false,
     },
+    {
+      initial: 'write EOF\n',
+      stop: 'Error response from daemon: request returned 502 Bad Gateway for API route and version http://runtime:2375/v1.44/containers/nod-workspace-daemon-drop/json\n',
+      withReady: false,
+    },
   ]) {
     let spawns = 0;
     const fakeSpawn: WorkspaceCommandLauncher = () => {
@@ -3685,11 +3694,18 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
-        if (attempt <= 3) {
-          child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
+        if (attempt === 1) {
+          child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+          child.stderr!.emit('data', failure.initial);
           child.emit('close', 1);
           return;
         }
+        if (attempt <= 3) {
+          child.stderr!.emit('data', failure.stop);
+          child.emit('close', 1);
+          return;
+        }
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
         const ok = Buffer.from('recovered\n').toString('base64');
         child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: ok })}\n`);
         child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
@@ -3738,6 +3754,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
         if (attempt === 1) {
           child.stderr!.emit('data', 'write EOF\n');
           child.emit('close', 1);
@@ -3763,23 +3780,41 @@ test('docker workspace polls through transient daemon or container restarts with
   assert.equal(fencedSpawns, 2);
   assert.equal(fencedWorkspace.available?.(), false);
 
+  let daemonUp = false;
+  let downSpawns = 0;
   const downWorkspace = createDockerWorkspace({
     container: 'nod-workspace-daemon-drop',
     workspaceRoot: '/workspace',
     recoveryTimeoutMs: 60,
     recoveryIntervalMs: 10,
+    probeCooldownMs: 25,
     spawn: () => {
+      const attempt = ++downSpawns;
       const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
       child.stdin = new PassThrough() as never;
       child.stdout = new PassThrough() as never;
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
-        child.stderr!.emit(
-          'data',
-          'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
-        );
-        child.emit('close', 1);
+        if (daemonUp) {
+          child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+          const ok = Buffer.from('back-online\n').toString('base64');
+          child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: ok })}\n`);
+          child.stdout!.emit(
+            'data',
+            `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`,
+          );
+          child.emit('close', 0);
+          return;
+        }
+        if (attempt <= 3) child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+        setImmediate(() => {
+          child.stderr!.emit(
+            'data',
+            'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+          );
+          child.emit('close', 1);
+        });
       });
       return child;
     },
@@ -3792,13 +3827,23 @@ test('docker workspace polls through transient daemon or container restarts with
   });
   const downStarted = Date.now();
   const concurrentFailures = await Promise.all([
-    assert.rejects(downSession.exec('echo 1'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 2'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 3'), /Restart Nod before continuing\./),
+    assert.rejects(downSession.exec('echo 1'), /Cannot connect to the Docker daemon at \[socket\]/),
+    assert.rejects(downSession.exec('echo 2'), /Cannot connect to the Docker daemon at \[socket\]/),
+    assert.rejects(downSession.exec('echo 3'), /Cannot connect to the Docker daemon at \[socket\]/),
   ]);
   assert.equal(concurrentFailures.length, 3);
-  assert.ok(Date.now() - downStarted < 160);
+  assert.ok(Date.now() - downStarted < 250);
   assert.equal(downWorkspace.available?.(), false);
+  daemonUp = true;
+  let recoveredOut = '';
+  const recoveredResult = await downSession.exec('echo back', {
+    onData: (chunk) => {
+      recoveredOut += chunk.toString();
+    },
+  });
+  assert.equal(recoveredResult.exitCode, 0);
+  assert.equal(recoveredOut, 'back-online\n');
+  assert.equal(downWorkspace.available?.(), true);
 
   const abortWorkspace = createDockerWorkspace({
     container: 'nod-workspace-daemon-drop',
@@ -3812,6 +3857,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
         child.stderr!.emit('data', 'write EOF\n');
         child.emit('close', 1);
       });
@@ -3829,4 +3875,474 @@ test('docker workspace polls through transient daemon or container restarts with
   await abortWorkspace.dispose();
   await pending;
   assert.ok(Date.now() - started < 1_000);
+});
+
+test('failed workspace exec start fails only that command, keeps sanitized engine errors, and does not block other chats', async (t) => {
+  const spawns: string[] = [];
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-start-fail',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 50,
+    recoveryIntervalMs: 10,
+    spawn: (_command, args) => {
+      const user = args[args.indexOf('--user') + 1]!;
+      spawns.push(user);
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (user.startsWith('100000:')) {
+          child.stdout!.emit(
+            'data',
+            'OCI runtime exec failed: exec failed: unable to start container process: unable to setup user: cannot setuid to unmapped uid 100000 in user namespace: unknown\n',
+          );
+          child.emit('close', 126);
+          return;
+        }
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+        const ok = Buffer.from('main-ok\n').toString('base64');
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: ok })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    },
+  });
+  t.after(() => workspace.dispose());
+  const botSession = workspace.open({
+    threadId: 'thread-bot',
+    workspacePath: '/workspace/thread-bot',
+    signal: new AbortController().signal,
+    bot: { id: '00000000-0000-0000-0000-000000000001', uid: 100_000 },
+  });
+  const mainSession = workspace.open({
+    threadId: 'thread-main',
+    workspacePath: '/workspace/thread-main',
+    signal: new AbortController().signal,
+  });
+
+  await assert.rejects(
+    botSession.exec('echo hi'),
+    (error: unknown) =>
+      error instanceof WorkspaceCommandError &&
+      !error.uncertain &&
+      error.message.includes('cannot setuid to unmapped uid 100000 in user namespace') &&
+      !error.message.includes('invalid response'),
+  );
+  assert.deepEqual(spawns, ['node', '100000:1003']);
+  assert.equal(workspace.available?.(), true);
+
+  let mainOut = '';
+  const mainResult = await mainSession.exec('echo ok', {
+    onData: (chunk) => {
+      mainOut += chunk.toString();
+    },
+  });
+  assert.equal(mainResult.exitCode, 0);
+  assert.equal(mainOut, 'main-ok\n');
+
+  await assert.rejects(
+    runWorkspaceCommand({
+      container: 'nod-workspace-start-fail',
+      threadId: 'thread-main',
+      args: ['echo', 'hi'],
+      spawn: () => {
+        throw new Error('spawn /usr/local/bin/docker ENOENT');
+      },
+    }),
+    (error: unknown) =>
+      error instanceof WorkspaceCommandError &&
+      !error.uncertain &&
+      error.message.includes('ENOENT') &&
+      !error.message.includes('/usr/local/bin/docker'),
+  );
+
+  await assert.rejects(
+    runWorkspaceCommand({
+      container: 'nod-workspace-start-fail',
+      threadId: 'thread-main',
+      args: ['echo', 'hi'],
+      spawn: () => {
+        const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+        child.stdin = new PassThrough() as never;
+        child.stdout = new PassThrough() as never;
+        child.stderr = new PassThrough() as never;
+        child.kill = () => true;
+        setImmediate(() => {
+          child.stdout!.emit(
+            'data',
+            'dial unix /Users/alice/.nod-desktop/f69efc6d2584/nod/ha.sock: connect: connection refused (Bearer sk-ant-1234567890abcdef token=secret123)',
+          );
+          child.emit('close', 1);
+        });
+        return child;
+      },
+    }),
+    (error: unknown) =>
+      error instanceof WorkspaceCommandError &&
+      !error.uncertain &&
+      error.message.includes('connection refused') &&
+      error.message.includes('[path]') &&
+      error.message.includes('Bearer [redacted]') &&
+      error.message.includes('token=[redacted]') &&
+      !error.message.includes('/Users/alice') &&
+      !error.message.includes('sk-ant-1234567890abcdef') &&
+      !error.message.includes('secret123'),
+  );
+
+  const preReadyAbort = new AbortController();
+  const abortStarted = Date.now();
+  const aborting = runWorkspaceCommand({
+    container: 'nod-workspace-start-fail',
+    threadId: 'thread-main',
+    args: ['echo', 'hi'],
+    signal: preReadyAbort.signal,
+    drainTimeoutMs: 5_000,
+    spawn: () => {
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      return child;
+    },
+  });
+  preReadyAbort.abort();
+  await assert.rejects(aborting, { uncertain: false, message: 'Task cancelled.' });
+  assert.ok(Date.now() - abortStarted < 200);
+
+  await assert.rejects(
+    runWorkspaceCommand({
+      container: 'nod-workspace-start-fail',
+      threadId: 'thread-main',
+      args: ['echo', 'hi'],
+      timeoutMs: 10,
+      transportGraceMs: 0,
+      drainTimeoutMs: 5_000,
+      spawn: () => {
+        const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+        child.stdin = new PassThrough() as never;
+        child.stdout = new PassThrough() as never;
+        child.stderr = new PassThrough() as never;
+        child.kill = () => true;
+        return child;
+      },
+    }),
+    (error: unknown) =>
+      error instanceof WorkspaceCommandError &&
+      !error.uncertain &&
+      error.message.includes('timed out waiting for the workspace supervisor'),
+  );
+});
+
+test('fenced workspace recovers automatically via available() background recheck and respects caller aborts during re-probe', async (t) => {
+  let healthy = false;
+  let releaseProbe: (() => void) | undefined;
+  let spawns = 0;
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-auto-recover',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 30,
+    recoveryIntervalMs: 10,
+    probeCooldownMs: 20,
+    spawn: () => {
+      const attempt = ++spawns;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      const finishHealthy = () => {
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
+        child.emit('close', 0);
+      };
+      setImmediate(() => {
+        if (attempt === 1) {
+          child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+          child.stderr!.emit('data', 'write EOF\n');
+          child.emit('close', 1);
+          return;
+        }
+        if (!healthy) {
+          child.stderr!.emit(
+            'data',
+            'Error response from daemon: request returned 502 Bad Gateway for API route and version http://runtime:2375/v1.44/containers/nod-workspace-auto-recover/json\n',
+          );
+          child.emit('close', 1);
+          return;
+        }
+        if (releaseProbe) {
+          const prev = releaseProbe;
+          releaseProbe = () => {
+            prev();
+            finishHealthy();
+          };
+          return;
+        }
+        finishHealthy();
+      });
+      return child;
+    },
+  });
+  t.after(() => workspace.dispose());
+  const session = workspace.open({
+    threadId: 'thread-1',
+    workspacePath: '/workspace/thread-1',
+    signal: new AbortController().signal,
+  });
+
+  await assert.rejects(
+    session.exec('pwd'),
+    (error: unknown) =>
+      error instanceof WorkspaceCommandError &&
+      error.uncertain &&
+      error.message.includes('502 Bad Gateway') &&
+      error.message.includes('[url]') &&
+      !error.message.includes('http://runtime:2375') &&
+      !error.message.includes('Restart Nod before continuing'),
+  );
+  assert.equal(workspace.available?.(), false);
+
+  healthy = true;
+  let probeReleased = false;
+  releaseProbe = () => {
+    probeReleased = true;
+  };
+  const callerAbort = new AbortController();
+  const waitingCaller = session.exec('echo waiter', { signal: callerAbort.signal });
+  const sharedCaller = session.exec('echo shared');
+  await delay(15);
+  callerAbort.abort(new Error('Caller gave up.'));
+  await assert.rejects(waitingCaller, /Caller gave up\./);
+  const done = releaseProbe;
+  releaseProbe = undefined;
+  done?.();
+  assert.equal((await sharedCaller).exitCode, 0);
+  assert.equal(probeReleased, true);
+  assert.equal(workspace.available?.(), true);
+
+  let bgHealthy = false;
+  let bgSpawns = 0;
+  const bgWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-bg-recover',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 30,
+    recoveryIntervalMs: 10,
+    probeCooldownMs: 20,
+    spawn: () => {
+      const attempt = ++bgSpawns;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (attempt === 1) {
+          child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+          child.stderr!.emit('data', 'write EOF\n');
+          child.emit('close', 1);
+          return;
+        }
+        if (!bgHealthy) {
+          child.stderr!.emit('data', 'Error response from daemon: 502 Bad Gateway\n');
+          child.emit('close', 1);
+          return;
+        }
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    },
+  });
+  t.after(() => bgWorkspace.dispose());
+  const bgSession = bgWorkspace.open({
+    threadId: 'thread-2',
+    workspacePath: '/workspace/thread-2',
+    signal: new AbortController().signal,
+  });
+  await assert.rejects(bgSession.exec('pwd'), /502 Bad Gateway/);
+  assert.equal(bgWorkspace.available?.(), false);
+  const spawnsBeforeDownRecheck = bgSpawns;
+  await Promise.all([
+    assert.rejects(bgSession.exec('echo a'), /502 Bad Gateway/),
+    assert.rejects(bgSession.exec('echo b'), /502 Bad Gateway/),
+  ]);
+  assert.equal(bgSpawns, spawnsBeforeDownRecheck + 1);
+  bgHealthy = true;
+  await delay(30);
+  assert.equal(bgWorkspace.available?.(), false);
+  await delay(30);
+  assert.equal(bgWorkspace.available?.(), true);
+});
+
+function fakeSupervisorChild() {
+  const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+  child.stdin = new PassThrough() as never;
+  child.stdout = new PassThrough() as never;
+  child.stderr = new PassThrough() as never;
+  child.kill = () => true;
+  return child;
+}
+
+test('fence recheck stops every uncertain user before reopening and ignores non-HTTP PID 502', async (t) => {
+  let healthy = true;
+  const checkedUsers = new Set<string>();
+  const startedUsers: string[] = [];
+  const children: Array<ReturnType<typeof fakeSupervisorChild>> = [];
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-multi-user',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 40,
+    recoveryIntervalMs: 10,
+    probeCooldownMs: 10,
+    spawn: (_command, args) => {
+      const user = args[args.indexOf('--user') + 1] ?? '';
+      const workdir = args[args.indexOf('--workdir') + 1] ?? '';
+      const child = fakeSupervisorChild();
+      if (workdir === '/var/tmp') {
+        setImmediate(() => {
+          if (!healthy) {
+            child.stderr!.emit('data', 'Error response from daemon: 502 Bad Gateway\n');
+            child.emit('close', 1);
+            return;
+          }
+          checkedUsers.add(user);
+          child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+          child.stdout!.emit(
+            'data',
+            `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`,
+          );
+          child.emit('close', 0);
+        });
+        return child;
+      }
+      startedUsers.push(user);
+      setImmediate(() => {
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+        if (healthy) {
+          child.stdout!.emit(
+            'data',
+            `${JSON.stringify({ type: 'stdout', data: Buffer.from('reopened\n').toString('base64') })}\n`,
+          );
+          child.stdout!.emit(
+            'data',
+            `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`,
+          );
+          child.emit('close', 0);
+          return;
+        }
+        children.push(child);
+        if (children.length === 2) {
+          for (const running of children) {
+            running.stderr!.emit('data', 'write EOF\n');
+            running.emit('close', 1);
+          }
+        }
+      });
+      return child;
+    },
+  });
+  t.after(() => workspace.dispose());
+  const mainSession = workspace.open({
+    threadId: 'thread-main',
+    workspacePath: '/workspace/thread-main',
+    signal: new AbortController().signal,
+  });
+  const botSession = workspace.open({
+    threadId: 'thread-bot',
+    workspacePath: '/workspace/thread-bot',
+    signal: new AbortController().signal,
+    bot: { id: '00000000-0000-0000-0000-000000000002', uid: 100001 },
+  });
+  await botSession.exec('true');
+  healthy = false;
+  startedUsers.length = 0;
+  children.length = 0;
+  await Promise.all([
+    assert.rejects(mainSession.exec('sleep 5'), /502 Bad Gateway/),
+    assert.rejects(botSession.exec('sleep 5'), /502 Bad Gateway/),
+  ]);
+  assert.deepEqual(startedUsers.sort(), ['100001:1003', 'node']);
+  assert.equal(workspace.available?.(), false);
+  healthy = true;
+  let output = '';
+  const result = await mainSession.exec('echo reopened', {
+    onData: (chunk) => {
+      output += chunk.toString();
+    },
+  });
+  assert.equal(result.exitCode, 0);
+  assert.equal(output.trim(), 'reopened');
+  assert.deepEqual([...checkedUsers].sort(), ['100001:1003', 'node']);
+
+  let pidAttempt = 0;
+  const pidWorkspace = createDockerWorkspace({
+    container: 'nod-workspace-pid-502',
+    workspaceRoot: '/workspace',
+    recoveryTimeoutMs: 40,
+    recoveryIntervalMs: 10,
+    spawn: () => {
+      const attempt = ++pidAttempt;
+      const child = fakeSupervisorChild();
+      setImmediate(() => {
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'ready' })}\n`);
+        if (attempt === 1) {
+          child.stderr!.emit('data', 'write EOF\n');
+          child.emit('close', 1);
+          return;
+        }
+        child.stdout!.emit(
+          'data',
+          `${JSON.stringify({ type: 'stderr', data: Buffer.from('Nod could not stop process 502: Operation not permitted.\n').toString('base64') })}\n`,
+        );
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 1, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      return child;
+    },
+  });
+  t.after(() => pidWorkspace.dispose());
+  const pidSession = pidWorkspace.open({
+    threadId: 'thread-pid',
+    workspacePath: '/workspace/thread-pid',
+    signal: new AbortController().signal,
+  });
+  await assert.rejects(
+    pidSession.exec('pwd'),
+    /Nod could not stop process 502: Operation not permitted\. Restart Nod before continuing\./,
+  );
+  assert.equal(pidAttempt, 2);
+});
+
+test('start timeout keeps timeout reason alongside engine output and keeps tail of long errors', async () => {
+  await assert.rejects(
+    runWorkspaceCommand({
+      container: 'nod-workspace-timeout',
+      threadId: 'thread-timeout',
+      args: ['echo', 'hi'],
+      timeoutMs: 1,
+      transportGraceMs: 0,
+      spawn: () => {
+        const child = fakeSupervisorChild();
+        setImmediate(() => {
+          child.stderr!.emit(
+            'data',
+            `${'warning '.repeat(80)}Cannot connect to the Docker daemon\n`,
+          );
+        });
+        return child;
+      },
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceCommandError);
+      assert.equal(error.uncertain, false);
+      assert.match(error.message, /timed out waiting for the workspace supervisor/);
+      assert.match(error.message, /Cannot connect to the Docker daemon/);
+      return true;
+    },
+  );
 });
