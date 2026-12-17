@@ -4763,7 +4763,7 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.deepEqual(sharedFileRun.replies, []);
 });
 
-test('a silent scheduled run never sends a placeholder-only reply and is asked to record its observation', async () => {
+test('a scheduled run never sends a placeholder-only reply', async () => {
   for (const nudge of ['repeat', 'fail'] as const) {
     let prompts = 0;
     const run = await fixture(
@@ -4778,8 +4778,8 @@ test('a silent scheduled run never sends a placeholder-only reply and is asked t
           });
           return;
         }
-        emit({ type: 'text_delta', text: '\u23f3' });
-        emit({ type: 'final', text: ' \u23f3 ' });
+        emit({ type: 'text_delta', text: '⏳' });
+        emit({ type: 'final', text: ' ⏳ ' });
         emit({ type: 'message_end', status: 'succeeded' });
       },
       { background: true, scheduledRun: true },
@@ -4789,30 +4789,50 @@ test('a silent scheduled run never sends a placeholder-only reply and is asked t
     assert.deepEqual(run.replies, []);
   }
 
-  let observedPrompts = 0;
-  const observed = await fixture(
-    async (tools, emit, _options, request) => {
-      observedPrompts++;
-      if (observedPrompts === 2) {
-        assert.match(request, /schedule_record_observation/);
-        await call(tools, 'nod', {
-          action: 'schedule_record_observation',
-          args: {
-            status: 'verified',
-            sourceUrl: 'https://example.test/status',
-            value: 'ok',
-            summary: 'Synthetic status check succeeded.',
-          },
-        });
-      }
+  const sent = await fixture(
+    async (tools, emit) => {
+      await call(tools, 'send_message', { text: '⏳' });
       emit({ type: 'message_start' });
-      emit({ type: 'final', text: '\u23f3' });
+      emit({ type: 'final', text: 'NO_REPLY' });
       emit({ type: 'message_end', status: 'succeeded' });
     },
     { background: true, scheduledRun: true },
   );
-  assert.equal(observedPrompts, 2);
-  assert.deepEqual(observed.replies, []);
+  assert.equal(sent.result.status, 'succeeded');
+  assert.deepEqual(sent.replies, []);
+
+  const task = await taskFixture(
+    async (_tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '⏳' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(task.result.status, 'succeeded');
+  assert.deepEqual(task.replies, []);
+  assert.equal(task.result.result, undefined);
+
+  const alert = 'Alert: the synthetic price dropped to 50 EUR.';
+  let alertPrompts = 0;
+  const alerted = await fixture(
+    async (_tools, emit) => {
+      alertPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: alertPrompts === 1 ? alert : '⏳' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(alertPrompts, 2);
+  assert.deepEqual(alerted.replies, [alert]);
+
+  const owner = await fixture(async (tools, emit) => {
+    await call(tools, 'send_message', { text: '\u{1f44d}' });
+    emit({ type: 'message_start' });
+    emit({ type: 'message_end', status: 'succeeded' });
+  });
+  assert.deepEqual(owner.replies, ['\u{1f44d}']);
 });
 
 describe('memory evidence resend', () => {
