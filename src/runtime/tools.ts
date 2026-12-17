@@ -1698,7 +1698,7 @@ export function nodTools(
         return {
           ...delivery,
           message:
-            'Not sent: a scheduled message needs words, not only symbols. Write it in words if the owner needs it; otherwise finish with no additional text.',
+            'Not sent: a scheduled message needs words, not only symbols. If the owner needs it, call send_message again with the message in words; otherwise finish with no additional text.',
         };
       const outcome = {
         none: 'The text answer is already visible to the owner.',

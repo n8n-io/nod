@@ -4801,6 +4801,18 @@ test('a scheduled run never sends a placeholder-only reply', async () => {
   assert.equal(sent.result.status, 'succeeded');
   assert.deepEqual(sent.replies, []);
 
+  const digest = 'Synthetic digest: two new invoices arrived.';
+  const reworded = await fixture(
+    async (tools, emit) => {
+      await call(tools, 'send_message', { text: '\u{1f4cb}' });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: digest });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.deepEqual(reworded.replies, [digest]);
+
   const task = await taskFixture(
     async (_tools, emit) => {
       emit({ type: 'message_start' });
