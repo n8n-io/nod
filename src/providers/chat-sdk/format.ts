@@ -106,9 +106,17 @@ function render(root: Root, syntax: Syntax, source?: string) {
           node.type === 'image'
             ? syntax.text(label)
             : inline(node.children as Node[], new Set([...open, 'link']));
+        const bareWww =
+          node.type === 'link' &&
+          /^www\./i.test(label) &&
+          node.url === `http://${label}` &&
+          source !== undefined &&
+          (!node.position ||
+            source.slice(node.position.start.offset, node.position.end.offset) === label);
         if (
           !/^(?:https?|mailto|tel):/i.test(node.url) ||
-          [label, `mailto:${label}`].includes(node.url)
+          [label, `mailto:${label}`].includes(node.url) ||
+          bareWww
         )
           return rendered;
         return syntax.link(rendered, node.url);
