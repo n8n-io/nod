@@ -1102,7 +1102,7 @@ function bind<P extends TSchema>(
 function pageKey(url: string) {
   try {
     const page = new URL(url);
-    return `${page.origin}${page.pathname}`;
+    return `${page.origin}${page.pathname}${page.search}${page.hash}`;
   } catch {
     return url;
   }
@@ -1120,6 +1120,15 @@ const inputRoles = new Set([
   'spinbutton',
   'listbox',
   'option',
+]);
+
+const activating = new Set([
+  ...inputRoles,
+  'button',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'treeitem',
 ]);
 
 const commits = (step: BrowserAction) =>
@@ -1412,7 +1421,8 @@ export function nodTools(
       step.action === 'upload' ? { action: 'click', selector: step.selector } : step,
     );
     checkSignal.throwIfAborted();
-    const control = page.controls?.length === 1 ? page.controls[0]! : undefined;
+    const [first, ...wrappers] = page.controls ?? [];
+    const control = wrappers.some((wrapper) => activating.has(wrapper.role)) ? undefined : first;
     const choice =
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
