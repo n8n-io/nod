@@ -90,19 +90,18 @@ async function checkResponsiveness(pid, started, result, signal, startup, limit)
   });
   try {
     const code = await closed;
-    if (probe.killed && received !== undefined) gaps.push(Math.round(performance.now() - received));
+    const stalled = probe.killed && received !== undefined;
+    if (stalled) gaps.push(Math.round(performance.now() - received));
     gaps.sort((a, b) => a - b);
     metrics.p95GapMs = gaps[Math.ceil(gaps.length * 0.95) - 1] ?? 0;
     metrics.maxGapMs = gaps.at(-1) ?? 0;
     const failure = stderr.trim();
+    const timeoutMessage = stalled
+      ? `The Windows UI Automation probe timed out after ${metrics.maxGapMs} ms without a response (${metrics.samples} samples)`
+      : 'The Windows UI Automation probe timed out';
+    assert.ok(!probe.killed, failure ? `${timeoutMessage}: ${failure}` : `${timeoutMessage}.`);
     assert.ok(metrics.maxGapMs <= 2000, `Nod stalled for ${metrics.maxGapMs} ms.`);
-    assert.ok(
-      !probe.killed,
-      failure
-        ? `The Windows UI Automation probe timed out: ${failure}`
-        : 'The Windows UI Automation probe timed out.',
-    );
-    assert.notEqual(code, 2, 'Nod closed before search was available.');
+    assert.notEqual(code, 2, 'Nod closed during the responsiveness check.');
     assert.notEqual(code, 3, 'Nod search lost focus before keyboard input.');
     assert.equal(
       code,
