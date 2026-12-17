@@ -3,9 +3,10 @@ import type { Pool } from 'pg';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import type { RuntimeContext } from '../ports/agent.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
+import { localCalendarDate } from '../shared/date-locale.ts';
 import type { MemoryService } from './memory.ts';
 import { createHistorySearch } from './history.ts';
-import { unsafe } from './memory-tree.ts';
+import { noteActiveOn, unsafe } from './memory-tree.ts';
 
 const planSchema = z.object({
   mode: z.enum(['none', 'personalize', 'recall', 'aggregate']),
@@ -78,10 +79,8 @@ export function createMemoryRecall(options: {
     )
       return;
     const view = await options.memory.view();
-    const today = new Date().toISOString().slice(0, 10);
-    const notes = view.notes.filter(
-      (note) => (!note.expires || note.expires >= today) && !unsafe(note.text),
-    );
+    const today = localCalendarDate(new Date(), context.timeZone);
+    const notes = view.notes.filter((note) => noteActiveOn(note, today) && !unsafe(note.text));
     const request = selectionText(context.prompt, 4_000);
     const recent = context.history
       .filter((message) => message.role === 'user' && !unsafe(message.text))
@@ -114,7 +113,9 @@ export function createMemoryRecall(options: {
       ? parsed.data
       : {
           mode: 'recall' as const,
-          paths: (await options.memory.find({ query: context.prompt })).map((note) => note.path),
+          paths: (await options.memory.find({ query: context.prompt }, today)).map(
+            (note) => note.path,
+          ),
           queries: [],
         };
     if (plan.mode === 'none') return;

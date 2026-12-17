@@ -181,6 +181,10 @@ export const isEmpty = (tree: Tree) =>
   !tree.skillArchive.length;
 
 export const pathOf = (entry: { area: Area; slug: string }) => `${entry.area}/${entry.slug}`;
+
+export function noteActiveOn(note: { expires?: string | null }, date: string) {
+  return !note.expires || note.expires >= date;
+}
 const bySlug = (a: Entry, b: Entry) => a.slug.localeCompare(b.slug);
 export const locate = (tree: Tree, target: string) =>
   tree.entries.find((entry) => pathOf(entry) === target);
