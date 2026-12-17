@@ -1313,8 +1313,13 @@ test(
       assert.match(telegram()?.error ?? '', /HTTP 409/);
       pollFailure = false;
       await waitFor(() => Boolean(waiting));
+      let recovered = false;
+      void input().then(() => {
+        recovered = true;
+      });
       release();
       await waitFor(() => telegram()?.available === true);
+      assert.ok(recovered);
       assert.equal(telegram()?.error, undefined);
       await transport.poll!(async () => assert.fail('An accepted update was repeated.'));
     } finally {
@@ -2918,11 +2923,13 @@ test(
   'reset and revocation during the send transition prevent a provider attempt',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 15000 },
   async (t) => {
-    for (const change of ['reset', 'replace'])
+    for (const change of ['reset', 'replace', 'offline', 'offline confirmation'])
       await t.test(change, async (t) => {
         const { pool, threadId, posts, receive, turnOf, reply, create, transport } =
           await outboxFixture(t);
-        const channels = await create();
+        const channels = await create({
+          isRetirableScheduleConfirmation: async () => change === 'offline confirmation',
+        });
         const blocker = await pool.connect();
         const lockId = (randomBytes(4).readUInt32BE(0) % 2147483646) + 1;
         try {
@@ -2953,14 +2960,32 @@ test(
             await sleep(10);
           }
           assert.equal(waiting, true);
+          if (change.startsWith('offline')) transport.channels[0].available = false;
           const changed =
             change === 'reset'
               ? pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [threadId])
-              : channels.replaceTransport({ ...transport, channels: [] });
+              : change === 'replace'
+                ? channels.replaceTransport({ ...transport, channels: [] })
+                : undefined;
           if (change === 'reset') await changed;
           await blocker.query('SELECT pg_advisory_unlock($1)', [lockId]);
           await Promise.all([draining, changed]);
           assert.deepEqual(posts, []);
+          if (change.startsWith('offline')) {
+            assert.deepEqual(
+              (
+                await pool.query('SELECT state,claim_id FROM channel_outbox WHERE message_id=$1', [
+                  messageId,
+                ])
+              ).rows[0],
+              { state: 'pending', claim_id: null },
+            );
+            transport.channels[0].available = true;
+            await channels.drain();
+            await channels.drain();
+            assert.deepEqual(posts, [{ threadId: 'chat-transition', text: 'Prepared reply' }]);
+            return;
+          }
           assert.deepEqual(
             (
               await pool.query('SELECT state,reason FROM channel_outbox WHERE message_id=$1', [

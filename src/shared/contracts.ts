@@ -377,6 +377,7 @@ export interface Schedule {
   runAt: string | null;
   timeZone: string;
   enabled: boolean;
+  needsInstruction?: boolean;
   revision: number;
   nextRun: string | null;
   lastRun: ScheduleRun | null;

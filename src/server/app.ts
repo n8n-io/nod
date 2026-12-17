@@ -1287,6 +1287,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
     return { versions };
   });
+  app.put<{ Params: { id: string } }>('/api/artifacts/:id', async (request) => {
+    const file = await request.file();
+    if (!file) throw Object.assign(new Error('Choose a file to save.'), { statusCode: 400 });
+    const saved = await artifacts.saveArtifactVersion(request.params.id, await file.toBuffer());
+    refresh();
+    return saved;
+  });
   app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
     if (!(await artifacts.deleteArtifact(request.params.id)))
       return reply.code(404).send({ error: 'Artifact not found.' });

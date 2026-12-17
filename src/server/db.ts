@@ -1,6 +1,7 @@
 import { logFailure } from './failure-log.ts';
 import pg from 'pg';
 import { databaseUrl, ownerId } from './config.ts';
+import { createTimeZoneFunction } from './preferences.ts';
 import { locksTable } from './locks.ts';
 import { transaction } from './transaction.ts';
 
@@ -68,6 +69,7 @@ export async function initializeDatabase() {
     throw new Error('Run pnpm run dev to configure the local database, or set DATABASE_URL.');
   await pool.query(`
     ${locksTable};
+    ${createTimeZoneFunction}
     CREATE TABLE IF NOT EXISTS threads (
       id uuid PRIMARY KEY, owner_id text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),

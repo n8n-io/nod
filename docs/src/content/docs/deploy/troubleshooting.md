@@ -127,7 +127,7 @@ On macOS, unlock your Mac keychain, then quit and reopen Nod. On Windows, sign i
 
 On a Mac, the message says how much free space Nod needs and how much more to free. Nod needs room for the extracted runtime plus 512 MiB. Free that space, then retry. Your conversations and settings are kept.
 
-On Windows, the message reads "Nod needs more free disk space to prepare its private computer." Allow at least 20 GB, then select **Try again**.
+On Windows, allow at least 20 GB, then select **Try again**. For a new private computer, you can select **Choose folder** to use another drive. Nod can unpack the image on that drive if the profile drive has space for the download but cannot hold the unpacked image. If setup stops, Nod removes its temporary image before the next space check. During an update, Nod checks the drive that holds the existing computer.
 
 ### Setup fails or stops partway
 
@@ -157,7 +157,7 @@ If setup needs more disk space, select a folder on another drive or free space. 
 
 On a Mac, setup keeps runtime files that passed their checks, even if a later download fails. **Try again** checks and reuses those files. It does not remove a verified image while the private computer loads it.
 
-On a Mac, Nod starts PostgreSQL with a fixed locale. After an interrupted shutdown, Nod checks the identity of the database folder before it stops the old server. This also works if two paths lead to the same folder. If another process has the old process ID, Nod can clear a stale lock when the port refuses the connection. If a different server rejects the password, Nod clears the lock only if it predates the last system start.
+On a Mac, Nod starts PostgreSQL with a fixed locale. After an interrupted shutdown, Nod checks the identity of the database folder before it stops the old server. This also works if two paths lead to the same folder. If another process has the old process ID, Nod can clear a stale lock when the port refuses the connection. If a different server rejects the password, Nod clears the lock only if it predates the last system start. This also covers a lock left during database startup or shutdown before the computer restarted.
 
 Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), finding its bundled database files (`NOD_DATABASE_RUNTIME_MISSING`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). On Windows, `NOD_DATABASE_RUNTIME_MISSING` names the missing files in `resources\engine\postgres\bin`; reinstall Nod or check whether security software quarantined files in the Nod folder. A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
 

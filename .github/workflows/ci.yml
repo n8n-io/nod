@@ -382,7 +382,7 @@ jobs:
       - name: Check local file rules on Windows
         run: pnpm exec tsx --test --test-name-pattern="local file rules" tests/sandbox.test.ts
       - name: Fetch the pinned PostgreSQL build for Windows
-        run: node desktop/scripts/postgres-binaries.mjs
+        run: node desktop/scripts/postgres-binaries.mjs --windows-runtime
       - name: Check the host database on Windows
         run: pnpm exec tsx --test tests/desktop-database.test.ts
       - name: Execute the PowerShell installer fixtures

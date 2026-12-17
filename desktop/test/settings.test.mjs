@@ -47,7 +47,7 @@ import { createChatReadCursorStore } from '../main/chat-read-cursors.mjs';
 import { createComputerHelper } from '../main/computer-helper.mjs';
 import { createReadinessNotice, createUnreadBadge, isQuietTime } from '../main/notifications.mjs';
 import { saveArtifactDownload } from '../main/downloads.mjs';
-import { createArtifactFiles } from '../main/artifact-files.mjs';
+import { createArtifactFiles, openArtifactFile } from '../main/artifact-files.mjs';
 import {
   computerNeedsReset,
   createDesktopLifecycle,
@@ -905,6 +905,7 @@ async function runningDesktop(
     createComputerHelper: () => ({ request: async () => ({}), cancel: async () => {} }),
     createComputerOverlay: () => ({}),
     createArtifactFiles: createFiles,
+    openArtifactFile,
     saveArtifactDownload,
     createReadinessNotice,
     createUnreadBadge,
@@ -7161,6 +7162,21 @@ app.whenReady().then(async () => {
       ],
       windowsEnvironment(),
     );
+    await execute(
+      powershell,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference = 'Stop'
+$folder = Get-Item -LiteralPath $env:NOD_STORAGE_TEST_PROFILE
+$owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl = $folder.GetAccessControl()
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($owner, 'TakeOwnership', 'Deny')))
+$folder.SetAccessControl($acl)`,
+      ],
+      { ...windowsEnvironment(), NOD_STORAGE_TEST_PROFILE: profile },
+    );
     await protectWindowsProfile(profile, engineRoot);
     const restarted = await run('read');
     assert.deepEqual(restarted, first);
@@ -10617,7 +10633,8 @@ test('native readiness notification follows the engine without waiting for the c
 });
 
 test('artifact exports keep owned bytes, safe names, separate saves and restricted opening, and remove failed downloads', async () => {
-  const { createArtifactFiles, canOpenArtifact } = await import('../main/artifact-files.mjs');
+  const { createArtifactFiles, canOpenArtifact, openArtifactFile } =
+    await import('../main/artifact-files.mjs');
   const root = await mkdtemp(join(tmpdir(), 'nod-artifact-contract-'));
   let requests = 0;
   let filename = '../report.pdf';
@@ -10650,8 +10667,53 @@ test('artifact exports keep owned bytes, safe names, separate saves and restrict
     );
     await assert.rejects(files.prepare('../../private'), /unavailable/);
     assert.equal(canOpenArtifact(first), true);
+    assert.equal(canOpenArtifact({ name: 'notes.md', type: 'text/markdown' }), true);
+    assert.equal(
+      canOpenArtifact({ name: 'notes.md', type: 'text/x-markdown; charset=utf-8' }),
+      true,
+    );
+    assert.equal(canOpenArtifact({ name: 'notes.md', type: 'text/plain' }), true);
+    assert.equal(
+      canOpenArtifact({ name: 'notes.markdown', type: 'application/octet-stream' }),
+      true,
+    );
+    assert.equal(canOpenArtifact({ name: 'notes.md', type: '' }), true);
+    assert.equal(canOpenArtifact({ name: null, type: 'text/markdown' }), false);
+    assert.equal(canOpenArtifact({ name: 'script.sh', type: 'text/plain' }), false);
     assert.equal(canOpenArtifact({ name: 'report.desktop', type: 'application/pdf' }), false);
     assert.equal(canOpenArtifact({ name: 'report.pdf', type: 'text/html' }), false);
+    const fallbackPaths = [];
+    await openArtifactFile(
+      { path: '/tmp/notes.md', name: 'notes.md', type: 'text/markdown' },
+      {
+        platform: 'darwin',
+        openPath: async () => 'No application knows how to open /tmp/notes.md',
+        openText: async (path) => {
+          fallbackPaths.push(path);
+        },
+      },
+    );
+    assert.deepEqual(fallbackPaths, ['/tmp/notes.md']);
+    await assert.rejects(
+      openArtifactFile(
+        { path: '/tmp/notes.md', name: 'notes.md', type: 'text/markdown' },
+        {
+          platform: 'darwin',
+          openPath: async () => 'No application knows how to open /tmp/notes.md',
+          openText: async () => {
+            throw new Error('TextEdit missing');
+          },
+        },
+      ),
+      /No application knows how to open/,
+    );
+    await assert.rejects(
+      openArtifactFile(
+        { path: '/tmp/report.desktop', name: 'report.desktop', type: 'application/pdf' },
+        { openPath: async () => '' },
+      ),
+      /Save this file and open it from Downloads/,
+    );
     filename = 'report:Q4?.pdf';
     assert.equal((await files.prepare(randomUUID())).name, 'report_Q4_.pdf');
     filename = 'CON.pdf';
@@ -13304,13 +13366,13 @@ test(
   },
 );
 
-test('Windows update resumes when a server ignores ranges and rejects corrupt saved bytes', async (t) => {
-  for (const response of ['full', 'wrong-range', 'corrupt-prefix']) {
+test('Windows update replaces a damaged prefix when the server sends the full installer', async (t) => {
+  for (const response of ['full', 'wrong-range', 'corrupt-prefix', 'corrupt-range']) {
     const f = await updateDownloadFixture(t);
     await mkdir(f.target, { recursive: true });
     const path = join(f.target, f.candidate.installer.file);
     const bytes = f.bytes[f.candidate.installer.file];
-    await writeFile(path, response === 'corrupt-prefix' ? Buffer.alloc(7) : bytes.subarray(0, 7));
+    await writeFile(path, response.startsWith('corrupt') ? Buffer.alloc(7) : bytes.subarray(0, 7));
     let calls = 0;
     const operation = stageWindowsUpdate(f.candidate, {
       ...f.options,
@@ -13318,6 +13380,11 @@ test('Windows update resumes when a server ignores ranges and rejects corrupt sa
       fetch: (_url, { headers }) => {
         calls++;
         assert.equal(headers.range, calls === 1 ? 'bytes=7-' : undefined);
+        if (response === 'corrupt-range')
+          return new Response(bytes.subarray(7), {
+            status: 206,
+            headers: { 'content-range': `bytes 7-${bytes.length - 1}/${bytes.length}` },
+          });
         if (response === 'wrong-range' && calls === 1)
           return new Response(bytes.subarray(8), {
             status: 206,
@@ -13326,11 +13393,12 @@ test('Windows update resumes when a server ignores ranges and rejects corrupt sa
         return new Response(bytes);
       },
     });
-    if (response === 'corrupt-prefix') {
+    if (response === 'corrupt-range') {
       await assert.rejects(operation, /integrity check/);
       await assert.rejects(stat(path), { code: 'ENOENT' });
-      await stageWindowsUpdate(f.candidate, { ...f.options, includeRuntime: false });
-    } else await operation;
+      continue;
+    }
+    await operation;
     assert.deepEqual(await readFile(path), bytes);
     assert.equal(calls, response === 'wrong-range' ? 2 : 1);
   }

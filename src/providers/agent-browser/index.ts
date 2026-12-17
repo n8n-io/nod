@@ -1384,7 +1384,7 @@ export function createAgentBrowserComputer(options: {
             });
           await command(
             state,
-            { action: 'navigate', url: url.href },
+            { action: 'navigate', url: url.href, waitUntil: 'domcontentloaded' },
             { signal, readOnly: mode?.reopen },
           );
           state.saved.navigationFailed = false;

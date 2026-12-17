@@ -498,7 +498,12 @@ export function createAgentRuntime(dependencies: {
     let checkInStopped = false;
     const overBudget = () =>
       context.checkIn !== undefined && checkInSpent >= context.checkIn.budgetUsd;
+    const isProgressEvent = (event: AgentEvent) =>
+      event.type === 'provider_usage'
+        ? event.usage.operation === 'compaction'
+        : event.type !== 'model_usage' && event.type !== 'error';
     const countUsage = (event: AgentEvent) => {
+      if (isProgressEvent(event)) context.progress?.();
       const usage =
         event.type === 'model_usage'
           ? event
@@ -924,7 +929,11 @@ export function createAgentRuntime(dependencies: {
             throw new Error(
               'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
             );
-          const output = await untilAborted(nestedCalls.run(nested, execute), signal);
+          const runNested = () => untilAborted(nestedCalls.run(nested, execute), signal);
+          const output =
+            (name === 'bash' || name === 'apps') && context.holdProgress
+              ? await context.holdProgress(runNested)
+              : await runNested();
           signal.throwIfAborted();
           if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);

@@ -232,6 +232,8 @@ export interface RuntimeContext {
     | { result: unknown }
   >;
   delta(text: string, streamId?: string, done?: boolean): void;
+  progress?(): void;
+  holdProgress?<T>(work: () => Promise<T>): Promise<T>;
   publish(path: string, name?: string, artifact?: string): Promise<Artifact>;
   readAudio?(audio: AgentAudio, signal: AbortSignal): Promise<Uint8Array>;
   readAttachment?(

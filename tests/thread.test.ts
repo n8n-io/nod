@@ -4406,55 +4406,103 @@ test(
           const previousObserver = inspectObserver;
           const scheduleRuntime = createAgentRuntime({
             agent: {
-              open: async (input) => ({
-                resumed: false,
-                abort() {},
-                dispose() {},
-                async prompt(instruction) {
-                  if (
-                    instruction.includes('plain-text-briefing-fixture') ||
-                    instruction.includes('quiet-watch-schedule-fixture')
-                  ) {
-                    await input.tools
-                      .find((tool) => tool.name === 'task')!
-                      .execute({
-                        action: 'start',
-                        title: 'Scheduled check',
-                        message: 'Checking for updates.',
-                        doneWhen: 'The scheduled check is complete.',
+              open: async (input) => {
+                const sessionAbort = new AbortController();
+                return {
+                  resumed: false,
+                  abort() {
+                    sessionAbort.abort();
+                  },
+                  dispose() {},
+                  async prompt(instruction) {
+                    if (instruction.includes('cache-warm-stalled-fixture')) {
+                      for (let step = 0; step < 8; step++) {
+                        await delay(50, undefined, { signal: sessionAbort.signal });
+                        input.onEvent({
+                          type: 'provider_usage',
+                          usage: {
+                            id: randomUUID(),
+                            category: 'agent',
+                            operation: 'cache_warm',
+                            provider: 'openai',
+                            model: 'gpt-5',
+                            status: 'succeeded',
+                            durationMs: 10,
+                            inputTokens: 10,
+                            outputTokens: 0,
+                            cacheReadTokens: 10,
+                            cacheWriteTokens: 0,
+                            costUsd: 0,
+                            pricing: 'sdk_estimate',
+                          },
+                        });
+                      }
+                      input.onEvent({ type: 'message_start' });
+                      input.onEvent({ type: 'final', text: 'Should not finish.' });
+                      input.onEvent({ type: 'message_end', status: 'succeeded' });
+                      return;
+                    }
+                    if (instruction.includes('bounded-bash-long-fixture')) {
+                      await input.runTool('bash', { command: 'sleep 1' }, async (toolSignal) => {
+                        await delay(300, undefined, { signal: toolSignal ?? sessionAbort.signal });
+                        return { content: [{ type: 'text', text: 'done' }] };
                       });
-                  }
-                  if (instruction.includes('plain-text-briefing-fixture')) {
+                      await input.tools
+                        .find((tool) => tool.name === 'send_message')!
+                        .execute({
+                          intent: 'final',
+                          text: 'Synthetic bounded bash finished.',
+                        });
+                      input.onEvent({ type: 'message_start' });
+                      input.onEvent({ type: 'final', text: 'Synthetic bounded bash finished.' });
+                      input.onEvent({ type: 'message_end', status: 'succeeded' });
+                      return;
+                    }
+                    if (
+                      instruction.includes('plain-text-briefing-fixture') ||
+                      instruction.includes('quiet-watch-schedule-fixture')
+                    ) {
+                      await input.tools
+                        .find((tool) => tool.name === 'task')!
+                        .execute({
+                          action: 'start',
+                          title: 'Scheduled check',
+                          message: 'Checking for updates.',
+                          doneWhen: 'The scheduled check is complete.',
+                        });
+                    }
+                    if (instruction.includes('plain-text-briefing-fixture')) {
+                      input.onEvent({ type: 'message_start' });
+                      input.onEvent({
+                        type: 'text_delta',
+                        text: 'Synthetic morning briefing: two items due today.',
+                      });
+                      input.onEvent({
+                        type: 'final',
+                        text: 'Synthetic morning briefing: two items due today.',
+                      });
+                      input.onEvent({ type: 'message_end', status: 'succeeded' });
+                      return;
+                    }
+                    if (instruction.includes('You ended this scheduled run with plain text')) {
+                      input.onEvent({ type: 'message_start' });
+                      input.onEvent({
+                        type: 'text_delta',
+                        text: 'Synthetic morning briefing: two items due today.',
+                      });
+                      input.onEvent({
+                        type: 'final',
+                        text: 'Synthetic morning briefing: two items due today.',
+                      });
+                      input.onEvent({ type: 'message_end', status: 'succeeded' });
+                      return;
+                    }
                     input.onEvent({ type: 'message_start' });
-                    input.onEvent({
-                      type: 'text_delta',
-                      text: 'Synthetic morning briefing: two items due today.',
-                    });
-                    input.onEvent({
-                      type: 'final',
-                      text: 'Synthetic morning briefing: two items due today.',
-                    });
+                    input.onEvent({ type: 'final', text: 'NO_REPLY' });
                     input.onEvent({ type: 'message_end', status: 'succeeded' });
-                    return;
-                  }
-                  if (instruction.includes('You ended this scheduled run with plain text')) {
-                    input.onEvent({ type: 'message_start' });
-                    input.onEvent({
-                      type: 'text_delta',
-                      text: 'Synthetic morning briefing: two items due today.',
-                    });
-                    input.onEvent({
-                      type: 'final',
-                      text: 'Synthetic morning briefing: two items due today.',
-                    });
-                    input.onEvent({ type: 'message_end', status: 'succeeded' });
-                    return;
-                  }
-                  input.onEvent({ type: 'message_start' });
-                  input.onEvent({ type: 'final', text: 'NO_REPLY' });
-                  input.onEvent({ type: 'message_end', status: 'succeeded' });
-                },
-              }),
+                  },
+                };
+              },
               dispose() {},
             },
             computer: fakeComputer(),
@@ -4506,7 +4554,9 @@ test(
           inspectObserver = async (context) => {
             if (
               context.prompt === 'plain-text-briefing-fixture' ||
-              context.prompt === 'quiet-watch-schedule-fixture'
+              context.prompt === 'quiet-watch-schedule-fixture' ||
+              context.prompt === 'cache-warm-stalled-fixture' ||
+              context.prompt === 'bounded-bash-long-fixture'
             ) {
               assert.equal(context.scheduledRun, true);
               return scheduleRuntime.runTurn(context);
@@ -4544,6 +4594,30 @@ test(
               sleepEntered();
               await releaseSleep;
               await context.reply('Synthetic briefing delivered after wake.');
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === 'inactivity-progress-fixture') {
+              for (let step = 0; step < 5; step++) {
+                await delay(70, undefined, { signal: context.signal });
+                context.progress?.();
+              }
+              await context.reply('Synthetic long run finished while making progress.');
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === 'inactivity-ceiling-fixture') {
+              for (let step = 0; step < 10; step++) {
+                await delay(50, undefined, { signal: context.signal });
+                context.progress?.();
+              }
+              await context.reply('Should not pass hard ceiling.');
+              return { status: 'succeeded' };
+            }
+            if (context.prompt === 'inactivity-stalled-fixture') {
+              await new Promise<void>((resolve) => {
+                if (context.signal.aborted) resolve();
+                else context.signal.addEventListener('abort', () => resolve(), { once: true });
+              });
+              context.signal.throwIfAborted();
               return { status: 'succeeded' };
             }
             return undefined;
@@ -4829,6 +4903,93 @@ test(
           await db.pool.query('DELETE FROM turn_events WHERE turn_id=$1', [orphanTurnId]);
           await db.pool.query('DELETE FROM messages WHERE turn_id=$1', [orphanTurnId]);
           await db.pool.query('DELETE FROM turns WHERE id=$1', [orphanTurnId]);
+
+          dependencies.turnInactivityMs = 200;
+          try {
+            const active = await enqueueScheduled(
+              'Active long schedule',
+              'inactivity-progress-fixture',
+            );
+            await waitFor(settled(active.turnId));
+            assert.equal(await turnStatus(active.turnId), 'succeeded');
+            assert.deepEqual(
+              (
+                await db.pool.query(
+                  "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'",
+                  [active.turnId],
+                )
+              ).rows.map((row) => row.text),
+              ['Synthetic long run finished while making progress.'],
+            );
+
+            const stalled = await enqueueScheduled(
+              'Stalled schedule',
+              'inactivity-stalled-fixture',
+            );
+            await waitFor(settled(stalled.turnId));
+            assert.equal(await turnStatus(stalled.turnId), 'failed');
+            assert.equal(
+              (
+                await db.pool.query<{ error: string | null }>(
+                  'SELECT error FROM turns WHERE id=$1',
+                  [stalled.turnId],
+                )
+              ).rows[0]?.error,
+              'This turn made no progress for 30 minutes and was stopped.',
+            );
+
+            const cacheWarmStalled = await enqueueScheduled(
+              'Cache-warm stalled schedule',
+              'cache-warm-stalled-fixture',
+            );
+            await waitFor(settled(cacheWarmStalled.turnId));
+            assert.equal(await turnStatus(cacheWarmStalled.turnId), 'failed');
+            assert.equal(
+              (
+                await db.pool.query<{ error: string | null }>(
+                  'SELECT error FROM turns WHERE id=$1',
+                  [cacheWarmStalled.turnId],
+                )
+              ).rows[0]?.error,
+              'This turn made no progress for 30 minutes and was stopped.',
+            );
+
+            const longBash = await enqueueScheduled(
+              'Long bash schedule',
+              'bounded-bash-long-fixture',
+            );
+            await waitFor(settled(longBash.turnId));
+            assert.equal(await turnStatus(longBash.turnId), 'succeeded');
+            assert.deepEqual(
+              (
+                await db.pool.query(
+                  "SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'",
+                  [longBash.turnId],
+                )
+              ).rows.map((row) => row.text),
+              ['Synthetic bounded bash finished.'],
+            );
+
+            dependencies.turnMaxWallClockMs = 260;
+            const ceiling = await enqueueScheduled(
+              'Ceiling schedule',
+              'inactivity-ceiling-fixture',
+            );
+            await waitFor(settled(ceiling.turnId));
+            assert.equal(await turnStatus(ceiling.turnId), 'failed');
+            assert.equal(
+              (
+                await db.pool.query<{ error: string | null }>(
+                  'SELECT error FROM turns WHERE id=$1',
+                  [ceiling.turnId],
+                )
+              ).rows[0]?.error,
+              'This turn reached its 4-hour runtime limit and was stopped.',
+            );
+          } finally {
+            dependencies.turnInactivityMs = undefined;
+            dependencies.turnMaxWallClockMs = undefined;
+          }
         },
       );
 
@@ -14902,6 +15063,20 @@ test(
           assert.equal(replyRow?.reply_to_message_id, questionMsgId);
         },
       );
+
+      await t.test('a turn that ends during shutdown never wakes the closed queue', async (t) => {
+        let pending = false;
+        beforeRuntimeFailure = async () => {
+          pending = true;
+          await new Promise<void>((resolve) => thread.boss.once('stopped', resolve));
+        };
+        const turn = await thread.submitUserMessage('runtime-failure', []);
+        await waitFor(() => pending);
+        const send = t.mock.method(thread.boss, 'send');
+        await thread.stopThreadWorkers();
+        assert.equal(send.mock.callCount(), 0);
+        assert.equal(runs.filter((run) => run.turnId === turn.turnId).length, 1);
+      });
     } finally {
       for (const resolve of gates.values()) resolve();
       events.off('event', onEvent);
