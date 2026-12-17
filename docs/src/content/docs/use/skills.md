@@ -11,7 +11,7 @@ You can see every skill, add your own, import one from another agent and change 
 
 ## Skills Nod learns
 
-After a task that took several steps or a workaround, Nod writes down how it did it: the steps on that site or app, the gotchas and what to check at the end. You can also ask it to keep the steps at any time. The next time the same job comes up, it follows its own skill instead of working it out again. When a site changes, Nod fixes the skill. Nod saves skills only while **Save new notes** is on in **Settings → Memory**, and not for a task you ask it not to remember.
+After a task that took several steps or a workaround, Nod writes down how it did it: the steps on that site or app, the gotchas and what to check at the end. You can also ask it to keep the steps at any time. The next time the same job comes up, it follows its own skill instead of working it out again. When a site changes, Nod fixes the skill. It also sees how often each skill it wrote was used and whether it keeps failing. If one it wrote is unused, wrong or superseded, Nod can move it to **Disabled** itself; it can't remove a skill you wrote or edited. Nod saves skills only while **Save new notes** is on in **Settings → Memory**, and not for a task you ask it not to remember.
 
 Before a skill is saved, the memory model replaces names, addresses, contact details, order or account numbers, amounts and message content with placeholders. It's a model, so it can miss something; every skill is in **Settings → Skills** for you to check. Because Nod writes them from what it did and read, a web page can shape a skill. A skill never lets Nod act: sending, paying or deleting still goes through the [trust check](/trust/approvals/).
 
@@ -35,7 +35,7 @@ You can also paste a skill in the chat, or send a link to a `SKILL.md` file or a
 
 ## When 40 skills are saved
 
-Nod keeps up to 40 skills. When it needs room, the skill it used least recently moves to **Disabled** in **Settings → Skills**. Skills you wrote or edited never move. Open a skill under **Disabled** and select **Bring back** to use it again, or **Forget** to delete it. When memory reaches its size limit, the oldest disabled skills and let-go notes drop off first. If memory is that full, a skill moved out to make room can drop off at once.
+Nod keeps up to 40 skills. When it needs room, the skill it used least recently moves to **Disabled** in **Settings → Skills**. Skills you wrote or edited never move. Open a skill under **Disabled** and select **Bring back** to use it again, or **Forget** to delete it. When memory reaches its size limit, the oldest disabled skills and let-go notes drop off first. If memory is that full, a skill moved out to make room can drop off at once. Nod can also move one of its own skills it finds unused, wrong or superseded to **Disabled** on its own; you can still select **Bring back** on it.
 
 ## Review and change skills
 
