@@ -146,6 +146,46 @@ test('desktop chrome bridge pairs with real native messaging host process end to
 
     child.kill();
     await assert.rejects(bridge.request({ op: 'tabs' }), /EXTENSION_NOT_CONNECTED/);
+
+    const blockedHost = spawn(process.execPath, [hostScript], {
+      env: {
+        ...process.env,
+        NOD_CHROME_STATE_DIR: stateDir,
+        NOD_CHROME_SOCKET: bridge.socketPath,
+        NOD_CHROME_TOKEN_FILE: bridge.tokenFile,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    await new Promise((resolveExit) => blockedHost.once('exit', () => resolveExit()));
+    assert.equal(bridge.status().connected, false);
+
+    const reconnectResult = await bridge.request({ op: 'connect' });
+    assert.equal(reconnectResult.opened, false);
+    assert.equal(openedUrls.length, 1);
+
+    const reconnectedHost = spawn(process.execPath, [hostScript], {
+      env: {
+        ...process.env,
+        NOD_CHROME_STATE_DIR: stateDir,
+        NOD_CHROME_SOCKET: bridge.socketPath,
+        NOD_CHROME_TOKEN_FILE: bridge.tokenFile,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    reconnectedHost.stdin.write(
+      encodeNativeMessage({
+        type: 'hello',
+        extensionId,
+        version: '0.1.0',
+        profileName: 'Work Chrome',
+      }),
+    );
+    const reconnectDeadline = Date.now() + 3000;
+    while (!bridge.status().connected && Date.now() < reconnectDeadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(bridge.status().connected, true);
+    reconnectedHost.kill();
   } finally {
     await bridge.close();
     rmSync(root, { recursive: true, force: true });

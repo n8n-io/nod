@@ -173,6 +173,7 @@ export function createChromeExtensionBridge(options = {}) {
   }
 
   let activeSocket = null;
+  let disconnectedByNod = false;
   let extensionInfo = {
     connected: false,
     extensionId: null,
@@ -243,6 +244,10 @@ export function createChromeExtensionBridge(options = {}) {
           }
           if (!authenticated) {
             if (parsed?.type !== 'auth' || !tokensMatch(token, parsed.token)) {
+              socket.destroy();
+              return;
+            }
+            if (disconnectedByNod) {
               socket.destroy();
               return;
             }
@@ -338,10 +343,12 @@ export function createChromeExtensionBridge(options = {}) {
     const op = typeof input?.op === 'string' ? input.op : '';
     if (op === 'status') return status();
     if (op === 'connect') {
-      if (typeof openExternal === 'function') {
+      const wasDisconnected = disconnectedByNod;
+      disconnectedByNod = false;
+      if (!wasDisconnected && typeof openExternal === 'function') {
         await openExternal(storeUrl);
       }
-      return { ...status(), opened: true };
+      return { ...status(), opened: !wasDisconnected };
     }
     if (op === 'idle') {
       extensionInfo = { ...extensionInfo, activeTab: null };
@@ -375,6 +382,7 @@ export function createChromeExtensionBridge(options = {}) {
       return { stopped: true, ...status() };
     }
     if (op === 'disconnect') {
+      disconnectedByNod = true;
       const socket = activeSocket;
       if (socket && !socket.destroyed) {
         await sendToExtension({ op: 'disconnect' }, 3000).catch(() => {});

@@ -377,7 +377,6 @@ async function runOp(request) {
   }
   if (op === 'disconnect') {
     stopGeneration += 1;
-    await writeDisconnected(true);
     activeTab = null;
     guardedTabs.clear();
     return { disconnected: true };
