@@ -1102,7 +1102,7 @@ function bind<P extends TSchema>(
 function pageKey(url: string) {
   try {
     const page = new URL(url);
-    return `${page.origin}${page.pathname}${page.search}${page.hash}`;
+    return `${page.origin}${page.pathname}`;
   } catch {
     return url;
   }
@@ -1122,14 +1122,18 @@ const inputRoles = new Set([
   'option',
 ]);
 
-const activating = new Set([
-  ...inputRoles,
-  'button',
-  'menuitem',
-  'menuitemcheckbox',
-  'menuitemradio',
-  'treeitem',
+const areaRoles = new Set([
+  'RootWebArea',
+  'document',
+  'dialog',
+  'alertdialog',
+  'region',
+  'group',
+  'form',
+  'generic',
 ]);
+
+const moves = new Set(['open', 'back', 'forward', 'reload', 'tab_switch']);
 
 const commits = (step: BrowserAction) =>
   ['click', 'press', 'drag', 'accept_dialog', 'evaluate', 'select', 'check', 'uncheck'].includes(
@@ -1352,7 +1356,9 @@ export function nodTools(
     return 'Waiting for the user to sign in.';
   };
   let typedPage = '';
+  let typedAddress = '';
   let typed: string[] = [];
+  let committed = false;
   let pressing = false;
   const differ = createPageDiffer();
   const recordObservation = (
@@ -1362,8 +1368,14 @@ export function nodTools(
   ) => {
     turn.visited(browserId, page.url);
     const key = pageKey(page.url);
-    const same = typedPage === key || !typedPage;
-    if (key !== typedPage) {
+    const address = URL.canParse(page.url) ? new URL(page.url).href : page.url;
+    const left =
+      address !== typedAddress &&
+      (moves.has(step.action) || (committed && !['type', 'fill'].includes(step.action)));
+    committed = false;
+    typedAddress = address;
+    const same = !typedPage || (typedPage === key && !left);
+    if (key !== typedPage || left) {
       typedPage = key;
       typed = [];
     }
@@ -1414,6 +1426,7 @@ export function nodTools(
       }
     | { output: unknown }
   > => {
+    committed = false;
     if (!context.browserStep) return { binding: {} };
     checkSignal.throwIfAborted();
     const page = await computer.currentPage(
@@ -1422,7 +1435,13 @@ export function nodTools(
     );
     checkSignal.throwIfAborted();
     const [first, ...wrappers] = page.controls ?? [];
-    const control = wrappers.some((wrapper) => activating.has(wrapper.role)) ? undefined : first;
+    const control = (
+      step.action === 'press'
+        ? !wrappers.length
+        : wrappers.every((wrapper) => areaRoles.has(wrapper.role))
+    )
+      ? first
+      : undefined;
     const choice =
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
@@ -1450,7 +1469,8 @@ export function nodTools(
       subagent: Boolean(turn.execution.parentRunId),
     });
     checkSignal.throwIfAborted();
-    if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict))
+    if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict)) {
+      committed = true;
       return {
         ...(verdict === 'run' ? {} : { record: verdict.record }),
         binding: {
@@ -1460,6 +1480,7 @@ export function nodTools(
         },
         ...(choice ? { choice } : {}),
       };
+    }
     if (verdict === 'refused')
       throw new Error(
         "This step needs the owner's yes, and a subagent cannot ask. Stop and return it to the parent agent with the website, the control and what it would submit.",
@@ -1473,6 +1494,7 @@ export function nodTools(
     options?: { observe?: boolean; signal?: AbortSignal },
   ): Promise<{ page: BrowserObservation; choice?: string } | { output: unknown }> => {
     const activeSignal = options?.signal ?? signal;
+    committed = false;
     if (step.action === 'evaluate' && context.browserStep)
       try {
         return { page: await computer.act(browserId, { ...step, readOnly: true }, activeSignal) };

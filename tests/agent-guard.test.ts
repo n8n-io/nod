@@ -2804,10 +2804,11 @@ test('links navigate without a check unless they send a known form', async () =>
   assert.deepEqual(seen, ['@form-link', '@button']);
 });
 
-test('a hash-routed draft is checked with only its own typing and named wrappers do not force a check', async () => {
+test('a draft is checked with its own typing across address rewrites and named areas do not force a check', async () => {
   let url = 'https://mail.example.test/mail/u/0/#inbox?compose=first';
   const seen: Array<{ selector?: string; typed: string[] }> = [];
-  const draft = [{ role: 'dialog', name: 'New Message' }];
+  const page = { role: 'RootWebArea', name: 'Inbox - Mail' };
+  const draft = [{ role: 'dialog', name: 'New Message' }, page];
   const controls = new Map([
     ['@body', [{ role: 'textbox', name: 'Message Body' }, ...draft]],
     [
@@ -2822,11 +2823,22 @@ test('a hash-routed draft is checked with only its own typing and named wrappers
       '@inside-button',
       [
         { role: 'textbox', name: 'Quantity' },
+        { role: 'group', name: 'Size' },
         { role: 'button', name: 'Buy' },
       ],
     ],
+    ['@thread', [{ role: 'checkbox', name: '' }, { role: 'row', name: 'Sam, Lunch' }, page]],
+    [
+      '@select',
+      [{ role: 'checkbox', name: 'Select' }, { role: 'region', name: 'Conversations' }, page],
+    ],
+    ['@compose', [{ role: 'button', name: 'Compose' }, page]],
     ['@send', [{ role: 'button', name: 'Send' }, ...draft]],
   ]);
+  const moves: Record<string, string> = {
+    '@compose': 'https://mail.example.test/mail/u/0/#inbox?compose=new',
+    '@send': 'https://mail.example.test/mail/u/0/#inbox',
+  };
   await taskFixture(
     async (tools) => {
       await call(tools, 'browser', { action: 'open', url });
@@ -2836,17 +2848,21 @@ test('a hash-routed draft is checked with only its own typing and named wrappers
         selector: '@body',
         text: 'Old draft line\nOld closing',
       });
-      url = 'https://mail.example.test/mail/u/0/#inbox?compose=second';
+      await call(tools, 'browser', { action: 'click', selector: '@compose' });
       await call(tools, 'browser', { action: 'click', selector: '@body' });
       await call(tools, 'browser', { action: 'click', selector: '@to' });
       await call(tools, 'browser', { action: 'click', selector: '@inside-button' });
+      await call(tools, 'browser', { action: 'click', selector: '@thread' });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'sam@example.test' });
       await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'New subject' });
+      url = 'https://mail.example.test/mail/u/0/#inbox?compose=saved';
       await call(tools, 'browser', {
         action: 'type',
         selector: '@body',
         text: 'Hello Sam,\nSee you tomorrow.',
       });
       await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'press', selector: '@select', key: 'e' });
     },
     {
       browserStep: async ({ step, typed }) => {
@@ -2861,15 +2877,24 @@ test('a hash-routed draft is checked with only its own typing and named wrappers
           url,
           controls: controls.get(step?.selector ?? ''),
         }),
-        act: async () => ({ url, text: 'Synthetic mail' }),
+        act: async (_id, step) => {
+          url = moves[('selector' in step && step.selector) || ''] ?? url;
+          return { url, text: 'Synthetic mail' };
+        },
       }),
     },
   );
   assert.deepEqual(seen, [
     { selector: '@body', typed: ['Old subject'] },
+    { selector: '@compose', typed: ['Old subject', 'Old draft line\nOld closing'] },
     { selector: '@inside-button', typed: [] },
-    { selector: '@body', typed: ['New subject'] },
-    { selector: '@send', typed: ['New subject', 'Hello Sam,\nSee you tomorrow.'] },
+    { selector: '@thread', typed: [] },
+    { selector: '@body', typed: ['sam@example.test', 'New subject'] },
+    {
+      selector: '@send',
+      typed: ['sam@example.test', 'New subject', 'Hello Sam,\nSee you tomorrow.'],
+    },
+    { selector: '@select', typed: [] },
   ]);
 });
 
