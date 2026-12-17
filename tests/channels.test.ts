@@ -4537,7 +4537,15 @@ test(
           assert.equal(mentionEntry.botId, undefined);
 
           await db.pool.query(
-            "UPDATE channel_outbox SET updated_at=now()+interval '1 millisecond' WHERE message_id=$1",
+            "UPDATE channel_inbox SET created_at=created_at - interval '10 seconds' WHERE owner_id=$1 AND state='submitted'",
+            [ownerId],
+          );
+          await db.pool.query(
+            "UPDATE channel_outbox SET updated_at=updated_at - interval '10 seconds' WHERE message_id<>$1",
+            [qBotMsgId],
+          );
+          await db.pool.query(
+            "UPDATE channel_outbox SET updated_at=now() - interval '1 second' WHERE message_id=$1",
             [qBotMsgId],
           );
           await sendInbound('February');
