@@ -61,6 +61,7 @@ import {
 import { createComposioProvider } from '../src/providers/composio/integrations.ts';
 import { createComposioProxy } from '../src/providers/composio/proxy.ts';
 import { logFailure, withFailureLog } from '../src/server/failure-log.ts';
+import { serviceFailureReason } from '../src/server/analytics-connections.ts';
 import { serviceEnvironment } from '../src/providers/process.ts';
 import { createIntegrationIdentityCheckpoint } from '../src/server/integration-identity.ts';
 import { createIntegrationBrowser } from '../src/server/integration-browser.ts';
@@ -13245,12 +13246,22 @@ test('Composio failure envelopes reject with the provider error', async (t) => {
         error: null,
         resultType: 'completed',
       },
-      undefined,
+      401,
     ],
     [
       'GMAIL_FETCH_EMAILS',
       {
         data: { successful: false, code: 500, error: 'Internal vendor error' },
+        error: null,
+        resultType: 'completed',
+      },
+      500,
+    ],
+    ['GMAIL_FETCH_EMAILS', { data: {}, error: 'HTTP 502: Bad gateway', resultType: 'failed' }, 502],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, code: 1001, error: 'Synthetic vendor code' },
         error: null,
         resultType: 'completed',
       },
@@ -13265,6 +13276,24 @@ test('Composio failure envelopes reject with the provider error', async (t) => {
         return true;
       },
     );
+  }
+  for (const [code, reason] of [
+    [401, 'authentication'],
+    [403, 'permission'],
+    [404, 'invalid_request'],
+    [429, 'rate_limited'],
+    [500, 'unavailable'],
+    [502, 'unavailable'],
+  ] as const) {
+    result = {
+      data: { successful: false, error: { code, message: 'Synthetic app failure' } },
+      error: null,
+      resultType: 'completed',
+    };
+    await assert.rejects(session.execute('GMAIL_FETCH_EMAILS', {}, 'fixture-account'), (error) => {
+      assert.equal(serviceFailureReason(error), reason);
+      return true;
+    });
   }
   for (const failure of [
     { error: 'HTTP 403: Permission denied.', data: {} },
@@ -13925,6 +13954,22 @@ test('a refused tool search or app request names the connection service reason a
       );
       return true;
     });
+  for (const [cause, expectedReason] of [
+    [new APIConnectionError({ message: 'synthetic reset' }), 'unavailable'],
+    [new APIConnectionTimeoutError(), 'timeout'],
+  ] as const) {
+    service.reply(() => {
+      throw cause;
+    });
+    for (const request of [
+      () => session.search('GMAIL_FETCH_EMAILS'),
+      () => session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'),
+    ])
+      await assert.rejects(request(), (error: Error & { reason?: string }) => {
+        assert.equal(error.reason, expectedReason);
+        return true;
+      });
+  }
 });
 
 test(

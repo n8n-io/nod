@@ -875,18 +875,23 @@ export function createDefaultAdapters(
   };
 }
 
-function appReadRefusal(error: unknown): { coded: boolean; status: 429 | 503 } | undefined {
-  const refusal = z
+function transientAppFailure(error: unknown): { coded: boolean } | undefined {
+  const failure = z
     .object({
       upstreamStatus: z.number().optional(),
       status: z.number().optional(),
       code: z.string().optional(),
+      reason: z.string().optional(),
     })
     .safeParse(error);
-  if (!refusal.success) return undefined;
-  const status = refusal.data.upstreamStatus ?? refusal.data.status;
-  if (status !== 429 && status !== 503) return undefined;
-  return { coded: connectionCode(refusal.data.code) !== undefined, status };
+  if (!failure.success) return undefined;
+  const status = failure.data.upstreamStatus ?? failure.data.status;
+  const transient =
+    status === undefined
+      ? failure.data.reason === 'timeout' || failure.data.reason === 'unavailable'
+      : status === 429 || (status >= 500 && status <= 599);
+  if (!transient) return undefined;
+  return { coded: connectionCode(failure.data.code) !== undefined };
 }
 
 const devTools = developmentMode && !desktopMode;
@@ -3142,11 +3147,11 @@ async function initializeApplication(
               work,
             );
           } catch (error) {
-            const interactiveRefusal =
-              work === 'read' && action !== 'SEARCH_TOOLS' ? appReadRefusal(error) : undefined;
+            const interactiveFailure =
+              work === 'read' && action !== 'SEARCH_TOOLS' ? transientAppFailure(error) : undefined;
             if (
-              interactiveRefusal &&
-              !interactiveRefusal.coded &&
+              interactiveFailure &&
+              !interactiveFailure.coded &&
               !hasWorkspaceFiles(input) &&
               !adapters.integrations.connectionBackoff?.() &&
               !(await turnAlreadyCommitted()) &&
@@ -3178,11 +3183,13 @@ async function initializeApplication(
                 verifyBeforeRetryDispatch,
               );
             }
-            const refusal = scheduled && work === 'background' ? appReadRefusal(error) : undefined;
-            if (!refusal) throw error;
+            const failure =
+              scheduled && work === 'background' ? transientAppFailure(error) : undefined;
+            if (!failure) throw error;
             const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
+            const paused = () => !failure.coded && adapters.integrations.connectionBackoff?.();
             if (
-              !refusal.coded ||
+              paused() ||
               hasWorkspaceFiles(input) ||
               (await turnAlreadyCommitted()) ||
               !(await confirmReadRetryIsReadOnly(input, options.signal, false))
@@ -3194,7 +3201,7 @@ async function initializeApplication(
             );
             const scheduledFence = runningTurnFence(turn.turnId);
             const verifyBeforeScheduledRetry = async () => {
-              if (scheduledFence === undefined) throw unresolved;
+              if (scheduledFence === undefined || paused()) throw unresolved;
               await withTurnLock(
                 { turnId: turn.turnId, signal: options.signal, fenceToken: scheduledFence },
                 async () => {
@@ -3216,7 +3223,7 @@ async function initializeApplication(
                 verifyBeforeScheduledRetry,
               );
             } catch (retried) {
-              throw appReadRefusal(retried)
+              throw transientAppFailure(retried)
                 ? new ScheduledAppReadError(safeIntegrationFailure(retried))
                 : retried;
             }

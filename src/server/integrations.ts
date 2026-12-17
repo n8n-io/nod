@@ -197,10 +197,14 @@ const notRunMarker = z.object({ notRun: z.literal(true) });
 function requestFailure(prefix: string, error: unknown) {
   const status = z.object({ status: z.number().int().min(100).max(599) }).safeParse(error);
   const code = connectionCode((error as { code?: unknown } | null)?.code);
+  const reason = z
+    .object({ reason: z.enum(['rate_limit', 'timeout', 'unavailable']) })
+    .safeParse(error);
   return Object.assign(
     new IntegrationError(failure(prefix, error), 502),
     status.success ? { upstreamStatus: status.data.status } : {},
     code ? { code } : {},
+    reason.success ? { reason: reason.data.reason } : {},
     notRunMarker.safeParse(error).success ? { notRun: true } : {},
   );
 }
