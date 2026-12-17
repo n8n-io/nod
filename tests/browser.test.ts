@@ -8065,6 +8065,43 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { id: 'one', name: 'Tax' }, { id: 'two', name: 'Tax Helper' },
         ]);
         assert.deepEqual(matches.map(m => m.botId), ['two', 'one']);
+        const pinnedAfterCjkAndSlash = resolveMentions(
+          '请@Scout a/@Scout',
+          [{ id: botId, name: 'Scout' }],
+          [
+            { botId, name: 'Scout', offset: 1 },
+            { botId, name: 'Scout', offset: 10 },
+          ],
+        );
+        assert.deepEqual(pinnedAfterCjkAndSlash, [
+          { botId, name: 'Scout', offset: 1 },
+          { botId, name: 'Scout', offset: 10 },
+        ]);
+        const bangText = 'Hi!@Scout';
+        await act(async () => displayRoot.render(createElement(ChatBots.Provider, {
+          value: [{ id: botId, name: 'Scout' }],
+        }, createElement(MessageBubble, { message: {
+          id: 'bang', role: 'user', text: bangText,
+          mentions: resolveMentions(bangText, [{ id: botId, name: 'Scout' }]),
+          attachments: [], createdAt: '2026-11-10T12:00:00Z',
+        } }))));
+        assert.equal(displayHost.querySelector('img'), null);
+        assert.equal(displayHost.querySelector('a[href="/bot/' + botId + '"]')?.textContent, '@Scout');
+        const emailAndMention = 'Email ada@example.test and ask @Scout';
+        await act(async () => displayRoot.render(createElement(ChatBots.Provider, {
+          value: [{ id: botId, name: 'Scout' }],
+        }, createElement(MessageBubble, { message: {
+          id: 'email-mention', role: 'user', text: emailAndMention,
+          displayText: 'Email [ada@example.test](mailto:ada@example.test) and ask @Scout',
+          mentions: resolveMentions(emailAndMention, [{ id: botId, name: 'Scout' }]),
+          attachments: [], createdAt: '2026-11-10T12:00:00Z',
+        } }))));
+        assert.ok(displayHost.textContent?.includes('ada@example.test'));
+        assert.equal(displayHost.querySelector('a[href="/bot/' + botId + '"]')?.textContent, '@Scout');
+        assert.deepEqual(
+          resolveMentions('[@Scout](https://example.test) ' + tick + '@Scout' + tick, [{ id: botId, name: 'Scout' }]),
+          [],
+        );
         for (const [address, href] of [
           ['https://example.test', 'https://example.test'],
           ['ada@example.test', 'mailto:ada@example.test'],

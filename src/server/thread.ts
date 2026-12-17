@@ -1206,24 +1206,19 @@ export async function submitUserMessage(
       }
     }
     const prepared = (await options.prepareAttachments?.(client, thread.id)) ?? [];
-    const mentions =
-      !botId && text.includes('@')
-        ? resolveMentions(
-            text,
-            (
-              await client.query(
-                'SELECT id,name FROM bots WHERE owner_id=$1 AND archived_at IS NULL',
-                [ownerId],
-              )
-            ).rows,
-            options.mentions,
-          )
+    const activeBots =
+      !botId && (text.includes('@') || options.mentions?.length)
+        ? (
+            await client.query<{ id: string; name: string }>(
+              'SELECT id,name FROM bots WHERE owner_id=$1 AND archived_at IS NULL',
+              [ownerId],
+            )
+          ).rows
         : [];
-    if (
-      options.mentions?.some(
-        (pin) => !mentions.some((item) => item.offset === pin.offset && item.botId === pin.botId),
-      )
-    )
+    const mentions =
+      !botId && text.includes('@') ? resolveMentions(text, activeBots, options.mentions) : [];
+    const activeBotIds = new Set(activeBots.map((bot) => bot.id));
+    if (options.mentions?.some((pin) => !activeBotIds.has(pin.botId)))
       throw httpError('A tagged bot is unavailable. Remove the tag or select the bot again.', 409);
     await client.query(
       "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id,mentions) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
@@ -2160,12 +2155,13 @@ export async function sweepExpiredTurns({
   desktop,
 }: { present?: ThreadDependencies['present']; desktop?: boolean } = {}) {
   await cardInteractions.expireOffers().catch(() => {});
-  const { rows } = await pool.query<{ id: string }>(
-    `SELECT id FROM turns
+  const { rows } = await pool.query<{ id: string; thread_id: string }>(
+    `SELECT id,thread_id FROM turns
      WHERE owner_id=$1 AND status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=now()`,
     [ownerId],
   );
   let swept = 0;
+  const sweptThreads = new Set<string>();
   for (const row of rows) {
     const active = running.get(row.id);
     const fenced = runningFences.get(row.id);
@@ -2180,10 +2176,12 @@ export async function sweepExpiredTurns({
     const cause = interruption(running.has(row.id), desktop);
     if (await failTurn(row.id, present, interrupted, { cause, onlyExpired: true })) {
       swept++;
+      sweptThreads.add(row.thread_id);
       fenced?.markLeaseLost();
       abortTurns([row.id]);
     }
   }
+  for (const threadId of sweptThreads) await sendDrain(undefined, threadId);
   return swept;
 }
 
@@ -3415,8 +3413,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             sourcePrompt,
           ).then((res) => {
             if (input.action === 'start') taskStarted = true;
-            if (taskContext?.assigned && input.action === 'finish' && input.status === 'done')
-              assignmentResult = input.result;
+            if (taskContext?.assigned && input.action === 'finish') assignmentResult = input.result;
             return res;
           });
         }),

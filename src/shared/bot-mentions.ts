@@ -9,11 +9,13 @@ export function resolveMentions(
   const pinned = new Map(selected.map((item) => [item.offset, item]));
   const result: BotMention[] = [];
   const tokens =
-    /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|``[^\n]*?``|`[^`\n]*`|(?<![\p{L}\p{N}_@/])@/gu;
+    /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|``[^\n]*?``|`[^`\n]*`|\[[^\]]*\]\([^)]*\)|@/gu;
   for (let token = tokens.exec(text); token && result.length < 100; token = tokens.exec(text)) {
     if (token[0] !== '@') continue;
     const offset = token.index;
     const pin = pinned.get(offset);
+    if (!pin && offset > 0 && /[\p{L}\p{N}_@/]$/u.test(text.slice(Math.max(0, offset - 2), offset)))
+      continue;
     const match = pin
       ? names.find((b) => b.id === pin.botId)
       : names.find((b) => {

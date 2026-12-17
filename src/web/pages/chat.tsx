@@ -1,5 +1,7 @@
 import { Tooltip } from '../components/tooltip';
-import { ResetChat } from '../components/reset-chat';
+const ResetChat = lazy(() =>
+  import('../components/reset-chat').then((m) => ({ default: m.ResetChat })),
+);
 import {
   Fragment,
   lazy,
@@ -62,7 +64,9 @@ import { AnswerChoices, MessageBubble, type MessageWork } from '../components/me
 import { conversationFiles, reuseFile } from '../components/attachment-files';
 import { ArtifactWorkspace } from '../components/artifact-workspace';
 import { PrivateEntryWorkspace } from '../components/private-entry';
-import { PhoneOfferCard } from '../components/phone-offer';
+const PhoneOfferCard = lazy(() =>
+  import('../components/phone-offer').then((m) => ({ default: m.PhoneOfferCard })),
+);
 import { BrandMark } from '../components/brand';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { FeedbackLauncher } from '../components/feedback-discovery';
@@ -81,7 +85,9 @@ import {
 import { formatDayLabel, isSameDay, useDateFormat } from '../lib/date-format';
 import { Rise, prefersReducedMotion } from '../components/motion';
 import { LiveLine } from '../components/live-line';
-import { TaskChip } from '../components/task-stack';
+const TaskChip = lazy(() =>
+  import('../components/task-stack').then((m) => ({ default: m.TaskChip })),
+);
 import { recordingSource } from '../lib/recording';
 import { money } from '../lib/money';
 import type { ImagePreview } from '../components/attachment-images';
@@ -578,7 +584,9 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   workLive,
   workTaskId,
   workTaskMessageId,
-  taskChips,
+  startedTasks,
+  startedRunning,
+  startedAnswerId,
   approvalTaskId,
   taskStopped,
   answersDisabled,
@@ -606,7 +614,9 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   workLive?: Activity;
   workTaskId?: string;
   workTaskMessageId?: string;
-  taskChips?: ReactNode;
+  startedTasks?: Task[];
+  startedRunning?: string;
+  startedAnswerId?: string;
   approvalTaskId?: string;
   taskStopped: boolean;
   answersDisabled: boolean;
@@ -645,7 +655,15 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
       speakerName={speakerName}
       replyFrom={replyFrom}
       work={work}
-      task={taskChips}
+      task={startedTasks?.map((task, index) => (
+        <Suspense key={task.id} fallback={null}>
+          <TaskChip
+            task={task}
+            running={startedRunning?.[index] === '1'}
+            answerId={task.delegation?.parentId ? undefined : startedAnswerId}
+          />
+        </Suspense>
+      ))}
       onStopTask={approvalTaskId ? () => actionsRef.current.stopTask(approvalTaskId) : undefined}
       taskStopped={taskStopped}
       answersDisabled={answersDisabled}
@@ -2984,14 +3002,15 @@ export function Chat({
                 workLive={workMoved ? undefined : workItem}
                 workTaskId={workTask?.id}
                 workTaskMessageId={workTask?.messageId ?? undefined}
-                taskChips={started?.map((task) => (
-                  <TaskChip
-                    key={task.id}
-                    task={task}
-                    running={live.some((item) => item.taskId === task.id)}
-                    answerId={task.delegation?.parentId ? undefined : startedAnswer?.id}
-                  />
-                ))}
+                startedTasks={started}
+                startedRunning={
+                  started
+                    ? started
+                        .map((task) => (live.some((item) => item.taskId === task.id) ? '1' : '0'))
+                        .join('')
+                    : undefined
+                }
+                startedAnswerId={startedAnswer?.id}
                 approvalTaskId={approvedTask?.id}
                 taskStopped={approvedTask?.status === 'cancelled'}
                 answersDisabled={sending || !state.configuration.llmReady || welcoming}
@@ -3038,12 +3057,14 @@ export function Chat({
               <SenderOffer apps={message.suggestions.apps} standalone />
             ) : null}
             {message.id === phoneOfferMessageId && phoneOffer && (
-              <PhoneOfferCard
-                offer={phoneOffer}
-                path="chat"
-                viewKey={message.id}
-                onAnswered={() => void refresh().catch(() => {})}
-              />
+              <Suspense fallback={null}>
+                <PhoneOfferCard
+                  offer={phoneOffer}
+                  path="chat"
+                  viewKey={message.id}
+                  onAnswered={() => void refresh().catch(() => {})}
+                />
+              </Suspense>
             )}
           </Fragment>
         );
@@ -3116,7 +3137,11 @@ export function Chat({
           </Button>
         </Tooltip>
       )}
-      {onReset && <ResetChat onReset={() => onReset(threadId)} />}
+      {onReset && (
+        <Suspense fallback={null}>
+          <ResetChat onReset={() => onReset(threadId)} />
+        </Suspense>
+      )}
       {onFeedback && (
         <FeedbackLauncher
           onFeedback={onFeedback}

@@ -395,7 +395,7 @@ export function createTasks(options: {
          AND ((t.bot_id IS NOT DISTINCT FROM m.bot_id AND ${taskMessageSql}) OR
            (m.bot_id IS NULL AND t.main_message_id IS NOT NULL AND (
              (t.main_message_id=m.id AND t.state='open' AND t.report_main)
-             OR (m.turn_id IS NULL AND m.role='assistant' AND m.reply_to_message_id=t.message_id)
+             OR (m.turn_id IS NULL AND m.role='assistant' AND (m.reply_to_message_id=t.message_id OR m.reply_to_message_id=t.main_message_id))
              OR (m.speaker_bot_id=t.bot_id AND mt.task_id=t.id))))
          ORDER BY t.updated_at DESC LIMIT 1`,
         [ownerId, threadId, messageId],
@@ -414,8 +414,8 @@ export function createTasks(options: {
     const task = (
       await client.query(
         `UPDATE tasks SET revision=revision+1,state='open',closed_at=NULL,finish_message_id=NULL,turn_id=$3,updated_at=now(),
-          report_main=CASE WHEN main_message_id IS NOT NULL AND state<>'open' THEN $4 ELSE report_main END,
-          coordinator_id=CASE WHEN state='open' THEN coordinator_id END,main_result_id=NULL
+          report_main=CASE WHEN main_message_id IS NOT NULL AND (state<>'open' OR (coordinator_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM tasks p WHERE p.id=tasks.coordinator_id AND p.owner_id=tasks.owner_id AND p.state='open'))) THEN $4 ELSE report_main END,
+          coordinator_id=CASE WHEN state='open' AND EXISTS(SELECT 1 FROM tasks p WHERE p.id=tasks.coordinator_id AND p.owner_id=tasks.owner_id AND p.state='open') THEN coordinator_id END,main_result_id=NULL
           WHERE id=$1 AND owner_id=$2 RETURNING revision,session_id`,
         [id, ownerId, turnId, fromMain],
       )
@@ -452,7 +452,7 @@ export function createTasks(options: {
   ) {
     const task = (
       await client.query(
-        `SELECT t.*,parent.thread_id,parent.channel,parent.channel_source_id,
+        `SELECT t.*,parent.thread_id,parent.channel,parent.channel_source_id,parent.bot_id AS parent_bot_id,
           COALESCE(${activeHandoffSql},false) AS handoff
        FROM tasks t
         JOIN turns parent ON parent.id=$3 AND parent.owner_id=t.owner_id
@@ -497,7 +497,7 @@ export function createTasks(options: {
             `WITH answered AS (
                SELECT a.id,a.owner_id,a.turn_id,a.role FROM messages m
                JOIN turns u ON u.id=m.turn_id AND u.id=$5 AND u.owner_id=m.owner_id AND u.source='user'
-               JOIN messages a ON a.owner_id=m.owner_id AND a.thread_id=m.thread_id
+               JOIN messages a ON a.owner_id=m.owner_id AND a.thread_id=m.thread_id AND a.bot_id IS NOT DISTINCT FROM m.bot_id
                LEFT JOIN turns r ON r.id=a.turn_id AND r.owner_id=a.owner_id
                WHERE m.id=$3 AND m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL
                  AND m.reply_to_message_id IS NULL AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
@@ -534,7 +534,7 @@ export function createTasks(options: {
       [sourceMessageId, turnId, ownerId],
     );
     if (!claimed.rowCount) return;
-    await recordInput(client, taskId, turnId, !!task.main_message_id);
+    await recordInput(client, taskId, turnId, !!task.main_message_id && !task.parent_bot_id);
   }
 
   async function stop(
@@ -864,7 +864,7 @@ export function createTasks(options: {
             )
           : await client.query(
               `UPDATE tasks SET state=$3,result=$4,verified_note=COALESCE($5,verified_note),
-           finish_message_id=CASE WHEN $3='done' AND $6::uuid IS DISTINCT FROM message_id THEN $6 ELSE finish_message_id END,
+           finish_message_id=CASE WHEN $3 IN ('done','cancelled') AND $6::uuid IS DISTINCT FROM message_id THEN $6 ELSE finish_message_id END,
            wake_check=NULL,closed_at=now(),updated_at=now()
            WHERE id=$1 AND owner_id=$2 AND state='open' AND applied_revision=revision`,
               [
@@ -1099,7 +1099,7 @@ export function createTasks(options: {
             await client.query(
               `UPDATE tasks t SET finish_message_id=$3,updated_at=now()
                FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND t.id=u.task_id AND t.owner_id=u.owner_id
-                 AND t.state='done' AND t.finish_message_id IS NULL AND t.message_id IS DISTINCT FROM $3`,
+                 AND t.state IN ('done','cancelled') AND t.finish_message_id IS NULL AND t.message_id IS DISTINCT FROM $3`,
               [turn.turnId, ownerId, finishMessageId],
             );
           }
@@ -1109,7 +1109,7 @@ export function createTasks(options: {
             SELECT gen_random_uuid(),t.owner_id,u.thread_id,u.id,'assistant',COALESCE(m.text,t.result),COALESCE(m.attachments,'[]'::jsonb),m.presentation,t.main_message_id,t.bot_id
             FROM turns u JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
             LEFT JOIN messages m ON m.id=t.finish_message_id AND m.owner_id=t.owner_id AND m.bot_id=t.bot_id AND m.role='assistant'
-            WHERE u.id=$1 AND u.owner_id=$2 AND t.state='done' AND t.report_main AND t.main_result_id IS NULL
+            WHERE u.id=$1 AND u.owner_id=$2 AND t.state IN ('done','cancelled') AND t.report_main AND t.main_result_id IS NULL
               AND t.turn_id=u.id AND t.revision=t.applied_revision AND (m.id IS NOT NULL OR t.result<>'')
             RETURNING id,turn_id
           ), stamped AS (UPDATE tasks t SET main_result_id=d.id FROM delivered d WHERE t.turn_id=d.turn_id AND t.owner_id=$2 RETURNING t.finish_message_id)
@@ -1368,7 +1368,7 @@ export function createTasks(options: {
       command === 'stop'
         ? target
           ? await stop(client, target.task_id, thread.id, capture, 'owner')
-          : await cancelTurns(client, thread.id, {}, capture)
+          : await cancelTurns(client, thread.id, { all: true }, capture)
         : undefined;
     const tasks = (await read(client, target ? { id: target.task_id, closed: true } : {})).filter(
       (task) => !task.botId || task.delegation,
@@ -1385,7 +1385,8 @@ export function createTasks(options: {
                     task: taskFacts(task, Boolean(target) || command === 'status'),
                     ...(index === 0 ? { first: true } : {}),
                   },
-                  task.delegation ? task.messageId : (task.questionMessageId ?? task.messageId),
+                  task.questionMessageId ??
+                    (task.delegation ? task.delegation.messageId : task.messageId),
                 ),
               )
             : [reply({ tasks: [] })],

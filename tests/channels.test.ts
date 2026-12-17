@@ -5991,6 +5991,48 @@ test(
           },
         );
       }
+      await t.test(
+        'web-started delegation relays Telegram follow-up replies to Telegram',
+        async () => {
+          const inboxChannel = (
+            await pool.query<{ channel: string }>(
+              "SELECT channel FROM channel_inbox WHERE source_id='channel:telegram:987:123456:10'",
+            )
+          ).rows[0].channel;
+          const webTurn = await fixtureTurn(pool, threadId, 'local-development', 'web');
+          const webAck = randomUUID();
+          await pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,role,text,turn_id) VALUES($1,'local-development',$2,'assistant','Started on web',$3)",
+            [webAck, threadId, webTurn],
+          );
+          const webTask = randomUUID();
+          await pool.query(
+            "INSERT INTO tasks(id,owner_id,bot_id,main_message_id,report_main) VALUES($1,'local-development',$2,$3,true)",
+            [webTask, botId, webAck],
+          );
+          const followUpTurn = await fixtureTurn(
+            pool,
+            threadId,
+            'local-development',
+            inboxChannel,
+            null,
+            'succeeded',
+          );
+          await pool.query(
+            "UPDATE turns SET bot_id=$1,task_id=$2,channel_source_id='channel:telegram:987:123456:10' WHERE id=$3",
+            [botId, webTask, followUpTurn],
+          );
+          const before = sent.length;
+          await pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,role,text,turn_id,speaker_bot_id) VALUES($1,'local-development',$2,'assistant','Updated totals',$3,$4)",
+            [randomUUID(), threadId, followUpTurn, botId],
+          );
+          await channels.drain();
+          assert.equal(sent.length, before + 1);
+          assert.equal(sent.at(-1)?.provider, 'telegram');
+          assert.match(readable(sent.at(-1)!.body), /Penny: Updated totals/);
+        },
+      );
       await t.test('an archived thread cannot receive a plain channel answer', async () => {
         await prompt('question');
         await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [threadId]);

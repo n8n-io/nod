@@ -36,13 +36,14 @@ export function MentionPicker({ editor }: { editor: Editor }) {
       setMenu({
         items,
         index: 0,
-        from: to - query.length - 1,
+        from: to - match[1].length - 1,
         to,
         left: Math.max(12, Math.min(left, window.innerWidth - 312)),
         bottom: window.innerHeight - top + 8,
       });
     }
     const close = () => setMenu(undefined);
+    update();
     editor.on('selectionUpdate', update).on('update', update).on('blur', close);
     window.addEventListener('resize', close);
     return () => {

@@ -150,7 +150,12 @@ function inline(
         result.push({ type: 'html', value: '<u>' }, ...children, { type: 'html', value: '</u>' });
       else result.push(...children);
     } else if (node.type === 'botMention') {
-      result.push({ type: 'text', value: '@', data: { mention: node.attrs as Mention } });
+      const mention = node.attrs as Mention;
+      result.push(
+        linked
+          ? { type: 'text', value: `@${mention.name}` }
+          : { type: 'text', value: '@', data: { mention } },
+      );
     } else if (node.type === 'hardBreak') {
       if (rawText) appendRaw('\n');
       else result.push({ type: 'html', value: '<br>' });

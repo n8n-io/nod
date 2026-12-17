@@ -145,7 +145,7 @@ A session opens its tab on its first browser call, so a session that never brows
 
 ## Stop and failures
 
-The main **Stop** control cancels running, queued and waiting turns in main chat and its [assigned tasks](/how-it-works/task-sessions/#assignments-from-main-chat). Independent bot sessions continue. A task's **Stop** control stops its session and helpers. If you stop a combined task, Nod also stops its open assignments. When you ask Nod to stop background work, `task stop` without an ID keeps the chat open to report what stopped.
+The main **Stop** control cancels running, queued and waiting turns in main chat and its [assigned tasks](/how-it-works/task-sessions/#assignments-from-main-chat). Independent bot sessions continue. In Telegram or WhatsApp, `/stop` without a reply stops all active work and open tasks, including independent bot sessions. A task's **Stop** control stops its session and helpers. If you stop a combined task, Nod also stops its open assignments. When you ask Nod to stop background work, `task stop` without an ID keeps the chat open to report what stopped.
 
 **Stop** and `/stop` without a reply in Telegram or WhatsApp also catch messages that Nod is still reading. Nod saves each such message with its turn already cancelled. It starts no work and answers no confirmation, question or task. A chat-app message counts from when Nod starts to read it. A message still in the queue behind another counts as sent after Stop. If Nod is still transcribing a recording, **Stop** cancels the transcription before Nod saves the message. The recording stays ready to send again.
 

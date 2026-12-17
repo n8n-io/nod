@@ -1,5 +1,7 @@
 import {
+  Suspense,
   forwardRef,
+  lazy,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -50,7 +52,9 @@ import { usePageData } from '../hooks/use-page-data';
 import { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
 import { MessageQuote } from './message';
-import { MentionPicker } from './bot-mentions';
+const MentionPicker = lazy(() =>
+  import('./bot-mentions').then((module) => ({ default: module.MentionPicker })),
+);
 
 interface DraftAttachment {
   id: string;
@@ -1224,7 +1228,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           </div>
         )}
         <EditorContent editor={editor} />
-        {enableMentions && editor && <MentionPicker editor={editor} />}
+        {enableMentions && editor && (
+          <Suspense fallback={null}>
+            <MentionPicker editor={editor} />
+          </Suspense>
+        )}
         <EditorFormatting editor={editor} underlineShortcut={false} />
         <span className="sr-only" id="composer-keyboard-hint">
           {touch

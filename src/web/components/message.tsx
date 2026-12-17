@@ -350,7 +350,8 @@ function withMentions(text: string, message: Message, bots: Bot[]) {
   const positions = new Map<number, number>();
   if (message.displayText && message.mentions.some((pin) => pin.displayOffset === undefined)) {
     const source = message.text.matchAll(/@/g);
-    for (const match of text.matchAll(/@/g)) {
+    for (const match of text.matchAll(/\]\([^)]*\)|@/g)) {
+      if (match[0] !== '@') continue;
       const next = source.next();
       if (next.done) break;
       positions.set(next.value.index, match.index);
@@ -368,7 +369,9 @@ function withMentions(text: string, message: Message, bots: Bot[]) {
     const bot = bots.find((b) => b.id === pin.botId);
     const label = (bot?.name ?? pin.name).replace(/([\\[\]*_`<>~&|])/g, '\\$1');
     const href = bot ? botPath(bot.id) : `#mention-${pin.botId}`;
-    return `${value.slice(0, start)}[@${label}](${href})${value.slice(end)}`;
+    const prefix = value.slice(0, start);
+    const bang = /(?:^|[^\\])(?:\\\\)*!$/.test(prefix);
+    return `${bang ? `${prefix.slice(0, -1)}\\!` : prefix}[@${label}](${href})${value.slice(end)}`;
   }, text);
 }
 
