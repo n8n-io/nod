@@ -622,7 +622,9 @@ export function createCommunication(options: {
     const where =
       proposal.action === 'NOD_browser' && typeof args.website === 'string'
         ? ` (${control ? `${control} on ` : ''}${args.website})`
-        : '';
+        : isChromeAction(proposal.action) && typeof args.host === 'string'
+          ? ` in your signed-in Chrome (${args.host})`
+          : '';
     return {
       question: confirmationQuestion(`Can Nod go ahead: ${title}${where}?`, proposal.args),
       action: confirmationText(title),

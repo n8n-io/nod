@@ -335,6 +335,11 @@ export function webTarget(
         (input.action === 'read' && !guide(input.name.trim())))
       ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 64) }
       : {};
+  if (name === 'chrome') {
+    const url = first(input.url, undefined);
+    if (!url || !URL.canParse(url)) return {};
+    return { site: new URL(url).hostname.replace(/^www\./, '') };
+  }
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
   if (!url || !URL.canParse(url)) return {};
@@ -842,7 +847,8 @@ export function createAgentRuntime(dependencies: {
         const started = performance.now();
         const action = (params as { action?: unknown } | null)?.action;
         const eventLabel =
-          ((name === 'browser' || name === 'computer') && typeof action === 'string') ||
+          ((name === 'browser' || name === 'chrome' || name === 'computer') &&
+            typeof action === 'string') ||
           (name === 'skills' && (action === 'save' || action === 'patch'))
             ? `${label} ${String(action)}`
             : label;
@@ -863,9 +869,11 @@ export function createAgentRuntime(dependencies: {
               Boolean(skills?.catalog.some((item) => item.name === skill)),
           );
           const site =
-            browserTools.has(name) && sites.has(source.browserId)
-              ? sites.get(source.browserId)
-              : (appName(name, params) ?? web.site);
+            name === 'chrome'
+              ? (web.site ?? sites.get(`${source.browserId}:chrome`))
+              : browserTools.has(name) && sites.has(source.browserId)
+                ? sites.get(source.browserId)
+                : (appName(name, params) ?? web.site);
           return {
             execution: source,
             callId: id,
@@ -906,7 +914,7 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await context.emit(
             'tool_start',
-            name === 'skills' ? eventLabel : label,
+            name === 'skills' || name === 'chrome' ? eventLabel : label,
             event({ command }),
           );
           assertActive();
@@ -956,6 +964,16 @@ export function createAgentRuntime(dependencies: {
           const { commandOutput: fullOutput, ...toolResult } = isToolResult(output)
             ? output
             : textResult(output);
+          if (name === 'chrome' && typeof output === 'object' && output !== null) {
+            const record = output as { url?: unknown; host?: unknown };
+            const chromeHost =
+              typeof record.host === 'string' && record.host
+                ? record.host.replace(/^www\./, '')
+                : typeof record.url === 'string' && URL.canParse(record.url)
+                  ? new URL(record.url).hostname.replace(/^www\./, '')
+                  : undefined;
+            if (chromeHost) sites.set(`${source.browserId}:chrome`, chromeHost);
+          }
           result = toolResult;
           const notSaved =
             name === 'skills' &&

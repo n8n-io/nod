@@ -195,13 +195,13 @@ function deviceAccess(context: RuntimeContext) {
     );
   if (context.chromeBrowser)
     notes.push(
-      "Use the chrome tool for websites the owner is already signed into in Chrome, or when Nod's workspace browser hits a 403, Cloudflare/Akamai challenge, or bot block.",
+      "Use the chrome tool for websites the owner is already signed into in Chrome, or when Nod's workspace browser hits a 403, Cloudflare/Akamai challenge, or bot block. When switching from Nod's browser to your Chrome, say so briefly in your activity line or reply.",
     );
   if (context.computerUseOff)
     notes.push('Computer use is off. The owner can turn it on in Settings → Computer use.');
   if (context.chromeBrowserOff)
     notes.push(
-      'Personal Chrome browser access is off. The owner can turn it on in Settings → Computer use.',
+      'Personal Chrome browser access is off. If a site blocks Nod’s browser (403, Cloudflare/Akamai, or bot check) or needs an existing Chrome sign-in, tell the owner they can turn on Your Chrome in [Settings > Computer use](/settings/computer-use).',
     );
   return notes.length ? `${head} ${notes.join(' ')}` : head;
 }

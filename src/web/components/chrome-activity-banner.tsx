@@ -17,12 +17,28 @@ export function ChromeActivityBanner() {
         .catch(() => {});
     };
     poll();
-    const timer = window.setInterval(poll, 3000);
+    window.addEventListener('nod:chrome', poll);
+    return () => {
+      active = false;
+      window.removeEventListener('nod:chrome', poll);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!status?.available || !status.enabled) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void api<ChromeBrowserStatus>('/api/chrome-browser')
+        .then((next) => {
+          if (active) setStatus(next);
+        })
+        .catch(() => {});
+    }, 10_000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [status?.available, status?.enabled]);
 
   if (!status?.available || !status.connected || !status.activeTab) return null;
 
@@ -35,10 +51,13 @@ export function ChromeActivityBanner() {
   };
 
   return (
-    <aside className="desktop-update-toast" role="status" aria-label="Chrome browser activity">
+    <aside className="desktop-update-toast" role="status" aria-label="Your Chrome activity">
       <div className="desktop-update-toast-content">
-        <strong>Using Chrome</strong>
-        <p>{status.activeTab.host || status.activeTab.url}</p>
+        <strong>Using your Chrome</strong>
+        <p>
+          {status.activeTab.host || status.activeTab.url}
+          {status.profileName ? ` · ${status.profileName}` : ''}
+        </p>
         <div className="desktop-update-toast-actions">
           <Button type="button" size="sm" variant="secondary" disabled={stopping} onClick={stop}>
             {stopping ? 'Stopping...' : 'Stop'}

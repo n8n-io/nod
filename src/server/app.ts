@@ -1178,7 +1178,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
             }
           : event.type === 'trace' && event.ownerId === ownerId
             ? { type: 'trace', turnId: event.turnId }
-            : undefined;
+            : event.type === 'chrome' && event.ownerId === ownerId
+              ? { type: 'chrome' }
+              : undefined;
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;
@@ -1186,7 +1188,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if (!eventStreams.size && !revision) return;
     const payload = clientEvent(event);
     if (!payload) return;
-    if (event.type !== 'trace') revision = undefined;
+    if (event.type !== 'trace' && event.type !== 'chrome') revision = undefined;
     if (!eventStreams.size) return;
     const frame = `data: ${JSON.stringify(payload)}\n\n`;
     for (const stream of eventStreams) {

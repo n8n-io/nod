@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { KeepOutList } from './keep-out-list';
 import { Switch } from './check-controls';
-import { Button, Notice } from './ui';
+import { SettingRow } from './setting-row';
+import { Button, Input, Notice } from './ui';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 
@@ -60,14 +61,16 @@ export function ChromeBrowserSettings() {
     );
   }
 
-  async function save(request: () => Promise<ChromeBrowserStatus>) {
+  async function save(request: () => Promise<ChromeBrowserStatus>): Promise<boolean> {
     setBusy(true);
     setError('');
     try {
       const saved = await request();
       update(() => saved);
+      return true;
     } catch (failure) {
       setError(errorMessage(failure));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -95,12 +98,14 @@ export function ChromeBrowserSettings() {
   return (
     <>
       <section className="account-region">
-        <div className="account-preference-row">
-          <span>Use your Chrome browser</span>
+        <SettingRow
+          label="Use your Chrome browser (on your machine)"
+          description="Let Nod work on websites you are already signed into in Chrome on your machine. Nod opens tabs in its own tab group, never reads password fields, and asks before sending, submitting or changing anything."
+        >
           <Switch
             checked={data.enabled}
             disabled={busy}
-            aria-label="Use your Chrome browser"
+            aria-label="Use your Chrome browser (on your machine)"
             onCheckedChange={(enabled) =>
               void save(() =>
                 api<ChromeBrowserStatus>(path, {
@@ -110,18 +115,19 @@ export function ChromeBrowserSettings() {
               )
             }
           />
-        </div>
-        <p className="field-hint">
-          Let Nod work on websites you are already signed into in Chrome. Nod opens tabs in its own
-          tab group, never reads password fields, and asks before sending, submitting or changing
-          anything.
-        </p>
+        </SettingRow>
       </section>
 
       {data.enabled && (
         <section className="account-region">
-          <div className="account-preference-row">
-            <span>{connectionSummary}</span>
+          <SettingRow
+            label={connectionSummary}
+            description={
+              data.connected
+                ? 'Nod Desktop pairs with the Chrome extension automatically.'
+                : 'Install the Nod Chrome extension once; it connects automatically with no pairing code. If you disconnected earlier, open the Nod extension in Chrome and click Reconnect.'
+            }
+          >
             {data.connected ? (
               <Button
                 variant="secondary"
@@ -138,25 +144,21 @@ export function ChromeBrowserSettings() {
                 disabled={busy || !data.chromeInstalled}
                 onClick={() => {
                   setConnecting(true);
-                  void save(() => post<ChromeBrowserStatus>(`${path}/connect`, {}));
+                  void save(() => post<ChromeBrowserStatus>(`${path}/connect`, {})).then((ok) => {
+                    if (!ok) setConnecting(false);
+                  });
                 }}
               >
                 {connecting ? 'Connecting...' : 'Connect Chrome'}
               </Button>
             )}
-          </div>
-          <p className="field-hint">
-            {data.connected
-              ? 'Nod Desktop pairs with the Chrome extension automatically.'
-              : 'Install the Nod Chrome extension once. It connects to Nod Desktop automatically with no pairing code.'}
-          </p>
+          </SettingRow>
         </section>
       )}
 
       {data.enabled && data.activeTab && (
         <section className="account-region">
-          <div className="account-preference-row">
-            <span>Active tab: {data.activeTab.host || data.activeTab.url}</span>
+          <SettingRow label={`Active tab: ${data.activeTab.host || data.activeTab.url}`}>
             <Button
               variant="secondary"
               size="sm"
@@ -165,14 +167,20 @@ export function ChromeBrowserSettings() {
             >
               Stop
             </Button>
-          </div>
+          </SettingRow>
         </section>
       )}
 
       {data.enabled && (
         <section className="account-region">
-          <div className="account-preference-row">
-            <span>Allow all public websites</span>
+          <SettingRow
+            label="Allow all public websites"
+            description={
+              data.allowAllSites
+                ? 'Nod can open and read any public website in Chrome; actions that click, type, or submit go through your approval policy. Turn off to limit Chrome access to specific domains. Local and private network addresses are always blocked.'
+                : 'Only public websites on your allowlist below can be opened in Chrome. Local and private network addresses are always blocked.'
+            }
+          >
             <Switch
               checked={data.allowAllSites}
               disabled={busy}
@@ -186,52 +194,38 @@ export function ChromeBrowserSettings() {
                 )
               }
             />
-          </div>
-          <p className="field-hint">
-            {data.allowAllSites
-              ? 'Nod can open and read any public website in Chrome; actions that click, type, or submit go through your approval policy. Turn off to limit Chrome access to specific domains. Local and private network addresses are always blocked.'
-              : 'Only public websites on your allowlist below can be opened in Chrome. Local and private network addresses are always blocked.'}
-          </p>
+          </SettingRow>
         </section>
       )}
 
       {data.enabled && !data.allowAllSites && (
         <section className="account-region">
-          <div className="account-preference-row">
-            <input
-              type="text"
-              value={hostInput}
-              disabled={busy}
-              placeholder="vercel.com"
-              aria-label="Website domain to allow"
-              onChange={(event) => setHostInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void addHost();
-              }}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                marginRight: 8,
-                padding: '6px 10px',
-                borderRadius: 6,
-                border: '1px solid var(--border-subtle, #e4e4e7)',
-                background: 'var(--bg-surface, transparent)',
-                color: 'inherit',
-                fontSize: 13,
-              }}
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy || !hostInput.trim()}
-              onClick={() => void addHost()}
-            >
-              Allow site
-            </Button>
-          </div>
-          <p className="field-hint">
-            Add domains Nod is allowed to open and read in your Chrome browser.
-          </p>
+          <SettingRow
+            label="Allowed domain"
+            description="Add domains Nod is allowed to open and read in your Chrome browser."
+          >
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Input
+                type="text"
+                value={hostInput}
+                disabled={busy}
+                placeholder="vercel.com"
+                aria-label="Website domain to allow"
+                onChange={(event) => setHostInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void addHost();
+                }}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy || !hostInput.trim()}
+                onClick={() => void addHost()}
+              >
+                Allow site
+              </Button>
+            </div>
+          </SettingRow>
         </section>
       )}
 
