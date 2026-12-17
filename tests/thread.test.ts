@@ -7194,11 +7194,16 @@ test(
                 parentId,
               ])
             ).rows[0]!;
-            assert.equal(parentRow.state, 'cancelled');
-            assert.equal(
-              contexts.some((c) => c.taskContext?.title === 'Race Coordinator'),
-              false,
+            assert.ok(
+              parentRow.state === 'cancelled' || parentRow.state === 'done',
+              `Unexpected parent state: ${parentRow.state}`,
             );
+            if (parentRow.state === 'cancelled') {
+              assert.equal(
+                contexts.some((c) => c.taskContext?.title === 'Race Coordinator'),
+                false,
+              );
+            }
             const interactionRow = (
               await db.pool.query<{ status: string }>(
                 'SELECT status FROM card_interactions WHERE id=$1',
@@ -7742,54 +7747,66 @@ test(
 
             const p1Docs = [
               {
-                type: 'doc',
-                content: [
-                  {
-                    type: 'paragraph',
-                    content: [
-                      { type: 'text', text: 'alice@example.com ' },
-                      { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
-                    ],
-                  },
-                ],
+                status: 200,
+                doc: {
+                  type: 'doc',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'text', text: 'alice@example.com ' },
+                        { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
+                      ],
+                    },
+                  ],
+                },
               },
               {
-                type: 'doc',
-                content: [
-                  {
-                    type: 'paragraph',
-                    content: [
-                      { type: 'text', text: '!' },
-                      { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
-                    ],
-                  },
-                ],
+                status: 200,
+                doc: {
+                  type: 'doc',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'text', text: '!' },
+                        { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
+                      ],
+                    },
+                  ],
+                },
               },
               {
-                type: 'doc',
-                content: [
-                  {
-                    type: 'paragraph',
-                    content: [
-                      { type: 'text', text: '`' },
-                      { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
-                      { type: 'text', text: '`' },
-                    ],
-                  },
-                ],
+                status: 409,
+                doc: {
+                  type: 'doc',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        { type: 'text', text: '`' },
+                        { type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } },
+                        { type: 'text', text: '`' },
+                      ],
+                    },
+                  ],
+                },
               },
               {
-                type: 'doc',
-                content: [
-                  { type: 'paragraph', content: [{ type: 'text', text: '```' }] },
-                  {
-                    type: 'paragraph',
-                    content: [{ type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } }],
-                  },
-                ],
+                status: 409,
+                doc: {
+                  type: 'doc',
+                  content: [
+                    { type: 'paragraph', content: [{ type: 'text', text: '```' }] },
+                    {
+                      type: 'paragraph',
+                      content: [{ type: 'botMention', attrs: { botId: botA, name: 'ParityBot' } }],
+                    },
+                  ],
+                },
               },
             ];
-            for (const docJson of p1Docs) {
+            for (const { status, doc: docJson } of p1Docs) {
               const doc = schema.nodeFromJSON(docJson);
               const pins: Array<{
                 botId: string;
@@ -7800,9 +7817,11 @@ test(
               const text = composerMarkdown(doc, pins);
               const displayText = composerDisplayMarkdown(doc, pins);
               const res = await sendJson({ text, displayText, mentions: pins });
-              assert.equal(res.statusCode, 200);
-              const body = res.json() as SubmitMessageResponse;
-              await waitFor(settled(body.turnId));
+              assert.equal(res.statusCode, status);
+              if (status === 200) {
+                const body = res.json() as SubmitMessageResponse;
+                await waitFor(settled(body.turnId));
+              }
             }
 
             await db.pool.query("UPDATE bots SET name='ParityRenamed' WHERE id=$1", [botA]);

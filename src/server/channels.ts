@@ -48,12 +48,13 @@ export async function channelReplyBot(
   if (!id) return undefined;
   return (
     await client.query<{ bot_id: string }>(
-      `SELECT COALESCE(m.bot_id, p.bot_id) AS bot_id FROM messages m
+      `SELECT b.id AS bot_id FROM messages m
        JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent'
        JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id
        LEFT JOIN messages p ON p.id=m.reply_to_message_id AND p.owner_id=m.owner_id
          AND p.thread_id=m.thread_id AND p.hidden_at IS NULL AND m.turn_id IS NULL AND m.role='assistant'
-       WHERE m.owner_id=$1 AND m.id=$2 AND i.channel=$3 AND COALESCE(m.bot_id, p.bot_id) IS NOT NULL AND m.hidden_at IS NULL`,
+       JOIN bots b ON b.owner_id=m.owner_id AND b.id=COALESCE(m.bot_id, p.bot_id) AND b.archived_at IS NULL
+       WHERE m.owner_id=$1 AND m.id=$2 AND i.channel=$3 AND m.hidden_at IS NULL`,
       [ownerId, id, channel],
     )
   ).rows[0]?.bot_id;

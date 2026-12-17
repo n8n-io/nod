@@ -1224,8 +1224,11 @@ export async function submitUserMessage(
         : [];
     const mentions =
       !botId && text.includes('@') ? resolveMentions(text, activeBots, options.mentions) : [];
-    const activeBotIds = new Set(activeBots.map((bot) => bot.id));
-    if (options.mentions?.some((pin) => !activeBotIds.has(pin.botId)))
+    if (
+      options.mentions?.some(
+        (pin) => !mentions.some((m) => m.offset === pin.offset && m.botId === pin.botId),
+      )
+    )
       throw httpError('A tagged bot is unavailable. Remove the tag or select the bot again.', 409);
     await client.query(
       "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id,mentions) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",

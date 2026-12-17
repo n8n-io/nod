@@ -11178,9 +11178,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const excludedRanges = (source, pins) => {
         const ranges = [];
         const re = new RegExp(
-          '(?:^|\\n)[ \\t]{0,3}' + fence3 + '[^\\n]*\\n[\\s\\S]*?(?:\\n[ \\t]{0,3}' + fence3 + '[ \\t]*(?=\\n|$)|$)|' +
-          '(?:^|\\n)[ \\t]{0,3}~~~[^\\n]*\\n[\\s\\S]*?(?:\\n[ \\t]{0,3}~~~[ \\t]*(?=\\n|$)|$)|' +
-          '\\\\\\\\|\\\\[' + tick + '\\[]|(' + tick + '+)[^\\n]*?\\1|\\[(?:\\\\.|[^\\]\\n])*\\]\\([^)\\s\\n]*\\)',
+          '(?:^|\\n)[ \\t>]*(' + tick + '{3,})[^\\n' + tick + ']*(?:\\n[\\s\\S]*?)?(?:\\n[ \\t>]*\\1' + tick + '*[ \\t\\r]*(?=\\n|$)|$)|' +
+          '(?:^|\\n)[ \\t>]*(~{3,})[^\\n]*(?:\\n[\\s\\S]*?)?(?:\\n[ \\t>]*\\2~*[ \\t\\r]*(?=\\n|$)|$)|' +
+          '\\\\\\\\|\\\\[' + tick + '\\[]|(?<!' + tick + ')(' + tick + '+)(?!' + tick + ')[^\\n]*?(?<!' + tick + ')\\3(?!' + tick + ')|\\[(?:\\\\.|[^\\]\\n])*\\]\\([^)\\s\\n]*\\)',
           'gu',
         );
         for (let m = re.exec(source); m; m = re.exec(source)) {
@@ -11289,6 +11289,16 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             throw new Error((cause instanceof Error ? cause.message : String(cause)) + '\nFuzz case: ' + context, { cause });
           }
         }
+        const fenceBot = [{ id: '11111111-1111-1111-1111-111111111111', name: 'Bot' }];
+        assert.equal(resolveMentions(fence3 + '\n' + fence3 + '\n@Bot hi', fenceBot).length, 1);
+        assert.equal(resolveMentions(fence3 + tick + '\ncode\n' + fence3 + tick + '\n@Bot', fenceBot).length, 1);
+        assert.equal(resolveMentions('~~~\n~~~\n@Bot hi', fenceBot).length, 1);
+        assert.equal(resolveMentions('~~~~\ncode\n~~~~\n@Bot', fenceBot).length, 1);
+        assert.equal(resolveMentions('> ' + fence3 + '\n> @Bot\n> ' + fence3 + '\n@Bot', fenceBot).length, 1);
+        assert.equal(resolveMentions('    ' + fence3 + '\n    @Bot\n    ' + fence3 + '\n@Bot', fenceBot).length, 1);
+        const startMs = Date.now();
+        assert.equal(resolveMentions('['.repeat(20_000) + '\\'.repeat(20_000) + tick.repeat(20_000) + ' @Bot', fenceBot).length, 1);
+        assert.ok(Date.now() - startMs < 1000, 'resolveMentions took too long on adversarial input');
       } finally {
         serializer.destroy();
         await act(async () => displayRoot.unmount());
