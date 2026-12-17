@@ -11,6 +11,7 @@ let nodGroupId = null;
 let activeTab = null;
 let stopGeneration = 0;
 const managedTabs = new Set();
+const guardedTabs = new Set();
 const cancelledSteps = new Set();
 
 function assertStepRunnable(request, generation) {
@@ -70,7 +71,6 @@ async function connectNative() {
   try {
     port = chrome.runtime.connectNative(HOST_NAME);
     connected = true;
-    reconnectDelayMs = 1000;
     send({
       type: 'hello',
       extensionId: chrome.runtime.id,
@@ -78,6 +78,7 @@ async function connectNative() {
       profileName: 'Chrome',
     });
     port.onMessage.addListener((message) => {
+      reconnectDelayMs = 1000;
       void handleHostMessage(message);
     });
     port.onDisconnect.addListener(() => {
@@ -96,8 +97,12 @@ async function connectNative() {
 async function ensureNodGroup(tabId) {
   try {
     if (nodGroupId !== null) {
-      await chrome.tabs.group({ groupId: nodGroupId, tabIds: [tabId] });
-      return;
+      try {
+        await chrome.tabs.group({ groupId: nodGroupId, tabIds: [tabId] });
+        return;
+      } catch {
+        nodGroupId = null;
+      }
     }
     nodGroupId = await chrome.tabs.group({ tabIds: [tabId] });
     await chrome.tabGroups.update(nodGroupId, { title: 'Nod', color: 'blue', collapsed: false });
@@ -171,8 +176,7 @@ async function snapshotTab(tabId) {
         const role = el.getAttribute('role') || tag;
         const label = (
           el.getAttribute('aria-label') ||
-          visibleText(el) ||
-          el.textContent ||
+          (el.isContentEditable ? '' : visibleText(el) || el.textContent || '') ||
           el.getAttribute('placeholder') ||
           el.getAttribute('name') ||
           ''
@@ -211,6 +215,7 @@ async function performControlAction(tabId, ref, kind, payload, request, generati
   assertStepRunnable(request, generation);
   const tab = await chrome.tabs.get(tabId);
   const checked = assertTabAccessible(tab);
+  guardedTabs.add(tabId);
   assertStepRunnable(request, generation);
   const [{ result }] = await chrome.scripting.executeScript({
     target: { tabId },
@@ -238,8 +243,9 @@ async function performControlAction(tabId, ref, kind, payload, request, generati
       const visible = Reflect.get(el, 'innerText');
       const label = (
         el.getAttribute('aria-label') ||
-        (typeof visible === 'string' ? visible : '') ||
-        el.textContent ||
+        (el.isContentEditable
+          ? ''
+          : (typeof visible === 'string' ? visible : '') || el.textContent || '') ||
         el.getAttribute('placeholder') ||
         el.getAttribute('name') ||
         ''
@@ -259,12 +265,22 @@ async function performControlAction(tabId, ref, kind, payload, request, generati
         return { ok: true, url: location.href, title: document.title || '' };
       }
       if (actionKind === 'type') {
+        if (
+          !(el instanceof HTMLInputElement) &&
+          !(el instanceof HTMLTextAreaElement) &&
+          !el.isContentEditable
+        ) {
+          return {
+            error:
+              'POLICY_DENIED: Nod can only type into text inputs, textareas, or editable fields.',
+          };
+        }
         el.focus();
         if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
           el.value = String(data.text || '');
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
-        } else if (el.isContentEditable) {
+        } else {
           el.textContent = String(data.text || '');
           el.dispatchEvent(new Event('input', { bubbles: true }));
         }
@@ -359,6 +375,7 @@ async function runOp(request) {
     const created = await chrome.tabs.create({ url: checked.url, active: false });
     if (typeof created.id === 'number') {
       managedTabs.add(created.id);
+      guardedTabs.add(created.id);
       await ensureNodGroup(created.id);
       const loaded = await waitForTabComplete(created.id);
       const finalChecked = checkPublicHttpUrl(loaded.url || checked.url);
@@ -381,6 +398,7 @@ async function runOp(request) {
     const tabId = Number(request.tabId);
     const checked = checkPublicHttpUrl(String(request.url || ''));
     if (!checked.ok) throw new Error(`POLICY_DENIED: ${checked.reason}`);
+    guardedTabs.add(tabId);
     await chrome.tabs.update(tabId, { url: checked.url });
     const loaded = await waitForTabComplete(tabId);
     const finalChecked = checkPublicHttpUrl(loaded.url || checked.url);
@@ -492,8 +510,39 @@ async function handleHostMessage(message) {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   managedTabs.delete(tabId);
+  guardedTabs.delete(tabId);
   if (activeTab?.id === tabId) activeTab = null;
 });
+
+function blockPrivateNavigation(tabId, url) {
+  if (!guardedTabs.has(tabId)) return;
+  if (!url || url === 'about:blank') return;
+  const checked = checkPublicHttpUrl(url);
+  if (checked.ok) return;
+  if (managedTabs.has(tabId)) {
+    managedTabs.delete(tabId);
+    guardedTabs.delete(tabId);
+    void chrome.tabs.remove(tabId).catch(() => {});
+  } else {
+    void chrome.tabs.update(tabId, { url: 'about:blank' }).catch(() => {});
+  }
+  if (activeTab?.id === tabId) activeTab = null;
+}
+
+if (chrome.webNavigation?.onBeforeNavigate) {
+  chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+    if (details.frameId !== 0) return;
+    blockPrivateNavigation(details.tabId, details.url);
+  });
+}
+
+if (chrome.webNavigation?.onCreatedNavigationTarget) {
+  chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
+    if (!guardedTabs.has(details.sourceTabId)) return;
+    guardedTabs.add(details.tabId);
+    blockPrivateNavigation(details.tabId, details.url);
+  });
+}
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'popup_status') {

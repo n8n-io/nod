@@ -42,6 +42,25 @@ export function nativeMessagingHostsDir(platform = process.platform, home = home
   return null;
 }
 
+function nativeMessagingHostDirs(platform = process.platform, home = homedir()) {
+  if (platform === 'linux') {
+    return [
+      join(home, '.config', 'google-chrome', 'NativeMessagingHosts'),
+      join(home, '.config', 'chromium', 'NativeMessagingHosts'),
+    ];
+  }
+  const single = nativeMessagingHostsDir(platform, home);
+  return single ? [single] : [];
+}
+
+function shSingleQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+function windowsCmdEscape(value) {
+  return String(value).replace(/%/g, '%%');
+}
+
 function tokensMatch(expected, actual) {
   if (typeof actual !== 'string') return false;
   const left = Buffer.from(expected, 'utf8');
@@ -68,7 +87,9 @@ export function createChromeExtensionBridge(options = {}) {
   const flatpakId =
     options.flatpakId !== undefined ? options.flatpakId : process.env.FLATPAK_ID || '';
   const registerManifest = options.registerManifest !== false;
-  const manifestDir = options.manifestDir ?? nativeMessagingHostsDir(platform);
+  const manifestDirs = options.manifestDir
+    ? [options.manifestDir]
+    : nativeMessagingHostDirs(platform);
 
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString('hex');
@@ -88,11 +109,12 @@ export function createChromeExtensionBridge(options = {}) {
     try {
       if (platform === 'win32') {
         const launcherPath = join(stateDir, 'nod-chrome-host.cmd');
-        const manifestPath = join(manifestDir || stateDir, `${CHROME_NATIVE_HOST_NAME}.json`);
-        mkdirSync(manifestDir || stateDir, { recursive: true });
+        const targetDir = manifestDirs[0] || stateDir;
+        const manifestPath = join(targetDir, `${CHROME_NATIVE_HOST_NAME}.json`);
+        mkdirSync(targetDir, { recursive: true });
         writeFileSync(
           launcherPath,
-          `@echo off\r\nset "ELECTRON_RUN_AS_NODE=1"\r\nset "NOD_CHROME_STATE_DIR=${stateDir}"\r\nset "NOD_CHROME_SOCKET=${socketPath}"\r\nset "NOD_CHROME_TOKEN_FILE=${tokenFile}"\r\n${windowsCmdQuote(nodePath)} ${windowsCmdQuote(hostScript)} %*\r\n`,
+          `@echo off\r\nset "ELECTRON_RUN_AS_NODE=1"\r\nset "NOD_CHROME_STATE_DIR=${windowsCmdEscape(stateDir)}"\r\nset "NOD_CHROME_SOCKET=${windowsCmdEscape(socketPath)}"\r\nset "NOD_CHROME_TOKEN_FILE=${windowsCmdEscape(tokenFile)}"\r\n${windowsCmdQuote(windowsCmdEscape(nodePath))} ${windowsCmdQuote(windowsCmdEscape(hostScript))} %*\r\n`,
           'utf8',
         );
         const manifest = {
@@ -116,17 +138,16 @@ export function createChromeExtensionBridge(options = {}) {
               manifestPath,
               '/f',
             ],
-            { stdio: 'ignore' },
+            { stdio: 'ignore', windowsHide: true, timeout: 5000 },
           );
         }
         nativeHostRegistered = true;
-      } else if (manifestDir) {
-        mkdirSync(manifestDir, { recursive: true });
+      } else if (manifestDirs.length > 0) {
         const launcherPath = join(stateDir, 'nod-chrome-host.sh');
         const execLine =
           platform === 'linux' && flatpakId
-            ? `exec flatpak run --env=ELECTRON_RUN_AS_NODE=1 --env=NOD_CHROME_STATE_DIR=${JSON.stringify(stateDir)} --env=NOD_CHROME_SOCKET=${JSON.stringify(socketPath)} --env=NOD_CHROME_TOKEN_FILE=${JSON.stringify(tokenFile)} --command=${JSON.stringify(nodePath)} ${JSON.stringify(flatpakId)} ${JSON.stringify(hostScript)}`
-            : `export ELECTRON_RUN_AS_NODE=1\nexport NOD_CHROME_STATE_DIR=${JSON.stringify(stateDir)}\nexport NOD_CHROME_SOCKET=${JSON.stringify(socketPath)}\nexport NOD_CHROME_TOKEN_FILE=${JSON.stringify(tokenFile)}\nexec ${JSON.stringify(nodePath)} ${JSON.stringify(hostScript)}`;
+            ? `exec flatpak run --env=ELECTRON_RUN_AS_NODE=1 --env=NOD_CHROME_STATE_DIR=${shSingleQuote(stateDir)} --env=NOD_CHROME_SOCKET=${shSingleQuote(socketPath)} --env=NOD_CHROME_TOKEN_FILE=${shSingleQuote(tokenFile)} --command=${shSingleQuote(nodePath)} ${shSingleQuote(flatpakId)} ${shSingleQuote(hostScript)}`
+            : `export ELECTRON_RUN_AS_NODE=1\nexport NOD_CHROME_STATE_DIR=${shSingleQuote(stateDir)}\nexport NOD_CHROME_SOCKET=${shSingleQuote(socketPath)}\nexport NOD_CHROME_TOKEN_FILE=${shSingleQuote(tokenFile)}\nexec ${shSingleQuote(nodePath)} ${shSingleQuote(hostScript)}`;
         writeFileSync(launcherPath, `#!/bin/sh\n${execLine}\n`, { mode: 0o700 });
         chmodSync(launcherPath, 0o700);
         const manifest = {
@@ -136,11 +157,14 @@ export function createChromeExtensionBridge(options = {}) {
           type: 'stdio',
           allowed_origins: [`chrome-extension://${extensionId}/`],
         };
-        writeFileSync(
-          join(manifestDir, `${CHROME_NATIVE_HOST_NAME}.json`),
-          `${JSON.stringify(manifest, null, 2)}\n`,
-          { mode: 0o644 },
-        );
+        for (const dir of manifestDirs) {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            join(dir, `${CHROME_NATIVE_HOST_NAME}.json`),
+            `${JSON.stringify(manifest, null, 2)}\n`,
+            { mode: 0o644 },
+          );
+        }
         nativeHostRegistered = true;
       }
     } catch {
@@ -182,7 +206,7 @@ export function createChromeExtensionBridge(options = {}) {
     if (message.type === 'event') {
       if (message.event === 'stopped') {
         extensionInfo = { ...extensionInfo, activeTab: null };
-        rejectPending('STOPPED: Stopped from Chrome.');
+        rejectPending('IN_FLIGHT_STOPPED: Stopped from Chrome while the step was running.');
         if (typeof onStop === 'function') void Promise.resolve(onStop()).catch(() => {});
       }
       return;
@@ -247,7 +271,7 @@ export function createChromeExtensionBridge(options = {}) {
           profileName: null,
           activeTab: null,
         };
-        rejectPending('EXTENSION_DISCONNECTED: Chrome disconnected before the step finished.');
+        rejectPending('IN_FLIGHT_DISCONNECTED: Chrome disconnected while the step was running.');
       }
     };
 
@@ -329,14 +353,14 @@ export function createChromeExtensionBridge(options = {}) {
     if (op === 'cancel') {
       const step = typeof input?.step === 'string' ? input.step : undefined;
       if (step) {
-        rejectPending('CANCELLED: Chrome step cancelled.', step);
+        rejectPending('IN_FLIGHT_CANCELLED: Chrome step cancelled while running.', step);
         if (activeSocket && !activeSocket.destroyed) {
           await sendToExtension({ op: 'cancel', step }, 3000).catch(() => {});
         }
         return { cancelled: true, ...status() };
       }
       extensionInfo = { ...extensionInfo, activeTab: null };
-      rejectPending('CANCELLED: Chrome work cancelled.');
+      rejectPending('IN_FLIGHT_CANCELLED: Chrome work cancelled while running.');
       if (activeSocket && !activeSocket.destroyed) {
         await sendToExtension({ op: 'cancel' }, 3000).catch(() => {});
       }
@@ -344,7 +368,7 @@ export function createChromeExtensionBridge(options = {}) {
     }
     if (op === 'stop') {
       extensionInfo = { ...extensionInfo, activeTab: null };
-      rejectPending('STOPPED: Stopped by owner.');
+      rejectPending('IN_FLIGHT_STOPPED: Stopped by owner while the step was running.');
       if (activeSocket && !activeSocket.destroyed) {
         await sendToExtension({ op: 'stop' }, 5000).catch(() => {});
       }
@@ -364,7 +388,7 @@ export function createChromeExtensionBridge(options = {}) {
         profileName: null,
         activeTab: null,
       };
-      rejectPending('EXTENSION_DISCONNECTED: Chrome was disconnected.');
+      rejectPending('IN_FLIGHT_DISCONNECTED: Chrome was disconnected while the step was running.');
       return { disconnected: true, ...status() };
     }
     const result = await sendToExtension(input);

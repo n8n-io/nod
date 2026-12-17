@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ChromeBridge } from '../ports/chrome.ts';
 import { isPublicHttpUrl, isPublicIpv4Address } from '../shared/public-address.ts';
+import { events } from './events.ts';
 import { IntegrationError } from './integration-connection.ts';
 import type { OwnedTurn } from './owner-started.ts';
 import { redactSecretText } from './redaction.ts';
@@ -38,7 +39,7 @@ type Action = keyof typeof schemas;
 const observing = new Set<Action>(['CHROME_STATUS', 'CHROME_TABS', 'CHROME_SNAPSHOT']);
 const targeted = new Set<Action>(['CHROME_CLICK', 'CHROME_TYPE', 'CHROME_PRESS']);
 const beforeDelivery =
-  /^(OWNER_ACTIVE|STALE_REF|POLICY_DENIED|STOPPED|CANCELLED|EXTENSION_NOT_CONNECTED|EXTENSION_DISCONNECTED|SITE_ACCESS_REQUIRED):/;
+  /^(OWNER_ACTIVE|STALE_REF|POLICY_DENIED|STOPPED|CANCELLED|EXTENSION_NOT_CONNECTED|SITE_ACCESS_REQUIRED):/;
 
 export const chromeInternalArgs = ['tabId', 'ref', 'tabBinding'];
 export const chromeRequestArgs = [...chromeInternalArgs, 'pageContext'];
@@ -54,7 +55,9 @@ function normalizeHost(raw: string): string {
       .toLowerCase()
       .replace(/^https?:\/\//, '')
       .split('/')[0] ?? '';
-  const withoutPort = trimmed.split(':')[0] ?? '';
+  const withoutPort = trimmed.startsWith('[')
+    ? trimmed.replace(/\]:\d+$/, ']')
+    : (trimmed.split(':')[0] ?? '');
   const checked = isPublicHttpUrl(`https://${withoutPort}`);
   if (!checked.ok) throw new IntegrationError(checked.reason, 400);
   return checked.host;
@@ -86,8 +89,9 @@ async function resolvePublicHost(
   host: string,
   resolveHost?: (host: string) => Promise<Array<{ address: string }>>,
 ): Promise<void> {
-  if (isIP(host)) {
-    if (!isPublicResolvedIp(host)) {
+  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  if (isIP(bare)) {
+    if (!isPublicResolvedIp(bare)) {
       throw notRun('POLICY_DENIED: Private or loopback IP addresses are not allowed.', 403);
     }
     return;
@@ -96,7 +100,7 @@ async function resolvePublicHost(
     resolveHost ?? ((target: string) => lookup(target, { all: true, order: 'ipv4first' }));
   let addresses: Array<{ address: string }>;
   try {
-    addresses = await resolver(host);
+    addresses = await resolver(bare);
   } catch {
     throw notRun(`POLICY_DENIED: Could not resolve ${host} to a public address.`, 403);
   }
@@ -162,12 +166,13 @@ async function assertInteractiveOwnerTurn(
 }
 
 type BoundSnapshot = {
+  seq: number;
   tabId: number;
   url: string;
   origin: string;
   host: string;
   title: string;
-  controls: Map<string, { role: string; label: string }>;
+  controls: Map<string, { role: string; label: string; rawLabel: string }>;
 };
 
 export function createChromeBrowser(
@@ -181,6 +186,7 @@ export function createChromeBrowser(
 ) {
   const { chrome, stopTurns, resolveHost } = options;
   let access = new AbortController();
+  let snapshotSeq = 0;
   const onceHosts = new Set<string>();
   const snapshots = new Map<string, Map<number, BoundSnapshot>>();
   const activeTurns = new Set<string>();
@@ -330,6 +336,14 @@ export function createChromeBrowser(
     }
     const { root, prefs } = await ensureAllowed(turn);
     signal?.throwIfAborted();
+    const bridgeStatus = chrome
+      ? await chrome.request({ op: 'status' }, signal).catch(() => ({}))
+      : {};
+    const profileName =
+      typeof (bridgeStatus as { profileName?: unknown }).profileName === 'string' &&
+      (bridgeStatus as { profileName: string }).profileName
+        ? (bridgeStatus as { profileName: string }).profileName
+        : undefined;
     if (action === 'CHROME_OPEN' || action === 'CHROME_NAVIGATE') {
       const checked = isPublicHttpUrl(String(args.url));
       if (!checked.ok) throw notRun(`POLICY_DENIED: ${checked.reason}`, 403);
@@ -340,7 +354,13 @@ export function createChromeBrowser(
         );
       }
       await resolvePublicHost(checked.host, resolveHost);
-      return { ...args, url: checked.url.toString(), host: checked.host };
+      return {
+        ...args,
+        url: checked.url.toString(),
+        host: checked.host,
+        browser: 'Your signed-in Chrome',
+        ...(profileName ? { profile: profileName } : {}),
+      };
     }
     if (targeted.has(action)) {
       const bound = rootSnapshots(root)?.get(Number(args.tabId));
@@ -360,11 +380,15 @@ export function createChromeBrowser(
           409,
         );
       }
+      await resolvePublicHost(bound.host, resolveHost);
       return {
         ...args,
-        control,
+        control: { role: control.role, label: control.label },
         host: bound.host,
+        browser: 'Your signed-in Chrome',
+        ...(profileName ? { profile: profileName } : {}),
         tabBinding: {
+          seq: bound.seq,
           tabId: bound.tabId,
           origin: bound.origin,
           url: bound.url,
@@ -395,12 +419,21 @@ export function createChromeBrowser(
     prepared: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
-    if (!chrome) throw unavailable();
+    if (!chrome) throw notRun(unavailable().message, 503);
     if (action === 'CHROME_STATUS') return status();
-    const { root, prefs } = await ensureAllowed(turn);
-    const sig = combinedSignal(signal);
-    sig.throwIfAborted();
+    let root: string;
+    let prefs: { enabled: boolean; allowAllSites: boolean; allowedHosts: string[] };
+    let sig: AbortSignal;
+    try {
+      ({ root, prefs } = await ensureAllowed(turn));
+      sig = combinedSignal(signal);
+      sig.throwIfAborted();
+    } catch (error) {
+      if (error instanceof IntegrationError) throw notRun(error.message, error.statusCode);
+      throw notRun(error instanceof Error ? error.message : String(error), 409);
+    }
     activeTurns.add(turn.turnId);
+    notifyChrome();
 
     if (action === 'CHROME_OPEN' || action === 'CHROME_NAVIGATE') {
       const checkedUrl = isPublicHttpUrl(String(prepared.url));
@@ -434,20 +467,31 @@ export function createChromeBrowser(
           );
         }
       }
+      notifyChrome();
       return result;
     }
 
     if (action === 'CHROME_TABS') {
       const res = await chrome.request({ op: 'tabs' }, sig).catch(markPreDeliveryError);
       const rawTabs = Array.isArray(res.tabs) ? res.tabs : [];
-      return {
-        tabs: rawTabs.filter((entry) => {
-          if (!entry || typeof entry !== 'object') return false;
-          const url = String((entry as { url?: unknown }).url ?? '');
-          const checkedUrl = isPublicHttpUrl(url);
-          return checkedUrl.ok && hostAllowed(checkedUrl.host, prefs);
-        }),
-      };
+      const hostPublic = new Map<string, boolean>();
+      const allowedTabs: unknown[] = [];
+      for (const entry of rawTabs) {
+        if (!entry || typeof entry !== 'object') continue;
+        const url = String((entry as { url?: unknown }).url ?? '');
+        const checkedUrl = isPublicHttpUrl(url);
+        if (!checkedUrl.ok || !hostAllowed(checkedUrl.host, prefs)) continue;
+        let resolvedPublic = hostPublic.get(checkedUrl.host);
+        if (resolvedPublic === undefined) {
+          resolvedPublic = await resolvePublicHost(checkedUrl.host, resolveHost).then(
+            () => true,
+            () => false,
+          );
+          hostPublic.set(checkedUrl.host, resolvedPublic);
+        }
+        if (resolvedPublic) allowedTabs.push(entry);
+      }
+      return { tabs: allowedTabs };
     }
 
     if (action === 'CHROME_SNAPSHOT') {
@@ -457,8 +501,24 @@ export function createChromeBrowser(
       const checkedUrl = isPublicHttpUrl(String(result.url ?? ''));
       if (!checkedUrl.ok) throw notRun(`POLICY_DENIED: ${checkedUrl.reason}`, 403);
       await assertHostAllowed(checkedUrl.host);
+      await resolvePublicHost(checkedUrl.host, resolveHost);
+      const rawLabels = new Map<string, string>();
+      if (Array.isArray(result.controls)) {
+        for (const item of result.controls) {
+          if (
+            item &&
+            typeof item === 'object' &&
+            typeof (item as { ref?: unknown }).ref === 'string'
+          ) {
+            rawLabels.set(
+              String((item as { ref: string }).ref),
+              String((item as { label?: unknown }).label ?? ''),
+            );
+          }
+        }
+      }
       const redacted = redactSnapshot(result);
-      const controls = new Map<string, { role: string; label: string }>();
+      const controls = new Map<string, { role: string; label: string; rawLabel: string }>();
       if (Array.isArray(redacted.controls)) {
         for (const item of redacted.controls) {
           if (
@@ -466,14 +526,19 @@ export function createChromeBrowser(
             typeof item === 'object' &&
             typeof (item as { ref?: unknown }).ref === 'string'
           ) {
-            controls.set(String((item as { ref: string }).ref), {
+            const controlRef = String((item as { ref: string }).ref);
+            const label = String((item as { label?: unknown }).label ?? '');
+            controls.set(controlRef, {
               role: String((item as { role?: unknown }).role ?? ''),
-              label: String((item as { label?: unknown }).label ?? ''),
+              label,
+              rawLabel: rawLabels.get(controlRef) ?? label,
             });
           }
         }
       }
+      snapshotSeq += 1;
       rememberSnapshot(root, {
+        seq: snapshotSeq,
         tabId: Number(prepared.tabId),
         url: checkedUrl.url.toString(),
         origin: checkedUrl.url.origin,
@@ -481,12 +546,20 @@ export function createChromeBrowser(
         title: String(redacted.title ?? ''),
         controls,
       });
+      notifyChrome();
       return redacted;
     }
 
     if (targeted.has(action)) {
       const binding = prepared.tabBinding as
-        | { tabId?: number; origin?: string; url?: string; role?: string; label?: string }
+        | {
+            seq?: number;
+            tabId?: number;
+            origin?: string;
+            url?: string;
+            role?: string;
+            label?: string;
+          }
         | undefined;
       if (!binding || typeof binding.tabId !== 'number' || typeof binding.url !== 'string') {
         throw notRun('Take a fresh Chrome snapshot before repeating this action.', 409);
@@ -509,6 +582,7 @@ export function createChromeBrowser(
       if (!hostAllowed(latest.host, prefs)) {
         throw notRun(`SITE_ACCESS_REQUIRED: Access to ${latest.host} was revoked.`, 403);
       }
+      await resolvePublicHost(latest.host, resolveHost);
       const op = action.slice('CHROME_'.length).toLowerCase();
       return chrome
         .request(
@@ -518,7 +592,7 @@ export function createChromeBrowser(
             ref: prepared.ref,
             expectedUrl: binding.url,
             expectedRole: latestControl.role,
-            expectedLabel: latestControl.label,
+            expectedLabel: latestControl.rawLabel,
             ...(typeof prepared.text === 'string' ? { text: prepared.text } : {}),
             ...(typeof prepared.key === 'string' ? { key: prepared.key } : {}),
           },
@@ -534,13 +608,19 @@ export function createChromeBrowser(
     }
     if (action === 'CHROME_CLOSE') {
       rootSnapshots(root)?.delete(Number(prepared.tabId));
-      return chrome
+      const closed = await chrome
         .request({ op: 'close', tabId: prepared.tabId }, sig)
         .catch(markPreDeliveryError);
+      notifyChrome();
+      return closed;
     }
 
     throw notRun(`Unsupported Chrome action: ${action}`, 400);
   }
+
+  const notifyChrome = () => {
+    events.emit('event', { type: 'chrome', ownerId });
+  };
 
   async function abortActive(reason: string) {
     const turnIds = [...activeTurns];
@@ -549,12 +629,18 @@ export function createChromeBrowser(
     snapshots.clear();
     activeTurns.clear();
     if (stopTurns && turnIds.length > 0) await stopTurns(turnIds).catch(() => {});
+    notifyChrome();
   }
 
   function endTurn(turnId: string) {
     if (!activeTurns.delete(turnId)) return;
     if (activeTurns.size === 0 && chrome) {
-      void chrome.request({ op: 'idle' }).catch(() => {});
+      void chrome
+        .request({ op: 'idle' })
+        .catch(() => {})
+        .finally(notifyChrome);
+    } else {
+      notifyChrome();
     }
   }
 
@@ -586,6 +672,8 @@ export function createChromeBrowser(
           onceHosts.clear();
           await abortActive('Chrome browser access was turned off, so this step did not run.');
           await chrome.request({ op: 'stop' }).catch(() => {});
+        } else {
+          notifyChrome();
         }
       }
       if (input.data.allowAllSites !== undefined) {
@@ -612,6 +700,7 @@ export function createChromeBrowser(
           error: error instanceof Error ? error.message : 'Could not connect to Chrome bridge.',
         });
       }
+      notifyChrome();
       return status();
     });
 
@@ -620,6 +709,7 @@ export function createChromeBrowser(
       onceHosts.clear();
       await abortActive('Chrome was disconnected, so this step did not run.');
       await chrome.request({ op: 'disconnect' }).catch(() => {});
+      notifyChrome();
       return status();
     });
 
@@ -627,6 +717,7 @@ export function createChromeBrowser(
       if (!chrome) return reply.code(503).send({ error: unavailable().message });
       await abortActive('Stopped Chrome browser task.');
       await chrome.request({ op: 'stop' }).catch(() => {});
+      notifyChrome();
       return status();
     });
 

@@ -131,6 +131,7 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
             tabs: [
               { tabId: 7, url: 'https://vercel.com/billing', title: 'Billing' },
               { tabId: 8, url: 'https://bank.example/account', title: 'Bank' },
+              { tabId: 9, url: 'https://private-alias.example/admin', title: 'Private' },
             ],
           };
         }
@@ -190,10 +191,21 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
     /resolves to a local or private network address/,
   );
 
+  const ipv6Open = await chrome.prepare(turn, 'CHROME_OPEN', {
+    url: 'https://[2606:4700::1]/',
+  });
+  assert.equal(ipv6Open.host, '[2606:4700::1]');
+
   const defaultOpen = await chrome.prepare(turn, 'CHROME_OPEN', {
     url: 'https://vercel.com/billing',
   });
   assert.equal(defaultOpen.host, 'vercel.com');
+
+  const allTabs = await chrome.execute(turn, 'CHROME_TABS', {});
+  assert.deepEqual(
+    (allTabs.tabs as Array<{ url: string }>).map((t) => t.url),
+    ['https://vercel.com/billing', 'https://bank.example/account'],
+  );
 
   const restrictedRes = (
     await app.inject({
@@ -266,6 +278,13 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
   assert.equal(clickCall?.expectedRole, 'button');
   assert.equal(clickCall?.expectedLabel, 'Download invoice');
 
+  await chrome.execute(turn, 'CHROME_SNAPSHOT', { tabId: 7 });
+  const preparedClick2 = await chrome.prepare(turn, 'CHROME_CLICK', { tabId: 7, ref: '@c:e1' });
+  assert.notEqual(
+    (preparedClick.tabBinding as { seq?: number }).seq,
+    (preparedClick2.tabBinding as { seq?: number }).seq,
+  );
+
   failClickWith = 'STALE_REF: Control changed.';
   await assert.rejects(
     chrome.execute(resumeTurn, 'CHROME_CLICK', preparedClick),
@@ -273,6 +292,14 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
       err instanceof Error &&
       /STALE_REF/.test(err.message) &&
       (err as { notRun?: boolean }).notRun === true,
+  );
+  failClickWith = 'IN_FLIGHT_STOPPED: Stopped from Chrome while the step was running.';
+  await assert.rejects(
+    chrome.execute(resumeTurn, 'CHROME_CLICK', preparedClick),
+    (err: unknown) =>
+      err instanceof Error &&
+      /IN_FLIGHT_STOPPED/.test(err.message) &&
+      (err as { notRun?: boolean }).notRun !== true,
   );
   failClickWith = null;
 

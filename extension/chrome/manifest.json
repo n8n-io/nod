@@ -3,7 +3,15 @@
   "name": "Nod for Chrome",
   "version": "0.1.0",
   "description": "Connect your Chrome browser to Nod Desktop for signed-in web tasks.",
-  "permissions": ["nativeMessaging", "tabs", "tabGroups", "scripting", "activeTab", "storage"],
+  "permissions": [
+    "nativeMessaging",
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "activeTab",
+    "storage",
+    "webNavigation"
+  ],
   "host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js",

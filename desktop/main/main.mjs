@@ -178,20 +178,31 @@ const computerOverlay = createComputerOverlay({
 });
 let chromeBridge;
 function ensureChromeBridge() {
-  chromeBridge ??= createChromeExtensionBridge({
-    stateDir: join(app.getPath('userData'), 'chrome-bridge'),
-    extensionId: process.env.NOD_CHROME_EXTENSION_ID || undefined,
-    storeUrl: process.env.NOD_CHROME_STORE_URL || undefined,
-    manifestDir: process.env.NOD_CHROME_NATIVE_HOST_DIR || undefined,
-    openExternal: (url) => shell.openExternal(url),
-    onStop: () => {
-      void engineRequest('/api/thread/stop', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ all: true }),
-      }).catch(() => {});
-    },
-  });
+  if (chromeBridge) return chromeBridge;
+  try {
+    chromeBridge = createChromeExtensionBridge({
+      stateDir: join(app.getPath('userData'), 'chrome-bridge'),
+      extensionId: process.env.NOD_CHROME_EXTENSION_ID || undefined,
+      storeUrl: process.env.NOD_CHROME_STORE_URL || undefined,
+      manifestDir: process.env.NOD_CHROME_NATIVE_HOST_DIR || undefined,
+      openExternal: (url) => shell.openExternal(url),
+      onStop: () => {
+        void engineRequest('/api/thread/stop', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ all: true }),
+        }).catch(() => {});
+      },
+    });
+    void chromeBridge.ready.catch((error) => {
+      void writeDiagnostic(`Chrome extension bridge failed to listen. ${error.message}`).catch(
+        () => {},
+      );
+    });
+  } catch (error) {
+    void writeDiagnostic(`Chrome extension bridge setup failed. ${error.message}`).catch(() => {});
+    return undefined;
+  }
   return chromeBridge;
 }
 const computerHelper = createComputerHelper({
@@ -1893,12 +1904,13 @@ async function answerComputer(child, { id, request }) {
 
 async function answerChrome(child, { id, request }) {
   if (typeof id !== 'string' || !request || typeof request !== 'object') return;
-  const answer = await ensureChromeBridge()
-    .request(request)
-    .then(
-      (result) => ({ result }),
-      (error) => ({ error: error.message }),
-    );
+  const bridge = ensureChromeBridge();
+  const answer = bridge
+    ? await bridge.request(request).then(
+        (result) => ({ result }),
+        (error) => ({ error: error.message }),
+      )
+    : { error: 'Chrome extension bridge is unavailable.' };
   if (engine === child) child.postMessage({ type: 'nod-chrome-result', id, ...answer });
 }
 
