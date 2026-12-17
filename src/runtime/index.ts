@@ -1088,7 +1088,11 @@ export function createAgentRuntime(dependencies: {
             error: failure,
             ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
-          if (!signal.aborted && error instanceof ScheduledAppReadError) {
+          if (
+            !signal.aborted &&
+            error instanceof ScheduledAppReadError &&
+            (error.refused || context.scheduledRun)
+          ) {
             if (error.refused) scheduledReadFailure ??= failure;
             else appReadFailure ??= failure;
             fallbackSucceeded = false;
@@ -2075,7 +2079,13 @@ export function createAgentRuntime(dependencies: {
             modelIncomplete = undefined;
             contextExhausted = false;
           }
-          if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
+          if (
+            status === 'succeeded' &&
+            !stopped &&
+            !reported &&
+            !scheduleObserved &&
+            !scheduleBlocked()
+          ) {
             const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
             const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
             const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
