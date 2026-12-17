@@ -1396,38 +1396,27 @@ button.message-work:is(:hover, :focus-visible) {
   width: min(300px, calc(100vw - 24px));
   max-height: min(280px, 40vh);
   overflow-y: auto;
-  padding: 5px;
-  background: var(--color-bg-page);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  box-shadow: 0 8px 30px rgb(0 0 0 / 14%);
 }
-.bot-mention-list button,
 .delegated-speaker {
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 14px;
+  width: fit-content;
+  margin-bottom: 6px;
+  font-size: var(--text-control);
   font-weight: 550;
   color: var(--color-text);
   text-decoration: none;
 }
-.delegated-speaker {
-  width: fit-content;
-  margin-bottom: 6px;
-}
-.bot-mention-list button {
-  width: 100%;
-  padding: 8px;
-  text-align: left;
-  border-radius: 11px;
-}
-.bot-mention-list button:hover,
-.bot-mention-list button[aria-selected='true'] {
-  background: var(--color-bg-subtle);
-}
-.bot-mention-list button > span:last-child {
+.bot-mention-list .menu-item > span:last-child {
   min-width: 0;
+}
+.bot-mention-list strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
 }
 .bot-mention-list small {
   display: block;

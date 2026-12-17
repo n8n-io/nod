@@ -95,7 +95,7 @@ export function MentionPicker({ editor }: { editor: Editor }) {
         ref={list}
         role="listbox"
         aria-label="Mention a Nod"
-        className="bot-mention-list"
+        className="menu bot-mention-list"
         style={{ left: menu.left, bottom: menu.bottom }}
       >
         {menu.items.map((bot, i) => (
@@ -103,6 +103,7 @@ export function MentionPicker({ editor }: { editor: Editor }) {
             key={bot.id}
             type="button"
             role="option"
+            className="menu-item"
             aria-selected={menu.index === i}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => pick(bot)}

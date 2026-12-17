@@ -293,7 +293,9 @@ export function TaskCard({ task, open }: { task: Task; open?: boolean }) {
             )}
             <div className="task-preview-actions">
               {task.delegation && task.botId && (
-                <a href={botPath(task.botId)}>Open {task.delegation.name} →</a>
+                <Button variant="ghost" size="sm" render={<a href={botPath(task.botId)} />}>
+                  Open {task.delegation.name} →
+                </Button>
               )}
               {handoffMessage ? (
                 <Button
