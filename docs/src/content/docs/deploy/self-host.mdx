@@ -152,6 +152,20 @@ Keep the backend port private. Never expose PostgreSQL, the browser, the workspa
 
 Nod allows five minutes to receive a request body. This does not limit the duration of assistant responses or event streams. Configure your proxy's request limits to suit your connection and expected uploads.
 
+## Use the API from a script
+
+Download the [OpenAPI 3.1 description](https://nod.n8n.io/docs/openapi.json) to generate a client for your server. It covers schedule management, schedule-run history, the task list and individual task history. The same file is in `docs/public/openapi.json` in the source for your release.
+
+Send the server's `NOD_AUTH_TOKEN` in the bearer header. For example, with your SSH tunnel open and the token in your shell environment, read the latest 20 schedule runs:
+
+```sh title="Terminal"
+curl --fail --silent --show-error \
+  --header "Authorization: Bearer ${NOD_AUTH_TOKEN}" \
+  'http://localhost:4310/api/schedule-runs?limit=20'
+```
+
+Pass the returned `nextCursor` as the next request's `cursor` until it is null. To recreate a schedule, send its title, prompt, time zone and timing to `POST /api/schedules`. A recurring schedule needs a five-field cron expression. A one-time schedule needs `kind: "once"` and a future `runAt` with a UTC offset.
+
 ## Connect the desktop app
 
 On first launch, the setup screen is already open. If you've already set up Nod, reopen it from your desktop app's menu.

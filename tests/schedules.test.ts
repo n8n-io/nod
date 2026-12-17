@@ -111,6 +111,12 @@ test(
         .code(error instanceof z.ZodError ? 400 : (value.statusCode ?? 500))
         .send({ error: value.message });
     });
+    app.addHook('onSend', async (request, reply, payload) => {
+      const operation = request.routeOptions.config.openapi;
+      if (operation && reply.statusCode === 200)
+        operation.response.parse(JSON.parse(String(payload)));
+      return payload;
+    });
     personal.registerRoutes(app);
     phoneOffer.registerRoutes(app);
     sleepNotice.registerRoutes(app);
