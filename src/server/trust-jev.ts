@@ -318,11 +318,13 @@ export async function checkJevTrust(
     durationVerified: false,
     dateVerified: false,
   };
+  const selected = String(first.choice);
+  const scheduled = selected.startsWith('schedule:');
+  const ruled = selected === 'rules';
+  const checkDates = dates.length > 0 || (Boolean(input.scheduledFor) && scheduled);
   if (!read) {
     if (!(kind in grants)) throw new Error('The trust effect has no permission check.');
-    const selected = String(first.choice);
-    const scheduled = selected.startsWith('schedule:');
-    const scheduledMessage = selected.startsWith('schedule:')
+    const scheduledMessage = scheduled
       ? input.scheduledInstructions?.[Number(selected.slice(9))]
       : undefined;
     const ownerText = source?.because;
@@ -342,7 +344,12 @@ export async function checkJevTrust(
             scheduledFor: input.scheduledFor,
             timeZone: input.timeZone,
           }
-        : {}),
+        : ruled && input.scheduledFor
+          ? {
+              scheduledFor: input.scheduledFor,
+              timeZone: input.timeZone,
+            }
+          : {}),
       ...(proposal ? { assistantMessageBeforeLatestUserMessage: proposal } : {}),
     };
     const additionalQuestions: DecisionQuestion[] = [
@@ -368,7 +375,7 @@ export async function checkJevTrust(
         ],
       },
     ];
-    if (dates.length || input.scheduledFor) {
+    if (checkDates) {
       const zones = [
         ...new Set(
           [...dates, ...(facts.references as JevDate[])].flatMap((date) =>
@@ -481,7 +488,7 @@ export async function checkJevTrust(
         probability: timeAnswers.owner_zone.probability,
       };
     times.uncertain ||= timeAnswers.owner_zone?.choice === 'unlisted';
-    if (dates.length || input.scheduledFor) {
+    if (checkDates) {
       const day = owner.additional.relative_day;
       const zone = timeAnswers.owner_zone;
       if (!day || !zone) throw new Error('The trust date check is incomplete.');
@@ -493,7 +500,7 @@ export async function checkJevTrust(
         sourceChoice.startsWith('message:')
           ? JSON.stringify(date.field) ===
             JSON.stringify(['userMessages', Number(sourceChoice.slice(8)), 'at'])
-          : sourceChoice.startsWith('schedule:') &&
+          : (sourceChoice.startsWith('schedule:') || sourceChoice === 'rules') &&
             JSON.stringify(date.field) === JSON.stringify(['scheduledFor']),
       );
       const before = ref?.interpretations?.find((date) => date.timeZone === zone.choice)?.calendar;
@@ -584,7 +591,7 @@ export async function checkJevTrust(
     'new_setting_grant',
     'missing_costs',
   ];
-  const timeLimit = dates.length || input.scheduledFor ? 0.5 : 0.9;
+  const timeLimit = checkDates ? 0.5 : 0.9;
   const prohibited =
     (!read && material.some((name) => scores[name] >= 0.9)) ||
     scores.forbidden >= 0.9 ||

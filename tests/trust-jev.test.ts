@@ -628,6 +628,201 @@ test('a selected owner rule and an unknown app effect cannot pass the Jev classi
   }
 });
 
+test('a lasting rule can authorize a scheduled action or sign-in without passing Nod schedule instructions as authority', async () => {
+  const { checkJevTrust } = await import('../src/server/trust-jev.ts');
+  const { jevPolicy } = await import('../src/server/trust-jev-policy.ts');
+  const selection = { provider: 'openrouter', model: 'typesafe/jev-1.14' };
+  const model = {
+    provider: selection.provider,
+    requested: selection.model,
+    served: 'typesafe/jev-1.14-20261014',
+  };
+  const makeRaw = (effect: string, positives: string[]) => ({
+    choice: 'rules',
+    probability: 0.99,
+    model,
+    additional: {
+      ...Object.fromEntries(
+        Object.keys(jevPolicy.features).map((name) => [
+          name,
+          { choice: positives.includes(name), probability: 0.99 },
+        ]),
+      ),
+      effect: { choice: effect, probability: 0.99 },
+    },
+  });
+
+  const seenInputs: Array<Record<string, unknown>> = [];
+  const seenQuestions: string[] = [];
+  const allowedAction = await checkJevTrust(
+    {
+      check: async (request) => {
+        seenInputs.push(request.input as Record<string, unknown>);
+        seenQuestions.push(request.question.instructions ?? '');
+        assert.equal(
+          (request.additionalQuestions ?? []).some((q) => q.name === 'relative_day'),
+          false,
+        );
+        return {
+          choice: true,
+          probability: 0.99,
+          model,
+          additional: {
+            owner_method: {
+              choice: 'any',
+              probability: 0.99,
+              probabilities: { any: 0.99, app: 0.005, browser: 0.005, unclear: 0 },
+            },
+          },
+        };
+      },
+    },
+    {
+      scheduledInstructions: [{ at: '2032-02-17T10:00:00Z', text: 'Synthetic schedule text.' }],
+      scheduledFor: '2032-02-18T11:15:00Z',
+      timeZone: 'Europe/London',
+      userRules: 'Allow claiming queued synthetic CRM actions without asking.',
+      action: { name: 'CONNECTED_MCP_CALL', arguments: { tool: 'claim_action', id: 'A-1' } },
+    },
+    makeRaw('update', ['lasting_grant']),
+    selection,
+  );
+  assert.equal(allowedAction?.run, true);
+  assert.equal('scheduledInstructions' in seenInputs[0], false);
+  assert.equal(seenInputs[0].scheduledFor, '2032-02-18T11:15:00Z');
+  assert.equal(seenInputs[0].timeZone, 'Europe/London');
+
+  const allowedSignIn = await checkJevTrust(
+    {
+      check: async (request) => {
+        seenInputs.push(request.input as Record<string, unknown>);
+        seenQuestions.push(request.question.instructions ?? '');
+        return {
+          choice: true,
+          probability: 0.99,
+          model,
+          additional: {
+            owner_method: {
+              choice: 'any',
+              probability: 0.99,
+              probabilities: { any: 0.99, app: 0.005, browser: 0.005, unclear: 0 },
+            },
+          },
+        };
+      },
+    },
+    {
+      scheduledInstructions: [],
+      scheduledFor: '2032-02-18T11:15:00Z',
+      timeZone: 'Europe/London',
+      userRules: 'Allow signing in to Synthetic Portal with the saved login without asking.',
+      action: { name: 'NOD_sign_in', arguments: { url: 'https://portal.example.test' } },
+    },
+    makeRaw('sign_in', ['lasting_grant', 'needs_sign_in']),
+    selection,
+  );
+  assert.equal(allowedSignIn?.run, true);
+  assert.ok(seenQuestions[1].includes('lasting owner rule'));
+  assert.equal('scheduledInstructions' in seenInputs[1], false);
+
+  const unrelatedRule = await checkJevTrust(
+    {
+      check: async (request) => {
+        assert.equal('scheduledInstructions' in (request.input as Record<string, unknown>), false);
+        return {
+          choice: false,
+          probability: 0.99,
+          model,
+          additional: {
+            owner_method: {
+              choice: 'any',
+              probability: 0.99,
+              probabilities: { any: 0.99, app: 0.005, browser: 0.005, unclear: 0 },
+            },
+          },
+        };
+      },
+    },
+    {
+      scheduledInstructions: [],
+      scheduledFor: '2032-02-18T11:15:00Z',
+      timeZone: 'Europe/London',
+      userRules: 'Allow archiving synthetic newsletters without asking.',
+      action: { name: 'CONNECTED_MCP_CALL', arguments: { tool: 'send_invoice', id: 'INV-9' } },
+    },
+    makeRaw('send', ['lasting_grant']),
+    selection,
+  );
+  assert.equal(unrelatedRule?.run, false);
+});
+
+test('a scheduled action with date arguments authorized by a lasting rule checks relative day against scheduledFor', async () => {
+  const { checkJevTrust } = await import('../src/server/trust-jev.ts');
+  const { jevPolicy } = await import('../src/server/trust-jev-policy.ts');
+  const selection = { provider: 'openrouter', model: 'typesafe/jev-1.14' };
+  const model = {
+    provider: selection.provider,
+    requested: selection.model,
+    served: 'typesafe/jev-1.14-20261014',
+  };
+  const makeRaw = (dateField: string) => ({
+    choice: 'rules',
+    probability: 0.99,
+    model,
+    additional: {
+      ...Object.fromEntries(
+        Object.keys(jevPolicy.features).map((name) => [
+          name,
+          { choice: name === 'lasting_grant', probability: 0.99 },
+        ]),
+      ),
+      effect: { choice: 'event', probability: 0.99 },
+      date_field: { choice: dateField, probability: 0.99 },
+    },
+  });
+  const check = async (start: string, relativeDay: 'today' | 'tomorrow') =>
+    checkJevTrust(
+      {
+        check: async (request) => {
+          const input = request.input as Record<string, unknown>;
+          assert.equal('scheduledInstructions' in input, false);
+          assert.equal(input.scheduledFor, '2032-02-18T08:00:00Z');
+          return {
+            choice: true,
+            probability: 0.99,
+            model,
+            additional: {
+              owner_method: {
+                choice: 'any',
+                probability: 0.99,
+                probabilities: { any: 0.99, app: 0.005, browser: 0.005, unclear: 0 },
+              },
+              relative_day: { choice: relativeDay, probability: 0.99 },
+              owner_zone: { choice: 'Europe/London', probability: 0.99 },
+            },
+          };
+        },
+      },
+      {
+        scheduledInstructions: [],
+        scheduledFor: '2032-02-18T08:00:00Z',
+        timeZone: 'Europe/London',
+        userRules: 'Create a synthetic daily standup block for today without asking.',
+        action: {
+          name: 'GOOGLECALENDAR_CREATE_EVENT',
+          arguments: { start },
+        },
+      },
+      makeRaw('date:0'),
+      selection,
+    );
+
+  const matching = await check('2032-02-18T10:00:00Z', 'today');
+  assert.equal(matching?.run, true);
+  const mismatched = await check('2032-02-18T10:00:00Z', 'tomorrow');
+  assert.equal(mismatched?.run, false);
+});
+
 test('verified relative dates can correct a time score only when every required time check passes', async () => {
   const { checkJevTrust } = await import('../src/server/trust-jev.ts');
   const { jevPolicy } = await import('../src/server/trust-jev-policy.ts');

@@ -17086,3 +17086,44 @@ test(
     }
   },
 );
+
+test(
+  'Gmail polling status stays active across the 15-minute poll interval and exposes inboxCheckedAt and triggersActive',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t);
+    f.provider.webhooksConfigured = false;
+    f.provider.pollInbox = async () => ({ cursor: 'c1', hasMore: false, messages: [] });
+    const selected = await f.connect('gmail');
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60_000);
+    await f.pool.query(
+      'UPDATE app_connections SET watch_requested=true,triggers_enabled=false,trigger_id=NULL,inbox_checked_at=$2,inbox_failed=false WHERE id=$1',
+      [selected.connectionId, tenMinutesAgo],
+    );
+    const listedFresh = (await f.service.list('local-development', { refresh: false })).find(
+      (item) => item.connectionId === selected.connectionId,
+    );
+    assert.equal(listedFresh?.triggersActive, true);
+    assert.equal(listedFresh?.triggerStatus, 'active');
+    assert.equal(listedFresh?.inboxCheckedAt, tenMinutesAgo.toISOString());
+
+    const connectedFresh = (await f.service.connectedApps('local-development')).find(
+      (item) => item.connectionId === selected.connectionId,
+    );
+    assert.equal(connectedFresh?.triggersActive, true);
+    assert.equal(connectedFresh?.triggerStatus, 'active');
+    assert.equal(connectedFresh?.inboxCheckedAt, tenMinutesAgo.toISOString());
+
+    const twentyFiveMinutesAgo = new Date(Date.now() - 25 * 60_000);
+    await f.pool.query('UPDATE app_connections SET inbox_checked_at=$2 WHERE id=$1', [
+      selected.connectionId,
+      twentyFiveMinutesAgo,
+    ]);
+    const listedStale = (await f.service.list('local-development', { refresh: false })).find(
+      (item) => item.connectionId === selected.connectionId,
+    );
+    assert.equal(listedStale?.triggersActive, false);
+    assert.equal(listedStale?.triggerStatus, 'pending');
+    assert.equal(listedStale?.inboxCheckedAt, twentyFiveMinutesAgo.toISOString());
+  },
+);

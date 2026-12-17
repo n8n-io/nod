@@ -63,6 +63,8 @@ const unverifiedAccount =
 const retiredNotionMcp = 'notion_mcp';
 const retiredNotionMessage =
   'This older Notion MCP connection cannot read pages. Connect Notion again, then remove this connection in Apps.';
+const inboxPollIntervalMinutes = 15;
+const inboxPollFreshMs = (inboxPollIntervalMinutes + 5) * 60_000;
 
 const slugSchema = z.string().regex(/^[a-z][a-z0-9_]{0,79}$/);
 type Slug = z.infer<typeof slugSchema>;
@@ -792,7 +794,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           pollingSupported &&
           row?.inbox_checked_at &&
           !row.inbox_failed &&
-          new Date(row.inbox_checked_at).getTime() > Date.now() - 360_000,
+          new Date(row.inbox_checked_at).getTime() > Date.now() - inboxPollFreshMs,
         );
         const triggersActive = Boolean(
           active &&
@@ -830,6 +832,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           ...(accountName ? { accountName } : {}),
           ...(accountEmail ? { accountEmail } : {}),
           ...(row?.account_checked_at ? { checkedAt: row.account_checked_at.toISOString() } : {}),
+          ...(row?.inbox_checked_at ? { inboxCheckedAt: row.inbox_checked_at.toISOString() } : {}),
           triggersEnabled: requested,
           triggersActive,
           triggerStatus: !requested
@@ -885,8 +888,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           : ['api'],
         supportsTriggers: connection.supportsTriggers,
         triggersEnabled: connection.triggersEnabled,
+        triggersActive: connection.triggersActive,
         triggerStatus: connection.triggerStatus,
         checkedAt: connection.checkedAt,
+        inboxCheckedAt: connection.inboxCheckedAt,
         ...(withAccount && connection.accountId ? { accountId: connection.accountId } : {}),
       }));
   }
@@ -2404,7 +2409,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       }
       const { rows } = await pool.query<ConnectionRow>(
         `WITH due AS (${due} FOR UPDATE SKIP LOCKED)
-         UPDATE app_connections c SET inbox_poll_at=now()+interval '15 minutes',inbox_claim_id=$5
+         UPDATE app_connections c SET inbox_poll_at=now()+interval '${inboxPollIntervalMinutes} minutes',inbox_claim_id=$5
          FROM due WHERE c.id=due.id RETURNING c.*`,
         [...selection, randomBytes(16).toString('hex')],
       );
