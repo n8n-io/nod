@@ -970,6 +970,7 @@ export function createAgentRuntime(dependencies: {
             name === 'create_audio'
           )
             reported = true;
+          if (name === 'send_message' && (output as ReplyDelivery).withheld) lastNote = '';
           if (taskAction === 'start' || taskAction === 'reply') {
             if (taskAction === 'reply' || !context.scheduledRun) reported = true;
             taskStartRevision = revision;

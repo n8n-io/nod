@@ -4825,6 +4825,20 @@ test('a scheduled run never sends a placeholder-only reply', async () => {
   assert.deepEqual(task.replies, []);
   assert.equal(task.result.result, undefined);
 
+  const taskWithheld = await taskFixture(
+    async (tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'text_delta', text: 'Checking the synthetic price page.' });
+      emit({ type: 'message_end', status: 'succeeded' });
+      await call(tools, 'send_message', { text: '✅' });
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(taskWithheld.result.status, 'succeeded');
+  assert.deepEqual(taskWithheld.replies, []);
+
   const alert = 'Alert: the synthetic price dropped to 50 EUR.';
   let alertPrompts = 0;
   const alerted = await fixture(
