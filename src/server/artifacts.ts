@@ -558,6 +558,8 @@ export function createArtifactService(options: {
         : (artifactType(row.mime_type, row.name) ?? 'files');
       let groupId: string | null = row.artifact_group_id;
       if (!groupId) {
+        if (row.size === bytes.length && (await readRow(row)).equals(bytes))
+          return artifactView(row);
         const candidateGroupId = randomUUID();
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
           `artifact-group:${options.ownerId}:${candidateGroupId}`,

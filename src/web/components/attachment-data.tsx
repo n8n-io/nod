@@ -517,9 +517,9 @@ function SheetView({
               </tr>
             </thead>
             <tbody>
-              {rowIndices.map((rawRow, rowIndex) => (
+              {rowIndices.map((rawRow) => (
                 <tr key={rawRow}>
-                  <th scope="row">{rowIndex + 1}</th>
+                  <th scope="row">{sheet.header ? rawRow : rawRow + 1}</th>
                   {colIndices.map((rawCol, column) => {
                     const value = cellValue(rawRow, rawCol);
                     const canEdit = editable && !isCellReadOnly(rawRow, rawCol);
@@ -570,7 +570,7 @@ function SheetView({
             </tbody>
           </table>
           {total > rowIndices.length && (
-            <p className="artifact-sheet-limit">Showing the first {rowIndices.length} rows.</p>
+            <p className="artifact-sheet-limit">Showing the first {baseRows.length} rows.</p>
           )}
         </div>
       ) : (

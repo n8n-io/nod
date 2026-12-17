@@ -74,6 +74,7 @@ export function parseAllCsvRows(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
+  let cellStarted = false;
   let quoted = false;
   let index = 0;
   while (index < text.length) {
@@ -91,25 +92,29 @@ export function parseAllCsvRows(text: string, delimiter: string): string[][] {
       }
       continue;
     }
-    if (char === '"' && !cell) {
+    if (char === '"' && !cell && !cellStarted) {
       quoted = true;
+      cellStarted = true;
       index += 1;
     } else if (char === delimiter) {
       row.push(cell);
       cell = '';
+      cellStarted = false;
       index += 1;
     } else if (char === '\r' || char === '\n') {
       row.push(cell);
       rows.push(row);
       row = [];
       cell = '';
+      cellStarted = false;
       index += char === '\r' && text[index + 1] === '\n' ? 2 : 1;
     } else {
       cell += char;
+      cellStarted = true;
       index += 1;
     }
   }
-  if (cell || row.length) {
+  if (cellStarted || row.length) {
     row.push(cell);
     rows.push(row);
   }
@@ -259,6 +264,7 @@ export async function applyWorkbookEdits(
     cellStyles: true,
     cellFormula: true,
     cellNF: true,
+    cellDates: true,
   });
   const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
   const touched = new Set<number>([...addedRows.keys(), ...addedCols.keys()]);
@@ -306,9 +312,16 @@ export async function applyWorkbookEdits(
       if (previousDate) {
         const serial = parseDateTimeSerial(value, date1904);
         if (serial !== null) {
+          const dateFormat = isDateNumberFormat(previousFormat)
+            ? previousFormat
+            : timeOnly.test(value.trim())
+              ? 'hh:mm'
+              : value.includes(':')
+                ? 'yyyy-mm-dd hh:mm'
+                : 'yyyy-mm-dd';
           sheet[address] = {
             ...style,
-            ...(previousFormat !== undefined ? { z: previousFormat } : {}),
+            z: dateFormat,
             t: 'n',
             v: serial,
           };

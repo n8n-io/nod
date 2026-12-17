@@ -147,7 +147,7 @@ export function ArtifactWorkspace({
           const link = event.target.closest<HTMLAnchorElement>('a[download]');
           const url = link?.getAttribute('href');
           if (!url || !ownedArtifactUrl(url)) return;
-          const file = [...files, ...drafts].find(
+          const file = [...items, ...files, ...drafts].find(
             (item) => item.url === url || item.downloadUrl === url,
           );
           if (!file) return;

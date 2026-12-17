@@ -1352,4 +1352,138 @@ test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and
     true,
   );
   assert.deepEqual([...bomRestored.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+
+  const trailingEmptyQuoted = applyCsvEdits(
+    'a\n""',
+    'single.csv',
+    'text/csv',
+    new Map([[cellKey(0, 0, 0), 'header']]),
+  );
+  assert.equal(new TextDecoder().decode(trailingEmptyQuoted), 'header\n');
+
+  const nativeDateWb = utils.book_new();
+  utils.book_append_sheet(
+    nativeDateWb,
+    {
+      A1: { t: 's', v: 'Date' },
+      A2: { t: 'd', v: new Date(Date.UTC(2026, 0, 1)), z: 'General' },
+      '!ref': 'A1:A2',
+    },
+    'Dates',
+  );
+  const nativeDateBuf = write(nativeDateWb, {
+    type: 'array',
+    bookType: 'xlsx',
+    cellDates: true,
+  }) as ArrayBuffer;
+  const nativeDateEdited = await applyWorkbookEdits(
+    nativeDateBuf,
+    new Map([[cellKey(0, 1, 0), '2026-04-20']]),
+  );
+  const nativeDateReopened = read(nativeDateEdited, { type: 'array', cellNF: true });
+  assert.equal(nativeDateReopened.Sheets.Dates.A2.t, 'n');
+  assert.equal(nativeDateReopened.Sheets.Dates.A2.z, 'yyyy-mm-dd');
+  assert.equal(
+    formatExcelDate(nativeDateReopened.Sheets.Dates.A2.v, nativeDateReopened.Sheets.Dates.A2.z),
+    '2026-04-20',
+  );
 });
+
+test(
+  'saveArtifactVersion enforces owner isolation, optimistic versioning and no-op preservation',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nod-artifact-versions-'));
+    const schema = 'test_artifact_versions_' + randomUUID().replaceAll('-', '');
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const database = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    try {
+      await database.query(`
+        CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL);
+        CREATE TABLE artifacts(id uuid PRIMARY KEY,owner_id text NOT NULL,thread_id uuid REFERENCES threads(id),
+          name text NOT NULL,mime_type text NOT NULL,size integer NOT NULL,storage_path text NOT NULL,
+          created_at timestamptz NOT NULL DEFAULT now(),expires_at timestamptz,deleting_at timestamptz,
+          artifact_group_id uuid,artifact_version integer,artifact_title text,source_path text,artifact_type text);
+      `);
+      const thread = randomUUID();
+      await database.query('INSERT INTO threads VALUES($1,$2)', [thread, 'owner-one']);
+      const ownerOne = createArtifactService({
+        database,
+        ownerId: 'owner-one',
+        localRoot: join(root, 'owner-one'),
+      });
+      const ownerTwo = createArtifactService({
+        database,
+        ownerId: 'owner-two',
+        localRoot: join(root, 'owner-two'),
+      });
+      const initial = Buffer.from('a,b\n1,2\n');
+      const v1 = await ownerOne.storeArtifact(initial, 'sheet.csv', 'text/csv', thread);
+      await database.query("UPDATE artifacts SET expires_at=now()+interval '1 hour' WHERE id=$1", [
+        v1.id,
+      ]);
+
+      const noop = await ownerOne.saveArtifactVersion(v1.id, initial);
+      assert.equal(noop.id, v1.id);
+      assert.equal(noop.version, undefined);
+      const unpromoted = (
+        await database.query('SELECT artifact_group_id, expires_at FROM artifacts WHERE id=$1', [
+          v1.id,
+        ])
+      ).rows[0];
+      assert.equal(unpromoted.artifact_group_id, null);
+      assert.notEqual(unpromoted.expires_at, null);
+
+      const updatedBytes = Buffer.from('a,b\n1,9\n');
+      const v2 = await ownerOne.saveArtifactVersion(v1.id, updatedBytes);
+      assert.notEqual(v2.id, v1.id);
+      assert.equal(v2.version?.version, 2);
+      assert.equal((await ownerOne.readArtifact(v2.id)).toString(), 'a,b\n1,9\n');
+      const promoted = (
+        await database.query(
+          'SELECT artifact_group_id, artifact_version, expires_at FROM artifacts WHERE id=$1',
+          [v1.id],
+        )
+      ).rows[0];
+      assert.equal(promoted.artifact_group_id, v2.version?.id);
+      assert.equal(promoted.artifact_version, 1);
+      assert.equal(promoted.expires_at, null);
+
+      const versions = await ownerOne.readArtifactVersions(v2.version!.id);
+      assert.deepEqual(
+        versions.map((item) => item.version),
+        [2, 1],
+      );
+
+      const sameLatest = await ownerOne.saveArtifactVersion(v2.id, updatedBytes);
+      assert.equal(sameLatest.id, v2.id);
+      assert.equal((await ownerOne.readArtifactVersions(v2.version!.id)).length, 2);
+
+      await assert.rejects(
+        ownerOne.saveArtifactVersion(v1.id, Buffer.from('a,b\n1,3\n')),
+        (error: Error & { statusCode?: number }) => error.statusCode === 409,
+      );
+      await assert.rejects(
+        ownerTwo.saveArtifactVersion(v2.id, Buffer.from('a,b\n1,4\n')),
+        (error: Error & { statusCode?: number }) => error.statusCode === 404,
+      );
+      await assert.rejects(
+        ownerOne.saveArtifactVersion(v2.id, Buffer.alloc(0)),
+        (error: Error & { statusCode?: number }) => error.statusCode === 400,
+      );
+      await assert.rejects(
+        ownerOne.saveArtifactVersion(v2.id, Buffer.alloc(fileBytes + 1)),
+        (error: Error & { statusCode?: number }) => error.statusCode === 400,
+      );
+    } finally {
+      await database.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

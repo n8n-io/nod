@@ -658,7 +658,7 @@ export default function ArtifactDrawer({
                 mode={modesByFile.current.get(item.id) ?? 'preview'}
                 stage={stage}
                 report={reportDetail}
-                onSaved={onSaved}
+                onSaved={item.readOnly ? undefined : onSaved}
               />
             </div>
           ))}
