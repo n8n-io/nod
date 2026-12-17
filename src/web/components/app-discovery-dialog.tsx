@@ -26,6 +26,7 @@ type Discovery = {
   hints?: Record<string, string>;
   service?: string;
   needsAddress?: boolean;
+  password?: boolean;
   localAddress?: string;
   oauthStatus?: 'pending' | 'connected' | 'cancelled' | 'failed' | null;
   oauthError?: string;
@@ -246,7 +247,9 @@ export function AppDiscoveryDialog({
     beginAnalytics();
     const form = event.currentTarget;
     const values = new FormData(form);
-    const token = String(values.get('token') ?? '').trim();
+    const token = discovery.password
+      ? JSON.stringify({ account: values.get('account'), passwd: values.get('password') })
+      : String(values.get('token') ?? '').trim();
     const typed = String(values.get('instanceUrl') ?? '').trim();
     setInstanceUrl(typed);
     const external = desktopLinksAvailable();
@@ -589,30 +592,58 @@ export function AppDiscoveryDialog({
                   required
                   maxLength={2048}
                   placeholder={
-                    discovery.service === 'n8n'
-                      ? 'https://you.app.n8n.cloud'
-                      : 'https://app.example.com'
+                    discovery.password
+                      ? 'your-nas'
+                      : discovery.service === 'n8n'
+                        ? 'https://you.app.n8n.cloud'
+                        : 'https://app.example.com'
                   }
                   autoComplete="off"
                   spellCheck={false}
                   disabled={saving}
                 />
               </Field>
-              {registration}
-              <details className="app-discovery-methods">
-                <summary>Use an access token instead</summary>
-                <Field label="MCP access token" hint={discovery.hints?.token}>
-                  <Input
-                    name="token"
-                    type="password"
-                    minLength={1}
-                    maxLength={8192}
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={saving}
-                  />
-                </Field>
-              </details>
+              {discovery.password ? (
+                <>
+                  <Field label="Username">
+                    <Input
+                      name="account"
+                      required
+                      maxLength={256}
+                      autoComplete="username"
+                      disabled={saving}
+                    />
+                  </Field>
+                  <Field label="Password">
+                    <Input
+                      name="password"
+                      type="password"
+                      required
+                      maxLength={1024}
+                      autoComplete="current-password"
+                      disabled={saving}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  {registration}
+                  <details className="app-discovery-methods">
+                    <summary>Use an access token instead</summary>
+                    <Field label="MCP access token" hint={discovery.hints?.token}>
+                      <Input
+                        name="token"
+                        type="password"
+                        minLength={1}
+                        maxLength={8192}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={saving}
+                      />
+                    </Field>
+                  </details>
+                </>
+              )}
               <Button type="submit" disabled={saving}>
                 {saving ? 'Connecting…' : `Connect ${discovery.name}`}
               </Button>

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "source": "https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/FileStation/All/enu/Synology_File_Station_API_Guide.pdf",
+  "output": {
+    "shares": [
+      {
+        "name": "Sample",
+        "path": "/Sample"
+      }
+    ],
+    "total": 1,
+    "offset": 0
+  },
+  "type": "mcp",
+  "tool": {
+    "name": "list_shares",
+    "description": "List shared folders visible to the DSM account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {}
+}

@@ -12,6 +12,7 @@ import {
   DiscoveredSignInRequired,
   publicClientMetadata,
   type DiscoveredCatalog,
+  type NativeApp,
   type DiscoveredTool,
   type DiscoveredOAuth,
   type DiscoveredOAuthState,
@@ -49,7 +50,11 @@ const proposalSchema = z.object({
   setupText: z.string().trim().min(1).max(500).optional(),
   connectionId: z.uuid().optional(),
 });
-type AccessPath = z.infer<typeof appAccessSchema> & { id: string; local?: boolean };
+type AccessPath = z.infer<typeof appAccessSchema> & {
+  id: string;
+  local?: boolean;
+  native?: boolean;
+};
 type AccountRow = {
   id: string;
   owner_id: string;
@@ -214,6 +219,7 @@ export async function createDiscoveredConnections(
       signal?: AbortSignal,
     ) => Promise<ConnectedCliResult>;
     resumeConnection?: (turnId: string, service: string) => Promise<boolean>;
+    nativeApps?: ReadonlyMap<string, NativeApp>;
     local?: (origin: string) => { transport: DiscoveredTransport; oauth: DiscoveredOAuth };
     refresh?: () => void;
   },
@@ -318,6 +324,7 @@ export async function createDiscoveredConnections(
     ).rows;
     return rows.map((row) => ({
       slug: row.service,
+      ...(apps.get(row.service)?.icon ? { logoUrl: `/api/apps/catalog/${row.service}/icon` } : {}),
       name: row.display_name ?? row.name,
       ...(manualMcpService.test(row.service) &&
       !apps.has(row.service) &&
@@ -380,6 +387,7 @@ export async function createDiscoveredConnections(
   ) {
     const parsed = proposalSchema.parse(input);
     const reviewed = apps.get(parsed.service);
+    if (reviewed?.password) throw error('Use private app setup to enter the address.', 409);
     if (
       reviewed &&
       !reviewed.instancePath &&
@@ -465,6 +473,7 @@ export async function createDiscoveredConnections(
   }
   const locals = new Map<string, { transport: DiscoveredTransport; oauth: DiscoveredOAuth }>();
   function via(path: AccessPath) {
+    if (path.native) throw error('Native credentials cannot be used with a remote transport.');
     if (path.kind === 'cli' || !path.local)
       return { transport: options.transport, oauth: options.oauth };
     if (!options.local) throw error('Connections to local addresses are unavailable.', 503);
@@ -532,6 +541,15 @@ export async function createDiscoveredConnections(
       throw error(`Enter an http or https address for ${server.name}.`);
     if (/[?#]/.test(parsed.instanceUrl))
       throw error(`Enter your ${server.name} address without ? or #.`);
+    if (server.password) {
+      const adapter = options.nativeApps?.get(pending.service);
+      if (!adapter) throw error('The native app is unavailable.', 503);
+      try {
+        parsed.instanceUrl = adapter.address(parsed.instanceUrl);
+      } catch (cause) {
+        throw error(cause instanceof Error ? cause.message : 'Invalid app address.');
+      }
+    }
     const schemeless = !/^https?:\/\//i.test(parsed.instanceUrl);
     const url = URL.parse(schemeless ? `https://${parsed.instanceUrl}` : parsed.instanceUrl);
     if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
@@ -542,48 +560,53 @@ export async function createDiscoveredConnections(
       : `${typedPath}${server.instancePath}`;
     let endpoint = `${url.origin}${servicePath}`;
     let local = false;
-    await options.transport.validateEndpoint(endpoint).catch(async () => {
-      if (pending.service !== 'n8n' || !options.local)
-        throw error(`Use a public HTTPS address for ${server.name}.`);
-      if (schemeless) url.protocol = 'http:';
-      endpoint = `${url.origin}${servicePath}`;
-      await options
-        .local(url.origin)
-        .transport.validateEndpoint(endpoint)
-        .catch(() => {
-          throw error(`Nod could not reach ${url.host}. Check the address.`);
-        });
-      local = true;
-      const advertised = await options
-        .local(url.origin)
-        .transport.http(
-          `${url.origin}/.well-known/oauth-protected-resource${servicePath}`,
-          {},
-          'GET',
-        )
-        .catch(() => undefined);
-      const resource = URL.parse(
-        String(
-          (advertised &&
-            'body' in advertised &&
-            (advertised.body as { resource?: unknown })?.resource) ??
-            '',
-        ),
-      );
-      if (resource && resource.origin !== url.origin)
+    if (server.password) {
+      if (!parsed.token || url.protocol !== 'https:' || typedPath)
+        throw error('Enter the HTTPS address and your account credentials.');
+    } else
+      await options.transport.validateEndpoint(endpoint).catch(async () => {
+        if (pending.service !== 'n8n' || !options.local)
+          throw error(`Use a public HTTPS address for ${server.name}.`);
+        if (schemeless) url.protocol = 'http:';
+        endpoint = `${url.origin}${servicePath}`;
         await options
           .local(url.origin)
-          .transport.validateEndpoint(resource.href)
-          .then((checked) => {
-            endpoint = checked;
-          })
-          .catch(() => {});
-    });
+          .transport.validateEndpoint(endpoint)
+          .catch(() => {
+            throw error(`Nod could not reach ${url.host}. Check the address.`);
+          });
+        local = true;
+        const advertised = await options
+          .local(url.origin)
+          .transport.http(
+            `${url.origin}/.well-known/oauth-protected-resource${servicePath}`,
+            {},
+            'GET',
+          )
+          .catch(() => undefined);
+        const resource = URL.parse(
+          String(
+            (advertised &&
+              'body' in advertised &&
+              (advertised.body as { resource?: unknown })?.resource) ??
+              '',
+          ),
+        );
+        if (resource && resource.origin !== url.origin)
+          await options
+            .local(url.origin)
+            .transport.validateEndpoint(resource.href)
+            .then((checked) => {
+              endpoint = checked;
+            })
+            .catch(() => {});
+      });
     const path = {
       kind: 'mcp',
       endpoint,
       auth: parsed.token ? 'bearer' : 'oauth',
       id: pending.id,
+      ...(server.password ? { native: true } : {}),
       ...(local ? { local: true } : {}),
     };
     const same = pending.connection_id
@@ -601,8 +624,9 @@ export async function createDiscoveredConnections(
       [id, owner, JSON.stringify([path]), url.host, same ?? null],
     );
     if (!updated.rowCount) throw error('This connection request expired.', 409);
-    const unreachable =
-      pending.service !== 'n8n'
+    const unreachable = server.password
+      ? server.name + ' connection failed.'
+      : pending.service !== 'n8n'
         ? `${server.name} MCP setup failed.`
         : parsed.token
           ? `Nod could not use this token at ${url.host}. Check the address and the token in ${server.name} under Settings, Instance-level MCP.`
@@ -842,6 +866,18 @@ export async function createDiscoveredConnections(
     for (const path of pending.paths) {
       try {
         if (path.kind === 'mcp') {
+          const adapter = nativeApp(pending.service, path);
+          if (adapter) {
+            const app = apps.get(pending.service)!;
+            if (app.kind !== 'mcp') throw error('Invalid native app.');
+            const check = adapter.tools.find((tool) => tool.name === app.contract.tool.name);
+            if (check?.annotations?.readOnlyHint !== true)
+              throw error(
+                'Private setup requires a read operation registered by the native adapter.',
+              );
+            await adapter.run(path.endpoint, token, check.name, app.contract.input);
+            continue;
+          }
           const { tools } = await via(path).transport.listTools(
             path.endpoint,
             headers(path, token),
@@ -1204,6 +1240,14 @@ export async function createDiscoveredConnections(
     string,
     { at: number; value: Promise<DiscoveredCatalog>; ready?: DiscoveredCatalog }
   >();
+  function nativeApp(service: string, path: AccessPath) {
+    if (!path.native && !apps.get(service)?.password) return;
+    if (!path.native || !apps.get(service)?.password)
+      throw error('The native app connection has changed. Connect it again.', 409);
+    const adapter = options.nativeApps?.get(service);
+    if (!adapter) throw error('The native app is unavailable.', 503);
+    return adapter;
+  }
   async function catalog(
     row: AccountRow,
     path: Extract<AccessPath, { kind: 'mcp' }>,
@@ -1211,6 +1255,8 @@ export async function createDiscoveredConnections(
     allowStale = false,
   ): Promise<DiscoveredCatalog> {
     signal?.throwIfAborted();
+    const adapter = nativeApp(row.service, path);
+    if (adapter) return { tools: adapter.tools };
     const key = JSON.stringify([row.id, row.account_id, path]);
     const cached = catalogs.get(key);
     if (cached && Date.now() - cached.at < catalogMs)
@@ -1400,6 +1446,15 @@ export async function createDiscoveredConnections(
     const row = rows.rows[0];
     if (!row) throw error('This service is unavailable.', 404);
     const reviewed = apps.get(service);
+    if (row.paths.some((path) => path.native) && !reviewed?.password)
+      throw error('The native app is unavailable.', 503);
+    if (reviewed?.password)
+      return addressProposal(
+        service,
+        undefined,
+        row.reconnect_required && !newAccount ? row.id : undefined,
+        returnTo,
+      );
     if (reviewed && !reviewed.instancePath) {
       const { id, name } = await create(
         official(service, row.reconnect_required && !newAccount ? row.id : undefined),
@@ -1682,6 +1737,7 @@ export async function createDiscoveredConnections(
     turn?: TurnRef,
     signal?: AbortSignal,
     expectedBinding?: string,
+    readFile?: (file: unknown) => Promise<Uint8Array>,
   ) {
     const { row, call } = await selected(action, args).catch((cause: unknown) => {
       throw Object.assign(cause instanceof Error ? cause : new Error(String(cause)), {
@@ -1718,6 +1774,7 @@ export async function createDiscoveredConnections(
                 ? z.record(envName, z.string()).parse(JSON.parse(token))
                 : { [path.env[0]]: token };
           secrets.push(...Object.values(environment));
+          const adapter = nativeApp(row.service, path);
           let result: unknown;
           if (call.kind === 'http')
             result = await via(call.path).transport.http(
@@ -1736,6 +1793,15 @@ export async function createDiscoveredConnections(
               environment,
               call.timeoutSeconds,
               signal,
+            );
+          } else if (adapter) {
+            result = await adapter.run(
+              call.path.endpoint,
+              token,
+              call.tool,
+              call.input,
+              signal,
+              readFile,
             );
           } else
             result = await via(call.path).transport.callTool(
@@ -1756,6 +1822,7 @@ export async function createDiscoveredConnections(
       );
     } catch (cause) {
       signal?.throwIfAborted();
+      if (path.native && cause instanceof DiscoveredSignInRequired) await signInRequired(row, true);
       if (!token || cause instanceof DiscoveredConnectionError || cause instanceof z.ZodError)
         throw cause;
       const message =
@@ -1909,7 +1976,9 @@ export async function createDiscoveredConnections(
           apps.get(row.service)?.kind === 'cli'
             ? (apps.get(row.service) as Extract<BundledApp, { kind: 'cli' }>).environment
             : undefined,
-        ...(address ? { needsAddress: true, localAddress } : {}),
+        ...(address
+          ? { needsAddress: true, password: apps.get(row.service)?.password, localAddress }
+          : {}),
         oauthStatus: row.oauth_status === 'completing' ? 'pending' : row.oauth_status,
         oauthError: row.oauth_error ?? undefined,
         authorizationUrl,
@@ -1992,7 +2061,8 @@ export async function createDiscoveredConnections(
     search,
     servers,
     validate: async (action: string, args: Record<string, unknown>, client?: PoolClient) => {
-      await selected(action, args, client);
+      const { call } = await selected(action, args, client);
+      return call.path.native === true;
     },
     execute,
     disconnect,

@@ -103,7 +103,7 @@ The page appears at `/docs/connect/community-apps/my-app/`. Its social image is 
 
 Copy n8n's connection shape when users supply their own server address. Use an owner-supplied endpoint in the Nod extension and omit `mcp.json`. See [Format reference](/contribute/apps/format/).
 
-Only n8n currently uses private or local instance addresses. A new app cannot enable private network access through its manifest.
+The built-in n8n and Synology connections can use private instance addresses. A new app cannot enable private network access through its manifest.
 
 ## Related resources
 
