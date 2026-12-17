@@ -67,6 +67,7 @@ import {
   ToolFailureError,
   type ModelFailure,
 } from '../ports/agent.ts';
+import { scheduledAppSearchEmpty } from '../ports/integrations.ts';
 import { isMessageReaction, reactionEmoji } from '../shared/emoji.ts';
 import { defaultPreferences, isQuietTime } from './preferences.ts';
 import { formattingLocale, timeZoneRegion } from '../shared/date-locale.ts';
@@ -3245,13 +3246,20 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         });
         operation.throwIfAborted();
         if (result && typeof result === 'object' && appConfirmation in result) return result;
+        const emptySearch =
+          result && typeof result === 'object' && scheduledAppSearchEmpty in result
+            ? (result as { [scheduledAppSearchEmpty]: string })[scheduledAppSearchEmpty]
+            : undefined;
         const saved = await saveIntegrationFiles(result, async (file) =>
           workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
         );
         const value = await inline(action, saved.value, operation, nested);
-        return saved.images.length
+        const output = saved.images.length
           ? { content: [{ type: 'text', text: JSON.stringify(value) }, ...saved.images] }
           : value;
+        return emptySearch !== undefined && output && typeof output === 'object'
+          ? Object.assign(output, { [scheduledAppSearchEmpty]: emptySearch })
+          : output;
       }),
       manage: fenced((action, args, admit) =>
         dependencies.manage(ref, action, args, { sourceMessageId, signal, admit }),
@@ -3628,22 +3636,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
-      failure = 'connection_service';
-      await failTurn(
-        turnId,
-        dependencies.present,
-        result.error ?? 'The connection service refused a scheduled app read.',
-        {
-          expected: true,
-          failure,
-          cause: {
-            reason: (result.error ?? 'The connection service refused a scheduled app read.').slice(
-              0,
-              2_000,
-            ),
-          },
+      failure = result.failure ?? 'unknown';
+      await failTurn(turnId, dependencies.present, result.error ?? 'A scheduled app read failed.', {
+        expected: true,
+        failure,
+        cause: {
+          reason: (result.error ?? 'A scheduled app read failed.').slice(0, 2_000),
         },
-      );
+      });
       return;
     }
     outcome = signal.aborted ? 'cancelled' : result.status;

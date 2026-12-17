@@ -9,10 +9,13 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import pg from 'pg';
-import { IntegrationConnectionError } from '../src/ports/integrations.ts';
+import {
+  IntegrationConnectionError,
+  IntegrationPermissionError,
+} from '../src/ports/integrations.ts';
 
 type Part = { type: string; text?: string; name?: string; arguments?: Record<string, unknown> };
-type Entry = { role: string; content: string | Part[]; stopReason?: string };
+type Entry = { role: string; content: string | Part[]; stopReason?: string; isError?: boolean };
 type OwnerRequest = { id: string; text: string };
 
 export type NodMessage = {
@@ -279,6 +282,94 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
       };
     return { text: '' };
   }
+  const appWrite =
+    background && pending.findLast(({ text }) => text.includes('Send fixture Gmail.'));
+  if (appWrite) {
+    const requestCalls = current
+      .filter((entry) => entry.role === 'assistant')
+      .flatMap((entry) => (Array.isArray(entry.content) ? entry.content : []));
+    if (!requestCalls.some((part) => part.name === 'apps'))
+      return {
+        call: {
+          name: 'apps',
+          arguments: {
+            action: 'GMAIL_SEND_EMAIL',
+            args: { to: 'recipient@example.test', subject: 'Digest', body: 'Hello' },
+          },
+        },
+      };
+    if (!requestCalls.some((part) => part.name === 'send_message')) {
+      const toolError = current
+        .filter((entry) => entry.role === 'toolResult')
+        .map((entry) => textOf(entry))
+        .join('\n');
+      return {
+        call: {
+          name: 'send_message',
+          arguments: {
+            text: toolError.includes('Continue with any available fallback')
+              ? 'UNEXPECTED_FALLBACK_PROMPT'
+              : 'The send timed out and its outcome is uncertain; not retrying.',
+            intent: 'final',
+          },
+        },
+      };
+    }
+    return { text: '' };
+  }
+  const appRead =
+    background &&
+    pending.findLast(
+      ({ text }) =>
+        text.includes('Read fixture Gmail.') ||
+        text.includes('Read fixture Calendar.') ||
+        text.includes('Read fixture Outlook.') ||
+        text.includes('Search fixture Outlook.'),
+    );
+  if (appRead) {
+    const calendar = appRead.text.includes('Read fixture Calendar.');
+    const outlook = appRead.text.includes('Read fixture Outlook.');
+    const outlookSearch = appRead.text.includes('Search fixture Outlook.');
+    const requestCalls = current
+      .filter((entry) => entry.role === 'assistant')
+      .flatMap((entry) => (Array.isArray(entry.content) ? entry.content : []));
+    if (!requestCalls.some((part) => part.name === 'apps'))
+      return {
+        call: {
+          name: 'apps',
+          arguments: outlookSearch
+            ? { action: 'SEARCH_TOOLS', args: { query: 'OUTLOOK_LIST_MESSAGES' } }
+            : {
+                action: calendar
+                  ? 'GOOGLECALENDAR_EVENTS_LIST'
+                  : outlook
+                    ? 'OUTLOOK_LIST_MESSAGES'
+                    : 'GMAIL_FETCH_EMAILS',
+                args: {},
+              },
+        },
+      };
+    if (!requestCalls.some((part) => part.name === 'send_message')) {
+      const readSucceeded =
+        !outlookSearch && current.some((entry) => entry.role === 'toolResult' && !entry.isError);
+      return {
+        call: {
+          name: 'send_message',
+          arguments: {
+            text: readSucceeded
+              ? 'Read fixture app data.'
+              : calendar
+                ? "Couldn't read your calendars."
+                : outlook || outlookSearch
+                  ? "Couldn't read your Outlook inbox."
+                  : "Couldn't read your Gmail inbox.",
+            intent: 'final',
+          },
+        },
+      };
+    }
+    return { text: '' };
+  }
   const tracked = pending
     .map((request) => /track: ([^\n]+)/.exec(request.text)?.[1]?.trim())
     .find(Boolean);
@@ -407,10 +498,62 @@ async function serve() {
       },
     });
   }
+  if (outage === 'unoffered') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      offers: async () => false,
+    });
+  }
+  if (outage === 'read-503-schedule-basis') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      execute: async () => {
+        throw new IntegrationConnectionError(
+          'unavailable',
+          'session',
+          503,
+          'security_service_unavailable',
+        );
+      },
+    });
+  }
+  if (outage === 'read-500') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      execute: async () => {
+        throw Object.assign(new Error('Upstream calendar service returned HTTP 500.'), {
+          status: 500,
+        });
+      },
+    });
+  }
+  if (outage === 'permission-error') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      execute: async () => {
+        throw new IntegrationPermissionError(
+          `Insufficient OAuth scope gmail.readonly for fixture account ${'detail '.repeat(30)}`,
+        );
+      },
+    });
+  }
+  if (outage === 'write-timeout') {
+    const createSession = integration.provider.createSession.bind(integration.provider);
+    integration.provider.createSession = async (...args) => ({
+      ...(await createSession(...args)),
+      execute: async () => {
+        throw new Error('Upstream send timed out after dispatch.');
+      },
+    });
+  }
   const checker = {
     id: 'scripted-checker',
     configured: true,
-    async curate(request: { task: string; input: object }) {
+    async curate(request: { task: string; instructions?: string; input: object }) {
       const input = request.input as {
         purpose?: string;
         action?: { name?: string };
@@ -420,6 +563,21 @@ async function serve() {
       if (input.purpose === 'confirmation')
         return { text: 'Confirm this action?', action: 'Confirm', decline: 'Cancel' };
       if (!input.action) return undefined;
+      const appReadAction = [
+        'GMAIL_FETCH_EMAILS',
+        'GOOGLECALENDAR_EVENTS_LIST',
+        'OUTLOOK_LIST_MESSAGES',
+      ].includes(input.action.name ?? '');
+      if (request.instructions?.includes('"readOnly"')) return { readOnly: appReadAction };
+      if (input.action.name === 'GMAIL_SEND_EMAIL')
+        return { run: true, source: 'schedule:0', rule: false };
+      if (appReadAction) {
+        if (outage === 'trust-error')
+          throw new Error('Synthetic trust service unavailable (HTTP 503).');
+        if (outage === 'read-503-schedule-basis')
+          return { run: true, source: 'schedule:0', rule: false };
+        return { run: true, source: 'read', rule: false };
+      }
       const said = input.userMessages ?? [];
       const asks = {
         NOD_schedule_pause: /^pause my synthetic/i,
@@ -535,6 +693,7 @@ async function serve() {
     },
     { heartbeat: false },
   );
+  integration.register(application.app);
   await application.app.listen({ host: '127.0.0.1', port });
   console.log(JSON.stringify({ ready: true, key: await accessKey(process.env.NOD_DATA_ROOT) }));
 }
@@ -552,7 +711,15 @@ export async function startNod(
     checker?: boolean;
     memory?: boolean;
     nodeEnv?: string;
-    appOutage?: 'session' | 'search';
+    appOutage?:
+      | 'session'
+      | 'search'
+      | 'unoffered'
+      | 'read-503-schedule-basis'
+      | 'read-500'
+      | 'permission-error'
+      | 'write-timeout'
+      | 'trust-error';
   } = {},
 ) {
   const base = new URL(process.env.TEST_DATABASE_URL!);
@@ -650,6 +817,29 @@ export async function startNod(
   const nod = {
     url,
     api: call,
+    async connect(service: string) {
+      const { url: consentUrl } = await call<{ url: string }>(
+        'POST',
+        `/api/apps/${service}/connect`,
+        { returnTo: 'apps' },
+      );
+      const response = await fetch(consentUrl, {
+        method: 'POST',
+        headers: {
+          cookie: `nod-access-${port}=${key}`,
+          origin: url,
+        },
+        redirect: 'manual',
+      });
+      const location = response.headers.get('location');
+      if (!location) throw new Error(`Synthetic connect for ${service} did not redirect.`);
+      const callback = await fetch(new URL(location, url), {
+        headers: { cookie: `nod-access-${port}=${key}` },
+        redirect: 'manual',
+      });
+      if (callback.status < 200 || callback.status >= 400)
+        throw new Error(`Synthetic callback for ${service} failed with ${callback.status}.`);
+    },
     query,
     state,
     async send(text: string, options: { replyTo?: string; botId?: string } = {}) {

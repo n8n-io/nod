@@ -88,6 +88,226 @@ test(
 );
 
 test(
+  'a scheduled run whose required app read fails is recorded as failed with a specific reason',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 120_000 },
+  async (t) => {
+    await t.test('successful app read records succeeded status with no error', async (sub) => {
+      const nod = await startNod({ checker: true, nodeEnv: 'development' });
+      sub.after(() => nod.close());
+      await nod.connect('gmail');
+      const { id } = await nod.api<{ id: string }>('POST', '/api/schedules', {
+        title: 'Synthetic gmail',
+        prompt: 'Read fixture Gmail.',
+        kind: 'once',
+        runAt: new Date(Date.now() + 1_000).toISOString(),
+        timeZone: 'UTC',
+      });
+      const history = () =>
+        nod.api<{ runs: ScheduleRun[] }>('GET', `/api/schedule-runs?scheduleId=${id}`);
+      await nod.until(async () =>
+        (await history()).runs.some(({ status }) => status === 'succeeded' || status === 'failed'),
+      );
+      const { runs } = await history();
+      assert.equal(runs.length, 1);
+      const [run] = runs;
+      const [execution] = await nod.query<{
+        app_failures: number;
+        app_actions: number;
+        approvals: number;
+      }>(
+        `
+        SELECT
+          (SELECT count(*)::int FROM turn_events e WHERE e.turn_id=u.id AND e.type='tool_failed' AND e.summary='apps') AS app_failures,
+          (SELECT count(*)::int FROM app_actions a WHERE a.turn_id=u.id) AS app_actions,
+          (SELECT count(*)::int FROM approvals a WHERE a.turn_id=u.id) AS approvals
+        FROM turns u WHERE u.id=$1
+      `,
+        [run!.turnId],
+      );
+      assert.deepEqual(execution, {
+        app_failures: 0,
+        app_actions: 1,
+        approvals: 0,
+      });
+      assert.equal(run!.status, 'succeeded');
+      assert.equal(run!.error, null);
+      assert.equal(run!.messageText, 'Read fixture app data.');
+      assert.deepEqual(await nod.violations(), []);
+    });
+    const cases = [
+      {
+        name: 'ambiguous connection fails with account selection reason',
+        service: 'gmail',
+        connections: 2,
+        prompt: 'Read fixture Gmail.',
+        error: /connectionId|Choose an account|ambiguous/i,
+      },
+      {
+        name: 'unavailable app tool fails with unoffered tool reason',
+        service: 'gmail',
+        connections: 1,
+        appOutage: 'unoffered' as const,
+        prompt: 'Read fixture Gmail.',
+        error: /GMAIL_FETCH_EMAILS.*not an action|unavailable|offers/i,
+      },
+      {
+        name: 'security service 503 fails even when trust cites the schedule instruction',
+        service: 'gmail',
+        connections: 1,
+        appOutage: 'read-503-schedule-basis' as const,
+        prompt: 'Read fixture Gmail.',
+        error: /security_service_unavailable.*HTTP 503|HTTP 503.*security_service_unavailable/i,
+      },
+      {
+        name: 'upstream app read failure records failed status with provider reason',
+        service: 'googlecalendar',
+        connections: 1,
+        appOutage: 'read-500' as const,
+        prompt: 'Read fixture Calendar.',
+        error: /Upstream calendar service returned HTTP 500|HTTP 500/i,
+      },
+      {
+        name: 'failed trust check refuses without asking and records failed status',
+        service: 'gmail',
+        connections: 1,
+        appOutage: 'trust-error' as const,
+        prompt: 'Read fixture Gmail.',
+        error: /trust check couldn't decide/i,
+      },
+      {
+        name: 'disconnected app fails with connect reason',
+        service: 'outlook',
+        connections: 0,
+        prompt: 'Read fixture Outlook.',
+        error: /Connect Outlook in Apps first/i,
+      },
+      {
+        name: 'empty app tool search with no fallback records failed status',
+        service: 'outlook',
+        connections: 0,
+        prompt: 'Search fixture Outlook.',
+        appFailures: 0,
+        error: /No tool named OUTLOOK_LIST_MESSAGES|No app tools were available/i,
+      },
+      {
+        name: 'missing permission error preserves reconnect and do-not-retry guidance in run history',
+        service: 'gmail',
+        connections: 1,
+        appOutage: 'permission-error' as const,
+        prompt: 'Read fixture Gmail.',
+        error: /Do not retry until permissions change[\s\S]*manage_apps connect/,
+      },
+    ];
+    for (const scenario of cases) {
+      await t.test(scenario.name, async (sub) => {
+        const nod = await startNod({
+          checker: true,
+          nodeEnv: 'development',
+          ...(scenario.appOutage ? { appOutage: scenario.appOutage } : {}),
+        });
+        sub.after(() => nod.close());
+        for (let count = 0; count < scenario.connections; count++)
+          await nod.connect(scenario.service);
+        const { id } = await nod.api<{ id: string }>('POST', '/api/schedules', {
+          title: `Synthetic ${scenario.service}`,
+          prompt: scenario.prompt,
+          kind: 'once',
+          runAt: new Date(Date.now() + 1_000).toISOString(),
+          timeZone: 'UTC',
+        });
+        const history = () =>
+          nod.api<{ runs: ScheduleRun[] }>('GET', `/api/schedule-runs?scheduleId=${id}`);
+        await nod.until(async () =>
+          (await history()).runs.some(
+            ({ status }) => status === 'succeeded' || status === 'failed',
+          ),
+        );
+        const { runs } = await history();
+        assert.equal(runs.length, 1);
+        const [run] = runs;
+        const [execution] = await nod.query<{
+          app_failures: number;
+          app_actions: number;
+          approvals: number;
+        }>(
+          `
+          SELECT
+            (SELECT count(*)::int FROM turn_events e WHERE e.turn_id=u.id AND e.type='tool_failed' AND e.summary='apps') AS app_failures,
+            (SELECT count(*)::int FROM app_actions a WHERE a.turn_id=u.id) AS app_actions,
+            (SELECT count(*)::int FROM approvals a WHERE a.turn_id=u.id) AS approvals
+          FROM turns u WHERE u.id=$1
+        `,
+          [run!.turnId],
+        );
+        assert.deepEqual(execution, {
+          app_failures: scenario.appFailures ?? 1,
+          app_actions: 0,
+          approvals: 0,
+        });
+        assert.equal(run!.status, 'failed');
+        assert.match(run!.error ?? '', scenario.error);
+        assert.deepEqual(await nod.violations({ failed: 1 }), []);
+      });
+    }
+    await t.test(
+      'dispatched scheduled write failure reaches the model unchanged without a fallback prompt',
+      async (sub) => {
+        const nod = await startNod({
+          checker: true,
+          nodeEnv: 'development',
+          appOutage: 'write-timeout',
+        });
+        sub.after(() => nod.close());
+        await nod.connect('gmail');
+        const { id } = await nod.api<{ id: string }>('POST', '/api/schedules', {
+          title: 'Synthetic gmail send',
+          prompt: 'Send fixture Gmail.',
+          kind: 'once',
+          runAt: new Date(Date.now() + 1_000).toISOString(),
+          timeZone: 'UTC',
+        });
+        const history = () =>
+          nod.api<{ runs: ScheduleRun[] }>('GET', `/api/schedule-runs?scheduleId=${id}`);
+        await nod.until(async () =>
+          (await history()).runs.some(
+            ({ status }) => status === 'succeeded' || status === 'failed',
+          ),
+        );
+        const { runs } = await history();
+        assert.equal(runs.length, 1);
+        const [run] = runs;
+        const [execution] = await nod.query<{
+          app_failures: number;
+          app_actions: number;
+          approvals: number;
+        }>(
+          `
+          SELECT
+            (SELECT count(*)::int FROM turn_events e WHERE e.turn_id=u.id AND e.type='tool_failed' AND e.summary='apps') AS app_failures,
+            (SELECT count(*)::int FROM app_actions a WHERE a.turn_id=u.id) AS app_actions,
+            (SELECT count(*)::int FROM approvals a WHERE a.turn_id=u.id) AS approvals
+          FROM turns u WHERE u.id=$1
+        `,
+          [run!.turnId],
+        );
+        assert.deepEqual(execution, {
+          app_failures: 1,
+          app_actions: 0,
+          approvals: 0,
+        });
+        assert.equal(run!.status, 'succeeded');
+        assert.equal(run!.error, null);
+        assert.equal(
+          run!.messageText,
+          'The send timed out and its outcome is uncertain; not retrying.',
+        );
+        assert.deepEqual(await nod.violations(), []);
+      },
+    );
+  },
+);
+
+test(
   'end to end, every request keeps its own work through bursts, steering, stops and a crash',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 240_000 },
   async (t) => {

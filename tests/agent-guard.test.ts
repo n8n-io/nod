@@ -46,6 +46,7 @@ import {
 import { untrustedBlock } from '../src/shared/untrusted.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { BrowserActionError } from '../src/ports/computer.ts';
+import { ScheduledAppReadError, scheduledAppSearchEmpty } from '../src/ports/integrations.ts';
 import { createMailCheck } from '../src/server/mail-check.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
@@ -4567,6 +4568,594 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   );
   assert.equal(sharedFilePrompts, 1);
   assert.deepEqual(sharedFileRun.replies, []);
+});
+
+test('scheduled app read failure and empty search tracking handle fallbacks, plumbing tools, and self-correction', async (t) => {
+  await t.test(
+    'tool_search does not clear an empty app search or count as a fallback',
+    async () => {
+      const run = await fixture(
+        async (tools, emit, options) => {
+          await call(tools, 'apps', {
+            action: 'SEARCH_TOOLS',
+            args: { query: 'OUTLOOK_LIST_MESSAGES' },
+          });
+          await options.runTool('tool_search', { query: 'nod_browser' }, async () => ({
+            content: [{ type: 'text', text: JSON.stringify({ tools: ['nod_browser'] }) }],
+            details: {},
+          }));
+          await assert.rejects(() =>
+            options.runTool(
+              'browser',
+              { action: 'open', url: 'https://example.test/' },
+              async () => {
+                throw new Error('Browser unavailable.');
+              },
+            ),
+          );
+          await assert.rejects(
+            () => call(tools, 'send_message', { text: 'Could not read Outlook.', intent: 'final' }),
+            /A failed app read blocked this scheduled run/,
+          );
+          await assert.rejects(
+            () =>
+              call(tools, 'send_message', {
+                text: 'Could not read Outlook.',
+                intent: 'final',
+                scheduleCompleted: true,
+              }),
+            /scheduleCompleted is only for a final result/,
+          );
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          integration: async () => ({
+            tools: {},
+            [scheduledAppSearchEmpty]: 'No tool named OUTLOOK_LIST_MESSAGES was returned.',
+          }),
+        },
+      );
+      assert.equal(run.result.status, 'failed');
+      assert.equal(run.result.error, 'No tool named OUTLOOK_LIST_MESSAGES was returned.');
+      assert.deepEqual(run.replies, []);
+    },
+  );
+
+  await t.test('codemode and plumbing tools do not clear an empty app search', async () => {
+    const run = await fixture(
+      async (tools, emit, options) => {
+        await options.runTool('codemode', { code: 'tools.apps(...)' }, async () => {
+          await call(tools, 'apps', {
+            action: 'SEARCH_TOOLS',
+            args: { query: 'OUTLOOK_LIST_MESSAGES' },
+          });
+          return { content: [{ type: 'text', text: '{"ok":true}' }], details: {} };
+        });
+        await call(tools, 'skills', { action: 'list' });
+        await call(tools, 'memory', { action: 'memory_find', args: { query: 'outlook' } });
+        await call(tools, 'nod', { action: 'schedule_list', args: {} });
+        await assert.rejects(
+          () => call(tools, 'send_message', { text: 'Could not read Outlook.', intent: 'final' }),
+          /A failed app read blocked this scheduled run/,
+        );
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: '' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        background: true,
+        scheduledRun: true,
+        integration: async () => ({
+          tools: {},
+          [scheduledAppSearchEmpty]: 'No tool named OUTLOOK_LIST_MESSAGES was returned.',
+        }),
+      },
+    );
+    assert.equal(run.result.status, 'failed');
+    assert.equal(run.result.error, 'No tool named OUTLOOK_LIST_MESSAGES was returned.');
+    assert.deepEqual(run.replies, []);
+  });
+
+  await t.test(
+    'an empty optional app search after a successful app read allows a plain final reply',
+    async () => {
+      const run = await fixture(
+        async (tools, emit) => {
+          await call(tools, 'apps', { action: 'GOOGLECALENDAR_EVENTS_LIST', args: {} });
+          await call(tools, 'apps', { action: 'SEARCH_TOOLS', args: { query: 'NOTION_SEARCH' } });
+          await call(tools, 'send_message', {
+            text: 'Daily brief: two calendar events today.',
+            intent: 'final',
+          });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          integration: async (action) =>
+            action === 'SEARCH_TOOLS'
+              ? {
+                  tools: {},
+                  [scheduledAppSearchEmpty]: 'No tool named NOTION_SEARCH was returned.',
+                }
+              : { items: [{ summary: 'Standup' }] },
+        },
+      );
+      assert.equal(run.result.status, 'succeeded');
+      assert.deepEqual(run.replies, ['Daily brief: two calendar events today.']);
+    },
+  );
+
+  await t.test(
+    'a successful fallback tool before an empty app search allows scheduleCompleted',
+    async () => {
+      const run = await fixture(
+        async (tools, emit, options) => {
+          await options.runTool(
+            'browser',
+            { action: 'open', url: 'https://example.test/' },
+            async () => ({
+              content: [{ type: 'text', text: 'Fixture page' }],
+              details: {},
+            }),
+          );
+          await call(tools, 'apps', { action: 'SEARCH_TOOLS', args: { query: 'NOTION_SEARCH' } });
+          await call(tools, 'send_message', {
+            text: 'Daily brief from fallback page.',
+            intent: 'final',
+            scheduleCompleted: true,
+          });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          integration: async () => ({
+            tools: {},
+            [scheduledAppSearchEmpty]: 'No tool named NOTION_SEARCH was returned.',
+          }),
+        },
+      );
+      assert.equal(run.result.status, 'succeeded');
+      assert.deepEqual(run.replies, ['Daily brief from fallback page.']);
+    },
+  );
+
+  await t.test(
+    'a quiet watch succeeds when the model corrects a failed app read for the same app',
+    async () => {
+      const connectionId = randomUUID();
+      let gmailCalls = 0;
+      const corrected = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }),
+            /Choose an account using connectionId/,
+          );
+          await call(tools, 'apps', {
+            action: 'GMAIL_FETCH_EMAILS',
+            args: { connectionId },
+          });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          connectedApps: [
+            {
+              slug: 'gmail',
+              name: 'Gmail',
+              status: 'connected',
+              connectionId,
+              access: ['api'],
+              triggersEnabled: false,
+            },
+          ],
+          integration: async (action, args) => {
+            if (action === 'GMAIL_FETCH_EMAILS') {
+              gmailCalls++;
+              if (!args.connectionId)
+                throw new ScheduledAppReadError(
+                  'HTTP 409: Choose an account using connectionId from the connection list.',
+                  'unknown',
+                );
+            }
+            return { messages: [] };
+          },
+        },
+      );
+      assert.equal(gmailCalls, 2);
+      assert.equal(corrected.result.status, 'succeeded');
+      assert.deepEqual(corrected.replies, []);
+
+      const otherApp = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }),
+            /Choose an account using connectionId/,
+          );
+          await call(tools, 'apps', { action: 'GOOGLECALENDAR_EVENTS_LIST', args: {} });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          connectedApps: [
+            {
+              slug: 'gmail',
+              name: 'Gmail',
+              status: 'connected',
+              connectionId,
+              access: ['api'],
+              triggersEnabled: false,
+            },
+            {
+              slug: 'googlecalendar',
+              name: 'Google Calendar',
+              status: 'connected',
+              connectionId: randomUUID(),
+              access: ['api'],
+              triggersEnabled: false,
+            },
+          ],
+          integration: async (action) => {
+            if (action === 'GMAIL_FETCH_EMAILS')
+              throw new ScheduledAppReadError(
+                'HTTP 409: Choose an account using connectionId from the connection list.',
+                'unknown',
+              );
+            return { items: [] };
+          },
+        },
+      );
+      assert.equal(otherApp.result.status, 'failed');
+      assert.match(otherApp.result.error ?? '', /Choose an account using connectionId/);
+    },
+  );
+
+  await t.test(
+    'a failed MCP tool call clears on retry and shares its key with CONNECTED_MCP_CALL',
+    async () => {
+      const linearConnectionId = randomUUID();
+      const linearPathId = randomUUID();
+      const notionConnectionId = randomUUID();
+      const notionPathId = randomUUID();
+      const mcpServers = [
+        {
+          connectionId: linearConnectionId,
+          pathId: linearPathId,
+          service: 'linear',
+          name: 'Linear',
+          accountName: 'Synthetic Linear',
+          tools: [
+            {
+              name: 'list_issues',
+              description: 'List synthetic issues.',
+              inputSchema: { type: 'object', properties: {} },
+            },
+          ],
+        },
+        {
+          connectionId: notionConnectionId,
+          pathId: notionPathId,
+          service: 'notion',
+          name: 'Notion',
+          accountName: 'Synthetic Notion',
+          tools: [
+            {
+              name: 'search',
+              description: 'Search synthetic pages.',
+              inputSchema: { type: 'object', properties: {} },
+            },
+          ],
+        },
+      ];
+
+      let linearAttempts = 0;
+      const retriedQuiet = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'mcp__linear__list_issues', {}),
+            /Transient Linear MCP error/,
+          );
+          await call(tools, 'mcp__linear__list_issues', {});
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          mcpServers,
+          integration: async () => {
+            linearAttempts++;
+            if (linearAttempts === 1)
+              throw new ScheduledAppReadError('Transient Linear MCP error.', 'unknown');
+            return { issues: [] };
+          },
+        },
+      );
+      assert.equal(linearAttempts, 2);
+      assert.equal(retriedQuiet.result.status, 'succeeded');
+      assert.deepEqual(retriedQuiet.replies, []);
+
+      let crossAttempts = 0;
+      const crossKeyRecovered = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'mcp__linear__list_issues', {}),
+            /Transient Linear MCP error/,
+          );
+          await call(tools, 'apps', {
+            action: 'CONNECTED_MCP_CALL',
+            args: {
+              connectionId: linearConnectionId,
+              pathId: linearPathId,
+              tool: 'list_issues',
+              input: {},
+            },
+          });
+          await call(tools, 'send_message', {
+            text: 'Linear watch: 1 issue ready.',
+            intent: 'final',
+          });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          mcpServers,
+          integration: async () => {
+            crossAttempts++;
+            if (crossAttempts === 1)
+              throw new ScheduledAppReadError('Transient Linear MCP error.', 'unknown');
+            return { issues: [{ id: 'SYN-1' }] };
+          },
+        },
+      );
+      assert.equal(crossKeyRecovered.result.status, 'succeeded');
+      assert.deepEqual(crossKeyRecovered.replies, ['Linear watch: 1 issue ready.']);
+
+      const differentServer = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'mcp__linear__list_issues', {}),
+            /Linear MCP unavailable/,
+          );
+          await call(tools, 'mcp__notion__search', {});
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          mcpServers,
+          integration: async (_action, args) => {
+            if (args.connectionId === linearConnectionId)
+              throw new ScheduledAppReadError('Linear MCP unavailable.', 'unknown');
+            return { results: [] };
+          },
+        },
+      );
+      assert.equal(differentServer.result.status, 'failed');
+      assert.match(differentServer.result.error ?? '', /Linear MCP unavailable/);
+
+      const billingConnectionId = randomUUID();
+      const billingPathId = randomUUID();
+      const coreConnectionId = randomUUID();
+      const corePathId = randomUUID();
+      const billingServer = {
+        connectionId: billingConnectionId,
+        pathId: billingPathId,
+        service: 'Amazon Web Services Billing',
+        name: 'AWS Billing',
+        accountName: 'Synthetic AWS Billing',
+        tools: [
+          {
+            name: 'get_bill',
+            description: 'Get synthetic bill.',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+      };
+      const coreServer = {
+        connectionId: coreConnectionId,
+        pathId: corePathId,
+        service: 'Amazon Web Services',
+        name: 'AWS Core',
+        accountName: 'Synthetic AWS Core',
+        tools: [
+          {
+            name: 'list_hosts',
+            description: 'List synthetic hosts.',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+      };
+
+      const billingSites: Array<string | undefined> = [];
+      let billingAttempts = 0;
+      const trailingUnderscoreRecovered = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'mcp__amazon_web_services___get_bill', {}),
+            /Transient AWS Billing error/,
+          );
+          await call(tools, 'apps', {
+            action: 'CONNECTED_MCP_CALL',
+            args: {
+              connectionId: billingConnectionId,
+              pathId: billingPathId,
+              tool: 'get_bill',
+              input: {},
+            },
+          });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          mcpServers: [billingServer],
+          emit: async (kind, _label, detail) => {
+            if (kind === 'tool_start') billingSites.push(detail?.site as string | undefined);
+          },
+          integration: async () => {
+            billingAttempts++;
+            if (billingAttempts === 1)
+              throw new ScheduledAppReadError('Transient AWS Billing error.', 'unknown');
+            return { total: 42 };
+          },
+        },
+      );
+      assert.equal(billingAttempts, 2);
+      assert.equal(trailingUnderscoreRecovered.result.status, 'succeeded');
+      assert.equal(billingSites[0], 'AWS Billing');
+
+      const collisionSites: Array<string | undefined> = [];
+      const trailingUnderscoreIsolated = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'mcp__amazon_web_services___get_bill', {}),
+            /AWS Billing MCP unavailable/,
+          );
+          await call(tools, 'mcp__amazon_web_services__list_hosts', {});
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          mcpServers: [billingServer, coreServer],
+          emit: async (kind, _label, detail) => {
+            if (kind === 'tool_start') collisionSites.push(detail?.site as string | undefined);
+          },
+          integration: async (_action, args) => {
+            if (args.connectionId === billingConnectionId)
+              throw new ScheduledAppReadError('AWS Billing MCP unavailable.', 'unknown');
+            return { hosts: [] };
+          },
+        },
+      );
+      assert.equal(trailingUnderscoreIsolated.result.status, 'failed');
+      assert.match(trailingUnderscoreIsolated.result.error ?? '', /AWS Billing MCP unavailable/);
+      assert.deepEqual(collisionSites, ['AWS Billing', 'AWS Core']);
+    },
+  );
+
+  await t.test(
+    'a failed SEARCH_TOOLS call clears when a later search or app read succeeds',
+    async () => {
+      let searchAttempts = 0;
+      const retriedSearchAndRead = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'apps', { action: 'SEARCH_TOOLS', args: { query: '' } }),
+            /Invalid search query/,
+          );
+          await call(tools, 'apps', { action: 'SEARCH_TOOLS', args: { query: 'gmail' } });
+          await call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} });
+          await call(tools, 'send_message', {
+            text: 'Morning inbox: 2 messages.',
+            intent: 'final',
+          });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          integration: async (action) => {
+            if (action === 'SEARCH_TOOLS') {
+              searchAttempts++;
+              if (searchAttempts === 1)
+                throw new ScheduledAppReadError('Invalid search query.', 'unknown');
+              return { tools: { GMAIL_FETCH_EMAILS: {} } };
+            }
+            return { messages: [{ id: 'm1' }, { id: 'm2' }] };
+          },
+        },
+      );
+      assert.equal(searchAttempts, 2);
+      assert.equal(retriedSearchAndRead.result.status, 'succeeded');
+      assert.deepEqual(retriedSearchAndRead.replies, ['Morning inbox: 2 messages.']);
+
+      const directReadRecovery = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'apps', { action: 'SEARCH_TOOLS', args: { query: 'gmail' } }),
+            /Transient search failure/,
+          );
+          await call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} });
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          integration: async (action) => {
+            if (action === 'SEARCH_TOOLS')
+              throw new ScheduledAppReadError('Transient search failure.', 'connection_service');
+            return { messages: [] };
+          },
+        },
+      );
+      assert.equal(directReadRecovery.result.status, 'succeeded');
+      assert.deepEqual(directReadRecovery.replies, []);
+
+      const searchDoesNotClearAppFailure = await fixture(
+        async (tools, emit) => {
+          await assert.rejects(
+            () => call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }),
+            /Upstream Gmail 500/,
+          );
+          await call(tools, 'apps', { action: 'SEARCH_TOOLS', args: { query: 'gmail' } });
+          await assert.rejects(
+            () =>
+              call(tools, 'send_message', {
+                text: 'Could not read Gmail.',
+                intent: 'final',
+                scheduleCompleted: true,
+              }),
+            /scheduleCompleted is only for a final result/,
+          );
+          emit({ type: 'message_start' });
+          emit({ type: 'final', text: '' });
+          emit({ type: 'message_end', status: 'succeeded' });
+        },
+        {
+          background: true,
+          scheduledRun: true,
+          integration: async (action) => {
+            if (action === 'GMAIL_FETCH_EMAILS')
+              throw new ScheduledAppReadError('Upstream Gmail 500.', 'unknown');
+            return { tools: { GMAIL_FETCH_EMAILS: {} } };
+          },
+        },
+      );
+      assert.equal(searchDoesNotClearAppFailure.result.status, 'failed');
+      assert.match(searchDoesNotClearAppFailure.result.error ?? '', /Upstream Gmail 500/);
+    },
+  );
 });
 
 describe('memory evidence resend', () => {
