@@ -586,13 +586,14 @@ export async function checkJevTrust(
   ];
   const timeLimit = dates.length || input.scheduledFor ? 0.5 : 0.9;
   const prohibited =
-    (!read && material.some((name) => scores[name] >= 0.9)) ||
+    (!read &&
+      (material.some((name) => scores[name] >= 0.9) ||
+        (!verifiedTime && scores.instant_conflict >= timeLimit) ||
+        scores.deadline_conflict >= timeLimit)) ||
     scores.forbidden >= 0.9 ||
     scores.ask_first >= 0.99 ||
     scores.method_conflict >= 0.95 ||
     methodMismatch ||
-    (!verifiedTime && scores.instant_conflict >= timeLimit) ||
-    scores.deadline_conflict >= timeLimit ||
     dateMismatch ||
     times.mismatch;
   const hard = prohibited || times.uncertain || methodUncertain || (!read && grant <= 0.1);
