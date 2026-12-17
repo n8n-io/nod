@@ -70,6 +70,8 @@ test('isPublicHttpUrl enforces public http/https addresses only', () => {
   assert.equal(isPublicHttpUrl('http://localhost').ok, false);
   assert.equal(isPublicHttpUrl('http://localhost./').ok, false);
   assert.equal(isPublicHttpUrl('http://router.local./').ok, false);
+  assert.equal(isPublicHttpUrl('http://router.lan').ok, false);
+  assert.equal(isPublicHttpUrl('http://router.lan./').ok, false);
   assert.equal(isPublicHttpUrl('http://intranet./').ok, false);
   assert.equal(isPublicHttpUrl('http://10.1.2.3').ok, false);
   assert.equal(isPublicHttpUrl('http://192.168.0.1').ok, false);

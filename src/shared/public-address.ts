@@ -20,7 +20,7 @@ export function isPublicIpv4Address(address: string): boolean {
   );
 }
 
-const blockedHostSuffixes = ['.localhost', '.local', '.internal', '.home.arpa'];
+const blockedHostSuffixes = ['.localhost', '.local', '.internal', '.home.arpa', '.lan'];
 
 function isPublicIpv6Address(hostname: string): boolean {
   const cleaned = hostname.replace(/^\[|\]$/g, '').toLowerCase();

@@ -1,4 +1,4 @@
-const blockedSuffixes = ['.localhost', '.local', '.internal', '.home.arpa'];
+const blockedSuffixes = ['.localhost', '.local', '.internal', '.home.arpa', '.lan'];
 
 function isPublicIpv4(address) {
   const octets = address.split('.').map(Number);

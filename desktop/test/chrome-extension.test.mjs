@@ -22,6 +22,8 @@ test('extension url guard allows public https/http and blocks local/private targ
   assert.equal(checkPublicHttpUrl('http://[::ffff:c0a8:101]/').ok, false);
   assert.equal(checkPublicHttpUrl('http://printer.local').ok, false);
   assert.equal(checkPublicHttpUrl('http://printer.local.').ok, false);
+  assert.equal(checkPublicHttpUrl('http://router.lan').ok, false);
+  assert.equal(checkPublicHttpUrl('http://router.lan.').ok, false);
   assert.equal(checkPublicHttpUrl('file:///etc/passwd').ok, false);
   assert.equal(checkPublicHttpUrl('chrome://extensions').ok, false);
 });
