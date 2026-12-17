@@ -38,6 +38,7 @@ import type {
 import { serverNetwork } from '../src/server/network.ts';
 import { createErrorRedactor } from '../src/server/redaction.ts';
 import {
+  actionTarget,
   approvalContent,
   approvalTitle,
   calendarEventTarget,
@@ -45,6 +46,7 @@ import {
   gmailMessageTarget,
 } from '../src/server/action-presentation.ts';
 import { createCommunication } from '../src/server/communication.ts';
+import { limitsInput } from '../src/server/ledger.ts';
 import { channelReply } from '../src/server/channels.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
 import { MessageText } from '../src/web/components/message.tsx';
@@ -84,6 +86,16 @@ function renderedCodeValues(markdown: string) {
   visit(parseFragment(renderToStaticMarkup(createElement(MessageText, { text: markdown }))));
   return values;
 }
+
+test('spending limit changes in Usage activity show whole cents', () => {
+  for (const [args, expected] of [
+    [{ monthlyUsd: 12.5, taskUsd: 2.5 }, 'monthly limit $12.50, task check-in $2.50'],
+    [{ monthlyUsd: 99.99 }, 'monthly limit $99.99'],
+    [{ monthlyUsd: 1234.5 }, 'monthly limit $1234.50'],
+    [{ monthlyUsd: 500, taskUsd: null }, 'monthly limit $500, no task check-in'],
+  ] as const)
+    assert.equal(actionTarget('NOD_limits_update', limitsInput.parse(args)), expected);
+});
 
 test('cancellation approval shows distinct approval and refusal controls', () => {
   type Node = DefaultTreeAdapterMap['node'];
