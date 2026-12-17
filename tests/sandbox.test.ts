@@ -30,6 +30,9 @@ import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import type { WorkspaceSession } from '../src/ports/computer.ts';
 import { threadIdentity } from '../src/ports/thread-identity.ts';
+import { createDesktopWorkspace } from '../src/providers/desktop-workspace/index.ts';
+import { registerDesktopWorkspaceRoutes } from '../src/server/desktop-workspace.ts';
+import { createDesktopWorkspaceAgent } from '../desktop/main/desktop-workspace.mjs';
 import { isPublicAddress, publicUrl } from '../src/providers/agent-browser/network.ts';
 import {
   connectedUser,
@@ -3841,4 +3844,75 @@ test('docker workspace polls through transient daemon or container restarts with
   await abortWorkspace.dispose();
   await pending;
   assert.ok(Date.now() - started < 1_000);
+});
+
+test('desktop workspace runs commands and files on the paired desktop over HTTP', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-desktop-workspace-'));
+  const agentRoot = await mkdtemp(join(tmpdir(), 'nod-desktop-agent-'));
+  t.after(async () => {
+    await rm(root, { recursive: true, force: true });
+    await rm(agentRoot, { recursive: true, force: true });
+  });
+  const handle = createDesktopWorkspace({ workspaceRoot: root });
+  const app = Fastify({ logger: false });
+  registerDesktopWorkspaceRoutes(app, handle.queue);
+  const address = await app.listen({ port: 0, host: '127.0.0.1' });
+  const stop = createDesktopWorkspaceAgent({
+    root: agentRoot,
+    retryMs: 50,
+    pollSeconds: 1,
+    request: (path, options) => fetch(`${address}${path}`, options),
+  });
+  t.after(async () => {
+    await stop();
+    handle.workspace.dispose();
+    await app.close();
+  });
+  const threadId = 'desktop-thread-1';
+  const session = handle.workspace.open({
+    threadId,
+    workspacePath: join(root, threadId),
+    signal: new AbortController().signal,
+  });
+  assert.equal(handle.workspace.available?.(), false);
+  const deadline = Date.now() + 10_000;
+  while (!handle.workspace.available?.()) {
+    if (Date.now() > deadline) assert.fail('desktop agent did not come online');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const chunks: Buffer[] = [];
+  const first = await session.exec('printf desktop-ok && touch made.txt', {
+    onData: (chunk) => chunks.push(chunk),
+  });
+  assert.equal(first.exitCode, 0);
+  assert.equal(Buffer.concat(chunks).toString(), 'desktop-ok');
+  await lstat(join(agentRoot, threadId, 'made.txt'));
+  const secondChunks: Buffer[] = [];
+  const second = await session.exec(`printf done && cat ${session.path}/made.txt`, {
+    onData: (chunk) => secondChunks.push(chunk),
+  });
+  assert.equal(second.exitCode, 0);
+  assert.equal(Buffer.concat(secondChunks).toString(), 'done');
+  const bytes = Buffer.from([0, 1, 2, 250, 251, 252, 10, 13, 0, 99]);
+  await handle.workspace.writeArtifact(threadId, 'sub/data.bin', bytes);
+  assert.deepEqual(await handle.workspace.readArtifact(threadId, 'sub/data.bin', 1024), bytes);
+  await assert.rejects(handle.workspace.readArtifact(threadId, '../outside.txt', 1024));
+  await assert.rejects(handle.workspace.writeArtifact(threadId, '/abs.txt', bytes));
+  const controller = new AbortController();
+  const pending = session.exec('sleep 3; touch after.txt', { signal: controller.signal });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  controller.abort();
+  await assert.rejects(
+    pending,
+    (error: unknown) => error instanceof Error && error.name === 'AbortError',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 2800));
+  await assert.rejects(lstat(join(agentRoot, threadId, 'after.txt')));
+  const botSession = handle.workspace.open({
+    threadId,
+    workspacePath: join(root, threadId),
+    signal: new AbortController().signal,
+    bot: { id: randomUUID(), uid: 1000 },
+  });
+  await assert.rejects(botSession.exec('true'), /Bot sessions/);
 });

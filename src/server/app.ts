@@ -77,6 +77,8 @@ import type {
 import type { createChatVerification } from './chat-verification.ts';
 import { registerWorkAdmission, type WorkAdmission } from './work-admission.ts';
 import { registerAnalyticsRoutes, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
+import { registerDesktopWorkspaceRoutes } from './desktop-workspace.ts';
+import type { DesktopWorkspaceQueue } from '../ports/desktop-workspace.ts';
 import { messagePreview } from './message-preview.ts';
 import { validateRequestText } from './request-text.ts';
 import { confirmationChangedEvent } from './approvals.ts';
@@ -291,6 +293,7 @@ export interface AppDependencies {
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
   admission?: WorkAdmission;
+  desktopWorkspace?: DesktopWorkspaceQueue;
   artifacts?: ArtifactService;
   speech?: SpeechService;
   attributeAudioUsage?: (client: PoolClient, ids: string[], turnId: string) => Promise<void>;
@@ -401,6 +404,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
     validateRequestText([request.body, request.query, request.params]);
   });
   if (desktopAccess && dependencies.admission) registerWorkAdmission(app, dependencies.admission);
+  if (dependencies.desktopWorkspace)
+    registerDesktopWorkspaceRoutes(app, dependencies.desktopWorkspace);
   app.setErrorHandler((error, request, reply) => {
     const known =
       error instanceof Error

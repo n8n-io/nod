@@ -107,6 +107,8 @@ import { createLocalFiles, isLocalFilesAction } from './local-files.ts';
 import { createComputerUse, isComputerAction } from './computer-use.ts';
 import { createAppGrantVault } from './vault-app-grants.ts';
 import { createDockerWorkspace } from '../providers/docker/index.ts';
+import { createDesktopWorkspace } from '../providers/desktop-workspace/index.ts';
+import type { DesktopWorkspaceQueue } from '../ports/desktop-workspace.ts';
 import { createEnvironmentKeyStore } from '../providers/environment/key-store.ts';
 import { createKeychainKeyStore } from '../providers/keychain/key-store.ts';
 import { createFilesystemKeyStore } from '../providers/filesystem/key-store.ts';
@@ -261,6 +263,7 @@ export interface ApplicationAdapters {
   agent: Agent;
   computer: Computer;
   workspace: Workspace;
+  desktopWorkspace?: DesktopWorkspaceQueue;
   speech: SpeechProvider;
   localSpeech?: LocalSpeechControls;
   speechInputFormat?: (voice: string | null) => 'wav' | undefined;
@@ -721,6 +724,13 @@ export function createDefaultAdapters(
     url: !desktopMode || env.NOD_DESKTOP_USER_DATA ? env.NOD_COMPOSIO_PROXY_URL : undefined,
   });
   const integrations = composio.provider;
+  const desktopWorkspaceBackend = env.NOD_WORKSPACE_BACKEND ?? 'docker';
+  if (desktopWorkspaceBackend !== 'docker' && desktopWorkspaceBackend !== 'desktop')
+    throw new Error('NOD_WORKSPACE_BACKEND must be docker or desktop.');
+  const desktopWorkspace =
+    desktopWorkspaceBackend === 'desktop'
+      ? createDesktopWorkspace({ workspaceRoot: join(dataRoot, 'workspaces') })
+      : undefined;
   return {
     ...(analyticsEnabled(env) ? { analytics: createPostHogAnalytics() } : {}),
     telemetry: createOtlpTelemetry(env.OTEL_EXPORTER_OTLP_ENDPOINT),
@@ -746,12 +756,15 @@ export function createDefaultAdapters(
     trash: desktopMode ? desktopTrash() : undefined,
     desktop: desktopMode ? desktopControl() : undefined,
     keepAwake: desktopMode ? desktopKeepAwake() : undefined,
-    workspace: createDockerWorkspace({
-      container: env.WORKSPACE_CONTAINER || 'nod-workspace',
-      workspaceRoot: join(dataRoot, 'workspaces'),
-      ready: computer?.ready,
-      available: computer?.available,
-    }),
+    workspace:
+      desktopWorkspace?.workspace ??
+      createDockerWorkspace({
+        container: env.WORKSPACE_CONTAINER || 'nod-workspace',
+        workspaceRoot: join(dataRoot, 'workspaces'),
+        ready: computer?.ready,
+        available: computer?.available,
+      }),
+    ...(desktopWorkspace ? { desktopWorkspace: desktopWorkspace.queue } : {}),
     localSpeech,
     speechInputFormat: (voice) => {
       const { connections, selection } = models.view();
@@ -3400,6 +3413,7 @@ async function initializeApplication(
     phoneOffer: phoneOffer.pending,
     sleepNotice: sleepNotice?.pending,
     computer,
+    desktopWorkspace: adapters.desktopWorkspace,
     saveLogin: (login) => vault.saveLogin(login),
     configuration: () => {
       const alternative = alternativeModel(adapters.models);

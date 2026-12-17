@@ -231,12 +231,15 @@ This version exports model spans only. It does not export metrics, logs, browser
 
 ## Computers
 
-| Variable              | What it does                            | Default         |
-| --------------------- | --------------------------------------- | --------------- |
-| `WORKSPACE_CONTAINER` | The Docker container for the workspace. | `nod-workspace` |
-| `BROWSER_CONTAINER`   | The Docker container for the browser.   | `nod-browser`   |
+| Variable                | What it does                                                                                                | Default         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- | --------------- |
+| `WORKSPACE_CONTAINER`   | The Docker container for the workspace.                                                                     | `nod-workspace` |
+| `BROWSER_CONTAINER`     | The Docker container for the browser.                                                                       | `nod-browser`   |
+| `NOD_WORKSPACE_BACKEND` | `docker` runs the workspace container. `desktop` runs task commands on the paired desktop computer instead. | `docker`        |
 
 The self-hosting stack sets these names to `nod-workspace-<project>` and `nod-browser-<project>`, using `COMPOSE_PROJECT_NAME` for `<project>`. It gives the server a restricted Docker connection; the workspace and browser receive no Docker socket or provider keys.
+
+Set `NOD_WORKSPACE_BACKEND=desktop` to run task commands and file operations on the paired desktop computer instead of the workspace container. The desktop app must be connected to this server with **Run workspace commands on this computer** turned on. See [Run the workspace on your desktop](/deploy/self-host/#run-the-workspace-on-your-desktop).
 
 ## Local speech
 

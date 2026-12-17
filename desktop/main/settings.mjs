@@ -127,6 +127,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
         !['system', 'light', 'dark'].includes(value.theme) ||
         preferenceFields.some((field) => typeof value[field] !== 'boolean') ||
         (value.notificationSound !== undefined && typeof value.notificationSound !== 'boolean') ||
+        (value.desktopWorkspace !== undefined && typeof value.desktopWorkspace !== 'boolean') ||
         (value.version === 1
           ? typeof value.onboardingCompleted !== 'boolean'
           : value.onboardingCompleted !== undefined) ||
@@ -169,6 +170,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
       theme: 'system',
       launchAtLogin: false,
       notifications: false,
+      desktopWorkspace: false,
       onboardingPreferenceStep: 'launchAtLogin',
       secrets: {},
     };
@@ -263,6 +265,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
     return {
       launchAtLogin: value.launchAtLogin,
       notifications: value.notifications,
+      desktopWorkspace: value.desktopWorkspace === true,
       notificationSound: value.notificationSound === true,
       keepAwake: value.keepAwake ?? true,
       theme: value.theme,
@@ -348,6 +351,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
                 ...preferenceFields,
                 'notificationSound',
                 'keepAwake',
+                'desktopWorkspace',
                 'onboardingPreferenceStep',
                 'welcome',
               ].includes(key),
@@ -397,7 +401,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
             throw new Error('Welcome has already finished or its choices are invalid.');
           value.welcome = { ...input.welcome };
         }
-        for (const field of [...preferenceFields, 'notificationSound']) {
+        for (const field of [...preferenceFields, 'notificationSound', 'desktopWorkspace']) {
           if (input[field] === undefined) continue;
           if (typeof input[field] !== 'boolean') throw new Error('Check your preferences.');
           value[field] = input[field];

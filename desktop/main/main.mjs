@@ -54,6 +54,7 @@ import {
   isQuietTime,
   watchAssistantMessages,
 } from './notifications.mjs';
+import { createDesktopWorkspaceAgent } from './desktop-workspace.mjs';
 import { createAppPreferencesStore } from './app-preferences.mjs';
 import { createComputerHelper } from './computer-helper.mjs';
 import { createComputerOverlay } from './computer-overlay.mjs';
@@ -313,10 +314,13 @@ let connectionReturnsToOnboarding = false;
 let clientPartition = 'persist:nod-app';
 let replayingProductOnboarding = process.argv.includes('--onboarding');
 let stopNotifications;
+let stopDesktopWorkspace;
+let desktopWorkspaceKey;
 let unreadBadge;
 let preferences = {
   theme: 'system',
   notifications: false,
+  desktopWorkspace: false,
   notificationSound: false,
   launchAtLogin: false,
   keepAwake: true,
@@ -964,6 +968,7 @@ function applyPreferences(saved) {
   preferences = {
     theme: saved.theme,
     notifications: saved.notifications,
+    desktopWorkspace: saved.desktopWorkspace === true,
     notificationSound: saved.notificationSound,
     launchAtLogin: saved.launchAtLogin,
     keepAwake: saved.keepAwake,
@@ -971,6 +976,7 @@ function applyPreferences(saved) {
   nativeTheme.themeSource = saved.theme;
   publishPreferences();
   synchronizeNotifications();
+  synchronizeDesktopWorkspace();
   updateReadinessNotice();
   holdAwake();
 }
@@ -1105,6 +1111,25 @@ function synchronizeNotifications() {
       if (options?.clear !== false && unreadBadge === badge) unreadBadge = undefined;
     };
   }
+}
+
+function synchronizeDesktopWorkspace() {
+  if (!preferences.desktopWorkspace || !remoteConnection || quitting) {
+    stopDesktopWorkspace?.();
+    stopDesktopWorkspace = undefined;
+    desktopWorkspaceKey = undefined;
+    return;
+  }
+  const key = `${remoteConnection.url}\0${remoteConnection.owner}`;
+  if (stopDesktopWorkspace && desktopWorkspaceKey === key) return;
+  stopDesktopWorkspace?.();
+  desktopWorkspaceKey = key;
+  const id = createHash('sha256').update(key).digest('hex');
+  stopDesktopWorkspace = createDesktopWorkspaceAgent({
+    root: join(app.getPath('userData'), 'profiles', 'servers', id, 'desktop-workspace'),
+    request: (path, options) => engineRequest(path, options),
+    onError: (error) => void writeDiagnostic(`Desktop workspace: ${error.message}`).catch(() => {}),
+  });
 }
 
 async function notifyAssistantMessage(message, threadId, bot) {
@@ -2365,6 +2390,7 @@ async function startRemote(connection) {
     runtime: { phase: 'ready', message: 'Your server is ready.' },
   });
   synchronizeNotifications();
+  synchronizeDesktopWorkspace();
   if (!openedInBackground || openWindow()) showEngine();
   if (connected.analyticsAllowed && !testInstall)
     void analyticsConfiguration()
@@ -2606,6 +2632,9 @@ async function stopEngine() {
   engineReady = false;
   stopNotifications?.();
   stopNotifications = undefined;
+  stopDesktopWorkspace?.();
+  stopDesktopWorkspace = undefined;
+  desktopWorkspaceKey = undefined;
   unreadBadge?.stop();
   unreadBadge = undefined;
   if (!engine) return;
@@ -3456,6 +3485,9 @@ async function quit(complete, failure = 'Nod could not finish shutting down.', u
   const stoppingUpdates = updates?.dispose();
   updateReadinessNotice();
   stopNotifications?.();
+  stopDesktopWorkspace?.();
+  stopDesktopWorkspace = undefined;
+  desktopWorkspaceKey = undefined;
   unreadBadge?.stop();
   unreadBadge = undefined;
   for (const notification of displayedNotifications) notification.close();

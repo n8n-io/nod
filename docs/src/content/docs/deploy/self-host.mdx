@@ -181,6 +181,17 @@ The app's local assistant is separate. Connecting does not migrate its data. To 
 
 Model and app connections run on the server too. Use addresses the server can reach; `localhost` inside a Docker installation refers to its server container, not the device running the client. For ChatGPT subscription sign-in, follow the [remote callback instructions](/connect/models/#connect-a-service).
 
+## Run the workspace on your desktop
+
+By default, task commands run in the workspace container on the server. You can instead run them on the computer whose desktop app is connected to this server:
+
+1. Set `NOD_WORKSPACE_BACKEND=desktop` in the server's `.env` and restart the server. See [Computers](/deploy/configuration/#computers).
+2. In the desktop app, open **Settings → General → Desktop app** and turn on **Run workspace commands on this computer**.
+
+The desktop app then holds an authenticated outbound connection to the server and runs each command in a task folder inside its app data directory. No new ports, VPN, or inbound access to your computer are needed, and nothing runs while the app is closed or the setting is off. Provider keys never enter the desktop workspace: commands run with a reduced environment that contains no server secrets.
+
+Limits of this backend: one connected desktop at a time, commands run one at a time, the host shell and tools must be POSIX-like, command output is capped, and bot sessions and connected CLIs are not supported yet. The trust check still decides every action before it runs.
+
 ## Connect apps on the server
 
 Open **Apps** and select **Connect**. For apps connected through Composio, Nod opens a sign-in page at your configured `NOD_PUBLIC_URL`. Select **Continue to** and the app's name, such as **Continue to Gmail**, and finish authorization in the window it opens. Keep the first page open until the connection finishes. Allow popups for Nod if your browser blocks the sign-in window.

@@ -14558,3 +14558,12 @@ test('runtime wake monitor tolerates a transient thaw failure and recovers an un
   assert.equal(checks, 8);
   assert.equal(recoveries, 2);
 });
+
+test('desktop workspace preference defaults off and saves through the store', async (t) => {
+  const f = await fixture(t);
+  assert.equal((await f.store.get()).desktopWorkspace, false);
+  const saved = await f.store.save({ desktopWorkspace: true });
+  assert.equal(saved.desktopWorkspace, true);
+  assert.equal((await f.reopen().get()).desktopWorkspace, true);
+  await assert.rejects(f.store.save({ desktopWorkspace: 'yes' }), /preferences/i);
+});
