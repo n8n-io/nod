@@ -109,20 +109,33 @@ function artifactTitle(bytes: Buffer, fallback: string, page: boolean) {
     200,
   );
 }
-async function readLocal(path: string, size: number) {
+type ByteRange = { start: number; end: number };
+
+async function readLocal(
+  path: string,
+  size: number,
+  { start, end }: ByteRange = { start: 0, end: size - 1 },
+) {
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    start > end ||
+    end >= size
+  )
+    throw new Error('An attachment is unavailable.');
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size !== size) throw new Error('An attachment is unavailable.');
-    const bytes = Buffer.alloc(size);
+    const bytes = Buffer.alloc(end - start + 1);
     let offset = 0;
-    while (offset < size) {
-      const result = await file.read(bytes, offset, size - offset, offset);
+    while (offset < bytes.length) {
+      const result = await file.read(bytes, offset, bytes.length - offset, start + offset);
       if (!result.bytesRead) throw new Error('An attachment is unavailable.');
       offset += result.bytesRead;
     }
-    if ((await file.read(Buffer.alloc(1), 0, 1, size)).bytesRead)
-      throw new Error('An attachment is unavailable.');
+    if ((await file.stat()).size !== size) throw new Error('An attachment is unavailable.');
     return bytes;
   } finally {
     await file.close();
@@ -188,12 +201,12 @@ export function createArtifactService(options: {
     if (!parsed.success || (maximum !== undefined && ids.length > maximum)) throw unavailable();
     return [...new Set(parsed.data.map((id) => id.toLowerCase()))].sort();
   }
-  async function readRow(row: Record<string, any>) {
+  async function readRow(row: Record<string, any>, range?: ByteRange) {
     const path = checkRow(row);
     await checkDirectory(dirname(path));
-    return readLocal(path, row.size);
+    return readLocal(path, row.size, range);
   }
-  async function readArtifact(id: string) {
+  async function readArtifact(id: string, range?: ByteRange) {
     z.uuid().parse(id);
     const row = (
       await options.database.query('SELECT * FROM artifacts WHERE id=$1 AND owner_id=$2', [
@@ -202,7 +215,7 @@ export function createArtifactService(options: {
       ])
     ).rows[0];
     if (!row) throw new Error('An attachment is unavailable.');
-    return readRow(row);
+    return readRow(row, range);
   }
   async function storeArtifact(
     bytes: Buffer,
