@@ -3541,6 +3541,21 @@ async function initializeApplication(
     const messaging = setup
       ? await setup.create(await channelSettings!.environment())
       : adapters.messaging!;
+    const relayBot = async (
+      channel: string,
+      id?: string,
+      client: Pick<typeof pool, 'query'> = pool,
+    ) =>
+      id
+        ? (
+            await client.query<{ bot_id: string }>(
+              `SELECT m.bot_id FROM messages m JOIN channel_outbox o ON o.message_id=m.id AND o.state='sent'
+      JOIN channel_inbox i ON i.source_id=o.source_id AND i.owner_id=m.owner_id
+      WHERE m.owner_id=$1 AND m.id=$2 AND i.channel=$3 AND m.bot_id IS NOT NULL AND m.hidden_at IS NULL`,
+              [ownerId, id, channel],
+            )
+          ).rows[0]?.bot_id
+        : undefined;
     channels = await createChannels(pool, {
       admission,
       ownerId,
@@ -3624,6 +3639,7 @@ async function initializeApplication(
       ) =>
         (
           await userMessages.submit(text, attachments, {
+            botId: await relayBot(channel, replyToMessageId, client),
             sourceId,
             channel,
             client,
@@ -3636,11 +3652,16 @@ async function initializeApplication(
         ).turnId,
       stopSignal,
       messageAccepted: ownerMessageAccepted,
-      answer: (text, channel, replyToMessageId) =>
-        userMessages.answer(text, { channel, replyToMessageId }),
+      answer: async (text, channel, replyToMessageId) =>
+        userMessages.answer(text, {
+          channel,
+          replyToMessageId,
+          botId: await relayBot(channel, replyToMessageId),
+        }),
       acceptApproval: async (client, input) => {
         const { threadId, messageId, approvalId, approved, channel, label, stopSignal } = input;
         await userMessages.submit(label ?? (approved ? 'Approve' : 'Cancel'), [], {
+          botId: await relayBot(channel, messageId, client),
           client,
           threadId,
           channel,
@@ -3652,6 +3673,7 @@ async function initializeApplication(
       acceptInteraction: async (client, input) =>
         (
           await userMessages.submit(input.text, [], {
+            botId: await relayBot(input.channel, input.replyToMessageId, client),
             threadId: input.threadId,
             sourceId: input.sourceId,
             channel: input.channel,

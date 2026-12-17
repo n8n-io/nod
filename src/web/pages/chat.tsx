@@ -578,9 +578,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   workLive,
   workTaskId,
   workTaskMessageId,
-  startedTask,
-  startedTaskRunning,
-  startedTaskAnswerId,
+  taskChips,
   approvalTaskId,
   taskStopped,
   answersDisabled,
@@ -608,9 +606,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
   workLive?: Activity;
   workTaskId?: string;
   workTaskMessageId?: string;
-  startedTask?: NonNullable<AppState['tasks']>[number];
-  startedTaskRunning: boolean;
-  startedTaskAnswerId?: string;
+  taskChips?: ReactNode;
   approvalTaskId?: string;
   taskStopped: boolean;
   answersDisabled: boolean;
@@ -649,15 +645,7 @@ const MemoizedMessageRow = memo(function MemoizedMessageRow({
       speakerName={speakerName}
       replyFrom={replyFrom}
       work={work}
-      task={
-        startedTask ? (
-          <TaskChip
-            task={startedTask}
-            running={startedTaskRunning}
-            answerId={startedTaskAnswerId}
-          />
-        ) : undefined
-      }
+      task={taskChips}
       onStopTask={approvalTaskId ? () => actionsRef.current.stopTask(approvalTaskId) : undefined}
       taskStopped={taskStopped}
       answersDisabled={answersDisabled}
@@ -1245,10 +1233,17 @@ export function Chat({
   const panel = usePanel();
   const openTasks = connected ? panel.open : [];
   const bottomTaskId = chatWork ? undefined : openTasks[0]?.id;
-  const startedTask = (message: Message) =>
-    message.role === 'assistant'
-      ? state.tasks?.find((task) => task.messageId === message.id)
-      : undefined;
+  const tasksByMessage = useMemo(() => {
+    const groups = new Map<string, Task[]>();
+    for (const task of state.tasks ?? []) {
+      if (!task.messageId) continue;
+      const group = groups.get(task.messageId) ?? [];
+      if (task.delegation?.parentId) group.push(task);
+      else group.unshift(task);
+      groups.set(task.messageId, group);
+    }
+    return groups;
+  }, [state.tasks]);
   const approvalTask = (message: Message) =>
     message.approval && message.work?.kind === 'task'
       ? state.tasks?.find((task) => task.id === message.work!.id)
@@ -1786,6 +1781,7 @@ export function Chat({
     displayText?: string,
     approvalAnswer?: { approvalId: string; approved: boolean },
     inlineError = false,
+    mentions?: Message['mentions'],
   ): Promise<ComposerSendResult & { error?: string; questionUnavailable?: true }> {
     if (welcoming) return { sent: false, restoreText: true };
     if (value.trim().toLowerCase() === '/clear' && (attachments.length || recording)) {
@@ -1913,6 +1909,7 @@ export function Chat({
       id,
       role: 'user',
       text: privateVerification ? masked : value,
+      ...(!privateVerification && mentions?.length ? { mentions } : {}),
       ...(!privateVerification && displayText ? { displayText } : {}),
       attachments,
       turnId: null,
@@ -2019,6 +2016,7 @@ export function Chat({
           clientMessageId: id,
           text: value,
           ...(displayText ? { displayText } : {}),
+          ...(mentions?.length ? { mentions } : {}),
           attachmentIds,
           ...(replyId
             ? {
@@ -2858,7 +2856,7 @@ export function Chat({
   const persistedMessageElements = useMemo(
     () =>
       visiblePersistedMessages.map((message, index) => {
-        const started = startedTask(message);
+        const started = message.role === 'assistant' ? tasksByMessage.get(message.id) : undefined;
         const work = started ? undefined : message.role === 'assistant' ? message.work : undefined;
         const workItem = work
           ? live.find((entry) =>
@@ -2986,11 +2984,14 @@ export function Chat({
                 workLive={workMoved ? undefined : workItem}
                 workTaskId={workTask?.id}
                 workTaskMessageId={workTask?.messageId ?? undefined}
-                startedTask={started}
-                startedTaskRunning={
-                  started ? live.some((item) => item.taskId === started.id) : false
-                }
-                startedTaskAnswerId={startedAnswer?.id}
+                taskChips={started?.map((task) => (
+                  <TaskChip
+                    key={task.id}
+                    task={task}
+                    running={live.some((item) => item.taskId === task.id)}
+                    answerId={task.delegation?.parentId ? undefined : startedAnswer?.id}
+                  />
+                ))}
                 approvalTaskId={approvedTask?.id}
                 taskStopped={approvedTask?.status === 'cancelled'}
                 answersDisabled={sending || !state.configuration.llmReady || welcoming}
@@ -3071,6 +3072,7 @@ export function Chat({
       optimistic,
       finishing,
       bottomTaskId,
+      tasksByMessage,
       codeRequests,
       chat?.name,
     ],
@@ -3508,8 +3510,20 @@ export function Chat({
                 taskReply.current = null;
                 setReplyTo(null);
               }}
-              onSend={(value, attachments, recording, displayText) =>
-                send(value, attachments, replyTo, undefined, recording, undefined, displayText)
+              enableMentions={!chat && !!state.bots?.length}
+              onSend={(value, attachments, recording, displayText, mentions) =>
+                send(
+                  value,
+                  attachments,
+                  replyTo,
+                  undefined,
+                  recording,
+                  undefined,
+                  displayText,
+                  undefined,
+                  false,
+                  mentions,
+                )
               }
               onStop={
                 working ||

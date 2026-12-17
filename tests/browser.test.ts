@@ -7949,8 +7949,56 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         }
         const { Editor } = await import('@tiptap/core');
         const { createComposerExtensions } = await import('./src/web/lib/composer-editor.ts');
-        const { composerMarkdown } = await import('./src/web/lib/composer-markdown.ts');
+        const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/lib/composer-markdown.ts');
         const serializer = new Editor({ extensions: createComposerExtensions({ submit() {}, upload() {} }) });
+        const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
+        const { ChatBots } = await import('./src/web/lib/bots.ts');
+        const botId = crypto.randomUUID();
+        for (const name of ['Scout', 'Ops & Legal', 'Sales [EU]', 'Bot*1', 'Tax_Bot_', 'Dev~1']) {
+          serializer.commands.setContent({
+            type: 'doc', content: [{ type: 'paragraph', content: [
+              { type: 'text', text: '  pasted', marks: [{ type: 'rawPaste' }] },
+              { type: 'hardBreak', marks: [{ type: 'rawPaste' }] },
+              { type: 'text', text: 'a * b ' },
+              { type: 'botMention', attrs: { botId, name } },
+              { type: 'text', text: ' c * d ' },
+              { type: 'botMention', attrs: { botId, name } },
+            ] }],
+          });
+          const pins = [];
+          const text = composerMarkdown(serializer.state.doc, pins);
+          const displayText = composerDisplayMarkdown(serializer.state.doc, pins);
+          assert.notEqual(text, displayText);
+          assert.equal(pins.length, 2);
+          assert.ok(pins[0].offset < pins[1].offset);
+          for (const pin of pins) assert.ok(text.startsWith('@' + name, pin.offset));
+          const mentions = resolveMentions(text, [{ id: botId, name: 'Renamed' }], pins);
+          assert.deepEqual(mentions, pins);
+          await act(async () => displayRoot.render(createElement(ChatBots.Provider, {
+            value: [{ id: botId, name }],
+          }, createElement(MessageBubble, {
+            message: { id: 'mentioned', role: 'user', text, displayText, mentions, attachments: [], createdAt: '2026-11-10T12:00:00Z' },
+          }))));
+          assert.equal(displayHost.querySelectorAll('a[href="/bot/' + botId + '"]').length, 2);
+        }
+        const typed = 'Sales [EU]';
+        serializer.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [
+          { type: 'text', text: '  Ask @' + typed, marks: [{ type: 'rawPaste' }] },
+        ] }] });
+        const pastedText = composerMarkdown(serializer.state.doc);
+        const pastedDisplay = composerDisplayMarkdown(serializer.state.doc);
+        const bots = [{ id: botId, name: typed }];
+        await act(async () => displayRoot.render(createElement(ChatBots.Provider, { value: bots },
+          createElement(MessageBubble, { message: {
+            id: 'pasted', role: 'user', text: pastedText, displayText: pastedDisplay,
+            mentions: resolveMentions(pastedText, bots), attachments: [], createdAt: '2026-11-10T12:00:00Z',
+          } }))));
+        assert.equal(displayHost.querySelector('a[href="/bot/' + botId + '"]')?.textContent, '@' + typed, pastedDisplay);
+        const tick = String.fromCharCode(96);
+        const matches = resolveMentions('a@Tax.test ' + tick + '@Tax' + tick + ' @tax helper @Tax!', [
+          { id: 'one', name: 'Tax' }, { id: 'two', name: 'Tax Helper' },
+        ]);
+        assert.deepEqual(matches.map(m => m.botId), ['two', 'one']);
         for (const [address, href] of [
           ['https://example.test', 'https://example.test'],
           ['ada@example.test', 'mailto:ada@example.test'],
@@ -10006,6 +10054,23 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => releaseMessage(Response.json({
           messageId: messageRequest.clientMessageId, turnId: 'synthetic-restored-turn',
         })));
+        const { ChatBots } = await import('./src/web/lib/bots.ts');
+        const bots = ['Scout', 'Penny'].map(name => ({ id: crypto.randomUUID(), name, avatar: '' }));
+        const parent = { id: 'combined', messageId: 'synthetic-message', title: 'Compare', status: 'queued', waitingFor: [] };
+        const assignments = bots.map(bot => ({
+          ...parent, id: bot.id, botId: bot.id, status: 'needs_you', questionMessageId: 'question-' + bot.id,
+          delegation: { parentId: parent.id, messageId: parent.messageId, name: bot.name },
+        }));
+        state = { ...state, bots, tasks: [...assignments, parent] };
+        await act(async () => root.render(createElement(ChatBots.Provider, { value: bots }, createElement(Chat, {
+          ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {},
+        }))));
+        const opened = [];
+        window.addEventListener('nod:focus-message', event => opened.push(event.detail));
+        const ack = document.querySelector('[data-message-id="synthetic-message"]');
+        for (const link of ack.querySelectorAll('button[data-status="needs_you"]'))
+          await act(async () => link.click());
+        assert.deepEqual(opened, assignments.map(task => ({ messageId: task.questionMessageId, botId: task.botId })));
       } finally {
         await act(async () => root.unmount());
         dom.window.close();

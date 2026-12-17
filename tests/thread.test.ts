@@ -535,7 +535,15 @@ test(
       planningTasks: onboarding.planning,
     });
     onboarding.registerRoutes(app);
-    const tasks = createTasks({ pool: db.pool, ownerId, analytics: captureAnalytics });
+    const clearedSessions: string[] = [];
+    const tasks = createTasks({
+      pool: db.pool,
+      ownerId,
+      analytics: captureAnalytics,
+      clearBrowser: async (id) => {
+        clearedSessions.push(id);
+      },
+    });
     await tasks.initialize();
     personal.registerRoutes(app);
     tasks.registerRoutes(app);
@@ -6400,6 +6408,384 @@ test(
         }
       });
 
+      await t.test(
+        'a main handoff runs and resumes in the bot task with scoped owner evidence',
+        async (t) => {
+          await waitFor(settledThread);
+          const run = dependencies.runTurn;
+          const settle = dependencies.settleTask;
+          const bot = randomUUID();
+          const contexts: RuntimeContext[] = [];
+          const { recentOwnerWords } = await import('../src/server/owner-instructions.ts');
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES($1,$2,'Woody','Bills','{}',100001)`,
+              [bot, ownerId],
+            );
+            dependencies.settleTask = tasks.settle;
+            dependencies.runTurn = async (context) => {
+              contexts.push(context);
+              if (context.prompt.startsWith('Combine reports') && !context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  title: 'Combine',
+                  doneWhen: 'Combined',
+                  assignments: ['A', 'B'].map((title) => ({
+                    botId: bot,
+                    title,
+                    doneWhen: 'Report',
+                  })),
+                });
+                return { status: 'succeeded' };
+              }
+              if (!context.taskContext) {
+                await context.task!({
+                  action: 'start',
+                  botId: bot,
+                  title: 'Invoices',
+                  doneWhen: 'Synthetic totals',
+                  brief: 'Synthetic brief',
+                });
+                return { status: 'succeeded' };
+              }
+              if (
+                (context.prompt === 'Combine reports with a stop' &&
+                  context.taskContext.title === 'A') ||
+                context.prompt === 'Combine reports until cancelled' ||
+                context.prompt === 'Use this account'
+              )
+                return { status: 'waiting_user', message: 'Which account?' };
+              if (context.prompt === 'Include February') {
+                await context.task!({
+                  action: 'finish',
+                  id: context.taskContext.id,
+                  status: 'done',
+                  result: 'February totals',
+                });
+                return { status: 'succeeded' };
+              }
+              await context.reply('Synthetic totals');
+              return { status: 'succeeded', completed: 'Synthetic totals' };
+            };
+            const original = await thread.submitUserMessage('Ask @Woody for synthetic invoices');
+            await waitFor(settled(original.turnId));
+            await waitFor(async () => contexts.length >= 2 && (await settledThread()));
+            assert.equal(contexts[0].mentions?.[0]?.id, bot);
+            const child = contexts[1]!;
+            assert.equal(child.bot?.id, bot);
+            assert.equal(child.sessionId, child.taskContext?.id);
+            const evidence = await recentOwnerWords(
+              db.pool,
+              ownerId,
+              child.threadId,
+              [],
+              child.sessionId,
+              child.turnId,
+            );
+            assert.ok(
+              evidence.words.userMessages.some(
+                (m) => m.text === 'Ask @Woody for synthetic invoices',
+              ),
+            );
+            assert.ok(!evidence.words.userMessages.some((m) => m.text === 'Synthetic brief'));
+            const result = await db.pool.query(
+              'SELECT id FROM messages WHERE turn_id=$1 AND bot_id IS NULL AND speaker_bot_id=$2',
+              [child.turnId, bot],
+            );
+            assert.equal(result.rowCount, 1);
+            const follow = await thread.submitUserMessage(
+              'Include February',
+              [],
+              { replyToMessageId: result.rows[0].id },
+              undefined,
+              tasks.resolveReply,
+            );
+            await waitFor(settled(follow.turnId));
+            assert.equal(contexts[2]?.sessionId, child.sessionId);
+            assert.equal(contexts[2]?.bot?.id, bot);
+            assert.equal(
+              (
+                await db.pool.query(
+                  "SELECT 1 FROM messages WHERE turn_id=$1 AND role='assistant' AND text='February totals'",
+                  [follow.turnId],
+                )
+              ).rowCount,
+              2,
+            );
+            await t.test('settle and explicit finish release the assigned task browser', () => {
+              assert.equal(clearedSessions.filter((id) => id === child.sessionId).length, 2);
+            });
+            await t.test('retry cannot reopen a removed bot’s task', async () => {
+              const execute = dependencies.runTurn;
+              let rejection: unknown;
+              await db.pool.query('UPDATE bots SET archived_at=now() WHERE id=$1', [bot]);
+              try {
+                dependencies.runTurn = async (context) => {
+                  try {
+                    await context.task!({ action: 'reply', ids: [child.sessionId], retry: true });
+                  } catch (error) {
+                    rejection = error;
+                  }
+                  return { status: 'succeeded' };
+                };
+                const retry = await thread.submitUserMessage(
+                  'Please retry the February calculation',
+                );
+                await waitFor(settled(retry.turnId));
+                assert.equal((rejection as { statusCode?: number })?.statusCode, 404);
+                assert.equal(
+                  (
+                    await db.pool.query('SELECT 1 FROM turns WHERE message_id=$1 AND task_id=$2', [
+                      retry.messageId,
+                      child.sessionId,
+                    ])
+                  ).rowCount,
+                  0,
+                );
+              } finally {
+                dependencies.runTurn = execute;
+                await db.pool.query('UPDATE bots SET archived_at=NULL WHERE id=$1', [bot]);
+              }
+            });
+            const group = await thread.submitUserMessage('Combine reports');
+            await waitFor(async () => contexts.length >= 7 && (await settledThread()));
+            const combined = contexts.filter((c) => c.taskContext?.title === 'Combine');
+            assert.equal(combined.length, 1);
+            assert.equal(combined[0].taskContext?.untrustedResults?.length, 2);
+            await t.test('a coordinated handoff posts one acknowledgement', async () => {
+              assert.equal(
+                (
+                  await db.pool.query(
+                    "SELECT id FROM messages WHERE turn_id=$1 AND role='assistant' AND bot_id IS NULL",
+                    [group.turnId],
+                  )
+                ).rowCount,
+                1,
+              );
+            });
+            assert.equal(
+              (
+                await db.pool.query(
+                  'SELECT 1 FROM messages WHERE turn_id=ANY($1::uuid[]) AND bot_id IS NULL',
+                  [contexts.slice(4, 6).map((c) => c.turnId)],
+                )
+              ).rowCount,
+              0,
+            );
+            const partial = await thread.submitUserMessage('Combine reports with a stop');
+            const pendingChild = async () =>
+              (await tasks.read()).find(
+                (task) =>
+                  task.title === 'A' && task.status === 'needs_you' && task.delegation?.parentId,
+              );
+            await waitFor(async () => Boolean(await pendingChild()));
+            const stoppedChild = (await pendingChild())!;
+            assert.equal(
+              contexts.some((c) => c.sessionId === stoppedChild.delegation?.parentId),
+              false,
+            );
+            await transaction(
+              (client) => tasks.chatCommand(client, 'stop', stoppedChild.questionMessageId!),
+              db.pool,
+            );
+            const resumed = () =>
+              contexts.find((c) => c.sessionId === stoppedChild.delegation?.parentId);
+            await waitFor(async () => Boolean(resumed()) && (await settledThread()));
+            assert.deepEqual(
+              resumed()
+                ?.taskContext?.untrustedResults?.map((row) => (row as { status: string }).status)
+                .sort(),
+              ['cancelled', 'done'],
+            );
+            const remaining = await recentOwnerWords(
+              db.pool,
+              ownerId,
+              child.threadId,
+              [],
+              resumed()!.sessionId,
+              resumed()!.turnId,
+            );
+            assert.ok(remaining.words.userMessages.some((m) => m.id === partial.messageId));
+            await t.test('stopping the coordinator cancels all open assignments', async () => {
+              await thread.submitUserMessage('Combine reports until cancelled');
+              await waitFor(async () => Boolean(await pendingChild()));
+              const parentId = (await pendingChild())!.delegation!.parentId!;
+              const parent = (await tasks.read()).find((task) => task.id === parentId)!;
+              const ack = parent.messageId!;
+              const target = await transaction(
+                (client) => tasks.resolveReply(client, child.threadId, ack),
+                db.pool,
+              );
+              assert.equal(target?.task_id, parentId);
+              const response = await request('POST', `/api/tasks/${parentId}/stop`);
+              assert.equal(response.statusCode, 200);
+              const states = await db.pool.query(
+                `SELECT t.state,u.status FROM tasks t JOIN turns u ON t.turn_id=u.id WHERE t.id=$1 OR t.coordinator_id=$1`,
+                [parentId],
+              );
+              assert.equal(states.rowCount, 3);
+              assert.ok(
+                states.rows.every((row) => row.state === 'cancelled' && row.status === 'cancelled'),
+              );
+            });
+            const local = await thread.submitUserMessage(
+              'Only in this chat',
+              [],
+              {
+                botId: bot,
+                replyToMessageId: (
+                  await db.pool.query('SELECT finish_message_id FROM tasks WHERE id=$1', [
+                    child.sessionId,
+                  ])
+                ).rows[0].finish_message_id,
+              },
+              undefined,
+              tasks.resolveReply,
+            );
+            await waitFor(settled(local.turnId));
+            assert.equal(contexts.at(-1)?.sessionId, child.sessionId);
+            assert.equal(
+              (
+                await db.pool.query('SELECT 1 FROM messages WHERE turn_id=$1 AND bot_id IS NULL', [
+                  local.turnId,
+                ])
+              ).rowCount,
+              0,
+            );
+            await t.test('a scoped stop withdraws a direct assignment reply', async () => {
+              const reply = await thread.submitUserMessage(
+                'Use this account',
+                [],
+                {
+                  botId: bot,
+                  replyToMessageId: (
+                    await db.pool.query('SELECT finish_message_id FROM tasks WHERE id=$1', [
+                      child.sessionId,
+                    ])
+                  ).rows[0].finish_message_id,
+                },
+                undefined,
+                tasks.resolveReply,
+              );
+              await waitFor(settled(reply.turnId));
+              assert.equal(await turnStatus(reply.turnId), 'waiting');
+              const before = await recentOwnerWords(
+                db.pool,
+                ownerId,
+                child.threadId,
+                [],
+                child.sessionId,
+                reply.turnId,
+              );
+              assert.ok(before.words.userMessages.some((m) => m.id === reply.messageId));
+              const response = await request('POST', `/api/tasks/${child.sessionId}/stop`);
+              assert.equal(response.statusCode, 200);
+              const after = await recentOwnerWords(
+                db.pool,
+                ownerId,
+                child.threadId,
+                [],
+                child.sessionId,
+                reply.turnId,
+              );
+              assert.ok(!after.words.userMessages.some((m) => m.id === reply.messageId));
+              assert.ok(after.words.userMessages.some((m) => m.id === original.messageId));
+            });
+            await t.test(
+              'a bot stop withdraws direct and forwarded updates absorbed by the assignment turn',
+              async () => {
+                const execute = dependencies.runTurn;
+                let assigned!: RuntimeContext;
+                let release!: () => void;
+                const take = new Promise<void>((resolve) => {
+                  release = resolve;
+                });
+                try {
+                  dependencies.runTurn = async (context) => {
+                    if (context.prompt === 'Tell Woody to check April') {
+                      await context.task!({ action: 'reply', ids: [assigned.sessionId] });
+                      return { status: 'succeeded' };
+                    }
+                    if (!context.bot) return execute(context);
+                    assigned = context;
+                    await take;
+                    await context.takeMessages!();
+                    return { status: 'waiting_user', message: 'Which account?' };
+                  };
+                  const source = await thread.submitUserMessage('Ask @Woody to review the figures');
+                  await waitFor(async () => Boolean(assigned));
+                  const task = (await tasks.read()).find((item) => item.id === assigned.sessionId)!;
+                  const update = await thread.submitUserMessage(
+                    'Use the other account',
+                    [],
+                    { replyToMessageId: task.delegation!.messageId },
+                    undefined,
+                    tasks.resolveReply,
+                  );
+                  const forwarded = await thread.submitUserMessage('Tell Woody to check April');
+                  await waitFor(settled(forwarded.turnId));
+                  release();
+                  await waitFor(settled(assigned.turnId));
+                  assert.equal(await turnStatus(update.turnId), 'succeeded');
+                  const evidence = () =>
+                    recentOwnerWords(
+                      db.pool,
+                      ownerId,
+                      assigned.threadId,
+                      [],
+                      assigned.sessionId,
+                      assigned.turnId,
+                    );
+                  const before = await evidence();
+                  assert.ok(before.words.userMessages.some((m) => m.id === forwarded.messageId));
+                  await thread.stopThread(undefined, { botId: bot });
+                  const { words } = await evidence();
+                  assert.ok(!words.userMessages.some((m) => m.id === update.messageId));
+                  assert.ok(!words.userMessages.some((m) => m.id === forwarded.messageId));
+                  assert.ok(words.userMessages.some((m) => m.id === source.messageId));
+                } finally {
+                  release();
+                  dependencies.runTurn = execute;
+                }
+              },
+            );
+            dependencies.runTurn = async (context) => {
+              if (context.bot) return { status: 'waiting_user', message: 'Which month?' };
+              if (context.prompt === 'Stop @Woody')
+                await context.task!({ action: 'stop', botId: bot });
+              else
+                await context.task!({
+                  action: 'start',
+                  botId: bot,
+                  title: 'Waiting handoff',
+                  doneWhen: 'Answer',
+                });
+              return { status: 'succeeded' };
+            };
+            const independent = await thread.submitUserMessage('Independent work', [], {
+              botId: bot,
+            });
+            await waitFor(settled(independent.turnId));
+            await thread.submitUserMessage('Ask @Woody again');
+            const waiting = async () =>
+              (await tasks.read()).find(
+                (t) => t.botId === bot && t.status === 'needs_you' && t.delegation,
+              );
+            await waitFor(async () => Boolean(await waiting()));
+            const open = await waiting();
+            await thread.stopThread();
+            assert.equal((await tasks.read()).find((t) => t.id === open?.id)?.status, 'cancelled');
+            assert.equal(await turnStatus(independent.turnId), 'waiting');
+            const stop = await thread.submitUserMessage('Stop @Woody');
+            await waitFor(settled(stop.turnId));
+            assert.equal(await turnStatus(independent.turnId), 'cancelled');
+          } finally {
+            dependencies.runTurn = run;
+            dependencies.settleTask = settle;
+            await db.pool.query('DELETE FROM bots WHERE id=$1', [bot]);
+          }
+        },
+      );
       await t.test(
         'a bot chat runs in its own session and keeps its messages, owner words, approvals and stop to itself',
         async () => {

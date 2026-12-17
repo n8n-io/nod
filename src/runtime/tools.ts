@@ -919,7 +919,7 @@ export const toolDefinitions = {
   ),
   task: defineTool(
     'task',
-    'start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?} acknowledges once in message. The task receives the original request. Give the goal once in doneWhen. Preserve requested sends, payments and bookings without extra holds. For requests about a notification, always identify the flagged item and its source in brief. Otherwise add brief or steps only for separate goals or missing context (constraints, URLs, IDs). Reuse related keys. Set model only on request. For start and reply omit request unless several messages arrived together. Then pass the corresponding owner message UUID, never text. reply {ids,request?,retry?} steers open tasks. Use retry:true only for an immediate follow-up to the last reply of a finished task without an explicit reply target. Otherwise start anew for closed tasks. list open tasks. stop {id} stops one, stop {} all. Schedules stay enabled. Only the task itself can update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} or finish {id,status,result,verified?}.',
+    'start {title,doneWhen,message,now?,request?,key?,brief?,steps?,model?,botId?,assignments?} acknowledges once in message. The task receives the original request. Give the goal once in doneWhen. Preserve requested sends, payments and bookings without extra holds. For requests about a notification, always identify the flagged item and its source in brief. Otherwise add brief or steps only for separate goals or missing context (constraints, URLs, IDs). Reuse related keys. Set model only on request. For start and reply omit request unless several messages arrived together. Then pass the corresponding owner message UUID, never text. reply {ids,request?,retry?} steers open tasks. Use retry:true only for an immediate follow-up to the last reply of a finished task without an explicit reply target. Otherwise start anew for closed tasks. list open tasks. stop {id} stops one, stop {botId} stops a named bot including chat, stop {} all background work in this chat. Schedules stay enabled. Only the task itself can update {id,title?,now?,steps?,stepIndex?,waitingFor?,nextCheck?,wakeCheck?} or finish {id,status,result,verified?}.',
     Type.Union([
       taskList,
       Type.Object(
@@ -932,12 +932,22 @@ export const toolDefinitions = {
         { additionalProperties: false },
       ),
       Type.Object(
-        { action: Type.Literal('stop'), id: Type.Optional(uuid) },
+        { action: Type.Literal('stop'), id: Type.Optional(uuid), botId: Type.Optional(uuid) },
         { additionalProperties: false },
       ),
       Type.Object(
         {
           ...taskStart,
+          botId: Type.Optional(uuid),
+          assignments: Type.Optional(
+            Type.Array(
+              Type.Object(
+                { botId: uuid, title: taskNow, doneWhen: taskNow, brief: Type.Optional(taskNow) },
+                { additionalProperties: false },
+              ),
+              { minItems: 1, maxItems: 20 },
+            ),
+          ),
           key: Type.Optional(taskKey),
           request: Type.Optional(uuid),
           model: Type.Optional(

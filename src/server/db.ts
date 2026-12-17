@@ -165,9 +165,12 @@ export async function initializeDatabase() {
     CREATE UNIQUE INDEX IF NOT EXISTS bots_name ON bots(owner_id,lower(name)) WHERE archived_at IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS bots_uid ON bots(owner_id,uid);
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS bot_id uuid;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS speaker_bot_id uuid;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS mentions jsonb;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS quiet boolean NOT NULL DEFAULT false;
     CREATE INDEX IF NOT EXISTS messages_bot ON messages(owner_id,bot_id,created_at) WHERE bot_id IS NOT NULL;
     CREATE OR REPLACE FUNCTION messages_bot() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.bot_id IS NULL AND NEW.turn_id IS NOT NULL THEN
+      IF NEW.bot_id IS NULL AND NEW.turn_id IS NOT NULL AND NEW.speaker_bot_id IS NULL AND NOT (NEW.role='user' AND EXISTS(SELECT 1 FROM messages r WHERE r.id=NEW.reply_to_message_id AND r.owner_id=NEW.owner_id AND r.bot_id IS NULL)) THEN
         SELECT u.bot_id INTO NEW.bot_id FROM turns u WHERE u.id=NEW.turn_id AND u.owner_id=NEW.owner_id;
       END IF;
       RETURN NEW;

@@ -4660,6 +4660,9 @@ async function createFixtureTables(pool: pg.Pool, owner: string) {
     CREATE TABLE bots(id uuid PRIMARY KEY,owner_id text NOT NULL,name text NOT NULL DEFAULT '',job text NOT NULL DEFAULT '',instructions text NOT NULL DEFAULT '',created_at timestamptz NOT NULL DEFAULT now(),archived_at timestamptz);
     CREATE TABLE turns(id uuid PRIMARY KEY,parent_turn_id uuid,bot_id uuid,owner_id text NOT NULL,thread_id uuid NOT NULL REFERENCES threads(id),message_id uuid,source text NOT NULL DEFAULT 'user',source_id text UNIQUE,channel text NOT NULL DEFAULT 'web',channel_source_id text,status text NOT NULL DEFAULT 'queued',waiting_reason text,handoff_browser_id text,background boolean NOT NULL DEFAULT false,withdrawn boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(),started_at timestamptz,finished_at timestamptz,session_id uuid GENERATED ALWAYS AS (CASE WHEN background THEN id ELSE thread_id END) STORED);
     CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,role text NOT NULL,text text NOT NULL,thread_id uuid REFERENCES threads(id),turn_id uuid REFERENCES turns(id),attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,reply_to_message_id uuid,delivered_channel text,approval_answer boolean,assistant_reaction text,assistant_reacted_at timestamptz,hidden_at timestamptz,bot_id uuid,created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`ALTER TABLE messages ADD COLUMN speaker_bot_id uuid, ADD COLUMN quiet boolean DEFAULT false;
+    ALTER TABLE turns ADD COLUMN task_id uuid;
+    CREATE TABLE tasks(id uuid PRIMARY KEY,owner_id text,bot_id uuid,main_message_id uuid,report_main boolean,coordinator_id uuid,state text DEFAULT 'open')`);
   const threadId = randomUUID();
   await pool.query('INSERT INTO threads(id,owner_id) VALUES($1,$2)', [threadId, owner]);
   return threadId;
@@ -5857,6 +5860,152 @@ test(
           /\/browser|handoff_browser_id|Complete sign-in/,
         );
       }
+
+      const botId = randomUUID();
+      const delegation = randomUUID();
+      const ack = await addReply('channel:telegram:987:123456:10', 'Checking bills');
+      const child = await fixtureTurn(pool, threadId, 'local-development', 'web', null, 'waiting');
+      await pool.query(
+        "INSERT INTO bots(id,owner_id,name) VALUES($1,'local-development','Penny')",
+        [botId],
+      );
+      await pool.query(
+        "INSERT INTO tasks(id,owner_id,bot_id,main_message_id,report_main) VALUES($1,'local-development',$2,$3,true)",
+        [delegation, botId, ack],
+      );
+      await pool.query(
+        "UPDATE turns SET bot_id=$1,task_id=$2,waiting_reason='question' WHERE id=$3",
+        [botId, delegation, child],
+      );
+      const question = randomUUID();
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,thread_id,role,text,turn_id,bot_id) VALUES($1,'local-development',$2,'assistant','Which month?',$3,$4)",
+        [question, threadId, child, botId],
+      );
+      await channels.drain();
+      assert.equal(sent.at(-1)?.provider, 'telegram');
+      assert.match(readable(sent.at(-1)!.body), /Penny: Which month/);
+      await sendTelegram(telegramPayload(99001));
+      await channels.drain();
+      assert.equal(replyTargets.at(-1)?.messageId, question);
+      await pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [child]);
+      const beforeMirror = sent.length;
+      await pool.query(
+        `INSERT INTO messages(id,owner_id,thread_id,role,text,turn_id,bot_id,speaker_bot_id)
+        VALUES($1,'local-development',$2,'assistant','Totals',$3,$4,NULL),($5,'local-development',$2,'assistant','Totals',$3,NULL,$4)`,
+        [randomUUID(), threadId, child, botId, randomUUID()],
+      );
+      await channels.drain();
+      assert.equal(sent.length, beforeMirror + 1);
+      assert.match(readable(sent.at(-1)!.body), /Penny: Totals/);
+
+      let inbound = 99002;
+      const prompt = async (reason: string) => {
+        const turn = await fixtureTurn(pool, threadId, 'local-development', 'web', null, 'waiting');
+        await pool.query(
+          'UPDATE turns SET bot_id=$1,task_id=$2,waiting_reason=$3,started_at=now() WHERE id=$4',
+          [botId, delegation, reason, turn],
+        );
+        const id = randomUUID();
+        await pool.query(
+          "INSERT INTO messages(id,owner_id,thread_id,role,text,turn_id,bot_id) VALUES($1,'local-development',$2,'assistant','Continue?',$3,$4)",
+          [id, threadId, turn, botId],
+        );
+        await channels.drain();
+        return id;
+      };
+      for (const reason of ['approval', 'credentials', 'question']) {
+        await t.test(
+          `plain messages do not target a delegated ${reason === 'question' ? 'question answered on web' : reason}`,
+          async () => {
+            const id = await prompt(reason);
+            assert.match(readable(sent.at(-1)!.body), /Penny: Continue/);
+            const nativeId = sent.length + 100;
+            if (reason === 'question')
+              await fixtureTurn(pool, threadId, 'local-development', 'web');
+            const plain = telegramPayload(inbound++);
+            plain.message.text = 'Yes';
+            await sendTelegram(plain);
+            await channels.drain();
+            assert.deepEqual(replyTargets.at(-1), {
+              sourceId: `channel:telegram:987:123456:${plain.message.message_id}`,
+              messageId: undefined,
+            });
+            if (reason === 'approval') {
+              const direct = telegramPayload(inbound++);
+              Object.assign(direct.message, {
+                text: 'Yes',
+                reply_to_message: {
+                  ...telegramPayload(nativeId).message,
+                  from: { id: 987, is_bot: true, first_name: 'Fixture' },
+                },
+              });
+              await sendTelegram(direct);
+              await channels.drain();
+              assert.equal(replyTargets.at(-1)?.messageId, id);
+            }
+          },
+        );
+      }
+      await t.test('an archived thread cannot receive a plain channel answer', async () => {
+        await prompt('question');
+        await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [threadId]);
+        try {
+          const plain = telegramPayload(inbound++);
+          await sendTelegram(plain);
+          await channels.drain();
+          assert.deepEqual(replyTargets.at(-1), {
+            sourceId: `channel:telegram:987:123456:${plain.message.message_id}`,
+            messageId: undefined,
+          });
+        } finally {
+          await pool.query('UPDATE threads SET archived_at=NULL WHERE id=$1', [threadId]);
+        }
+      });
+      const whatsappAck = await addReply('channel:whatsapp:555000:wamid.good', 'Checking bills');
+      await pool.query('UPDATE tasks SET main_message_id=$1 WHERE id=$2', [
+        whatsappAck,
+        delegation,
+      ]);
+      await channels.drain();
+      for (const reason of ['approval', 'question']) {
+        const id = await prompt(reason);
+        assert.equal(sent.at(-1)?.provider, 'whatsapp');
+        const plain = whatsappPayload(`wamid.delegated-${reason}`);
+        plain.entry[0].changes[0].value.messages[0].text.body = 'Yes';
+        await sendWhatsApp(plain);
+        await channels.drain();
+        assert.deepEqual(replyTargets.at(-1), {
+          sourceId: `channel:whatsapp:555000:wamid.delegated-${reason}`,
+          messageId: reason === 'question' ? id : undefined,
+        });
+      }
+      const parentId = randomUUID();
+      await pool.query(
+        "INSERT INTO tasks(id,owner_id,state) VALUES($1,'local-development','cancelled')",
+        [parentId],
+      );
+      await pool.query('UPDATE tasks SET coordinator_id=$1,report_main=false WHERE id=$2', [
+        parentId,
+        delegation,
+      ]);
+      const beforeCancelled = sent.length;
+      const queued = await prompt('approval');
+      assert.equal(
+        (await pool.query('SELECT 1 FROM channel_outbox WHERE message_id=$1', [queued])).rowCount,
+        0,
+      );
+      await pool.query('INSERT INTO channel_outbox(message_id,source_id) VALUES($1,$2)', [
+        queued,
+        'channel:whatsapp:555000:wamid.good',
+      ]);
+      await channels.drain();
+      assert.equal(
+        (await pool.query('SELECT state FROM channel_outbox WHERE message_id=$1', [queued])).rows[0]
+          .state,
+        'blocked',
+      );
+      assert.equal(sent.length, beforeCancelled);
 
       failSend = true;
       const uncertainId = await addReply('channel:telegram:987:123456:10');

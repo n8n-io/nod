@@ -1,3 +1,6 @@
+import { resolveMentions } from '../shared/bot-mentions.ts';
+import type { BotMention } from '../shared/contracts.ts';
+
 import {
   mapFrame,
   pictureAlt,
@@ -265,6 +268,7 @@ interface EnqueueTurnOptions {
   client?: PoolClient;
 }
 interface SubmitUserMessageOptions {
+  mentions?: BotMention[];
   chatClearedAt?: string | null;
   threadId?: string;
   sourceId?: string;
@@ -885,7 +889,7 @@ async function repliesOutsideChat(
      WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND (
        EXISTS(SELECT 1 FROM tasks t JOIN turns current ON current.id=t.turn_id AND current.owner_id=t.owner_id AND current.thread_id=m.thread_id
          WHERE t.owner_id=$2 AND t.session_id<>$3
-         AND ${taskMessageSql})
+         AND (${taskMessageSql} OR t.main_message_id=m.id))
        OR (u.session_id<>$3 AND u.status='waiting' AND u.waiting_reason IN ('question','approval')
          AND NOT ${laterSupersedingTurnSql}
          AND m.id=(SELECT q.id FROM messages q WHERE q.owner_id=$2 AND q.turn_id=u.id
@@ -952,7 +956,13 @@ type TaskReply = (
   threadId: string,
   messageId: string,
 ) => Promise<
-  | { id: string; session_id: string; background: boolean; record(turnId: string): Promise<void> }
+  | {
+      id: string;
+      session_id: string;
+      bot_id?: string | null;
+      background: boolean;
+      record(turnId: string): Promise<void>;
+    }
   | undefined
 >;
 
@@ -1170,7 +1180,7 @@ export async function submitUserMessage(
         question?.id ?? null,
         live ? 'queued' : 'cancelled',
         startAfter,
-        botId,
+        taskTarget ? (taskTarget.bot_id ?? botId) : botId,
       ],
     );
     if (taskTarget) await taskTarget.record(turnId);
@@ -1192,8 +1202,27 @@ export async function submitUserMessage(
       }
     }
     const prepared = (await options.prepareAttachments?.(client, thread.id)) ?? [];
+    const mentions =
+      !botId && text.includes('@')
+        ? resolveMentions(
+            text,
+            (
+              await client.query(
+                'SELECT id,name FROM bots WHERE owner_id=$1 AND archived_at IS NULL',
+                [ownerId],
+              )
+            ).rows,
+            options.mentions,
+          )
+        : [];
+    if (
+      options.mentions?.some(
+        (pin) => !mentions.some((item) => item.offset === pin.offset && item.botId === pin.botId),
+      )
+    )
+      throw httpError('A tagged bot is unavailable. Remove the tag or select the bot again.', 409);
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id,mentions) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
       [
         messageId,
         ownerId,
@@ -1208,6 +1237,7 @@ export async function submitUserMessage(
         options.questionAnswer ? JSON.stringify(options.questionAnswer) : null,
         options.cardChoice === true,
         botId,
+        mentions.length ? JSON.stringify(mentions) : null,
       ],
     );
     if (live) await sendDrain(client, thread.id, startAfter ?? undefined);
@@ -1240,27 +1270,29 @@ export async function submitUserMessage(
 async function withdraw(
   client: PoolClient,
   turnIds: string[],
-  wholeRequest: boolean,
-  requireOwnerWords = true,
+  { wholeRequest = false, requireOwnerWords = true, preserveShared = true } = {},
 ) {
   if (!turnIds.length) return;
-  if (!requireOwnerWords && !wholeRequest) {
-    await client.query('UPDATE turns SET withdrawn=true WHERE owner_id=$2 AND id=ANY($1::uuid[])', [
-      turnIds,
-      ownerId,
-    ]);
-    return;
-  }
   await client.query(
     `WITH RECURSIVE line(id,parent,session_id,start) AS (
        SELECT id,parent_turn_id,session_id,id FROM turns WHERE owner_id=$2 AND id=ANY($1::uuid[])
        UNION
        SELECT p.id,p.parent_turn_id,p.session_id,l.start FROM line l
-       JOIN turns p ON $3 AND p.id=l.parent AND p.owner_id=$2 AND p.session_id=l.session_id)
-     UPDATE turns t SET withdrawn=true FROM line l
-     WHERE t.id=l.id AND EXISTS(SELECT 1 FROM line said JOIN turns c ON c.id=said.id WHERE said.start=l.start
-       AND (c.message_id IS NOT NULL OR EXISTS(SELECT 1 FROM messages m WHERE m.owner_id=c.owner_id AND m.turn_id=c.id AND m.role='user')))`,
-    [turnIds, ownerId, wholeRequest],
+       JOIN turns p ON $3 AND p.id=l.parent AND p.owner_id=$2 AND p.session_id=l.session_id),
+     targets AS (
+       SELECT id,start FROM line
+       UNION ALL
+       SELECT a.id,l.start FROM line l JOIN turns a ON a.parent_turn_id=l.id AND a.owner_id=$2 AND a.session_id=l.session_id
+       WHERE a.source IN ('user','task') AND a.status='succeeded' AND a.started_at IS NULL AND a.message_id IS NOT NULL)
+     UPDATE turns t SET withdrawn=true FROM targets l
+     WHERE t.id=l.id AND t.owner_id=$2
+       AND (NOT $4 OR EXISTS(SELECT 1 FROM targets said JOIN turns c ON c.id=said.id WHERE said.start=l.start
+         AND (c.message_id IS NOT NULL OR EXISTS(SELECT 1 FROM messages m WHERE m.owner_id=c.owner_id AND m.turn_id=c.id AND m.role='user'))))
+       AND (NOT $5 OR t.source<>'task' OR NOT EXISTS(SELECT 1 FROM tasks d
+         WHERE d.id=t.session_id AND d.owner_id=t.owner_id AND d.main_message_id IS NOT NULL
+           AND (d.source_message_id=t.message_id OR EXISTS(SELECT 1 FROM turns sibling
+             WHERE sibling.owner_id=t.owner_id AND sibling.message_id=t.message_id AND sibling.task_id<>d.id))))`,
+    [turnIds, ownerId, wholeRequest, requireOwnerWords, preserveShared],
   );
 }
 
@@ -1292,18 +1324,26 @@ export async function cancelTurns(
     scope.all ?? false,
   ];
   const scoped = (alias: string) =>
-    `($6 OR $3::uuid IS NOT NULL OR ${alias}bot_id IS NOT DISTINCT FROM $5::uuid)
+    `($3::uuid IS NULL OR ${alias}session_id=$3 OR EXISTS(SELECT 1 FROM tasks child
+       WHERE child.owner_id=$2 AND child.coordinator_id=$3 AND child.state='open' AND child.session_id=${alias}session_id))
+     AND ($6 OR $3::uuid IS NOT NULL OR ${alias}bot_id IS NOT DISTINCT FROM $5::uuid OR
+       ($5::uuid IS NULL AND EXISTS(SELECT 1 FROM tasks delegated WHERE delegated.owner_id=$2 AND delegated.session_id=${alias}session_id AND (delegated.report_main OR delegated.coordinator_id IS NOT NULL))))
      AND (NOT $4 OR ${alias}session_id NOT IN ($1,COALESCE($5::uuid,$1)))`;
   const candidates = await client.query<{ id: string; live: boolean }>(
     `SELECT u.id,u.status<>'waiting' OR NOT ${laterSupersedingTurnSql} AS live FROM turns u
-     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND ${scoped('u.')} AND u.status IN ('queued','running','waiting')`,
+     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ${scoped('u.')} AND u.status IN ('queued','running','waiting')`,
     values,
   );
   const cancelledIds = candidates.rows.map(({ id }) => id);
   abortTurns(cancelledIds);
   afterCommit(client, () => abortTurns(cancelledIds));
-  const current = await client.query<{ id: string; session_id: string; bot_id: string | null }>(
-    `UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND ${scoped('turns.')} AND status IN ('queued','running','waiting') RETURNING id,session_id,bot_id`,
+  const current = await client.query<{
+    id: string;
+    session_id: string;
+    bot_id: string | null;
+  }>(
+    `UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2
+       AND ${scoped('turns.')} AND status IN ('queued','running','waiting') RETURNING id,session_id,bot_id`,
     values,
   );
   if (actor === 'owner' && scope.withdrawRequest !== false) {
@@ -1311,14 +1351,17 @@ export async function cancelTurns(
     await withdraw(
       client,
       candidates.rows.flatMap(({ id, live }) => (live && stopped.has(id) ? [id] : [])),
-      scope.withdrawWholeRequest !== false,
-      scope.withdrawWholeRequest !== false,
+      {
+        wholeRequest: scope.withdrawWholeRequest !== false,
+        requireOwnerWords: scope.withdrawWholeRequest !== false,
+        preserveShared: Boolean(scope.sessionId || scope.botId),
+      },
     );
   }
   const taskIds = (
     await client.query(
       `SELECT DISTINCT to_jsonb(u)->>'task_id' AS id FROM turns u
-       WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3)
+       WHERE u.thread_id=$1 AND u.owner_id=$2
          AND ${scoped('u.')} AND to_jsonb(u)->>'task_id' IS NOT NULL`,
       values,
     )
@@ -1331,6 +1374,8 @@ export async function cancelTurns(
         )
       ).rows
     : [];
+  if (cancelledTasks.some((row) => row.bot_id) && (scope.botId || scope.sessionId))
+    await sendDrain(client, threadId);
   const tasks = cancelledTasks.map((row) => ({ title: row.title, sessionId: row.session_id }));
   if (tasks.length)
     afterCommit(client, () => {
@@ -1943,7 +1988,7 @@ async function failTurn(
     ).rows[0];
     if (!turn) return;
     await finishTurn(client, turnId, 'failed', { error, contextExhausted });
-    if (modelFailure || failure === 'preparation_limit') await withdraw(client, [turnId], false);
+    if (modelFailure || failure === 'preparation_limit') await withdraw(client, [turnId]);
     const task = turn.task_id
       ? (
           await client.query(
@@ -2183,8 +2228,8 @@ async function takeQueuedMessages(turnId: string, sessionId: string, channel: st
       [turnId, ids, ownerId],
     );
     await client.query(
-      "UPDATE turns SET status='succeeded',finished_at=now() WHERE id=ANY($1::uuid[])",
-      [ids],
+      "UPDATE turns SET status='succeeded',finished_at=now(),parent_turn_id=$2 WHERE id=ANY($1::uuid[]) AND owner_id=$3",
+      [ids, turnId, ownerId],
     );
     for (const row of taken) {
       if (row.task_id)
@@ -2256,7 +2301,7 @@ async function loadMessage(messageId: string | null) {
   const message = messageId
     ? (
         await pool.query(
-          `SELECT s.attachments,s.audio_caption,r.audio_caption AS reply_audio_caption,r.id,r.role,COALESCE(s.reply_quote,r.text) AS text,r.attachments AS reply_attachments,r.presentation,r.answer_choices,
+          `SELECT s.mentions,s.attachments,s.audio_caption,r.audio_caption AS reply_audio_caption,r.id,r.role,COALESCE(s.reply_quote,r.text) AS text,r.attachments AS reply_attachments,r.presentation,r.answer_choices,
            s.role='user' AND NOT EXISTS (
              SELECT 1 FROM messages earlier WHERE earlier.owner_id=s.owner_id AND earlier.thread_id=s.thread_id
                AND earlier.role='user' AND (earlier.created_at,earlier.id)<(s.created_at,s.id)
@@ -2281,6 +2326,7 @@ async function loadMessage(messageId: string | null) {
       }
     : undefined;
   return {
+    mentions: (message?.mentions ?? []) as BotMention[],
     ...(typeof message?.audio_caption === 'string'
       ? { audioCaption: message.audio_caption as string }
       : {}),
@@ -2453,6 +2499,11 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
         : {}),
       ...(mcpServers?.length ? { mcpServers } : {}),
       ...(bot ? { bot } : {}),
+      mentions: source.mentions.flatMap((pin) =>
+        team.rows
+          .filter((b) => b.id === pin.botId)
+          .map(({ id, name, job }) => ({ id, name, job, label: pin.name })),
+      ),
       bots: team.rows.map(({ id, name, job }) => ({ id, name, job })),
     },
   };
@@ -2620,6 +2671,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const replies: Array<{ id: string; text: string; source: string }> = [];
   let replyCommitted = false;
   let taskStarted = false;
+  let assignmentResult: string | undefined;
   let explicitAudio = false;
   const published = new Map<string, Artifact>();
   let sourceMessageId: string | null = null;
@@ -3265,6 +3317,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         fenced(async (raw) => {
           const { request, ...input } = (raw ?? {}) as {
             request?: unknown;
+            status?: string;
+            result?: string;
             action?: unknown;
             message?: string;
             now?: string;
@@ -3297,6 +3351,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             sourcePrompt,
           ).then((res) => {
             if (input.action === 'start') taskStarted = true;
+            if (taskContext?.assigned && input.action === 'finish' && input.status === 'done')
+              assignmentResult = input.result;
             return res;
           });
         }),
@@ -3434,6 +3490,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
+    if (
+      taskContext?.assigned &&
+      result.status === 'succeeded' &&
+      !replies.length &&
+      (assignmentResult || result.completed)
+    )
+      await post(assignmentResult || result.completed!, shared.splice(0));
     const finishMessageId = replies.at(-1)?.id;
     if (taskContext && result.completed)
       await dependencies.settleTask?.(ref, result.completed, finishMessageId);

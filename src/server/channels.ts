@@ -1,4 +1,4 @@
-import { laterSupersedingTurnSql } from './turn-chain.ts';
+import { laterSupersedingTurnSql, waitingTurnSql } from './turn-chain.ts';
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
@@ -38,6 +38,9 @@ import { pendingAnswerChoicesSql } from './answer-choices.ts';
 
 const replyCommand = /^\/(memory|context|usage)(?:@[A-Za-z0-9_]+)?$/i;
 const taskCommand = /^\/(tasks|status|stop|clear)(?:@[A-Za-z0-9_]+)?$/i;
+const activeRelaySql = `m.bot_id=t.bot_id AND t.state='open' AND NOT ${laterSupersedingTurnSql}
+  AND (t.report_main OR EXISTS (SELECT 1 FROM tasks parent
+    WHERE parent.owner_id=t.owner_id AND parent.id=t.coordinator_id AND parent.state='open'))`;
 
 export type ChannelPresentation =
   | {
@@ -183,6 +186,7 @@ interface InboxRow extends ChannelIdentity {
   media_usage_ids: string[];
 }
 interface OutboxRow extends ChannelIdentity {
+  speaker: string | null;
   message_id: string;
   owner_id: string;
   message_thread_id: string | null;
@@ -1206,9 +1210,31 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const channel = conversationChannel(pending);
     if (closed || replacing) return false;
     const permittedBeforeAnswer = permitted(pending);
+    const implicitTarget = async (database: Pick<Pool, 'query'>) =>
+      (
+        await database.query<{ id: string }>(
+          `WITH latest AS (
+      SELECT o.message_id,o.updated_at FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id
+      WHERE i.owner_id=$1 AND i.channel=$2 AND i.thread_id=$3 AND o.state='sent'
+      ORDER BY o.updated_at DESC LIMIT 1)
+      SELECT m.id FROM latest l JOIN messages m ON m.id=l.message_id AND m.owner_id=$1
+      JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+      JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
+      WHERE m.hidden_at IS NULL AND ${activeRelaySql}
+        AND ${waitingTurnSql('u', 'question')} AND u.handoff_browser_id IS NULL
+      AND l.updated_at<=(SELECT created_at FROM channel_inbox WHERE source_id=$4 AND owner_id=$1) AND NOT EXISTS(SELECT 1 FROM channel_inbox i WHERE i.owner_id=$1 AND i.channel=$2 AND i.thread_id=$3 AND i.state='submitted' AND i.created_at>l.updated_at)`,
+          [ownerId, channel, pending.thread_id, pending.source_id],
+        )
+      ).rows[0]?.id;
+    const implicit =
+      !pending.provider_reply_id &&
+      !taskCommand.test(pending.text.trim()) &&
+      !/(?:^|\s)@/u.test(pending.text);
     const replyToMessageId = pending.provider_reply_id
       ? await nativeReply(pending, pending.thread_id, pending.provider_reply_id)
-      : undefined;
+      : implicit
+        ? await implicitTarget(pool)
+        : undefined;
     const hiddenBeforeAnswer = replyToMessageId
       ? await hiddenReplyTarget(pool, replyToMessageId)
       : undefined;
@@ -1261,6 +1287,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         ? await hiddenReplyTarget(client, replyToMessageId)
         : undefined;
       if (Boolean(hiddenNow) !== Boolean(hiddenBeforeAnswer)) throw replyTargetChanged;
+      if (implicit && replyToMessageId && replyToMessageId !== (await implicitTarget(client)))
+        throw replyTargetChanged;
       if (hiddenNow && retiredBeforeAnswer && !command && retiredAnswer === 'uncertain') {
         const threadId =
           currentThread?.id ??
@@ -1363,10 +1391,25 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       `INSERT INTO channel_outbox(message_id,source_id)
       SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m
       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+      JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
+      JOIN messages ack ON ack.id=t.main_message_id AND ack.owner_id=t.owner_id
+      JOIN turns origin ON origin.id=ack.turn_id AND origin.owner_id=t.owner_id
+      JOIN channel_inbox i ON i.owner_id=t.owner_id AND i.channel=origin.channel AND i.turn_id=origin.id AND i.state='submitted'
+      WHERE m.owner_id=$1 AND m.role='assistant' AND m.hidden_at IS NULL AND origin.channel<>'web'
+        AND (m.speaker_bot_id=t.bot_id OR (${activeRelaySql} AND NOT m.quiet AND u.status IN ('waiting','failed')
+        AND m.id=(SELECT q.id FROM messages q WHERE q.turn_id=u.id AND q.owner_id=u.owner_id AND q.role='assistant' ORDER BY q.created_at DESC,q.id DESC LIMIT 1)))
+        AND NOT EXISTS(SELECT 1 FROM channel_outbox o WHERE o.message_id=m.id)
+        ORDER BY m.id,i.received_at DESC ON CONFLICT(message_id) DO NOTHING`,
+      [ownerId],
+    );
+    await pool.query(
+      `INSERT INTO channel_outbox(message_id,source_id)
+      SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m
+      JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
       JOIN channel_inbox i ON i.channel=u.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
         AND (u.channel_source_id IS NULL OR i.source_id=u.channel_source_id)
       WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND u.channel<>'web'
-        AND m.bot_id IS NULL AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
+        AND m.bot_id IS NULL AND m.speaker_bot_id IS NULL AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,(i.turn_id IS NOT DISTINCT FROM m.turn_id) DESC,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,
       [ownerId],
@@ -1415,6 +1458,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       `SELECT 1 FROM messages m JOIN channel_outbox o ON o.message_id=m.id
        WHERE m.id=$1 AND m.owner_id=$2 AND m.hidden_at IS NULL AND o.claim_id=$4 AND o.state=$5
        AND m.thread_id IS NOT DISTINCT FROM $3::uuid
+       AND (m.bot_id IS NULL OR EXISTS (
+         SELECT 1 FROM turns u JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
+         WHERE u.id=m.turn_id AND u.owner_id=m.owner_id
+           AND u.status IN ('waiting','failed') AND ${activeRelaySql}))
        AND (m.answer_choices IS NULL OR ${pendingAnswerChoicesSql})
        AND (m.thread_id IS NULL OR EXISTS (
          SELECT 1 FROM threads th WHERE th.id=m.thread_id AND th.owner_id=$2 AND th.archived_at IS NULL FOR SHARE))`,
@@ -1436,6 +1483,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         SELECT o.message_id FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id JOIN messages m ON m.id=o.message_id WHERE o.state='pending' AND i.owner_id=$1 AND m.owner_id=$1 AND NOT(i.provider=ANY($3::text[])) ORDER BY m.created_at,m.id FOR UPDATE OF o SKIP LOCKED LIMIT 1
       ) RETURNING message_id,source_id,presentation
     ) SELECT c.message_id,m.owner_id,m.thread_id AS message_thread_id,i.provider,i.account_id,i.sender_id,i.thread_id,m.text,m.attachments,m.reply_to_message_id,c.presentation,m.presentation AS message_presentation,m.answer_choices,(${pendingAnswerChoicesSql}) AS answer_choices_pending,
+      (SELECT b.name FROM bots b WHERE b.id=COALESCE(m.speaker_bot_id,m.bot_id) AND b.owner_id=m.owner_id) AS speaker,
       EXISTS (SELECT 1 FROM turns u WHERE u.id=m.turn_id AND u.owner_id=m.owner_id AND u.handoff_browser_id IS NOT NULL
         AND m.id=(SELECT id FROM messages WHERE turn_id=u.id AND owner_id=u.owner_id AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1)) AS browser_handoff
       FROM claimed c JOIN channel_inbox i ON i.source_id=c.source_id JOIN messages m ON m.id=c.message_id`,
@@ -1641,7 +1689,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           channelId: row.provider,
           accountId: row.account_id,
           threadId: row.thread_id,
-          text,
+          text: row.speaker ? `${row.speaker}: ${text}` : text,
           ...(approval
             ? {
                 approval:
