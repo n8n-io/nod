@@ -42,7 +42,7 @@ const beforeDelivery =
   /^(OWNER_ACTIVE|STALE_REF|POLICY_DENIED|STOPPED|CANCELLED|EXTENSION_NOT_CONNECTED|SITE_ACCESS_REQUIRED):/;
 
 export const chromeInternalArgs = ['tabId', 'ref', 'tabBinding'];
-export const chromeRequestArgs = [...chromeInternalArgs, 'pageContext'];
+export const chromeRequestArgs = [...chromeInternalArgs, 'pageContext', 'browser', 'profile'];
 
 export function isChromeAction(action: string): action is Action {
   return Object.hasOwn(schemas, action);
@@ -584,6 +584,9 @@ export function createChromeBrowser(
       }
       await resolvePublicHost(latest.host, resolveHost);
       const op = action.slice('CHROME_'.length).toLowerCase();
+      if (op === 'click' || op === 'type' || op === 'press') {
+        rootSnapshots(root)?.delete(binding.tabId);
+      }
       return chrome
         .request(
           {

@@ -287,21 +287,28 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
 
   failClickWith = 'STALE_REF: Control changed.';
   await assert.rejects(
-    chrome.execute(resumeTurn, 'CHROME_CLICK', preparedClick),
+    chrome.execute(resumeTurn, 'CHROME_CLICK', preparedClick2),
     (err: unknown) =>
       err instanceof Error &&
       /STALE_REF/.test(err.message) &&
       (err as { notRun?: boolean }).notRun === true,
   );
+  await chrome.execute(turn, 'CHROME_SNAPSHOT', { tabId: 7 });
+  const preparedClick3 = await chrome.prepare(turn, 'CHROME_CLICK', { tabId: 7, ref: '@c:e1' });
   failClickWith = 'IN_FLIGHT_STOPPED: Stopped from Chrome while the step was running.';
   await assert.rejects(
-    chrome.execute(resumeTurn, 'CHROME_CLICK', preparedClick),
+    chrome.execute(resumeTurn, 'CHROME_CLICK', preparedClick3),
     (err: unknown) =>
       err instanceof Error &&
       /IN_FLIGHT_STOPPED/.test(err.message) &&
       (err as { notRun?: boolean }).notRun !== true,
   );
   failClickWith = null;
+
+  await assert.rejects(
+    chrome.prepare(turn, 'CHROME_CLICK', { tabId: 7, ref: '@c:e1' }),
+    /Take a Chrome snapshot/,
+  );
 
   currentUrl = 'https://vercel.com/settings';
   await chrome.execute(turn, 'CHROME_SNAPSHOT', { tabId: 7 });

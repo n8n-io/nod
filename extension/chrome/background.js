@@ -217,6 +217,40 @@ async function performControlAction(tabId, ref, kind, payload, request, generati
   const checked = assertTabAccessible(tab);
   guardedTabs.add(tabId);
   assertStepRunnable(request, generation);
+  const [{ result: preview }] = await chrome.scripting.executeScript({
+    target: { tabId },
+    args: [ref],
+    func: (targetRef) => {
+      const matches = Array.from(
+        document.querySelectorAll(`[data-nod-ref="${CSS.escape(targetRef)}"]`),
+      );
+      if (matches.length !== 1 || !(matches[0] instanceof HTMLElement)) return {};
+      const el = matches[0];
+      const anchor = el.closest('a[href]');
+      const form = el.closest('form');
+      const actionAttr =
+        el.getAttribute('formaction') || (form ? form.getAttribute('action') : null);
+      let formTarget = null;
+      if (actionAttr) {
+        try {
+          formTarget = new URL(actionAttr, location.href).href;
+        } catch {}
+      }
+      return {
+        href: anchor instanceof HTMLAnchorElement ? anchor.href : null,
+        formTarget,
+      };
+    },
+  });
+  if (typeof preview?.href === 'string' && /^https?:/i.test(preview.href)) {
+    const hrefChecked = checkPublicHttpUrl(preview.href);
+    if (!hrefChecked.ok) throw new Error(`POLICY_DENIED: ${hrefChecked.reason}`);
+  }
+  if (typeof preview?.formTarget === 'string' && /^https?:/i.test(preview.formTarget)) {
+    const formChecked = checkPublicHttpUrl(preview.formTarget);
+    if (!formChecked.ok) throw new Error(`POLICY_DENIED: ${formChecked.reason}`);
+  }
+  assertStepRunnable(request, generation);
   const [{ result }] = await chrome.scripting.executeScript({
     target: { tabId },
     args: [ref, kind, payload || {}],
@@ -324,6 +358,7 @@ async function runOp(request) {
   if (op === 'stop' || op === 'idle') {
     if (op === 'stop') stopGeneration += 1;
     activeTab = null;
+    guardedTabs.clear();
     return { stopped: true };
   }
   if (op === 'cancel') {
@@ -336,6 +371,7 @@ async function runOp(request) {
     } else {
       stopGeneration += 1;
       activeTab = null;
+      guardedTabs.clear();
     }
     return { cancelled: true };
   }
@@ -343,6 +379,7 @@ async function runOp(request) {
     stopGeneration += 1;
     await writeDisconnected(true);
     activeTab = null;
+    guardedTabs.clear();
     return { disconnected: true };
   }
   assertStepRunnable(request, generation);
@@ -516,7 +553,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 function blockPrivateNavigation(tabId, url) {
   if (!guardedTabs.has(tabId)) return;
-  if (!url || url === 'about:blank') return;
+  if (!url || !/^https?:/i.test(url)) return;
   const checked = checkPublicHttpUrl(url);
   if (checked.ok) return;
   if (managedTabs.has(tabId)) {
@@ -559,6 +596,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'popup_stop') {
     stopGeneration += 1;
     activeTab = null;
+    guardedTabs.clear();
     send({ type: 'event', event: 'stopped' });
     sendResponse({ ok: true });
     return true;
@@ -566,6 +604,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'popup_disconnect') {
     void writeDisconnected(true).then(() => {
       activeTab = null;
+      guardedTabs.clear();
       if (port) {
         port.disconnect();
         port = null;
