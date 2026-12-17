@@ -1,9 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
-const begin =
-  process.platform === 'win32'
-    ? 'BEGIN'
-    : "BEGIN; SET LOCAL client_connection_check_interval='100ms'";
+const connectionCheck = "SET LOCAL client_connection_check_interval='100ms'";
+const transactionStarts = new WeakMap<PoolClient, string>();
 const committed = new WeakMap<object, Array<() => void>>();
 const reverted = new WeakMap<object, Array<() => void>>();
 
@@ -30,6 +28,25 @@ export function afterCommit(client: object, callback: () => void) {
 
 export function afterRollback(client: object, callback: () => void) {
   reverted.get(client)?.push(callback);
+}
+
+async function beginStoppable(client: PoolClient, signal: AbortSignal) {
+  const known = transactionStarts.get(client);
+  if (known) {
+    await client.query(known);
+    return;
+  }
+  await client.query(`BEGIN;
+    DO $$ BEGIN
+      ${connectionCheck};
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END $$`);
+  signal.throwIfAborted();
+  const { rows } = await client.query('SHOW client_connection_check_interval');
+  transactionStarts.set(
+    client,
+    rows[0]?.client_connection_check_interval === '100ms' ? `BEGIN; ${connectionCheck}` : 'BEGIN',
+  );
 }
 
 export async function transaction<T>(
@@ -71,7 +88,10 @@ export async function transaction<T>(
   };
   try {
     signal?.throwIfAborted();
-    await client.query(signal ? begin : 'BEGIN');
+    if (signal) {
+      await beginStoppable(client, signal);
+      signal.throwIfAborted();
+    } else await client.query('BEGIN');
     committed.set(client, callbacks);
     reverted.set(client, rollbackCallbacks);
     const value = await fn(client);
