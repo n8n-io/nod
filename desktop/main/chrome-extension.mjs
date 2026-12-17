@@ -94,6 +94,7 @@ export function createChromeExtensionBridge(options = {}) {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString('hex');
   const tokenFile = join(stateDir, 'chrome-bridge.token');
+  const disconnectedFile = join(stateDir, 'chrome-bridge.disconnected');
   writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
 
   const socketPath =
@@ -173,7 +174,7 @@ export function createChromeExtensionBridge(options = {}) {
   }
 
   let activeSocket = null;
-  let disconnectedByNod = false;
+  let disconnectedByNod = existsSync(disconnectedFile);
   let extensionInfo = {
     connected: false,
     extensionId: null,
@@ -248,7 +249,7 @@ export function createChromeExtensionBridge(options = {}) {
               return;
             }
             if (disconnectedByNod) {
-              socket.destroy();
+              socket.end(`${JSON.stringify({ type: 'disconnected' })}\n`);
               return;
             }
             if (activeSocket && activeSocket !== socket && !activeSocket.destroyed) {
@@ -345,6 +346,9 @@ export function createChromeExtensionBridge(options = {}) {
     if (op === 'connect') {
       const wasDisconnected = disconnectedByNod;
       disconnectedByNod = false;
+      try {
+        rmSync(disconnectedFile, { force: true });
+      } catch {}
       if (!wasDisconnected && typeof openExternal === 'function') {
         await openExternal(storeUrl);
       }
@@ -383,6 +387,9 @@ export function createChromeExtensionBridge(options = {}) {
     }
     if (op === 'disconnect') {
       disconnectedByNod = true;
+      try {
+        writeFileSync(disconnectedFile, '1\n', { mode: 0o600 });
+      } catch {}
       const socket = activeSocket;
       if (socket && !socket.destroyed) {
         await sendToExtension({ op: 'disconnect' }, 3000).catch(() => {});

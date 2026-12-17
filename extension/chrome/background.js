@@ -5,6 +5,7 @@ const DISCONNECT_KEY = 'nod_chrome_disconnected';
 let port = null;
 let connected = false;
 let disconnectedByUser = false;
+let pausedByHost = false;
 let reconnectTimer = null;
 let reconnectDelayMs = 1000;
 let nodGroupId = null;
@@ -57,7 +58,7 @@ function send(message) {
 }
 
 function scheduleReconnect() {
-  if (disconnectedByUser || reconnectTimer) return;
+  if (disconnectedByUser || pausedByHost || reconnectTimer) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     void connectNative();
@@ -376,9 +377,14 @@ async function runOp(request) {
     return { cancelled: true };
   }
   if (op === 'disconnect') {
+    pausedByHost = true;
     stopGeneration += 1;
     activeTab = null;
     guardedTabs.clear();
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     return { disconnected: true };
   }
   assertStepRunnable(request, generation);
@@ -523,7 +529,24 @@ async function runOp(request) {
 }
 
 async function handleHostMessage(message) {
-  if (!message || typeof message.id !== 'string') return;
+  if (!message || typeof message !== 'object') return;
+  if (message.type === 'disconnected') {
+    pausedByHost = true;
+    stopGeneration += 1;
+    activeTab = null;
+    guardedTabs.clear();
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (port) {
+      port.disconnect();
+      port = null;
+    }
+    connected = false;
+    return;
+  }
+  if (typeof message.id !== 'string') return;
   const op = message.request?.op;
   try {
     const result = await runOp(message.request || {});
@@ -585,7 +608,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     void readDisconnected().then(() => {
       sendResponse({
         connected,
-        disconnectedByUser,
+        disconnectedByUser: disconnectedByUser || pausedByHost,
         version: extensionVersion(),
         activeTab,
       });
@@ -614,6 +637,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg?.type === 'popup_reconnect') {
+    pausedByHost = false;
+    reconnectDelayMs = 1000;
     void writeDisconnected(false).then(() => {
       void connectNative();
       sendResponse({ ok: true });
@@ -624,6 +649,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  pausedByHost = false;
   void writeDisconnected(false).then(() => connectNative());
 });
 
