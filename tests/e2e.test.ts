@@ -6,7 +6,7 @@ import { startNod } from './e2e-harness.ts';
 
 test(
   'a timed run reports a failed app read unless it completes through a fallback',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 100_000 },
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 125_000 },
   async (t) => {
     const refused = /service_unavailable.*HTTP 503|HTTP 503.*service_unavailable/;
     for (const [outage, reason, cases] of [
@@ -24,6 +24,11 @@ test(
         'search-failed',
         /upstream HTTP 401: .*Synthetic Gmail sign-in expired/,
         [['a tool search that fails for another reason fails the run', false, false]],
+      ],
+      [
+        'search-then-failed',
+        /upstream HTTP 401: .*Synthetic Gmail sign-in expired/,
+        [['a retried tool search that fails for another reason fails the run', false, false]],
       ],
     ] as const) {
       const nod = await startNod({ appOutage: outage, nodeEnv: 'development' });

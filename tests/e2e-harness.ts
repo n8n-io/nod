@@ -413,7 +413,7 @@ async function serve() {
     integration.provider.createSession = async () => {
       throw new IntegrationConnectionError('unavailable', 'session', 503, 'service_unavailable');
     };
-  if (outage === 'search' || outage === 'search-once' || outage === 'search-failed') {
+  if (outage?.startsWith('search')) {
     const createSession = integration.provider.createSession.bind(integration.provider);
     let refused = false;
     integration.provider.createSession = async (...args) => {
@@ -422,8 +422,9 @@ async function serve() {
         ...session,
         search: async (...query: Parameters<typeof session.search>) => {
           if (outage === 'search-once' && refused) return session.search(...query);
+          const retried = refused;
           refused = true;
-          if (outage === 'search-failed')
+          if (outage === 'search-failed' || (outage === 'search-then-failed' && retried))
             throw Object.assign(new Error('Synthetic Gmail sign-in expired.'), { status: 401 });
           throw new IntegrationConnectionError(
             'unavailable',
@@ -580,7 +581,7 @@ export async function startNod(
     checker?: boolean;
     memory?: boolean;
     nodeEnv?: string;
-    appOutage?: 'session' | 'search' | 'search-once' | 'search-failed';
+    appOutage?: 'session' | 'search' | 'search-once' | 'search-failed' | 'search-then-failed';
   } = {},
 ) {
   const base = new URL(process.env.TEST_DATABASE_URL!);

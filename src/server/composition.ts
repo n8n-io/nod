@@ -1058,7 +1058,7 @@ async function initializeApplication(
   await sweepArtifacts();
   const secrets = environmentSecrets(process.env);
   const redactIntegrationFailure = createErrorRedactor(secrets);
-  const safeIntegrationFailure = (error: unknown) => {
+  const safeIntegrationFailure = (error: unknown, limit = 600) => {
     const status =
       (error as { statusCode?: unknown; status?: unknown } | null)?.statusCode ??
       (error as { status?: unknown } | null)?.status;
@@ -1076,7 +1076,7 @@ async function initializeApplication(
         ? `upstream HTTP ${upstream}: `
         : '';
     const message = error instanceof Error ? error.message : String(error);
-    return `${code}${upstreamCode}${publicText(redactIntegrationFailure(message)).slice(0, 600)}`;
+    return `${code}${upstreamCode}${publicText(redactIntegrationFailure(message)).slice(0, limit)}`;
   };
   adapters.models?.onSecrets((values) => {
     for (const value of values) if (!secrets.includes(value)) secrets.push(value);
@@ -3243,7 +3243,7 @@ async function initializeApplication(
             const refusal = scheduledRead ? appReadRefusal(error) : undefined;
             if (!refusal)
               throw scheduledRead && !options.signal?.aborted
-                ? new ScheduledAppReadError(safeIntegrationFailure(error), false)
+                ? new ScheduledAppReadError(safeIntegrationFailure(error, 2_000), false)
                 : error;
             const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
             if (
@@ -3283,10 +3283,9 @@ async function initializeApplication(
             } catch (retried) {
               throw options.signal?.aborted || retried instanceof ScheduledAppReadError
                 ? retried
-                : new ScheduledAppReadError(
-                    safeIntegrationFailure(retried),
-                    appReadRefusal(retried) !== undefined,
-                  );
+                : appReadRefusal(retried)
+                  ? new ScheduledAppReadError(safeIntegrationFailure(retried))
+                  : new ScheduledAppReadError(safeIntegrationFailure(retried, 2_000), false);
             }
           }
         };

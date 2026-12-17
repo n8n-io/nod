@@ -495,7 +495,7 @@ export function createAgentRuntime(dependencies: {
     let appReadSucceeded = false;
     const scheduleBlocked = () =>
       scheduledReadFailure ?? (appReadSucceeded ? undefined : appReadFailure);
-    let fallbackSucceeded = false;
+    let otherToolSucceeded = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
     let completed = false;
@@ -934,7 +934,7 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
-          if (reply?.scheduleCompleted && (!fallbackSucceeded || reply.intent !== 'final'))
+          if (reply?.scheduleCompleted && (!otherToolSucceeded || reply.intent !== 'final'))
             throw new Error(
               'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a failed app read.',
             );
@@ -948,13 +948,7 @@ export function createAgentRuntime(dependencies: {
               ? await context.holdProgress(runNested)
               : await runNested();
           signal.throwIfAborted();
-          if (scheduleBlocked() && name !== 'send_message') fallbackSucceeded = true;
-          if (
-            name === 'apps' &&
-            output !== confirmationNotice &&
-            (params as { action?: unknown }).action !== 'SEARCH_TOOLS'
-          )
-            appReadSucceeded = true;
+          if (name !== 'send_message') otherToolSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
           if (reply?.intent === 'final' && revision === requestRevision) {
             if ((output as ReplyDelivery).delivered) {
@@ -1392,25 +1386,27 @@ export function createAgentRuntime(dependencies: {
                 requestPayment: (input: unknown) => context.requestPayment!(input, ownerGate()),
               }
             : {}),
-          integration: (
+          integration: async (
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
             admit?: (asks: boolean, read?: boolean) => Promise<void>,
           ) => {
             const gate = admissions.getStore()?.admit;
-            return context.integration(
+            let ranAsRead = false;
+            const result = await context.integration(
               action,
               args,
               callSignal,
-              admit
-                ? async (asks: boolean, read?: boolean) => {
-                    await admit(asks, read);
-                    await gate?.(asks, read);
-                  }
-                : gate,
+              async (asks: boolean, read?: boolean) => {
+                if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
+                await admit?.(asks, read);
+                await gate?.(asks, read);
+              },
               nestedCalls.getStore(),
             );
+            if (ranAsRead) appReadSucceeded = true;
+            return result;
           },
           manage: async (action: string, args: Record<string, unknown>) => {
             const result = await context.manage(action, args, admissions.getStore()?.admit);

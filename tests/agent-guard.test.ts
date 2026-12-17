@@ -4361,21 +4361,26 @@ test('delegated tool failure limits do not stop the parent or carry into another
 
 test('a scheduled run fails when no app read worked and succeeds once one did', async () => {
   const briefing = (
-    failing: Record<string, boolean>,
-    actions: string[],
-    end: 'final' | 'fallback' | 'plain' = 'final',
+    failing: Record<string, boolean | 'once'>,
+    steps: string[],
+    end: 'final' | 'completed' | 'plain' = 'final',
     overrides: Partial<RuntimeContext> = { background: true, scheduledRun: true },
   ) =>
     fixture(
       async (tools, emit) => {
-        for (const action of actions)
-          await call(tools, 'apps', { action, args: {} }).catch(() => {});
-        if (end === 'fallback') await call(tools, 'nod', { action: 'usage_get', args: {} });
+        for (const step of steps)
+          await (
+            step === 'usage'
+              ? call(tools, 'nod', { action: 'usage_get', args: {} })
+              : step === 'mcp'
+                ? call(tools, 'mcp__records__search', {})
+                : call(tools, 'apps', { action: step, args: {} })
+          ).catch(() => {});
         if (end !== 'plain')
           await call(tools, 'send_message', {
             text: 'Synthetic briefing.',
             intent: 'final',
-            ...(end === 'fallback' ? { scheduleCompleted: true } : {}),
+            ...(end === 'completed' ? { scheduleCompleted: true } : {}),
           }).catch(() => {});
         const text = end === 'plain' ? 'Synthetic Gmail could not be read.' : '';
         emit({ type: 'message_start' });
@@ -4383,46 +4388,68 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
         emit({ type: 'message_end', status: 'succeeded' });
       },
       {
+        mcpServers: [
+          {
+            name: 'records',
+            service: 'records',
+            connectionId: 'records-account',
+            pathId: 'records-path',
+            accountName: 'Fixture',
+            tools: [{ name: 'search', inputSchema: { type: 'object' } }],
+          },
+        ],
         ...overrides,
-        integration: async (action) => {
-          if (action in failing)
+        integration: async (action, args, _signal, admit) => {
+          const key = action === 'CONNECTED_MCP_CALL' ? String(args.tool) : action;
+          await admit?.(false, !key.includes('SEND'));
+          const refused = failing[key];
+          if (refused === 'once') delete failing[key];
+          if (refused !== undefined)
             throw new ScheduledAppReadError(
-              `HTTP 401: Synthetic ${action} sign-in expired.`,
-              failing[action],
+              `HTTP 401: Synthetic ${key} sign-in expired.`,
+              refused === true,
             );
           return { items: [] };
         },
       },
     );
 
-  for (const end of ['final', 'plain'] as const) {
-    const unread = await briefing(
-      { GMAIL_FETCH_EMAILS: false },
+  for (const end of ['final', 'plain'] as const)
+    for (const steps of [
       ['SEARCH_TOOLS', 'GMAIL_FETCH_EMAILS'],
-      end,
-    );
-    assert.equal(unread.result.status, 'failed');
-    assert.equal(unread.result.failure, 'unknown');
-    assert.match(unread.result.error ?? '', /GMAIL_FETCH_EMAILS sign-in expired/);
-    assert.deepEqual(unread.replies, []);
-  }
+      ['GMAIL_FETCH_EMAILS', 'SLACK_SEND_MESSAGE'],
+      ['SLACK_SEND_MESSAGE', 'GMAIL_FETCH_EMAILS'],
+    ]) {
+      const unread = await briefing({ GMAIL_FETCH_EMAILS: false }, steps, end);
+      assert.equal(unread.result.status, 'failed');
+      assert.equal(unread.result.failure, 'unknown');
+      assert.match(unread.result.error ?? '', /GMAIL_FETCH_EMAILS sign-in expired/);
+      assert.deepEqual(unread.replies, []);
+    }
 
-  for (const actions of [
-    ['GOOGLECALENDAR_EVENTS_LIST', 'GMAIL_FETCH_EMAILS'],
-    ['GMAIL_FETCH_EMAILS', 'GOOGLECALENDAR_EVENTS_LIST'],
+  for (const [failing, steps] of [
+    ['GMAIL_FETCH_EMAILS', ['GOOGLECALENDAR_EVENTS_LIST', 'GMAIL_FETCH_EMAILS']],
+    ['GMAIL_FETCH_EMAILS', ['GMAIL_FETCH_EMAILS', 'GOOGLECALENDAR_EVENTS_LIST']],
+    ['search', ['mcp', 'mcp']],
+  ])
+    for (const end of ['final', 'plain'] as const) {
+      const partial = await briefing(
+        { [failing as string]: failing === 'search' ? 'once' : false },
+        steps as string[],
+        end,
+      );
+      assert.equal(partial.result.status, 'succeeded');
+      if (end === 'final') assert.deepEqual(partial.replies, ['Synthetic briefing.']);
+    }
+
+  for (const steps of [
+    ['GMAIL_FETCH_EMAILS', 'usage'],
+    ['usage', 'GMAIL_FETCH_EMAILS'],
   ]) {
-    const partial = await briefing({ GMAIL_FETCH_EMAILS: false }, actions);
-    assert.equal(partial.result.status, 'succeeded');
-    assert.deepEqual(partial.replies, ['Synthetic briefing.']);
+    const fallback = await briefing({ GMAIL_FETCH_EMAILS: false }, steps, 'completed');
+    assert.equal(fallback.result.status, 'succeeded');
+    assert.deepEqual(fallback.replies, ['Synthetic briefing.']);
   }
-
-  const fallback = await briefing(
-    { GMAIL_FETCH_EMAILS: false },
-    ['GMAIL_FETCH_EMAILS'],
-    'fallback',
-  );
-  assert.equal(fallback.result.status, 'succeeded');
-  assert.deepEqual(fallback.replies, ['Synthetic briefing.']);
 
   const ownerReply = await briefing(
     { GMAIL_FETCH_EMAILS: false },
