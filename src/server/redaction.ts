@@ -5,6 +5,7 @@ import {
   type RedactionSpan,
 } from './redaction-spans.ts';
 export { environmentSecrets } from '../shared/environment-secrets.mjs';
+import { privateKeyStart, secretTokenPattern } from '../shared/secret-tokens.ts';
 
 const payloadDefault = 16_384;
 const hidden = '[redacted]';
@@ -26,7 +27,6 @@ const assignmentPrefix = new RegExp(
 );
 const assignmentValue = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s,;}&]+/y;
 
-const privateKeyStart = '-----BEGIN [^-]*PRIVATE KEY-----';
 const privateKeyPattern = new RegExp(privateKeyStart, 'g');
 const bearerToken = /\bBearer\s+[A-Za-z0-9+/_.=:~-]+/gi;
 const basicToken = /\bBasic\s+([A-Za-z0-9+/_.=:-]+)/gi;
@@ -38,9 +38,8 @@ const privateQuery =
 const privateUserInfo = /(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi;
 const base64Data = /\bdata:[^,\s]+;base64,[A-Za-z0-9+/=]+/g;
 
-const tokenShapes = String.raw`\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|${privateKeyStart}`;
-export const secretToken = new RegExp(tokenShapes);
-const tokenShapesGlobal = new RegExp(tokenShapes, 'g');
+export const secretToken = new RegExp(secretTokenPattern);
+const tokenShapesGlobal = new RegExp(secretTokenPattern, 'g');
 const secretFieldCache = new Map<string, boolean>();
 
 export function secretField(key: string) {

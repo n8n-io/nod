@@ -1,4 +1,4 @@
-import { logFailure } from '../../ports/failure-log.ts';
+import { logFailure, logRepeatedFailure } from '../../ports/failure-log.ts';
 import {
   spawn,
   type ChildProcessWithoutNullStreams,
@@ -13,6 +13,9 @@ import {
   appEnvironmentNameMaxLength,
 } from '../../shared/app-definitions.ts';
 import type { CommandProcess } from '../command-process.ts';
+import { environmentSecrets } from '../../shared/environment-secrets.mjs';
+import { createLiteralMasker } from '../../shared/literal-masks.mjs';
+import { secretTokenPattern } from '../../shared/secret-tokens.ts';
 
 const cliInstallProgram = `import bz2,fcntl,gzip,hashlib,json,lzma,os,shutil,subprocess,sys
 prefix=os.path.realpath(sys.argv[1])
@@ -101,6 +104,7 @@ const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,
 import ctypes
 try: ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)
 except Exception: pass
+print(json.dumps({'type':'ready'}),flush=True)
 def read_request():
  buf=bytearray()
  while True:
@@ -334,6 +338,43 @@ const byteSize = (bytes: number) =>
       ? `${bytes / 1024} KB`
       : `${bytes}-byte`;
 
+function commandDiagnostic(value: string, environment: Record<string, string> = {}) {
+  const mask = createLiteralMasker(
+    [...environmentSecrets(process.env), ...Object.values(environment)]
+      .flatMap((value) => {
+        try {
+          return [value, encodeURIComponent(value)];
+        } catch {
+          return [value];
+        }
+      })
+      .map((value) => [value, '[redacted]']),
+  );
+  return mask(value)
+    .replace(
+      /\b(?:https?|tcp|unix|npipe):\/\/[^\r\n"'<>),;]*?(?=:\s|$|[\r\n"'<>),;])/gi,
+      '[address]',
+    )
+    .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[redacted]')
+    .replace(
+      /((?:password|passwd|secret|token|authorization|api[_-]?key)\s*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      '$1[redacted]',
+    )
+    .replace(new RegExp(secretTokenPattern, 'g'), '[redacted]')
+    .replace(/(["'])(?:[A-Za-z]:[\\/]|\\\\|\/)[^\r\n]*?\1/g, '[path]')
+    .replace(/(?<![\w.:-])(?:[A-Za-z]:[\\/]|\\\\|\/)[^:\r\n"'<>),;]*/g, '[path]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g, '[address]')
+    .replace(/\[(?:[0-9a-f]{0,4}:){2,}[0-9a-f:.%a-z0-9_-]*\](?::\d{1,5})?/gi, '[address]')
+    .replace(/(?<![\w:])(?:[0-9a-f]{0,4}:){2,}[0-9a-f:.]*(?:%[\w.-]+)?(?![\w:])/gi, '[address]')
+    .replace(
+      /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b(?::\d{1,5})?/gi,
+      '[address]',
+    )
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .trim()
+    .slice(0, 1000);
+}
+
 export class WorkspaceCommandError extends Error {
   stop?: (signal?: AbortSignal) => Promise<void>;
   constructor(
@@ -394,10 +435,12 @@ async function stopUser(launch: () => CommandProcess, signal?: AbortSignal) {
     timeoutMs: 30_000,
     maxBytes: 4096,
     launch,
+    processCheck: true,
   });
   if (result.exitCode)
     throw new Error(
-      result.stderr.toString().trim() || `The process check exited with code ${result.exitCode}.`,
+      commandDiagnostic(result.stderr.toString()) ||
+        `The process check exited with code ${result.exitCode}.`,
     );
 }
 
@@ -466,6 +509,7 @@ function runSupervisedCommand(options: {
   onData?(chunk: Buffer): void;
   drainTimeoutMs?: number;
   transportGraceMs?: number;
+  processCheck?: boolean;
   launch(): CommandProcess;
 }): Promise<{ stdout: Buffer; stderr: Buffer; exitCode: number }> {
   options.signal?.throwIfAborted();
@@ -485,15 +529,16 @@ function runSupervisedCommand(options: {
     }) + '\n';
   if (Buffer.byteLength(request) > 1024 * 1024)
     throw new Error('The workspace command is too large.');
+  const diagnostic = (value: string) => commandDiagnostic(value, options.environment);
   return new Promise((resolve, reject) => {
     let child: CommandProcess;
     try {
       child = options.launch();
-    } catch {
+    } catch (error) {
       return reject(
         new WorkspaceCommandError(
-          true,
-          'The workspace is unavailable. Start its container and restart Nod.',
+          false,
+          `The workspace command could not start: ${diagnostic(error instanceof Error ? error.message : String(error))}.`,
         ),
       );
     }
@@ -503,19 +548,21 @@ function runSupervisedCommand(options: {
     let size = 0;
     let settled = false;
     let cancelling = false;
+    let dispatched = false;
+    let startupError = '';
     let response: { code: number; reason: string | null } | undefined;
     let drain: ReturnType<typeof setTimeout> | undefined;
     let exceeded: 'timeout' | 'limit' | undefined;
-    const timer = setTimeout(
-      () => {
-        exceeded ??= 'timeout';
-        cancel();
-      },
-      Math.min(
-        transportGraceMs + timeoutMs + (options.cli ? cliInstallTimeoutMs : 0) + 1000,
-        2 ** 31 - 1,
-      ),
+    const commandDeadlineMs = Math.min(
+      transportGraceMs + timeoutMs + (options.cli ? cliInstallTimeoutMs : 0) + 1000,
+      2 ** 31 - 1,
     );
+    const startupDeadlineMs = Math.min(commandDeadlineMs, transportGraceMs + 30_000);
+    function timedOut() {
+      exceeded ??= 'timeout';
+      cancel();
+    }
+    let timer = setTimeout(timedOut, startupDeadlineMs);
     const cleanup = () => {
       clearTimeout(timer);
       clearTimeout(drain);
@@ -525,16 +572,30 @@ function runSupervisedCommand(options: {
     const unavailable = (reason: string) => {
       if (settled) return;
       settled = true;
-      logFailure('workspace_command_failed', new Error(reason));
+      const safe = diagnostic(reason);
+      if (options.processCheck)
+        logRepeatedFailure('workspace_command_failed', safe, new Error(safe));
+      else logFailure('workspace_command_failed', new Error(safe));
       cleanup();
       child.stdin.destroy();
       child.kill('SIGKILL');
       reject(
-        new WorkspaceCommandError(true, `The workspace command did not stop safely: ${reason}.`),
+        new WorkspaceCommandError(
+          dispatched,
+          !dispatched && options.signal?.aborted
+            ? 'Task cancelled.'
+            : `The workspace command ${dispatched ? 'did not stop safely' : 'could not start'}: ${safe}.`,
+        ),
       );
     };
     function cancel() {
       if (settled || cancelling) return;
+      if (!dispatched)
+        return unavailable(
+          options.signal?.aborted
+            ? 'Task cancelled'
+            : `its supervisor did not become ready within ${startupDeadlineMs / 1000} seconds${transportError ? ` (${transportError})` : ''}`,
+        );
       cancelling = true;
       clearTimeout(timer);
       if (!response) child.stdin.write('{"type":"cancel"}\n');
@@ -551,10 +612,20 @@ function runSupervisedCommand(options: {
     child.stdin.on('error', (error) => unavailable(`its command stream failed (${error.message})`));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
-      transportError = (transportError + chunk).slice(-500);
+      if (settled) return;
+      transportError += chunk;
+      if (transportError.length > 32768)
+        unavailable('its transport diagnostic exceeded the 32 KB limit');
     });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
+      if (settled) return;
+      if (startupError) {
+        startupError += chunk;
+        if (startupError.length > 32768)
+          unavailable('its startup diagnostic exceeded the 32 KB limit');
+        return;
+      }
       incoming += chunk;
       for (let end = incoming.indexOf('\n'); end >= 0; end = incoming.indexOf('\n')) {
         const line = incoming.slice(0, end);
@@ -562,6 +633,15 @@ function runSupervisedCommand(options: {
         try {
           const frame = JSON.parse(line);
           if (response) throw new Error();
+          if (!dispatched) {
+            if (frame.type !== 'ready') throw new Error();
+            if (options.signal?.aborted) return cancel();
+            clearTimeout(timer);
+            timer = setTimeout(timedOut, commandDeadlineMs);
+            dispatched = true;
+            child.stdin.write(request);
+            continue;
+          }
           if (
             frame.type === 'error' &&
             typeof frame.reason === 'string' &&
@@ -598,6 +678,13 @@ function runSupervisedCommand(options: {
             else (frame.type === 'stdout' ? output : errors).push(bytes);
           } else throw new Error();
         } catch {
+          if (!dispatched) {
+            startupError = line + '\n' + incoming;
+            incoming = '';
+            if (startupError.length > 32768)
+              unavailable('its startup diagnostic exceeded the 32 KB limit');
+            return;
+          }
           const detail = transportError.trim();
           return unavailable(
             `its supervisor sent an invalid response${detail ? ` (${detail})` : ''}`,
@@ -609,6 +696,16 @@ function runSupervisedCommand(options: {
     });
     child.on('close', (code) => {
       if (settled) return;
+      if (!dispatched) {
+        const detail = [
+          code === null ? '' : `exit code ${code}`,
+          startupError || incoming,
+          transportError,
+        ]
+          .filter(Boolean)
+          .join(': ');
+        return unavailable(detail || 'its supervisor closed before becoming ready');
+      }
       if (code !== 0 || !response || incoming) {
         const detail = [code === null ? '' : `exit code ${code}`, transportError.trim()]
           .filter(Boolean)
@@ -644,7 +741,6 @@ function runSupervisedCommand(options: {
         exitCode: response.code,
       });
     });
-    child.stdin.write(request);
     if (options.signal?.aborted) cancel();
   });
 }

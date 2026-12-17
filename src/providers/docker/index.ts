@@ -177,7 +177,7 @@ export function createDockerWorkspace(options: {
                 throw cause;
               if (ready) await ready(signal);
               const wait = Math.min(waitMs, deadline - Date.now());
-              waitMs = Math.min(waitMs * 2, Math.max(recoveryIntervalMs, 1000));
+              waitMs = Math.min(waitMs * 2, Math.max(recoveryIntervalMs, 60_000));
               if (wait > 0) await delay(wait, undefined, { signal });
             }
           }
@@ -238,25 +238,43 @@ export function createCommandWorkspace(options: {
   let lifecycle = new AbortController();
   const shutdown = new AbortController();
   let recovery: Promise<string | undefined> | undefined;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
+  let recheckDelayMs = 1000;
+  const uncertain = new Set<WorkspaceCommandError>();
   const pending = new Set<Promise<unknown>>();
-  function recover(error: WorkspaceCommandError) {
-    if (unavailable) return Promise.resolve(unavailable);
-    const current = (async (previous) => {
-      lifecycle.abort();
-      await Promise.allSettled([previous, ...pending]);
-      if (unavailable) return unavailable;
-      try {
-        if (!error.stop) throw new Error('Its processes cannot be checked.');
-        await error.stop(shutdown.signal);
-        lifecycle = new AbortController();
-      } catch (cause) {
-        unavailable ??= `${error.message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Restart Nod before continuing.`;
-        return unavailable;
+  function recover(error?: WorkspaceCommandError) {
+    if (error) uncertain.add(error);
+    if (recovery) return recovery;
+    clearTimeout(recheck);
+    const current = (async () => {
+      lifecycle.abort(
+        new Error(
+          `Another workspace command has an uncertain result${error ? `: ${error.message}` : '.'}`,
+        ),
+      );
+      await Promise.allSettled([...pending]);
+      for (const failure of uncertain) {
+        try {
+          if (!failure.stop) throw new Error('Its processes cannot be checked.');
+          await failure.stop(shutdown.signal);
+          uncertain.delete(failure);
+        } catch (cause) {
+          unavailable = `${failure.message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} The workspace stays fenced until its processes are confirmed stopped.`;
+          return unavailable;
+        }
       }
-    })(recovery);
+      unavailable = undefined;
+      recheckDelayMs = 1000;
+      lifecycle = new AbortController();
+    })();
     recovery = current;
     void current.finally(() => {
-      if (recovery === current) recovery = undefined;
+      recovery = undefined;
+      if (unavailable && !disposed) {
+        recheck = setTimeout(() => void recover(), recheckDelayMs);
+        recheckDelayMs = Math.min(recheckDelayMs * 2, 60_000);
+        recheck.unref();
+      }
     });
     return current;
   }
@@ -267,12 +285,20 @@ export function createCommandWorkspace(options: {
     while (recovery) await recovery;
     if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
     if (unavailable) throw new Error(unavailable);
-    const operation = run(signal ? AbortSignal.any([signal, lifecycle.signal]) : lifecycle.signal);
+    const currentLifecycle = lifecycle.signal;
+    const operation = run(signal ? AbortSignal.any([signal, currentLifecycle]) : currentLifecycle);
     pending.add(operation);
     try {
       return await operation;
     } catch (error) {
-      if (!(error instanceof WorkspaceCommandError && error.uncertain)) throw error;
+      if (!(error instanceof WorkspaceCommandError && error.uncertain)) {
+        if (!signal?.aborted && currentLifecycle.aborted && !disposed)
+          throw new WorkspaceCommandError(
+            false,
+            String(currentLifecycle.reason?.message ?? currentLifecycle.reason),
+          );
+        throw error;
+      }
       throw new WorkspaceCommandError(
         true,
         (await recover(error)) ??
@@ -317,9 +343,10 @@ export function createCommandWorkspace(options: {
     available,
     dispose: async () => {
       disposed = true;
+      clearTimeout(recheck);
       shutdown.abort();
       lifecycle.abort();
-      await Promise.allSettled([...pending]);
+      await Promise.allSettled([recovery, ...pending]);
     },
     async writeArtifact(id, path, bytes, signal) {
       threadIdentity(id);

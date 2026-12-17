@@ -29,6 +29,7 @@ import Fastify from 'fastify';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import type { WorkspaceSession } from '../src/ports/computer.ts';
+import { withFailureLog } from '../src/ports/failure-log.ts';
 import { threadIdentity } from '../src/ports/thread-identity.ts';
 import { isPublicAddress, publicUrl } from '../src/providers/agent-browser/network.ts';
 import {
@@ -266,6 +267,157 @@ test('local startup protects data through its private root and preserves workspa
     assert.equal((await lstat(unrelated)).mode & 0o777, 0o755);
   } finally {
     await rm(parent, { recursive: true, force: true });
+  }
+});
+
+test('a fenced runtime backs off checks, limits repeated logs and resets after recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let spawns = 0;
+  let daemonDown = true;
+  let failCommand = true;
+  const logged: string[] = [];
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-backoff',
+    workspaceRoot: '/synthetic',
+    recoveryTimeoutMs: 0,
+    spawn: () => {
+      spawns++;
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      });
+      setImmediate(() => {
+        if (failCommand) {
+          failCommand = false;
+          child.stdout.emit('data', '{"type":"ready"}\n');
+          child.stderr.emit('data', 'write EOF\n');
+          child.emit('close', 1);
+        } else if (daemonDown) {
+          child.stderr.emit('data', 'dial tcp 10.0.0.5:2376: connect: connection refused\n');
+          child.emit('close', 1);
+        } else {
+          child.stdout.emit('data', '{"type":"ready"}\n{"type":"exit","code":0,"reason":null}\n');
+          child.emit('close', 0);
+        }
+      });
+      return child as unknown as ReturnType<WorkspaceCommandLauncher>;
+    },
+  });
+  const session = workspace.open({
+    threadId: 'fixture',
+    workspacePath: '/synthetic/fixture',
+    signal: new AbortController().signal,
+  });
+  const advance = async (milliseconds: number) => {
+    t.mock.timers.tick(milliseconds);
+    for (let turn = 0; turn < 4; turn++) await new Promise(setImmediate);
+  };
+  try {
+    await withFailureLog(
+      (_event, error) => logged.push(String(error)),
+      async () => {
+        await assert.rejects(session.exec('first'), /workspace stays fenced/);
+        assert.equal(spawns, 2);
+        await advance(1000);
+        assert.equal(spawns, 3);
+        await advance(1000);
+        assert.equal(spawns, 3);
+        await advance(1000);
+        assert.equal(spawns, 4);
+        for (const interval of [4000, 8000, 16_000, 32_000, 60_000, 60_000]) {
+          const before: number = spawns;
+          await advance(interval - 1);
+          assert.equal(spawns, before);
+          await advance(1);
+          assert.equal(spawns, before + 1);
+          assert.equal(workspace.available?.(), false);
+        }
+        assert.equal(logged.length, 2);
+        assert.ok(logged.every((text) => !text.includes('10.0.0.5')));
+        daemonDown = false;
+        await advance(60_000);
+        assert.equal(workspace.available?.(), true);
+        assert.equal((await session.exec('ok')).exitCode, 0);
+        failCommand = true;
+        daemonDown = true;
+        await assert.rejects(session.exec('second'), /workspace stays fenced/);
+        const before: number = spawns;
+        daemonDown = false;
+        await advance(1000);
+        assert.equal(spawns, before + 1);
+        assert.equal(workspace.available?.(), true);
+      },
+    );
+  } finally {
+    await workspace.dispose();
+  }
+});
+
+test('workspace startup diagnostics preserve engine causes without paths or secrets', async () => {
+  const previous = process.env.NOD_TEST_TOKEN;
+  const secret = 'synthetic-runtime-secret';
+  process.env.NOD_TEST_TOKEN = secret;
+  try {
+    for (const mode of ['throw', 'error', 'close']) {
+      let dispatched = false;
+      const logged: string[] = [];
+      const failure = await withFailureLog(
+        (_event, error) => logged.push(String(error)),
+        () =>
+          runWorkspaceCommand({
+            container: 'nod-workspace-fixture',
+            threadId: 'fixture',
+            args: ['never-run'],
+            spawn: () => {
+              const message = `HTTP/1.1 502 Bad Gateway: dial unix /Users/Synthetic Private/Library/Application Support/Nod/ha.sock: connect: connection refused
+open C:\\Users\\Synthetic Private\\AppData\\Local\\Nod\\ha.sock: ECONNREFUSED
+i/o timeout; Wsl/Service/CreateInstance/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED
+10.0.0.5:2376 alice-macbook.local 192.168.1.1:53 [fd00::5]:2376 fd00::6
+token=${secret} https://owner:password@engine.invalid/private?secret=value`;
+              if (mode === 'throw') throw new Error(message);
+              const child = Object.assign(new EventEmitter(), {
+                stdin: new PassThrough(),
+                stdout: new PassThrough(),
+                stderr: new PassThrough(),
+                kill: () => true,
+              });
+              child.stdin.on('data', () => (dispatched = true));
+              setImmediate(() => {
+                if (mode === 'error') child.emit('error', new Error(message));
+                else {
+                  child.stdout.emit('data', message.slice(0, -10));
+                  child.stdout.emit('data', message.slice(-10));
+                  child.emit('close', 126);
+                }
+              });
+              return child as unknown as ReturnType<WorkspaceCommandLauncher>;
+            },
+          }),
+      ).catch((error: unknown) => error);
+      assert.ok(failure instanceof WorkspaceCommandError);
+      assert.equal(failure.uncertain, false);
+      assert.equal(dispatched, false);
+      assert.match(failure.message, /HTTP\/1\.1 502 Bad Gateway/);
+      assert.match(failure.message, /ECONNREFUSED/);
+      assert.match(failure.message, /connect: connection refused/);
+      assert.match(failure.message, /i\/o timeout/);
+      assert.match(
+        failure.message,
+        /Wsl\/Service\/CreateInstance\/CreateVm\/HCS\/HCS_E_HYPERV_NOT_INSTALLED/,
+      );
+      for (const text of [failure.message, ...logged])
+        assert.doesNotMatch(
+          text,
+          /synthetic-runtime-secret|Synthetic|Private|Library|Application|Support|AppData|Local|ha\.sock|owner|password|engine\.invalid|10\.0\.0\.5|alice-macbook|192\.168\.1\.1|fd00::[56]/,
+        );
+      assert.equal(logged.length, mode === 'throw' ? 0 : 1);
+      if (mode === 'close') assert.match(failure.message, /exit code 126/);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.NOD_TEST_TOKEN;
+    else process.env.NOD_TEST_TOKEN = previous;
   }
 });
 
@@ -674,6 +826,7 @@ function fakeDocker(
       else if (args[0] === '/usr/bin/python3')
         void check(args).then(({ code, stderr }) => exit(index, code, null, stderr));
     });
+    queueMicrotask(() => child.stdout.emit('data', '{"type":"ready"}\n'));
     return child as unknown as ReturnType<WorkspaceCommandLauncher>;
   };
   const exit = (index: number, code: number, reason: string | null = null, stderr = '') => {
@@ -735,11 +888,12 @@ test('an uncertain command is stopped once and the workspace keeps working', asy
   const first = execute(docker.session, 'first');
   const second = execute(docker.session, 'second');
   try {
+    await Promise.all(docker.launches.map(({ request }) => request));
     docker.launches[0]!.child.stderr.emit('data', 'synthetic transport error\n');
     docker.launches[0]!.child.emit('close', 1);
     await docker.launches[1]!.cancelled;
     docker.exit(1, -15, 'cancelled');
-    await assert.rejects(second, /Task cancelled/);
+    await assert.rejects(second, /Another workspace command has an uncertain result/);
     const failure = await first.then(
       () => assert.fail('The first command should not finish.'),
       (error: Error) => error,
@@ -762,6 +916,110 @@ test('an uncertain command is stopped once and the workspace keeps working', asy
   } finally {
     await docker.workspace.dispose();
     await Promise.allSettled([first, second]);
+  }
+});
+
+test('a failed exec start keeps other workspace chats available', async () => {
+  const reason = 'unable to setup user: cannot setuid to unmapped uid 100000 in user namespace';
+  const docker = fakeDocker(async () => ({ code: 1, stderr: reason }));
+  const other = docker.workspace.open({
+    threadId: 'other',
+    workspacePath: '/synthetic/other',
+    signal: new AbortController().signal,
+  });
+  try {
+    const first = docker.session.exec('first');
+    let dispatched = false;
+    void docker.launches[0]!.request.then(() => (dispatched = true));
+    docker.launches[0]!.child.stdout.emit('data', `OCI runtime exec failed: ${reason}\n`);
+    docker.launches[0]!.child.emit('close', 126);
+    const failure = await first.then(
+      () => assert.fail('The exec should fail before the command starts.'),
+      (error: unknown) => error,
+    );
+    const subsequent = await other.exec('ok').catch((error: Error) => ({
+      exitCode: undefined,
+      error: error.message,
+    }));
+    assert.equal(subsequent.exitCode, 0, JSON.stringify(subsequent));
+    assert.equal(docker.workspace.available?.(), true);
+    assert.ok(failure instanceof WorkspaceCommandError);
+    assert.equal(failure.uncertain, false);
+    assert.match(failure.message, /cannot setuid to unmapped uid 100000/);
+    assert.equal(dispatched, false);
+  } finally {
+    await docker.workspace.dispose();
+  }
+});
+
+test('an unready supervisor fails before a long command deadline without dispatching', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let dispatched = false;
+  const command = runWorkspaceCommand({
+    container: 'nod-workspace-fixture',
+    threadId: 'fixture',
+    args: ['never-run'],
+    timeoutMs: 3_540_000,
+    transportGraceMs: 200,
+    spawn: () => {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      });
+      child.stdin.on('data', () => (dispatched = true));
+      return child as unknown as ReturnType<WorkspaceCommandLauncher>;
+    },
+  });
+  const failure = assert.rejects(command, (error: unknown) => {
+    assert.ok(error instanceof WorkspaceCommandError && !error.uncertain);
+    assert.match(error.message, /supervisor did not become ready/);
+    return true;
+  });
+  t.mock.timers.tick(30_200);
+  await failure;
+  assert.equal(dispatched, false);
+});
+
+test('recovery rechecks every uncertain command without replaying any of them', async () => {
+  let phase = 0;
+  let checks = 0;
+  const docker = fakeDocker(async () => {
+    checks++;
+    return phase === 2 || (phase === 1 && checks === 2)
+      ? { code: 0 }
+      : { code: 1, stderr: 'HTTP 502 Bad Gateway: runtime process check unavailable' };
+  });
+  const first = docker.session.exec('first');
+  const second = docker.session.exec('second');
+  const failures = Promise.all([first, second].map((pending) => pending.catch((error) => error)));
+  try {
+    await Promise.all(docker.launches.map(({ request }) => request));
+    docker.launches[0]!.child.emit('close', 137);
+    docker.launches[1]!.child.emit('close', 137);
+    for (const failure of await failures) {
+      assert.ok(failure instanceof WorkspaceCommandError && failure.uncertain);
+      assert.match(failure.message, /HTTP 502 Bad Gateway/);
+    }
+    assert.equal(docker.workspace.available?.(), false);
+    phase = 1;
+    const deadline = Date.now() + 5000;
+    while (checks < 3 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(checks, 3);
+    assert.equal(docker.workspace.available?.(), false);
+    phase = 2;
+    while (!docker.workspace.available?.() && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(docker.workspace.available?.(), true);
+    assert.equal(await execute(docker.session, 'ok'), '');
+    const requests = await Promise.all(docker.launches.map(({ request }) => request));
+    for (const name of ['first', 'second'])
+      assert.equal(requests.filter(({ args }) => args.at(-1)?.endsWith(name)).length, 1);
+  } finally {
+    await docker.workspace.dispose();
+    await failures;
   }
 });
 
@@ -831,7 +1089,10 @@ test('workspace command failures keep supervisor reasons, transport stderr and g
     const noisyStdout = docker.session.exec('noisy-stdout');
     await docker.launches[4]!.request;
     docker.launches[4]!.child.stderr.emit('data', 'wsl transport warning\n');
-    docker.launches[4]!.child.stdout.emit('data', 'not-json\n');
+    docker.launches[4]!.child.stdout.emit(
+      'data',
+      'OCI runtime exec failed: unable to setup user: cannot setuid to unmapped uid 100000\n',
+    );
     await assert.rejects(noisyStdout, {
       uncertain: true,
       message:
@@ -972,12 +1233,22 @@ test('the workspace stays fenced when a live process cannot be read', async () =
   });
   const first = execute(docker.session, 'first');
   const reason =
-    /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart Nod before continuing\./;
+    /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*The workspace stays fenced until its processes are confirmed stopped\./;
   try {
+    await docker.launches[0]!.request;
     docker.launches[0]!.child.emit('close', 137);
     await assert.rejects(first, reason);
     await assert.rejects(execute(docker.session, 'ok'), reason);
     assert.equal(docker.launches.length, 2);
+    assert.equal(docker.workspace.available?.(), false);
+    await rm(join(proc, '4242'), { recursive: true });
+    const deadline = Date.now() + 5000;
+    while (!docker.workspace.available?.() && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(docker.workspace.available?.(), true);
+    assert.equal(await execute(docker.session, 'ok'), '');
+    const requests = await Promise.all(docker.launches.map(({ request }) => request));
+    assert.equal(requests.filter(({ args }) => args.at(-1)?.endsWith('first')).length, 1);
   } finally {
     await docker.workspace.dispose();
     await Promise.allSettled([first]);
@@ -3685,6 +3956,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        if (attempt === 1 || attempt > 3) child.stdout!.emit('data', '{"type":"ready"}\n');
         if (attempt <= 3) {
           child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
           child.emit('close', 1);
@@ -3738,6 +4010,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', '{"type":"ready"}\n');
         if (attempt === 1) {
           child.stderr!.emit('data', 'write EOF\n');
           child.emit('close', 1);
@@ -3759,7 +4032,7 @@ test('docker workspace polls through transient daemon or container restarts with
     workspacePath: '/workspace/thread-2',
     signal: new AbortController().signal,
   });
-  await assert.rejects(fencedSession.exec('echo hi'), /Restart Nod before continuing\./);
+  await assert.rejects(fencedSession.exec('echo hi'), /workspace stays fenced/);
   assert.equal(fencedSpawns, 2);
   assert.equal(fencedWorkspace.available?.(), false);
 
@@ -3775,6 +4048,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', '{"type":"ready"}\n');
         child.stderr!.emit(
           'data',
           'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
@@ -3792,9 +4066,9 @@ test('docker workspace polls through transient daemon or container restarts with
   });
   const downStarted = Date.now();
   const concurrentFailures = await Promise.all([
-    assert.rejects(downSession.exec('echo 1'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 2'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 3'), /Restart Nod before continuing\./),
+    assert.rejects(downSession.exec('echo 1'), /workspace stays fenced/),
+    assert.rejects(downSession.exec('echo 2'), /Another workspace command has an uncertain result/),
+    assert.rejects(downSession.exec('echo 3'), /Another workspace command has an uncertain result/),
   ]);
   assert.equal(concurrentFailures.length, 3);
   assert.ok(Date.now() - downStarted < 160);
@@ -3812,6 +4086,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', '{"type":"ready"}\n');
         child.stderr!.emit('data', 'write EOF\n');
         child.emit('close', 1);
       });
