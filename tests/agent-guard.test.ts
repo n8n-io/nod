@@ -4827,6 +4827,68 @@ test('a scheduled run never sends a placeholder-only reply', async () => {
   assert.equal(alertPrompts, 2);
   assert.deepEqual(alerted.replies, [alert]);
 
+  let quietPrompts = 0;
+  const quiet = await fixture(
+    async (_tools, emit) => {
+      quietPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: quietPrompts === 1 ? 'Nothing new to report.' : '⏳' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(quietPrompts, 2);
+  assert.deepEqual(quiet.replies, []);
+
+  const completed = await fixture(
+    async (tools, emit) => {
+      await assert.rejects(call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }));
+      await call(tools, 'nod', { action: 'schedule_list', args: {} });
+      const sent = await call(tools, 'send_message', {
+        text: '✅',
+        intent: 'final',
+        scheduleCompleted: true,
+      });
+      assert.match(JSON.stringify(sent), /Not sent/);
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      integration: async () => {
+        throw new ScheduledAppReadError('Gmail refused the read.');
+      },
+    },
+  );
+  assert.equal(completed.result.status, 'succeeded');
+  assert.deepEqual(completed.replies, []);
+
+  const card: Presentation = {
+    version: 1,
+    type: 'diagram',
+    title: 'Synthetic schedule card',
+    sources: [],
+    nodes: [{ id: 'start', label: 'Start' }],
+    edges: [],
+  };
+  const cards: Array<Presentation | undefined> = [];
+  await fixture(
+    async (tools, emit) => {
+      await call(tools, 'send_message', { text: '📊', presentation: card });
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      reply: async (_text, _id, _replyTo, presentation) => {
+        cards.push(presentation);
+      },
+    },
+  );
+  assert.equal(cards.length, 1);
+
   const owner = await fixture(async (tools, emit) => {
     await call(tools, 'send_message', { text: '\u{1f44d}' });
     emit({ type: 'message_start' });

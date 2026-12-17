@@ -1694,6 +1694,12 @@ export function nodTools(
               false,
               p.intent === 'update',
             );
+      if (delivery.withheld)
+        return {
+          ...delivery,
+          message:
+            'Not sent: a scheduled message needs words, not only symbols. Write it in words if the owner needs it; otherwise finish with no additional text.',
+        };
       const outcome = {
         none: 'The text answer is already visible to the owner.',
         original: 'The visual and accompanying text are already visible to the owner.',
