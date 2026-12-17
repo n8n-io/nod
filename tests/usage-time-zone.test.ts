@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { VaultActivity } from '../src/shared/contracts.ts';
 import type { TrustView } from '../src/shared/trust.ts';
 import type { ModelsResponse } from '../src/shared/models.ts';
+import { PresentationChart } from '../src/web/components/presentation-chart.tsx';
 import { VaultUse } from '../src/web/components/vault-activity.tsx';
 import {
   browserDateFormat,
@@ -234,3 +235,36 @@ test(
     }
   },
 );
+
+test('charts write numbers in the saved region format', () => {
+  setDateFormat({ locale: 'en-DE', hourCycle: 'h23', timeZone: 'Europe/Berlin' });
+  const series = (label: string, value: number) => ({
+    id: label,
+    label,
+    points: [
+      { label: 'North', value },
+      { label: 'South', value: value / 2 },
+    ],
+  });
+  const markup = (chart: 'bar' | 'pie') =>
+    renderToStaticMarkup(
+      createElement(PresentationChart, {
+        visual: {
+          version: 1,
+          type: 'chart',
+          title: 'Synthetic regional totals',
+          chart,
+          unit: 'EUR',
+          sources: [],
+          series: [series('Revenue', 1234567.5)],
+        },
+      }),
+    );
+  const bar = markup('bar');
+  assert.match(bar, /Revenue: 1\.234\.567,5 EUR/);
+  assert.match(bar, /1,2\s?Mio\.|1,2M/);
+  assert.doesNotMatch(bar, /1,234,567\.5|1234567\.5/);
+  const pie = markup('pie');
+  assert.match(pie, /North: 1\.234\.567,5 EUR, 66,7\s?%/);
+  assert.doesNotMatch(pie, /1234567\.5|66\.7/);
+});
