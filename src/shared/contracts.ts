@@ -267,6 +267,7 @@ export interface Configuration {
   conversationResetEnabled: boolean;
 }
 export interface AppState {
+  eventRevision?: string;
   chatRecovery?: { turnId: string };
   chatClearedAt?: string;
   tasks?: Task[];
@@ -286,9 +287,11 @@ export interface AppState {
   sleepNotice?: true;
   configuration: Configuration;
 }
+export type PhoneOfferTrigger = 'schedule' | 'first_answer';
 export interface PhoneOffer {
   turnId?: string;
   messageId?: string;
+  trigger?: PhoneOfferTrigger;
   channels: ChannelProvider[];
 }
 export interface MessageHistoryPage {

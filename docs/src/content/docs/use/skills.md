@@ -31,24 +31,24 @@ To update an added skill, import its new version with the same name: paste it, o
 
 ## Add a skill from the chat
 
-You can also paste a skill in the chat, or send a link to a `SKILL.md` file or a GitHub folder that holds one, and ask Nod to add it. Nod answers with a short message: the skill's name, where it came from, when to use it, its first three steps, what it left out and any warning. Select **Add** to keep it or **Cancel** to drop it. This works in the Nod app and in your chat apps. The full text is in **Settings → Skills** after you add it. Nod reads a link only when you sent it in that chat. A skill Nod wrote itself in the chat, such as a shorter version of a long one, shows as written by Nod. When the skill has the name of one you added, the message lists what changes and Nod replaces the skill only when you select **Update**.
+You can also paste a skill in the chat, or send a link to a `SKILL.md` file or a GitHub folder that holds one, and ask Nod to add it. A [bot](/use/bots/) adds one from its own chat the same way. Nod answers with a short message: the skill's name, where it came from, when to use it, its first three steps, what it left out and any warning. Select **Add** to keep it or **Cancel** to drop it. This works in the Nod app and in your chat apps. The full text is in **Settings → Skills** after you add it. Nod reads a link only when you sent it in that chat. A skill Nod wrote itself in the chat, such as a shorter version of a long one, shows as written by Nod. When the skill has the name of one you added, the message lists what changes and Nod replaces the skill only when you select **Update**.
 
 ## When 40 skills are saved
 
-Nod keeps up to 40 skills. When it needs room, the skill it used least recently moves to **Let go** in **Settings → Skills**. Skills you wrote or edited never move. Open a skill under **Let go** and select **Bring back** to use it again, or **Forget** to delete it. When memory reaches its size limit, the oldest entries in **Let go** drop off first. If memory is that full, a skill moved out to make room can drop off at once.
+Nod keeps up to 40 skills. When it needs room, the skill it used least recently moves to **Disabled** in **Settings → Skills**. Skills you wrote or edited never move. Open a skill under **Disabled** and select **Bring back** to use it again, or **Forget** to delete it. When memory reaches its size limit, the oldest disabled skills and let-go notes drop off first. If memory is that full, a skill moved out to make room can drop off at once.
 
 ## Review and change skills
 
-Open **Settings → Skills**. Filter by **Skills** or **Let go**, or search. Open **Details** on a skill Nod learned to see its updated date and original task.
+Open **Settings → Skills**. When some skills are disabled, filter by **Active** or **Disabled**. You can also search. Open **Details** on a skill Nod learned to see its updated date and original task.
 
 Skill edits appear in the Settings save review. Save or discard them before selecting another skill.
 
 | To                             | Do this                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------- |
 | Fix or remove a skill          | Open it, then **Edit** or **Forget**                                      |
-| Restore a skill                | Open it under **Let go**, then **Bring back**                             |
+| Restore a skill                | Open it under **Disabled**, then **Bring back**                           |
 | Add your own skill             | Select **New skill**                                                      |
 | Add a skill from another agent | Select **Import** and paste it, or paste it or its link in the chat       |
 | Download your skills           | Select **Export** in **Settings → Memory**; the file includes every skill |
 
-Clearing memory also clears your skills, the ones under **Let go** and the skills you added. See [Memory](/use/memory/).
+Clearing memory also clears your skills, the ones under **Disabled** and the skills you added. See [Memory](/use/memory/).

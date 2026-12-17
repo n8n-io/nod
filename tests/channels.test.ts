@@ -19,6 +19,8 @@ import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
   createWhatsAppLinkedTransport,
+  isNodMessageId,
+  nodMessageId,
   type WhatsAppDrop,
 } from '../src/providers/chat-sdk/whatsapp.ts';
 import { combineMessagingTransports } from '../src/providers/chat-sdk/combined.ts';
@@ -1323,6 +1325,7 @@ test(
               type: 'notify',
               messages: [
                 envelope('owner'),
+                envelope(nodMessageId('24681357@s.whatsapp.net')),
                 envelope('intruder', '87654321@s.whatsapp.net', false),
                 envelope('group', '12345678@g.us'),
                 {
@@ -1426,6 +1429,10 @@ test(
                   ],
             );
             assert.ok(dropped.some((drop) => drop.reason === 'resend_ignored'));
+            assert.deepEqual(
+              dropped.filter((drop) => drop.reason === 'other_nod'),
+              [{ reason: 'other_nod', addressing: 'phone', suppressed: 0 }],
+            );
             assert.doesNotMatch(JSON.stringify(dropped), /\d{5,}|@/);
             assert.equal(collected[2].replyToMessageId, 'task-prompt');
             assert.deepEqual(reacted, ['task-prompt']);
@@ -1568,6 +1575,9 @@ test(
             assert.ok(afterReply.includes('unavailable'));
             assert.equal(afterReply.includes('paused'), mode !== 'own-number');
             assert.equal(sent[0].content.text, '*Task complete*');
+            assert.ok(sent.every((message) => isNodMessageId(message.id)));
+            assert.equal(isNodMessageId('3EB0' + '0'.repeat(18)), false);
+            assert.equal(isNodMessageId('3EB00123456789C96191F8'), true);
             assert.equal(sent[1].content.ptt, true);
             assert.equal(sent[1].content.mimetype, 'audio/ogg; codecs=opus');
             assert.deepEqual(
@@ -2023,12 +2033,12 @@ test('Telegram voice, contact and location replies still send when the message t
 
 test('WhatsApp keeps a linked device through outages and stops after repeated 405s', async (t) => {
   type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   };
   const start = async (saved: Map<string, string>) => {
-    const events = new EventEmitter();
+    let events: EventEmitter;
     const transport = createWhatsAppLinkedTransport({
       store: {
         open: async () => ({
@@ -2042,11 +2052,19 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
           close: async () => {},
         }),
       },
-      createSocket: () => ({ ev: events, end: () => {} }) as unknown as ReturnType<Factory>,
+      createSocket: () => {
+        events = new EventEmitter();
+        return { ev: events, end: () => {} } as unknown as ReturnType<Factory>;
+      },
     });
     t.after(() => transport.close());
     await transport.pairing!();
-    return { transport, events };
+    return {
+      transport,
+      get events() {
+        return events;
+      },
+    };
   };
   const fiveMinutes = async () => {
     t.mock.timers.tick(5 * 60_000);
@@ -2075,6 +2093,61 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
   assert.match(saved.get('creds') ?? '', /12025550102/);
   await scanned.transport.close();
+
+  const linked = await start(saved);
+  const original = linked.events;
+  const serverError = {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 500 } } },
+  };
+  linked.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await linked.transport.pairing!()).state, 'connected');
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(linked.events, original);
+  assert.equal((await linked.transport.pairing!()).state, 'connecting');
+  linked.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await linked.transport.pairing!()).state, 'connected');
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  const rejected = await linked.transport.pairing!();
+  assert.equal(rejected.state, 'failed');
+  assert.match(rejected.error ?? '', /500/);
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+  await linked.transport.close();
+
+  const savedLink = await start(saved);
+  const firstSocket = savedLink.events;
+  savedLink.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(savedLink.events, firstSocket);
+  savedLink.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await savedLink.transport.pairing!()).state, 'connected');
+  await fiveMinutes();
+  savedLink.events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 408 } } },
+  });
+  await fiveMinutes();
+  const laterSocket = savedLink.events;
+  savedLink.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(savedLink.events, laterSocket);
+  assert.equal((await savedLink.transport.pairing!()).state, 'connecting');
+  await savedLink.transport.close();
+
+  const unstable = await start(saved);
+  unstable.events.emit('connection.update', { connection: 'open' });
+  unstable.events.emit('connection.update', serverError);
+  t.mock.timers.tick(1000);
+  await settle();
+  unstable.events.emit('connection.update', { connection: 'open' });
+  unstable.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.equal((await unstable.transport.pairing!()).state, 'failed');
+  await unstable.transport.close();
 
   const restarted = await start(saved);
   restarted.events.emit('connection.update', {

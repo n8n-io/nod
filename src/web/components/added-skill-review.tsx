@@ -5,7 +5,7 @@ import {
   skillTitle,
   type AddedSkillPreview,
 } from '../../shared/memory';
-import { cn } from '../lib/utils';
+import { clsx as cn } from 'clsx';
 import { ChevronDown, FileCode } from './icons';
 import { Notice } from './ui';
 
@@ -49,7 +49,9 @@ export function SkillHeader({
   return (
     <>
       <div className="memory-skill-head">
-        <h4 className="memory-text">{skillTitle(name)}</h4>
+        <h4 className="memory-text" tabIndex={-1}>
+          {skillTitle(name)}
+        </h4>
         {meta.length > 0 && <p className="memory-skill-meta">{meta.join(' · ')}</p>}
       </div>
       <SkillDescription text={description} />

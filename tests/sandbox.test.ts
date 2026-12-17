@@ -429,10 +429,44 @@ test('a bot session runs every command as its own user in its own folder', async
     calls.map((call) => call.bot),
     [undefined, bot.id, bot.id, bot.id],
   );
-  assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots /);
-  assert.match(calls[0]!.script, /stat -c %u "\$p"\)" = 100007 \] \|\| mv -- "\$p"/);
-  assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \]/);
+  assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots$/);
+  assert.match(calls[1]!.script, /stat -c %u "\$p"\)" = "\$\(id -u\)" \] \|\| echo "\$p"/);
+  assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \] && ln/);
   assert.match(calls[1]!.script, new RegExp(`mkdir -p /workspace/thread/bots/${bot.id}/\\.home`));
+  const note = `team/${bot.id}.md`;
+  for (const held of [1, 2]) {
+    const steps: Array<{ bot?: string; script: string }> = [];
+    let checks = 0;
+    const taken = createCommandWorkspace({
+      workspaceRoot: '/tmp/nod-bot-root',
+      instructions: '',
+      runCommand: async (_id, args, input) => {
+        const script = args.at(-1)!;
+        steps.push({ bot: input.bot?.id, script });
+        const foreign = script.includes('echo "$p"') && ++checks <= held;
+        return {
+          stdout: Buffer.from(foreign ? `${note}\n` : ''),
+          stderr: Buffer.alloc(0),
+          exitCode: 0,
+        };
+      },
+    });
+    const run = taken
+      .open({
+        threadId: 'thread',
+        workspacePath: '/tmp/nod-bot-root/thread',
+        signal: new AbortController().signal,
+        bot,
+      })
+      .exec('echo one');
+    if (held === 2) await assert.rejects(run, /another user holds them/);
+    else await run;
+    assert.deepEqual(
+      steps.map((step) => step.bot),
+      [undefined, bot.id, undefined, bot.id, ...(held === 1 ? [bot.id] : [])],
+    );
+    assert.match(steps[2]!.script, new RegExp(`for p in ${note}; do mv -- "\\$p"`));
+  }
   const launches: string[][] = [];
   await runWorkspaceCommand({
     container: 'nod-workspace-fixture',
@@ -1138,7 +1172,7 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     );
     await assert.rejects(
       workspace.readArtifact('fixture', 'nested/missing.bin', bytes.length),
-      /No file exists/,
+      /No file exists at \/workspace\/fixture\/nested\/missing\.bin\./,
     );
     await assert.rejects(
       workspace.readArtifact('fixture', 'nested', bytes.length),
@@ -3345,6 +3379,93 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
   ]);
   assert.match(listed.apps.find((app) => app.pid === 62)?.windowsError ?? '', /TIMEOUT/);
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
+});
+
+test('computer use reads menu bar and ref snapshots without listing windows and avoids duplicate window queries', async () => {
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const apps = [
+    { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
+    { pid: 61, bundle: 'com.apple.TextEdit', name: 'TextEdit' },
+    { pid: 63, bundle: 'org.python.python', name: 'Python' },
+  ];
+  const windowCalls: number[] = [];
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: {
+      request: async (request) => {
+        if (request.op === 'apps') return { apps };
+        if (request.op === 'windows') {
+          windowCalls.push(Number(request.pid));
+          if (request.pid === 32966)
+            throw new Error(
+              'TIMEOUT: Global application window inventory did not stabilize before deadline',
+            );
+          return { windows: [{ id: 'w-61', title: 'Draft' }] };
+        }
+        if (request.op === 'snapshot')
+          return {
+            tree: {
+              role: 'menubar',
+              name: 'Preview',
+              children: [
+                { role: 'menuitem', name: 'Apple' },
+                { role: 'menuitem', name: 'Preview' },
+                { role: 'menuitem', name: 'File', ref_id: '@sprev01:e1' },
+              ],
+            },
+          };
+        if (request.op === 'screenshot') return { image: 'cG5n' };
+        throw new Error(`Unexpected ${request.op}`);
+      },
+    },
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+  for (const bundle of ['com.apple.Preview', 'com.apple.TextEdit'])
+    await computer.execute(
+      turn,
+      'COMPUTER_OPEN',
+      await computer.prepare(turn, 'COMPUTER_OPEN', { bundle }),
+    );
+  windowCalls.length = 0;
+
+  const menu = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 32966, menu: true }),
+  )) as { tree: string };
+  assert.match(menu.tree, /File/);
+  assert.deepEqual(windowCalls, []);
+
+  const drill = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 32966, ref: '@sprev01:e1' }),
+  )) as { tree: string };
+  assert.match(drill.tree, /File/);
+  assert.deepEqual(windowCalls, []);
+
+  const shot = (await computer.execute(
+    turn,
+    'COMPUTER_SCREENSHOT',
+    await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 61 }),
+  )) as { image: string };
+  assert.equal(shot.image, 'cG5n');
+  assert.deepEqual(windowCalls, [61]);
+
+  await assert.rejects(
+    computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'org.python.python' }),
+    /runs scripts or commands/,
+  );
 });
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)

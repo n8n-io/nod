@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "node scripts/start.mjs",
     "dev:server": "tsx watch src/server/index.ts",
+    "style-guide": "vite --open /style-guide.html",
     "desktop:dev": "node desktop/scripts/build-ui.mjs && pnpm --dir desktop start",
     "desktop:prepare": "node desktop/scripts/prepare-runtime.mjs",
     "desktop:build": "pnpm --dir desktop run build",
@@ -84,7 +85,6 @@
     "@base-ui/react": "1.9.0",
     "@e965/xlsx": "^0.20.3",
     "@napi-rs/canvas": "1.1.1",
-    "@tailwindcss/vite": "^4.3.5",
     "@tiptap/core": "3.34.0",
     "@tiptap/extension-placeholder": "3.34.0",
     "@tiptap/extension-table": "3.34.0",
@@ -128,7 +128,6 @@
     "remark-inline-links": "7.0.0",
     "remark-rehype": "^11.1.2",
     "shiki": "4.5.0",
-    "tailwind-merge": "^3.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "unist-util-visit": "^5.2.0",

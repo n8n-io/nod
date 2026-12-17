@@ -55,13 +55,31 @@ For a local source install without `NOD_AUTH_TOKEN`, Nod prints a link with `#ac
 
 ## Desktop app
 
+### The window opens but does not respond
+
+You can type in chat while Nod prepares the 3D avatars in a separate worker. If the worker cannot draw an avatar or does not respond for 10 seconds, Nod uses the brand mark or the bot's first letter. You do not need to restart Nod.
+
+If the window still freezes, [report the problem](#report-a-bug-with-a-diagnostic-report) when the window responds again. Include the app version and how long you had to wait. The startup log records when the desktop app detects a freeze and how long it lasts.
+
+### The background service stops during startup on Windows
+
+If Windows reports a native error during launch, Nod shows the exit code and waits for you to select **Try again**. If the service stops again, include the code in your [bug report](#report-a-bug-with-a-diagnostic-report). Keep your profile and the private computer.
+
 ### Linux cannot start its private computer
 
 A local Linux desktop assistant requires hardware virtualization and access to `/dev/kvm`. Check that virtualization is enabled in your firmware and that your Linux account can use KVM. On distributions with a `kvm` group, your account must belong to it. Sign out and back in after a group change, then reopen Nod. Nod does not use software emulation as a fallback.
 
 If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
 
+### Nod cannot find the settings for an existing private computer
+
+On a Mac or Linux, Nod can find an old private computer after a reinstall. If the settings file is missing and the local database is ready, Nod creates a separate private computer. The old disk stays on your device. Nod does not copy the old workspace files or browser profiles. Sign in to websites again in the new browser.
+
+If Nod still needs to move your saved data, setup stops. Keep the old disk and [report a bug](#report-a-bug-with-a-diagnostic-report).
+
 ### Nod's private computer did not finish booting
+
+If Lima reports that the private computer is in the `Broken` state, Nod stops it and checks that it has stopped. Nod then starts it with the same disk.
 
 On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Nod stops the computer. Select **Try again**. A computer that finished setup keeps its disk. An unfinished first setup is replaced on the next attempt, as described in [Setup fails or stops partway](#setup-fails-or-stops-partway).
 
@@ -125,6 +143,8 @@ On Windows, an unfinished import is replaced on the next attempt. Nod removes it
 
 Before another import, Nod removes a partial disk only from a generated folder named in its valid unfinished-import record. Older and unknown folders are kept.
 
+During startup, Nod checks each Docker network and container. If Docker returns incomplete data, Nod asks for a compact copy once. If the second reply is also incomplete, setup stops. Nod creates a missing network only if Docker confirms that it is missing.
+
 Startup repairs the private computer instead of stopping:
 
 - If the workspace or browser stops right after it starts, Nod deletes its container images and loads them again from the runtime files. It does this once per start. Your data stays.
@@ -137,7 +157,9 @@ If setup needs more disk space, select a folder on another drive or free space. 
 
 On a Mac, setup keeps runtime files that passed their checks, even if a later download fails. **Try again** checks and reuses those files. It does not remove a verified image while the private computer loads it.
 
-Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
+On a Mac, Nod starts PostgreSQL with a fixed locale. After an interrupted shutdown, Nod checks the identity of the database folder before it stops the old server. This also works if two paths lead to the same folder. If another process has the old process ID, Nod can clear a stale lock when the port refuses the connection. If a different server rejects the password, Nod clears the lock only if it predates the last system start.
+
+Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), finding its bundled database files (`NOD_DATABASE_RUNTIME_MISSING`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). On Windows, `NOD_DATABASE_RUNTIME_MISSING` names the missing files in `resources\engine\postgres\bin`; reinstall Nod or check whether security software quarantined files in the Nod folder. A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
 
 During use, Nod waits up to 30 seconds for each query reply after it gets a database connection. The wait for a connection has a separate timeout. If the connection stops returning data, Nod closes it and reports the failure. Nod does not repeat the failed work. After the connection is restored, a new request can use a new connection. Check the result of an action before you ask Nod to do it again.
 

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { scheduleDefaultKeys } from '../shared/morning-brief.ts';
 import { modelProviders } from '../shared/models.ts';
-import { messageFailures } from '../ports/agent.ts';
+import { botOpenSources } from '../shared/bots.ts';
+import { toolFailureReasons } from '../ports/agent.ts';
 
 export const analyticsVersion = z
   .string()
@@ -104,6 +105,11 @@ export type SkillRefusal = (typeof skillRefusals)[number];
 const skillType = z.enum(['learned', 'added']);
 const skillSource = z.enum(['paste', 'file', 'link', 'chat', 'nod']);
 const skillChat = z.enum(['nod', 'bot']);
+const botActor = z.enum(['user', 'agent']);
+const botSetup = {
+  job: z.boolean(),
+  instructions: z.enum(['none', 'short', 'long']),
+};
 const analyticsModel = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/);
 export const modelSignInReasons = [
   'callback_server_failed',
@@ -114,6 +120,38 @@ export const modelSignInReasons = [
   'claude_metered_login',
   'timeout',
 ] as const;
+const modelCost = z.number().nonnegative().max(1_000_000);
+const seconds = z
+  .number()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER / 1000);
+const modelRequestKind = z.enum([
+  'chat',
+  'task',
+  'observer',
+  'helper',
+  'compaction',
+  'cache_warm',
+  'auxiliary',
+  'memory',
+  'review',
+  'tasks',
+  'task_classification',
+  'unclassified',
+]);
+const modelRequest = z.object({
+  purpose: z.enum(['agent', 'memory', 'review', 'tasks', 'task_classification']),
+  memory_operation: analyticsMemoryOperation.optional(),
+  request_kind: modelRequestKind.optional(),
+  attempt: z.number().int().min(1).max(4).optional(),
+  outcome: z.enum(['succeeded', 'failed', 'cancelled']),
+  pricing: z.enum(['api', 'plan_estimate', 'unavailable']),
+});
+const memoryRequest = [
+  ({ purpose, memory_operation }: { purpose: string; memory_operation?: string }) =>
+    memory_operation === undefined || purpose === 'memory',
+  { message: 'Memory operations require a memory request.', path: ['memory_operation'] },
+] satisfies [unknown, unknown];
 const modelConnectionProperties = z.object({
   provider: z.enum(modelProviders),
   method: z.enum(['api_key', 'subscription', 'oauth']),
@@ -124,10 +162,41 @@ const turnProperties = z.object({
   background: z.boolean(),
   work_type: z.enum(['immediate', 'scheduled', 'background']),
   owner_requested: z.boolean(),
+  chat: skillChat.optional(),
   provider: analyticsModelProvider.optional(),
   model: analyticsModel.optional(),
   task_taxonomy_version: z.literal(1).optional(),
 });
+const turnOutcome = z.enum([
+  'succeeded',
+  'waiting_credentials',
+  'waiting_user',
+  'failed',
+  'cancelled',
+  'interrupted',
+  'retried',
+  'skipped',
+]);
+const turnResult = z.enum([
+  'reply',
+  'task_started',
+  'needs_owner',
+  'no_reply',
+  'failed',
+  'cancelled',
+  'interrupted',
+  'retried',
+  'skipped',
+]);
+const turnWaitingReason = z.enum(['question', 'approval', 'credentials']);
+const turnFailureReason = z.enum([
+  'spending_limit',
+  'preparation_limit',
+  'model',
+  'offline',
+  'connection_service',
+  'unknown',
+]);
 export const analyticsEvent = z.discriminatedUnion('event', [
   z
     .object({
@@ -244,6 +313,26 @@ export const analyticsEvent = z.discriminatedUnion('event', [
   z.object({ event: z.literal('task_stopped') }).strict(),
   z
     .object({
+      event: z.literal('bot_created'),
+      properties: z
+        .object({ source: z.enum([...botOpenSources, 'chat']).optional(), ...botSetup })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('bot_deleted'),
+      properties: z
+        .object({
+          actor: botActor,
+          age: z.enum(['under_hour', 'under_day', 'under_week', 'week_or_more']),
+          turns: z.enum(['none', 'one_to_two', 'three_to_nine', 'ten_or_more']),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
       event: z.literal('task_finished'),
       properties: z
         .object({ status: z.enum(['done', 'cancelled']), actor: z.enum(['owner', 'agent']) })
@@ -282,43 +371,13 @@ export const analyticsEvent = z.discriminatedUnion('event', [
       event: z.literal('turn_completed'),
       properties: turnProperties
         .extend({
-          outcome: z.enum([
-            'succeeded',
-            'waiting_credentials',
-            'waiting_user',
-            'failed',
-            'cancelled',
-            'interrupted',
-            'retried',
-            'skipped',
-          ]),
+          outcome: turnOutcome,
           duration_ms: duration,
           queue_duration_ms: duration.optional(),
           schedule_default: z.enum(scheduleDefaultKeys).optional(),
-          result: z
-            .enum([
-              'reply',
-              'task_started',
-              'needs_owner',
-              'no_reply',
-              'failed',
-              'cancelled',
-              'interrupted',
-              'retried',
-              'skipped',
-            ])
-            .optional(),
-          waiting_reason: z.enum(['question', 'approval', 'credentials']).optional(),
-          failure_reason: z
-            .enum([
-              'spending_limit',
-              'preparation_limit',
-              'model',
-              'offline',
-              'connection_service',
-              'unknown',
-            ])
-            .optional(),
+          result: turnResult.optional(),
+          waiting_reason: turnWaitingReason.optional(),
+          failure_reason: turnFailureReason.optional(),
           failure_class: z
             .enum([
               ...serviceFailureReason.exclude(['cancelled']).options,
@@ -330,6 +389,22 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             ])
             .optional(),
           provider_status: z.number().int().min(100).max(599).optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('$ai_trace'),
+      properties: z
+        .object({
+          $ai_span_name: turnProperties.shape.source,
+          $ai_latency: seconds,
+          $ai_is_error: z.boolean(),
+          outcome: turnOutcome,
+          result: turnResult.optional(),
+          waiting_reason: turnWaitingReason.optional(),
+          failure_reason: turnFailureReason.optional(),
         })
         .strict(),
     })
@@ -612,19 +687,32 @@ export const analyticsEvent = z.discriminatedUnion('event', [
         .object({
           tool: analyticsTool,
           outcome: z.enum(['succeeded', 'failed', 'cancelled']),
-          failure_reason: z.enum(messageFailures).optional(),
+          failure_reason: z.enum(toolFailureReasons).optional(),
           duration_ms: duration,
           subagent: z.boolean(),
         })
         .strict()
         .refine(
-          ({ tool, outcome, failure_reason }) =>
-            failure_reason === undefined || (tool === 'send_message' && outcome === 'failed'),
+          ({ outcome, failure_reason }) => failure_reason === undefined || outcome === 'failed',
           {
-            message: 'Only a failed send_message has a failure reason.',
+            message: 'Only a failed tool call has a failure reason.',
             path: ['failure_reason'],
           },
         ),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('$ai_span'),
+      properties: z
+        .object({
+          $ai_span_name: analyticsTool,
+          $ai_latency: seconds,
+          $ai_is_error: z.boolean(),
+          outcome: z.enum(['succeeded', 'failed', 'cancelled']),
+          subagent: z.boolean(),
+        })
+        .strict(),
     })
     .strict(),
   z
@@ -642,45 +730,41 @@ export const analyticsEvent = z.discriminatedUnion('event', [
   z
     .object({
       event: z.literal('model_used'),
-      properties: z
-        .object({
+      properties: modelRequest
+        .extend({
           provider: analyticsModelProvider,
           model: analyticsModel.optional(),
-          purpose: z.enum(['agent', 'memory', 'review', 'tasks', 'task_classification']),
-          memory_operation: analyticsMemoryOperation.optional(),
-          request_kind: z
-            .enum([
-              'chat',
-              'task',
-              'observer',
-              'helper',
-              'compaction',
-              'cache_warm',
-              'auxiliary',
-              'memory',
-              'review',
-              'tasks',
-              'task_classification',
-              'unclassified',
-            ])
-            .optional(),
-          attempt: z.number().int().min(1).max(4).optional(),
-          outcome: z.enum(['succeeded', 'failed', 'cancelled']),
           input_tokens: duration,
           output_tokens: duration,
           cached_input_tokens: duration.optional(),
-          cost_usd: z.number().nonnegative().max(1_000_000).optional(),
-          pricing: z.enum(['api', 'plan_estimate', 'unavailable']),
+          cost_usd: modelCost.optional(),
           duration_ms: duration.optional(),
         })
         .strict()
-        .refine(
-          ({ purpose, memory_operation }) => memory_operation === undefined || purpose === 'memory',
-          {
-            message: 'Memory operations require a memory request.',
-            path: ['memory_operation'],
-          },
-        ),
+        .refine(...memoryRequest),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('$ai_generation'),
+      properties: modelRequest
+        .extend({
+          request_kind: modelRequestKind,
+          $ai_provider: analyticsModelProvider,
+          $ai_model: analyticsModel.optional(),
+          $ai_span_name: modelRequestKind,
+          $ai_input_tokens: duration,
+          $ai_output_tokens: duration,
+          $ai_cache_read_input_tokens: duration.optional(),
+          $ai_cache_creation_input_tokens: duration.optional(),
+          $ai_cache_reporting_exclusive: z.literal(true),
+          $ai_latency: seconds.optional(),
+          $ai_is_error: z.boolean(),
+          $ai_total_cost_usd: modelCost,
+          $ai_cost_passthrough: z.literal(true),
+        })
+        .strict()
+        .refine(...memoryRequest),
     })
     .strict(),
   z

@@ -49,6 +49,7 @@ import {
   skillTitle,
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
+import { Switch } from '../components/check-controls';
 import {
   Button,
   Dialog,
@@ -59,11 +60,10 @@ import {
   Loading,
   Notice,
   SearchField,
-  Select,
-  Switch,
   Toggle,
   ToggleGroup,
 } from '../components/ui';
+import Select from '../components/select';
 import { usePageData } from '../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
@@ -78,7 +78,7 @@ import {
   formatNumber,
   useDateFormat,
 } from '../lib/date-format';
-import { cn } from '../lib/utils';
+import { clsx as cn } from 'clsx';
 import { isPrimaryModifier } from '../lib/navigation';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
@@ -116,12 +116,12 @@ const noteStages: Array<{ id: Stage; label: string; hint: string }> = [
 const skillStages: Array<{ id: Stage; label: string; hint: string }> = [
   {
     id: 'skills',
-    label: 'Skills',
+    label: 'Active',
     hint: 'How to do a task, written by Nod from what it did and read, by you, or added from another agent. Nod follows them next time.',
   },
   {
     id: 'archive',
-    label: 'Let go',
+    label: 'Disabled',
     hint: 'Skills Nod wrote that moved out when 40 were full. You can bring them back.',
   },
 ];
@@ -158,9 +158,18 @@ function useCompact() {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
     if (!panel || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width <= 640));
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return;
+      const next = entry.contentRect.width <= 640;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setCompact(next));
+    });
     observer.observe(panel);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [panel]);
   return [compact, setPanel, panel] as const;
 }
@@ -578,7 +587,9 @@ function NoteDetail({
           </div>
         </form>
       ) : (
-        <h4 className="memory-text">{note.text}</h4>
+        <h4 className="memory-text" tabIndex={-1}>
+          {note.text}
+        </h4>
       )}
       {mode !== 'edit' && note.expires && (
         <Button
@@ -680,7 +691,7 @@ function ArchivedDetail({
       <div className="memory-detail-header">
         <p className="memory-status">
           <MemoryMark stage="archive" />
-          Let go
+          {noun === 'skill' ? 'Disabled' : 'Let go'}
         </p>
         <ActionMenu
           label={`Archived ${noun} options`}
@@ -719,13 +730,17 @@ function ArchivedDetail({
       </div>
       {'name' in item ? (
         <>
-          <h4 className="memory-text is-archived">{skillTitle(item.name)}</h4>
+          <h4 className="memory-text is-archived" tabIndex={-1}>
+            {skillTitle(item.name)}
+          </h4>
           <p className="memory-meta">Moved here when Nod had 40 skills. {item.description}</p>
           <SkillBody text={item.body} />
         </>
       ) : (
         <>
-          <h4 className="memory-text is-archived">{item.text}</h4>
+          <h4 className="memory-text is-archived" tabIndex={-1}>
+            {item.text}
+          </h4>
           <p className="memory-meta">{reasons[item.reason]}</p>
         </>
       )}
@@ -1683,7 +1698,8 @@ export function Memory({
   const defaultStage: Stage | null = skillsSection ? 'skills' : null;
   const { data: view, error: loadError, loading, update } = usePageData<MemoryView>('/api/memory');
   const format = useDateFormat();
-  const [compact, panelRef, panel] = useCompact();
+  const [narrow, panelRef, panel] = useCompact();
+  const compact = narrow || skillsSection;
   const [restoredView] = useState(initialView);
   const [stage, setStage] = useState<Stage | null>(initialView?.stage ?? defaultStage);
   const [query, setQuery] = useState(initialView?.query ?? '');
@@ -1862,8 +1878,27 @@ export function Memory({
       : selection && 'skill' in selection && !skill
         ? view?.addedSkills.find((item) => item.name === selection.skill)
         : undefined;
+  const onlyActiveSkills = skillsSection && stage === 'skills' && counts.archive === 0;
   const pageMode = compact && Boolean(note || archived || skill || archivedSkill || addedSkill);
   const back = compact ? () => setChosen(null) : undefined;
+  const openedRow = useRef(-1);
+  useEffect(() => {
+    if (!panel) return;
+    const frame = requestAnimationFrame(() => {
+      if (pageMode) {
+        (
+          panel.querySelector<HTMLElement>('.memory-detail .memory-text') ??
+          panel.querySelector<HTMLElement>('.memory-detail .memory-back')
+        )?.focus({ preventScroll: true });
+      } else if (openedRow.current >= 0) {
+        panel
+          .querySelectorAll<HTMLElement>('.memory-row')
+          [openedRow.current]?.focus({ preventScroll: true });
+        openedRow.current = -1;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pageMode, panel]);
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const detailDirty = useCallback((next: boolean) => {
@@ -2209,20 +2244,31 @@ export function Memory({
                 </Button>
               )}
             </div>
-            <Stages
-              section={section}
-              counts={counts}
-              selected={stage}
-              onSelect={filter}
-              disabled={locked}
-            />
-            {stage && (
+            {!onlyActiveSkills && (
+              <Stages
+                section={section}
+                counts={counts}
+                selected={stage}
+                onSelect={filter}
+                disabled={locked}
+              />
+            )}
+            {stage && !onlyActiveSkills && (
               <p className="memory-hint">
                 {sectionStages[section].find((item) => item.id === stage)?.hint}
               </p>
             )}
             <div className={cn('memory-layout', detail && !compact && 'has-detail')}>
-              <div className="memory-list">{list}</div>
+              <div
+                className="memory-list"
+                onFocus={(event) => {
+                  openedRow.current = [
+                    ...event.currentTarget.querySelectorAll<HTMLElement>('.memory-row'),
+                  ].indexOf(event.target as HTMLElement);
+                }}
+              >
+                {list}
+              </div>
               {!compact && detail && <div className="memory-detail-column">{detail}</div>}
             </div>
           </>

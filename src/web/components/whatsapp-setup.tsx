@@ -3,7 +3,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { Check, LoaderCircle } from './icons';
-import { Button, Checkbox, Notice } from './ui';
+import { Checkbox } from './check-controls';
+import { Button, Notice } from './ui';
 
 export type WhatsAppSetupStep = 'start' | 'link' | 'linked' | 'hello' | 'done' | 'reconnect';
 
@@ -446,7 +447,7 @@ export function WhatsAppSetup({
                   marginSize={0}
                   level="H"
                   title={pairing ? 'Pair your phone with Nod' : 'Open your Nod chat in WhatsApp'}
-                  imageSettings={{ src: '/favicon.svg', height: 32, width: 32, excavate: true }}
+                  imageSettings={{ src: '/favicon.png', height: 32, width: 32, excavate: true }}
                 />
               ) : (
                 <LoaderCircle className="whatsapp-spinner" size={28} aria-hidden="true" />

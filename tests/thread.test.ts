@@ -513,7 +513,13 @@ test(
       });
     const onboarding = onboardingFor(ownerId);
     await onboarding.initialize();
+    const accountSession = createAccountSession({
+      accounts,
+      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
+      start: () => onboarding.complete(),
+    });
     const app = await createApp({
+      accountSession,
       speech,
       verification,
       analytics: captureAnalytics,
@@ -534,11 +540,6 @@ test(
     personal.registerRoutes(app);
     tasks.registerRoutes(app);
     vault.registerRoutes(app);
-    createAccountSession({
-      accounts,
-      localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-      start: () => onboarding.complete(),
-    }).register(app);
     const headers = {
       host: `localhost:${port}`,
       origin: `http://localhost:${port}`,
@@ -4402,6 +4403,19 @@ test(
                 abort() {},
                 dispose() {},
                 async prompt(instruction) {
+                  if (
+                    instruction.includes('plain-text-briefing-fixture') ||
+                    instruction.includes('quiet-watch-schedule-fixture')
+                  ) {
+                    await input.tools
+                      .find((tool) => tool.name === 'task')!
+                      .execute({
+                        action: 'start',
+                        title: 'Scheduled check',
+                        message: 'Checking for updates.',
+                        doneWhen: 'The scheduled check is complete.',
+                      });
+                  }
                   if (instruction.includes('plain-text-briefing-fixture')) {
                     input.onEvent({ type: 'message_start' });
                     input.onEvent({
@@ -4534,6 +4548,21 @@ test(
           const watch = await enqueueScheduled('Quiet watch', 'quiet-watch-schedule-fixture');
           await waitFor(settled(briefing.turnId));
           await waitFor(settled(watch.turnId));
+          const scheduledTasks = await db.pool.query(
+            `SELECT turn_id FROM tasks WHERE owner_id=$1 AND turn_id=ANY($2::uuid[]) AND message_id IS NULL`,
+            [ownerId, [briefing.turnId, watch.turnId]],
+          );
+          assert.deepEqual(
+            scheduledTasks.rows.map((row) => row.turn_id).sort(),
+            [briefing.turnId, watch.turnId].sort(),
+          );
+          const scheduledMessages = await db.pool.query(
+            `SELECT turn_id, text FROM messages WHERE owner_id=$1 AND turn_id=ANY($2::uuid[]) AND role='assistant'`,
+            [ownerId, [briefing.turnId, watch.turnId]],
+          );
+          assert.deepEqual(scheduledMessages.rows, [
+            { turn_id: briefing.turnId, text: 'Synthetic morning briefing: two items due today.' },
+          ]);
           const historyResponse = await request('GET', '/api/schedule-runs?limit=20');
           assert.equal(historyResponse.statusCode, 200, historyResponse.body);
           const historyRuns = historyResponse.json<{
@@ -5131,6 +5160,7 @@ test(
             assert.equal((await request('POST', '/api/thread/stop')).statusCode, 200);
             const later = await thread.submitUserMessage('stop-race-delete');
             await waitFor(settled(later.turnId));
+            globalThis.gc?.();
             releaseReview();
             const answered = await late;
             assert.equal(await turnStatus(answered.turnId), 'cancelled');
@@ -5342,7 +5372,7 @@ test(
           const saved = async () =>
             (
               await db.pool.query(
-                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE response::text LIKE '%7392%'",
+                "SELECT 1 FROM messages WHERE text LIKE '%7392%' UNION ALL SELECT 1 FROM turns WHERE prompt LIKE '%7392%' UNION ALL SELECT 1 FROM audio_messages WHERE (response - ARRAY['threadId', 'turnId', 'messageId'])::text LIKE '%7392%'",
               )
             ).rowCount;
           const savedBefore = await saved();
@@ -5351,14 +5381,18 @@ test(
           try {
             const message = {
               threadId,
-              clientMessageId: randomUUID(),
+              clientMessageId: '73920000-0000-4000-8000-000000000001',
             };
             const accepted = await sendAudio(
               message,
               Buffer.from('Synthetic private code recording'),
             );
             assert.equal(accepted.statusCode, 200, accepted.body);
-            assert.equal(accepted.json().verificationStatus, 'submitted');
+            const receipt = accepted.json();
+            assert.equal(receipt.threadId, threadId);
+            assert.equal(receipt.turnId, waiting.turnId);
+            assert.equal(receipt.messageId, message.clientMessageId);
+            assert.equal(receipt.verificationStatus, 'submitted');
             assert.equal(privateAudioCodes.at(-1), '7392');
             assert.equal(
               (await db.pool.query('SELECT count(*)::int AS n FROM artifacts')).rows[0].n,
@@ -7534,6 +7568,13 @@ test(
               [ownerId, beforeSetup],
             );
           assert.equal((await landing()).statusCode, 409);
+          const initialChat = (extra: { cookie?: string; 'x-nod-account'?: string } = {}) =>
+            app.inject({
+              method: 'GET',
+              url: '/api/session',
+              headers: { ...headers, 'x-nod-initial-state': 'chat', ...extra },
+            });
+          assert.equal((await initialChat()).json().initialState, undefined);
           const complete = () => request('PATCH', '/api/account', { onboardingCompleted: true });
           for (const response of await Promise.all([complete(), complete(), complete()]))
             assert.equal(response.statusCode, 200);
@@ -7595,6 +7636,22 @@ test(
             0,
           );
           assert.equal((await request('GET', '/api/state')).json().planningTasks, false);
+          for (const extra of [{ cookie: '' }, { 'x-nod-account': 'other-owner' }]) {
+            const denied = await initialChat(extra);
+            assert.equal(denied.statusCode, 401);
+            assert.equal(denied.json().initialState, undefined);
+          }
+          assert.equal((await request('GET', '/api/session')).json().initialState, undefined);
+          const startup = await initialChat();
+          assert.equal(startup.statusCode, 200);
+          const chat = startup.json().initialState;
+          assert.equal(chat.threadId, firstThreadId);
+          assert.deepEqual(
+            chat.messages
+              .filter((message: Message) => message.id === posted.rows[1].id)
+              .map((message: Message) => message.suggestions),
+            [posted.rows[1].suggestions],
+          );
           await onboarding.complete('Alex');
           await onboarding.delivered();
           assert.deepEqual(
@@ -10319,6 +10376,13 @@ test(
               endOfDay,
               startOfDay,
             ]);
+            const from = '2019-01-16T00:30:00+09:00';
+            const to = '2019-01-15T15:30:00Z';
+            assert.deepEqual(await search({ from, to }), [startOfDay]);
+            assert.deepEqual(await search({ from, to: '2019-01-16T14:29:59.999Z' }), [startOfDay]);
+            await assert.rejects(search({ from: '2019-01-15T15:30:01Z', to: from }));
+            await assert.rejects(search({ from: '2019-01-15T15:30:01' }));
+            await assert.rejects(search({ from, to: '2019-01-16' }));
           } finally {
             if (previousZone)
               await db.pool.query('UPDATE preferences SET time_zone=$2 WHERE owner_id=$1', [
@@ -11674,11 +11738,30 @@ test(
                 try {
                   const context = await paged.context({ turnId: id, threadId: currentThread });
                   assert.ok(context?.screen);
-                  const result = await context.screen!({}, new AbortController().signal);
+                  const signal = new AbortController().signal;
+                  const result = await context.screen!({}, signal);
                   assert.ok(Array.isArray(result));
                   assert.equal(result.length, 4);
                   assert.deepEqual(pages, [undefined, '1', '2', '3']);
-                  assert.match(JSON.stringify(result), /needs_owner_choice/);
+                  const observed = result as Array<{
+                    read: { sourceId: string };
+                    result: {
+                      sourceId: string;
+                      checkedAt: string;
+                      remainingReads: number;
+                      records: Array<{ id: string; data: { state: string } }>;
+                    };
+                  }>;
+                  for (const [page, { read, result: batch }] of observed.entries()) {
+                    assert.equal(batch.sourceId, sourceId);
+                    assert.equal(read.sourceId, batch.sourceId);
+                    assert.ok(Number.isFinite(Date.parse(batch.checkedAt)));
+                    assert.ok(!('sourceId' in batch.records[0]));
+                    assert.equal(batch.records[0].id, `fixture-page-${page}`);
+                  }
+                  const last = observed[3]!.result;
+                  assert.equal(last.records[0].data.state, 'needs_owner_choice');
+                  assert.ok(last.remainingReads >= 0);
                 } finally {
                   await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [id]);
                 }
@@ -11882,6 +11965,280 @@ test(
               },
             );
             await t.test(
+              'routine work:tasks changes skip the observer without an attention call, while failures, needs_you, waits, events, unavailable records, incomplete scans and tracked matters still reach it',
+              async () => {
+                await reset();
+                let decisions = 0;
+                const currentDecisions = (): number => decisions;
+                type TaskPage = {
+                  records: Array<{
+                    id: string;
+                    version: string;
+                    available: boolean;
+                    data: Record<string, unknown>;
+                  }>;
+                  nextCursor?: string;
+                };
+                let pages: TaskPage[] = [
+                  {
+                    records: [
+                      {
+                        id: 'task-1',
+                        version: 't1',
+                        available: true,
+                        data: { state: 'open', status: 'working', waiting_for: [], result: '' },
+                      },
+                    ],
+                  },
+                ];
+                const gated = createProactivity({
+                  ...options,
+                  sources: async () => [
+                    {
+                      id: 'work:tasks',
+                      label: 'Your saved work',
+                      description: 'Saved task state.',
+                      revision: 'tasks-v1',
+                      readable: true,
+                      changeToken: 'tok-1',
+                    },
+                  ],
+                  read: async (_turn, query) => {
+                    const pageIndex = query.cursor ? Number(query.cursor) : 0;
+                    const page = pages[pageIndex] ?? pages.at(-1)!;
+                    return {
+                      checkedAt: new Date().toISOString(),
+                      records: page.records,
+                      ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+                    };
+                  },
+                  curator: {
+                    id: 'fixture',
+                    configured: true,
+                    curate: async () => {
+                      decisions++;
+                      return { review: true };
+                    },
+                  },
+                });
+                const claimSource = async (
+                  events: Array<{ signal: number; summary: string }> = [],
+                ) => {
+                  await db.pool.query(
+                    `INSERT INTO proactive_sources(owner_id,source_id,label,status,revision,claimed_turn,signal_version,claimed_signal,inspected_signal,cursor,events)
+                     VALUES($1,'work:tasks','Your saved work','pending','tasks-v1',$2,1,1,0,NULL,$3::jsonb)
+                     ON CONFLICT(owner_id,source_id) DO UPDATE SET
+                       status='pending',revision='tasks-v1',claimed_turn=$2,signal_version=1,claimed_signal=1,inspected_signal=0,cursor=NULL,scan_turn_id=NULL,events=$3::jsonb`,
+                    [ownerId, turnId, JSON.stringify(events)],
+                  );
+                };
+                const screenBatch = async () => {
+                  gated.release(turnId);
+                  const context = (await gated.context(ref))!;
+                  return context.screen!({}, new AbortController().signal);
+                };
+                await claimSource();
+                assert.equal(await screenBatch(), true);
+                assert.equal(decisions, 0);
+
+                await claimSource();
+                pages = [
+                  {
+                    records: [
+                      {
+                        id: 'task-1',
+                        version: 't1-p1',
+                        available: true,
+                        data: { state: 'open', status: 'queued', waiting_for: [], result: '' },
+                      },
+                    ],
+                    nextCursor: '1',
+                  },
+                  {
+                    records: [
+                      {
+                        id: 'task-2',
+                        version: 't2-p2',
+                        available: true,
+                        data: { state: 'done', status: 'done', waiting_for: [], result: 'Done.' },
+                      },
+                    ],
+                  },
+                ];
+                assert.equal(await screenBatch(), true);
+                assert.equal(decisions, 0);
+
+                const cases: Array<[string, TaskPage[], number]> = [
+                  [
+                    'failed status',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 't-failed',
+                            available: true,
+                            data: { state: 'open', status: 'failed', waiting_for: [], result: '' },
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'needs_you status',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 't-needs-you',
+                            available: true,
+                            data: {
+                              state: 'open',
+                              status: 'needs_you',
+                              waiting_for: [],
+                              result: '',
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'waiting_for entry',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 't-waiting',
+                            available: true,
+                            data: {
+                              state: 'open',
+                              status: 'waiting',
+                              waiting_for: [{ who: 'owner', via: 'chat' }],
+                              result: '',
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'unavailable record',
+                    [
+                      {
+                        records: [
+                          {
+                            id: 'task-1',
+                            version: 'unavailable',
+                            available: false,
+                            data: {},
+                          },
+                        ],
+                      },
+                    ],
+                    1,
+                  ],
+                  [
+                    'incomplete multi-page scan',
+                    Array.from({ length: 13 }, (_, index) => ({
+                      records: [
+                        {
+                          id: `task-page-${index}`,
+                          version: `tp-${index}`,
+                          available: true,
+                          data: { state: 'open', status: 'working', waiting_for: [], result: '' },
+                        },
+                      ],
+                      nextCursor: String(index + 1),
+                    })),
+                    0,
+                  ],
+                ];
+                for (const [label, nextPages, expectedCuratorDelta] of cases) {
+                  const previousDecisions = currentDecisions();
+                  await claimSource();
+                  pages = nextPages;
+                  const result = await screenBatch();
+                  assert.ok(Array.isArray(result), `${label} should reach the observer`);
+                  assert.equal(currentDecisions() - previousDecisions, expectedCuratorDelta, label);
+                }
+
+                {
+                  const previousDecisions = currentDecisions();
+                  await claimSource([{ signal: 1, summary: 'Task check reported a blocker.' }]);
+                  pages = [
+                    {
+                      records: [
+                        {
+                          id: 'task-1',
+                          version: 't-event',
+                          available: true,
+                          data: { state: 'open', status: 'working', waiting_for: [], result: '' },
+                        },
+                      ],
+                    },
+                  ];
+                  const withEvent = await screenBatch();
+                  assert.ok(Array.isArray(withEvent), 'events should reach the observer');
+                  assert.equal(currentDecisions() - previousDecisions, 1);
+                }
+
+                {
+                  const previousDecisions = currentDecisions();
+                  await claimSource();
+                  await db.pool.query(
+                    `INSERT INTO proactive_issues(id,owner_id,identity,proposal,sources,state,policy)
+                     VALUES($1,$2,'matter-task-1',$3::jsonb,$4::jsonb,'open','policy-1')`,
+                    [
+                      randomUUID(),
+                      ownerId,
+                      JSON.stringify({
+                        matterKey: 'matter-task-1',
+                        primary: { sourceId: 'work:tasks', id: 'task-1' },
+                        category: 'tasks',
+                        title: 'Tracked task',
+                        summary: 'Tracked summary',
+                        benefit: 'Benefit',
+                        delayCost: 'Delay cost',
+                        draft: 'Draft',
+                        unknowns: [],
+                        impact: 'medium',
+                        deadline: null,
+                      }),
+                      JSON.stringify([
+                        {
+                          sourceId: 'work:tasks',
+                          id: 'task-1',
+                          version: 't-old',
+                          revision: 'tasks-v1',
+                        },
+                      ]),
+                    ],
+                  );
+                  pages = [
+                    {
+                      records: [
+                        {
+                          id: 'task-1',
+                          version: 't-linked',
+                          available: true,
+                          data: { state: 'done', status: 'done', waiting_for: [], result: 'Done.' },
+                        },
+                      ],
+                    },
+                  ];
+                  const linked = await screenBatch();
+                  assert.ok(Array.isArray(linked), 'linked open matters should reach the observer');
+                  assert.equal(currentDecisions() - previousDecisions, 0);
+                }
+              },
+            );
+            await t.test(
               'quiet hours hold source changes for one morning batch without reads',
               async () => {
                 await reset();
@@ -12080,6 +12437,7 @@ test(
                   for (let request = 0; request < 10; request++) await exact.reserve(0.1);
                   assert.equal((await exact.preparationLimit()).reservedUsd, 1);
                   assert.equal((await exact.preparationLimit()).reached, true);
+                  await assert.rejects(exact.reserve(0), /preparation allowance/);
                   await assert.rejects(exact.reserve(1e-17), /preparation allowance/);
                 });
                 await db.pool.query('DELETE FROM preparation_reservations WHERE owner_id=$1', [
@@ -12356,6 +12714,7 @@ test(
                   assert.equal(final.reached, true);
                   await preferences.update({ proactivePaused: true });
                   await ledger.withPreparation(randomUUID(), async () => {
+                    await assert.rejects(ledger.reserve(0), /preparation is paused/);
                     await assert.rejects(ledger.reserve(0.01), /preparation is paused/);
                   });
                   await ledger.withTurn(
@@ -12836,6 +13195,22 @@ test(
                   assert.equal(first.available, true);
                   assert.equal(JSON.stringify(first).includes(secret), false);
                   assert.equal(first.data.title, 'Owned review');
+                  assert.equal(first.data.status, 'working');
+                  const failedTurnId = randomUUID();
+                  await db.pool.query(
+                    "INSERT INTO turns(id,owner_id,thread_id,session_id,source,prompt,status) VALUES($1,$2,$3,$4,'task','check','failed')",
+                    [failedTurnId, ownerId, ref.threadId, own],
+                  );
+                  await db.pool.query('UPDATE tasks SET turn_id=$2 WHERE id=$1', [
+                    own,
+                    failedTurnId,
+                  ]);
+                  const afterFailedTurn = (await read(own)).records[0];
+                  assert.equal(afterFailedTurn.data.status, 'failed');
+                  const failedToken = (await reader.sources())[0].changeToken;
+                  await db.pool.query('UPDATE tasks SET turn_id=$2 WHERE id=$1', [own, turnId]);
+                  assert.notEqual((await reader.sources())[0].changeToken, failedToken);
+                  await db.pool.query('DELETE FROM turns WHERE id=$1', [failedTurnId]);
                   const hidden = (await read(foreign)).records[0];
                   assert.equal(hidden.available, false);
                   assert.equal(JSON.stringify(hidden).includes('Foreign content'), false);
