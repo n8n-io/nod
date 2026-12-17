@@ -1,0 +1,27 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Cloudbrowser",
+  "prompts": [
+    "How much included Cloudbrowser time remains, and when does the usage period end?",
+    "List my existing Cloudbrowser workspace browsers by lifecycle status. Do not start or change any browser.",
+    "How many browser slots are currently running or reserved, and what is the concurrency limit?"
+  ],
+  "requirements": [
+    "A Cloudbrowser account and workspace.",
+    "Create an expiring API token in the Cloudbrowser Console with only the REST rest:read scope and enter it in Nod’s private setup.",
+    "Account access is limited to the workspace and permissions attached to the token."
+  ],
+  "limitations": [
+    "This app is for read-only account usage and browser inventory. Do not grant rest:manage, rest:links, or MCP permissions.",
+    "It cannot create, pause, resume, fork, restart, or delete a browser, change network settings, issue connection links, or manage billing with the required read-only token.",
+    "It does not attach Nod to a remote browser or navigate websites.",
+    "Usage is an account snapshot; runningBrowsers can include reserved slots or pending operations and is not simply the number of actively running browsers."
+  ],
+  "connection": {
+    "type": "http",
+    "url": "https://cloudbrowser.tv/api/v1",
+    "authentication": ["bearer"]
+  },
+  "icon": "./io.n8n.nod/icon.svg",
+  "categories": ["Developer tools"]
+}

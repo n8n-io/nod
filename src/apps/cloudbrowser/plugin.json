@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cloudbrowser",
+  "version": "0.1.0",
+  "description": "Review Cloudbrowser workspace browser status and monthly usage before running authorized browser tests.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Zuch Huang (Cloudbrowser)",
+    "url": "https://cloudbrowser.tv/"
+  },
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  },
+  "homepage": "https://cloudbrowser.tv/"
+}
