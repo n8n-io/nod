@@ -13235,6 +13235,94 @@ test('a turn fallback moves on after Pi gives up or at once on request errors, n
   }
 });
 
+test('a turn fallback moves on when a subscription usage limit arrives inside the stream', async () => {
+  const { createTurnFallback, failedBeforeAnswer } =
+    await import('../src/providers/pi/fallback.ts');
+  const limit =
+    'The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead. (HTTP 200) [request phase: stream]';
+  const model = (id: string) =>
+    ({
+      provider: 'compatible',
+      id,
+      api: 'openai-completions',
+      input: ['text'],
+      contextWindow: 131_072,
+    }) as never;
+  const choice = (id: string): ModelAccess => ({
+    provider: 'openai',
+    method: 'api_key',
+    effort: 'off',
+    read: async () => undefined,
+    definition: {
+      choice: { id, name: id, efforts: ['off'], images: false, contextWindow: 131_072 },
+      spec: {},
+    },
+  });
+  const calls: string[] = [];
+  const phases = new WeakMap<object, { requestPhase: string }>();
+  const connection = (id: string) => ({
+    model: model(id),
+    requestFacts: (message: object) => phases.get(message),
+    runtime: {
+      streamSimple: () => {
+        calls.push(id);
+        const failing = id === 'fixture-work';
+        const message = {
+          ...fauxAssistantMessage(failing ? '' : `Answer from ${id}.`),
+          provider: 'compatible',
+          model: id,
+          api: 'openai-completions',
+          ...(failing ? { stopReason: 'error' as const, errorMessage: limit } : {}),
+        } as AssistantMessage;
+        phases.set(message, { requestPhase: 'stream' });
+        const stream = createAssistantMessageEventStream();
+        stream.push(
+          failing
+            ? { type: 'error', reason: 'error', error: message }
+            : { type: 'done', reason: 'stop', message },
+        );
+        stream.end(message);
+        return stream;
+      },
+    },
+  });
+  const work = connection('fixture-work');
+  const moved: Array<[number, number]> = [];
+  const fallback = createTurnFallback({
+    primary: {
+      access: choice('fixture-work'),
+      connection: work as never,
+      stream: work.runtime.streamSimple as never,
+    },
+    backups: [choice('fixture-backup')],
+    start: 0,
+    automatic: true,
+    connect: async (backup) => connection(backup.definition.choice.id) as never,
+    retrying: () => false,
+    shared: () => 0,
+    switched: () => {},
+    moved: (from, to) => moved.push([from, to]),
+    failed: () => {},
+  });
+
+  const reply = await fallback.stream(work.model, { messages: [] }).result();
+
+  assert.equal(reply.stopReason, 'stop');
+  assert.deepEqual(calls, ['fixture-work', 'fixture-backup']);
+  assert.deepEqual(moved, [[0, 1]]);
+  assert.equal(
+    failedBeforeAnswer(
+      {
+        ...fauxAssistantMessage(''),
+        stopReason: 'error',
+        errorMessage: 'The model declined to answer.',
+      },
+      'stream',
+    ),
+    false,
+  );
+});
+
 test('a turn fallback moves a text-only request off a native-audio model and prices each attempt with the model that served it', async () => {
   const { createTurnFallback } = await import('../src/providers/pi/fallback.ts');
   const busy = '503 Service Unavailable (HTTP 503)';
