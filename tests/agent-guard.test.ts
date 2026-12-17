@@ -4359,6 +4359,60 @@ test('delegated tool failure limits do not stop the parent or carry into another
   assert.equal(result.result.status, 'succeeded');
 });
 
+test('a scheduled run fails when no app read worked and succeeds once one did', async () => {
+  const briefing = (failing: Record<string, boolean>, actions: string[]) =>
+    fixture(
+      async (tools, emit) => {
+        for (const action of actions)
+          await call(tools, 'apps', { action, args: {} }).catch(() => {});
+        await call(tools, 'send_message', { text: 'Synthetic briefing.', intent: 'final' }).catch(
+          () => {},
+        );
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: '' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        background: true,
+        scheduledRun: true,
+        integration: async (action) => {
+          if (action in failing)
+            throw new ScheduledAppReadError(
+              `HTTP 401: Synthetic ${action} sign-in expired.`,
+              failing[action],
+            );
+          return { items: [] };
+        },
+      },
+    );
+
+  const unread = await briefing({ GMAIL_FETCH_EMAILS: false }, [
+    'SEARCH_TOOLS',
+    'GMAIL_FETCH_EMAILS',
+  ]);
+  assert.equal(unread.result.status, 'failed');
+  assert.equal(unread.result.failure, 'unknown');
+  assert.match(unread.result.error ?? '', /GMAIL_FETCH_EMAILS sign-in expired/);
+  assert.deepEqual(unread.replies, []);
+
+  for (const actions of [
+    ['GOOGLECALENDAR_EVENTS_LIST', 'GMAIL_FETCH_EMAILS'],
+    ['GMAIL_FETCH_EMAILS', 'GOOGLECALENDAR_EVENTS_LIST'],
+  ]) {
+    const partial = await briefing({ GMAIL_FETCH_EMAILS: false }, actions);
+    assert.equal(partial.result.status, 'succeeded');
+    assert.deepEqual(partial.replies, ['Synthetic briefing.']);
+  }
+
+  const refused = await briefing({ GMAIL_FETCH_EMAILS: true }, [
+    'GOOGLECALENDAR_EVENTS_LIST',
+    'GMAIL_FETCH_EMAILS',
+  ]);
+  assert.equal(refused.result.status, 'failed');
+  assert.equal(refused.result.failure, 'connection_service');
+  assert.deepEqual(refused.replies, []);
+});
+
 test('scheduled runs never drop substantive plain text and keep conditional watch checks quiet', async () => {
   let nudgePrompts = 0;
   const nudged = await fixture(

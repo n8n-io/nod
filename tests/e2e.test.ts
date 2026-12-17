@@ -5,19 +5,26 @@ import type { ScheduleRun } from '../src/shared/contracts.ts';
 import { startNod } from './e2e-harness.ts';
 
 test(
-  'a timed run reports a connection refusal unless it completes through a fallback',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 75_000 },
+  'a timed run reports a failed app read unless it completes through a fallback',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 100_000 },
   async (t) => {
-    for (const [outage, cases] of [
+    const refused = /service_unavailable.*HTTP 503|HTTP 503.*service_unavailable/;
+    for (const [outage, reason, cases] of [
       [
         'session',
+        refused,
         [
           ['unresolved refusal fails the run', false, false],
           ['browser fallback completes the run', true, false],
           ['browser fallback can complete quietly', true, true],
         ],
       ],
-      ['search', [['a refused tool search fails the run', false, false]]],
+      ['search', refused, [['a refused tool search fails the run', false, false]]],
+      [
+        'search-failed',
+        /HTTP 401: Synthetic Gmail sign-in expired/,
+        [['a tool search that fails for another reason fails the run', false, false]],
+      ],
     ] as const) {
       const nod = await startNod({ appOutage: outage, nodeEnv: 'development' });
       t.after(() => nod.close());
@@ -52,11 +59,9 @@ test(
             assert.equal(run!.error, null);
             assert.equal(run!.messageText, quiet ? null : 'Checked the fallback page.');
           } else {
-            assert.match(
-              run!.error ?? '',
-              /service_unavailable.*HTTP 503|HTTP 503.*service_unavailable/,
-            );
-            assert.match(run!.messageText ?? '', /Synthetic Gmail.*service_unavailable/);
+            assert.match(run!.error ?? '', reason);
+            assert.match(run!.messageText ?? '', /Synthetic Gmail/);
+            assert.match(run!.messageText ?? '', reason);
             const notices = await nod.query<{ count: number }>(
               `SELECT count(*)::int AS count FROM messages m WHERE m.turn_id=$1 AND m.role='assistant'`,
               [run!.turnId],
