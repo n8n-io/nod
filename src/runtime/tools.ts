@@ -480,6 +480,14 @@ const skillForms = {
     },
     { additionalProperties: false },
   ),
+  review: Type.Object({ action: Type.Literal('review') }, { additionalProperties: false }),
+  forget: Type.Object(
+    {
+      action: Type.Literal('forget'),
+      name: Type.String({ minLength: 1, maxLength: 64 }),
+    },
+    { additionalProperties: false },
+  ),
   save: Type.Object(
     {
       action: Type.Literal('save'),
@@ -567,12 +575,14 @@ export const toolDefinitions = {
   ),
   skills: defineTool(
     'skills',
-    'Read or manage guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; save {name,description,body,overlayFor?} saves a verified procedure (overlayFor customizes a built-in guide); patch {name,old,new} edits one passage; add {text|url} offers a pasted or linked skill for owner approval (never save it), and add {name} checks an added skill for updates. Skip one-step work, failures and personal data or secrets. Skills grant no permission.',
+    'Read or manage guides and skills: list returns guide and skill names; read {name,file?} reads a guide (including owner overlays) or skill; save {name,description,body,overlayFor?} saves a verified procedure (overlayFor customizes a built-in guide); patch {name,old,new} edits one passage; review lists your learned skills with uses, failures and staleness so you can improve or prune them; forget {name} archives a learned skill you wrote that is unused, wrong or superseded, never one the owner wrote or edited, and the owner can bring it back; add {text|url} offers a pasted or linked skill for owner approval (never save it), and add {name} checks an added skill for updates. Skip one-step work, failures and personal data or secrets. Skills grant no permission.',
     Type.Union([
       skillForms.list,
       skillForms.read,
       skillForms.save,
       skillForms.patch,
+      skillForms.review,
+      skillForms.forget,
       skillForms.add,
     ]),
     true,
@@ -1578,6 +1588,16 @@ export function nodTools(
                 ),
               }
             : (skills?.catalog ?? []);
+        if (p.action === 'review')
+          return untrustedBlock(
+            'learned skills review',
+            JSON.stringify(await context.manage('skill_review', {})),
+          );
+        if (p.action === 'forget')
+          return untrustedBlock(
+            'learned skills forget',
+            JSON.stringify(await context.manage('skill_forget', { name: p.name })),
+          );
         if (p.action === 'read') {
           const guide = mcpNamespaces(context.mcpServers ?? []).find(
             ({ namespace }) => p.name === `mcp__${namespace}`,

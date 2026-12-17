@@ -411,6 +411,8 @@ export function createLearnedSkills(options: {
           const skill = tree.skills.find((item) => item.name === target);
           if (!skill) return;
           if (succeeded) {
+            skill.uses = (skill.uses ?? 0) + 1;
+            skill.used = new Date().toISOString();
             skill.failures = 0;
             skill.stale = false;
           } else {
@@ -609,6 +611,57 @@ export function createLearnedSkills(options: {
     remembered('forget', 'owner');
   }
 
+  async function review() {
+    const { skills } = await memory.load();
+    return {
+      limit: maxSkills,
+      skills: skills
+        .map((skill) => ({
+          name: skill.name,
+          description: skill.description,
+          version: skill.version ?? 1,
+          uses: skill.uses ?? 0,
+          failures: skill.failures ?? 0,
+          stale: Boolean(skill.stale),
+          ownerEdited: Boolean(skill.edited),
+          ...(skill.overlayFor ? { overlayFor: skill.overlayFor } : {}),
+          learned: skill.learned,
+          updated: skill.updated,
+          lastUsed: skill.used ?? null,
+        }))
+        .toSorted((a, b) => b.uses - a.uses || a.name.localeCompare(b.name)),
+    };
+  }
+
+  async function forgetLearned(name: string) {
+    const target = skillName.parse(name);
+    try {
+      await memory.edit(
+        (tree) => {
+          const skill =
+            tree.skills.find((item) => item.name === target) ??
+            fail('This skill is no longer in memory.', 404);
+          if (skill.edited)
+            throw skillRefusal(
+              'owner_edited',
+              'The owner wrote or edited this skill, so you cannot forget it. Ask the owner first.',
+            );
+          const now = new Date().toISOString();
+          const { history: _history, ...kept } = skill;
+          tree.skills = tree.skills.filter((item) => item !== skill);
+          tree.skillArchive = [...tree.skillArchive, { ...kept, archived: now }];
+        },
+        { allowDisabled: true },
+      );
+    } catch (error) {
+      const reason = refusalReason(error);
+      if (reason) refused(reason, 'agent');
+      throw error;
+    }
+    remembered('archive', 'agent');
+    return { status: 'archived', name: target };
+  }
+
   return {
     learn,
     read,
@@ -621,6 +674,8 @@ export function createLearnedSkills(options: {
     forget,
     bringBack,
     forgetArchived,
+    review,
+    forgetLearned,
   };
 }
 
