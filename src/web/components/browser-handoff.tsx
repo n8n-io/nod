@@ -258,6 +258,7 @@ export function BrowserHandoff({
   }
 
   function typing(event: React.FormEvent<HTMLTextAreaElement>) {
+    if ((event.nativeEvent as InputEvent).isComposing) return;
     const field = event.currentTarget;
     const [line, ...rest] = field.value.split('\n');
     retype(line);
@@ -265,15 +266,7 @@ export function BrowserHandoff({
       queue({ type: 'key', key: 'Enter' });
       return forget();
     }
-    if (!(event.nativeEvent as InputEvent).isComposing && line.length > 64) forget();
-  }
-
-  function typingKey(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing || event.key === 'Backspace' || !namedKeys.has(event.key))
-      return;
-    event.preventDefault();
-    queue({ type: 'key', key: `${event.shiftKey ? 'Shift+' : ''}${event.key}` });
-    forget();
+    if (!touch || line.length > 64) forget();
   }
 
   function showKeyboard() {
@@ -293,8 +286,11 @@ export function BrowserHandoff({
     if (!at) return;
     if (kind === 'down') {
       event.preventDefault();
-      if (keyboard.current && document.activeElement === keyboard.current) forget();
-      else screen.current?.focus({ preventScroll: true });
+      if (keyboard.current && document.activeElement === keyboard.current)
+        retype(keyboard.current.value);
+      forget();
+      if (document.activeElement !== keyboard.current)
+        screen.current?.focus({ preventScroll: true });
       pressed.current = button;
     }
     queue({ type: 'mouse', event: kind, ...at, ...(kind === 'move' ? {} : { button }) });
@@ -328,7 +324,15 @@ export function BrowserHandoff({
   }
 
   function key(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget) return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.target !== event.currentTarget) {
+      if (event.target !== keyboard.current) return;
+      if (namedKeys.has(event.key)) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return event.preventDefault();
+        if (event.key === 'Backspace' && keyboard.current?.value) return;
+        forget();
+      } else if ((!event.ctrlKey && !event.metaKey) || event.getModifierState('AltGraph')) return;
+    }
     const mac = /Mac|iPhone|iPad/.test(window.navigator.platform);
     if (
       event.key.length === 1 &&
@@ -603,7 +607,7 @@ export function BrowserHandoff({
     };
     const erase = (event: InputEvent) => {
       const field = keyboard.current;
-      if (!field || event.target !== field || field.value) return;
+      if (!field || event.target !== field || field.value || event.isComposing) return;
       if (event.inputType.startsWith('delete')) queue({ type: 'key', key: 'Backspace' });
     };
     element.addEventListener('wheel', wheel, { passive: false });
@@ -730,20 +734,18 @@ export function BrowserHandoff({
         onKeyDown={key}
         onPaste={paste}
       >
-        {touch && (
-          <textarea
-            ref={keyboard}
-            className="browser-handoff-keyboard"
-            aria-label="Type in Nod's browser"
-            tabIndex={-1}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            onInput={typing}
-            onKeyDown={typingKey}
-          />
-        )}
+        <textarea
+          ref={keyboard}
+          className="browser-handoff-keyboard"
+          aria-label="Type in Nod's browser"
+          tabIndex={-1}
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onInput={typing}
+          onCompositionEnd={typing}
+        />
         {!unavailable && (
           <img
             key={attempt}
@@ -767,6 +769,22 @@ export function BrowserHandoff({
             onMouseDown={(event) => mouse(event, 'down')}
             onMouseUp={(event) => mouse(event, 'up')}
             onMouseLeave={release}
+            onClick={(event) => {
+              if (
+                !live ||
+                busy ||
+                !keyboard.current ||
+                !point(event.currentTarget, event.clientX, event.clientY)
+              )
+                return;
+              const pointer = (event.nativeEvent as PointerEvent).pointerType;
+              const tapped = pointer
+                ? pointer === 'touch'
+                : window.matchMedia('(pointer: coarse)').matches;
+              (tapped || !touch ? keyboard.current : screen.current)?.focus({
+                preventScroll: true,
+              });
+            }}
             onContextMenu={(event) => event.preventDefault()}
           />
         )}

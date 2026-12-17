@@ -1,6 +1,7 @@
 import { logFailure } from './failure-log.ts';
 import pg from 'pg';
 import { databaseUrl, ownerId } from './config.ts';
+import { createTimeZoneFunction } from './preferences.ts';
 import { locksTable } from './locks.ts';
 import { transaction } from './transaction.ts';
 
@@ -68,6 +69,7 @@ export async function initializeDatabase() {
     throw new Error('Run pnpm run dev to configure the local database, or set DATABASE_URL.');
   await pool.query(`
     ${locksTable};
+    ${createTimeZoneFunction}
     CREATE TABLE IF NOT EXISTS threads (
       id uuid PRIMARY KEY, owner_id text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
@@ -264,6 +266,8 @@ export async function initializeDatabase() {
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS chrome_allow_all_sites boolean NOT NULL DEFAULT true;
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS phone_offer_dismissed boolean NOT NULL DEFAULT false;
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS phone_offer_turn uuid REFERENCES turns(id) ON DELETE SET NULL;
+    ALTER TABLE preferences ADD COLUMN IF NOT EXISTS phone_offer_trigger text NOT NULL DEFAULT 'schedule' CHECK (phone_offer_trigger IN ('schedule','first_answer'));
+    ALTER TABLE preferences ADD COLUMN IF NOT EXISTS phone_offer_first_answer_shown boolean NOT NULL DEFAULT false;
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS sleep_notice_seen boolean NOT NULL DEFAULT false;
     CREATE INDEX IF NOT EXISTS messages_owner_time ON messages(owner_id,created_at);
     CREATE INDEX IF NOT EXISTS messages_thread_time ON messages(thread_id,created_at);

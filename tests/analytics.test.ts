@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
+import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -39,6 +40,44 @@ import {
   onboardingPersonProperties,
   onboardingProfileAnswers,
 } from '../src/shared/onboarding-analytics.ts';
+
+test('desktop renderer observations separate elapsed time from input and exclude private data', async (t) => {
+  const { observeMainRenderer } = await import('../desktop/main/analytics.mjs' as string);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const events: unknown[] = [];
+  const open = () => {
+    const webContents = Object.assign(new EventEmitter(), {
+      mainFrame: {},
+      isDestroyed: () => false,
+      send: () => events.push('probe'),
+    });
+    const window = Object.assign(new EventEmitter(), { webContents, isDestroyed: () => false });
+    observeMainRenderer(window, (...args: unknown[]) => events.push(args));
+    return window;
+  };
+  const window = open();
+  open().emit('closed');
+  const reply = (value: string, senderFrame = window.webContents.mainFrame) =>
+    window.webContents.emit('ipc-message', { senderFrame }, 'nod:renderer-responsive', value);
+  reply('input');
+  t.mock.timers.tick(120_000);
+  reply('input', {});
+  reply('private');
+  assert.deepEqual(events, [['renderer_ready', {}], ['renderer_ready', {}], 'probe']);
+  reply('frame');
+  window.emit('unresponsive');
+  t.mock.timers.tick(11_111);
+  window.emit('unresponsive');
+  window.emit('responsive');
+  reply('input');
+  reply('input');
+  assert.deepEqual(events.slice(3), [
+    ['renderer_responsive_after_120s', { evidence: 'frame', stalled: false }],
+    ['renderer_unresponsive', {}],
+    ['renderer_recovered', { duration_bucket: '10s_to_1m' }],
+    ['renderer_responsive_after_120s', { evidence: 'input', stalled: true }],
+  ]);
+});
 
 test('channel reconnect analytics count only accepted requests with bounded properties', async () => {
   const app = Fastify();
@@ -243,10 +282,10 @@ const event=client.capture('settings_viewed',{
 assert.ok(event,'The product-neutral settings_viewed event must be captured');
 check('NR3-bounded',event.properties.tab==='general'&&!Object.keys(event.properties).some(key=>/snapshot|recording|rrweb|sdk_debug_replay/.test(key)));
 check('NR3-session',event.properties.$session_id==='synthetic-session'&&event.properties.$window_id==='synthetic-window');
-const phoneOffer=client.capture('phone_offer_answered',{choice:'telegram',path:'form',schedule:'PRIVATE_SCHEDULE_CANARY',turnId:'PRIVATE_TURN_CANARY'});
-check('PO-bounded',phoneOffer?.properties.choice==='telegram'&&phoneOffer.properties.path==='form'&&!JSON.stringify(phoneOffer).includes('PRIVATE_'));
-check('PO-viewed',client.capture('phone_offer_viewed',{path:'chat',turnId:'PRIVATE_TURN_CANARY'})?.properties.path==='chat'&&client.capture('phone_offer_viewed',{path:'PRIVATE_PATH_CANARY'})===null);
-check('PO-unknown',client.capture('phone_offer_answered',{choice:'PRIVATE_CHOICE_CANARY',path:'chat'})===null&&client.capture('phone_offer_answered',{choice:'not_now',path:'PRIVATE_PATH_CANARY'})===null);
+const phoneOffer=client.capture('phone_offer_answered',{choice:'telegram',path:'form',trigger:'schedule',schedule:'PRIVATE_SCHEDULE_CANARY',turnId:'PRIVATE_TURN_CANARY'});
+check('PO-bounded',phoneOffer?.properties.choice==='telegram'&&phoneOffer.properties.path==='form'&&phoneOffer.properties.trigger==='schedule'&&!JSON.stringify(phoneOffer).includes('PRIVATE_'));
+check('PO-viewed',client.capture('phone_offer_viewed',{path:'chat',trigger:'first_answer',turnId:'PRIVATE_TURN_CANARY'})?.properties.trigger==='first_answer'&&client.capture('phone_offer_viewed',{path:'chat',turnId:'PRIVATE_TURN_CANARY'})?.properties.path==='chat'&&client.capture('phone_offer_viewed',{path:'PRIVATE_PATH_CANARY'})===null&&client.capture('phone_offer_viewed',{path:'chat',trigger:'PRIVATE_TRIGGER_CANARY'})===null);
+check('PO-unknown',client.capture('phone_offer_answered',{choice:'PRIVATE_CHOICE_CANARY',path:'chat'})===null&&client.capture('phone_offer_answered',{choice:'not_now',path:'PRIVATE_PATH_CANARY'})===null&&client.capture('phone_offer_answered',{choice:'not_now',path:'chat',trigger:'PRIVATE_TRIGGER_CANARY'})===null);
 const sleepNotice=client.capture('sleep_notice_answered',{choice:'turn_on',settings:'off',schedule:'PRIVATE_SCHEDULE_CANARY',nextRunAt:'PRIVATE_TIME_CANARY'});
 check('SL-bounded',sleepNotice?.properties.choice==='turn_on'&&sleepNotice.properties.settings==='off'&&!JSON.stringify(sleepNotice).includes('PRIVATE_'));
 check('SL-viewed',client.capture('sleep_notice_viewed',{settings:'unknown',schedule:'PRIVATE_SCHEDULE_CANARY'})?.properties.settings==='unknown'&&client.capture('sleep_notice_viewed',{settings:'PRIVATE_SETTINGS_CANARY'})===null);

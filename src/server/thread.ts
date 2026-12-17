@@ -102,7 +102,8 @@ const queue = 'thread-drain';
 const cardInteractions = createCardInteractions(pool, ownerId);
 const turnLeaseMs = 60_000;
 const turnHeartbeatMs = 20_000;
-const turnMaxWallClockMs = 30 * 60_000;
+const turnInactivityMs = 30 * 60_000;
+const turnMaxWallClockMs = 4 * 60 * 60_000;
 const maxReadOnlyRetries = 1;
 const readOnlyRetryDelayMs = 2_000;
 const rasterTypes = new Set([
@@ -312,6 +313,8 @@ export interface ThreadDependencies {
   ) => Promise<{ selection: ModelSelection; provider: string; name: string } | undefined>;
   modelAlternative?: () => string | undefined;
   desktopRuntime?: boolean;
+  turnInactivityMs?: number;
+  turnMaxWallClockMs?: number;
   present?: (
     threadId: string,
     input:
@@ -361,6 +364,7 @@ export interface ThreadDependencies {
     signal: AbortSignal,
   ) => Promise<{ prompt: string } | undefined>;
   stoppedOutcomes?: (turnId: string) => Promise<string[]>;
+  phoneOfferAnswered?: (client: PoolClient, turnId: string) => Promise<void>;
   bindVerificationQuestion?: (
     turnId: string,
     messageId: string,
@@ -515,6 +519,7 @@ export async function wakeThreadAt(client: PoolClient, at: Date) {
 }
 
 async function sendDrain(client: PoolClient | undefined, threadId: string, startAfter?: Date) {
+  if (!client && stopping) return;
   await boss.send(
     queue,
     { threadId },
@@ -1476,6 +1481,10 @@ export async function clearChatContext(
       [thread.id, ownerId],
     );
     await client.query(
+      'UPDATE preferences SET phone_offer_turn=NULL WHERE owner_id=$1 AND phone_offer_turn IS NOT NULL',
+      [ownerId],
+    );
+    await client.query(
       "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,created_at) VALUES($1,$2,$3,$4,'user','/clear',clock_timestamp())",
       [messageId, ownerId, thread.id, turnId],
     );
@@ -1750,7 +1759,13 @@ function interruption(paused: boolean, desktop: boolean | undefined) {
     : { reason: 'It stopped partway because Nod was paused for more than a minute' };
 }
 
-const runtimeLimitCause = { reason: 'It reached the 30-minute limit for one run and was stopped' };
+const inactivityLimitCause = {
+  reason: 'It made no progress for 30 minutes and was stopped',
+};
+
+const runtimeLimitCause = {
+  reason: 'It reached the 4-hour limit for one run and was stopped',
+};
 
 const offlineCause =
   /\(transport cause: (ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\)\s*\[request phase: [^\]]*\]$/;
@@ -2588,11 +2603,55 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   };
   const leaseTimer = setInterval(renewLease, turnHeartbeatMs);
   leaseTimer.unref();
-  let timedOut = false;
+  const inactivityTimeoutMs = dependencies.turnInactivityMs ?? turnInactivityMs;
+  const maxWallClockMs = dependencies.turnMaxWallClockMs ?? turnMaxWallClockMs;
+  let timeoutKind: 'inactivity' | 'ceiling' | undefined;
+  let lastProgressAt = performance.now();
+  let activeBoundedCalls = 0;
+  let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  const touchProgress = () => {
+    lastProgressAt = performance.now();
+  };
+  const scheduleInactivityCheck = () => {
+    clearTimeout(inactivityTimer);
+    inactivityTimer = undefined;
+    if (settledTurn || signal.aborted || stopping || activeBoundedCalls > 0) return;
+    const remaining = inactivityTimeoutMs - (performance.now() - lastProgressAt);
+    if (remaining <= 0) {
+      timeoutKind ??= 'inactivity';
+      abortTurns([turnId]);
+      return;
+    }
+    inactivityTimer = setTimeout(scheduleInactivityCheck, remaining);
+    inactivityTimer.unref();
+  };
+  const holdProgress = async <T>(work: () => Promise<T>) => {
+    activeBoundedCalls++;
+    clearTimeout(inactivityTimer);
+    inactivityTimer = undefined;
+    try {
+      return await work();
+    } finally {
+      activeBoundedCalls = Math.max(0, activeBoundedCalls - 1);
+      touchProgress();
+      scheduleInactivityCheck();
+    }
+  };
+  const timeoutFailure = () =>
+    timeoutKind === 'ceiling'
+      ? {
+          message: 'This turn reached its 4-hour runtime limit and was stopped.',
+          cause: runtimeLimitCause,
+        }
+      : {
+          message: 'This turn made no progress for 30 minutes and was stopped.',
+          cause: inactivityLimitCause,
+        };
+  scheduleInactivityCheck();
   const wallClockTimer = setTimeout(() => {
-    timedOut = true;
+    timeoutKind ??= 'ceiling';
     abortTurns([turnId]);
-  }, turnMaxWallClockMs);
+  }, maxWallClockMs);
   wallClockTimer.unref();
   const current = async <T>(operation: (client: PoolClient) => Promise<T>) => {
     if (signal.aborted) throw turnStopped();
@@ -2617,7 +2676,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
     async (...args: A) => {
       await ensureCurrent();
-      return call(...args);
+      touchProgress();
+      try {
+        return await call(...args);
+      } finally {
+        touchProgress();
+      }
     };
   const replies: Array<{ id: string; text: string; source: string }> = [];
   let replyCommitted = false;
@@ -3089,6 +3153,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       };
     };
     const emit = async (type: string, summary: string, event?: ExecutionEvent) => {
+      touchProgress();
       await current((client) => insertEvent(client, turnId, type, summary, event));
       working();
     };
@@ -3160,6 +3225,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         readAttachment(audio, 25 * 1024 * 1024, requestSignal, 'audio/'),
       emit,
       reply: async (text, streamId, replyToMessageId, presentation, handoff) => {
+        touchProgress();
         const pending = shared.slice();
         await post(text, pending, streamId, replyToMessageId, presentation, handoff);
         shared.splice(0, pending.length);
@@ -3171,7 +3237,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           await validatePresentationImages(client, ownerId, threadId, visual);
         });
       },
+      progress: touchProgress,
+      holdProgress,
       delta: (text, streamId, done) => {
+        touchProgress();
         if (!signal.aborted && !turn.background && turn.channel === 'web') {
           if (text) streamedTurns.add(turnId);
           delta({
@@ -3548,6 +3617,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             undefined,
             notice,
           );
+        if (
+          (turn.source === 'user' || turn.source === 'resume') &&
+          !turn.background &&
+          !turn.bot_id &&
+          providerChannel === 'web'
+        )
+          await dependencies.phoneOfferAnswered?.(client, turnId);
         return;
       }
       const waiting = await finishTurn(client, turnId, 'waiting', {
@@ -3608,16 +3684,16 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
     }).catch(async (error) => {
       if (questionRolledBack) await Promise.allSettled(questionCleanup.map((remove) => remove()));
-      if (!signal.aborted || timedOut) throw error;
+      if (!signal.aborted || timeoutKind) throw error;
     });
-    if (timedOut) {
+    if (timeoutKind) {
       outcome = 'failed';
-      await failTurn(
-        turnId,
-        dependencies.present,
-        'This turn reached its 30-minute runtime limit and was stopped.',
-        { expected: true, failure: 'unknown', cause: runtimeLimitCause },
-      );
+      const limit = timeoutFailure();
+      await failTurn(turnId, dependencies.present, limit.message, {
+        expected: true,
+        failure: 'unknown',
+        cause: limit.cause,
+      });
       return;
     }
     settledTurn = true;
@@ -3651,14 +3727,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     }
     if (shared.length) await post('', shared.splice(0)).catch(() => {});
     if (signal.aborted) {
-      if (timedOut) {
+      if (timeoutKind) {
         outcome = 'failed';
-        await failTurn(
-          turnId,
-          dependencies.present,
-          'This turn reached its 30-minute runtime limit and was stopped.',
-          { expected: true, failure: 'unknown', cause: runtimeLimitCause },
-        );
+        const limit = timeoutFailure();
+        await failTurn(turnId, dependencies.present, limit.message, {
+          expected: true,
+          failure: 'unknown',
+          cause: limit.cause,
+        });
         return;
       }
       if (leaseLost) {
@@ -3675,6 +3751,18 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       limited = true;
       const limit = await dependencies.spendingLimit?.().catch(() => null);
       await failAtLimit(turnId, limit?.monthlyUsd);
+    } else if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'owner_instruction_unavailable' &&
+      'notRun' in error &&
+      error.notRun === true
+    ) {
+      const reason = failureText(error);
+      await failTurn(turnId, undefined, reason, {
+        expected: true,
+        cause: { reason, code: error.code },
+      });
     } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
       failure = 'preparation_limit';
       settledTurn = true;
@@ -3795,8 +3883,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   } finally {
     settledTurn = true;
     clearInterval(leaseTimer);
+    clearTimeout(inactivityTimer);
     clearTimeout(wallClockTimer);
-    if (signal.aborted && !stopping && !timedOut && !leaseLost)
+    if (signal.aborted && !stopping && !timeoutKind && !leaseLost)
       await cancellationTransaction((client) =>
         client.query(
           "UPDATE turns SET status='cancelled',lease_expires_at=NULL,fence_token=fence_token+1,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running'",

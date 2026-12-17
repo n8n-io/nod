@@ -2660,6 +2660,7 @@ async function initializeApplication(
       mailCheck,
       executeConfirmation: approvals.executeConfirmed,
       stoppedOutcomes: approvals.stoppedOutcomes,
+      phoneOfferAnswered: phoneOffer.answered,
       bindVerificationQuestion: chatVerification.bindQuestion,
       reactToMessage: reactions.react,
       proactivity: proactivity.context,

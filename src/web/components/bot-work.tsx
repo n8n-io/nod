@@ -103,7 +103,9 @@ function scheduleTiming(schedule: Schedule, dateFormat: ReturnType<typeof useDat
         ? scheduleDate(schedule.runAt, schedule.timeZone, dateFormat)
         : 'One time'
       : scheduleLabel(schedule.cron ?? '', dateFormat);
-  return schedule.enabled ? timing : `Paused · ${timing}`;
+  return [!schedule.enabled && 'Paused', schedule.needsInstruction && 'Review instruction', timing]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function EmptyCard({

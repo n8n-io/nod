@@ -1546,17 +1546,18 @@ test('Telegram voice, contact and location replies still send when the message t
 
 test('WhatsApp keeps a linked device through outages and stops after repeated 405s', async (t) => {
   type Factory = NonNullable<Parameters<typeof createWhatsAppLinkedTransport>[0]['createSocket']>;
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   };
-  const start = async (saved: Map<string, string>) => {
-    const events = new EventEmitter();
+  const start = async (saved: Map<string, string>, failSave = false) => {
+    let events: EventEmitter;
     const transport = createWhatsAppLinkedTransport({
       store: {
         open: async () => ({
           get: async (slot) => saved.get(slot),
           set: async (entries) => {
+            if (failSave && saved.has('creds')) throw new Error('Device store full');
             for (const [slot, value] of Object.entries(entries))
               if (value === null) saved.delete(slot);
               else saved.set(slot, value);
@@ -1565,11 +1566,23 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
           close: async () => {},
         }),
       },
-      createSocket: () => ({ ev: events, end: () => {} }) as unknown as ReturnType<Factory>,
+      createSocket: () => {
+        events = new EventEmitter();
+        return {
+          ev: events,
+          end: () => {},
+          logout: async () => {},
+        } as unknown as ReturnType<Factory>;
+      },
     });
     t.after(() => transport.close());
     await transport.pairing!();
-    return { transport, events };
+    return {
+      transport,
+      get events() {
+        return events;
+      },
+    };
   };
   const fiveMinutes = async () => {
     t.mock.timers.tick(5 * 60_000);
@@ -1593,11 +1606,105 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
     me: { id: '12025550102:1@s.whatsapp.net', name: 'Fixture' },
   });
   scanned.events.emit('connection.update', { isNewLogin: true });
+  const afterScan = await scanned.transport.pairing!();
+  assert.equal(await scanned.transport.cancelPairing!(afterScan.pairingId!), false);
+  const linking = scanned.events;
+  const restart = {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 515 } } },
+  };
+  linking.emit('connection.update', restart);
   await settle();
+  assert.notEqual(scanned.events, linking);
+  assert.equal((await scanned.transport.pairing!()).state, 'connecting');
+  assert.equal(scanned.transport.channels[0].error, undefined);
+  assert.equal(await scanned.transport.cancelPairing!(afterScan.pairingId!), false);
+  const second = scanned.events;
+  second.emit('connection.update', restart);
+  await settle();
+  assert.equal(scanned.events, second);
+  await fiveMinutes();
+  assert.notEqual(scanned.events, second);
+  let connected = 0;
+  scanned.transport.onInput!(() => connected++);
+  scanned.events.emit('connection.update', { connection: 'open' });
+  assert.equal(connected, 1);
   await fiveMinutes();
   assert.notEqual((await scanned.transport.pairing!()).state, 'expired');
   assert.match(saved.get('creds') ?? '', /12025550102/);
   await scanned.transport.close();
+
+  const full = await start(new Map(), true);
+  const first = full.events;
+  first.emit('creds.update', { me: { id: '12025550102:1@s.whatsapp.net' } });
+  first.emit('connection.update', restart);
+  await settle();
+  await fiveMinutes();
+  assert.equal(full.events, first);
+  assert.equal((await full.transport.pairing!()).state, 'failed');
+  await full.transport.close();
+
+  const linked = await start(saved);
+  const original = linked.events;
+  const serverError = {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 500 } } },
+  };
+  linked.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await linked.transport.pairing!()).state, 'connected');
+  linked.events.emit('connection.update', serverError);
+  original.emit('connection.update', { connection: 'open' });
+  original.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 401 } } },
+  });
+  assert.equal((await linked.transport.pairing!()).state, 'disconnected');
+  assert.equal(linked.transport.channels[0].available, false);
+  await fiveMinutes();
+  assert.notEqual(linked.events, original);
+  assert.equal((await linked.transport.pairing!()).state, 'connecting');
+  linked.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await linked.transport.pairing!()).state, 'connected');
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  linked.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  const rejected = await linked.transport.pairing!();
+  assert.equal(rejected.state, 'failed');
+  assert.match(rejected.error ?? '', /500/);
+  assert.match(saved.get('creds') ?? '', /12025550102/);
+  await linked.transport.close();
+
+  const savedLink = await start(saved);
+  const firstSocket = savedLink.events;
+  savedLink.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(savedLink.events, firstSocket);
+  savedLink.events.emit('connection.update', { connection: 'open' });
+  assert.equal((await savedLink.transport.pairing!()).state, 'connected');
+  await fiveMinutes();
+  savedLink.events.emit('connection.update', {
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 408 } } },
+  });
+  await fiveMinutes();
+  const laterSocket = savedLink.events;
+  savedLink.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.notEqual(savedLink.events, laterSocket);
+  assert.equal((await savedLink.transport.pairing!()).state, 'connecting');
+  await savedLink.transport.close();
+
+  const unstable = await start(saved);
+  unstable.events.emit('connection.update', { connection: 'open' });
+  unstable.events.emit('connection.update', serverError);
+  t.mock.timers.tick(1000);
+  await settle();
+  unstable.events.emit('connection.update', { connection: 'open' });
+  unstable.events.emit('connection.update', serverError);
+  await fiveMinutes();
+  assert.equal((await unstable.transport.pairing!()).state, 'failed');
+  await unstable.transport.close();
 
   const restarted = await start(saved);
   restarted.events.emit('connection.update', {

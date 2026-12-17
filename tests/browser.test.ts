@@ -3382,16 +3382,31 @@ describe('native browser controls', { concurrency: 3 }, () => {
       const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
       let oauthStep2User = '';
       let oauthCompleted = '';
+      let starts = 0;
+      let imageTimedOut = false;
       const directory = await mkdtemp(join(tmpdir(), 'nod-one-browser-native-'));
       const server = createHttpServer((request, response) => {
         const signedIn = /(?:^|; )account=owner(?:;|$)/.test(request.headers.cookie ?? '');
         response.setHeader('content-type', 'text/html');
+        if (request.url === '/redirect') {
+          starts++;
+          response.writeHead(302, { location: '/sign-in' });
+          return response.end();
+        }
+        if (request.url === '/slow-image') {
+          const timer = setTimeout(() => {
+            imageTimedOut = true;
+            response.end();
+          }, 5000);
+          response.once('close', () => clearTimeout(timer));
+          return;
+        }
         if (request.url === '/sign-in') {
           response.setHeader(
             'set-cookie',
             'account=owner; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax',
           );
-          return response.end('<h1>Welcome</h1>');
+          return response.end('<h1>Welcome</h1><img src="/slow-image">');
         }
         if (request.url === '/login')
           return response.end(
@@ -3501,7 +3516,11 @@ describe('native browser controls', { concurrency: 3 }, () => {
         assert.fail('The browser did not reach the expected state.');
       };
       try {
-        await computer.act('a', { action: 'open', url: `${origin}/sign-in` });
+        const signIn = await computer.act('a', { action: 'open', url: `${origin}/redirect` });
+        assert.equal(signIn.url, `${origin}/sign-in`);
+        assert.match(signIn.text, /Welcome/);
+        assert.equal(imageTimedOut, false);
+        assert.equal(starts, 1);
         for (const id of ids) await computer.act(id, { action: 'open', url: `${origin}/${id}` });
         for (const id of ids) assert.match((await page(id)).text, new RegExp(`${id} signed in`));
         const opened = await browserPages();
@@ -6210,7 +6229,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         'Event', 'KeyboardEvent', 'CustomEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
         globalThis[name] = dom.window[name];
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
-      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      window.matchMedia = query => ({ matches: query === '(any-pointer: coarse)', addEventListener() {}, removeEventListener() {} });
       HTMLElement.prototype.scrollIntoView = () => {};
       URL.createObjectURL = () => 'blob:synthetic-browser-frame';
       URL.revokeObjectURL = () => {};
@@ -6315,7 +6334,60 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await press('mousedown', 0, 185);
         await press('mouseup', 0, 100);
         assert.deepEqual(received, []);
+        const click = (pointerType, clientX) => act(async () => frame.dispatchEvent(new dom.window.PointerEvent('click', {
+          pointerType, bubbles: true, clientX, clientY: 50,
+        })));
+        await click('touch', 185);
+        assert.equal(document.activeElement, screen);
         frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+        await click('mouse', 50);
+        assert.equal(document.activeElement, screen);
+        const input = screen.querySelector('textarea');
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('touch', 50);
+        assert.equal(document.activeElement === input, true);
+        await act(async () => {
+          input.value = 'fixture';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [
+          { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'text', text: 'fixture' },
+        ]);
+        received.length = 0;
+        await act(async () => {
+          input.value = 'fixtureni';
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        assert.deepEqual(received, []);
+        await act(async () => {
+          input.value = 'fixture你';
+          input.dispatchEvent(new dom.window.CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [{ type: 'text', text: '你' }]);
+        received.length = 0;
+        await act(async () => {
+          input.value += 'hello';
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        assert.deepEqual(received, []);
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('touch', 50);
+        assert.deepEqual(received.map(item => item.text || item.event), ['hello', 'down', 'up']);
+        assert.equal(input.value, '');
+        received.length = 0;
+        const primary = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+        await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true, ...primary })));
+        assert.deepEqual(received, [{ type: 'key', key: 'Control+a' }]);
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('mouse', 50);
+        assert.equal(document.activeElement === screen, true);
+        received.length = 0;
         let dispatchingKey = false;
         const key = async (key, options = {}, sameTask) => {
           const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
@@ -6504,6 +6576,35 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(clipboardWrites, []);
         assert.equal(clipboardText, 'Existing clipboard');
         copyRequestFails = false;
+        window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+        await act(async () => root.render(createElement(BrowserHandoff, { key: 'desktop', turnId: 'desktop' })));
+        const desktopFrame = document.querySelector('.browser-handoff-screen img');
+        Object.defineProperty(desktopFrame, 'naturalWidth', { value: 100 });
+        Object.defineProperty(desktopFrame, 'naturalHeight', { value: 100 });
+        desktopFrame.getBoundingClientRect = frame.getBoundingClientRect;
+        await act(async () => desktopFrame.dispatchEvent(new Event('load')));
+        received.length = 0;
+        await act(async () => desktopFrame.dispatchEvent(new dom.window.PointerEvent('click', {
+          pointerType: 'mouse', bubbles: true, clientX: 50, clientY: 50,
+        })));
+        const field = document.activeElement;
+        assert.equal(field.tagName, 'TEXTAREA');
+        await act(async () => {
+          field.value = '你';
+          field.dispatchEvent(new dom.window.CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+          field.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [{ type: 'text', text: '你' }]);
+        assert.equal(field.value, '');
+        received.length = 0;
+        await act(async () => {
+          for (const init of [
+            { key: 'Enter', keyCode: 229 }, { key: 'Enter', ctrlKey: true },
+            { key: 'ArrowLeft', metaKey: true }, { key: 'Enter', altKey: true },
+            { key: 'Backspace', isComposing: true }, { key: 'Backspace' },
+          ]) field.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        });
+        assert.deepEqual(received, [{ type: 'key', key: 'Backspace' }]);
         copiedText = 'Stale selected text';
         let releaseClosedCopy;
         copyResponseGate = new Promise(resolve => { releaseClosedCopy = resolve; });

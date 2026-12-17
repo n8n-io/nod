@@ -1629,6 +1629,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           ? await pendingTelegramInteraction(pool, row.message_id)
           : undefined;
       const post = (database: Pool | PoolClient) => {
+        if (channels.find((channel) => channel.id === row.provider)?.available === false)
+          return null;
         const input = {
           ...(target
             ? {
@@ -1705,6 +1707,14 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         : (await currentMessage(row, claimId, 'sending')) && !closed && !replacing && permitted(row)
           ? await post(pool)
           : undefined;
+      if (sent === null && !postStarted) {
+        await pool.query(
+          `UPDATE channel_outbox SET state='pending',claim_id=NULL,updated_at=now()
+           WHERE message_id=$1 AND claim_id=$2 AND state='sending'`,
+          [row.message_id, claimId],
+        );
+        return true;
+      }
       if (!sent) {
         await block('message_changed', 'sending');
         return true;

@@ -46,7 +46,7 @@ import {
   serverToken,
   setupResource,
 } from './settings.mjs';
-import { createDesktopAnalytics } from './analytics.mjs';
+import { createDesktopAnalytics, observeMainRenderer } from './analytics.mjs';
 import {
   assistantNotificationPreview,
   createReadinessNotice,
@@ -285,7 +285,10 @@ let engineFocusRequested = false;
 let resumeWindow;
 let resumePort;
 let pendingFeedback = false;
+let unacknowledgedFeedback;
 let startupFeedbackOpen = false;
+let resumeChatAfterFeedback;
+let feedbackOpeningObserved = false;
 let engine;
 let engineFailure;
 let welcomePassed = false;
@@ -398,6 +401,7 @@ let zoomPersistence = Promise.resolve();
 let downloadShown = false;
 let bounceWhenReady = false;
 const pendingRenderers = new Map();
+const stalledRenderers = new WeakMap();
 const launchWindowMs = 30_000;
 let appPreferences = createAppPreferencesStore(join(profileRoot, 'preferences.json'), {
   request: (path, options) => engineRequest(path, options),
@@ -547,6 +551,10 @@ const lifecycle = createDesktopLifecycle({
         }
       : { environment: value.environment };
     runtimeFailureFacts = value.error ? startupErrorFacts(value.error) : undefined;
+    wslStartFailure =
+      value.error?.code === 'NOD_WSL_REQUIRED'
+        ? bounded(value.error.wslReason || value.error.message)
+        : undefined;
     sendComputerState();
     captureWslFailure();
     preloadPendingUpdate();
@@ -612,22 +620,31 @@ const showWslRestart = () =>
     'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
   );
 
-const wslHypervisorMissing = () =>
-  (status.runtime?.phase === 'error' ? status.runtime.failure : status.failure)?.wslCode ===
-  'HCS_E_HYPERV_NOT_INSTALLED';
-
-const showWslHypervisorMissing = () =>
-  showWslStep(
-    'WSL is installed, but Windows can’t start its virtual machine on this PC (HCS_E_HYPERV_NOT_INSTALLED), so installing WSL again won’t help. Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
-  );
-
 let wslInstalledBeforeBoot = false;
+let wslStartFailure;
+
+const wslRecoverySteps = {
+  HCS_E_HYPERV_NOT_INSTALLED:
+    'Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
+  HCS_E_SERVICE_NOT_AVAILABLE:
+    'Select Try again. If it still fails, check that Virtual Machine Platform is on and Windows can start the Hyper-V Host Compute Service (vmcompute).',
+};
+
+function showWslRecovery() {
+  if (!wslStartFailure || quitting) return;
+  const code = runtimeFailureFacts?.wslCode;
+  const steps = wslRecoverySteps[code];
+  const guidance = steps
+    ? `WSL is installed, but Windows can’t start its virtual machine (${code}). ${steps}`
+    : 'WSL setup finished, but Nod still can’t start WSL after the restart. Run wsl.exe --status in a terminal and check for updates with wsl.exe --update.';
+  showWslStep(`${guidance} ${wslStartFailure}`, !steps);
+}
 
 async function installWslOnce() {
   if (process.platform !== 'win32' || remoteConnection || quitting) return;
   if (!welcomePassed && !onboardingCompleted) return;
   if (wslInstalled) return showWslRestart();
-  if (wslInstalledBeforeBoot && wslHypervisorMissing()) return showWslHypervisorMissing();
+  if (wslInstalledBeforeBoot) return showWslRecovery();
   if (wslInstall) return;
   wslInstall = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
@@ -637,7 +654,7 @@ async function installWslOnce() {
     }
     if (marker?.installedAt && !marker.readyAt) {
       wslInstalledBeforeBoot = true;
-      if (wslHypervisorMissing()) return showWslHypervisorMissing();
+      return showWslRecovery();
     }
     if (marker) return;
     await installWslWith('automatic');
@@ -709,7 +726,8 @@ function remindWslOnce() {
   if (!window) return;
   wslReminder = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
-    if (!marker || marker.trigger || marker.readyAt || marker.remindedAt) return;
+    if (!marker || marker.trigger || marker.installedAt || marker.readyAt || marker.remindedAt)
+      return;
     await writeFile(
       wslInstallMarker(),
       JSON.stringify({ ...marker, remindedAt: new Date().toISOString() }),
@@ -744,6 +762,7 @@ function reportWslReady() {
     wslReadyReport
   )
     return;
+  wslInstalledBeforeBoot = false;
   wslReadyReport = (async () => {
     const marker = await readWslInstall();
     if (marker.readyAt || !wslTriggers.includes(marker.trigger)) return;
@@ -1448,19 +1467,21 @@ function waitForRenderer(window, present, onFailure) {
     }).catch(() => {});
     onFailure(reason);
   };
-  let stalledAt;
   window.on('unresponsive', () => {
-    if (quitting || stalledAt !== undefined) return;
-    stalledAt = Date.now();
+    if (quitting || stalledRenderers.has(window)) return;
+    stalledRenderers.set(window, Date.now());
+    if (window === engineWindow && (pendingFeedback || unacknowledgedFeedback === window))
+      showStartupFeedback();
     void writeDiagnostic(`${name} window stopped responding.`, {
       event: 'renderer_unresponsive',
       phase: status.phase,
     }).catch(() => {});
   });
   window.on('responsive', () => {
+    const stalledAt = stalledRenderers.get(window);
     if (quitting || stalledAt === undefined) return;
     const durationMs = Date.now() - stalledAt;
-    stalledAt = undefined;
+    stalledRenderers.delete(window);
     void writeDiagnostic(`${name} window responded again after ${durationMs} ms.`, {
       event: 'renderer_responsive',
       durationMs,
@@ -1591,6 +1612,7 @@ function showSettings(section = 'general', loading = false) {
       connectionSettingsOpen = false;
       onboardingSetupOpen = false;
       startupFeedbackOpen = false;
+      resumeChatAfterFeedback = undefined;
     }
   });
   void window
@@ -1699,26 +1721,9 @@ function showEngine({ focus = true } = {}) {
     window,
     () => {
       if (quitting || window.isDestroyed()) return;
-      const startup = setupWindow;
-      if (startup && !startup.isDestroyed()) {
-        window.setBounds(startup.getNormalBounds());
-        const waiting = pendingRenderers.has(startup);
-        if (startup.isMinimized()) window.minimize();
-        else if (startup.isVisible() || waiting) {
-          if (startup.isFocused() || waiting) window.show();
-          else window.showInactive();
-          if (startup.isMaximized()) window.maximize();
-        }
-        startup.destroy();
-      } else if (!previousSetup || engineFocusRequested) {
-        if (focus || engineFocusRequested) window.show();
-        else window.showInactive();
-      }
-      deliverFeedbackRequest(window);
-      deliverAppLink(window);
-      void loaded.then(() => {
-        if (!quitting && !window.isDestroyed() && replayingProductOnboarding) showEngine();
-      });
+      if (!remoteConnection) observeMainRenderer(window, captureDesktopEvent);
+      if (startupFeedbackOpen) resumeChatAfterFeedback = presentChat;
+      else presentChat();
     },
     (reason) => {
       welcomeNavigation ||= initialWelcome;
@@ -1729,13 +1734,45 @@ function showEngine({ focus = true } = {}) {
         void showSettings('general', true);
     },
   );
+  function presentChat() {
+    const startup = setupWindow;
+    if (startup && !startup.isDestroyed()) {
+      window.setBounds(startup.getNormalBounds());
+      const waiting = pendingRenderers.has(startup);
+      if (startup.isMinimized()) window.minimize();
+      else if (startup.isVisible() || waiting) {
+        if (startup.isFocused() || waiting) window.show();
+        else window.showInactive();
+        if (startup.isMaximized()) window.maximize();
+      }
+      startup.destroy();
+    } else if (!previousSetup || engineFocusRequested) {
+      if (focus || engineFocusRequested) window.show();
+      else window.showInactive();
+    }
+    deliverFeedbackRequest(window);
+    deliverAppLink(window);
+    void loaded.then(() => {
+      if (!quitting && !window.isDestroyed() && replayingProductOnboarding) showEngine();
+    });
+  }
   window.webContents.on('did-finish-load', () => {
     deliverFeedbackRequest(window);
     deliverAppLink(window);
   });
+  window.webContents.on('ipc-message', (event, channel) => {
+    if (
+      channel === 'nod:feedback:opened' &&
+      event.senderFrame === window.webContents.mainFrame &&
+      unacknowledgedFeedback === window
+    )
+      unacknowledgedFeedback = undefined;
+  });
   engineWindow.on('closed', () => {
     pendingRenderers.delete(window);
     engineWindows.delete(window);
+    if (unacknowledgedFeedback === window) unacknowledgedFeedback = undefined;
+    if (resumeChatAfterFeedback === presentChat) resumeChatAfterFeedback = undefined;
     if (engineWindow === window) engineWindow = undefined;
   });
   const destination = nativePreferencesPending
@@ -1750,21 +1787,32 @@ function showEngine({ focus = true } = {}) {
   const loaded = window.loadURL(destination).catch(failed);
 }
 
+function showStartupFeedback() {
+  if (quitting) return;
+  pendingFeedback = false;
+  unacknowledgedFeedback = undefined;
+  const opening = !startupFeedbackOpen;
+  if (opening) feedbackOpeningObserved = false;
+  startupFeedbackOpen = true;
+  const loaded = showSettings('general', true);
+  const window = setupWindow;
+  void loaded.then(() => {
+    if (opening && startupFeedbackOpen && window === setupWindow && !window.isDestroyed())
+      window.webContents.send('nod:startup-feedback:open');
+  });
+}
+
 function showFeedback() {
   if (quitting) return;
   if (
+    startupFeedbackOpen ||
+    stalledRenderers.has(engineWindow) ||
     !enginePreferencesReady ||
     status.phase === 'error' ||
     status.windowError ||
     status.runtime?.phase === 'error'
-  ) {
-    startupFeedbackOpen = true;
-    void showSettings('general', true).then(() => {
-      if (startupFeedbackOpen && setupWindow && !setupWindow.isDestroyed())
-        setupWindow.webContents.send('nod:startup-feedback:open');
-    });
-    return;
-  }
+  )
+    return showStartupFeedback();
   pendingFeedback = true;
   showEngine();
 }
@@ -1792,6 +1840,7 @@ function deliverFeedbackRequest(window) {
   )
     return;
   pendingFeedback = false;
+  unacknowledgedFeedback = window;
   window.webContents.send('nod:feedback:open');
 }
 
@@ -3023,7 +3072,10 @@ function refreshTray() {
     { type: 'separator' },
     { label: 'Open Nod', click: showEngine },
     { label: 'Settings…', click: () => showSettings() },
-    { label: 'Report bug…', click: showFeedback },
+    {
+      label: 'Report bug…',
+      click: process.platform === 'win32' ? showStartupFeedback : showFeedback,
+    },
     {
       label: updateMenuLabel(),
       enabled: Boolean(updates) && !checkingUpdates && !macInstallerBusy,
@@ -4402,7 +4454,17 @@ else {
       ipcMain.handle('nod:startup-feedback:close', (event) => {
         allowSetup(event);
         startupFeedbackOpen = false;
-        if (enginePreferencesReady && status.phase === 'ready') showEngine();
+        if (resumeChatAfterFeedback) return resumeChatAfterFeedback();
+        if (enginePreferencesReady && status.phase === 'ready') {
+          if (
+            engineWindow &&
+            !pendingRenderers.has(engineWindow) &&
+            !connectionSettingsOpen &&
+            !onboardingSetupOpen
+          )
+            setupWindow.destroy();
+          showEngine();
+        }
       });
       ipcMain.handle('nod:startup-feedback:action', (event, action, input) => {
         allowSetup(event);
@@ -4411,6 +4473,10 @@ else {
           !['context', 'review', 'send', 'status', 'repair', 'recover'].includes(action)
         )
           throw new Error('This report action is unavailable.');
+        if (action === 'context' && !remoteConnection && !feedbackOpeningObserved) {
+          feedbackOpeningObserved = true;
+          captureDesktopEvent('independent_feedback_opened', {});
+        }
         return (async () => {
           if (action === 'review') {
             await startupFeedback.request('snapshot', {

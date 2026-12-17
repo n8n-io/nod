@@ -42,6 +42,7 @@ import {
   findRuntimeAssets,
   installRuntimeArchive,
   openRuntimeAssets,
+  resumableDownload,
   runtimeCacheDirectory,
   seedRuntimeCache,
 } from '../runtime/assets.mjs';
@@ -2914,6 +2915,8 @@ test('runtime download keeps a slow connection going and resumes its saved bytes
       assert.ok(saved.includes(partial));
       assert.ok(saved.every((name) => [partial, stalled.release.id].includes(name)));
       assert.equal(await findRuntimeAssets(stalled), undefined);
+      if (server !== 'resumes')
+        await writeFile(join(stalled.cacheRoot, partial), Buffer.alloc(half));
       const ranges = [];
       const resumed = await openRuntimeAssets({
         ...stalled,
@@ -3102,6 +3105,78 @@ test('a saved archive still needs every file hash to pass before the runtime is 
   assert.equal(await findRuntimeAssets(options), undefined);
   await assert.rejects(stat(join(assets.root, '.ready.json')), { code: 'ENOENT' });
   await assert.rejects(stat(join(assets.root, options.release.files[1].path)), { code: 'ENOENT' });
+});
+
+test('a resumed download saves the response while extraction waits for the disk', async (t) => {
+  const options = await fixture(t);
+  const saved = Buffer.alloc(1024 * 1024, 1);
+  const tail = Buffer.from('end');
+  const path = join(options.cacheRoot, 'incomplete');
+  await mkdir(options.cacheRoot);
+  await writeFile(path, saved);
+  const bytes = saved.length + tail.length;
+  const { stream } = await resumableDownload(
+    'https://runtime.example.invalid/fixture.tar.gz',
+    path,
+    {
+      bytes,
+      fetch: async () =>
+        new Response(tail, {
+          status: 206,
+          headers: { 'content-range': `bytes ${saved.length}-${bytes - 1}/${bytes}` },
+        }),
+    },
+  );
+  const chunks = [];
+  for await (const chunk of stream({ signal: t.signal })) {
+    if (!chunks.length) {
+      for (let i = 0; i < 100 && (await stat(path)).size < bytes; i++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal((await stat(path)).size, bytes);
+    }
+    chunks.push(chunk);
+  }
+  assert.deepEqual(Buffer.concat(chunks), Buffer.concat([saved, tail]));
+});
+
+test('a runtime download discards a corrupt prefix when decoding fails during a resume', async (t) => {
+  for (const prefix of [1024 * 1024, 16]) {
+    const options = await fixture(t);
+    const archive = options.release.archive;
+    archive.bytes += prefix;
+    const partial = join(
+      options.cacheRoot,
+      `${options.release.id}.${archive.sha256.slice(0, 12)}.download`,
+    );
+    await mkdir(options.cacheRoot);
+    await writeFile(partial, Buffer.alloc(prefix));
+    let cancelled = false;
+    const download = await openRuntimeAssets({
+      ...options,
+      downloadUrl: 'https://runtime.example.invalid/fixture.tar.gz',
+      stallTimeout: 1000,
+      fetch: async (url, { headers, signal }) => {
+        assert.equal(headers.range, `bytes=${prefix}-`);
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              signal.addEventListener('abort', () => controller.error(signal.reason));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          {
+            status: 206,
+            headers: { 'content-range': `bytes ${prefix}-${archive.bytes - 1}/${archive.bytes}` },
+          },
+        );
+      },
+    });
+    await assert.rejects(download.done, (error) => error.cause?.code === 'Z_DATA_ERROR');
+    assert.equal(cancelled, true);
+    await assert.rejects(stat(partial), { code: 'ENOENT' });
+  }
 });
 
 test('a short saved download survives an offline lookup and resumes only on an explicit retry', async (t) => {
@@ -4887,11 +4962,19 @@ test('runtime networks parse docker output that arrives with WSL diagnostics', a
     `process.stderr.write(Buffer.from(${JSON.stringify(warning)}));\nprocess.stdout.write(${JSON.stringify(JSON.stringify([network]))});`,
   );
   const runDocker = (args, extra = {}) => execute(process.execPath, [docker, ...args], extra);
-  await ensureNetwork(runDocker, {
-    name: 'nod-control-fixture',
-    subnet: '172.30.1.0/24',
-    bridge: 'nod-control',
-  });
+  const expected = { name: 'nod-control-fixture', subnet: '172.30.1.0/24', bridge: 'nod-control' };
+  await ensureNetwork(runDocker, expected);
+  await writeFile(
+    docker,
+    `process.stderr.write(Buffer.concat([Buffer.from(${JSON.stringify(warning)}), Buffer.from("Error response from daemon: network nod-control-fixture not found")])); process.exitCode = 1;`,
+  );
+  const calls = [];
+  await ensureNetwork(async (args) => {
+    calls.push(args[1]);
+    if (calls.length === 1) return runDocker(args);
+    return JSON.stringify([network]);
+  }, expected);
+  assert.deepEqual(calls, ['inspect', 'create', 'inspect']);
 });
 
 test('runtime networks reject isolation drift before any workload can start', async () => {
@@ -4924,6 +5007,44 @@ test('runtime networks reject isolation drift before any workload can start', as
     await assert.rejects(ensureNetwork(async () => JSON.stringify([drifted]), expected));
   }
   await ensureNetwork(async () => JSON.stringify([network]), expected);
+  const inspections = [
+    ['network', 'inspect', expected.name],
+    ['network', 'inspect', '--format', '[{{json .}}]', expected.name],
+  ];
+  for (const partial of ['', '[{"Driver":', '[]']) {
+    const calls = [];
+    await ensureNetwork(async (args) => {
+      calls.push(args);
+      return args.includes('--format') ? JSON.stringify([network]) : partial;
+    }, expected);
+    assert.deepEqual(calls, inspections);
+  }
+  const calls = [];
+  await assert.rejects(
+    ensureNetwork(async (args) => {
+      calls.push(args);
+      return '[{';
+    }, expected),
+  );
+  assert.deepEqual(calls, inspections);
+  calls.length = 0;
+  await assert.rejects(
+    ensureNetwork(async (args) => {
+      calls.push(args);
+      throw new Error('Docker is unavailable.');
+    }, expected),
+    /Docker is unavailable/,
+  );
+  assert.deepEqual(calls, [['network', 'inspect', expected.name]]);
+  calls.length = 0;
+  await ensureNetwork(async (args) => {
+    calls.push(args[1]);
+    if (calls.length === 1)
+      throw new Error('Error response from daemon: network ' + expected.name + ' not found');
+    if (calls.length === 3) return '[{';
+    return JSON.stringify([network]);
+  }, expected);
+  assert.deepEqual(calls, ['inspect', 'create', 'inspect', 'inspect']);
 });
 
 test('runtime replaces owned containers even with unchanged images and retains their data volumes', async () => {
@@ -4951,13 +5072,17 @@ test('runtime replaces owned containers even with unchanged images and retains t
   await replaceContainer(
     async (command) => {
       calls.push(command);
+      if (calls.length === 1) return '[{';
       return command[1] === 'inspect' ? JSON.stringify([current]) : '';
     },
     name,
     image,
     args,
   );
-  assert.equal(calls.at(-1)[0], 'run');
+  assert.deepEqual(
+    calls.map(([action]) => action),
+    ['container', 'container', 'stop', 'rm', 'run'],
+  );
   assert.ok(calls.at(-1).includes('nod-workspace-synthetic:/workspace'));
   for (const changed of [
     { ...current, Config: { Labels: {} } },
@@ -5218,6 +5343,13 @@ if (args[0] === '--import') {
   } else {
     state.registered = state.ready = [args[1]];
     state.imported = args[2];
+    state.importSource = args[3];
+    if (state.blockCleanup) {
+      const { unlinkSync, mkdirSync } = require('node:fs');
+      unlinkSync(args[3]);
+      mkdirSync(args[3]);
+    }
+    state.staging = JSON.parse(readFileSync(${JSON.stringify(join(profile, 'desktop-runtime', 'state.json'))}, 'utf8')).staging;
     writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic computer disk');
   }
 }
@@ -5308,6 +5440,7 @@ process.exit(code);
       assert.equal(error.wslCode, 'HCS_E_SERVICE_NOT_AVAILABLE');
       assert.match(error.message, /HCS_E_SERVICE_NOT_AVAILABLE/);
       assert.match(error.message, /une fonctionnalité requise n’est pas installée/);
+      assert.match(error.wslReason, /une fonctionnalité requise n’est pas installée/);
       assert.equal(error.message.includes('\0'), false);
       return true;
     });
@@ -5332,17 +5465,24 @@ process.exit(code);
     await writeFile(join(occupied, 'ext4.vhdx'), 'synthetic existing computer');
     await wsl({ ready: [], registered: [], broken: false });
     const space = 2 * 1024 ** 3 + expanded.length + 4;
+    const interrupted = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
+    const neighbor = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
+    await writeFile(join(interrupted, 'guest.tar'), expanded);
+    await writeFile(join(neighbor, 'guest.tar'), 'unrelated');
+    await writeFile(configPath, JSON.stringify({ ...(await saved()), staging: interrupted }));
     await assert.rejects(
       prepare(elsewhere, async () => ({ bavail: space, bsize: 1, dev: 1 })),
       { code: 'NOD_COMPUTER_STORAGE_FULL', step: 'assets' },
     );
+    await assert.rejects(stat(interrupted), { code: 'ENOENT' });
+    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
     assert.equal(downloads, 1);
     assert.ok(!(await wsl()).some((call) => call.startsWith('--import')));
     assert.equal(sha256(await readFile(kept)), sha256(archive));
     await wsl({ ready: [distribution], registered: [distribution], broken: false });
     await assert.rejects(
       prepare(elsewhere, async (path) => ({
-        bavail: space,
+        bavail: path === dirname(configPath) ? space - expanded.length : space + expanded.length,
         bsize: 1,
         dev: path === dirname(configPath) ? 1 : 2,
       })),
@@ -5366,7 +5506,15 @@ process.exit(code);
     assert.equal((await saved()).initializing, false);
     await assert.rejects(stat(failedComputer), { code: 'ENOENT' });
     await assert.rejects(stat(kept), { code: 'ENOENT' });
-    const computer = JSON.parse(await readFile(statePath, 'utf8')).imported;
+    const {
+      imported: computer,
+      importSource,
+      staging,
+    } = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(staging, dirname(importSource));
+    assert.equal((await saved()).staging, undefined);
+    assert.equal(dirname(dirname(importSource)), elsewhere);
+    await assert.rejects(stat(dirname(importSource)), { code: 'ENOENT' });
     assert.notEqual(computer, occupied);
     assert.equal(dirname(computer), elsewhere);
     assert.equal(
@@ -5385,6 +5533,36 @@ process.exit(code);
     assert.equal((await saved()).computerPath, computer);
     assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
     const original = await readFile(configPath, 'utf8');
+    await writeFile(configPath, JSON.stringify({ ...JSON.parse(original), guest: '1'.repeat(64) }));
+    await wsl({});
+    await assert.rejects(
+      prepare(undefined, async (path) => ({
+        bavail: path === computer ? 0 : 4 * space,
+        bsize: 1,
+        dev: path === computer ? 2 : 1,
+      })),
+      { step: 'assets' },
+    );
+    assert.equal(
+      (await wsl()).some((call) => call.startsWith('--distribution')),
+      false,
+    );
+    assert.equal((await saved()).computerPath, computer);
+    await writeFile(configPath, original);
+    await wsl({ ready: [], registered: [], blockCleanup: true });
+    await rm(configPath);
+    await assert.rejects(prepare(), { step: 'import' });
+    const imported = await saved();
+    assert.equal(imported.initializing, false);
+    const blocked = JSON.parse(await readFile(statePath, 'utf8')).importSource;
+    await rm(blocked, { recursive: true });
+    await wsl({ blockCleanup: false });
+    await assert.rejects(prepare(), { step: 'start', exitCode: 7 });
+    assert.equal((await saved()).computerPath, imported.computerPath);
+    assert.equal(
+      (await wsl()).some((call) => call.startsWith('--unregister')),
+      false,
+    );
     const { initializing, ...legacy } = JSON.parse(original);
     const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
     for (const scenario of [
@@ -5479,17 +5657,32 @@ process.exit(code);
     await assert.rejects(removeWindowsComputer(profile));
     assert.deepEqual(
       (await readdir(elsewhere)).sort(),
-      [distribution, relative(elsewhere, computer), 'keep.txt'].sort(),
+      [
+        distribution,
+        relative(elsewhere, computer),
+        relative(elsewhere, neighbor),
+        'keep.txt',
+      ].sort(),
     );
     await wsl({ offline: false });
     await removeWindowsComputer(profile);
-    assert.deepEqual((await readdir(elsewhere)).sort(), [distribution, 'keep.txt'].sort());
+    assert.deepEqual(
+      (await readdir(elsewhere)).sort(),
+      [distribution, relative(elsewhere, neighbor), 'keep.txt'].sort(),
+    );
+    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
     assert.deepEqual(await readdir(occupied), ['ext4.vhdx']);
     assert.equal(
       await readFile(join(occupied, 'ext4.vhdx'), 'utf8'),
       'synthetic existing computer',
     );
     await rm(configPath);
+    await wsl({ ready: [], registered: [], broken: 'ERROR_DISK_FULL' });
+    await assert.rejects(prepare(elsewhere), {
+      step: 'import',
+      wslCode: 'ERROR_DISK_FULL',
+      code: 'NOD_COMPUTER_STORAGE_FULL',
+    });
     let failedPath;
     for (const code of [
       'ERROR_FILE_EXISTS',
@@ -5719,7 +5912,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         }
         if (args[0] === 'rm') for (const name of args.slice(1)) created.delete(name);
         if (args[0] === 'container' && args[1] === 'inspect') {
-          if (!created.has(args[2])) throw new Error('Absent fixture container');
+          if (!created.has(args[2])) throw new Error('Error: No such container: ' + args[2]);
           return JSON.stringify([
             {
               Id: args[2],
