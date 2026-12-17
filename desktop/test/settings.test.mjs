@@ -643,6 +643,8 @@ async function runningDesktop(
     version = '0.0.0-test',
     argv = [],
     onBattery = () => false,
+    idleState = () => 'idle',
+    idleTime = () => 600,
     prompt = () => assert.fail('No restart prompt is needed.'),
     reveal = () => assert.fail('No file should be revealed.'),
     openExternal,
@@ -963,7 +965,11 @@ async function runningDesktop(
       }
     },
     clipboard: { writeText: (text) => clipboardText.push(text) },
-    powerMonitor: { isOnBatteryPower: () => onBattery() },
+    powerMonitor: {
+      isOnBatteryPower: () => onBattery(),
+      getSystemIdleState: (threshold) => idleState(threshold),
+      getSystemIdleTime: () => idleTime(),
+    },
     createSystemAwake: () => ({
       set: (hold) => systemHolds.push(hold),
       close: () => systemHolds.push('closed'),
@@ -5997,6 +6003,97 @@ test('a ready update installs by itself only when Nod is idle, closed and no run
   const resume = JSON.parse(await readFile(join(f.profileRoot, 'update-resume.json'), 'utf8'));
   assert.equal(resume.hidden, true);
   assert.equal(resume.version, '0.10.3');
+});
+
+test('idle auto-updates wait for system idle or screen lock and abort if the user returns during the check', async (t) => {
+  const installs = [];
+  let state = 'active';
+  let becomeActiveOnCheck = false;
+  const f = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/desktop/status'
+        ? Response.json({ running: [], next: null, channels: [] })
+        : Response.json({ ok: true }),
+    {
+      platform: 'win32',
+      allowStart: true,
+      idleState: () => state,
+      startWindowsInstall: async (options) => installs.push(options.relaunch),
+    },
+  );
+  t.after(() => f.close());
+  f.crash();
+  assert.equal((await f.prepare()).phase, 'ready');
+  const updater = {
+    ready: { version: '0.10.4' },
+    check: async () => {
+      if (becomeActiveOnCheck) state = 'active';
+      return updater.ready;
+    },
+    dispose: async () => {},
+  };
+  f.setUpdates(updater);
+  const idle = async () => {
+    await f.updateWhenIdle(await f.checkWaiting());
+  };
+  await idle();
+  assert.deepEqual(installs, []);
+  state = 'idle';
+  becomeActiveOnCheck = true;
+  await idle();
+  assert.deepEqual(installs, []);
+  state = 'locked';
+  becomeActiveOnCheck = false;
+  await idle();
+  assert.deepEqual(installs, [true]);
+});
+
+test('relaunching after an update reopens windows without stealing focus and handles hidden resumes without bounds', async (t) => {
+  const visible = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/session'
+        ? Response.json({ settings: { onboardingCompleted: true } })
+        : Response.json({ ok: true }),
+    {
+      platform: 'darwin',
+      initialState: 'upgrade',
+      allowStart: true,
+      updateResume: {
+        version: '0.10.4',
+        hidden: false,
+        bounds: { x: 120, y: 90, width: 1000, height: 700 },
+      },
+    },
+  );
+  t.after(() => visible.close());
+  await visible.launch();
+  await visible.settle();
+  assert.equal(visible.windows.length, 2);
+  assert.equal(visible.windows[0].inactiveShows, 1);
+  assert.ok(!visible.windows[0].isFocused());
+  assert.equal(visible.windows[1].inactiveShows, 1);
+  assert.ok(!visible.windows[1].isFocused());
+  assert.deepEqual(visible.windows[1].getBounds(), { x: 120, y: 90, width: 1000, height: 700 });
+
+  const hidden = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/session'
+        ? Response.json({ settings: { onboardingCompleted: true } })
+        : Response.json({ ok: true }),
+    {
+      platform: 'darwin',
+      initialState: 'upgrade',
+      allowStart: true,
+      updateResume: { version: '0.10.4', hidden: true },
+    },
+  );
+  t.after(() => hidden.close());
+  await hidden.launch();
+  await hidden.settle();
+  assert.equal(hidden.windows.length, 0);
 });
 
 async function fixture(t, platform = 'win32') {

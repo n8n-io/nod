@@ -337,6 +337,9 @@ let waitingTimer;
 let trayKey;
 let openedInBackground = false;
 let resumeHidden = false;
+let resumedFromUpdate = false;
+let screenLocked = false;
+const idleUpdateSeconds = 5 * 60;
 let engineRestarts = [];
 let connectionSettingsOpen = false;
 let onboardingSetupOpen = false;
@@ -1516,11 +1519,11 @@ function openingBounds(bounds) {
   };
 }
 
-function showSettings(section = 'general', loading = false) {
+function showSettings(section = 'general', loading = false, { focus = true } = {}) {
   if (quitting) return;
   void app.dock?.show();
   if (!loading && onboardingCompleted && (engine || remoteConnection) && status.phase === 'ready') {
-    showEngine();
+    showEngine({ focus });
     const window = engineWindow;
     if (!window || window.isDestroyed()) return;
     const open = () => {
@@ -1533,8 +1536,10 @@ function showSettings(section = 'general', loading = false) {
   if (setupWindow && !setupWindow.isDestroyed()) {
     const window = setupWindow;
     if (!pendingRenderers.has(window)) {
-      window.show();
-      window.focus();
+      if (focus) {
+        window.show();
+        window.focus();
+      } else window.showInactive();
     }
     return setupWindowLoaded.then(() => {
       if (window.isDestroyed()) return;
@@ -1570,7 +1575,8 @@ function showSettings(section = 'general', loading = false) {
     window,
     () => {
       if ((!quitting || status.phase === 'updating') && !window.isDestroyed()) {
-        window.show();
+        if (focus) window.show();
+        else window.showInactive();
         if (
           section === 'general' &&
           !onboardingCompleted &&
@@ -1741,7 +1747,7 @@ function showEngine({ focus = true } = {}) {
       const waiting = pendingRenderers.has(startup);
       if (startup.isMinimized()) window.minimize();
       else if (startup.isVisible() || waiting) {
-        if (startup.isFocused() || waiting) window.show();
+        if (startup.isFocused() || (waiting && focus)) window.show();
         else window.showInactive();
         if (startup.isMaximized()) window.maximize();
       }
@@ -2408,7 +2414,10 @@ async function startRemote(connection) {
     runtime: { phase: 'ready', message: 'Your server is ready.' },
   });
   synchronizeNotifications();
-  if (!openedInBackground || openWindow()) showEngine();
+  const backgroundResume = resumedFromUpdate;
+  resumedFromUpdate = false;
+  if (!openedInBackground || openWindow())
+    showEngine({ focus: !backgroundResume || foregroundWindow() });
   if (connected.analyticsAllowed && !testInstall)
     void analyticsConfiguration()
       .then((analytics) => {
@@ -2624,8 +2633,30 @@ async function showKeptOnNotice() {
   notification.show();
 }
 
+function userIdleForUpdate() {
+  if (screenLocked) return true;
+  try {
+    const state = powerMonitor.getSystemIdleState?.(idleUpdateSeconds);
+    if (state === 'idle' || state === 'locked') return true;
+    if (state === 'active') return false;
+  } catch {}
+  try {
+    const seconds = powerMonitor.getSystemIdleTime?.();
+    if (Number.isFinite(seconds)) return seconds >= idleUpdateSeconds;
+  } catch {}
+  return false;
+}
+
 async function updateWhenIdle(current) {
-  if (!updates?.ready || quitting || checkingUpdates || macInstallerBusy || openWindow()) return;
+  if (
+    !updates?.ready ||
+    quitting ||
+    checkingUpdates ||
+    macInstallerBusy ||
+    openWindow() ||
+    !userIdleForUpdate()
+  )
+    return;
   if (
     !remoteConnection &&
     (!current ||
@@ -2635,7 +2666,14 @@ async function updateWhenIdle(current) {
     return;
   const staged = updates.ready.version;
   await checkForUpdates(false, true);
-  if (updates?.ready?.version !== staged || quitting || checkingUpdates || openWindow()) return;
+  if (
+    updates?.ready?.version !== staged ||
+    quitting ||
+    checkingUpdates ||
+    openWindow() ||
+    !userIdleForUpdate()
+  )
+    return;
   void updateEvent('idle-restart', { version: staged });
   await rememberState(undefined, true);
   await quit(installUpdate, undefined, true);
@@ -2850,6 +2888,7 @@ async function finishEnginePreparation() {
   if (!welcomeTransferError) await transferWelcome().catch(() => {});
   if (welcomeTransferError)
     update({ phase: 'error', error: welcomeTransferError, message: welcomeTransferError });
+  resumedFromUpdate = false;
   if (onboardingCompleted || welcomePassed) {
     if (pendingFeedback || foregroundWindow()) showEngine();
     else if (setupWindow && !setupWindow.isDestroyed()) showEngine({ focus: false });
@@ -3372,6 +3411,8 @@ async function resumeState() {
   await rm(resumePath, { force: true }).catch(() => {});
   try {
     const saved = JSON.parse(text);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+    resumedFromUpdate = true;
     if (typeof saved.version === 'string' && /^\d+\.\d+\.\d+$/.test(saved.version))
       void updateEvent('installed', {
         expected: saved.version,
@@ -3382,20 +3423,22 @@ async function resumeState() {
     pendingAppPath ||= appOpenPath(`nod://open${saved.path}`, appPages) || undefined;
     if (Number.isInteger(saved.port) && saved.port > 1023 && saved.port < 65536)
       resumePort = saved.port;
-    const { x, y, width, height } = saved.bounds;
-    if (
-      [x, y, width, height].every(Number.isInteger) &&
-      screen
-        .getAllDisplays()
-        .some(
-          ({ workArea: area }) =>
-            x < area.x + area.width &&
-            x + width > area.x &&
-            y < area.y + area.height &&
-            y + height > area.y,
-        )
-    )
-      resumeWindow = { bounds: { x, y, width, height }, maximized: saved.maximized === true };
+    if (saved.bounds && typeof saved.bounds === 'object') {
+      const { x, y, width, height } = saved.bounds;
+      if (
+        [x, y, width, height].every(Number.isInteger) &&
+        screen
+          .getAllDisplays()
+          .some(
+            ({ workArea: area }) =>
+              x < area.x + area.width &&
+              x + width > area.x &&
+              y < area.y + area.height &&
+              y + height > area.y,
+          )
+      )
+        resumeWindow = { bounds: { x, y, width, height }, maximized: saved.maximized === true };
+    }
   } catch {}
 }
 
@@ -4232,6 +4275,15 @@ else {
       nativeTheme.on('updated', publishPreferences);
       for (const name of ['on-ac', 'on-battery']) powerMonitor.on(name, holdAwake);
       powerMonitor.on('resume', () => void checkWaiting());
+      powerMonitor.on('lock-screen', () => {
+        screenLocked = true;
+        void checkWaiting()
+          .then(updateWhenIdle)
+          .catch((error) => void writeDiagnostic(error.message).catch(() => {}));
+      });
+      powerMonitor.on('unlock-screen', () => {
+        screenLocked = false;
+      });
       watchWaiting();
       try {
         refreshLoginItem();
@@ -4693,7 +4745,9 @@ else {
           (resumeHidden || openedAtLogin()) &&
           Boolean(saved.serverUrl || saved.onboardingPreferenceStep === 'complete');
         if (openedInBackground) app.dock?.hide();
-        const presented = openedInBackground ? undefined : showSettings('general', true);
+        const presented = openedInBackground
+          ? undefined
+          : showSettings('general', true, { focus: !resumedFromUpdate });
         if (saved.serverUrl || saved.onboardingPreferenceStep === 'complete' || saved.welcome)
           void prepare().then(showStartupError);
         await presented;
