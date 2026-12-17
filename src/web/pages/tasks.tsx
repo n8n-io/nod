@@ -168,6 +168,166 @@ export function TaskCard({ task, open }: { task: Task; open?: boolean }) {
     expanded && task.status === 'needs_you'
       ? task.now || 'Waiting for your answer'
       : taskHeadline(task);
+  const body = (
+    <div className="task-preview-body">
+      <InlineName
+        value={task.title}
+        label="task title"
+        save={async (title) => {
+          await api(`/api/tasks/${task.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ title }),
+          });
+          await pageDataCache.refresh('/api/tasks', true);
+        }}
+      />
+      {task.status === 'needs_you' && task.question && (
+        <div className="task-preview-question">
+          <MessageText text={task.question} />
+        </div>
+      )}
+      {closed(task) && task.result && (
+        <div className="task-preview-result">
+          <MessageText text={task.result} />
+        </div>
+      )}
+      {steps.length > 0 && (
+        <ol className="task-preview-steps">
+          {steps.map((step, index) => {
+            const progress = state(index);
+            const StepIcon =
+              progress === 'done' ? CircleCheck : progress === 'current' ? Icon : Circle;
+            return (
+              <li
+                key={index}
+                data-state={progress}
+                aria-current={progress === 'current' ? 'step' : undefined}
+              >
+                <StepIcon
+                  size={16}
+                  aria-hidden="true"
+                  className={
+                    progress === 'current' && task.status === 'working' ? 'spin' : undefined
+                  }
+                />
+                <span>{step}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <p className="task-preview-meta">
+        <Clock size={16} aria-hidden="true" />
+        <span>
+          {task.closedAt
+            ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}`
+            : `Started ${formatDateTime(task.createdAt, format)}`}
+        </span>
+      </p>
+      {!closed(task) && (task.waitingFor.length > 0 || task.nextCheck || task.doneWhen) && (
+        <ul className="task-facts">
+          {task.waitingFor.map((wait) => (
+            <li key={`${wait.who}:${wait.via}`}>
+              <span>Waiting on</span>
+              {wait.who} · {wait.via}
+            </li>
+          ))}
+          {task.nextCheck && (
+            <li>
+              <span>Next check</span>
+              {when(task.nextCheck)}
+            </li>
+          )}
+          {task.doneWhen && (
+            <li>
+              <span>Done when</span>
+              {task.doneWhen}
+            </li>
+          )}
+        </ul>
+      )}
+      {!closed(task) && task.work && <WorkModel task={task} />}
+      {(task.revision ?? 0) > (task.appliedRevision ?? 0) && !closed(task) && (
+        <p className="task-preview-meta">Owner update queued</p>
+      )}
+      <div className="task-preview-actions">
+        {handoffMessage ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              captureAnalytics('task_action', { action: 'open_browser' });
+              showMessage(handoffMessage);
+            }}
+          >
+            <Globe2 size={16} aria-hidden="true" />
+            Open browser
+          </Button>
+        ) : (
+          startMessage && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                captureAnalytics('task_action', { action: 'show_in_chat' });
+                showMessage(startMessage);
+              }}
+            >
+              <MessageSquare size={16} aria-hidden="true" />
+              Show in chat
+            </Button>
+          )
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={showActivity}
+          onClick={() => {
+            if (!showActivity) captureAnalytics('task_action', { action: 'show_activity' });
+            setShowActivity(!showActivity);
+          }}
+        >
+          {showActivity ? 'Hide activity' : 'Show activity'}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={showCommands}
+          onClick={() => {
+            if (!showCommands) captureAnalytics('task_action', { action: 'show_commands' });
+            setShowCommands(!showCommands);
+          }}
+        >
+          {showCommands ? 'Hide commands' : 'Show commands'}
+        </Button>
+        {!closed(task) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={stopping}
+            onClick={async () => {
+              captureAnalytics('task_action', { action: 'stop' });
+              setStopping(true);
+              setError('');
+              try {
+                await post(`/api/tasks/${task.id}/stop`);
+              } catch (cause) {
+                setError(errorMessage(cause));
+              } finally {
+                setStopping(false);
+              }
+            }}
+          >
+            {stopping ? 'Stopping…' : 'Stop this task'}
+          </Button>
+        )}
+      </div>
+      {error && <Notice>{error}</Notice>}
+      {showActivity && <TaskActivity id={task.id} />}
+      {showCommands && <TaskCommands id={task.id} />}
+      {task.status === 'done' && <ScheduleTask taskId={task.id} />}
+    </div>
+  );
   return (
     <article className="task-preview" data-status={task.status} aria-labelledby={headingId}>
       <h2 className="task-preview-heading">
@@ -175,7 +335,7 @@ export function TaskCard({ task, open }: { task: Task; open?: boolean }) {
           type="button"
           className="task-preview-head"
           aria-expanded={open ? undefined : expanded}
-          aria-controls={`${headingId}-body`}
+          aria-controls={open ? undefined : `${headingId}-body`}
           onClick={() => {
             if (open) return;
             if (!expanded) captureAnalytics('task_action', { action: 'expand' });
@@ -203,174 +363,19 @@ export function TaskCard({ task, open }: { task: Task; open?: boolean }) {
           </span>
         </button>
       </h2>
-      <div
-        className="task-preview-disclosure"
-        id={`${headingId}-body`}
-        data-open={expanded}
-        aria-hidden={!expanded}
-        inert={!expanded}
-      >
-        <div className="task-preview-clip">
-          <div className="task-preview-body">
-            <InlineName
-              value={task.title}
-              label="task title"
-              save={async (title) => {
-                await api(`/api/tasks/${task.id}`, {
-                  method: 'PATCH',
-                  body: JSON.stringify({ title }),
-                });
-                await pageDataCache.refresh('/api/tasks', true);
-              }}
-            />
-            {task.status === 'needs_you' && task.question && (
-              <div className="task-preview-question">
-                <MessageText text={task.question} />
-              </div>
-            )}
-            {closed(task) && task.result && (
-              <div className="task-preview-result">
-                <MessageText text={task.result} />
-              </div>
-            )}
-            {steps.length > 0 && (
-              <ol className="task-preview-steps">
-                {steps.map((step, index) => {
-                  const progress = state(index);
-                  const StepIcon =
-                    progress === 'done' ? CircleCheck : progress === 'current' ? Icon : Circle;
-                  return (
-                    <li
-                      key={index}
-                      data-state={progress}
-                      aria-current={progress === 'current' ? 'step' : undefined}
-                    >
-                      <StepIcon
-                        size={16}
-                        aria-hidden="true"
-                        className={
-                          progress === 'current' && task.status === 'working' ? 'spin' : undefined
-                        }
-                      />
-                      <span>{step}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-            <p className="task-preview-meta">
-              <Clock size={16} aria-hidden="true" />
-              <span>
-                {task.closedAt
-                  ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}`
-                  : `Started ${formatDateTime(task.createdAt, format)}`}
-              </span>
-            </p>
-            {!closed(task) && (task.waitingFor.length > 0 || task.nextCheck || task.doneWhen) && (
-              <ul className="task-facts">
-                {task.waitingFor.map((wait) => (
-                  <li key={`${wait.who}:${wait.via}`}>
-                    <span>Waiting on</span>
-                    {wait.who} · {wait.via}
-                  </li>
-                ))}
-                {task.nextCheck && (
-                  <li>
-                    <span>Next check</span>
-                    {when(task.nextCheck)}
-                  </li>
-                )}
-                {task.doneWhen && (
-                  <li>
-                    <span>Done when</span>
-                    {task.doneWhen}
-                  </li>
-                )}
-              </ul>
-            )}
-            {!closed(task) && task.work && <WorkModel task={task} />}
-            {(task.revision ?? 0) > (task.appliedRevision ?? 0) && !closed(task) && (
-              <p className="task-preview-meta">Owner update queued</p>
-            )}
-            <div className="task-preview-actions">
-              {handoffMessage ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    captureAnalytics('task_action', { action: 'open_browser' });
-                    showMessage(handoffMessage);
-                  }}
-                >
-                  <Globe2 size={16} aria-hidden="true" />
-                  Open browser
-                </Button>
-              ) : (
-                startMessage && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      captureAnalytics('task_action', { action: 'show_in_chat' });
-                      showMessage(startMessage);
-                    }}
-                  >
-                    <MessageSquare size={16} aria-hidden="true" />
-                    Show in chat
-                  </Button>
-                )
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={showActivity}
-                onClick={() => {
-                  if (!showActivity) captureAnalytics('task_action', { action: 'show_activity' });
-                  setShowActivity(!showActivity);
-                }}
-              >
-                {showActivity ? 'Hide activity' : 'Show activity'}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={showCommands}
-                onClick={() => {
-                  if (!showCommands) captureAnalytics('task_action', { action: 'show_commands' });
-                  setShowCommands(!showCommands);
-                }}
-              >
-                {showCommands ? 'Hide commands' : 'Show commands'}
-              </Button>
-              {!closed(task) && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={stopping}
-                  onClick={async () => {
-                    captureAnalytics('task_action', { action: 'stop' });
-                    setStopping(true);
-                    setError('');
-                    try {
-                      await post(`/api/tasks/${task.id}/stop`);
-                    } catch (cause) {
-                      setError(errorMessage(cause));
-                    } finally {
-                      setStopping(false);
-                    }
-                  }}
-                >
-                  {stopping ? 'Stopping…' : 'Stop this task'}
-                </Button>
-              )}
-            </div>
-            {error && <Notice>{error}</Notice>}
-            {showActivity && <TaskActivity id={task.id} />}
-            {showCommands && <TaskCommands id={task.id} />}
-            {task.status === 'done' && <ScheduleTask taskId={task.id} />}
-          </div>
+      {open ? (
+        body
+      ) : (
+        <div
+          className="task-preview-disclosure"
+          id={`${headingId}-body`}
+          data-open={expanded}
+          aria-hidden={!expanded}
+          inert={!expanded}
+        >
+          <div className="task-preview-clip">{body}</div>
         </div>
-      </div>
+      )}
     </article>
   );
 }
