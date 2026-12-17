@@ -280,6 +280,7 @@ function deferAppOpening() {
 }
 let setupWindow;
 let setupWindowLoaded;
+let setupFocusRequested = false;
 let engineWindow;
 let engineFocusRequested = false;
 let resumeWindow;
@@ -1535,12 +1536,12 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
   }
   if (setupWindow && !setupWindow.isDestroyed()) {
     const window = setupWindow;
-    if (!pendingRenderers.has(window)) {
-      if (focus) {
-        window.show();
-        window.focus();
-      } else window.showInactive();
-    }
+    if (pendingRenderers.has(window)) {
+      if (focus) setupFocusRequested = true;
+    } else if (focus) {
+      window.show();
+      window.focus();
+    } else window.showInactive();
     return setupWindowLoaded.then(() => {
       if (window.isDestroyed()) return;
       window.webContents.send('nod:status', status);
@@ -1548,6 +1549,7 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
   }
   const resumed = resumeWindow;
   resumeWindow = undefined;
+  setupFocusRequested = false;
   const bounds = openingBounds(resumed?.bounds ?? { width: 1200, height: 860 });
   setupWindow = new BrowserWindow({
     show: false,
@@ -1575,7 +1577,7 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
     window,
     () => {
       if ((!quitting || status.phase === 'updating') && !window.isDestroyed()) {
-        if (focus) window.show();
+        if (focus || setupFocusRequested) window.show();
         else window.showInactive();
         if (
           section === 'general' &&
@@ -1615,6 +1617,7 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
     presented();
     if (setupWindow === window) {
       setupWindow = undefined;
+      setupFocusRequested = false;
       connectionSettingsOpen = false;
       onboardingSetupOpen = false;
       startupFeedbackOpen = false;
@@ -1747,7 +1750,7 @@ function showEngine({ focus = true } = {}) {
       const waiting = pendingRenderers.has(startup);
       if (startup.isMinimized()) window.minimize();
       else if (startup.isVisible() || waiting) {
-        if (startup.isFocused() || (waiting && focus)) window.show();
+        if (startup.isFocused() || (waiting && (focus || setupFocusRequested))) window.show();
         else window.showInactive();
         if (startup.isMaximized()) window.maximize();
       }

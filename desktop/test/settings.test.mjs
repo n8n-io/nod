@@ -1259,6 +1259,7 @@ async function runningDesktop(
   return {
     ...context.running,
     openLink: (value) => appEvents.emit('open-url', { preventDefault() {} }, value),
+    activate: () => appEvents.emit('activate'),
     secondInstance: (argv) => appEvents.emit('second-instance', {}, argv),
     windows,
     children,
@@ -6094,6 +6095,40 @@ test('relaunching after an update reopens windows without stealing focus and han
   await hidden.launch();
   await hidden.settle();
   assert.equal(hidden.windows.length, 0);
+
+  let releaseSetup;
+  const setupLoaded = new Promise((resolve) => {
+    releaseSetup = resolve;
+  });
+  const activated = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/session'
+        ? Response.json({ settings: { onboardingCompleted: true } })
+        : Response.json({ ok: true }),
+    {
+      platform: 'darwin',
+      initialState: 'upgrade',
+      allowStart: true,
+      nativePageLoaded: setupLoaded,
+      updateResume: {
+        version: '0.10.4',
+        hidden: false,
+        bounds: { x: 120, y: 90, width: 1000, height: 700 },
+      },
+    },
+  );
+  t.after(() => activated.close());
+  const launching = activated.launch();
+  while (activated.windows.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  activated.activate();
+  releaseSetup();
+  await launching;
+  await activated.settle();
+  assert.equal(activated.windows.length, 2);
+  assert.equal(activated.windows[0].inactiveShows ?? 0, 0);
+  assert.equal(activated.windows[1].inactiveShows ?? 0, 0);
+  assert.ok(activated.windows[1].isFocused());
 });
 
 async function fixture(t, platform = 'win32') {
