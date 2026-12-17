@@ -365,6 +365,7 @@ function memoryForPrompt(brief: MemoryBrief, budget: number) {
   const result = {
     mode: brief.mode,
     shortened: true,
+    ...(brief.truncated ? { truncated: true } : {}),
     facts: [] as object[],
     messages: [] as object[],
     searches: [] as object[],
@@ -373,6 +374,9 @@ function memoryForPrompt(brief: MemoryBrief, budget: number) {
     target.push(item);
     if (JSON.stringify(result).length > budget) target.pop();
   };
+  for (const search of brief.searches) {
+    if (!search.complete) keep(result.searches, search);
+  }
   for (const note of brief.facts) {
     keep(result.facts, {
       path: note.path,
@@ -390,7 +394,9 @@ function memoryForPrompt(brief: MemoryBrief, budget: number) {
       shortened: message.shortened || message.text.length > 400,
     });
   }
-  for (const search of brief.searches) keep(result.searches, search);
+  for (const search of brief.searches) {
+    if (search.complete) keep(result.searches, search);
+  }
   return result;
 }
 
