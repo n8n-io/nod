@@ -31,7 +31,7 @@ import {
   type DecisionConnection,
 } from '../src/providers/decisions.ts';
 import { createMailCheck } from '../src/server/mail-check.ts';
-import { privateEmailResult } from '../src/server/integration-result.ts';
+import { hiddenEmail, privateEmailResult } from '../src/server/integration-result.ts';
 import { withFailureLog } from '../src/ports/failure-log.ts';
 import type { DecisionQuestion } from '../src/ports/decisions.ts';
 import { createModelTraces } from '../src/server/traces.ts';
@@ -362,6 +362,430 @@ test('mail checks retain the native curator HTTP status without provider content
   assert.deepEqual(failures, [
     { event: 'mail_check_failed', code: 'mail_check_request', status: 403 },
   ]);
+});
+
+test('mail check HTTP 400 keeps content hidden while surfacing bounded error fields and model without free provider text', async (t) => {
+  const { createServer } = await import('node:http');
+  const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
+  const { getSupportedThinkingLevels } = await import('@earendil-works/pi-ai');
+  const { createPiMemoryCurator } = await import('../src/providers/pi/memory-curator.ts');
+  const { modelServiceError } = await import('../src/providers/model-error.ts');
+  const privateSubject = 'OTP';
+  const privateCode = '918273';
+  const privateBody = `Line 1\nYour sign-in code is ${privateCode}\n${'x'.repeat(340)}`;
+  const ordinarySubject = 'Weekly notes';
+  const ordinaryBody = 'Ordinary meeting recap';
+  const batch = () => ({
+    messages: [
+      {
+        id: 'synthetic-mail-failing',
+        from: 'billing@example.test',
+        subject: privateSubject,
+        body: privateBody,
+      },
+      {
+        id: 'synthetic-mail-ok',
+        from: 'team@example.test',
+        subject: ordinarySubject,
+        body: ordinaryBody,
+      },
+    ],
+  });
+
+  await t.test('curator Anthropic lightweight model HTTP 400', async (sub) => {
+    const secret = 'fixture-anthropic-mail-key';
+    const catalog = await ModelRuntime.create({
+      modelsPath: null,
+      refreshOnCreate: false,
+      allowModelNetwork: false,
+    });
+    const haiku = catalog.getModel('anthropic', 'claude-haiku-5-5');
+    assert.ok(haiku);
+    const sseOk = [
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_fixture_ok',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-haiku-5-5',
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 10, output_tokens: 1 },
+        },
+      },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: '{"access":false}' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 5 },
+      },
+      { type: 'message_stop' },
+    ]
+      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join('');
+    let calls = 0;
+    const server = createServer(async (request, response) => {
+      let text = '';
+      for await (const chunk of request) text += chunk;
+      calls++;
+      if (text.includes(privateCode)) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            type: 'error',
+            error: {
+              type: 'invalid_request_error',
+              message: `Invalid input near "${privateSubject}" and ${privateBody} (${secret})`,
+            },
+          }),
+        );
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(sseOk);
+    });
+    sub.after(async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const curator = createPiMemoryCurator({
+      provider: 'anthropic',
+      configured: () => true,
+      resolve: async () => ({
+        provider: 'anthropic',
+        method: 'api_key',
+        effort: 'off',
+        definition: {
+          choice: {
+            id: haiku.id,
+            name: haiku.name,
+            images: true,
+            efforts: getSupportedThinkingLevels(haiku),
+            contextWindow: haiku.contextWindow,
+          },
+          spec: { ...JSON.parse(JSON.stringify(haiku)), baseUrl },
+        },
+        read: async () => ({ type: 'api_key', key: secret }),
+      }),
+    });
+    const result = (await withFailureLog(
+      () => {},
+      () => privateEmailResult(batch(), createMailCheck({ curator, secrets: [secret] })),
+    )) as {
+      contentWithheld?: { emails: number; message: string };
+      messages: Array<Record<string, unknown>>;
+    };
+    const encoded = JSON.stringify(result);
+    assert.equal(calls, 2);
+    assert.equal(hiddenEmail(result.messages[0]), true);
+    assert.equal(encoded.includes(privateSubject), false);
+    assert.equal(encoded.includes(privateCode), false);
+    assert.equal(encoded.includes(secret), false);
+    assert.equal(encoded.includes('Invalid input near'), false);
+    assert.equal(hiddenEmail(result.messages[1]), false);
+    assert.equal(result.messages[1]?.subject, ordinarySubject);
+    assert.equal(result.messages[1]?.body, ordinaryBody);
+    assert.equal(result.contentWithheld?.emails, 1);
+    const message = result.contentWithheld?.message ?? '';
+    assert.match(message, /HTTP 400/);
+    assert.match(message, /anthropic\/claude-haiku-5-5/);
+    assert.match(message, /type: invalid_request_error/);
+  });
+
+  for (const [provider, expectedModel, secret] of [
+    ['openai', /openai\/gpt-6-luna/, 'fixture-openai-decision-key'],
+    ['openrouter', /openrouter\/typesafe\/jev-1\.13/, 'fixture-openrouter-decision-key'],
+  ] as const)
+    await t.test(`decision ${provider} HTTP 400`, async () => {
+      let calls = 0;
+      const decisions = createDecisionModel({
+        resolve: async () => ({ provider, key: secret }),
+        fetch: async (_url, init) => {
+          calls++;
+          const body = String(init?.body ?? '');
+          if (body.includes(privateCode))
+            return Response.json(
+              {
+                error: {
+                  type: 'invalid_request_error',
+                  code: 'invalid_value',
+                  param: 'choices',
+                  message: `Invalid input near "Your sign-in code is ${privateCode}" (${secret})`,
+                },
+              },
+              { status: 400 },
+            );
+          return Response.json(
+            provider === 'openai'
+              ? {
+                  answers: [{ name: 'access', type: 'choice', choice: false }],
+                  usage: { input_tokens: 10 },
+                }
+              : {
+                  answers: { access: { type: 'choice', choice: 'false' } },
+                  usage: { input_tokens: 10 },
+                },
+          );
+        },
+      });
+      const check = createMailCheck({
+        decisions,
+        secrets: [secret],
+        curator: {
+          id: 'unused',
+          configured: false,
+          async curate() {
+            assert.fail('A decision check must not fall back to the curator.');
+          },
+        },
+      });
+      const result = (await withFailureLog(
+        () => {},
+        () => privateEmailResult(batch(), check),
+      )) as {
+        contentWithheld?: { emails: number; message: string };
+        messages: Array<Record<string, unknown>>;
+      };
+      const encoded = JSON.stringify(result);
+      assert.equal(calls, 2);
+      assert.equal(hiddenEmail(result.messages[0]), true);
+      assert.equal(encoded.includes(privateSubject), false);
+      assert.equal(encoded.includes(privateCode), false);
+      assert.equal(encoded.includes(secret), false);
+      assert.equal(encoded.includes('Invalid input near'), false);
+      assert.equal(hiddenEmail(result.messages[1]), false);
+      assert.equal(result.messages[1]?.subject, ordinarySubject);
+      assert.equal(result.messages[1]?.body, ordinaryBody);
+      assert.equal(result.contentWithheld?.emails, 1);
+      const message = result.contentWithheld?.message ?? '';
+      assert.match(message, /HTTP 400/);
+      assert.match(message, expectedModel);
+      assert.match(message, /type: invalid_request_error; code: invalid_value; param: choices/);
+    });
+
+  await t.test(
+    'drops partial, escaped, secret, and non-bounded provider fields and falls back when message is empty',
+    async () => {
+      const secret = 'fixture-echo-decision-key';
+      const emptyMessageError = await modelServiceError(
+        Response.json(
+          { error: { message: '', type: 'invalid_request_error', code: 'model_not_found' } },
+          { status: 400 },
+        ),
+        'Synthetic service',
+        [secret],
+      );
+      assert.equal(emptyMessageError.reason, 'type: invalid_request_error; code: model_not_found');
+      assert.deepEqual(emptyMessageError.providerFields, {
+        type: 'invalid_request_error',
+        code: 'model_not_found',
+      });
+
+      const decisions = createDecisionModel({
+        resolve: async () => ({ provider: 'openrouter', key: secret }),
+        fetch: async () =>
+          Response.json(
+            {
+              error: {
+                type: 'invalid_request_error',
+                code: secret,
+                param: `bad "${privateCode}"`,
+                message: `Invalid input near ${JSON.stringify(`Your code is ${privateCode}`)} and ${privateSubject}`,
+                metadata: {
+                  provider_code: 'bad_schema',
+                },
+              },
+            },
+            { status: 400 },
+          ),
+      });
+      const result = (await withFailureLog(
+        () => {},
+        () =>
+          privateEmailResult(
+            { messages: [batch().messages[0]!] },
+            createMailCheck({
+              decisions,
+              secrets: [secret],
+              curator: {
+                id: 'unused',
+                configured: false,
+                async curate() {
+                  assert.fail('A decision check must not fall back to the curator.');
+                },
+              },
+            }),
+          ),
+      )) as {
+        contentWithheld?: { emails: number; message: string };
+        messages: Array<Record<string, unknown>>;
+      };
+      const encoded = JSON.stringify(result);
+      assert.equal(hiddenEmail(result.messages[0]), true);
+      assert.equal(encoded.includes(privateSubject), false);
+      assert.equal(encoded.includes(privateCode), false);
+      assert.equal(encoded.includes(secret), false);
+      assert.equal(encoded.includes('Invalid input near'), false);
+      const message = result.contentWithheld?.message ?? '';
+      assert.match(message, /HTTP 400/);
+      assert.match(message, /openrouter\/typesafe\/jev-1\.13/);
+      assert.match(message, /type: invalid_request_error; provider_code: bad_schema/);
+    },
+  );
+
+  await t.test(
+    'paused check errors surface only model and fixed pause text without earlier failure reasons',
+    async () => {
+      const check = createMailCheck({
+        curator: {
+          id: 'anthropic',
+          configured: true,
+          async curate() {
+            throw Object.assign(
+              new Error(`Anthropic failed the last request (earlier code ${privateCode}).`),
+              {
+                model: 'anthropic/claude-haiku-5-5',
+                paused: true,
+                reason: `earlier code ${privateCode}`,
+              },
+            );
+          },
+        },
+      });
+      const result = (await withFailureLog(
+        () => {},
+        () => privateEmailResult({ messages: [batch().messages[1]!] }, check),
+      )) as {
+        contentWithheld?: { emails: number; message: string };
+        messages: Array<Record<string, unknown>>;
+      };
+      const encoded = JSON.stringify(result);
+      assert.equal(hiddenEmail(result.messages[0]), true);
+      assert.equal(encoded.includes(privateCode), false);
+      assert.match(
+        result.contentWithheld?.message ?? '',
+        /on anthropic\/claude-haiku-5-5: automatic requests to this model are paused/,
+      );
+    },
+  );
+
+  await t.test(
+    'single email HTTP 400 does not pause unrelated emails in an automatic batch',
+    async (sub) => {
+      let calls = 0;
+      let paused = false;
+      const server = createServer(async (request, response) => {
+        let text = '';
+        for await (const chunk of request) text += chunk;
+        calls++;
+        if (text.includes('FAIL_BATCH_EMAIL_1')) {
+          response.writeHead(400, { 'content-type': 'application/json' });
+          response.end(
+            JSON.stringify({
+              error: {
+                type: 'invalid_request_error',
+                code: 'bad_request',
+                message: 'Synthetic bad request on single email',
+              },
+            }),
+          );
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.end(
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"access":false}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`,
+        );
+      });
+      sub.after(async () => {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      const baseUrl = `http://127.0.0.1:${address.port}/v1`;
+      const curator = createPiMemoryCurator({
+        provider: 'compatible',
+        configured: () => true,
+        resolve: async () => ({
+          provider: 'compatible',
+          method: 'api_key',
+          effort: 'off',
+          definition: {
+            choice: {
+              id: 'fixture-batch-mail-check',
+              name: 'Synthetic batch mail',
+              images: false,
+              efforts: ['off'],
+              contextWindow: 128000,
+            },
+            spec: {
+              id: 'fixture-batch-mail-check',
+              name: 'Synthetic batch mail',
+              provider: 'compatible',
+              api: 'openai-completions',
+              baseUrl,
+              reasoning: false,
+              input: ['text'],
+              contextWindow: 128000,
+              maxTokens: 8192,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            },
+          },
+          read: async () => ({ type: 'endpoint', url: baseUrl, key: 'fixture-batch-key' }),
+          async prepareRequest(_modelId, automatic) {
+            if (automatic && paused)
+              throw Object.assign(new Error('Automatic requests to this model are paused.'), {
+                model: 'compatible/fixture-batch-mail-check',
+                paused: true,
+              });
+            return async (error) => {
+              if (error) paused = true;
+            };
+          },
+        }),
+      });
+      const emails = Array.from({ length: 10 }, (_, index) => ({
+        id: `batch-msg-${index + 1}`,
+        from: `sender${index + 1}@example.test`,
+        subject: index === 0 ? 'FAIL_BATCH_EMAIL_1' : `Valid invoice ${index + 1}`,
+        body: index === 0 ? privateBody : `Valid body ${index + 1}`,
+      }));
+      const result = (await withFailureLog(
+        () => {},
+        () => privateEmailResult({ messages: emails }, createMailCheck({ curator })),
+      )) as {
+        contentWithheld?: { emails: number; message: string };
+        messages: Array<Record<string, unknown>>;
+      };
+      assert.equal(calls, 10);
+      assert.equal(paused, false);
+      assert.equal(hiddenEmail(result.messages[0]), true);
+      assert.equal(JSON.stringify(result).includes(privateCode), false);
+      assert.equal(JSON.stringify(result).includes('Synthetic bad request on single email'), false);
+      for (let index = 1; index < 10; index++) {
+        assert.equal(hiddenEmail(result.messages[index]), false);
+        assert.equal(result.messages[index]?.subject, `Valid invoice ${index + 1}`);
+      }
+      assert.equal(result.contentWithheld?.emails, 1);
+      const message = result.contentWithheld?.message ?? '';
+      assert.match(message, /HTTP 400/);
+      assert.match(message, /compatible\/fixture-batch-mail-check/);
+      assert.match(message, /type: invalid_request_error; code: bad_request/);
+    },
+  );
 });
 
 test('invalid decision settings fail before reserving a budget or sending a request', async () => {
@@ -5107,7 +5531,16 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       service.paused({ kind: 'schedule', schedule: { ...first, modelId: 'fixture-missing' } }),
       false,
     );
-    await assert.rejects(curator.curate(request), /Automatic requests to this model are paused/);
+    await assert.rejects(
+      curator.curate(request),
+      (error: Error & { model?: unknown; paused?: unknown; reason?: unknown }) => {
+        assert.match(error.message, /Automatic requests to this model are paused/);
+        assert.equal(error.model, `mistral/${first.modelId}`);
+        assert.equal(error.paused, true);
+        assert.equal(error.reason, undefined);
+        return true;
+      },
+    );
     assert.equal(calls, 2);
     const ledger = createLedger({
       pool: { query: async () => ({ rows: [] }) } as never,

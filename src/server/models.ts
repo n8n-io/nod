@@ -667,8 +667,14 @@ export function createModelService(options: {
           ),
         ).get(modelId);
         if (automatic && failure && Date.now() < failure.retryAt)
-          throw new ConnectionError(
-            `${modelProviderNames[row.provider]} failed the last request to ${modelId} (${failure.reason}). Automatic requests to this model are paused until a request succeeds. Check this connection in ${appPages['/settings/models']} or ask again to make a new request.`,
+          throw Object.assign(
+            new ConnectionError(
+              `${modelProviderNames[row.provider]} failed the last request to ${modelId} (${failure.reason}). Automatic requests to this model are paused until a request succeeds. Check this connection in ${appPages['/settings/models']} or ask again to make a new request.`,
+            ),
+            {
+              model: `${row.provider}/${modelId}`,
+              paused: true,
+            },
           );
         return async (error, status) => {
           if (!tag || closed) return;

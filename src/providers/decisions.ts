@@ -4,7 +4,7 @@ import type { ModelAccess } from '../ports/models.ts';
 import type { OpenAIRegion } from '../shared/models.ts';
 import { openAIBaseUrl, openAIRequestError } from './openai/api.ts';
 import { nodFetch } from './attribution.ts';
-import { ModelServiceError } from './model-error.ts';
+import { ModelServiceError, modelServiceError } from './model-error.ts';
 
 export type DecisionConnection = {
   provider: 'openai' | 'openrouter' | 'typesafe';
@@ -281,8 +281,13 @@ export function createDecisionModel(options: {
           failure = 'decision_http';
           if (connection.provider === 'openai')
             throw await openAIRequestError(response, connection.key);
-          void response.body?.cancel().catch(() => {});
-          throw new Error();
+          throw await modelServiceError(
+            response,
+            connection.provider === 'openrouter'
+              ? 'OpenRouter decision request'
+              : 'TypeSafe decision request',
+            [connection.key],
+          );
         }
         failure = 'decision_response';
         const text = await response.text();
@@ -353,12 +358,14 @@ export function createDecisionModel(options: {
       } catch (error) {
         status = signal?.aborted ? 'cancelled' : 'failed';
         signal?.throwIfAborted();
+        const modelLabel = `${connection.provider}/${model}`;
         if (error instanceof ModelServiceError) {
-          Object.assign(error, { code: failure });
+          Object.assign(error, { code: failure, model: modelLabel });
           throw error;
         }
         throw Object.assign(new Error('The decision service could not complete the check.'), {
           code: failure,
+          model: modelLabel,
           ...(typeof httpStatus === 'number' &&
           Number.isInteger(httpStatus) &&
           httpStatus >= 100 &&
