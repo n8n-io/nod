@@ -129,6 +129,8 @@ type DesktopWindow = Window & {
     removeAllData(): Promise<void>;
     onOpenSettings(listener: (section: DesktopSettingsSection) => void): () => void;
     onNavigate?(listener: (path: string) => void): () => void;
+    openMcpSignIn?(url: string, state: string): Promise<void>;
+    cancelMcpSignIn?(state: string): Promise<void>;
     openExternal(url: string): Promise<void>;
     getPreferences(): Promise<DesktopPreferences>;
     takeAppOpening?(
@@ -317,6 +319,13 @@ export function desktopAppOpeningAvailable() {
 
 export function takeDesktopAppOpening(consented: boolean, distinctId: string | null) {
   return (window as DesktopWindow).nodDesktop?.takeAppOpening?.(consented, distinctId);
+}
+
+export function remoteMcpDesktop() {
+  const bridge = (window as DesktopWindow).nodDesktop;
+  return bridge?.mode === 'remote' && bridge.openMcpSignIn && bridge.cancelMcpSignIn
+    ? { open: bridge.openMcpSignIn, cancel: bridge.cancelMcpSignIn }
+    : undefined;
 }
 
 export async function openConnection(url: string) {

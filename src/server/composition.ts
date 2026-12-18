@@ -1615,6 +1615,7 @@ async function initializeApplication(
         }
       : undefined;
   const discovered = await createDiscoveredConnections(pool, {
+    desktop: desktopMode,
     analytics: captureAnalytics,
     analyticsConsent,
     ownerId,

@@ -47,6 +47,10 @@ Leave **Client ID** empty to let Nod register with the service. If the service r
 2. Copy the exact callback URL from Nod into the service's list of allowed redirects. Keep the same host, port and path.
 3. Enter the public **Client ID** in Nod and select **Continue**. Keep the client secret out of this field and out of chat.
 
+If the service lists a fixed local callback for its public client, open **Apps** → **Connect MCP** in the desktop app. Enter the client ID, then paste the exact address into **Callback URL**, including any path or trailing slash. Nod accepts HTTP on `127.0.0.1` with a port from 1024 to 65535, such as `http://127.0.0.1:33418`. Leave the field blank for the usual callback. The temporary listener closes after the service responds or after 15 minutes. If the port is busy, close the app using it or choose another address the service allows.
+
+When Nod Desktop connects to a [self-hosted HTTPS server](/deploy/self-host/#connect-the-desktop-app), use the same computer for Nod and the browser. Confirm the sign-in address, local callback and server in the desktop prompt. The browser returns to your computer first, then to the connected server. That server exchanges the code and stores the tokens. You don't need to expose a port on the server. Both the desktop app and server must support this option. It isn't available in the web app alone.
+
 A service that requires a client secret cannot use this method. If it blocks the callback host, ask the administrator which hosts it permits.
 
 Nod uses the discovery address in the server's sign-in challenge when available. On a [self-hosted HTTPS domain](/deploy/self-host/#connect-apps-on-the-server), a service that accepts a client metadata document can read it at `/oauth/client-metadata.json`. The service must be able to reach that address. If it cannot, use a registered client ID.

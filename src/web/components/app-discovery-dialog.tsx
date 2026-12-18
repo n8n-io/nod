@@ -4,9 +4,14 @@ import { ExternalLink } from './icons';
 import { ServiceLogo } from './service-logo';
 import { AppConnectionDialog, type AppSignIn } from './app-connection-dialog';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { connectionUrl } from '../lib/connection-url';
+import { cancelSetup, connectionUrl } from '../lib/connection-url';
 import { appConnectionAnalytics, takeAppConnectionAnalytics } from '../lib/analytics';
-import { desktopLinksAvailable, desktopRuntimeAvailable, openConnection } from '../lib/desktop';
+import {
+  desktopLinksAvailable,
+  desktopRuntimeAvailable,
+  openConnection,
+  remoteMcpDesktop,
+} from '../lib/desktop';
 import {
   Button,
   Dialog,
@@ -32,6 +37,8 @@ type Discovery = {
   authorizationUrl?: string;
   attempt?: string;
   callbackUrl?: string;
+  allowLoopback?: boolean;
+  remoteLoopback?: boolean;
   setupUrl?: string;
   setupText?: string;
   paths: Array<{
@@ -78,6 +85,8 @@ export function AppDiscoveryDialog({
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState(0);
+  const remote = discovery?.remoteLoopback ? remoteMcpDesktop() : undefined;
+  const [loopback, setLoopback] = useState('');
   const [clientId, setClientId] = useState('');
   const [instanceUrl, setInstanceUrl] = useState('');
   const [signIn, setSignIn] = useState<DiscoverySignIn>();
@@ -128,10 +137,24 @@ export function AppDiscoveryDialog({
     action.current?.abort();
     read.current?.abort();
     if (pending.current?.outcome === 'connected') finish();
-    else onClose();
+    else {
+      if (loopback.trim() && pending.current?.url && !pending.current.outcome)
+        cancelSetup(pending.current.url);
+      onClose();
+    }
   }
 
-  useEffect(() => () => action.current?.abort(), []);
+  useEffect(
+    () => () => {
+      action.current?.abort();
+      const attempt = pending.current?.attempt;
+      if (attempt)
+        void remoteMcpDesktop()
+          ?.cancel(attempt)
+          .catch(() => {});
+    },
+    [],
+  );
   useEffect(() => {
     let timer: number | undefined;
     let checks = 0;
@@ -349,6 +372,7 @@ export function AppDiscoveryDialog({
         {
           method: 'POST',
           body: JSON.stringify({
+            ...(enteredClientId && loopback.trim() ? { loopback: loopback.trim() } : {}),
             ...(enteredClientId ? { clientId: enteredClientId } : {}),
             returnTo: external ? 'desktop' : 'window',
             restart: true,
@@ -375,7 +399,15 @@ export function AppDiscoveryDialog({
       show(next);
       let opened = false;
       if (external) {
-        await openConnection(url);
+        if (remote && enteredClientId && loopback.trim()) {
+          try {
+            if (!result.attempt) throw new Error('The server did not return a sign-in attempt.');
+            await remote.open(url, result.attempt);
+          } catch (cause) {
+            cancelSetup(url);
+            throw cause;
+          }
+        } else await openConnection(url);
         opened = true;
       } else if (popup && !popup.closed) {
         popup.location.href = url;
@@ -441,11 +473,33 @@ export function AppDiscoveryDialog({
           disabled={saving}
         />
       </Field>
-      <p>
-        Callback URL for registration
-        <br />
-        <code>{discovery.callbackUrl}</code>
-      </p>
+      {(discovery.allowLoopback || remote) && clientId.trim() ? (
+        <Field
+          label="Callback URL (optional)"
+          hint={
+            remote
+              ? 'For a fixed address on 127.0.0.1, sign in on this computer. Nod returns you to your server.'
+              : 'Only for a service that requires a fixed address on 127.0.0.1.'
+          }
+        >
+          <Input
+            name="loopback"
+            type="url"
+            value={loopback}
+            onChange={(event) => setLoopback(event.target.value)}
+            placeholder={discovery.callbackUrl}
+            maxLength={500}
+            spellCheck={false}
+            disabled={saving}
+          />
+        </Field>
+      ) : (
+        <p>
+          Callback URL for registration
+          <br />
+          <code>{discovery.callbackUrl}</code>
+        </p>
+      )}
     </>
   );
 
