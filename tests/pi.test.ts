@@ -4239,7 +4239,7 @@ test('decision routing uses the selected connection and never sends subscription
   assert.equal(reads, count);
   assert.deepEqual(requests, [
     { url: 'https://eu.api.openai.com/v1/decisions', key: 'Bearer fixture-owner-one-key' },
-    { url: 'https://openrouter.ai/api/alpha/decisions', key: 'Bearer fixture-owner-two-key' },
+    { url: 'https://openrouter.ai/api/v1/decisions', key: 'Bearer fixture-owner-two-key' },
     { url: 'https://api.openai.com/v1/decisions', key: 'Bearer fixture-rotated-key' },
   ]);
   const overridden = createDefaultAdapters({

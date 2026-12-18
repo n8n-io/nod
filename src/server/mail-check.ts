@@ -1,8 +1,9 @@
 import type { DecisionModel, DecisionQuestion } from '../ports/decisions.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
-import type { MailCheck } from './integration-result.ts';
+import type { Mail, MailCheck } from './integration-result.ts';
 import { spendingLimitReached } from './ledger.ts';
 import { logFailure } from './failure-log.ts';
+import { createTextRedactor } from './redaction.ts';
 
 const decisionFailures: Record<string, string> = {
   decision_http: 'the check model request failed',
@@ -11,6 +12,46 @@ const decisionFailures: Record<string, string> = {
   decision_json: 'the check model returned invalid JSON',
   decision_validation: 'the check model returned an invalid response',
 };
+const redact = createTextRedactor([]);
+
+const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+const unescape = (text: string) =>
+  text.replace(/\\(u[\da-fA-F]{4}|[bfnrt"'\\/])/g, (_, escape: string) =>
+    escape.length === 5
+      ? String.fromCharCode(parseInt(escape.slice(1), 16))
+      : 'bfnrt'.includes(escape)
+        ? ' '
+        : escape,
+  );
+const flatten = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+
+function providerSaid(value: unknown, email: Mail, known: Set<string>) {
+  if (typeof value !== 'string') return undefined;
+  const decoded = flatten(unescape(value));
+  const text = decoded.length > 600 ? decoded.slice(0, 601).replace(/\S+$/, '') : decoded;
+  const raw = flatten([email.from, email.subject, email.text].join('\n')).toLowerCase();
+  const content = `${raw}\n${flatten(unescape(raw))}`;
+  const owned = new Set(words(content).filter((word) => !known.has(word)));
+  const echoed = Array<boolean>(text.length).fill(false);
+  const lower = text.toLowerCase();
+  for (let at = 0; at + 12 <= text.length; at++)
+    if (content.includes(lower.slice(at, at + 12))) echoed.fill(true, at, at + 12);
+  const said = redact(
+    text
+      .replace(/\S/gu, (character, at: number) => (echoed[at] ? '\0' : character))
+      .replace(/[\p{L}\p{N}]+/gu, (word) => (owned.has(word.toLowerCase()) ? '\0' : word)),
+  )
+    .replace(/\0(?:\s*\0)*/g, '[redacted]')
+    .replace(/\b(?:[a-z][\w+.-]*:\/\/|www\.)\S+/gi, '[redacted]')
+    .replace(/[^\s@"'<>()]+@[^\s@"'<>()]+/g, '[redacted]')
+    .replace(/\b(?=[\w-]*\d)[\w-]{16,}\b|\d{4,}/g, '[redacted]')
+    .replace(/(?:\[redacted\][^\w[]*){2,}/g, '[redacted] ')
+    .replaceAll('"', "'")
+    .trim();
+  if (!said.replace(/\[redacted\]/g, '').replace(/\W/g, '')) return undefined;
+  return said.length > 200 ? `${said.slice(0, 200).replace(/\[[^\]]*$/, '')}…` : said;
+}
 
 export function createMailCheck({
   curator,
@@ -36,6 +77,13 @@ export function createMailCheck({
       },
     ],
   };
+  const known = new Set(
+    words(
+      [accessInstructions, ...accessQuestion.choices.map(({ description }) => description)].join(
+        ' ',
+      ),
+    ),
+  );
   const slots = 6;
   let checking = 0;
   const expired = Symbol('mail check limit');
@@ -155,7 +203,18 @@ export function createMailCheck({
               ...(httpStatus === undefined ? {} : { status: httpStatus }),
             }),
           );
-          return `${decisionFailures[code] ?? 'the check model request failed'}${httpStatus === undefined ? '' : ` (HTTP ${httpStatus})`}`;
+          const model = (error as { providerModel?: unknown })?.providerModel;
+          const said = providerSaid(
+            (error as { providerReason?: unknown })?.providerReason,
+            email,
+            known,
+          );
+          const details = [
+            httpStatus === undefined ? undefined : `HTTP ${httpStatus}`,
+            typeof model === 'string' && /^[\w.:/~-]{1,120}$/.test(model) ? model : undefined,
+            said === undefined ? undefined : `the provider said "${said}"`,
+          ].filter(Boolean);
+          return `${decisionFailures[code] ?? 'the check model request failed'}${details.length ? ` (${details.join(', ')})` : ''}`;
         }
       }),
     );
