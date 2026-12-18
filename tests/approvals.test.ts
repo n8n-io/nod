@@ -4099,6 +4099,30 @@ test(
               },
             },
           );
+          aligned = () => {
+            throw Object.assign(new Error('Synthetic checker outage.'), { status: 502 });
+          };
+          const unchecked = 'https://unchecked.example.test';
+          const failedCheck = await access.authorize(await begin('Check my bank balance.'), {
+            origin: unchecked,
+            kind: 'sign_in',
+            itemId: first,
+          });
+          assert.ok('details' in failedCheck);
+          assert.deepEqual(
+            {
+              reason: failedCheck.details.reason,
+              trustCheck: failedCheck.details.trustCheck,
+              usage: (await access.activity({ origin: unchecked })).entries.map(
+                (entry) => entry.reason,
+              ),
+            },
+            {
+              reason: 'check_failed',
+              trustCheck: { errorClass: 'Error', status: 502 },
+              usage: ['check_failed'],
+            },
+          );
           aligned = false;
           const background = await begin('Synthetic background work', { source: 'event' });
           const verdict = await access.authorize(background, {
