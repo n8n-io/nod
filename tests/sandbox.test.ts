@@ -29,6 +29,7 @@ import Fastify from 'fastify';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import type { WorkspaceSession } from '../src/ports/computer.ts';
+import { withFailureLog } from '../src/ports/failure-log.ts';
 import { threadIdentity } from '../src/ports/thread-identity.ts';
 import { isPublicAddress, publicUrl } from '../src/providers/agent-browser/network.ts';
 import {
@@ -3803,12 +3804,11 @@ test('docker workspace polls through transient daemon or container restarts with
     signal: new AbortController().signal,
   });
   const downStarted = Date.now();
-  const concurrentFailures = await Promise.all([
-    assert.rejects(downSession.exec('echo 1'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 2'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 3'), /Restart Nod before continuing\./),
-  ]);
-  assert.equal(concurrentFailures.length, 3);
+  await Promise.all(
+    [1, 2, 3].map((n) =>
+      assert.rejects(downSession.exec(`echo ${n}`), { uncertain: true, message: /next command/i }),
+    ),
+  );
   assert.ok(Date.now() - downStarted < 160);
   assert.equal(downWorkspace.available?.(), false);
 
@@ -3841,4 +3841,393 @@ test('docker workspace polls through transient daemon or container restarts with
   await abortWorkspace.dispose();
   await pending;
   assert.ok(Date.now() - started < 1_000);
+});
+
+async function localDockerFixture(options: {
+  threads: string[];
+  intercept?: (info: {
+    user: string;
+    workdir: string;
+    args: string[];
+  }) => { stdout?: string; stderr?: string; exitCode: number } | undefined;
+}) {
+  const root = await mkdtemp(join(tmpdir(), 'nod-docker-fixture-'));
+  const proc = join(root, 'proc');
+  await mkdir(join(proc, '1'), { recursive: true });
+  await writeFile(join(proc, '1', 'stat'), `1 (docker-init) S 0 1 1${' 0'.repeat(16)} 5`);
+  await writeFile(join(proc, '1', 'cmdline'), '/sbin/docker-init\0--\0/usr/bin/sleep\0');
+  const directories = new Map<string, string>();
+  for (const id of options.threads) {
+    const dir = join(root, id);
+    await mkdir(dir, { recursive: true });
+    directories.set(id, dir);
+  }
+  const active: ReturnType<typeof spawn>[] = [];
+  const launches: Array<{ user: string; workdir: string }> = [];
+  const spawnDocker: WorkspaceCommandLauncher = (_command, args, spawnOptions) => {
+    const user = args[args.indexOf('--user') + 1]!;
+    const workdir = args[args.indexOf('--workdir') + 1]!;
+    launches.push({ user, workdir });
+    const intercepted = options.intercept?.({ user, workdir, args });
+    if (intercepted) {
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      child.stdin = new PassThrough() as never;
+      child.stdout = stdout as never;
+      child.stderr = stderr as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        if (intercepted.stdout) stdout.write(intercepted.stdout);
+        if (intercepted.stderr) stderr.write(intercepted.stderr);
+        stdout.end();
+        stderr.end();
+        setImmediate(() => child.emit('close', intercepted.exitCode));
+      });
+      return child;
+    }
+    const thread = /^\/workspace\/([^/]+)$/.exec(workdir)?.[1];
+    const cwd = (thread && directories.get(thread)) || root;
+    const child = spawn('python3', ['-I', '-u', '-c', args.at(-1)!], {
+      ...spawnOptions,
+      cwd,
+      stdio: 'pipe',
+    });
+    active.push(child);
+    const write = child.stdin.write.bind(child.stdin);
+    let first = true;
+    child.stdin.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
+      if (first && typeof chunk === 'string') {
+        first = false;
+        let rewritten = chunk.replaceAll('"/proc"', JSON.stringify(proc));
+        for (const [id, dir] of directories)
+          rewritten = rewritten.replaceAll(`/workspace/${id}`, dir);
+        return (write as (...value: unknown[]) => boolean)(rewritten, ...rest);
+      }
+      return (write as (...value: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof child.stdin.write;
+    return child;
+  };
+  return {
+    root,
+    directories,
+    launches,
+    active,
+    spawn: spawnDocker,
+    close: async () => {
+      for (const child of active)
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
+
+test('a failed workspace exec start reports the engine error without blocking other chats', async (t) => {
+  const mainThread = randomUUID();
+  const otherThread = randomUUID();
+  const bot = { id: randomUUID(), uid: 100_000 };
+  const fixture = await localDockerFixture({
+    threads: [mainThread, otherThread],
+    intercept: ({ user }) =>
+      user === '100000:1003'
+        ? {
+            stdout:
+              'OCI runtime exec failed: exec failed: unable to start container process: unable to setup user: cannot setuid to unmapped uid 100000 in user namespace\r\n',
+            exitCode: 126,
+          }
+        : undefined,
+  });
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-fixture',
+    workspaceRoot: fixture.root,
+    spawn: fixture.spawn,
+  });
+  t.after(async () => {
+    await workspace.dispose();
+    await fixture.close();
+  });
+  const mainSession = workspace.open({
+    threadId: mainThread,
+    workspacePath: join(fixture.root, mainThread),
+    signal: new AbortController().signal,
+  });
+  const otherSession = workspace.open({
+    threadId: otherThread,
+    workspacePath: join(fixture.root, otherThread),
+    signal: new AbortController().signal,
+  });
+  const botSession = workspace.open({
+    threadId: mainThread,
+    workspacePath: join(fixture.root, mainThread),
+    signal: new AbortController().signal,
+    bot,
+  });
+
+  const releasePath = join(fixture.directories.get(mainThread)!, 'release');
+  let markStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const inflightChunks: Buffer[] = [];
+  const inflight = mainSession
+    .exec(
+      `printf 'started\\n'; while [ ! -f '${releasePath}' ]; do sleep 0.01; done; printf 'main-inflight'`,
+      {
+        onData: (chunk) => {
+          inflightChunks.push(chunk);
+          if (Buffer.concat(inflightChunks).toString('utf8').includes('started')) markStarted();
+        },
+      },
+    )
+    .then(
+      (result) => ({ result, error: undefined }),
+      (error: unknown) => ({ result: undefined, error }),
+    );
+  await started;
+
+  let botError: unknown;
+  try {
+    botError = await botSession.exec('echo bot-hello').then(
+      () => assert.fail('The unmapped bot exec should not succeed.'),
+      (error: unknown) => error,
+    );
+  } finally {
+    await writeFile(releasePath, '1').catch(() => {});
+  }
+
+  const inflightOutcome = await inflight;
+  assert.ok(botError instanceof Error);
+  assert.equal(
+    botError instanceof WorkspaceCommandError && botError.uncertain,
+    false,
+    `Failed exec start was marked uncertain: ${botError.message}`,
+  );
+  assert.match(botError.message, /unmapped uid 100000/i);
+  assert.doesNotMatch(botError.message, /invalid response/i);
+  assert.doesNotMatch(botError.message, /Restart Nod/i);
+  assert.equal(fixture.launches.filter((launch) => launch.user === '100000:1003').length, 1);
+
+  assert.equal(inflightOutcome.error, undefined);
+  assert.equal(inflightOutcome.result?.exitCode, 0);
+  assert.equal(Buffer.concat(inflightChunks).toString('utf8'), 'started\nmain-inflight');
+  assert.equal(workspace.available?.(), true);
+  assert.equal(await execute(mainSession, 'printf main-after'), 'main-after');
+  assert.equal(await execute(otherSession, 'printf other-chat-ok'), 'other-chat-ok');
+  await workspace.writeArtifact(mainThread, 'note.txt', Buffer.from('synthetic-ok'));
+  assert.equal(
+    Buffer.from(await workspace.readArtifact(mainThread, 'note.txt', 1024)).toString('utf8'),
+    'synthetic-ok',
+  );
+});
+
+test('workspace recovers automatically after a transient runtime failure beyond the initial recovery window', async (t) => {
+  for (const mode of [
+    {
+      stderr:
+        'request returned 502 Bad Gateway for API route and version http://runtime:2375/v1.44/containers/nod-workspace-fixture/json, check if the server supports the requested API version\n',
+      cause: /502\b/,
+    },
+    {
+      stderr:
+        'Cannot connect to the Docker daemon at unix:///Users/synthetic-owner/.nod-desktop/f69efc6d2584/nod/sock/docker.sock. Is the docker daemon running?\n',
+      cause: /Docker daemon|cannot connect/i,
+    },
+    {
+      stderr: 'Error response from daemon: Runtime unavailable.\n',
+      cause: /Runtime unavailable/i,
+    },
+  ]) {
+    const mainThread = randomUUID();
+    const otherThread = randomUUID();
+    let outage: string | undefined;
+    let stopChecksAfterRestore = 0;
+    const fixture = await localDockerFixture({
+      threads: [mainThread, otherThread],
+      intercept: ({ workdir }) => {
+        if (outage) return { stderr: outage, exitCode: 1 };
+        if (workdir === '/var/tmp') stopChecksAfterRestore++;
+        return undefined;
+      },
+    });
+    const workspace = createDockerWorkspace({
+      container: 'nod-workspace-fixture',
+      workspaceRoot: fixture.root,
+      spawn: fixture.spawn,
+      recoveryTimeoutMs: 40,
+      recoveryIntervalMs: 10,
+    });
+    t.after(async () => {
+      await workspace.dispose();
+      await fixture.close();
+    });
+    const mainSession = workspace.open({
+      threadId: mainThread,
+      workspacePath: join(fixture.root, mainThread),
+      signal: new AbortController().signal,
+    });
+    const otherSession = workspace.open({
+      threadId: otherThread,
+      workspacePath: join(fixture.root, otherThread),
+      signal: new AbortController().signal,
+    });
+
+    const releasePath = join(fixture.directories.get(mainThread)!, 'release');
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const chunks: Buffer[] = [];
+    const inflight = mainSession.exec(
+      `printf 'started\\n'; while [ ! -f '${releasePath}' ]; do sleep 0.01; done; printf 'done'`,
+      {
+        onData: (chunk) => {
+          chunks.push(chunk);
+          if (Buffer.concat(chunks).toString('utf8').includes('started')) markStarted();
+        },
+      },
+    );
+    await started;
+
+    outage = mode.stderr;
+    const runningChild = fixture.active.at(-1)!;
+    runningChild.kill('SIGKILL');
+    await writeFile(releasePath, '1');
+
+    const interrupted = await inflight.then(
+      () => assert.fail('The interrupted command should fail as uncertain.'),
+      (error: unknown) => error,
+    );
+    assert.ok(interrupted instanceof WorkspaceCommandError && interrupted.uncertain);
+    assert.match(interrupted.message, mode.cause);
+    assert.doesNotMatch(interrupted.message, /Restart Nod/i);
+    await assert.rejects(execute(otherSession, 'printf still-down'), (error: Error) => {
+      assert.match(error.message, mode.cause);
+      assert.doesNotMatch(error.message, /Restart Nod/i);
+      return true;
+    });
+
+    await delay(60);
+    outage = undefined;
+
+    assert.equal(await execute(mainSession, 'printf recovered'), 'recovered');
+    assert.equal(await execute(otherSession, 'printf other-recovered'), 'other-recovered');
+    assert.equal(workspace.available?.(), true);
+    assert.ok(stopChecksAfterRestore >= 1);
+  }
+});
+
+test('workspace runtime errors keep the specific cause while stripping paths and secrets', async (t) => {
+  const encoded = Buffer.from('synthetic private command output').toString('base64');
+  const cases = [
+    {
+      name: 'partial-frame',
+      stdout: `{"type":"stdout","data":"${encoded}`,
+      stderr: 'read: connection reset by peer',
+      exitCode: 1,
+      expect: /connection reset/i,
+      forbid: [encoded, '"data"'],
+    },
+    {
+      name: 'prefixed-secrets',
+      stderr:
+        'Runtime unavailable: client_secret=synthetic-one GITHUB_TOKEN=synthetic-two db_password="synthetic three" AWS_SECRET_ACCESS_KEY=synthetic-four',
+      exitCode: 1,
+      expect: /Runtime unavailable/i,
+      forbid: ['synthetic'],
+    },
+    {
+      name: 'socket-refused',
+      stderr:
+        'failed to get Info from ha.sock: dial unix /Users/Synthetic Test Owner/.nod-desktop/f69efc6d2584/nod/ha.sock: connect: connection refused\n',
+      exitCode: 1,
+      expect: /connection refused/i,
+      forbid: ['/Users', 'Synthetic', 'Owner', 'f69efc6d2584', '.nod-desktop'],
+    },
+    {
+      name: 'socket-timeout',
+      stderr: 'dial unix unix:///Users/Synthetic Owner/nod/ha.sock i/o timeout',
+      exitCode: 1,
+      expect: /i\/o timeout/i,
+      forbid: ['Synthetic', 'Owner', 'ha.sock'],
+    },
+    {
+      name: 'quoted-workdir',
+      stdout:
+        'OCI runtime exec failed: chdir to cwd ("/workspace/Synthetic Folder") failed: no such file or directory\n',
+      exitCode: 126,
+      expect: /no such file or directory/i,
+      forbid: ['Synthetic', 'Folder'],
+    },
+    {
+      name: 'http-502',
+      stderr:
+        'request returned 502 Bad Gateway for API route and version http://user:synthetic-secret-pass@runtime:2375/v1.44/containers/nod-workspace-synthetic123/json?token=synthetic-query-secret\n',
+      exitCode: 1,
+      expect: /502\b/,
+      forbid: [
+        'synthetic-secret-pass',
+        'synthetic-query-secret',
+        '/v1.44/containers/nod-workspace-synthetic123/json',
+      ],
+    },
+    {
+      name: 'connection-reset',
+      stderr:
+        'error during connect: read tcp 127.0.0.1:2375: connection reset by peer (Authorization: Bearer synthetic-secret-token-0123456789, C:\\Users\\Synthetic Owner\\AppData\\Local\\nod\\docker.sock)\n',
+      exitCode: 1,
+      expect: /connection reset/i,
+      forbid: ['synthetic-secret-token-0123456789', 'Synthetic', 'Owner', 'AppData'],
+    },
+    {
+      name: 'oci-stdout',
+      stdout:
+        'OCI runtime exec failed: exec failed: unable to start container process: unable to setup user: cannot setuid to unmapped uid 100000 in user namespace\r\n',
+      exitCode: 126,
+      expect: /unmapped uid 100000/i,
+      forbid: ['invalid response'],
+    },
+  ];
+  for (const item of cases) {
+    const threadId = randomUUID();
+    let fail = true;
+    const fixture = await localDockerFixture({
+      threads: [threadId],
+      intercept: () =>
+        fail ? { stdout: item.stdout, stderr: item.stderr, exitCode: item.exitCode } : undefined,
+    });
+    const workspace = createDockerWorkspace({
+      container: 'nod-workspace-fixture',
+      workspaceRoot: fixture.root,
+      spawn: fixture.spawn,
+      recoveryTimeoutMs: 30,
+      recoveryIntervalMs: 10,
+    });
+    t.after(async () => {
+      await workspace.dispose();
+      await fixture.close();
+    });
+    const session = workspace.open({
+      threadId,
+      workspacePath: join(fixture.root, threadId),
+      signal: new AbortController().signal,
+    });
+    const failures: string[] = [];
+    const probe = withFailureLog(
+      (_, error) => failures.push(String(error)),
+      () => session.exec('echo probe'),
+    );
+    const error = await probe.then(
+      () => assert.fail(`${item.name} should reject.`),
+      (caught: unknown) => caught,
+    );
+    assert.ok(error instanceof WorkspaceCommandError, item.name);
+    assert.equal(error.uncertain, item.exitCode !== 126, item.name);
+    assert.match(error.message, item.expect, item.name);
+    assert.ok(failures.length);
+    for (const secretOrPath of item.forbid)
+      for (const message of [error.message, ...failures])
+        assert.ok(!message.includes(secretOrPath), `${item.name} leaked ${secretOrPath}`);
+    fail = false;
+    assert.equal(await execute(session, 'printf ok-after'), 'ok-after', item.name);
+  }
 });
