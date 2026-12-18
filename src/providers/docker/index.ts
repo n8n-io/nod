@@ -207,11 +207,12 @@ export function createDockerWorkspace(options: {
         bot,
         spawn: options.spawn,
       }),
-    pruneToolOutputs: async (maxAgeMs) => {
-      if (ready) await ready();
+    pruneToolOutputs: async (maxAgeMs, signal) => {
+      if (ready) await ready(signal);
       return pruneWorkspaceToolOutputs({
         container: options.container,
         maxAgeMs,
+        signal,
         spawn: options.spawn,
       });
     },
@@ -241,7 +242,7 @@ export function createCommandWorkspace(options: {
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
-  pruneToolOutputs?(maxAgeMs: number): Promise<number>;
+  pruneToolOutputs?(maxAgeMs: number, signal?: AbortSignal): Promise<number>;
   available?(): boolean;
 }): Workspace {
   type Stop = (signal?: AbortSignal) => Promise<void>;
@@ -364,9 +365,12 @@ export function createCommandWorkspace(options: {
       : {}),
     ...(options.pruneToolOutputs
       ? {
-          pruneToolOutputs: async (maxAgeMs: number) => {
-            if (!available()) return 0;
-            const operation = options.pruneToolOutputs!(maxAgeMs);
+          pruneToolOutputs: async (maxAgeMs: number, signal?: AbortSignal) => {
+            if (disposed) return 0;
+            const combined = signal
+              ? AbortSignal.any([lifecycle.signal, signal])
+              : lifecycle.signal;
+            const operation = options.pruneToolOutputs!(maxAgeMs, combined);
             pending.add(operation);
             try {
               return await operation;

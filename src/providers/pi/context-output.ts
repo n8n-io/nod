@@ -114,7 +114,12 @@ export function createContextOutput(workspace: WorkspaceSession, ownerHeader?: s
           ? [{ type: 'text' as const, text: message.content }]
           : message.content.filter((part) => part.type === 'text' || part.type === 'image');
       if (!content.length) return message;
-      const pointer = await save(content, 1000, signal);
+      const pointer = await save(
+        content,
+        1000,
+        signal,
+        message.role === 'toolResult' ? 'outputs' : 'recovery',
+      );
       const text =
         message.role === 'toolResult' && !message.isError
           ? toolOutputReference(message.toolName, content, pointer)

@@ -469,11 +469,22 @@ def prune_dir(base_fd):
      except OSError: pass
   finally: os.close(out_fd)
  finally: os.close(nod_fd)
+def prune_workspace(base_fd):
+ prune_dir(base_fd)
+ tasks_fd=open_dir(base_fd,'tasks')
+ if tasks_fd is not None:
+  try:
+   for task in list_dirs(tasks_fd):
+    task_fd=open_dir(tasks_fd,task)
+    if task_fd is not None:
+     try: prune_dir(task_fd)
+     finally: os.close(task_fd)
+  finally: os.close(tasks_fd)
 target=r.get('bot')
 if target:
  fd=open_dir(None,target)
  if fd is not None:
-  try: prune_dir(fd)
+  try: prune_workspace(fd)
   finally: os.close(fd)
 else:
  root_fd=open_dir(None,'/workspace')
@@ -483,16 +494,7 @@ else:
     t_fd=open_dir(root_fd,thread)
     if t_fd is None: continue
     try:
-     prune_dir(t_fd)
-     tasks_fd=open_dir(t_fd,'tasks')
-     if tasks_fd is not None:
-      try:
-       for task in list_dirs(tasks_fd):
-        task_fd=open_dir(tasks_fd,task)
-        if task_fd is not None:
-         try: prune_dir(task_fd)
-         finally: os.close(task_fd)
-      finally: os.close(tasks_fd)
+     prune_workspace(t_fd)
      bots_fd=open_dir(t_fd,'bots')
      if bots_fd is not None:
       try:
@@ -501,7 +503,7 @@ else:
         if b_fd is not None:
          try:
           uid=os.fstat(b_fd).st_uid
-          if uid==os.geteuid(): prune_dir(b_fd)
+          if uid==os.geteuid(): prune_workspace(b_fd)
           elif 100000<=uid<=1000000000: bots.append([thread,bot,uid])
          finally: os.close(b_fd)
       finally: os.close(bots_fd)
@@ -513,15 +515,17 @@ sys.stdout.write(json.dumps({'removed':removed,'bots':bots}))
 export async function pruneWorkspaceToolOutputs(options: {
   container: string;
   maxAgeMs: number;
+  signal?: AbortSignal;
   spawn?: WorkspaceCommandLauncher;
 }): Promise<number> {
   if (options.maxAgeMs <= 0) return 0;
   if (!/^nod-workspace(?:-[a-zA-Z0-9_-]+)?$/.test(options.container))
     throw new Error('WORKSPACE_CONTAINER must identify a Nod workspace.');
-  const runAs = (user: string, payload: Record<string, unknown>) =>
+  const runAs = (user: string, payload: Record<string, unknown>, extraArgs: string[] = []) =>
     runSupervisedCommand({
       args: ['/usr/bin/python3', '-I', '-c', pruneToolOutputsProgram],
       input: JSON.stringify(payload),
+      signal: options.signal,
       timeoutMs: 30_000,
       maxBytes: 65_536,
       launch: () =>
@@ -532,6 +536,7 @@ export async function pruneWorkspaceToolOutputs(options: {
             '-i',
             '--user',
             user,
+            ...extraArgs,
             '--workdir',
             '/var/tmp',
             options.container,
@@ -556,10 +561,15 @@ export async function pruneWorkspaceToolOutputs(options: {
     try {
       const id = threadIdentity(thread);
       const botId = botIdentity(bot);
-      const res = await runAs(`${uid}:${botGroup}`, {
-        maxAgeMs: options.maxAgeMs,
-        bot: `/workspace/${id}/bots/${botId}`,
-      });
+      const botPath = `/workspace/${id}/bots/${botId}`;
+      const res = await runAs(
+        `${uid}:${botGroup}`,
+        {
+          maxAgeMs: options.maxAgeMs,
+          bot: botPath,
+        },
+        botEnvironment(`${botPath}/.home`),
+      );
       if (!res.exitCode) {
         const sub = JSON.parse(res.stdout.toString() || '{}') as { removed?: number };
         if (typeof sub.removed === 'number') removed += sub.removed;

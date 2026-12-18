@@ -243,6 +243,6 @@ export interface Workspace {
     bot?: { id: string; uid: number };
   }): WorkspaceSession;
   retireBot?(threadId: string, bot: { id: string; uid: number }): Promise<void>;
-  pruneToolOutputs?(maxAgeMs: number): Promise<number>;
+  pruneToolOutputs?(maxAgeMs: number, signal?: AbortSignal): Promise<number>;
   dispose(): void | Promise<void>;
 }

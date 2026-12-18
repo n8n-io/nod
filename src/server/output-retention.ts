@@ -94,7 +94,7 @@ export async function pruneToolOutputs(
     removed += await pruneOutputsDirectory(realRoot, realRoot, [thread.name], maxAgeMs, now);
     for (const group of ['tasks', 'bots'] as const) {
       const children = await listSubdirectories(realRoot, realRoot, [thread.name, group]);
-      for (const child of children)
+      for (const child of children) {
         removed += await pruneOutputsDirectory(
           realRoot,
           realRoot,
@@ -102,6 +102,23 @@ export async function pruneToolOutputs(
           maxAgeMs,
           now,
         );
+        if (group === 'bots') {
+          const botTasks = await listSubdirectories(realRoot, realRoot, [
+            thread.name,
+            'bots',
+            child,
+            'tasks',
+          ]);
+          for (const task of botTasks)
+            removed += await pruneOutputsDirectory(
+              realRoot,
+              realRoot,
+              [thread.name, 'bots', child, 'tasks', task],
+              maxAgeMs,
+              now,
+            );
+        }
+      }
     }
   }
   return removed;
