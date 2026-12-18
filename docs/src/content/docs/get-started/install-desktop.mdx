@@ -136,7 +136,7 @@ busctl --user list | grep org.freedesktop.secrets
 3. In that folder, check the bundle and install it. The install command runs only if the checksum passes:
 
    ```sh title="Terminal"
-   sha256sum --check SHA256SUMS-linux-x64 &&
+   sha256sum --check --ignore-missing SHA256SUMS-linux-x64 &&
      flatpak install --user ./nod-linux-x64.flatpak
    ```
 

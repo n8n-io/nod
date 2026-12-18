@@ -36,7 +36,7 @@ Each release is named **Nod v0.x.x** and links these installers:
 
 Mac ZIP files, Mac and Linux runtime packs, checksums, the public certificate, update metadata and the Terminal and PowerShell install scripts stay on the same release as supporting assets.
 
-The Linux Flatpak bundle does not include the runtime pack; local setup downloads `nod-Runtime-linux-x64-<id>.tar.gz` from the release, the same way as on a Mac. The bundle is one release file of at most 1900 MiB, below GitHub's 2 GiB limit per file. `release-linux-x64.json` records the version, source commit, Flatpak commit, size and hash. `SHA256SUMS-linux-x64` covers the bundle. Releases keep at most 30 assets so older installed apps can still read them. See [Linux installation](/get-started/install-desktop/#linux).
+The Linux Flatpak bundle does not include the runtime pack; local setup downloads `nod-Runtime-linux-x64-<id>.tar.gz` from the release, the same way as on a Mac. The bundle is one release file of at most 1900 MiB, below GitHub's 2 GiB limit per file. The release also carries `nod-linux-x64.tar.gz`, the packaged `Nod-linux-x64` application directory, so distribution packagers can build binary packages without repacking the Flatpak. `release-linux-x64.json` records the version, source commit, Flatpak commit, and the size and hash of the bundle and the tarball. `SHA256SUMS-linux-x64` covers both files. Releases keep at most 30 assets so older installed apps can still read them. See [Linux installation](/get-started/install-desktop/#linux).
 
 Desktop builds include the server source, built web files, production dependencies, required runtime files, and licenses. The server runs TypeScript through `tsx`.
 
@@ -359,7 +359,7 @@ flatpak run io.n8n.Nod
 
 The Flatpak gets KVM, network, display, audio, notification, tray and Secret Service access, and your home folder and external drives under `/media` and `/run/media` for Local files and downloads, as the Mac and Windows apps have. The VM lives in `~/.nod-desktop`, as on a Mac.
 
-Release builds export a `stable` Flatpak bundle with Flathub as its desktop runtime source. They install it and check the engine. Publication verifies the source, Flatpak commit and bundle checksum. Linux files use the same release provenance checks as the other platforms. Recovery requires the Linux build to pass and keeps its original files.
+Release builds export a `stable` Flatpak bundle with Flathub as its desktop runtime source. They install it and check the engine. Publication verifies the source, Flatpak commit, bundle checksum and tarball checksum. Linux files use the same release provenance checks as the other platforms. Recovery requires the Linux build to pass and keeps its original files.
 
 Official Linux builds use the `release` environment on `main`. Like Mac and Windows builds, they include its `NOD_TRACES_TOKEN` for opt-in conversation traces and mark the build as a release. Pull request and manual preview builds use the separate `linux-preview` environment. Their build metadata keeps usage data in the development environment.
 

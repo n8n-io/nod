@@ -178,6 +178,7 @@ jobs:
             dist/desktop/linux-x64/release-linux-x64.json
             dist/desktop/linux-x64/SHA256SUMS-linux-x64
             dist/desktop/linux-x64/nod-linux-x64.flatpak
+            dist/desktop/linux-x64/nod-linux-x64.tar.gz
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
