@@ -1,5 +1,5 @@
 import { lightestEffort, type ModelSelection } from '../src/shared/models.ts';
-import { defaultEffort } from '../src/shared/model-defaults.ts';
+import { defaultEffort, isSecurityVettedModel } from '../src/shared/model-defaults.ts';
 import type { Context, UserMessage } from '@earendil-works/pi-ai';
 import { ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
 import { createPiModelBackend, createPiModelRuntime } from '../src/providers/pi/models.ts';
@@ -17223,3 +17223,106 @@ test(
     );
   },
 );
+
+test('isSecurityVettedModel and isRecommendedModel classify frontier, prefixed, and unvetted models', async () => {
+  for (const [provider, modelId] of [
+    ['anthropic', 'claude-opus-5-5'],
+    ['anthropic', 'claude-sonnet-5-5'],
+    ['anthropic', 'claude-fable-5'],
+    ['openai', 'gpt-6.2-sol'],
+    ['openai', 'gpt-6.2-astra'],
+    ['openai', 'gpt-6.1-sol'],
+    ['openai', 'gpt-6-sol'],
+    ['google', 'gemini-4-hydrogen'],
+    ['google', 'gemini-4-carbon'],
+    ['google', 'gemini-4-neon'],
+    ['google', 'models/gemini-4-carbon'],
+    ['google-vertex', 'vertex_ai/gemini-4-neon'],
+    ['openrouter', 'anthropic/claude-opus-5-5'],
+    ['bifrost', 'openai/gpt-6.2-sol'],
+    ['amazon-bedrock', 'us.anthropic.claude-sonnet-5-5-v1:0'],
+  ] as const) {
+    assert.equal(
+      isSecurityVettedModel(provider, modelId),
+      true,
+      `${provider}/${modelId} should be vetted`,
+    );
+  }
+
+  for (const [provider, modelId] of [
+    ['anthropic', 'claude-haiku-5-5'],
+    ['openai', 'gpt-6-luna'],
+    ['google', 'gemini-3.8-flash'],
+    ['deepseek', 'deepseek-flash'],
+    ['cerebras', 'qwen-3.8-27b'],
+    ['mistral', 'mistral-large-4'],
+    ['compatible', 'claude-opus-5-5'],
+    ['compatible', 'gpt-6.2-sol'],
+  ] as const) {
+    assert.equal(
+      isSecurityVettedModel(provider, modelId),
+      false,
+      `${provider}/${modelId} should not be vetted`,
+    );
+  }
+  assert.equal(isSecurityVettedModel(undefined, 'claude-opus-5-5'), false);
+  assert.equal(isSecurityVettedModel('anthropic', undefined), false);
+
+  const { isRecommendedModel } = await import('../src/web/hooks/use-models.ts');
+  const connection = (
+    provider: import('../src/shared/models.ts').ModelProvider,
+    modelIds: string[],
+  ): import('../src/shared/models.ts').ModelConnection => ({
+    id: `conn-${provider}`,
+    provider,
+    method: 'api_key',
+    label: provider,
+    status: 'connected',
+    managed: false,
+    models: modelIds.map((id) => ({
+      id,
+      name: id,
+      efforts: ['medium'],
+      images: false,
+      contextWindow: 200_000,
+    })),
+  });
+
+  const anthropic = connection('anthropic', [
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5',
+  ]);
+  assert.equal(isRecommendedModel(anthropic, 'claude-opus-5-5'), true);
+  assert.equal(isRecommendedModel(anthropic, 'claude-sonnet-5-5'), false);
+  assert.equal(isRecommendedModel(anthropic, 'claude-haiku-5-5'), false);
+
+  const google = connection('google', ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.8-flash']);
+  assert.equal(isRecommendedModel(google, 'gemini-4-hydrogen'), true);
+  assert.equal(isRecommendedModel(google, 'gemini-4-carbon'), false);
+
+  const deepseek = connection('deepseek', ['deepseek-flash']);
+  assert.equal(isRecommendedModel(deepseek, 'deepseek-flash'), false);
+
+  const fallbackOnly = connection('xai', ['grok-4.7']);
+  assert.equal(isRecommendedModel(fallbackOnly, 'grok-4.7'), false);
+
+  assert.equal(
+    isRecommendedModel(
+      connection('bifrost', ['anthropic/claude-opus-5-5']),
+      'anthropic/claude-opus-5-5',
+    ),
+    false,
+  );
+  assert.equal(
+    isRecommendedModel(
+      connection('amazon-bedrock', ['us.anthropic.claude-opus-5-5-v1:0']),
+      'us.anthropic.claude-opus-5-5-v1:0',
+    ),
+    false,
+  );
+  assert.equal(
+    isRecommendedModel(connection('compatible', ['claude-opus-5-5']), 'claude-opus-5-5'),
+    false,
+  );
+});

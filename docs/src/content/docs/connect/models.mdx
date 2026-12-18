@@ -44,6 +44,10 @@ You can change the initial choice. Nod selects medium effort when available. Oth
 
 New OpenAI and ChatGPT connections prefer GPT-6.2 Sol when OpenAI lists it for your account. Otherwise, OpenAI API connections prefer GPT-6.1 Sol, and ChatGPT connections prefer GPT-6 Sol. Other supported models remain available in the picker.
 
+:::danger[Non-recommended models increase security risk]
+Recommended models are chosen for safety as well as output quality, because Nod relies on your model for permission and email checks. Non-recommended or weaker models have failed security evaluations and are more vulnerable to prompt injection and unauthorized access or actions in connected accounts like email.
+:::
+
 :::note[Google API access]
 Create a Gemini API key with your Google account in AI Studio. Nod recommends Gemini 4 Hydrogen, which is available on both Google's [free tier](https://ai.google.dev/gemini-api/docs/pricing) and paid tier, subject to project quotas and availability. Gemini 4 Carbon and Neon require paid API access and are also in the picker when Google lists them for your key. Gemini 3.8 Flash is another lower-cost option with limited free access. The model picker shows these access limits. Google's free tier has different [data-use terms](https://ai.google.dev/gemini-api/terms), so review them before sending private material.
 :::
@@ -308,7 +312,7 @@ Nod uses your model when you talk to it, in the app, Telegram and WhatsApp, and 
 - **The light model** uses the smaller model on your model's connection, such as Claude Haiku 5.5 or GPT-6 Luna, when it costs no more than your model. Without one, Nod uses your model.
 - Any connected text model.
 
-A lighter model costs much less, but in Nod's evals it read less and flagged fewer time-sensitive things for you than your main model.
+A lighter model costs much less, but in Nod's evals it read less and flagged fewer time-sensitive things for you than your main model. Weaker models are also more vulnerable to prompt injection, though permission checks still use your main model.
 
 Subagents, the helpers Nod hands part of a turn to, use the light model in every kind of work, including chat, so they finish faster. Without a light model they use the turn's model. Subagents and task turns use lighter reasoning: low, else medium, else minimal, and never more than the model's own setting. Work you gave a model of its own, a task or schedule with its own model or work set to a connected model after **Schedules and work Nod starts on its own use**, keeps that model and its effort for its turns and subagents.
 
@@ -400,7 +404,7 @@ These checks decide action permission. They are not a general content safety fil
 
 Account-access email checks have separate connection rules in every mode. Without a decision service, email checks use the connection's smaller background model.
 
-Pick a capable checker if Nod acts for you. See the [trust check](/trust/approvals/) and [decision evals](/contribute/evals/#compare-decision-checks).
+Weaker models have failed security evaluations for these checks, which can expose sensitive emails or allow unauthorized actions. Pick a recommended model or a decision service if Nod accesses your email or acts for you. See the [trust check](/trust/approvals/) and [decision evals](/contribute/evals/#compare-decision-checks).
 
 | Current connection     | Account-access email checks                            |
 | ---------------------- | ------------------------------------------------------ |

@@ -55,6 +55,8 @@ Automatic memory learning reads only your own messages of up to 4,000 characters
 The checker sees a browser step's website, control, the form it sends and typed values, never the page text Nod read, and it doesn't check the links Nod opens or fetches. Text that fools the model could still use those paths.
 :::
 
+Non-recommended and weaker models are more vulnerable to prompt injection and have failed security evaluations for permission and email checks. Use a [recommended model](/connect/models/#supported-connections) when Nod has access to email or other connected accounts.
+
 ## Where this is enforced
 
 [`src/shared/untrusted.ts`](https://github.com/n8n-io/nod/blob/main/src/shared/untrusted.ts) (wrapper) · [`src/runtime/untrusted.ts`](https://github.com/n8n-io/nod/blob/main/src/runtime/untrusted.ts) · [`src/server/trust.ts`](https://github.com/n8n-io/nod/blob/main/src/server/trust.ts) · [`src/server/memory-learning.ts`](https://github.com/n8n-io/nod/blob/main/src/server/memory-learning.ts)

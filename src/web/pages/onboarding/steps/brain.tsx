@@ -14,6 +14,7 @@ import {
   LoaderCircle,
 } from '../../../components/icons';
 import type { ModelConnection, ModelProvider, ModelsResponse } from '../../../../shared/models';
+import { isSecurityVettedModel } from '../../../../shared/model-defaults';
 import { describeModelFailure } from '../../../../shared/model-quota';
 import { modelKeyError } from '../../../../shared/model-keys';
 import {
@@ -29,8 +30,10 @@ import {
   ModelKeyHelp,
   ModelPicker,
   ModelProviderLogo,
+  UnvettedModelNotice,
 } from '../../../components/models';
 import {
+  isRecommendedModel,
   keyConnection,
   keySettingsReady,
   localServerAddress,
@@ -480,7 +483,9 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
       </div>
       <Problem>{c.keyError}</Problem>
       <p className="ob-brain-note">
-        This model also decides when I ask before acting. Small models can get that wrong.
+        This model also checks permissions before I act on connected accounts like email. Smaller or
+        unvetted models increase security risk, not just lower quality: they are more vulnerable to
+        prompt injection and can take unauthorized actions.
       </p>
     </form>
   );
@@ -544,6 +549,8 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
     <div className="ob-brain-alternative" data-analytics-private>
       <p className="ob-brain-note">
         {model.name} answered with this {source.method === 'api_key' ? 'key' : 'connection'}.
+        {!isSecurityVettedModel(source.provider, model.id) &&
+          ' This model isn’t vetted for Nod’s security checks, so it carries higher security risk with connected accounts like email.'}
         {source.provider === 'google' && (
           <>
             {' '}
@@ -564,7 +571,7 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
               capture('model_selected', {
                 provider: source.provider in modelProviderNames ? source.provider : 'other',
                 entry: 'onboarding',
-                recommended: model.id === recommended(source)?.id,
+                recommended: isRecommendedModel(source, model.id),
                 source: 'alternative',
               });
             else capture('ui_error', { area: 'models', action: 'save' });
@@ -586,6 +593,17 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
     !c.ready &&
     (ownerChooses(source) || (!c.recommendation && source.models.length > 0));
   const missing = source.status === 'connected' && !c.ready && !c.recommendation && !choosing;
+  const selectedConnection = c.data?.connections.find(
+    (item) => item.id === c.data?.selection?.connectionId,
+  );
+  const selectedModelRecommended = isRecommendedModel(
+    selectedConnection,
+    c.data?.selection?.modelId,
+  );
+  const selectedModelVetted = isSecurityVettedModel(
+    selectedConnection?.provider,
+    c.data?.selection?.modelId,
+  );
   return (
     <div className="ob-brain-connected">
       <div className="ob-brain-status">
@@ -620,12 +638,12 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
         <div className="ob-brain-model" data-analytics-private>
           <span className="ob-brain-model-label">{choosing ? 'Model' : 'Using'}</span>
           <ModelPicker manageConnections={false} surface="onboarding" />
-          {c.data?.selection?.connectionId === source.id &&
-            c.data.selection.modelId === c.recommendation?.id && (
-              <span className="model-option-recommended">Recommended</span>
-            )}
+          {c.data?.selection?.connectionId === source.id && selectedModelRecommended && (
+            <span className="model-option-recommended">Recommended</span>
+          )}
         </div>
       )}
+      {source.status === 'connected' && c.ready && !selectedModelVetted && <UnvettedModelNotice />}
       {(source.status === 'loading' || missing || c.models.error) && (
         <Button
           variant="outline"

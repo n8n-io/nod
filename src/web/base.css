@@ -144,6 +144,11 @@ a svg {
   color: var(--error);
   border: 1px solid var(--color-border-secondary);
 }
+.notice-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--color-border-secondary);
+}
 .notice-info {
   color: var(--info);
   background: var(--info-soft);

@@ -29,6 +29,7 @@ import type {
   WorkUsage,
   WorkUsageResponse,
 } from '../../shared/models';
+import { isSecurityVettedModel } from '../../shared/model-defaults';
 import { describeModelFailure } from '../../shared/model-quota';
 import { modelKeyError } from '../../shared/model-keys';
 import { ModelFailureInline } from './model-failure';
@@ -62,12 +63,12 @@ import {
   workUsagePath,
 } from './model-targets';
 import {
+  isRecommendedModel,
   keyConnection,
   keySettingsReady,
   localServerAddress,
   modelSelection,
   noKeySettings,
-  recommendedModel,
   useModelSignIn,
   useModels,
   type KeySettings,
@@ -616,6 +617,18 @@ function ModelPricingForm({
   );
 }
 
+export function UnvettedModelNotice() {
+  return (
+    <Notice kind="warning">
+      <strong>Higher security risk.</strong> This model isn’t vetted for Nod’s security checks.
+      Using it affects security, not just answer quality. Nod also relies on this model to check
+      permissions before acting, including on email and other connected accounts. Unvetted or
+      smaller models are more vulnerable to prompt injection and can take unauthorized actions or
+      access your accounts.
+    </Notice>
+  );
+}
+
 function ModelSentences() {
   const models = useModels();
   const usage = usePageData<WorkUsageResponse>(workUsagePath);
@@ -623,7 +636,9 @@ function ModelSentences() {
   const tasks = usePageData<Task[]>('/api/tasks');
   const data = models.data;
   if (!data) return null;
+  const chatConnection = data.connections.find((item) => item.id === data.selection?.connectionId);
   const chat = modelOf(data, data.selection);
+  const chatVetted = isSecurityVettedModel(chatConnection?.provider, data.selection?.modelId);
   const backups = data.backups ?? [];
   const lane = (kind: ModelLane) => {
     const value = data.routes?.[kind];
@@ -745,6 +760,7 @@ function ModelSentences() {
           </p>
         ))}
       </div>
+      {chat && !chatVetted && <UnvettedModelNotice />}
       {chat && backups.length < 3 && (
         <p className="model-sentences-note">
           <ModelPicker
@@ -1328,8 +1344,10 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   {!usesServerAddress(panel.provider) && <ModelKeyHelp provider={panel.provider} />}
                   {usesServerAddress(panel.provider) && (
                     <p className="model-key-note">
-                      Nod also uses this model to check actions. Smaller models decide less
-                      reliably.
+                      Nod also uses this model to check permissions before acting on connected
+                      accounts like email. Smaller or unvetted models increase security risk, not
+                      just lower quality: they are more vulnerable to prompt injection and can take
+                      unauthorized actions.
                     </p>
                   )}
                   <div className="model-dialog-actions">
@@ -1506,7 +1524,7 @@ export function ModelPicker({
       .map((item) => ({
         source,
         item,
-        recommended: item.id === recommendedModel(source)?.id,
+        recommended: isRecommendedModel(source, item.id),
         key: `${source.id}:${item.id}`,
       })),
   );
@@ -1686,7 +1704,10 @@ export function ModelPicker({
         >
           <DialogTitle>{target?.title ?? 'Choose a model'}</DialogTitle>
           <p className="field-hint">
-            {target ? 'Applies from the next run.' : 'Applies to your next message.'}
+            {target ? 'Applies from the next run.' : 'Applies to your next message.'} Recommended
+            models are chosen for security as well as quality. Smaller or unvetted models are more
+            vulnerable to prompt injection and may take unauthorized actions in connected accounts
+            like email.
           </p>
           <Autocomplete.Root
             inline
