@@ -19,6 +19,15 @@
 :root:has(.page-header) .desktop-toasts {
   --toast-top: 84px;
 }
+:root:has(.connection-notice) .desktop-toasts {
+  --toast-top: 84px;
+}
+:root[data-desktop='true']:has(.connection-notice) .desktop-toasts {
+  --toast-top: calc(var(--desktop-titlebar-height) + 84px);
+}
+:root:has(.page-header):has(.secondary-heading-actions) .desktop-toasts {
+  --toast-top: 136px;
+}
 .desktop-toasts:empty {
   display: none;
 }
@@ -75,6 +84,17 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .desktop-toasts {
+    --toast-top: 76px;
+  }
+  :root[data-desktop='true'] .desktop-toasts {
+    --toast-top: calc(var(--desktop-titlebar-height) + 72px);
+  }
+  :root[data-desktop='true']:has(.connection-notice) .desktop-toasts {
+    --toast-top: calc(var(--desktop-titlebar-height) + 188px);
+  }
 }
 @media (max-width: 480px) {
   .desktop-toasts {
