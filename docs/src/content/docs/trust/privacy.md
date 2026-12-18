@@ -20,7 +20,7 @@ Nod keeps your data on your computer, or on your server if you self-host. This p
 
 Nod can share two kinds of data with the Nod team at n8n. Both help the team find where Nod gets stuck.
 
-- **Usage data** is on by default. It records the screens and features you use, and your onboarding and survey answers. Onboarding answers are your fixed About you choices, never what you type under **Something else**. They also appear on a PostHog profile tied to a pseudonymous analytics ID so the team can filter events by those answers. It excludes your messages to Nod and Nod's replies. If you give your email in onboarding and tick its consent box, it is linked to the same profile.
+- **Usage data** is on by default. It records the screens and features you use, and your onboarding and survey answers. Onboarding answers are your fixed About you choices, never what you type under **Something else**. They also appear on a PostHog profile tied to a pseudonymous analytics ID so the team can filter events by those answers. It excludes your messages to Nod and Nod's replies. When Nod itself fails, it records the error class, a fixed code, and the place in Nod's code, never the error message. If you give your email in onboarding and tick its consent box, it is linked to the same profile.
 - **Conversation traces** are off by default. They include the conversation, with personal details removed on your computer first.
 
 ### Example: one request

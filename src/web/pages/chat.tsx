@@ -2209,7 +2209,7 @@ export function Chat({
           : verificationFailure(verificationStatus, verificationRequests.length > 1)
         : errorMessage(cause);
       if (!silentError) setError(failure);
-      captureAnalytics('ui_error', { area: 'chat', action: 'send' });
+      captureAnalytics('ui_error', { area: 'chat', action: 'send' }, cause);
       return {
         sent: false,
         restoreText: !privateVerification || !explicitVerification,
@@ -3110,7 +3110,7 @@ export function Chat({
       await refresh();
     } catch (cause) {
       if (threadRef.current === stoppedThread) setError(errorMessage(cause));
-      captureAnalytics('ui_error', { area: 'chat', action: 'stop' });
+      captureAnalytics('ui_error', { area: 'chat', action: 'stop' }, cause);
     } finally {
       if (threadRef.current === stoppedThread) setStopping(false);
     }

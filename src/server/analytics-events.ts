@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validException, type ExceptionProperties } from '../shared/analytics-exception.ts';
 import { scheduleDefaultKeys } from '../shared/morning-brief.ts';
 import { modelProviders } from '../shared/models.ts';
 import { botOpenSources } from '../shared/bots.ts';
@@ -111,6 +112,7 @@ const botSetup = {
   job: z.boolean(),
   instructions: z.enum(['none', 'short', 'long']),
 };
+export const exceptionCode = /^[a-z][a-z0-9_]{2,63}$/;
 const analyticsModel = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/);
 export const modelSignInReasons = [
   'callback_server_failed',
@@ -406,6 +408,12 @@ export const analyticsEvent = z.discriminatedUnion('event', [
           failure_reason: turnFailureReason.optional(),
         })
         .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      event: z.literal('$exception'),
+      properties: z.custom<ExceptionProperties>((value) => validException(value, exceptionCode)),
     })
     .strict(),
   z

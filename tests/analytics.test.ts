@@ -3,10 +3,11 @@ import Fastify from 'fastify';
 import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { sourceAnalyticsVersion } from '../scripts/source-version.ts';
@@ -15,20 +16,26 @@ import { createN8nOnboardingEmail } from '../src/providers/n8n/onboarding-email.
 import {
   analyticsModel,
   createAnalytics,
+  exceptionEvent,
   registerAnalyticsRoutes,
   toolEvents,
   turnAnalyticsSession,
   turnEvents,
   type AnalyticsDelivery,
 } from '../src/server/analytics.ts';
-import { analyticsEvent } from '../src/server/analytics-events.ts';
+import { analyticsEvent, exceptionCode } from '../src/server/analytics-events.ts';
 import { classifyToolFailure } from '../src/runtime/index.ts';
 import { BrowserActionError } from '../src/ports/computer.ts';
 import { captureConnectionInventory } from '../src/server/analytics-connections.ts';
 import { createLedger } from '../src/server/ledger.ts';
-import type { AgentEvent } from '../src/ports/agent.ts';
+import { ContextLimitError, type AgentEvent } from '../src/ports/agent.ts';
 import { fakeExecution, fakeWorkspace } from './runtime-fixtures.ts';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
+import {
+  boundedException,
+  exceptionLevels,
+  type ExceptionProperties,
+} from '../src/shared/analytics-exception.ts';
 import {
   profileJobs,
   profileRoles,
@@ -249,7 +256,7 @@ const client={
 };
 const analytics=await import('./src/web/lib/analytics.ts');
 const {setRequestAccount}=await import('./src/web/lib/api.ts');
-const {setAnalyticsClient,configureAnalytics,capturePageview,captureAnalytics,analyticsForCurrentSession}=analytics;
+const {setAnalyticsClient,configureAnalytics,capturePageview,captureAnalytics,captureAnalyticsException,analyticsForCurrentSession}=analytics;
 const checks=[];const check=(id,pass)=>checks.push({id,pass});
 const appOpens=()=>captured.filter(event=>event.event==='app_opened');
 const configuration={enabled:true,distinctId:'local:synthetic-owner-one',environment:'production',appVersion:'1.2.3'};
@@ -305,11 +312,34 @@ for(const [path,route] of [
  capturePageview(path);
  check('NR4-'+route,sent.at(-1).data[0].properties.$current_url==='https://app.example'+route);
 }
+const failure=new TypeError('PRIVATE_SCREEN_CANARY for jane.doe@private-host.example.test');
+failure.stack=['TypeError: '+failure.message,'    at Workspace (https://private-host.example.test/assets/index-a1b2.js:40:7)','    at PRIVATE_SCREEN_CANARY (https://elsewhere.example.test/assets/index-a1b2.js:1:2)'].join('\n');
+captureAnalytics('ui_error',{area:'application',action:'render'},failure);
+for(let tries=0;tries<200&&sent.at(-1)?.data[0].event!=='$exception';tries++)await new Promise(resolve=>setTimeout(resolve,10));
+const exception=sent.at(-1).data[0].properties.$exception_list?.[0];
+check('EX-bounded',sent.at(-1).data[0].event==='$exception'&&sent.at(-1).data[0].properties.$ip==='0.0.0.0'&&exception.type==='TypeError'&&exception.value==='application_render'&&JSON.stringify(exception.stacktrace.frames.map(frame=>frame.filename))==='["assets/index-a1b2.js"]');
+check('EX-forged',client.options.before_send({event:'$exception',properties:{...sent.at(-1).data[0].properties,$exception_list:[{...exception,value:failure.message}]}})===null);
+const exceptionsSent=sent.length;
+captureAnalyticsException({area:'application',action:'render'},failure);
+const foreign=new Error('PRIVATE_SCREEN_CANARY');
+foreign.stack=['Error: PRIVATE_SCREEN_CANARY','    at inject (chrome-extension://abcdefghijklmnop/content.js:1:2)'].join('\n');
+captureAnalyticsException('window_error',foreign);
+captureAnalyticsException({area:'chat',action:'send'},undefined);
+captureAnalyticsException({area:'chat',action:'stop'},null);
+await new Promise(resolve=>setTimeout(resolve,50));
+check('EX-limited',sent.length===exceptionsSent);
+const rejected=Object.assign(new TypeError('PRIVATE_SCREEN_CANARY'),{code:'ECONNREFUSED',status:503,cause:failure});
+rejected.stack=['TypeError: PRIVATE_SCREEN_CANARY','    at send (https://private-host.example.test/assets/chat-c3d4.js:9:1)'].join('\n');
+captureAnalyticsException('unhandled_rejection',rejected);
+for(let tries=0;tries<200&&sent.length===exceptionsSent;tries++)await new Promise(resolve=>setTimeout(resolve,10));
+const rejection=sent.at(-1).data[0].properties;
+check('EX-detail',rejection.$exception_list.length===2&&rejection.$exception_list[0].value==='unhandled_rejection'&&rejection.error_code==='ECONNREFUSED'&&rejection.http_status===503&&rejection.$exception_level==='error'&&!JSON.stringify(rejection).includes('CANARY'));
 const staleCapture=analyticsForCurrentSession();
 const queued=client.options.before_send({event:'settings_viewed',properties:{tab:'memory'}});
 configureAnalytics(undefined);
 const before=sent.length;
 captureAnalytics('settings_viewed',{tab:'general'});
+captureAnalyticsException({area:'application',action:'render'},failure);
 client._send_request({url:client.options.api_host+'/e/',data:[queued]});
 check('NR5-disabled',sent.length===before&&client.options.before_send(snapshot)===null);
 configureAnalytics(configuration,'web');flushFrames();
@@ -1877,4 +1907,179 @@ test('buffered analytics keep their fire timestamp and flush sanitized on page h
     );
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   }
+});
+
+test('exceptions leave as an allowed class, a fixed code and bundle frames only', async () => {
+  const captured: Parameters<ProductAnalytics['capture']>[0][] = [];
+  const analytics = await createAnalytics({
+    provider: { capture: (event) => captured.push(event), shutdown: async () => {} },
+    environment: 'production',
+    dataRoot: '.',
+    installationId: randomUUID(),
+  });
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const stack = (message: string) =>
+    [
+      `Error: ${message}`,
+      `    at async Thread.executeTurn [as run] (${root}src/server/thread.ts:2535:9)`,
+      `    at parse (${new URL('../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js', import.meta.url)}:10:5)`,
+      `    at inner (${new URL('../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js', import.meta.url)}:3:1)`,
+      '    at read (/Users/jane.doe/Documents/notes.js:3:4)',
+      '    at load (https://private.example.test/assets/index.js:1:2)',
+      '    at node:internal/process/task_queues:105:5',
+    ].join('\n');
+  class PrivateLookup extends Error {}
+  const error = new PrivateLookup(
+    'jane.doe@private.example.test could not open /Users/jane.doe/Documents/notes.txt from https://private.example.test/reset?token=canary',
+  );
+  error.stack = stack(error.message);
+  const known = new ContextLimitError(error.message);
+  known.stack = stack(error.message);
+  const list = (event: (typeof captured)[number]) =>
+    event.properties.$exception_list as ExceptionProperties['$exception_list'];
+  try {
+    analytics.capture('synthetic-owner', exceptionEvent('turn_failed', error));
+    assert.equal(captured.length, 0);
+    analytics.setUsageData('synthetic-owner', true);
+    for (const failure of [error, error, known])
+      analytics.capture('synthetic-owner', exceptionEvent('turn_failed', failure));
+    assert.deepEqual(
+      captured.map((event) => [event.event, list(event)[0].type, list(event)[0].value]),
+      [
+        ['$exception', 'Error', 'turn_failed'],
+        ['$exception', 'ContextLimitError', 'turn_failed'],
+      ],
+    );
+    assert.deepEqual(list(captured[0])[0].stacktrace.frames, [
+      {
+        platform: 'custom',
+        lang: 'javascript',
+        function: '<external>',
+        filename: 'node_modules/zod',
+        in_app: false,
+        resolved: false,
+      },
+      {
+        platform: 'custom',
+        lang: 'javascript',
+        function: 'Thread.executeTurn',
+        filename: 'src/server/thread.ts',
+        lineno: 2535,
+        colno: 9,
+        in_app: true,
+        resolved: true,
+      },
+    ]);
+    assert.notEqual(
+      captured[0].properties.$exception_fingerprint,
+      captured[1].properties.$exception_fingerprint,
+    );
+    assert.deepEqual(
+      captured.map((event) => event.properties.$exception_level),
+      ['error', 'warning'],
+    );
+    const wrapped = Object.assign(new TypeError(error.message, { cause: known }), {
+      code: 'ECONNREFUSED',
+      statusCode: 502,
+      path: '/Users/jane.doe/Documents/notes.txt',
+      hostname: 'private.example.test',
+    });
+    wrapped.stack = stack(error.message);
+    const unsafe = Object.assign(new RangeError(error.message), {
+      code: 'jane.doe@private.example.test',
+      status: 99,
+    });
+    unsafe.stack = stack(error.message).replace('thread.ts', 'models.ts');
+    analytics.capture('synthetic-owner', exceptionEvent('channel_send_failed', wrapped));
+    analytics.capture('synthetic-owner', exceptionEvent('model_check_failed', unsafe));
+    analytics.capture('synthetic-owner', exceptionEvent('Jane Doe', unsafe));
+    assert.equal(captured.length, 4);
+    assert.deepEqual(
+      [list(captured[2]).map((item) => item.type), captured[2].properties.$exception_level],
+      [['TypeError', 'ContextLimitError'], 'warning'],
+    );
+    assert.deepEqual(
+      [captured[2].properties.error_code, captured[2].properties.http_status],
+      ['ECONNREFUSED', 502],
+    );
+    assert.deepEqual(
+      [captured[3].properties.error_code, captured[3].properties.http_status],
+      ['other', undefined],
+    );
+    assert.deepEqual(
+      captured.map((event) => event.properties.$ip),
+      ['0.0.0.0', '0.0.0.0', '0.0.0.0', '0.0.0.0'],
+    );
+    const built = (file: string, name: string) => {
+      const failure = new TypeError(error.message);
+      failure.stack = `TypeError: ${error.message}\n    at ${name} (https://app.example.test/assets/${file}:1:2)`;
+      return boundedException(failure, 'chat_send', 'https://app.example.test/')
+        .$exception_fingerprint;
+    };
+    assert.equal(built('chat-AbCd1234.js', 'a'), built('chat-Zy_w-987.js', 'b'));
+    assert.notEqual(built('chat-AbCd1234.js', 'a'), built('settings-AbCd1234.js', 'a'));
+    const sent = JSON.stringify(captured);
+    for (const value of [root, 'jane.doe', 'private.example.test', 'notes', 'canary'])
+      assert.equal(sent.includes(value), false, value);
+    const { properties } = exceptionEvent('turn_failed', error) as {
+      properties: ExceptionProperties;
+    };
+    assert.equal(
+      analyticsEvent.safeParse({
+        event: '$exception',
+        properties: {
+          ...properties,
+          $exception_list: [{ ...properties.$exception_list[0], value: error.message }],
+        },
+      }).success,
+      false,
+    );
+  } finally {
+    await analytics.shutdown();
+  }
+});
+
+test('every logged failure has a fixed name that can leave as an exception code', async () => {
+  const folder = fileURLToPath(new URL('../src/', import.meta.url));
+  const names: string[] = [];
+  for (const file of await readdir(folder, { recursive: true })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = await readFile(join(folder, file), 'utf8');
+    for (const match of source.matchAll(/\blog(?:Repeated)?Failure\(\s*([^,)]+)/g))
+      if (!/^(?:event: string|event,?)$/.test(match[1].trim())) names.push(match[1].trim());
+  }
+  assert.ok(names.length > 100);
+  for (const name of names) assert.match(name, /^'[a-z][a-z0-9_]{2,63}'$/, name);
+  for (const name of names) assert.match(name.slice(1, -1), exceptionCode);
+});
+
+test('every error class in the source has an exception level', async () => {
+  const folder = fileURLToPath(new URL('../src/', import.meta.url));
+  const parents = new Map<string, string>();
+  for (const file of await readdir(folder, { recursive: true })) {
+    if (!/\.(?:tsx?|mjs)$/.test(file)) continue;
+    const source = await readFile(join(folder, file), 'utf8');
+    for (const match of source.matchAll(/\bclass (\w+) extends (\w+)/g))
+      parents.set(match[1], match[2]);
+  }
+  const failure = (name: string): boolean =>
+    name === 'Error' || (parents.has(name) && failure(parents.get(name)!));
+  const classes = [...parents.keys()].filter(failure);
+  assert.ok(classes.length > 40);
+  for (const name of classes) assert.ok(Object.hasOwn(exceptionLevels, name), name);
+  const standard = [
+    'Error',
+    'AggregateError',
+    'EvalError',
+    'RangeError',
+    'ReferenceError',
+    'SyntaxError',
+    'TypeError',
+    'URIError',
+    'DOMException',
+    'AbortError',
+    'TimeoutError',
+  ];
+  for (const name of Object.keys(exceptionLevels))
+    assert.ok(standard.includes(name) || classes.includes(name), name);
 });
