@@ -180,16 +180,16 @@ To rotate `NOD_VAULT_KEY` (for example after a host compromise), re-encrypt all 
 3. Generate a replacement 32-byte base64 key and run the rotation CLI inside the server image:
 
    ```sh title="Terminal"
-   NEW_VAULT_KEY=$(openssl rand -base64 32)
-   docker compose run --rm --no-deps -e NOD_NEW_VAULT_KEY="$NEW_VAULT_KEY" server node --import tsx src/server/rotate-vault-key.ts
+   export NOD_NEW_VAULT_KEY=$(openssl rand -base64 32)
+   docker compose run --rm --no-deps -e NOD_NEW_VAULT_KEY server node --import tsx src/server/rotate-vault-key.ts
    ```
 
-   For a source installation outside Docker, run `NOD_NEW_VAULT_KEY="$NEW_VAULT_KEY" pnpm run rotate:vault-key` with `DATABASE_URL`, `NOD_VAULT_KEY`, and `NOD_DATA_ROOT` set.
+   For a source installation outside Docker, export `NOD_NEW_VAULT_KEY` and run `pnpm run rotate:vault-key` (it loads `.env` and defaults `NOD_DATA_ROOT` to `.local`).
 
-4. Replace `NOD_VAULT_KEY` in `.env` with `NEW_VAULT_KEY`, clear `NEW_VAULT_KEY` from your shell, and start Nod again:
+4. Replace `NOD_VAULT_KEY` in `.env` with the value of `NOD_NEW_VAULT_KEY`, clear `NOD_NEW_VAULT_KEY` from your shell, and start Nod again:
 
    ```sh title="Terminal"
-   unset NEW_VAULT_KEY
+   unset NOD_NEW_VAULT_KEY
    docker compose up -d --wait
    ```
 

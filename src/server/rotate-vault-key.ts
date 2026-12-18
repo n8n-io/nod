@@ -1,3 +1,5 @@
+import 'dotenv/config';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { parseVaultKey } from './vault-crypto.ts';
 import { rotateVaultKey } from './vault-rotate.ts';
@@ -15,7 +17,7 @@ async function main() {
   const newKey = parseVaultKey(next);
   const databaseUrl = process.env.DATABASE_URL;
   const pool = new Pool(databaseUrl ? { connectionString: databaseUrl } : undefined);
-  const dataRoot = process.env.NOD_DATA_ROOT?.trim() || undefined;
+  const dataRoot = resolve(process.env.NOD_DATA_ROOT?.trim() || '.local');
   const ownerIds = process.env.NOD_OWNER_ID?.trim() ? [process.env.NOD_OWNER_ID.trim()] : undefined;
   try {
     const summary = await rotateVaultKey(pool, { oldKey, newKey, dataRoot, ownerIds });

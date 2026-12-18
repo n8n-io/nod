@@ -31,6 +31,7 @@ type EncryptedTable = (typeof tableNames)[number];
 type PendingIdentityFile = {
   target: string;
   temporary: string;
+  backup: string;
   ciphertext: Buffer;
 };
 
@@ -117,8 +118,10 @@ async function prepareIdentityFiles(
       ['nod-integration-identity-v1', ownerId],
       raw,
     );
-    const temporary = join(directory, `.${name}.rotate-${randomBytes(8).toString('hex')}`);
-    pending.push({ target, temporary, ciphertext });
+    const token = randomBytes(8).toString('hex');
+    const temporary = join(directory, `.${name}.rotate-${token}`);
+    const backup = join(directory, `.${name}.backup-${token}`);
+    pending.push({ target, temporary, backup, ciphertext });
   }
   return pending;
 }
@@ -262,6 +265,7 @@ export async function rotateVaultKey(
   }
 
   let pendingFiles: PendingIdentityFile[] = [];
+  const swappedFiles: PendingIdentityFile[] = [];
   const summary: VaultRotationSummary = {
     tables: {
       vault_entries: 0,
@@ -306,15 +310,28 @@ export async function rotateVaultKey(
             await handle.close();
           }
         }
+        for (const item of pendingFiles) {
+          await rename(item.target, item.backup);
+          try {
+            await rename(item.temporary, item.target);
+          } catch (error) {
+            await rename(item.backup, item.target).catch(() => {});
+            throw error;
+          }
+          swappedFiles.push(item);
+          summary.identityFiles += 1;
+        }
       }
     }, pool);
 
-    for (const item of pendingFiles) {
-      await rename(item.temporary, item.target);
-      summary.identityFiles += 1;
+    for (const item of swappedFiles) {
+      await unlink(item.backup).catch(() => {});
     }
     return summary;
   } catch (error) {
+    for (const item of swappedFiles.toReversed()) {
+      await rename(item.backup, item.target).catch(() => {});
+    }
     for (const item of pendingFiles) {
       await unlink(item.temporary).catch(() => {});
     }

@@ -3543,12 +3543,8 @@ test(
       const nonce = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', oldKey, nonce);
       cipher.setAAD(Buffer.from(JSON.stringify(['nod-integration-identity-v1', owner])));
-      const sealedIdentity = Buffer.concat([
-        nonce,
-        cipher.getAuthTag(),
-        cipher.update(identityPlaintext),
-        cipher.final(),
-      ]);
+      const encryptedIdentity = Buffer.concat([cipher.update(identityPlaintext), cipher.final()]);
+      const sealedIdentity = Buffer.concat([nonce, cipher.getAuthTag(), encryptedIdentity]);
       await writeFile(identityFile, sealedIdentity, { mode: 0o600 });
 
       await assert.rejects(() => rotateVaultKey(pool, { oldKey: wrongKey, newKey, dataRoot }));
