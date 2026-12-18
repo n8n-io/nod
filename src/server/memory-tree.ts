@@ -65,9 +65,10 @@ export const lines = (max = noteChars) =>
     .max(max)
     .refine((value) => !/[^\P{Cc}\t\n]/u.test(value));
 const timestamp = z.iso.datetime({ offset: true });
+const skillPart = '[\\p{Ll}\\p{Lo}\\p{Lm}\\p{N}\\p{M}]+';
 export const skillName = z
   .string()
-  .regex(new RegExp(`^${slugPattern}$`))
+  .regex(new RegExp(`^${skillPart}(?:-${skillPart})*$`, 'u'))
   .max(64);
 export const skillDescription = line(skillDescriptionChars);
 export const skillBody = lines(skillChars);
