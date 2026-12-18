@@ -46,6 +46,7 @@ import {
 import { untrustedBlock } from '../src/shared/untrusted.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { BrowserActionError } from '../src/ports/computer.ts';
+import { ScheduledAppReadError } from '../src/ports/integrations.ts';
 import { createMailCheck } from '../src/server/mail-check.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryRecall } from '../src/server/memory-recall.ts';
@@ -4614,6 +4615,166 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   );
   assert.equal(sharedFilePrompts, 1);
   assert.deepEqual(sharedFileRun.replies, []);
+});
+
+test('a scheduled run never sends a placeholder-only reply', async () => {
+  for (const nudge of ['repeat', 'fail'] as const) {
+    let prompts = 0;
+    const run = await fixture(
+      async (_tools, emit) => {
+        prompts++;
+        emit({ type: 'message_start' });
+        if (prompts > 1 && nudge === 'fail') {
+          emit({
+            type: 'error',
+            message: '429 Too Many Requests',
+            failure: { kind: 'rate_limited', status: 429 },
+          });
+          return;
+        }
+        emit({ type: 'text_delta', text: '⏳' });
+        emit({ type: 'final', text: ' ⏳ ' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      { background: true, scheduledRun: true },
+    );
+    assert.equal(prompts, 2);
+    assert.equal(run.result.status, 'succeeded');
+    assert.deepEqual(run.replies, []);
+  }
+
+  const sent = await fixture(
+    async (tools, emit) => {
+      await call(tools, 'send_message', { text: '⏳' });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'NO_REPLY' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(sent.result.status, 'succeeded');
+  assert.deepEqual(sent.replies, []);
+
+  const digest = 'Synthetic digest: two new invoices arrived.';
+  const reworded = await fixture(
+    async (tools, emit) => {
+      await call(tools, 'send_message', { text: '\u{1f4cb}' });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: digest });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.deepEqual(reworded.replies, [digest]);
+
+  const task = await taskFixture(
+    async (_tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '⏳' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(task.result.status, 'succeeded');
+  assert.deepEqual(task.replies, []);
+  assert.equal(task.result.result, undefined);
+
+  const taskWithheld = await taskFixture(
+    async (tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'text_delta', text: 'Checking the synthetic price page.' });
+      emit({ type: 'message_end', status: 'succeeded' });
+      await call(tools, 'send_message', { text: '✅' });
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(taskWithheld.result.status, 'succeeded');
+  assert.deepEqual(taskWithheld.replies, []);
+
+  const alert = 'Alert: the synthetic price dropped to 50 EUR.';
+  let alertPrompts = 0;
+  const alerted = await fixture(
+    async (_tools, emit) => {
+      alertPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: alertPrompts === 1 ? alert : '⏳' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(alertPrompts, 2);
+  assert.deepEqual(alerted.replies, [alert]);
+
+  let quietPrompts = 0;
+  const quiet = await fixture(
+    async (_tools, emit) => {
+      quietPrompts++;
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: quietPrompts === 1 ? 'Nothing new to report.' : '⏳' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { background: true, scheduledRun: true },
+  );
+  assert.equal(quietPrompts, 2);
+  assert.deepEqual(quiet.replies, []);
+
+  const completed = await fixture(
+    async (tools, emit) => {
+      await assert.rejects(call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }));
+      await call(tools, 'nod', { action: 'schedule_list', args: {} });
+      const sent = await call(tools, 'send_message', {
+        text: '✅',
+        intent: 'final',
+        scheduleCompleted: true,
+      });
+      assert.match(JSON.stringify(sent), /Not sent/);
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      integration: async () => {
+        throw new ScheduledAppReadError('Gmail refused the read.');
+      },
+    },
+  );
+  assert.equal(completed.result.status, 'succeeded');
+  assert.deepEqual(completed.replies, []);
+
+  const card: Presentation = {
+    version: 1,
+    type: 'diagram',
+    title: 'Synthetic schedule card',
+    sources: [],
+    nodes: [{ id: 'start', label: 'Start' }],
+    edges: [],
+  };
+  const cards: Array<Presentation | undefined> = [];
+  await fixture(
+    async (tools, emit) => {
+      await call(tools, 'send_message', { text: '📊', presentation: card });
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      reply: async (_text, _id, _replyTo, presentation) => {
+        cards.push(presentation);
+      },
+    },
+  );
+  assert.equal(cards.length, 1);
+
+  const owner = await fixture(async (tools, emit) => {
+    await call(tools, 'send_message', { text: '\u{1f44d}' });
+    emit({ type: 'message_start' });
+    emit({ type: 'message_end', status: 'succeeded' });
+  });
+  assert.deepEqual(owner.replies, ['\u{1f44d}']);
 });
 
 describe('memory evidence resend', () => {
