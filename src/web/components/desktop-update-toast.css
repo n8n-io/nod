@@ -50,7 +50,7 @@
 }
 .desktop-update-toast-content strong {
   display: block;
-  font-weight: 600;
+  font-weight: 500;
 }
 .desktop-update-toast-content p {
   margin: 4px 0 0;
@@ -63,9 +63,12 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
-.desktop-update-toast-content a {
-  color: var(--color-text);
+.desktop-update-toast-content p a {
+  color: var(--link);
   text-decoration: underline;
+}
+.desktop-update-toast-content p a:hover {
+  color: var(--link-hover);
 }
 .desktop-update-toast-actions {
   display: flex;
