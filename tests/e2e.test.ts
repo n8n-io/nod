@@ -23,7 +23,11 @@ test(
       [
         'search-failed',
         /upstream HTTP 401: .*Synthetic Gmail sign-in expired/,
-        [['a tool search that fails for another reason fails the run', false, false]],
+        [
+          ['a tool search that fails for another reason fails the run', false, false],
+          ['a later app read completes the run', false, false, 'read'],
+          ['a later app write does not complete the run', false, false, 'write'],
+        ],
       ],
       [
         'search-then-failed',
@@ -31,15 +35,22 @@ test(
         [['a retried tool search that fails for another reason fails the run', false, false]],
       ],
     ] as const) {
-      const nod = await startNod({ appOutage: outage, nodeEnv: 'development' });
+      const nod = await startNod({
+        appOutage: outage,
+        nodeEnv: 'development',
+        checker: outage === 'search-failed',
+      });
       t.after(() => nod.close());
-      for (const [name, fallback, quiet] of cases)
+      if (outage === 'search-failed') await nod.connect('gmail');
+      for (const [name, fallback, quiet, then] of cases)
         await t.test(name, async () => {
           const { id } = await nod.api<{ id: string }>('POST', '/api/schedules', {
             title: 'Synthetic Gmail',
             prompt: [
               'Check fixture Gmail.',
               fallback && 'Use the fixture page if Gmail is unavailable.',
+              then === 'read' && 'Then list fixture Gmail labels.',
+              then === 'write' && 'Then email fixture Gmail labels to owner@example.test.',
               quiet && 'Keep the result quiet.',
             ]
               .filter(Boolean)
@@ -59,10 +70,14 @@ test(
           const { runs } = await history();
           assert.equal(runs.length, 1);
           const [run] = runs;
-          assert.equal(run!.status, fallback ? 'succeeded' : 'failed');
-          if (fallback) {
+          const read = then === 'read';
+          assert.equal(run!.status, fallback || read ? 'succeeded' : 'failed');
+          if (fallback || read) {
             assert.equal(run!.error, null);
-            assert.equal(run!.messageText, quiet ? null : 'Checked the fallback page.');
+            assert.equal(
+              run!.messageText,
+              read ? 'Checked fixture Gmail.' : quiet ? null : 'Checked the fallback page.',
+            );
           } else {
             assert.match(run!.error ?? '', reason);
             assert.match(run!.messageText ?? '', /Synthetic Gmail/);
@@ -92,7 +107,8 @@ test(
             browser_completed: fallback,
           });
         });
-      assert.deepEqual(await nod.violations({ failed: 1 }), []);
+      const failed = cases.filter(([, fallback, , then]) => !fallback && then !== 'read').length;
+      assert.deepEqual(await nod.violations({ failed }), []);
     }
   },
 );
