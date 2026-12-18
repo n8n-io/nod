@@ -14,7 +14,9 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type SetStateAction,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
@@ -104,11 +106,9 @@ type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; 
 type UnreadVisit = {
   ownerId: string;
   threadId: string;
-  hiddenCount: number;
   cursor: ChatReadCursor | null;
   messages: Message[];
   hasEarlier: boolean;
-  messageId?: string | null;
 };
 
 function verificationFailure(
@@ -915,21 +915,12 @@ export function Chat({
     ]);
     for (const id of targets) if (id && hidden.has(id)) retireReplyTarget(id);
   }, [replyTo?.id, hiddenIds, optimistic, threadId]);
-  const chatVisible = useRef(visible);
-  chatVisible.current = visible;
-  const preserveUnreadPosition = useRef(false);
-  if (!visible) preserveUnreadPosition.current = false;
   const [foreground, setForeground] = useState(
     () => document.visibilityState === 'visible' && document.hasFocus(),
   );
   useEffect(() => {
-    const update = () => {
-      const active = document.visibilityState === 'visible' && document.hasFocus();
-      if (!active)
-        preserveUnreadPosition.current =
-          chatVisible.current && (!stickToBottom.current || Boolean(composer.current?.hasDraft()));
-      setForeground(active);
-    };
+    const update = () =>
+      setForeground(document.visibilityState === 'visible' && document.hasFocus());
     window.addEventListener('focus', update);
     window.addEventListener('blur', update);
     document.addEventListener('visibilitychange', update);
@@ -943,25 +934,18 @@ export function Chat({
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (
-      previous?.ownerId === ownerId &&
-      previous.threadId === threadId &&
-      previous.hiddenCount === hiddenCount
-    ) {
-      if (previous.messageId || !foreground) return previous;
-    }
+    if (previous?.ownerId === ownerId && previous.threadId === threadId) return previous;
     const visit: UnreadVisit | null = foreground
       ? {
           ownerId,
           threadId,
-          hiddenCount,
           cursor: readCursor,
           messages: state.messages,
           hasEarlier: state.hasEarlierMessages === true,
         }
       : null;
     return visit;
-  }, [ownerId, threadId, visible, foreground, readCursor !== undefined, hiddenCount]);
+  }, [ownerId, threadId, visible, foreground, readCursor !== undefined]);
   retainedUnreadVisit.current = unreadVisit;
   if (unreadVisit && !unreadVisit.cursor && readCursor) unreadVisit.cursor = readCursor;
   const currentUnreadVisit = useRef(unreadVisit);
@@ -978,7 +962,7 @@ export function Chat({
     error: string;
   } | null>(null);
   const [unreadAttempt, setUnreadAttempt] = useState(0);
-  const unreadBoundary =
+  const visitUnreadBoundary =
     unreadHistory?.visit === unreadVisit
       ? unreadHistory.messageId
       : unreadVisit?.cursor &&
@@ -986,8 +970,7 @@ export function Chat({
         ? (unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor).values().next().value ??
           null)
         : undefined;
-  if (unreadVisit && unreadBoundary !== undefined) unreadVisit.messageId = unreadBoundary;
-  const unreadPending = !!unreadVisit && unreadBoundary === undefined && !readUnavailable;
+  const unreadPending = !!unreadVisit && visitUnreadBoundary === undefined && !readUnavailable;
   const unreadError = unreadFailure?.visit === unreadVisit ? unreadFailure.error : '';
   const unreadDivider = useRef<HTMLDivElement>(null);
   const initializedThread = useRef(threadId);
@@ -1138,6 +1121,10 @@ export function Chat({
     () => new Set(persistedMessages.map((message) => message.id)),
     [persistedMessages],
   );
+  const unreadBoundary =
+    visitUnreadBoundary && unreadVisit?.cursor && hiddenIds.has(visitUnreadBoundary)
+      ? (unreadChatMessageIds(persistedMessages, unreadVisit.cursor).values().next().value ?? null)
+      : visitUnreadBoundary;
   const targetValidation = useRef({
     capped: hiddenCount > (state.hiddenMessageIds?.length ?? 0),
     persistedIds,
@@ -1490,12 +1477,36 @@ export function Chat({
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
   }, [historyPage]);
+  const wasForeground = useRef(foreground);
+  const readHeld = useRef<UnreadVisit | null>(null);
+  const lineAnchor = useRef<ReturnType<typeof scrollPosition> | null>(null);
+  useLayoutEffect(() => {
+    const returned = foreground && !wasForeground.current;
+    wasForeground.current = foreground;
+    if (!returned || !unreadVisit || unreadPositioned.current !== unreadVisit || !readCursor)
+      return;
+    const first = unreadChatMessageIds(persistedMessages, readCursor).values().next().value;
+    if (!first) return;
+    readHeld.current = unreadVisit;
+    if (
+      visitUnreadBoundary !== first &&
+      !hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)
+    ) {
+      lineAnchor.current = stickToBottom.current ? null : scrollPosition(scroll.current);
+      setUnreadHistory({ visit: unreadVisit, messageId: first });
+    }
+  }, [foreground]);
+  useLayoutEffect(() => {
+    const position = lineAnchor.current;
+    const element = scroll.current;
+    lineAnchor.current = null;
+    if (!position || !element) return;
+    restoreScrollPosition(element, position);
+    updateAway();
+  }, [visitUnreadBoundary]);
   useLayoutEffect(() => {
     if (!foreground) return;
-    if (
-      unreadVisit &&
-      (readUnavailable || preserveUnreadPosition.current || unreadPositioned.current === 'target')
-    ) {
+    if (unreadVisit && (readUnavailable || unreadPositioned.current === 'target')) {
       unreadPositioned.current = unreadVisit;
       return;
     }
@@ -1546,10 +1557,13 @@ export function Chat({
       frame = requestAnimationFrame(reportRead);
     };
     update();
+    const dialogs = new MutationObserver(update);
+    dialogs.observe(document.body, { childList: true });
     window.addEventListener('focus', update);
     document.addEventListener('visibilitychange', update);
     return () => {
       cancelAnimationFrame(frame);
+      dialogs.disconnect();
       window.removeEventListener('focus', update);
       document.removeEventListener('visibilitychange', update);
     };
@@ -1679,7 +1693,7 @@ export function Chat({
             )
               return;
             focusLoading.current = false;
-            setHistoryPage((current) => ({
+            anchorHistoryPage((current) => ({
               threadId: expectedThread,
               epoch: expectedEpoch,
               messages: mergeMessages(
@@ -1952,6 +1966,7 @@ export function Chat({
     setSending(true);
     if (!silentError) setError('');
     stickToBottom.current = true;
+    releaseRead();
     const seenMessageId = persistedMessages.findLast((item) => item.role === 'assistant')?.id;
     if (replyId) {
       const sends = activeReplySends.current.get(replyId) ?? new Set<{ retired: boolean }>();
@@ -2263,6 +2278,18 @@ export function Chat({
       composer.current?.focus();
     });
   }, [requestedMessage, state.configuration.llmReady, welcoming]);
+  function anchorHistoryPage(update: SetStateAction<typeof historyPage>) {
+    const element = scroll.current;
+    historyAnchor.current = element
+      ? {
+          version: historyVersion.current,
+          position: scrollPosition(element),
+          height: element.scrollHeight,
+          following: stickToBottom.current,
+        }
+      : null;
+    setHistoryPage(update);
+  }
   function cancelHistory() {
     const request = historyRequest.current;
     if (!request) return;
@@ -2283,7 +2310,7 @@ export function Chat({
     focusRequest.current++;
     focusLoading.current = false;
     setHistoryError('');
-    setHistoryPage({ threadId, epoch: historyEpoch, messages: [] });
+    anchorHistoryPage({ threadId, epoch: historyEpoch, messages: [] });
     const oldest = hiddenHistory.current.oldest;
     if (!oldest) return;
     const controller = new AbortController();
@@ -2311,7 +2338,7 @@ export function Chat({
         before = first;
       }
       if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
-      setHistoryPage((current) => ({
+      anchorHistoryPage((current) => ({
         threadId,
         epoch: historyEpoch,
         messages: mergeMessages(
@@ -2370,7 +2397,7 @@ export function Chat({
             (focusTarget?.id === id && focusRequest.current === focusVersion) ||
             replyTo?.id === id
           )
-            setHistoryPage((current) => ({
+            anchorHistoryPage((current) => ({
               threadId,
               epoch: historyEpoch,
               messages: mergeMessages(
@@ -2446,16 +2473,8 @@ export function Chat({
           hiddenHistory.current.epoch !== epoch
         )
           return;
-        const element = scroll.current;
-        if (element)
-          historyAnchor.current = {
-            version: historyVersion.current,
-            position: scrollPosition(element),
-            height: element.scrollHeight,
-            following: stickToBottom.current,
-          };
         flushSync(() => {
-          setHistoryPage((current) => {
+          anchorHistoryPage((current) => {
             const previous =
               current.threadId === threadId && current.epoch === epoch ? current.messages : [];
             const messages = mergeMessages(previous, result.messages, hiddenMessageIds.current);
@@ -2546,18 +2565,12 @@ export function Chat({
         threadRef.current !== threadId
       )
         return;
-      historyAnchor.current = {
-        version: request.version,
-        position: scrollPosition(element),
-        height: element.scrollHeight,
-        following: stickToBottom.current,
-      };
       const progressed =
         mergeMessages(persistedMessages, result.messages, hiddenMessageIds.current)[0]?.id !==
         first.id;
       historyRequest.current = null;
       flushSync(() => {
-        setHistoryPage((current) => ({
+        anchorHistoryPage((current) => ({
           threadId,
           epoch,
           messages: mergeMessages(
@@ -2602,8 +2615,22 @@ export function Chat({
       return;
     void history();
   }
+  function releaseRead() {
+    if (!readHeld.current) return;
+    readHeld.current = null;
+    requestAnimationFrame(reportRead);
+  }
+  function readingKey(event: ReactKeyboardEvent) {
+    return (
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !['Alt', 'Control', 'Meta', 'Shift', 'Tab', 'Escape'].includes(event.key)
+    );
+  }
   function cancelReturn() {
     returning.current = false;
+    releaseRead();
     unreadPositioned.current = currentUnreadVisit.current;
   }
   function cancelFocusedMessage() {
@@ -2623,6 +2650,7 @@ export function Chat({
       focusTarget ||
       (readCursor === null && !readUnavailable) ||
       (unreadPending && unreadPositioned.current !== unreadVisit) ||
+      (unreadVisit && readHeld.current === unreadVisit) ||
       !element ||
       !element.clientHeight ||
       !element.getClientRects().length ||
@@ -3213,7 +3241,9 @@ export function Chat({
           onWheel={cancelReturn}
           onTouchStart={cancelReturn}
           onPointerDown={cancelReturn}
-          onKeyDown={cancelReturn}
+          onKeyDown={(event) => {
+            if (readingKey(event)) cancelReturn();
+          }}
         >
           <div className="conversation-column">
             {unreadError && (
@@ -3376,6 +3406,7 @@ export function Chat({
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
+                    releaseRead();
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);
@@ -3503,7 +3534,9 @@ export function Chat({
           <div
             onInputCapture={() => {
               unreadPositioned.current = currentUnreadVisit.current;
+              releaseRead();
             }}
+            onPointerDownCapture={releaseRead}
           >
             <ChatComposer
               key={`${ownerId}.${threadId}.${chat?.id ?? ''}`}

@@ -9768,6 +9768,411 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat keeps its place across refocus and hidden-message changes and marks read when a dialog closes', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let dividerJumps = 0;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = function () {
+        if (this.classList.contains('unread-divider')) dividerJumps++;
+      };
+      const rect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [rect];
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      let focused = true, shown = 'visible';
+      document.hasFocus = () => focused;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => shown });
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(900 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic reply ' + index, attachments: [],
+        turnId: 'synthetic-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const opened = [message(0), message(1), message(2)];
+      const cursorAt = item => ({ createdAt: item.createdAt, messageIds: [item.id] });
+      let readCursor = cursorAt(opened[2]);
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000990', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true }, messages: opened,
+        hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      let visible = true, reads = 0;
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible,
+        readCursor, onReadLatest: () => { reads++; readCursor = cursorAt(state.messages.at(-1)); },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const firstUnread = () =>
+        document.querySelector('.unread-divider')?.nextElementSibling?.getAttribute('data-message-id') ?? null;
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        let height = 100, top = 0;
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => height });
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true, get: () => top, set: value => { top = Math.max(0, Math.min(value, height - 100)); },
+        });
+        const away = async (change, back) => {
+          focused = false;
+          await act(async () => window.dispatchEvent(new Event('blur')));
+          state = { ...state, messages: [...state.messages, change] };
+          await render();
+          focused = true;
+          await act(async () => window.dispatchEvent(new Event('focus')));
+          await wait();
+          assert.equal(firstUnread(), back);
+        };
+        assert.equal(firstUnread(), null);
+        const seen = reads;
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        state = { ...state, messages: [...opened, message(3)] };
+        await render();
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(reads, seen, 'Expected replies from the background to stay unread on refocus');
+
+        shown = 'hidden';
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        state = { ...state, messages: [...state.messages, message(4)] };
+        await render();
+        shown = 'visible';
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        await wait();
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(reads, seen);
+
+        state = { ...state, hiddenMessageCount: 1, hiddenMessageIds: [message(9).id] };
+        await render();
+        await wait();
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(dividerJumps, 0);
+        assert.equal(reads, seen);
+
+        await act(async () => scroll.dispatchEvent(new Event('wheel', { bubbles: true })));
+        await wait();
+        assert.ok(reads > seen, 'Expected a wheel that moves nothing after refocus to mark the chat read');
+        await render();
+
+        let held = reads;
+        await away(message(5), message(5).id);
+        assert.equal(reads, held);
+        height = 300;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        top = 0;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await act(async () => document.querySelector('.jump-latest').click());
+        top = 200;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        assert.ok(reads > held, 'Expected Back to latest after refocus to mark the chat read');
+        await render();
+
+        visible = false;
+        await render();
+        state = { ...state, messages: [...state.messages, message(6)] };
+        visible = true;
+        await render();
+        await wait();
+        assert.equal(firstUnread(), message(6).id);
+        assert.equal(dividerJumps, 1);
+        await render();
+
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        document.body.append(dialog);
+        state = { ...state, messages: [...state.messages, message(7)] };
+        await render();
+        await wait();
+        const before = reads;
+        dialog.remove();
+        await wait();
+        assert.ok(reads > before, 'Expected closing a dialog at the bottom to mark the chat read');
+        await render();
+
+        held = reads;
+        await away(message(8), message(8).id);
+        assert.equal(reads, held);
+        for (const target of ['.composer-wrap', '.conversation-scroll'])
+          await act(async () => document.querySelector(target)
+            .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Meta', metaKey: true })));
+        await wait();
+        assert.equal(reads, held, 'Expected a bare modifier key to keep background replies unread');
+        await act(async () => document.querySelector('.composer-wrap')
+          .dispatchEvent(new Event('input', { bubbles: true })));
+        await wait();
+        assert.ok(reads > held, 'Expected typing after refocus to mark the chat read');
+        await render();
+
+        for (const [index, target] of [[10, '.composer-wrap'], [11, '.conversation-scroll']]) {
+          held = reads;
+          await away(message(index), message(index).id);
+          assert.equal(reads, held);
+          await act(async () => document.querySelector(target)
+            .dispatchEvent(new Event('pointerdown', { bubbles: true })));
+          await wait();
+          assert.ok(reads > held, 'Expected a click after refocus to mark the chat read');
+          await render();
+        }
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat keeps the reading position when refocus moves the New messages line', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      let top = 0;
+      const rows = () => Array.from(document.querySelectorAll(
+        '.conversation-scroll [data-message-id], .conversation-scroll .unread-divider'));
+      const size = row => row.classList.contains('unread-divider') ? 50 : 100;
+      const box = y => ({ x: 0, y, left: 0, top: y, right: 100, bottom: y + 100, width: 100, height: 100 });
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        const all = rows();
+        const index = all.indexOf(this);
+        if (index < 0) return box(0);
+        const y = all.slice(0, index).reduce((sum, row) => sum + size(row), 0) - top;
+        return { ...box(y), bottom: y + size(this), height: size(this) };
+      };
+      HTMLElement.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+      dom.window.Range.prototype.getBoundingClientRect = () => box(0);
+      dom.window.Range.prototype.getClientRects = () => [box(0)];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(600 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic line ' + index, attachments: [],
+        turnId: 'synthetic-line-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const cursorAt = item => ({ createdAt: item.createdAt, messageIds: [item.id] });
+      let readCursor = cursorAt(message(1));
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000690', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: Array.from({ length: 6 }, (_, index) => message(index)),
+        hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor, onReadLatest: () => { readCursor = cursorAt(state.messages.at(-1)); },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const firstUnread = () =>
+        document.querySelector('.unread-divider')?.nextElementSibling?.getAttribute('data-message-id') ?? null;
+      const offsetOf = index =>
+        document.querySelector('[data-message-id="' + message(index).id + '"]').getBoundingClientRect().top;
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        const height = () => rows().reduce((sum, row) => sum + size(row), 0);
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: height });
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true, get: () => top, set: value => { top = Math.max(0, Math.min(value, height() - 100)); },
+        });
+        assert.equal(firstUnread(), message(2).id);
+        await act(async () => scroll.dispatchEvent(new Event('wheel', { bubbles: true })));
+        top = height() - 100;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        assert.equal(readCursor.messageIds[0], message(5).id);
+        await render();
+        top = 400;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await render();
+        const before = offsetOf(3);
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        state = { ...state, messages: [...state.messages, message(6)] };
+        await render();
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+        assert.equal(firstUnread(), message(6).id);
+        assert.equal(offsetOf(3), before, 'Expected the reading position to stay when the line moves');
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat keeps the reading position when a hidden-history reload adds older messages', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      document.hasFocus = () => true;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const rows = () => Array.from(document.querySelectorAll('.conversation-scroll [data-message-id]'));
+      const box = top => ({ x: 0, y: top, left: 0, top, right: 100, bottom: top + 100, width: 100, height: 100 });
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        const index = rows().indexOf(this);
+        if (index < 0) return box(0);
+        return box(index * 100 - document.querySelector('.conversation-scroll').scrollTop);
+      };
+      HTMLElement.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+      dom.window.Range.prototype.getBoundingClientRect = () => box(0);
+      dom.window.Range.prototype.getClientRects = () => [box(0)];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(700 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic history ' + index, attachments: [],
+        turnId: 'synthetic-history-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const latest = Array.from({ length: 10 }, (_, index) => message(index + 2));
+      const older = [message(0), message(1)];
+      const readCursor = { createdAt: latest[9].createdAt, messageIds: [latest[9].id] };
+      let reloads = 0;
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        if (String(path).startsWith('/api/messages?')) {
+          reloads++;
+          return Response.json({ messages: older, hasMore: false });
+        }
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000790', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true }, messages: latest,
+        hasEarlierMessages: true, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor,
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const topRow = () => rows().find(row => row.getBoundingClientRect().bottom > 0)?.getAttribute('data-message-id');
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => rows().length * 100 });
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        assert.equal(rows().length, 10);
+        await act(async () => {
+          scroll.scrollTop = 300;
+          scroll.dispatchEvent(new Event('scroll'));
+        });
+        await wait();
+        assert.equal(topRow(), latest[3].id);
+
+        state = { ...state, messages: latest.filter(item => item !== latest[8]),
+          hiddenMessageCount: 2, hiddenMessageIds: [latest[8].id] };
+        await render();
+        for (let attempt = 0; attempt < 50 && rows().length < 11; attempt++) await wait();
+        assert.equal(reloads, 1);
+        assert.equal(rows().length, 11);
+        assert.equal(topRow(), latest[3].id);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat state reads make progress during refresh events and reject late replies after reset', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
