@@ -303,6 +303,7 @@ export interface RuntimeContext {
 export interface RuntimeResult {
   status: 'succeeded' | 'failed' | 'waiting_credentials' | 'waiting_user';
   error?: string;
+  failure?: 'connection_service' | 'no_message';
   waitingFor?: 'question' | 'approval' | 'credentials';
   message?: string;
   replyToMessageId?: string | null;

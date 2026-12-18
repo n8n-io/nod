@@ -4408,6 +4408,8 @@ test(
             agent: {
               open: async (input) => {
                 const sessionAbort = new AbortController();
+                let silentRun = false;
+                let briefingRun = false;
                 return {
                   resumed: false,
                   abort() {
@@ -4415,6 +4417,13 @@ test(
                   },
                   dispose() {},
                   async prompt(instruction) {
+                    if (instruction.includes('silent-brief-fixture')) silentRun = true;
+                    if (silentRun) {
+                      input.onEvent({ type: 'message_start' });
+                      input.onEvent({ type: 'final', text: '' });
+                      input.onEvent({ type: 'message_end', status: 'succeeded' });
+                      return;
+                    }
                     if (instruction.includes('cache-warm-stalled-fixture')) {
                       for (let step = 0; step < 8; step++) {
                         await delay(50, undefined, { signal: sessionAbort.signal });
@@ -4472,6 +4481,7 @@ test(
                         });
                     }
                     if (instruction.includes('plain-text-briefing-fixture')) {
+                      briefingRun = true;
                       input.onEvent({ type: 'message_start' });
                       input.onEvent({
                         type: 'text_delta',
@@ -4484,7 +4494,7 @@ test(
                       input.onEvent({ type: 'message_end', status: 'succeeded' });
                       return;
                     }
-                    if (instruction.includes('You ended this scheduled run with plain text')) {
+                    if (briefingRun && instruction.includes('You ended this scheduled run')) {
                       input.onEvent({ type: 'message_start' });
                       input.onEvent({
                         type: 'text_delta',
@@ -4556,9 +4566,19 @@ test(
               context.prompt === 'plain-text-briefing-fixture' ||
               context.prompt === 'quiet-watch-schedule-fixture' ||
               context.prompt === 'cache-warm-stalled-fixture' ||
-              context.prompt === 'bounded-bash-long-fixture'
+              context.prompt === 'bounded-bash-long-fixture' ||
+              context.prompt.startsWith('silent-brief-fixture')
             ) {
               assert.equal(context.scheduledRun, true);
+              if (context.prompt === 'silent-brief-fixture after action')
+                await db.pool.query('UPDATE turns SET outside_action_at=now() WHERE id=$1', [
+                  context.turnId,
+                ]);
+              if (context.prompt === 'silent-brief-fixture after task')
+                await db.pool.query(
+                  "INSERT INTO tasks(id,owner_id,turn_id,title,done_when,now_text) VALUES($1,$2,$3,'Synthetic brief task','Synthetic result','Working')",
+                  [randomUUID(), ownerId, context.turnId],
+                );
               return scheduleRuntime.runTurn(context);
             }
             if (context.prompt === 'transient-schedule-retry-fixture') {
@@ -4692,6 +4712,55 @@ test(
           await db.pool.query('UPDATE messages SET hidden_at=NULL WHERE id=$1', [
             briefingRun!.messageId,
           ]);
+
+          const silent = await enqueueScheduled('Silent brief', 'silent-brief-fixture');
+          const silentAfterAction = await enqueueScheduled(
+            'Silent brief after action',
+            'silent-brief-fixture after action',
+          );
+          const silentAfterTask = await enqueueScheduled(
+            'Silent brief after task',
+            'silent-brief-fixture after task',
+          );
+          await waitFor(settled(silent.turnId));
+          await waitFor(settled(silentAfterAction.turnId));
+          await waitFor(settled(silentAfterTask.turnId));
+          assert.equal(await turnStatus(silent.turnId), 'failed');
+          assert.equal(await turnStatus(silentAfterAction.turnId), 'succeeded');
+          assert.equal(await turnStatus(silentAfterTask.turnId), 'succeeded');
+          const silentMessages = async (turnId: string) =>
+            (
+              await db.pool.query(
+                "SELECT presentation FROM messages WHERE turn_id=$1 AND role='assistant'",
+                [turnId],
+              )
+            ).rows as Array<{ presentation: Record<string, unknown> | null }>;
+          await waitFor(async () => (await silentMessages(silent.turnId)).length === 1);
+          const [silentNotice] = await silentMessages(silent.turnId);
+          assert.equal(silentNotice?.presentation?.type, 'schedule-run');
+          assert.equal(silentNotice?.presentation?.scheduleId, silent.scheduleId);
+          assert.equal(silentNotice?.presentation?.outcome, 'failed');
+          assert.match(
+            String(silentNotice?.presentation?.reason),
+            /finished without sending a message/,
+          );
+          assert.deepEqual(await silentMessages(silentAfterAction.turnId), []);
+          assert.deepEqual(await silentMessages(silentAfterTask.turnId), []);
+          await waitFor(() =>
+            analyticsEvents.some(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(silent.turnId),
+            ),
+          );
+          assert.equal(
+            analyticsEvents.find(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(silent.turnId),
+            )?.properties.failure_reason,
+            'unknown',
+          );
 
           const beforeAnalytics = analyticsEvents.length;
           const retried = await enqueueScheduled(

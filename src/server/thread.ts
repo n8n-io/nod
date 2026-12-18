@@ -1906,6 +1906,22 @@ async function scheduleRunNotice(
   });
 }
 
+async function tookOutsideAction(turnId: string, threadId: string) {
+  return Boolean(
+    (
+      await pool.query(
+        `${turnChainSql()} SELECT 1 FROM chain c JOIN turns x ON x.id=c.id AND x.owner_id=$2
+         WHERE x.outside_action_at IS NOT NULL
+           OR EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=$2 AND c.id IN (a.turn_id,a.execution_turn_id)
+             AND a.status IN ('executing','uncertain','completed'))
+           OR EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id=$2 AND t.turn_id=c.id)
+         LIMIT 1`,
+        [turnId, ownerId, threadId],
+      )
+    ).rowCount,
+  );
+}
+
 function failureText(error: unknown) {
   let text = error instanceof Error ? error.message || error.name : String(error);
   if (error instanceof ModelRequestError) text = modelFailureReason(text);
@@ -3264,7 +3280,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               ).rowCount,
             )));
     if (routeError) throw routeError;
-    const result = await dependencies.runTurn({
+    const ran = await dependencies.runTurn({
       threadId,
       turnId,
       sessionId: turn.session_id,
@@ -3576,6 +3592,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       },
       publishBrowserFile: attachFile,
     });
+    const result: RuntimeResult =
+      ran.failure === 'no_message' && (await tookOutsideAction(turnId, threadId))
+        ? { status: 'succeeded' }
+        : ran;
     if (!['succeeded', 'failed', 'waiting_credentials', 'waiting_user'].includes(result.status))
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
@@ -3781,7 +3801,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
-      failure = 'connection_service';
+      failure = result.failure === 'no_message' ? 'unknown' : 'connection_service';
       await failTurn(
         turnId,
         dependencies.present,
