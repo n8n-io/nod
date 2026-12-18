@@ -4794,6 +4794,7 @@ describe('memory evidence resend through the runtime', () => {
       compactDuring: false,
       fail: false,
       prompts: [] as string[],
+      earlier: undefined as string | undefined,
       brief: brief([]),
     };
     const agent: Agent = {
@@ -4803,8 +4804,9 @@ describe('memory evidence resend through the runtime', () => {
           compactContext: state.compact,
           abort() {},
           dispose() {},
-          async prompt(text) {
+          async prompt(text, _images, _audio, _stable, earlier) {
             state.prompts.push(text);
+            state.earlier = earlier;
             if (state.compactDuring)
               options.onEvent({
                 type: 'provider_usage',
@@ -4876,6 +4878,7 @@ describe('memory evidence resend through the runtime', () => {
     return {
       turn,
       sessionId,
+      earlier: () => state.earlier,
       restart: () => {
         runtime = makeRuntime();
       },
@@ -4904,6 +4907,15 @@ describe('memory evidence resend through the runtime', () => {
     history[0]!.text = 'First item. Revised item.';
     const changed = await turn(selection('Revised item.'), { history });
     assert.deepEqual(ids(changed), ['a', 'b']);
+  });
+
+  test('a resumed turn hands Pi the evidence it left out, for after a compaction', async (t) => {
+    const { turn, earlier } = await harness(t);
+    await turn({ ids: ['a', 'b'], resumed: false });
+    assert.equal(earlier(), undefined);
+    await turn({ ids: ['a', 'b', 'c'] });
+    assert.match(earlier()!, /owner said a[\s\S]*owner said b/);
+    assert.doesNotMatch(earlier()!, /owner said c/);
   });
 
   test('a compact turn resets the record, so the next normal turn sends everything', async (t) => {

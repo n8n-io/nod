@@ -211,7 +211,11 @@ export function prepareSentMemory(
   mode: 'reuse' | 'record' | 'skip',
   store: SentMemoryStore = defaultSentMemory,
   history: RuntimeContext['history'] = [],
-): { brief: MemoryBrief & { alreadyInConversation?: number }; commit: () => void } {
+): {
+  brief: MemoryBrief & { alreadyInConversation?: number };
+  earlier?: string;
+  commit: () => void;
+} {
   if (mode === 'skip') {
     store.delete(sessionId);
     return { brief: memoryForPrompt(brief, 32_000) as MemoryBrief, commit: () => {} };
@@ -241,8 +245,24 @@ export function prepareSentMemory(
     omitted ? 32_000 - alreadyInConversationReserve : 32_000,
   ) as MemoryBrief;
   const added = [...result.facts, ...result.messages].map(key);
+  const earlier = {
+    ...brief,
+    facts: brief.facts.filter((note) => !facts.includes(note)),
+    messages: brief.messages.filter((message) => !messages.includes(message)),
+    searches: [],
+  };
   return {
     brief: omitted ? { ...result, alreadyInConversation: omitted } : result,
+    ...(omitted
+      ? {
+          earlier: JSON.stringify({
+            memoryForThisRequest: untrustedBlock(
+              memoryEvidenceSource,
+              JSON.stringify(memoryForPrompt(earlier, 32_000)),
+            ),
+          }),
+        }
+      : {}),
     commit: () => {
       const next = new Map(previous);
       for (const id of added) next.set(id, versions.get(id)!);
