@@ -5083,3 +5083,32 @@ test('ownerContext reports computer use independently of localFiles availability
     /work with files on the owner's computer.*use apps on it with the computer tool/,
   );
 });
+
+test('apps passes an action name in upper case and keeps local and Chrome names out in any case', async () => {
+  const called: string[] = [];
+  await fixture(
+    async (tools) => {
+      const apps = tools.get('apps')!;
+      await apps.execute({ action: 'googlecalendar_List_events', args: {} });
+      await assert.rejects(
+        apps.execute({ action: 'chrome_click', args: {} }),
+        /Use the chrome tool/,
+      );
+      await assert.rejects(
+        apps.execute({ action: 'Computer_press', args: {} }),
+        /Use the computer tool/,
+      );
+      await assert.rejects(
+        apps.execute({ action: 'local_files_read', args: {} }),
+        /Use the files tool/,
+      );
+    },
+    {
+      integration: async (action) => {
+        called.push(action);
+        return { ok: true };
+      },
+    },
+  );
+  assert.deepEqual(called, ['GOOGLECALENDAR_LIST_EVENTS']);
+});
