@@ -1055,7 +1055,6 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return restartChatContext(threadId, turnId);
   });
   app.post('/api/messages', textMessageOptions, async (request) => {
-    const arrival = stopSignal();
     const input = messageInput
       .refine((value) => value.text.length > 0 || value.attachmentIds.length > 0)
       .refine(
@@ -1081,6 +1080,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
             value.attachmentIds.length === 0),
       )
       .parse(request.body);
+    const arrival = stopSignal(input.botId ?? null);
     const clientMessageId = input.clientMessageId ?? randomUUID();
     if (
       input.text.trim().toLowerCase() === '/clear' &&
@@ -1156,11 +1156,15 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .object({ botId: z.uuid().optional(), all: z.literal(true).optional() })
       .strict()
       .parse(request.body ?? {});
-    return audioMessages.pause(async () => {
-      const { browsers } = await stopThread(capture, scope);
-      await Promise.allSettled(browsers.map((id) => dependencies.computer?.clear(id)));
-      return { ok: true };
-    });
+    return audioMessages.pause(
+      async () => {
+        const { browsers } = await stopThread(capture, scope);
+        await Promise.allSettled(browsers.map((id) => dependencies.computer?.clear(id)));
+        return { ok: true };
+      },
+      undefined,
+      scope.all ? undefined : (scope.botId ?? null),
+    );
   });
   const clientEvent = (event: ServerEvent) =>
     event.type === 'refresh'

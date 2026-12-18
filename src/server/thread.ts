@@ -188,14 +188,33 @@ export function runningTurnFence(turnId: string): number | undefined {
 const inflight = new Set<Promise<void>>();
 let stopping = false;
 let nextStop = new AbortController();
+const botStops = new Map<string, AbortController>();
 let chatStop = new AbortController();
 const intakeSignals = new WeakMap<AbortSignal, { stop: AbortSignal; chat: AbortSignal }>();
-export const stopSignal = () => {
-  const signals = { stop: nextStop.signal, chat: chatStop.signal };
+export const stopSignal = (botId?: string | null) => {
+  let stop = nextStop;
+  if (botId) {
+    stop = botStops.get(botId) ?? new AbortController();
+    botStops.set(botId, stop);
+  }
+  const signals = { stop: stop.signal, chat: chatStop.signal };
   const arrival = AbortSignal.any([signals.stop]);
   intakeSignals.set(arrival, signals);
   return arrival;
 };
+
+function stopArrivals(botId?: string | null) {
+  if (botId !== null) {
+    for (const [id, stop] of botStops)
+      if (botId === undefined || id === botId) {
+        stop.abort();
+        botStops.delete(id);
+      }
+    if (botId !== undefined) return;
+  }
+  nextStop.abort();
+  nextStop = new AbortController();
+}
 
 const burstCoalesceMs = (() => {
   const raw = process.env.NOD_BURST_COALESCE_MS;
@@ -987,7 +1006,7 @@ export async function submitUserMessage(
   taskReply?: TaskReply,
   onAccepted?: (channel: string) => void,
 ): Promise<SubmitUserMessageResult> {
-  const stop = options.stopSignal ?? stopSignal();
+  const stop = options.stopSignal ?? stopSignal(options.botId ?? null);
   validateSource(options.sourceId, options.channel);
   const channel = options.channel ?? 'web';
   const confirmation = {
@@ -1322,10 +1341,8 @@ export async function cancelTurns(
   actor: 'owner' | 'agent' = 'owner',
 ) {
   const capture = snapshotAnalytics(analytics);
-  if (scope.all || (!scope.sessionId && !scope.background && !scope.botId)) {
-    nextStop.abort();
-    nextStop = new AbortController();
-  }
+  if (scope.all) stopArrivals();
+  else if (!scope.sessionId && !scope.background) stopArrivals(scope.botId ?? null);
   const values = [
     threadId,
     ownerId,
