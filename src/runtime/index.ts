@@ -112,6 +112,8 @@ export function classifyToolFailure(
     )
   )
     return 'invalid_arguments';
+  if (/^The trust check |Trust could not verify|did not run because its Trust check/.test(text))
+    return 'trust_refused';
   if (
     /^browser_run timed out|timed out\b/i.test(text) &&
     (name !== 'browser_run' || /^browser_run timed out/.test(text))
@@ -135,8 +137,6 @@ export function classifyToolFailure(
   if (/^The page did not accept that browser action/.test(text)) return 'action_rejected';
   if (/^No page is open in the browser/.test(text)) return 'no_page';
   if (/^The browser wait needs/.test(text)) return 'wait_condition';
-  if (/^The trust check |Trust could not verify|did not run because its Trust check/.test(text))
-    return 'trust_refused';
   if (
     /^Nod[’']s private computer is unavailable|^The workspace browser (?:is unavailable|stopped answering|could not start|could not complete)|^Workspace (?:files|file delivery|file upload) (?:are|is) unavailable|^Local files are unavailable|^Discovered connections are unavailable|^The action review model is unavailable/.test(
       text,

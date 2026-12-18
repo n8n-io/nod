@@ -37,6 +37,7 @@ import type {
 } from '../src/server/approvals.ts';
 import { serverNetwork } from '../src/server/network.ts';
 import { createErrorRedactor } from '../src/server/redaction.ts';
+import { classifyToolFailure } from '../src/runtime/index.ts';
 import {
   approvalContent,
   approvalTitle,
@@ -2292,6 +2293,146 @@ test(
         assert.deepEqual(unusable(), []);
         await finish(declined.turnId, 'cancelled');
       });
+
+      await t.test(
+        'a scheduled refusal names the blocked action and its cause and runs nothing',
+        async () => {
+          const recipient = 'private-recipient@example.test';
+          const blocked = (error: unknown, cause: RegExp) => {
+            const message = (error as Error).message;
+            assert.match(
+              message,
+              /^The trust check couldn't decide "Gmail: send email" \(GMAIL_SEND_EMAIL\)/,
+            );
+            assert.match(message, cause);
+            assert.ok(!message.includes(recipient));
+            assert.equal(classifyToolFailure('app', error, message), 'trust_refused');
+            return true;
+          };
+          for (const [answer, cause] of [
+            [
+              () => {
+                throw new Error(
+                  'The action review model is unavailable. Task: review. Model: synthetic/review. The provider said: synthetic quota exceeded (HTTP 429)',
+                );
+              },
+              /The review failed: The action review model is unavailable\..*\(HTTP 429\)/,
+            ],
+            [
+              () => {
+                throw Object.assign(
+                  new Error('The decision service could not complete the check.'),
+                  { code: 'decision_http', status: 503 },
+                );
+              },
+              /The review failed: The decision service could not complete the check\. \(decision_http, HTTP 503\)/,
+            ],
+            [
+              () => {
+                throw new Error('The action review model did not answer: the request timed out.');
+              },
+              /The review failed: The action review model did not answer: the request timed out\./,
+            ],
+            [null, /The review gave no usable answer\./],
+            [() => ({ run: true, source: 'schedule:9' }), /\(out_of_range\)/],
+          ] as const) {
+            const run = await attachSchedule(
+              await begin('Synthetic scheduled work', { source: 'schedule' }),
+              `Email ${recipient} the synthetic report every day.`,
+            );
+            aligned = answer;
+            const before = calls.length;
+            await assert.rejects(
+              approvals.request(run, 'GMAIL_SEND_EMAIL', email(recipient)),
+              (error) => blocked(error, cause),
+            );
+            assert.equal(calls.length, before);
+            assert.equal(await proposal(run.turnId), undefined);
+            await finish(run.turnId, 'cancelled');
+          }
+        },
+      );
+
+      await t.test(
+        'a scheduled run that rewrites its own instruction is refused because no owner message can allow it (LAB-4690)',
+        async () => {
+          const response = await request('POST', '/api/schedules', {
+            title: 'Synthetic self-improving digest',
+            prompt:
+              'Summarize the synthetic board. After each run, improve this schedule prompt so the next summary is better.',
+            kind: 'recurring',
+            cron: '0 9 * * *',
+            timeZone: 'UTC',
+          });
+          assert.equal(response.statusCode, 200, response.body);
+          const id = response.json().id as string;
+          const original = (await personal.getSchedule(id)).prompt;
+          const patch = {
+            id,
+            prompt: 'Summarize the synthetic board in three bullet points.',
+          };
+          const schemas: Array<Record<string, any> | undefined> = [];
+          let verdict: Record<string, unknown> = { run: true, source: null, rule: false };
+          const checker = createTrust({
+            pool: db.pool,
+            ownerId,
+            review: async (_instructions, _input, _signal, _question, schema) => {
+              schemas.push(schema);
+              return verdict;
+            },
+          });
+          const scheduledRun = async () => {
+            const run = await begin('Synthetic scheduled work', { source: 'schedule' });
+            await db.pool.query(
+              `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority)
+               SELECT $1,owner_id,id,revision,$2,title,$3,now(),time_zone,authority FROM schedules WHERE id=$4`,
+              [randomUUID(), randomUUID(), run.turnId, id],
+            );
+            return run;
+          };
+          for (const answer of [
+            { run: true, source: null, rule: false },
+            { run: true, source: 'schedule:0', rule: false },
+          ]) {
+            verdict = answer;
+            const run = await scheduledRun();
+            const before = calls.length;
+            await assert.rejects(
+              checker.check(
+                run,
+                'NOD_schedule_update',
+                patch,
+                undefined,
+                await personal.prepareScheduleChange('schedule_update', patch),
+              ),
+              (error: Error) => {
+                assert.match(
+                  error.message,
+                  /^The trust check couldn't allow "Change a schedule" \(NOD_schedule_update\): only the owner's own chat message can set or replace a schedule's instruction\./,
+                );
+                assert.ok(!error.message.includes(patch.prompt));
+                return true;
+              },
+            );
+            assert.deepEqual(schemas.at(-1)?.properties.source, { type: 'null' });
+            assert.equal(calls.length, before);
+            assert.equal(await proposal(run.turnId), undefined);
+            assert.equal((await personal.getSchedule(id)).prompt, original);
+            await finish(run.turnId, 'cancelled');
+          }
+          verdict = { run: false, source: null, rule: false };
+          const asked = await scheduledRun();
+          const checked = await checker.check(
+            asked,
+            'NOD_schedule_update',
+            patch,
+            undefined,
+            await personal.prepareScheduleChange('schedule_update', patch),
+          );
+          assert.equal(checked.confirm, true);
+          await finish(asked.turnId, 'cancelled');
+        },
+      );
 
       await t.test(
         'an unquoted web retry keeps the request of the latest task even across channels (LAB-1467)',
