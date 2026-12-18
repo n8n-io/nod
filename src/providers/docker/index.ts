@@ -164,6 +164,7 @@ export function createDockerWorkspace(options: {
           let waitMs = recoveryIntervalMs;
           while (true) {
             signal?.throwIfAborted();
+            if (ready) await ready(signal);
             try {
               await stop(signal);
               return;
@@ -172,11 +173,10 @@ export function createDockerWorkspace(options: {
               if (
                 signal?.aborted ||
                 remaining <= 0 ||
-                !(cause instanceof WorkspaceCommandError && cause.uncertain) ||
-                !daemonUnavailable.test(cause.message)
+                !(cause instanceof WorkspaceCommandError) ||
+                (cause.uncertain && !daemonUnavailable.test(cause.message))
               )
                 throw cause;
-              if (ready) await ready(signal);
               const wait = Math.min(waitMs, deadline - Date.now());
               waitMs = Math.min(waitMs * 2, Math.max(recoveryIntervalMs, 1000));
               if (wait > 0) await delay(wait, undefined, { signal });
@@ -234,26 +234,18 @@ export function createCommandWorkspace(options: {
   retireBot?(id: string, bot: BotAccount): Promise<void>;
   available?(): boolean;
 }): Workspace {
-  let unavailable: string | undefined;
+  type Stop = (signal?: AbortSignal) => Promise<void>;
+  let fence: { message: string; reason: string; stops: Stop[] } | undefined;
   let disposed = false;
   let lifecycle = new AbortController();
   const shutdown = new AbortController();
-  let recovery: Promise<string | undefined> | undefined;
+  let recovery: Promise<void> | undefined;
   const pending = new Set<Promise<unknown>>();
-  function recover(error: WorkspaceCommandError) {
-    if (unavailable) return Promise.resolve(unavailable);
+  function guarded(task: () => Promise<void>) {
     const current = (async (previous) => {
       lifecycle.abort();
       await Promise.allSettled([previous, ...pending]);
-      if (unavailable) return unavailable;
-      try {
-        if (!error.stop) throw new Error('Its processes cannot be checked.');
-        await error.stop(shutdown.signal);
-        lifecycle = new AbortController();
-      } catch (cause) {
-        unavailable ??= `${error.message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Restart Nod before continuing.`;
-        return unavailable;
-      }
+      await task();
     })(recovery);
     recovery = current;
     void current.finally(() => {
@@ -261,13 +253,58 @@ export function createCommandWorkspace(options: {
     });
     return current;
   }
+  async function confirm(message: string, stops: Stop[], signal: AbortSignal) {
+    try {
+      for (const stop of stops) await stop(signal);
+      fence = undefined;
+      lifecycle = new AbortController();
+    } catch (cause) {
+      if (fence && signal.aborted && !shutdown.signal.aborted) return;
+      fence = {
+        message,
+        stops,
+        reason: `${message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Nod checks again before the next command and runs nothing until the check passes.`,
+      };
+    }
+  }
+  async function recover(error: WorkspaceCommandError) {
+    const stop: Stop =
+      error.stop ??
+      (async () => {
+        throw new Error('Its processes cannot be checked.');
+      });
+    const join = () => {
+      fence?.stops.push(stop);
+      return !!fence;
+    };
+    if (!join())
+      await guarded(async () => {
+        if (!join()) await confirm(error.message, [stop], shutdown.signal);
+      });
+    return fence?.reason;
+  }
   async function supervise(
     run: (signal: AbortSignal) => Promise<CommandResult>,
     signal?: AbortSignal,
   ) {
-    while (recovery) await recovery;
+    let waited = false;
+    while (recovery) {
+      waited = true;
+      await recovery;
+    }
     if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
-    if (unavailable) throw new Error(unavailable);
+    if (fence && !waited) {
+      const { message, stops } = fence;
+      await guarded(() =>
+        confirm(
+          message,
+          stops,
+          signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal,
+        ),
+      );
+    }
+    signal?.throwIfAborted();
+    if (fence) throw new Error(fence.reason);
     const operation = run(signal ? AbortSignal.any([signal, lifecycle.signal]) : lifecycle.signal);
     pending.add(operation);
     try {
@@ -297,7 +334,7 @@ export function createCommandWorkspace(options: {
       );
     return result;
   }
-  const available = () => !disposed && !unavailable && options.available?.() !== false;
+  const available = () => !disposed && !fence && options.available?.() !== false;
   return {
     connectedCliAvailable: Boolean(options.runConnectedCommand),
     ...(options.retireBot

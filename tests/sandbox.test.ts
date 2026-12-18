@@ -669,6 +669,7 @@ function fakeDocker(
       cancelled,
       child: child as unknown as ReturnType<WorkspaceCommandLauncher> & EventEmitter,
     });
+    setImmediate(() => child.stdout.emit('data', '{"type":"ready"}\n'));
     void request.then(({ args }) => {
       if (args.at(-1)?.split('\n').at(-1) === 'ok') setImmediate(() => exit(index, 0));
       else if (args[0] === '/usr/bin/python3')
@@ -735,6 +736,7 @@ test('an uncertain command is stopped once and the workspace keeps working', asy
   const first = execute(docker.session, 'first');
   const second = execute(docker.session, 'second');
   try {
+    await Promise.all([docker.launches[0]!.request, docker.launches[1]!.request]);
     docker.launches[0]!.child.stderr.emit('data', 'synthetic transport error\n');
     docker.launches[0]!.child.emit('close', 1);
     await docker.launches[1]!.cancelled;
@@ -823,15 +825,16 @@ test('workspace command failures keep supervisor reasons, transport stderr and g
       `${JSON.stringify({ type: 'error', reason: 'invalid_request', detail: 'JSONDecodeError' })}\n`,
     );
     await assert.rejects(invalidRequest, {
-      uncertain: true,
+      uncertain: false,
       message:
-        'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request: JSONDecodeError). Its processes are confirmed stopped and its result is unknown. The workspace is available.',
+        'The workspace command did not run: its supervisor rejected the command request (invalid_request: JSONDecodeError).',
     });
+    assert.equal(docker.launches.length, 3);
 
     const noisyStdout = docker.session.exec('noisy-stdout');
-    await docker.launches[4]!.request;
-    docker.launches[4]!.child.stderr.emit('data', 'wsl transport warning\n');
-    docker.launches[4]!.child.stdout.emit('data', 'not-json\n');
+    await docker.launches[3]!.request;
+    docker.launches[3]!.child.stderr.emit('data', 'wsl transport warning\n');
+    docker.launches[3]!.child.stdout.emit('data', 'not-json\n');
     await assert.rejects(noisyStdout, {
       uncertain: true,
       message:
@@ -873,6 +876,78 @@ test('workspace command failures keep supervisor reasons, transport stderr and g
   } finally {
     await docker.workspace.dispose();
   }
+});
+
+test('workspace command failures before the supervisor starts never write the request', async () => {
+  const run = (frames: string[], timeoutMs?: number) => {
+    let written = '';
+    const result = runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['true'],
+      timeoutMs,
+      transportGraceMs: 0,
+      spawn: () => {
+        const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+        child.stdin = new PassThrough() as never;
+        child.stdin!.on('data', (chunk: Buffer) => {
+          written += chunk.toString();
+        });
+        child.stdout = new PassThrough() as never;
+        child.stderr = new PassThrough() as never;
+        child.kill = () => true;
+        if (frames.length)
+          setImmediate(() => {
+            for (const frame of frames) child.stdout!.emit('data', `${frame}\n`);
+            child.emit('close', 1);
+          });
+        return child;
+      },
+    });
+    return { result, written: () => written };
+  };
+
+  await assert.rejects(
+    runWorkspaceCommand({
+      container: 'nod-workspace-fixture',
+      threadId: 'fixture',
+      args: ['true'],
+      spawn: () => {
+        throw new Error('spawn docker ENOENT');
+      },
+    }),
+    {
+      uncertain: false,
+      message:
+        'The workspace command did not run: Docker could not be started (spawn docker ENOENT).',
+    },
+  );
+
+  const silent = run([], 1);
+  await assert.rejects(silent.result, {
+    uncertain: false,
+    message: 'The workspace command did not run: its supervisor did not start in time.',
+  });
+  assert.equal(silent.written(), '');
+
+  const notReady = run([JSON.stringify({ type: 'exit', code: 0, reason: null })]);
+  await assert.rejects(notReady.result, {
+    uncertain: false,
+    message: 'The workspace command did not run: its supervisor sent an invalid response.',
+  });
+  assert.equal(notReady.written(), '');
+
+  const afterOutput = run([
+    '{"type":"ready"}',
+    JSON.stringify({ type: 'stdout', data: Buffer.from('partial').toString('base64') }),
+    JSON.stringify({ type: 'error', reason: 'invalid_request' }),
+  ]);
+  await assert.rejects(afterOutput.result, {
+    uncertain: true,
+    message:
+      'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request).',
+  });
+  assert.notEqual(afterOutput.written(), '');
 });
 
 test('workspace command supervisor handles large requests and early cancellation cleanly', async () => {
@@ -924,9 +999,9 @@ test('workspace command supervisor handles large requests and early cancellation
       },
     });
     await assert.rejects(oversizedRequest, {
-      uncertain: true,
+      uncertain: false,
       message:
-        'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request: request_too_large).',
+        'The workspace command did not run: its supervisor rejected the command request (invalid_request: request_too_large).',
     });
 
     const emptyRequest = runWorkspaceCommand({
@@ -947,16 +1022,16 @@ test('workspace command supervisor handles large requests and early cancellation
       },
     });
     await assert.rejects(emptyRequest, {
-      uncertain: true,
+      uncertain: false,
       message:
-        'The workspace command did not stop safely: its supervisor rejected the command request (invalid_request: empty_request).',
+        'The workspace command did not run: its supervisor rejected the command request (invalid_request: empty_request).',
     });
   } finally {
     await f.close();
   }
 });
 
-test('the workspace stays fenced when a live process cannot be read', async () => {
+test('the workspace stays fenced while a live process cannot be read and reopens once the check passes', async () => {
   const proc = await mkdtemp(join(tmpdir(), 'nod-proc-'));
   await mkdir(join(proc, '1'));
   await writeFile(join(proc, '1', 'stat'), `1 (docker-init) S 0 1 1${' 0'.repeat(16)} 5`);
@@ -972,12 +1047,27 @@ test('the workspace stays fenced when a live process cannot be read', async () =
   });
   const first = execute(docker.session, 'first');
   const reason =
-    /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart Nod before continuing\./;
+    /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*\. Nod checks again before the next command and runs nothing until the check passes\./;
   try {
+    await docker.launches[0]!.request;
     docker.launches[0]!.child.emit('close', 137);
     await assert.rejects(first, reason);
-    await assert.rejects(execute(docker.session, 'ok'), reason);
-    assert.equal(docker.launches.length, 2);
+    assert.equal(docker.workspace.available?.(), false);
+    await Promise.all([
+      assert.rejects(execute(docker.session, 'ok'), reason),
+      assert.rejects(execute(docker.session, 'ok'), reason),
+      assert.rejects(execute(docker.session, 'ok'), reason),
+    ]);
+    assert.equal(docker.launches.length, 3);
+    assert.equal(docker.workspace.available?.(), false);
+    await rm(join(proc, '4242'), { recursive: true });
+    assert.equal(await execute(docker.session, 'ok'), '');
+    assert.equal(docker.workspace.available?.(), true);
+    const requests = await Promise.all(docker.launches.map(({ request }) => request));
+    assert.deepEqual(
+      requests.map(({ args }) => args.at(-1)?.split('\n').at(-1)),
+      ['first', '/proc', '/proc', '/proc', 'ok'],
+    );
   } finally {
     await docker.workspace.dispose();
     await Promise.allSettled([first]);
@@ -3687,8 +3777,14 @@ test('docker workspace polls through transient daemon or container restarts with
       stop: 'Error response from daemon: Container deadbeef is restarting, wait until the container is running\n',
       withReady: false,
     },
-  ]) {
+    ...[
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+      'Error response from daemon: No such container: nod-workspace-daemon-drop\n',
+      'Error response from daemon: an unrecognised engine failure\n',
+    ].map((stop) => ({ initial: 'write EOF\n', stop, withReady: true, stopStarts: false })),
+  ] as { initial: string; stop: string; withReady: boolean; stopStarts?: boolean }[]) {
     let spawns = 0;
+    let readyCalls = 0;
     const fakeSpawn: WorkspaceCommandLauncher = () => {
       const attempt = ++spawns;
       const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
@@ -3697,6 +3793,8 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        if (attempt === 1 || attempt > 3 || failure.stopStarts !== false)
+          child.stdout!.emit('data', '{"type":"ready"}\n');
         if (attempt <= 3) {
           child.stderr!.emit('data', attempt === 1 ? failure.initial : failure.stop);
           child.emit('close', 1);
@@ -3713,7 +3811,11 @@ test('docker workspace polls through transient daemon or container restarts with
       container: 'nod-workspace-daemon-drop',
       workspaceRoot: '/workspace',
       spawn: fakeSpawn,
-      ready: failure.withReady ? async () => {} : undefined,
+      ready: failure.withReady
+        ? async () => {
+            readyCalls++;
+          }
+        : undefined,
       recoveryTimeoutMs: 500,
       recoveryIntervalMs: 10,
     });
@@ -3734,6 +3836,7 @@ test('docker workspace polls through transient daemon or container restarts with
     });
     assert.equal(result.exitCode, 0);
     assert.equal(out, 'recovered\n');
+    assert.equal(readyCalls, failure.withReady ? spawns : 0);
   }
 
   let fencedSpawns = 0;
@@ -3750,9 +3853,18 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', '{"type":"ready"}\n');
         if (attempt === 1) {
           child.stderr!.emit('data', 'write EOF\n');
           child.emit('close', 1);
+          return;
+        }
+        if (attempt >= 3) {
+          child.stdout!.emit(
+            'data',
+            `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`,
+          );
+          child.emit('close', 0);
           return;
         }
         const err = Buffer.from(
@@ -3771,22 +3883,40 @@ test('docker workspace polls through transient daemon or container restarts with
     workspacePath: '/workspace/thread-2',
     signal: new AbortController().signal,
   });
-  await assert.rejects(fencedSession.exec('echo hi'), /Restart Nod before continuing\./);
+  await assert.rejects(
+    fencedSession.exec('echo hi'),
+    /still running after SIGKILL \(states: D=1\)\. Nod checks again before the next command and runs nothing until the check passes\./,
+  );
   assert.equal(fencedSpawns, 2);
   assert.equal(fencedWorkspace.available?.(), false);
+  assert.equal((await fencedSession.exec('echo recovered')).exitCode, 0);
+  assert.equal(fencedSpawns, 4);
+  assert.equal(fencedWorkspace.available?.(), true);
 
+  let downSpawns = 0;
+  let daemonUp = false;
   const downWorkspace = createDockerWorkspace({
     container: 'nod-workspace-daemon-drop',
     workspaceRoot: '/workspace',
     recoveryTimeoutMs: 60,
     recoveryIntervalMs: 10,
     spawn: () => {
+      downSpawns++;
       const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
       child.stdin = new PassThrough() as never;
       child.stdout = new PassThrough() as never;
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        if (daemonUp) {
+          child.stdout!.emit('data', '{"type":"ready"}\n');
+          child.stdout!.emit(
+            'data',
+            `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`,
+          );
+          child.emit('close', 0);
+          return;
+        }
         child.stderr!.emit(
           'data',
           'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
@@ -3802,15 +3932,21 @@ test('docker workspace polls through transient daemon or container restarts with
     workspacePath: '/workspace/thread-3',
     signal: new AbortController().signal,
   });
-  const downStarted = Date.now();
-  const concurrentFailures = await Promise.all([
-    assert.rejects(downSession.exec('echo 1'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 2'), /Restart Nod before continuing\./),
-    assert.rejects(downSession.exec('echo 3'), /Restart Nod before continuing\./),
+  const notRun = {
+    uncertain: false,
+    message:
+      'The workspace command did not run: its command stream closed before the supervisor started (exit code 1: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?).',
+  };
+  await Promise.all([
+    assert.rejects(downSession.exec('echo 1'), notRun),
+    assert.rejects(downSession.exec('echo 2'), notRun),
+    assert.rejects(downSession.exec('echo 3'), notRun),
   ]);
-  assert.equal(concurrentFailures.length, 3);
-  assert.ok(Date.now() - downStarted < 160);
-  assert.equal(downWorkspace.available?.(), false);
+  assert.equal(downSpawns, 3);
+  assert.equal(downWorkspace.available?.(), true);
+  daemonUp = true;
+  assert.equal((await downSession.exec('echo 4')).exitCode, 0);
+  assert.equal(downSpawns, 4);
 
   const abortWorkspace = createDockerWorkspace({
     container: 'nod-workspace-daemon-drop',
@@ -3824,6 +3960,7 @@ test('docker workspace polls through transient daemon or container restarts with
       child.stderr = new PassThrough() as never;
       child.kill = () => true;
       setImmediate(() => {
+        child.stdout!.emit('data', '{"type":"ready"}\n');
         child.stderr!.emit('data', 'write EOF\n');
         child.emit('close', 1);
       });

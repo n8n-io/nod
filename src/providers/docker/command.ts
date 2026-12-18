@@ -101,6 +101,8 @@ const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,
 import ctypes
 try: ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)
 except Exception: pass
+sys.stdout.write('{"type":"ready"}\\n')
+sys.stdout.flush()
 def read_request():
  buf=bytearray()
  while True:
@@ -489,11 +491,11 @@ function runSupervisedCommand(options: {
     let child: CommandProcess;
     try {
       child = options.launch();
-    } catch {
+    } catch (error) {
       return reject(
         new WorkspaceCommandError(
-          true,
-          'The workspace is unavailable. Start its container and restart Nod.',
+          false,
+          `The workspace command did not run: Docker could not be started (${error instanceof Error ? error.message : String(error)}).`,
         ),
       );
     }
@@ -502,6 +504,7 @@ function runSupervisedCommand(options: {
     let incoming = '';
     let size = 0;
     let settled = false;
+    let started = false;
     let cancelling = false;
     let response: { code: number; reason: string | null } | undefined;
     let drain: ReturnType<typeof setTimeout> | undefined;
@@ -522,18 +525,29 @@ function runSupervisedCommand(options: {
       options.signal?.removeEventListener('abort', cancel);
     };
     let transportError = '';
-    const unavailable = (reason: string) => {
+    const fail = (uncertain: boolean, message: string) => {
       if (settled) return;
       settled = true;
-      logFailure('workspace_command_failed', new Error(reason));
       cleanup();
       child.stdin.destroy();
       child.kill('SIGKILL');
-      reject(
-        new WorkspaceCommandError(true, `The workspace command did not stop safely: ${reason}.`),
-      );
+      reject(new WorkspaceCommandError(uncertain, message));
+    };
+    const notRun = (reason: string) => {
+      logFailure('workspace_command_not_run', new Error(reason));
+      fail(false, `The workspace command did not run: ${reason}.`);
+    };
+    const unavailable = (reason: string) => {
+      if (!started) return notRun(reason);
+      logFailure('workspace_command_failed', new Error(reason));
+      fail(true, `The workspace command did not stop safely: ${reason}.`);
     };
     function cancel() {
+      if (!started) {
+        if (exceeded !== 'timeout' || options.signal?.aborted) fail(false, 'Task cancelled.');
+        else notRun('its supervisor did not start in time');
+        return;
+      }
       if (settled || cancelling) return;
       cancelling = true;
       clearTimeout(timer);
@@ -562,6 +576,13 @@ function runSupervisedCommand(options: {
         try {
           const frame = JSON.parse(line);
           if (response) throw new Error();
+          if (!started) {
+            if (frame.type !== 'ready' || Object.keys(frame).length !== 1) throw new Error();
+            started = true;
+            child.stdin.write(request);
+            if (options.signal?.aborted) cancel();
+            continue;
+          }
           if (
             frame.type === 'error' &&
             typeof frame.reason === 'string' &&
@@ -571,11 +592,11 @@ function runSupervisedCommand(options: {
               typeof frame.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(frame.detail)
                 ? `: ${frame.detail}`
                 : '';
-            return unavailable(
-              frame.reason === 'stop_timeout'
-                ? 'its command did not stop within 6 seconds after cancellation'
-                : `its supervisor rejected the command request (${frame.reason}${detail})`,
-            );
+            return frame.reason === 'stop_timeout'
+              ? unavailable('its command did not stop within 6 seconds after cancellation')
+              : (size ? unavailable : notRun)(
+                  `its supervisor rejected the command request (${frame.reason}${detail})`,
+                );
           } else if (
             frame.type === 'exit' &&
             Number.isInteger(frame.code) &&
@@ -614,7 +635,7 @@ function runSupervisedCommand(options: {
           .filter(Boolean)
           .join(': ');
         return unavailable(
-          `its command stream closed before the command confirmed it finished${detail ? ` (${detail})` : ''}`,
+          `${started ? 'its command stream closed before the command confirmed it finished' : 'its command stream closed before the supervisor started'}${detail ? ` (${detail})` : ''}`,
         );
       }
       settled = true;
@@ -644,7 +665,6 @@ function runSupervisedCommand(options: {
         exitCode: response.code,
       });
     });
-    child.stdin.write(request);
     if (options.signal?.aborted) cancel();
   });
 }
