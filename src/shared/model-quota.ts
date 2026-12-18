@@ -6,6 +6,7 @@ export interface ModelFailureSummary {
     | 'sign_in'
     | 'zero_quota'
     | 'daily_quota'
+    | 'quota_exhausted'
     | 'minute_quota'
     | 'tpm_limit'
     | 'rate_limit';
@@ -47,6 +48,8 @@ export function modelFailureAdvice(text: string) {
     return 'This account is out of credits. Add credits with the provider or choose another connection.';
   if (quota?.kind === 'zero_quota')
     return 'This account has no quota for this model. Check its access or choose another model.';
+  if (quota?.kind === 'quota_exhausted')
+    return 'This account’s quota is used up. Check it with the provider or choose another model.';
   const oversized = text.match(
     /\brequest too large\b.{0,250}?\btokens per minute\s*\(TPM\):\s*Limit\s+(\d{1,9}),\s*Requested\s+(\d{1,9})/is,
   );
@@ -159,6 +162,15 @@ export function describeModelFailure(text: string): ModelFailureSummary | undefi
       ...base,
     };
   }
+  if (quota?.kind === 'quota_exhausted') {
+    return {
+      kind: 'quota_exhausted',
+      title: 'Quota used up',
+      sentence: `${whose} quota is used up.`,
+      guidance: 'Check the quota with the provider, or choose another model.',
+      ...base,
+    };
+  }
   if (quota?.kind === 'daily_quota') {
     const wait = formatRetryDelay(quota.retryAfterMs);
     return {
@@ -225,7 +237,7 @@ export function modelQuotaFailure(text: string) {
   if (!/\b(?:429|quota|quotaValue|RESOURCE_EXHAUSTED)\b/i.test(normalized)) return;
   const kind = /\b(?:quotaValue|limit):\s*0(?!\d|\.\d)/i.test(normalized)
     ? ('zero_quota' as const)
-    : /\b(?:GenerateRequestsPerDay\w*|requests?\s*(?:\/|per\s+)day|daily (?:request )?(?:quota|limit))\b/i.test(
+    : /\b(?:GenerateRequestsPerDay\w*|(?:requests?|tokens?)\s*(?:\/|per\s+)day|daily (?:request )?(?:quota|limit))\b/i.test(
           normalized,
         )
       ? ('daily_quota' as const)
@@ -244,7 +256,15 @@ export function modelQuotaFailure(text: string) {
       limit: minuteLimits[minute.toLowerCase()] ?? 'requests',
       retryAfterMs,
     };
-  if (!kind) return;
+  if (!kind) {
+    if (
+      /\binsufficient[_\s-]?quota\b|(?:exceeded|exhausted)\s+(?:your\s+)?(?:current\s+)?quota\b/i.test(
+        normalized,
+      )
+    )
+      return { kind: 'quota_exhausted' as const };
+    return;
+  }
   return { kind, retryAfterMs };
 }
 
