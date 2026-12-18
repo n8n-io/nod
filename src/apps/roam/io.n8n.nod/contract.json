@@ -1,0 +1,23 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "type": "mcp",
+  "source": "https://developer.ro.am/docs/integrations/mcp",
+  "tool": {
+    "name": "get_me",
+    "description": "Get the authenticated user's identity: `id`, `name`, and (when the token has the `user:read.email` scope) `email`. This is a projection over `token.info` that returns only the user object.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {},
+  "output": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "Sample Member",
+    "imageUrl": "https://example.com/synthetic-member.png",
+    "email": "member@example.com"
+  }
+}
