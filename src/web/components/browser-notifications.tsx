@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  appleMobileWithoutNotifications,
   browserNotificationStatus,
   dismissBrowserNotifications,
   setBrowserNotifications,
@@ -116,7 +117,9 @@ export function BrowserNotificationSettings({ ownerId }: { ownerId: string }) {
         label="Notifications"
         description={
           !choice.available
-            ? 'Notifications need a supported browser and a secure connection.'
+            ? appleMobileWithoutNotifications()
+              ? 'Web notifications aren’t available on iPhone and iPad. Nod replies where you write to it, so link Telegram in Channels.'
+              : 'Notifications need a supported browser and a secure connection.'
             : choice.permission === 'denied'
               ? 'Blocked by your browser. Allow notifications for this site in your browser settings.'
               : choice.permission === 'default'

@@ -8,6 +8,14 @@ const invalidatedChoices = new Set<string>();
 const preferenceKey = (ownerId: string) => `nod.browser-notifications.${ownerId}`;
 const foregroundKey = (ownerId: string) => `nod.browser-notifications.foreground.${ownerId}`;
 
+export function appleMobileWithoutNotifications() {
+  const { userAgent, maxTouchPoints } = window.navigator;
+  return (
+    typeof window.Notification !== 'function' &&
+    (/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1))
+  );
+}
+
 export function browserNotificationStatus(ownerId: string) {
   const available =
     !desktopSettingsAvailable() &&
