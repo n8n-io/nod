@@ -8937,11 +8937,16 @@ test(
             };
             for (const text of [choiceAnswerText(picked), `${choiceAnswerText(picked)}\n `, 'Own'])
               assert.equal((await sendJson({ ...written, text })).statusCode, 400);
-            const added = await sendJson({
+            const addedPayload = {
               ...written,
               text: `${choiceAnswerText(picked)}\nSynthetic addition`,
-            });
+            };
+            const added = await sendJson(addedPayload);
             assert.equal(added.statusCode, 200);
+            const retriedAdded = await sendJson(addedPayload);
+            assert.equal(retriedAdded.statusCode, 200);
+            assert.equal(retriedAdded.json().turnId, added.json().turnId);
+            assert.equal(retriedAdded.json().messageId, added.json().messageId);
             created.push(added.json().turnId);
             await waitFor(settled(added.json().turnId));
             assert.equal((await shown(added.json().messageId)).cardAnswer, true);
