@@ -432,6 +432,143 @@ export async function runWorkspaceCommand(options: {
   }
 }
 
+const pruneToolOutputsProgram = `import json,os,stat,sys,time
+r=json.load(sys.stdin)
+cutoff=time.time()-float(r['maxAgeMs'])/1000.0
+removed=0
+bots=[]
+def open_dir(parent_fd,name):
+ try: return os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent_fd)
+ except OSError: return None
+def list_dirs(dir_fd):
+ names=[]
+ try:
+  with os.scandir(dir_fd) as it:
+   for entry in it:
+    try:
+     if entry.is_dir(follow_symlinks=False): names.append(entry.name)
+    except OSError: pass
+ except OSError: pass
+ return names
+def prune_dir(base_fd):
+ global removed
+ nod_fd=open_dir(base_fd,'.nod')
+ if nod_fd is None: return
+ try:
+  out_fd=open_dir(nod_fd,'outputs')
+  if out_fd is None: return
+  try:
+   with os.scandir(out_fd) as it:
+    for entry in it:
+     try:
+      if not entry.is_file(follow_symlinks=False): continue
+      info=os.lstat(entry.name,dir_fd=out_fd)
+      if not stat.S_ISREG(info.st_mode) or info.st_mtime>cutoff: continue
+      os.unlink(entry.name,dir_fd=out_fd)
+      removed+=1
+     except OSError: pass
+  finally: os.close(out_fd)
+ finally: os.close(nod_fd)
+target=r.get('bot')
+if target:
+ fd=open_dir(None,target)
+ if fd is not None:
+  try: prune_dir(fd)
+  finally: os.close(fd)
+else:
+ root_fd=open_dir(None,'/workspace')
+ if root_fd is not None:
+  try:
+   for thread in list_dirs(root_fd):
+    t_fd=open_dir(root_fd,thread)
+    if t_fd is None: continue
+    try:
+     prune_dir(t_fd)
+     tasks_fd=open_dir(t_fd,'tasks')
+     if tasks_fd is not None:
+      try:
+       for task in list_dirs(tasks_fd):
+        task_fd=open_dir(tasks_fd,task)
+        if task_fd is not None:
+         try: prune_dir(task_fd)
+         finally: os.close(task_fd)
+      finally: os.close(tasks_fd)
+     bots_fd=open_dir(t_fd,'bots')
+     if bots_fd is not None:
+      try:
+       for bot in list_dirs(bots_fd):
+        b_fd=open_dir(bots_fd,bot)
+        if b_fd is not None:
+         try:
+          uid=os.fstat(b_fd).st_uid
+          if uid==os.geteuid(): prune_dir(b_fd)
+          elif 100000<=uid<=1000000000: bots.append([thread,bot,uid])
+         finally: os.close(b_fd)
+      finally: os.close(bots_fd)
+    finally: os.close(t_fd)
+  finally: os.close(root_fd)
+sys.stdout.write(json.dumps({'removed':removed,'bots':bots}))
+`;
+
+export async function pruneWorkspaceToolOutputs(options: {
+  container: string;
+  maxAgeMs: number;
+  spawn?: WorkspaceCommandLauncher;
+}): Promise<number> {
+  if (options.maxAgeMs <= 0) return 0;
+  if (!/^nod-workspace(?:-[a-zA-Z0-9_-]+)?$/.test(options.container))
+    throw new Error('WORKSPACE_CONTAINER must identify a Nod workspace.');
+  const runAs = (user: string, payload: Record<string, unknown>) =>
+    runSupervisedCommand({
+      args: ['/usr/bin/python3', '-I', '-c', pruneToolOutputsProgram],
+      input: JSON.stringify(payload),
+      timeoutMs: 30_000,
+      maxBytes: 65_536,
+      launch: () =>
+        (options.spawn ?? spawn)(
+          'docker',
+          [
+            'exec',
+            '-i',
+            '--user',
+            user,
+            '--workdir',
+            '/var/tmp',
+            options.container,
+            '/usr/bin/python3',
+            '-I',
+            '-u',
+            '-c',
+            workspaceCommandProgram,
+          ],
+          { env: serviceEnvironment(), shell: false },
+        ),
+    });
+  const main = await runAs('node', { maxAgeMs: options.maxAgeMs });
+  if (main.exitCode) return 0;
+  const parsed = JSON.parse(main.stdout.toString() || '{}') as {
+    removed?: number;
+    bots?: Array<[string, string, number]>;
+  };
+  let removed = typeof parsed.removed === 'number' ? parsed.removed : 0;
+  for (const [thread, bot, uid] of parsed.bots ?? []) {
+    if (!Number.isInteger(uid) || uid < 100_000 || uid > 1_000_000_000) continue;
+    try {
+      const id = threadIdentity(thread);
+      const botId = botIdentity(bot);
+      const res = await runAs(`${uid}:${botGroup}`, {
+        maxAgeMs: options.maxAgeMs,
+        bot: `/workspace/${id}/bots/${botId}`,
+      });
+      if (!res.exitCode) {
+        const sub = JSON.parse(res.stdout.toString() || '{}') as { removed?: number };
+        if (typeof sub.removed === 'number') removed += sub.removed;
+      }
+    } catch {}
+  }
+  return removed;
+}
+
 export async function retireWorkspaceBot(options: {
   container: string;
   threadId: string;

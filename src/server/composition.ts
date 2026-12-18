@@ -136,7 +136,11 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { createAgentRuntime } from '../runtime/index.ts';
 import { coreSkills } from '../runtime/prompt.ts';
 import { createApp } from './app.ts';
-import { startToolOutputRetention, toolOutputRetentionMs } from './output-retention.ts';
+import {
+  pruneToolOutputs,
+  startToolOutputRetention,
+  toolOutputRetentionMs,
+} from './output-retention.ts';
 import { traceKey } from './access.ts';
 import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
@@ -3481,7 +3485,10 @@ async function initializeApplication(
   proactivity.registerRoutes(app);
 
   const stopOutputRetention = startToolOutputRetention(
-    join(dataRoot, 'workspaces'),
+    (maxAgeMs) =>
+      workspace.pruneToolOutputs
+        ? workspace.pruneToolOutputs(maxAgeMs)
+        : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs),
     toolOutputRetentionMs(),
   );
   app.addHook('preClose', async () => {

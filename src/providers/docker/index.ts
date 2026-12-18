@@ -5,6 +5,7 @@ import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
 import {
   botAccount,
+  pruneWorkspaceToolOutputs,
   retireWorkspaceBot,
   runWorkspaceCommand,
   WorkspaceCommandError,
@@ -206,6 +207,14 @@ export function createDockerWorkspace(options: {
         bot,
         spawn: options.spawn,
       }),
+    pruneToolOutputs: async (maxAgeMs) => {
+      if (ready) await ready();
+      return pruneWorkspaceToolOutputs({
+        container: options.container,
+        maxAgeMs,
+        spawn: options.spawn,
+      });
+    },
     available: options.available,
   });
 }
@@ -232,6 +241,7 @@ export function createCommandWorkspace(options: {
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
+  pruneToolOutputs?(maxAgeMs: number): Promise<number>;
   available?(): boolean;
 }): Workspace {
   type Stop = (signal?: AbortSignal) => Promise<void>;
@@ -346,6 +356,20 @@ export function createCommandWorkspace(options: {
             pending.add(operation);
             try {
               await operation;
+            } finally {
+              pending.delete(operation);
+            }
+          },
+        }
+      : {}),
+    ...(options.pruneToolOutputs
+      ? {
+          pruneToolOutputs: async (maxAgeMs: number) => {
+            if (!available()) return 0;
+            const operation = options.pruneToolOutputs!(maxAgeMs);
+            pending.add(operation);
+            try {
+              return await operation;
             } finally {
               pending.delete(operation);
             }

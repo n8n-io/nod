@@ -4006,30 +4006,55 @@ test('tool output retention prunes expired workspace outputs while preserving fr
   assert.throws(() => toolOutputRetentionMs('abc'));
 
   const root = await mkdtemp(join(tmpdir(), 'nod-output-retention-'));
+  const external = await mkdtemp(join(tmpdir(), 'nod-output-external-'));
   try {
     const outputs = join(root, 'thread-1', '.nod', 'outputs');
+    const recovery = join(root, 'thread-1', '.nod', 'recovery');
+    const taskOutputs = join(root, 'thread-1', 'tasks', 'task-1', '.nod', 'outputs');
+    const botOutputs = join(root, 'thread-1', 'bots', 'bot-1', '.nod', 'outputs');
+    const externalOutputs = join(external, 'outputs');
     await mkdir(outputs, { recursive: true });
+    await mkdir(recovery, { recursive: true });
+    await mkdir(taskOutputs, { recursive: true });
+    await mkdir(botOutputs, { recursive: true });
+    await mkdir(externalOutputs, { recursive: true });
+    await mkdir(join(root, 'thread-symlink'), { recursive: true });
+    await symlink(external, join(root, 'thread-symlink', '.nod'));
+
     const expired = join(outputs, 'expired.txt');
     const fresh = join(outputs, 'fresh.txt');
+    const recoveryFile = join(recovery, 'compaction.txt');
+    const taskExpired = join(taskOutputs, 'expired.txt');
+    const botExpired = join(botOutputs, 'expired.txt');
+    const externalVictim = join(externalOutputs, 'victim.txt');
     const outside = join(root, 'thread-1', 'keep.txt');
     const link = join(outputs, 'linked.txt');
     await writeFile(expired, 'old');
     await writeFile(fresh, 'new');
+    await writeFile(recoveryFile, 'keep-recovery');
+    await writeFile(taskExpired, 'old-task');
+    await writeFile(botExpired, 'old-bot');
+    await writeFile(externalVictim, 'do-not-delete');
     await writeFile(outside, 'user-file');
     await symlink(outside, link);
 
     const now = Date.now();
     const tenDaysAgo = new Date(now - 10 * 86_400_000);
-    await utimes(expired, tenDaysAgo, tenDaysAgo);
-    await utimes(outside, tenDaysAgo, tenDaysAgo);
+    for (const file of [expired, recoveryFile, taskExpired, botExpired, externalVictim, outside])
+      await utimes(file, tenDaysAgo, tenDaysAgo);
 
     const removed = await pruneToolOutputs(root, 7 * 86_400_000, now);
-    assert.equal(removed, 1);
+    assert.equal(removed, 3);
     assert.equal(existsSync(expired), false);
+    assert.equal(existsSync(taskExpired), false);
+    assert.equal(existsSync(botExpired), false);
     assert.equal(existsSync(fresh), true);
+    assert.equal(existsSync(recoveryFile), true);
+    assert.equal(existsSync(externalVictim), true);
     assert.equal(existsSync(outside), true);
     assert.equal(existsSync(link), true);
   } finally {
     await rm(root, { recursive: true, force: true });
+    await rm(external, { recursive: true, force: true });
   }
 });
