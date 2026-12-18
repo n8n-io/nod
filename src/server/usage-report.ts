@@ -1,5 +1,5 @@
 import { clockOptions } from '../shared/date-locale.ts';
-import { actionText, type TrustEntry, type TrustView } from '../shared/trust.ts';
+import { actionText, planName, type TrustEntry, type TrustView } from '../shared/trust.ts';
 
 export interface UsageReport {
   view: TrustView;
@@ -14,14 +14,15 @@ const dollars = (value: number) =>
     ? '<$0.01'
     : `$${Number.isInteger(value) && value >= 1 ? value : value.toFixed(2)}`;
 
-const plan = (planUsd: number) => (planUsd > 0 ? ' beyond your ChatGPT plan' : '');
+const plan = ({ planUsd, planProviders }: { planUsd: number; planProviders: string[] }) =>
+  planUsd > 0 ? ` beyond your ${planName(planProviders)}` : '';
 
 function summary(view: TrustView) {
   const { week } = view;
   const actions = week.actions
     ? ` It used your apps ${week.actions === 1 ? 'once' : `${week.actions} times`}.`
     : '';
-  return `In the last 7 days, Nod did ${week.things} ${week.things === 1 ? 'thing' : 'things'}.${actions} It spent ${week.spentUsd > 0 ? dollars(week.spentUsd) : 'nothing'}${plan(week.planUsd)}.`;
+  return `In the last 7 days, Nod did ${week.things} ${week.things === 1 ? 'thing' : 'things'}.${actions} It spent ${week.spentUsd > 0 ? dollars(week.spentUsd) : 'nothing'}${plan(week)}.`;
 }
 
 function month({ view, timeZone, locale }: UsageReport) {
@@ -37,13 +38,13 @@ function month({ view, timeZone, locale }: UsageReport) {
       : 'nothing';
   const notes = [
     month.planUsd > 0 &&
-      ` Your ChatGPT plan covered about ${dollars(month.planUsd)}${month.spentUsd > 0 ? ' more' : ''} at API prices.`,
+      ` Your ${planName(month.planProviders)} covered about ${dollars(month.planUsd)}${month.spentUsd > 0 ? ' more' : ''} at API prices.`,
     month.unpriced && ' Some usage has no price in Nod, such as a local or free model.',
     month.backgroundUsd > 0 && ` Background work cost ${dollars(month.backgroundUsd)}.`,
   ]
     .filter(Boolean)
     .join('');
-  const spent = `${name}: ${amount}${plan(month.planUsd)}.${notes}`;
+  const spent = `${name}: ${amount}${plan(month)}.${notes}`;
   if (limit?.reached)
     return `${spent} The limit is reached, so new chat and background requests pause until next month. Raise or remove the limit in Usage to resume. Running turns can finish.`;
   if (!month.spentUsd) return spent;
@@ -162,7 +163,9 @@ export function usagePdf(report: UsageReport, exported: Date) {
       entry.costUsd !== null
         ? dollars(entry.costUsd)
         : entry.pricing === 'plan'
-          ? 'ChatGPT plan'
+          ? entry.models.some((model) => model.billing === 'plan' && model.provider === 'anthropic')
+            ? 'Claude plan'
+            : 'ChatGPT plan'
           : entry.pricing === 'unpriced'
             ? 'No price'
             : '-',
