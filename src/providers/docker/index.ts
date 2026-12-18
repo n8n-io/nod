@@ -5,6 +5,7 @@ import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
 import {
   botAccount,
+  pruneWorkspaceToolOutputs,
   retireWorkspaceBot,
   runWorkspaceCommand,
   WorkspaceCommandError,
@@ -206,6 +207,16 @@ export function createDockerWorkspace(options: {
         bot,
         spawn: options.spawn,
       }),
+    pruneToolOutputs: async (maxAgeMs, pruneOptions) => {
+      if (ready) await ready(pruneOptions?.signal);
+      return pruneWorkspaceToolOutputs({
+        container: options.container,
+        maxAgeMs,
+        signal: pruneOptions?.signal,
+        keep: pruneOptions?.keep,
+        spawn: options.spawn,
+      });
+    },
     available: options.available,
   });
 }
@@ -232,6 +243,10 @@ export function createCommandWorkspace(options: {
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
+  pruneToolOutputs?(
+    maxAgeMs: number,
+    options?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+  ): Promise<number>;
   available?(): boolean;
 }): Workspace {
   let unavailable: string | undefined;
@@ -309,6 +324,29 @@ export function createCommandWorkspace(options: {
             pending.add(operation);
             try {
               await operation;
+            } finally {
+              pending.delete(operation);
+            }
+          },
+        }
+      : {}),
+    ...(options.pruneToolOutputs
+      ? {
+          pruneToolOutputs: async (
+            maxAgeMs: number,
+            pruneOptions?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+          ) => {
+            if (disposed) return 0;
+            const combined = pruneOptions?.signal
+              ? AbortSignal.any([lifecycle.signal, pruneOptions.signal])
+              : lifecycle.signal;
+            const operation = options.pruneToolOutputs!(maxAgeMs, {
+              signal: combined,
+              keep: pruneOptions?.keep,
+            });
+            pending.add(operation);
+            try {
+              return await operation;
             } finally {
               pending.delete(operation);
             }

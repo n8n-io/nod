@@ -1255,6 +1255,7 @@ export function createPiAgent(options: {
                   ],
                   0,
                   signal,
+                  'recovery',
                 );
                 const request = convertToLlm(preparation.turnPrefixMessages)
                   .filter((message) => message.role === 'user')
@@ -1262,7 +1263,7 @@ export function createPiAgent(options: {
                   .join('\n\n');
                 const owner =
                   request.length > 1000
-                    ? await output.save([{ type: 'text', text: request }], 1000, signal)
+                    ? await output.save([{ type: 'text', text: request }], 1000, signal, 'recovery')
                     : request;
                 return {
                   compaction: {
