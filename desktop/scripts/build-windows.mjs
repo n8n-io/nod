@@ -149,6 +149,16 @@ await writeFile(
 );
 console.log(`Windows installer ready: ${installer}`);
 
+let releaseHighlights;
+try {
+  const releaseManifest = JSON.parse(await readFile(join(root, 'desktop/release.json'), 'utf8'));
+  if (
+    releaseManifest.version === configuration.version &&
+    typeof releaseManifest.highlights === 'string' &&
+    releaseManifest.highlights.trim()
+  )
+    releaseHighlights = releaseManifest.highlights.trim();
+} catch {}
 const guest = join(output, 'nod-Runtime-win32-x64.tar.gz');
 await writeFile(
   join(output, 'release-win32-x64.json'),
@@ -157,6 +167,7 @@ await writeFile(
       version: configuration.version,
       source: configuration.nodBuild.source,
       platform: 'win32-x64',
+      ...(releaseHighlights ? { highlights: releaseHighlights } : {}),
       ...(updateSourceUrl ? { updateSourceUrl } : {}),
       signing: { mode: signed ? 'artifact-signing' : 'unsigned' },
       installer: {

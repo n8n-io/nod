@@ -73,6 +73,55 @@ body:has(.feedback-toast) .desktop-toasts {
   gap: 8px;
   margin-top: 12px;
 }
+.desktop-update-card-positioner {
+  z-index: 400;
+}
+.desktop-update-card {
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--card-radius);
+  background: var(--color-bg-overlay);
+  color: var(--color-text);
+  box-shadow: var(--shadow-menu);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-app-region: no-drag;
+}
+.desktop-update-card strong {
+  display: block;
+  font-size: var(--text-control);
+  font-weight: 500;
+}
+.desktop-update-card p {
+  margin: 6px 0 0;
+  color: var(--color-text-tertiary);
+}
+.desktop-update-card p[role='alert'] {
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+.desktop-update-card-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 16px;
+  color: var(--color-text-secondary);
+}
+.desktop-update-card-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-tertiary);
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+.desktop-update-card-foot a {
+  color: var(--link);
+  text-decoration: underline;
+}
+.desktop-update-card-foot a:hover {
+  color: var(--link-hover);
+}
 @media (max-width: 480px) {
   .desktop-toasts {
     --toast-bottom: 16px;
