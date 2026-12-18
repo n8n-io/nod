@@ -154,16 +154,21 @@ function frontmatter(text: string) {
     const field = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
     if (field) {
       key = field[1]!.toLowerCase();
-      fields.set(
-        key,
-        field[2]!
-          .replace(/^[>|][-+]?$/, '')
-          .trim()
-          .replace(/^(['"])(.*)\1$/, '$2'),
-      );
+      fields.set(key, field[2]!.replace(/^[>|][-+]?$/, '').trim());
     } else if (key && /^\s+\S/.test(line))
       fields.set(key, `${fields.get(key)} ${line.trim()}`.trim());
   }
+  for (const [name, value] of fields)
+    fields.set(
+      name,
+      /^'.*'$/.test(value)
+        ? value.slice(1, -1).replaceAll("''", "'")
+        : /^".*"$/.test(value)
+          ? value
+              .slice(1, -1)
+              .replace(/\\(.)/g, (_, escaped: string) => ('nt'.includes(escaped) ? ' ' : escaped))
+          : value,
+    );
   return { fields, rest: text.slice(match[0].length) };
 }
 
