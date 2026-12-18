@@ -109,6 +109,9 @@ export function Apps({
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [visibleCount, setVisibleCount] = useState(24);
   const [error, setError] = useState('');
+  const [disconnectWarnings, setDisconnectWarnings] = useState<
+    Array<{ id: string; service: string; message: string }>
+  >([]);
   const [announcement, setAnnouncement] = useState('');
   const [connectedApp, setConnectedApp] = useState('');
   const [busy, setBusy] = useState('');
@@ -470,7 +473,7 @@ export function Apps({
     actionRequest.current = request;
     setBusy(`disconnect:${connection.connectionId}`);
     try {
-      await api(
+      const result = await api<{ ok?: boolean; warning?: string }>(
         `/api/apps/${encodeURIComponent(connection.slug)}/accounts/${encodeURIComponent(connection.connectionId)}/disconnect`,
         {
           method: 'POST',
@@ -479,6 +482,16 @@ export function Apps({
         },
       );
       if (request.signal.aborted) return;
+      if (result?.warning) {
+        const id = connection.connectionId;
+        const service = connection.slug;
+        const label = connectionIdentity(connection).primary || connection.name;
+        const message = label ? `${label}: ${result.warning}` : result.warning;
+        setDisconnectWarnings((current) => [
+          ...current.filter((entry) => entry.id !== id),
+          { id, service, message },
+        ]);
+      }
       update((current) =>
         current ? removeConnection(current, connection.connectionId!) : current,
       );
@@ -640,6 +653,17 @@ export function Apps({
           </div>
         </Notice>
       )}
+      {disconnectWarnings.map((entry) => (
+        <Notice
+          key={entry.id}
+          kind="info"
+          onDismiss={() =>
+            setDisconnectWarnings((current) => current.filter((item) => item.id !== entry.id))
+          }
+        >
+          {entry.message}
+        </Notice>
+      ))}
       {error && <Notice onDismiss={() => setError('')}>{error}</Notice>}
       {loadError && (
         <Notice>
@@ -909,6 +933,14 @@ export function Apps({
         group={managed}
         suspended={Boolean(signIn) || Boolean(discoveryId)}
         busy={locked}
+        warnings={
+          managed
+            ? disconnectWarnings.filter((entry) => entry.service === managed.service.slug)
+            : undefined
+        }
+        onDismissWarning={(id) =>
+          setDisconnectWarnings((current) => current.filter((item) => item.id !== id))
+        }
         titleRef={manageTitle}
         onDismissError={() => setError('')}
         onClose={() => setManageService(null)}
