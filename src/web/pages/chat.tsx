@@ -103,7 +103,6 @@ type UnreadVisit = {
   cursor: ChatReadCursor | null;
   messages: Message[];
   hasEarlier: boolean;
-  messageId?: string | null;
 };
 
 function verificationFailure(
@@ -965,7 +964,6 @@ export function Chat({
         ? (unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor).values().next().value ??
           null)
         : undefined;
-  if (unreadVisit && visitUnreadBoundary !== undefined) unreadVisit.messageId = visitUnreadBoundary;
   const unreadPending = !!unreadVisit && visitUnreadBoundary === undefined && !readUnavailable;
   const unreadError = unreadFailure?.visit === unreadVisit ? unreadFailure.error : '';
   const unreadDivider = useRef<HTMLDivElement>(null);
@@ -1473,6 +1471,22 @@ export function Chat({
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
   }, [historyPage]);
+  const wasForeground = useRef(foreground);
+  const readHeld = useRef<UnreadVisit | null>(null);
+  useLayoutEffect(() => {
+    const returned = foreground && !wasForeground.current;
+    wasForeground.current = foreground;
+    if (!returned || !unreadVisit || unreadPositioned.current !== unreadVisit || !readCursor)
+      return;
+    const first = unreadChatMessageIds(persistedMessages, readCursor).values().next().value;
+    if (!first) return;
+    readHeld.current = unreadVisit;
+    if (
+      visitUnreadBoundary === null &&
+      !hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)
+    )
+      setUnreadHistory({ visit: unreadVisit, messageId: first });
+  }, [foreground]);
   useLayoutEffect(() => {
     if (!foreground) return;
     if (unreadVisit && (readUnavailable || unreadPositioned.current === 'target')) {
@@ -1935,6 +1949,7 @@ export function Chat({
     setSending(true);
     if (!silentError) setError('');
     stickToBottom.current = true;
+    readHeld.current = null;
     const seenMessageId = persistedMessages.findLast((item) => item.role === 'assistant')?.id;
     if (replyId) {
       const sends = activeReplySends.current.get(replyId) ?? new Set<{ retired: boolean }>();
@@ -2585,6 +2600,7 @@ export function Chat({
   }
   function cancelReturn() {
     returning.current = false;
+    readHeld.current = null;
     unreadPositioned.current = currentUnreadVisit.current;
   }
   function cancelFocusedMessage() {
@@ -2604,6 +2620,7 @@ export function Chat({
       focusTarget ||
       (readCursor === null && !readUnavailable) ||
       (unreadPending && unreadPositioned.current !== unreadVisit) ||
+      (unreadVisit && readHeld.current === unreadVisit) ||
       !element ||
       !element.clientHeight ||
       !element.getClientRects().length ||
@@ -3357,6 +3374,7 @@ export function Chat({
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
+                    readHeld.current = null;
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);
