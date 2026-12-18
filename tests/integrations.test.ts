@@ -10355,6 +10355,7 @@ test(
     const ownerId = 'fixture-mcp-owner';
     const baseUrl = 'https://nod.example.test';
     const callback = baseUrl + '/api/apps/callback';
+    let expectedRedirect = callback;
     const document = baseUrl + '/oauth/client-metadata.json';
     const issuer = 'https://auth.example.test';
     const endpoint = 'https://resource.example.test/mcp';
@@ -10412,7 +10413,7 @@ test(
         assert.equal(request.url, issuer + '/token');
         const body = new URLSearchParams(await request.text());
         assert.equal(body.get('client_id'), client);
-        assert.equal(body.get('redirect_uri'), callback);
+        assert.equal(body.get('redirect_uri'), expectedRedirect);
         assert.equal(
           createHash('sha256').update(body.get('code_verifier')!).digest('base64url'),
           challenge,
@@ -10426,6 +10427,7 @@ test(
     assert(sample.kind === 'mcp');
     const discovered = await createDiscoveredConnections(database.pool, {
       ownerId,
+      desktop: true,
       baseUrl,
       oauth,
       apps: new Map([['example', { ...sample, name: 'Example', slug: 'example', endpoint }]]),
@@ -10495,6 +10497,65 @@ test(
     assert.equal(probes, 5);
     assert.equal(registrations, 1);
     assert.equal(exchanges, 3);
+    const manual = await app.inject({
+      method: 'POST',
+      url: '/api/apps/mcp',
+      headers,
+      payload: { name: 'Fixture', endpoint, auth: 'oauth' },
+    });
+    const url = '/api/apps/discovery/' + manual.json().id + '/authorize';
+    client = 'synthetic-registered';
+    const authorize = (loopback: string) =>
+      app.inject({
+        method: 'POST',
+        url,
+        headers,
+        payload: { clientId: client, loopback, restart: true },
+      });
+    for (const uri of [
+      'http://localhost:33418',
+      'http://127.0.0.1:80',
+      'http://127.0.0.1:33418@remote.test',
+      'http://127.0.0.1:33418/?next=x',
+    ]) {
+      assert.equal((await authorize(uri)).statusCode, 400);
+    }
+    const busy = createServer().listen(0, '127.0.0.1');
+    await once(busy, 'listening');
+    const address = busy.address();
+    assert(address && typeof address !== 'string');
+    expectedRedirect = 'http://127.0.0.1:' + address.port;
+    const conflict = await authorize(expectedRedirect);
+    busy.close();
+    assert.equal(conflict.statusCode, 409, conflict.body);
+    const cancelled = await authorize(expectedRedirect);
+    assert.equal(cancelled.statusCode, 200, cancelled.body);
+    assert.equal(
+      await discovered.abandonSetup(
+        createHash('sha256').update(cancelled.json().url).digest('hex'),
+        'cancelled',
+      ),
+      true,
+    );
+    await assert.rejects(fetch(expectedRedirect, { redirect: 'manual' }));
+    const started = await authorize(expectedRedirect);
+    assert.equal(started.statusCode, 200, started.body);
+    const consent = new URL(started.json().url);
+    assert.equal(consent.searchParams.get('redirect_uri'), expectedRedirect);
+    challenge = consent.searchParams.get('code_challenge')!;
+    const state = consent.searchParams.get('state')!;
+    const query = '?code=fixture&state=' + state;
+    for (const suffix of ['/other' + query, query + 'x', query + '&state=other']) {
+      assert.equal((await fetch(expectedRedirect + suffix, { redirect: 'manual' })).status, 400);
+    }
+    const redirected = await fetch(expectedRedirect + query, { redirect: 'manual' });
+    assert.equal(redirected.headers.get('location'), callback + query);
+    assert.equal(
+      (await discovered.completeOAuth({ state, code: 'fixture' }))?.outcome,
+      'connected',
+    );
+    await assert.rejects(fetch(expectedRedirect + query, { redirect: 'manual' }));
+    assert.equal(exchanges, 4);
   },
 );
 
