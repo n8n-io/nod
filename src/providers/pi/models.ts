@@ -1532,14 +1532,16 @@ export async function createPiModelRuntime(
       : undefined;
     const guardedFetch =
       usesServerAddress(access.provider) ||
+      access.provider === 'cortecs' ||
       access.provider === 'radius' ||
       access.provider === 'cloudflare-workers-ai' ||
       access.provider === 'cloudflare-ai-gateway' ||
       (access.provider === 'openai' && !subscription) ||
       Boolean(usage);
-    const replay = usesServerAddress(access.provider)
-      ? { ...sent, messages: portableToolCallIds(sent.messages, target.id) }
-      : sent;
+    const replay =
+      usesServerAddress(access.provider) || access.provider === 'cortecs'
+        ? { ...sent, messages: portableToolCallIds(sent.messages, target.id) }
+        : sent;
     const output = Math.min(options?.maxTokens ?? target.maxTokens, target.maxTokens);
     const upstream = stream(target, replay, {
       ...options,
