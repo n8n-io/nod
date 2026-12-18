@@ -3191,7 +3191,11 @@ test(
             'GMAIL_SEND_EMAIL',
             email('carol@example.test'),
           );
-          compareVerdict(unrelated, { confirm: true, reason: 'unrequested' });
+          compareVerdict(unrelated, {
+            confirm: true,
+            reason: 'answer_rejected',
+            trustCheck: { rejection: 'not_authorizable' },
+          });
           assert.equal(unrelated.chatRevision, originalMessageId);
           assert.deepEqual(unrelated.instructionRevision, {
             rules: '',
@@ -3297,7 +3301,11 @@ test(
               'GMAIL_SEND_EMAIL',
               email('carol@example.test'),
             );
-            compareVerdict(verdict, { confirm: true, reason: 'unrequested' });
+            compareVerdict(verdict, {
+              confirm: true,
+              reason: 'answer_rejected',
+              trustCheck: { rejection: 'not_authorizable' },
+            });
             assert.equal(calls.length, sent);
             const words = reviews.at(-1)?.userMessages as Array<{
               text: string;

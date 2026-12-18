@@ -144,7 +144,7 @@ import { createAgentReactionService } from './agent-reactions.ts';
 import { createApprovals, turnOrigin, turnStartedSideEffect } from './approvals.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
-import { createTrust } from './trust.ts';
+import { askedBecause, createTrust } from './trust.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { createProactivity } from './proactivity.ts';
 import {
@@ -2903,7 +2903,7 @@ async function initializeApplication(
         const result = await approvals.request(turn, 'NOD_browser', args, {
           signal,
           admit,
-          details: { reason: verdict.reason },
+          details: askedBecause(verdict),
           prepareConfirmation,
         });
         return result && typeof result === 'object' && appConfirmation in result
@@ -2990,7 +2990,7 @@ async function initializeApplication(
               admit,
               details: {
                 ...(botName ? { botName } : {}),
-                ...(verdict.confirm ? { reason: verdict.reason } : {}),
+                ...(verdict.confirm ? askedBecause(verdict) : {}),
               },
             });
           }
@@ -3119,7 +3119,7 @@ async function initializeApplication(
               );
               return result;
             },
-            details: verdict.confirm ? { reason: verdict.reason } : {},
+            details: verdict.confirm ? askedBecause(verdict) : {},
           });
         }
         if (isComputerAction(action)) {
@@ -3157,7 +3157,7 @@ async function initializeApplication(
               );
               return result;
             },
-            details: verdict.confirm ? { reason: verdict.reason } : {},
+            details: verdict.confirm ? askedBecause(verdict) : {},
           });
         }
         if (action === 'LOCAL_FILES_KEEP_OUT') {
@@ -3399,7 +3399,7 @@ async function initializeApplication(
             );
             return result;
           },
-          details: verdict.confirm ? { reason: verdict.reason } : {},
+          details: verdict.confirm ? askedBecause(verdict) : {},
           prepareConfirmation: confirmationSession.prepareConfirmation,
         });
         return result;

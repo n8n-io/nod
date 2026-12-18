@@ -536,6 +536,7 @@ export function createCommunication(options: {
     delete details.verifiedCalendarRevision;
     delete details.verifiedInstructionRevision;
     delete details.reason;
+    delete details.trustCheck;
     const permanentDeletion =
       proposal.action === 'GMAIL_DELETE_DRAFT' || proposal.action === 'GMAIL_DELETE_MESSAGE';
     if (!permanentDeletion) {

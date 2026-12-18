@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalState, MessageApproval } from '../../shared/contracts';
+import { askText } from '../../shared/trust';
 import { errorMessage } from '../lib/api';
 import { ChoiceBadge, ChoiceCopy } from './choice';
 import { AlertCircle, ArrowDown, Check, LoaderCircle, X } from '../ui/common-icons';
@@ -68,6 +69,11 @@ export function ApprovalFields({
       )}
     </>
   );
+}
+
+function ApprovalReason({ approval }: { approval: MessageApproval }) {
+  if (!approval.reason) return null;
+  return <p className="approval-reason">{askText(approval.reason, approval.trustCheck)}</p>;
 }
 
 type Answer = (approved: boolean, label: string) => Promise<boolean | 'unavailable'>;
@@ -225,6 +231,7 @@ export function ApprovalChoiceCard({
         <div id={`${id}-question`} className="choice-card-title">
           {children}
         </div>
+        <ApprovalReason approval={approval} />
       </div>
       {state === 'pending' && !ended ? (
         <div className="choice-card-list" role="group" aria-labelledby={`${id}-question`}>
@@ -340,6 +347,7 @@ export function ApprovalCard({ approval, disabled = false, onAnswer, children }:
       }
     >
       {children}
+      <ApprovalReason approval={approval} />
       {approval.failure && (
         <p className="action-card-error" role="alert">
           {approval.failure}

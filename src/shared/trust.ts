@@ -13,6 +13,62 @@ export type TrustBecause =
   | { kind: 'approved' }
   | { kind: 'scheduleApproval' };
 
+export const askReasons = [
+  'unrequested',
+  'rule',
+  'background',
+  'schedule',
+  'check_failed',
+  'answer_rejected',
+] as const;
+export type AskReason = (typeof askReasons)[number];
+
+export const trustErrorClasses = [
+  'Error',
+  'TypeError',
+  'SyntaxError',
+  'RangeError',
+  'TimeoutError',
+  'AbortError',
+  'ModelServiceError',
+] as const;
+export type TrustErrorClass = (typeof trustErrorClasses)[number];
+
+export const trustRejections = [
+  'no_answer',
+  'previous_instruction_unavailable',
+  'missing_source',
+  'invalid_source',
+  'out_of_range',
+  'not_authorizable',
+  'read_disallowed',
+  'source_unavailable',
+  'replacement_requires_message',
+] as const;
+export type TrustRejection = (typeof trustRejections)[number];
+
+export type TrustCheck =
+  { errorClass: TrustErrorClass; status?: number } | { rejection: TrustRejection };
+
+export function askText(reason: AskReason, check?: TrustCheck) {
+  if (reason === 'check_failed') {
+    const failure = check && 'errorClass' in check ? check : undefined;
+    const detail = failure
+      ? ` (${failure.errorClass}${failure.status ? `, HTTP ${failure.status}` : ''})`
+      : '';
+    return `Nod asked because the action check failed${detail}.`;
+  }
+  if (reason === 'answer_rejected') {
+    const detail = check && 'rejection' in check ? ` (${check.rejection})` : '';
+    return `Nod asked because the action check’s answer was rejected${detail}.`;
+  }
+  if (reason === 'rule') return 'Nod asked because one of your rules asks first.';
+  if (reason === 'background')
+    return 'Nod asked because your notification rule doesn’t cover this.';
+  if (reason === 'schedule') return 'Nod asked because the schedule doesn’t cover this.';
+  return 'Nod asked because your messages and rules don’t cover this.';
+}
+
 export interface TrustAction {
   label: string;
   target?: string;
