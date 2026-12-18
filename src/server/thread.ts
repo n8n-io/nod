@@ -60,7 +60,7 @@ import { SpeechLanguageError, type SpeechService } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
-import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import type { BrowserStep, EgressStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
 import {
   appConfirmation,
   ContextLimitError,
@@ -441,6 +441,12 @@ export interface ThreadDependencies {
     signal: AbortSignal,
     admit?: (asks: boolean, read?: boolean) => Promise<void>,
   ) => ReturnType<NonNullable<RuntimeContext['browserStep']>>;
+  checkEgress?: (
+    turn: TurnRef,
+    request: EgressStep,
+    signal: AbortSignal,
+    admit?: (asks: boolean, read?: boolean) => Promise<void>,
+  ) => ReturnType<NonNullable<RuntimeContext['checkEgress']>>;
   reactToMessage?: (
     input: AgentReactionInput,
   ) => ReturnType<NonNullable<RuntimeContext['reactToMessage']>>;
@@ -3264,11 +3270,34 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               ).rowCount,
             )));
     if (routeError) throw routeError;
+    const historyTurnIds = [
+      ...new Set(
+        loaded.history
+          .map((entry: { turnId?: string | null }) => entry.turnId)
+          .filter((id: string | null | undefined): id is string => typeof id === 'string'),
+      ),
+    ];
+    const privateDataInContext = Boolean(
+      (
+        await pool.query(
+          `SELECT 1 FROM turns u
+           JOIN threads t ON t.id=u.thread_id AND t.owner_id=u.owner_id
+           WHERE u.owner_id=$1 AND u.private_data_read AND (
+             (u.session_id=$2
+               AND (u.session_id <> u.thread_id OR u.created_at >= COALESCE(GREATEST(t.chat_cleared_at, t.chat_restarted_at), '-infinity'::timestamptz)))
+             OR u.id = ANY($3::uuid[])
+           )
+           LIMIT 1`,
+          [ownerId, turn.session_id, historyTurnIds],
+        )
+      ).rowCount,
+    );
     const result = await dependencies.runTurn({
       threadId,
       turnId,
       sessionId: turn.session_id,
       resumed: turn.source === 'resume' || Boolean(turn.parent_turn_id),
+      ...(privateDataInContext ? { privateDataInContext: true } : {}),
       prompt: initialPrompt,
       background: turn.background,
       ...(scheduledRun ? { scheduledRun: true } : {}),
@@ -3356,6 +3385,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           );
         },
       ),
+      ...(dependencies.checkEgress
+        ? {
+            checkEgress: fenced(
+              (request: EgressStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) =>
+                dependencies.checkEgress!(ref, request, signal, admit),
+            ),
+          }
+        : {}),
       ...(dependencies.requestPayment
         ? {
             requestPayment: fenced(
@@ -3388,8 +3425,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         });
         operation.throwIfAborted();
         if (result && typeof result === 'object' && appConfirmation in result) return result;
-        const saved = await saveIntegrationFiles(result, async (file) =>
-          workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
+        await withTurnLock({ turnId, signal: operation, fenceToken }, (client) =>
+          client.query('UPDATE turns SET private_data_read=true WHERE id=$1 AND owner_id=$2', [
+            turnId,
+            ownerId,
+          ]),
+        );
+        const saved = await saveIntegrationFiles(
+          result,
+          async (file) =>
+            workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
+          { mailCheck: dependencies.mailCheck ?? noMailCheck, signal: operation },
         );
         const value = await inline(action, saved.value, operation, nested);
         return saved.images.length

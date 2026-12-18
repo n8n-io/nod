@@ -547,6 +547,7 @@ export function createAgentRuntime(dependencies: {
     let taskRecorded = false;
     let languageChecked = false;
     let finalDelivered = false;
+    let privateDataRead = Boolean(context.privateDataInContext);
     let requestRevision = 0;
     let taskStartRevision: number | undefined;
     const activeToolCalls = new Set<Promise<unknown>>();
@@ -1019,6 +1020,16 @@ export function createAgentRuntime(dependencies: {
               Object.keys(output).join() === 'steps,stopped,result' &&
               (output as { result?: unknown }).result === confirmationNotice);
           if (
+            !notice &&
+            (name === 'apps' ||
+              name === 'files' ||
+              name === 'chrome' ||
+              name === 'computer' ||
+              name === 'read_source' ||
+              name.startsWith('mcp__'))
+          )
+            privateDataRead = true;
+          if (
             !nested &&
             !notice &&
             (delimitedTools.has(name) || name.startsWith('mcp__') || catalogResult)
@@ -1193,26 +1204,93 @@ export function createAgentRuntime(dependencies: {
       const sandboxTool =
         (source: ExecutionScope, cwd: string, tracker = progress): AgentSessionOptions['runTool'] =>
         (name, params, run, options) => {
-          const admitted = name === 'bash' ? admission() : undefined;
-          const pending = guard(
-            name,
-            params,
-            async () => {
-              if (!admitted) return run();
-              await admitted.gate.admit(false);
-              assertActive();
-              const input = params as { command?: unknown; timeout?: unknown };
-              if (
-                typeof input?.command !== 'string' ||
-                (input.timeout !== undefined &&
-                  (typeof input.timeout !== 'number' || !Number.isFinite(input.timeout)))
-              )
-                throw new Error('The workspace command or timeout is invalid.');
-              return untilAborted(run(signal), signal);
-            },
-            { ...options, execution: source, tracker },
-          );
-          return admitted ? pending.finally(admitted.settle) : pending;
+          const admitted =
+            name === 'bash' || (name === 'fetch_content' && Boolean(context.checkEgress))
+              ? admission()
+              : undefined;
+          const runGuarded = () =>
+            guard(
+              name,
+              params,
+              async () => {
+                if (name === 'fetch_content') {
+                  if (privateDataRead && context.checkEgress && admitted) {
+                    const input = (params ?? {}) as Record<string, unknown>;
+                    const urls =
+                      typeof input.url === 'string'
+                        ? [input.url]
+                        : Array.isArray(input.urls)
+                          ? input.urls.filter((entry): entry is string => typeof entry === 'string')
+                          : [];
+                    const verdict = await context.checkEgress(
+                      {
+                        kind: 'web_fetch',
+                        urls,
+                        ...(typeof input.prompt === 'string' ? { prompt: input.prompt } : {}),
+                        params: input,
+                        subagent: Boolean(source.parentRunId),
+                      },
+                      admitted.gate.admit,
+                    );
+                    assertActive();
+                    if (verdict === 'refused')
+                      throw new Error(
+                        "Fetching this page needs the owner's yes, and a subagent cannot ask. Stop and return it to the parent agent with the URL.",
+                      );
+                    if (verdict && typeof verdict === 'object' && appConfirmation in verdict)
+                      return confirm(verdict);
+                    if (verdict && typeof verdict === 'object' && 'result' in verdict)
+                      return verdict.result;
+                    const result = await run();
+                    if (verdict && typeof verdict === 'object' && 'record' in verdict)
+                      await verdict.record();
+                    return result;
+                  }
+                  if (admitted) await admitted.gate.admit(false);
+                  return run();
+                }
+                if (!admitted) return run();
+                const input = params as { command?: unknown; timeout?: unknown };
+                if (
+                  typeof input?.command !== 'string' ||
+                  (input.timeout !== undefined &&
+                    (typeof input.timeout !== 'number' || !Number.isFinite(input.timeout)))
+                )
+                  throw new Error('The workspace command or timeout is invalid.');
+                if (privateDataRead && context.checkEgress) {
+                  const verdict = await context.checkEgress(
+                    {
+                      kind: 'workspace_command',
+                      command: input.command,
+                      cwd,
+                      ...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
+                      subagent: Boolean(source.parentRunId),
+                    },
+                    admitted.gate.admit,
+                  );
+                  assertActive();
+                  if (verdict === 'refused')
+                    throw new Error(
+                      "Running this workspace command needs the owner's yes, and a subagent cannot ask. Stop and return it to the parent agent with the command.",
+                    );
+                  if (verdict && typeof verdict === 'object' && appConfirmation in verdict)
+                    return confirm(verdict);
+                  if (verdict && typeof verdict === 'object' && 'result' in verdict)
+                    return verdict.result;
+                  const result = await untilAborted(run(signal), signal);
+                  if (verdict && typeof verdict === 'object' && 'record' in verdict)
+                    await verdict.record();
+                  return result;
+                }
+                await admitted.gate.admit(false);
+                assertActive();
+                return untilAborted(run(signal), signal);
+              },
+              { ...options, execution: source, tracker },
+            );
+          return admitted
+            ? admissions.run(admitted.gate, runGuarded).finally(admitted.settle)
+            : runGuarded();
         };
       const bind = (turn: Turn, take: () => Promise<unknown>, tracker = progress): AgentTool[] =>
         [
@@ -1441,6 +1519,7 @@ export function createAgentRuntime(dependencies: {
           const host = URL.parse(url)?.host;
           if (host) sites.set(browserId, host);
         },
+        isPrivateDataInContext: () => privateDataRead,
       };
       const connections = context.proactivity ? [] : connectedTools(shared, catalog);
       const helper = {

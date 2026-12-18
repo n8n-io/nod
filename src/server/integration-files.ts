@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AgentImage } from '../ports/agent.ts';
 import { IntegrationDownload, type IntegrationFile } from '../ports/integrations.ts';
+import { isEmailFile, noMailCheck, screenEmailFile, type MailCheck } from './integration-result.ts';
 
 const viewableImages = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
@@ -124,12 +125,26 @@ export function isIntegrationFile(value: unknown): value is IntegrationFile {
 export async function saveIntegrationFiles(
   value: unknown,
   save: (file: IntegrationFile) => Promise<string>,
+  options?: { mailCheck?: MailCheck; signal?: AbortSignal },
 ): Promise<{ value: unknown; images: AgentImage[] }> {
   const images: AgentImage[] = [];
   async function visit(item: unknown): Promise<unknown> {
     if (item instanceof IntegrationDownload) return visit(await item.start());
     if (isIntegrationFile(item)) {
       const file = { name: item.name, mimeType: item.mimeType, size: item.bytes.byteLength };
+      if (isEmailFile(item)) {
+        const screened = await screenEmailFile(
+          item,
+          options?.mailCheck ?? noMailCheck,
+          options?.signal,
+        );
+        if (screened.withheld)
+          return {
+            ...file,
+            message: screened.message,
+            ...(screened.reason ? { reason: screened.reason } : {}),
+          };
+      }
       const workspaceFile = await save(item);
       if (
         viewableImages.has(item.mimeType) &&

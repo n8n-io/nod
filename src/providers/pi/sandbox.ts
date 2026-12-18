@@ -205,6 +205,66 @@ export async function workspaceOutputs(
   };
 }
 
+export async function runSandboxBash(
+  workspace: WorkspaceSession,
+  command: string,
+  cwd: string,
+  options: {
+    onData?(data: Buffer): void;
+    signal?: AbortSignal;
+    timeout?: number;
+    timeZone?: string;
+  } = {},
+) {
+  const seconds = Math.max(1, Math.ceil(options.timeout ?? 3540));
+  const file = `${workspace.path}/.nod/outputs/bash-${randomUUID()}.log`;
+  const diagnostics = `${file}.timeout`;
+  const marker = `\nnod-timeout-${randomUUID()}`;
+  const script = [
+    'nod_path=${nod_workspace_path-$PATH}',
+    `export PATH=${quote(helperPath)}`,
+    `cd -- ${quote(cwd)} || exit 1`,
+    `mkdir -p ${quote(posix.dirname(file))}`,
+    ...(options.timeZone ? [`export TZ=${quote(options.timeZone)}`] : []),
+    'export RTK_TELEMETRY_DISABLED=1',
+    `nod_command=${quote(command)}`,
+    ...(!rawCommand.test(command) && !/^\s*(?:git\s+log\s*$|find(?:\s|$))/.test(command)
+      ? [
+          'nod_rewrite=$(timeout -k 1 2 /usr/local/bin/rtk rewrite "$nod_command" 2>/dev/null)',
+          'nod_rewrite_code=$?',
+          `if { [ "$nod_rewrite_code" -eq 0 ] || [ "$nod_rewrite_code" -eq 3 ]; } && [ -n "$nod_rewrite" ]${invocationWrapper.test(command) ? ' && [ "$nod_rewrite" = "rtk $nod_command" ]' : ''}; then case "$nod_rewrite" in "rtk "*) nod_command="/usr/local/bin/$nod_rewrite";; esac; fi`,
+        ]
+      : []),
+    `timeout --verbose -k 5 ${seconds} /bin/bash --noprofile --norc -p -c ${quote('PATH="$1"; export PATH; exec /bin/bash -c "$2" 2>&1')} bash "$nod_path" "$nod_command" > ${quote(file)} 2> ${quote(diagnostics)} < /dev/null`,
+    'code=$?',
+    'timed_out=0',
+    `if { [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; } && [ -s ${quote(diagnostics)} ]; then timed_out=1; fi`,
+    `cat -- ${quote(diagnostics)} >> ${quote(file)}; rm -f -- ${quote(diagnostics)}`,
+    `size=$(($(wc -c < ${quote(file)})))`,
+    `if [ "$size" -gt ${streamBytes} ]; then`,
+    `  head -c ${streamBytes / 2} ${quote(file)}`,
+    `  printf '\\n\\n[... %s bytes omitted ...]\\n\\n' $((size - ${streamBytes}))`,
+    `  tail -c ${streamBytes / 2} ${quote(file)}`,
+    `  printf '\\n\\n[Complete output (%s bytes): %s]\\n' "$size" ${quote(file)}`,
+    `else cat -- ${quote(file)}; rm -f -- ${quote(file)}; fi`,
+    `if [ "$timed_out" -eq 1 ]; then printf %s ${quote(marker)}; fi`,
+    'exit $code',
+  ].join('\n');
+  const chunks: Buffer[] = [];
+  const { exitCode } = await workspace.exec(script, {
+    signal: options.signal,
+    timeoutMs: (seconds + 30) * 1000,
+    onData: (chunk) => chunks.push(chunk),
+    notices: true,
+  });
+  const output = Buffer.concat(chunks);
+  const timedOut = output.toString('latin1').endsWith(marker);
+  const text = timedOut ? output.subarray(0, output.length - Buffer.byteLength(marker)) : output;
+  if (text.length) options.onData?.(text);
+  if (timedOut) throw new Error(`timeout:${seconds}`);
+  return { exitCode, output: text.toString('utf8') };
+}
+
 export function createSandbox(workspace: WorkspaceSession, timeZone?: string) {
   async function check(script: string) {
     return (await run(workspace, script)).exitCode === 0;
@@ -222,52 +282,7 @@ export function createSandbox(workspace: WorkspaceSession, timeZone?: string) {
     cwd: string,
     options: { onData(data: Buffer): void; signal?: AbortSignal; timeout?: number },
   ) {
-    const seconds = Math.max(1, Math.ceil(options.timeout ?? 3540));
-    const file = `${workspace.path}/.nod/outputs/bash-${randomUUID()}.log`;
-    const diagnostics = `${file}.timeout`;
-    const marker = `\nnod-timeout-${randomUUID()}`;
-    const script = [
-      'nod_path=${nod_workspace_path-$PATH}',
-      `export PATH=${quote(helperPath)}`,
-      `cd -- ${quote(cwd)} || exit 1`,
-      `mkdir -p ${quote(posix.dirname(file))}`,
-      ...(timeZone ? [`export TZ=${quote(timeZone)}`] : []),
-      'export RTK_TELEMETRY_DISABLED=1',
-      `nod_command=${quote(command)}`,
-      ...(!rawCommand.test(command) && !/^\s*(?:git\s+log\s*$|find(?:\s|$))/.test(command)
-        ? [
-            'nod_rewrite=$(timeout -k 1 2 /usr/local/bin/rtk rewrite "$nod_command" 2>/dev/null)',
-            'nod_rewrite_code=$?',
-            `if { [ "$nod_rewrite_code" -eq 0 ] || [ "$nod_rewrite_code" -eq 3 ]; } && [ -n "$nod_rewrite" ]${invocationWrapper.test(command) ? ' && [ "$nod_rewrite" = "rtk $nod_command" ]' : ''}; then case "$nod_rewrite" in "rtk "*) nod_command="/usr/local/bin/$nod_rewrite";; esac; fi`,
-          ]
-        : []),
-      `timeout --verbose -k 5 ${seconds} /bin/bash --noprofile --norc -p -c ${quote('PATH="$1"; export PATH; exec /bin/bash -c "$2" 2>&1')} bash "$nod_path" "$nod_command" > ${quote(file)} 2> ${quote(diagnostics)} < /dev/null`,
-      'code=$?',
-      'timed_out=0',
-      `if { [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; } && [ -s ${quote(diagnostics)} ]; then timed_out=1; fi`,
-      `cat -- ${quote(diagnostics)} >> ${quote(file)}; rm -f -- ${quote(diagnostics)}`,
-      `size=$(($(wc -c < ${quote(file)})))`,
-      `if [ "$size" -gt ${streamBytes} ]; then`,
-      `  head -c ${streamBytes / 2} ${quote(file)}`,
-      `  printf '\\n\\n[... %s bytes omitted ...]\\n\\n' $((size - ${streamBytes}))`,
-      `  tail -c ${streamBytes / 2} ${quote(file)}`,
-      `  printf '\\n\\n[Complete output (%s bytes): %s]\\n' "$size" ${quote(file)}`,
-      `else cat -- ${quote(file)}; rm -f -- ${quote(file)}; fi`,
-      `if [ "$timed_out" -eq 1 ]; then printf %s ${quote(marker)}; fi`,
-      'exit $code',
-    ].join('\n');
-    const chunks: Buffer[] = [];
-    const { exitCode } = await workspace.exec(script, {
-      signal: options.signal,
-      timeoutMs: (seconds + 30) * 1000,
-      onData: (chunk) => chunks.push(chunk),
-      notices: true,
-    });
-    const output = Buffer.concat(chunks);
-    const timedOut = output.toString('latin1').endsWith(marker);
-    const text = timedOut ? output.subarray(0, output.length - Buffer.byteLength(marker)) : output;
-    if (text.length) options.onData(text);
-    if (timedOut) throw new Error(`timeout:${seconds}`);
+    const { exitCode } = await runSandboxBash(workspace, command, cwd, { ...options, timeZone });
     return { exitCode };
   }
   const cwd = workspace.path;

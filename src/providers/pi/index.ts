@@ -1900,6 +1900,67 @@ export function createPiAgent(options: {
         dispose,
       };
     },
+    async fetchContent(params, fetchOptions) {
+      const extensionLoader = new DefaultResourceLoader({
+        cwd: fetchOptions.workspace.path,
+        agentDir: options.sessionRoot,
+        settingsManager: SettingsManager.inMemory({}, { projectTrusted: false }),
+        additionalExtensionPaths: [webExtension],
+        noExtensions: true,
+        noSkills: true,
+        noPromptTemplates: true,
+        noThemes: true,
+        noContextFiles: true,
+      });
+      await extensionLoader.reload();
+      const extensions = extensionLoader.getExtensions();
+      if (extensions.errors.length) throw new Error('The Pi web extension could not be loaded.');
+      const fetchTool = extensions.extensions
+        .find((extension) => extension.path === webExtension)
+        ?.tools.get('fetch_content');
+      if (!fetchTool) throw new Error('The web fetch tool is unavailable.');
+      let extensionContext: { model?: unknown; modelRegistry?: unknown } | undefined;
+      try {
+        const resolved = options.resolve ? await options.resolve() : undefined;
+        const access = Array.isArray(resolved) ? resolved[0] : resolved;
+        if (access || options.apiKey) {
+          const connection = access ? await createPiModelRuntime(access, {}) : undefined;
+          const runtime = connection
+            ? connection.runtime
+            : await ModelRuntime.create({
+                credentials: new InMemoryCredentialStore(),
+                modelsPath: null,
+                refreshOnCreate: false,
+                allowModelNetwork: false,
+              });
+          if (!access) await runtime.setRuntimeApiKey(options.provider, options.apiKey!);
+          const modelId =
+            access?.definition.choice.id ||
+            options.model ||
+            agentModels[options.provider as keyof typeof agentModels];
+          const selectedModel =
+            connection?.model ??
+            (modelId ? runtime.getModel(options.provider, modelId) : undefined);
+          if (selectedModel) extensionContext = { model: selectedModel, modelRegistry: runtime };
+        }
+      } catch {}
+      const args = visibleWebParameters(params);
+      const connections = publicWebRequests();
+      return workspaceOutputs(
+        () =>
+          webRequests.run(connections, () =>
+            fetchTool.definition.execute(
+              randomUUID(),
+              args,
+              fetchOptions.signal,
+              undefined,
+              extensionContext as never,
+            ),
+          ),
+        fetchOptions.workspace,
+        fetchOptions.signal,
+      );
+    },
     async dispose() {
       disposed = true;
       await Promise.allSettled([...warming.values()].map((release) => release()));
