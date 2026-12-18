@@ -2546,7 +2546,7 @@ export function createAgentBrowserComputer(options: {
       if (input.type === 'copy') {
         const devtools = await inspector(state, signal);
         try {
-          return await devtools.copySelection();
+          return await devtools.copySelection(input.cut);
         } finally {
           devtools.close();
         }

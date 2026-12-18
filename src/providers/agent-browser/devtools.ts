@@ -609,7 +609,7 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
   };
 
   return {
-    async copySelection(): Promise<string | undefined> {
+    async copySelection(cut = false): Promise<string | undefined> {
       const { browserContextId } = (await send('Target.createBrowserContext', {
         disposeOnDetach: true,
       })) as { browserContextId: string };
@@ -687,15 +687,15 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
               throw new Error('The browser clipboard is unavailable.');
           }
           const key = {
-            key: 'c',
-            code: 'KeyC',
-            windowsVirtualKeyCode: 67,
+            key: cut ? 'x' : 'c',
+            code: cut ? 'KeyX' : 'KeyC',
+            windowsVirtualKeyCode: cut ? 88 : 67,
             modifiers: modifier,
           };
           try {
             await send(
               'Input.dispatchKeyEvent',
-              { ...key, type: 'keyDown', commands: ['copy'] },
+              { ...key, type: 'keyDown', commands: [cut ? 'cut' : 'copy'] },
               page,
             );
           } finally {
