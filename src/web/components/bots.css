@@ -1014,8 +1014,10 @@ button.panel-row-head {
   }
   .bot-nav {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
+    min-width: 0;
   }
   .bot-brand {
     width: auto;
@@ -1050,7 +1052,8 @@ button.panel-row-head {
     display: none;
   }
   .bot-list {
-    flex: 1;
+    order: 3;
+    flex: 1 0 100%;
     flex-direction: row;
     gap: 4px;
     min-width: 0;
@@ -1069,6 +1072,7 @@ button.panel-row-head {
   .bot-foot {
     order: 2;
     flex: none;
+    flex-direction: row;
     margin: 0;
   }
   .bot-foot-item {
@@ -1087,8 +1091,9 @@ button.panel-row-head {
   }
 }
 @media (max-width: 760px) and (orientation: landscape) {
-  .bot-foot {
-    flex-direction: row;
+  .bot-list {
+    order: 0;
+    flex: 1;
   }
 }
 @keyframes bot-pop {
