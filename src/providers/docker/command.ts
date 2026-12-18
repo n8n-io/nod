@@ -435,6 +435,7 @@ export async function runWorkspaceCommand(options: {
 const pruneToolOutputsProgram = `import json,os,stat,sys,time
 r=json.load(sys.stdin)
 cutoff=time.time()-float(r['maxAgeMs'])/1000.0
+keep=set(r.get('keep') or [])
 removed=0
 bots=[]
 def open_dir(parent_fd,name):
@@ -450,24 +451,40 @@ def list_dirs(dir_fd):
     except OSError: pass
  except OSError: pass
  return names
-def prune_dir(base_fd):
+def prune_outputs(nod_fd):
  global removed
+ out_fd=open_dir(nod_fd,'outputs')
+ if out_fd is None: return
+ try:
+  with os.scandir(out_fd) as it:
+   for entry in it:
+    try:
+     if not entry.is_file(follow_symlinks=False): continue
+     if keep and len(entry.name)>=64 and entry.name[:64] in keep and (len(entry.name)==64 or entry.name[64] in '.-'): continue
+     info=os.lstat(entry.name,dir_fd=out_fd)
+     if not stat.S_ISREG(info.st_mode) or info.st_mtime>cutoff: continue
+     os.unlink(entry.name,dir_fd=out_fd)
+     removed+=1
+    except OSError: pass
+ finally: os.close(out_fd)
+def prune_dir(base_fd):
  nod_fd=open_dir(base_fd,'.nod')
  if nod_fd is None: return
  try:
-  out_fd=open_dir(nod_fd,'outputs')
-  if out_fd is None: return
-  try:
-   with os.scandir(out_fd) as it:
-    for entry in it:
-     try:
-      if not entry.is_file(follow_symlinks=False): continue
-      info=os.lstat(entry.name,dir_fd=out_fd)
-      if not stat.S_ISREG(info.st_mode) or info.st_mtime>cutoff: continue
-      os.unlink(entry.name,dir_fd=out_fd)
-      removed+=1
-     except OSError: pass
-  finally: os.close(out_fd)
+  prune_outputs(nod_fd)
+  runs_fd=open_dir(nod_fd,'runs')
+  if runs_fd is not None:
+   try:
+    for run in list_dirs(runs_fd):
+     run_fd=open_dir(runs_fd,run)
+     if run_fd is not None:
+      try:
+       run_nod_fd=open_dir(run_fd,'.nod')
+       if run_nod_fd is not None:
+        try: prune_outputs(run_nod_fd)
+        finally: os.close(run_nod_fd)
+      finally: os.close(run_fd)
+   finally: os.close(runs_fd)
  finally: os.close(nod_fd)
 def prune_workspace(base_fd):
  prune_dir(base_fd)
@@ -516,11 +533,13 @@ export async function pruneWorkspaceToolOutputs(options: {
   container: string;
   maxAgeMs: number;
   signal?: AbortSignal;
+  keep?: ReadonlySet<string>;
   spawn?: WorkspaceCommandLauncher;
 }): Promise<number> {
   if (options.maxAgeMs <= 0) return 0;
   if (!/^nod-workspace(?:-[a-zA-Z0-9_-]+)?$/.test(options.container))
     throw new Error('WORKSPACE_CONTAINER must identify a Nod workspace.');
+  const keep = options.keep?.size ? [...options.keep] : [];
   const runAs = (user: string, payload: Record<string, unknown>, extraArgs: string[] = []) =>
     runSupervisedCommand({
       args: ['/usr/bin/python3', '-I', '-c', pruneToolOutputsProgram],
@@ -549,7 +568,7 @@ export async function pruneWorkspaceToolOutputs(options: {
           { env: serviceEnvironment(), shell: false },
         ),
     });
-  const main = await runAs('node', { maxAgeMs: options.maxAgeMs });
+  const main = await runAs('node', { maxAgeMs: options.maxAgeMs, keep });
   if (main.exitCode) return 0;
   const parsed = JSON.parse(main.stdout.toString() || '{}') as {
     removed?: number;
@@ -566,6 +585,7 @@ export async function pruneWorkspaceToolOutputs(options: {
         `${uid}:${botGroup}`,
         {
           maxAgeMs: options.maxAgeMs,
+          keep,
           bot: botPath,
         },
         botEnvironment(`${botPath}/.home`),

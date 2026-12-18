@@ -207,12 +207,13 @@ export function createDockerWorkspace(options: {
         bot,
         spawn: options.spawn,
       }),
-    pruneToolOutputs: async (maxAgeMs, signal) => {
-      if (ready) await ready(signal);
+    pruneToolOutputs: async (maxAgeMs, pruneOptions) => {
+      if (ready) await ready(pruneOptions?.signal);
       return pruneWorkspaceToolOutputs({
         container: options.container,
         maxAgeMs,
-        signal,
+        signal: pruneOptions?.signal,
+        keep: pruneOptions?.keep,
         spawn: options.spawn,
       });
     },
@@ -242,7 +243,10 @@ export function createCommandWorkspace(options: {
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
-  pruneToolOutputs?(maxAgeMs: number, signal?: AbortSignal): Promise<number>;
+  pruneToolOutputs?(
+    maxAgeMs: number,
+    options?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+  ): Promise<number>;
   available?(): boolean;
 }): Workspace {
   type Stop = (signal?: AbortSignal) => Promise<void>;
@@ -365,12 +369,18 @@ export function createCommandWorkspace(options: {
       : {}),
     ...(options.pruneToolOutputs
       ? {
-          pruneToolOutputs: async (maxAgeMs: number, signal?: AbortSignal) => {
+          pruneToolOutputs: async (
+            maxAgeMs: number,
+            pruneOptions?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+          ) => {
             if (disposed) return 0;
-            const combined = signal
-              ? AbortSignal.any([lifecycle.signal, signal])
+            const combined = pruneOptions?.signal
+              ? AbortSignal.any([lifecycle.signal, pruneOptions.signal])
               : lifecycle.signal;
-            const operation = options.pruneToolOutputs!(maxAgeMs, combined);
+            const operation = options.pruneToolOutputs!(maxAgeMs, {
+              signal: combined,
+              keep: pruneOptions?.keep,
+            });
             pending.add(operation);
             try {
               return await operation;

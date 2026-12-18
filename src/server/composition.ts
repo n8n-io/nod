@@ -137,6 +137,7 @@ import { createAgentRuntime } from '../runtime/index.ts';
 import { coreSkills } from '../runtime/prompt.ts';
 import { createApp } from './app.ts';
 import {
+  protectedLegacyRecoveryOutputs,
   pruneToolOutputs,
   startToolOutputRetention,
   toolOutputRetentionMs,
@@ -3484,13 +3485,12 @@ async function initializeApplication(
   adapters.models?.register(app, captureAnalytics);
   proactivity.registerRoutes(app);
 
-  const stopOutputRetention = startToolOutputRetention(
-    (maxAgeMs) =>
-      workspace.pruneToolOutputs
-        ? workspace.pruneToolOutputs(maxAgeMs, closing.signal)
-        : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs),
-    toolOutputRetentionMs(),
-  );
+  const stopOutputRetention = startToolOutputRetention(async (maxAgeMs) => {
+    const keep = await protectedLegacyRecoveryOutputs(join(dataRoot, 'sessions'));
+    return workspace.pruneToolOutputs
+      ? workspace.pruneToolOutputs(maxAgeMs, { signal: closing.signal, keep })
+      : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs, Date.now(), keep);
+  }, toolOutputRetentionMs());
   app.addHook('preClose', async () => {
     stopOutputRetention();
     closing.abort();

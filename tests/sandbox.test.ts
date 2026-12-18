@@ -3995,9 +3995,9 @@ test('docker workspace polls through transient daemon or container restarts with
   assert.ok(Date.now() - started < 1_000);
 });
 
-test('tool output retention prunes expired workspace outputs while preserving fresh files and symlinks', async () => {
+test('tool output retention prunes expired workspace outputs while preserving fresh files, legacy recovery files, and symlinks', async () => {
   const { utimes } = await import('node:fs/promises');
-  const { pruneToolOutputs, toolOutputRetentionMs } =
+  const { protectedLegacyRecoveryOutputs, pruneToolOutputs, toolOutputRetentionMs } =
     await import('../src/server/output-retention.ts');
   assert.equal(toolOutputRetentionMs(undefined), 7 * 86_400_000);
   assert.equal(toolOutputRetentionMs('0'), 0);
@@ -4006,11 +4006,86 @@ test('tool output retention prunes expired workspace outputs while preserving fr
   assert.throws(() => toolOutputRetentionMs('abc'));
 
   const root = await mkdtemp(join(tmpdir(), 'nod-output-retention-'));
+  const sessions = await mkdtemp(join(tmpdir(), 'nod-output-sessions-'));
   const external = await mkdtemp(join(tmpdir(), 'nod-output-external-'));
   try {
+    const compactionHash = 'a'.repeat(64);
+    const shrunkUserHash = 'b'.repeat(64);
+    const toolHash = 'c'.repeat(64);
+    const sessionDir = join(sessions, 'thread-1');
+    await mkdir(sessionDir, { recursive: true });
+    await writeFile(
+      join(sessionDir, 'session.jsonl'),
+      [
+        JSON.stringify({ type: 'session', id: 's1', cwd: sessionDir }),
+        JSON.stringify({
+          type: 'compaction',
+          id: 'c1',
+          parentId: null,
+          summary: JSON.stringify({ workspaceFile: `.nod/outputs/${compactionHash}.txt` }),
+        }),
+        JSON.stringify({
+          type: 'message',
+          id: 'm1',
+          parentId: 'c1',
+          message: { role: 'user', content: [{ type: 'text', text: 'original' }] },
+        }),
+        JSON.stringify({
+          type: 'context_edit',
+          id: 'e1',
+          parentId: 'm1',
+          targetId: 'm1',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ workspaceFile: `.nod/outputs/${shrunkUserHash}.json` }),
+            },
+          ],
+        }),
+        JSON.stringify({
+          type: 'message',
+          id: 'm2',
+          parentId: 'e1',
+          message: {
+            role: 'toolResult',
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ workspaceFile: `.nod/outputs/${toolHash}.txt` }),
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'context_edit',
+          id: 'e2',
+          parentId: 'm2',
+          targetId: 'm2',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ workspaceFile: `.nod/outputs/${toolHash}.txt` }),
+            },
+          ],
+        }),
+      ].join('\n') + '\n',
+    );
+
     const outputs = join(root, 'thread-1', '.nod', 'outputs');
     const recovery = join(root, 'thread-1', '.nod', 'recovery');
+    const runOutputs = join(root, 'thread-1', '.nod', 'runs', 'run-1', '.nod', 'outputs');
     const taskOutputs = join(root, 'thread-1', 'tasks', 'task-1', '.nod', 'outputs');
+    const taskRunOutputs = join(
+      root,
+      'thread-1',
+      'tasks',
+      'task-1',
+      '.nod',
+      'runs',
+      'run-2',
+      '.nod',
+      'outputs',
+    );
     const botOutputs = join(root, 'thread-1', 'bots', 'bot-1', '.nod', 'outputs');
     const botTaskOutputs = join(
       root,
@@ -4025,26 +4100,42 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     const externalOutputs = join(external, 'outputs');
     await mkdir(outputs, { recursive: true });
     await mkdir(recovery, { recursive: true });
+    await mkdir(runOutputs, { recursive: true });
     await mkdir(taskOutputs, { recursive: true });
+    await mkdir(taskRunOutputs, { recursive: true });
     await mkdir(botOutputs, { recursive: true });
     await mkdir(botTaskOutputs, { recursive: true });
     await mkdir(externalOutputs, { recursive: true });
     await mkdir(join(root, 'thread-symlink'), { recursive: true });
     await symlink(external, join(root, 'thread-symlink', '.nod'));
+    await mkdir(join(root, 'thread-1', '.nod', 'runs', 'run-symlink'), { recursive: true });
+    await symlink(external, join(root, 'thread-1', '.nod', 'runs', 'run-symlink', '.nod'));
 
     const expired = join(outputs, 'expired.txt');
+    const expiredToolRef = join(outputs, `${toolHash}.txt`);
+    const legacyCompaction = join(outputs, `${compactionHash}.txt`);
+    const legacyShrunkMeta = join(outputs, `${shrunkUserHash}.json`);
+    const legacyShrunkPart = join(outputs, `${shrunkUserHash}-0.png`);
     const fresh = join(outputs, 'fresh.txt');
     const recoveryFile = join(recovery, 'compaction.txt');
+    const runExpired = join(runOutputs, 'expired.txt');
     const taskExpired = join(taskOutputs, 'expired.txt');
+    const taskRunExpired = join(taskRunOutputs, 'expired.txt');
     const botExpired = join(botOutputs, 'expired.txt');
     const botTaskExpired = join(botTaskOutputs, 'expired.txt');
     const externalVictim = join(externalOutputs, 'victim.txt');
     const outside = join(root, 'thread-1', 'keep.txt');
     const link = join(outputs, 'linked.txt');
     await writeFile(expired, 'old');
+    await writeFile(expiredToolRef, 'old-tool');
+    await writeFile(legacyCompaction, 'keep-legacy-compaction');
+    await writeFile(legacyShrunkMeta, 'keep-legacy-shrunk-meta');
+    await writeFile(legacyShrunkPart, 'keep-legacy-shrunk-part');
     await writeFile(fresh, 'new');
     await writeFile(recoveryFile, 'keep-recovery');
+    await writeFile(runExpired, 'old-run');
     await writeFile(taskExpired, 'old-task');
+    await writeFile(taskRunExpired, 'old-task-run');
     await writeFile(botExpired, 'old-bot');
     await writeFile(botTaskExpired, 'old-bot-task');
     await writeFile(externalVictim, 'do-not-delete');
@@ -4055,8 +4146,14 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     const tenDaysAgo = new Date(now - 10 * 86_400_000);
     for (const file of [
       expired,
+      expiredToolRef,
+      legacyCompaction,
+      legacyShrunkMeta,
+      legacyShrunkPart,
       recoveryFile,
+      runExpired,
       taskExpired,
+      taskRunExpired,
       botExpired,
       botTaskExpired,
       externalVictim,
@@ -4064,12 +4161,21 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     ])
       await utimes(file, tenDaysAgo, tenDaysAgo);
 
-    const removed = await pruneToolOutputs(root, 7 * 86_400_000, now);
-    assert.equal(removed, 4);
+    const keep = await protectedLegacyRecoveryOutputs(sessions);
+    assert.deepEqual([...keep].sort(), [compactionHash, shrunkUserHash]);
+
+    const removed = await pruneToolOutputs(root, 7 * 86_400_000, now, keep);
+    assert.equal(removed, 7);
     assert.equal(existsSync(expired), false);
+    assert.equal(existsSync(expiredToolRef), false);
+    assert.equal(existsSync(runExpired), false);
     assert.equal(existsSync(taskExpired), false);
+    assert.equal(existsSync(taskRunExpired), false);
     assert.equal(existsSync(botExpired), false);
     assert.equal(existsSync(botTaskExpired), false);
+    assert.equal(existsSync(legacyCompaction), true);
+    assert.equal(existsSync(legacyShrunkMeta), true);
+    assert.equal(existsSync(legacyShrunkPart), true);
     assert.equal(existsSync(fresh), true);
     assert.equal(existsSync(recoveryFile), true);
     assert.equal(existsSync(externalVictim), true);
@@ -4077,6 +4183,7 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     assert.equal(existsSync(link), true);
   } finally {
     await rm(root, { recursive: true, force: true });
+    await rm(sessions, { recursive: true, force: true });
     await rm(external, { recursive: true, force: true });
   }
 });
