@@ -1482,7 +1482,7 @@ export function Chat({
     if (!first) return;
     readHeld.current = unreadVisit;
     if (
-      visitUnreadBoundary === null &&
+      visitUnreadBoundary !== first &&
       !hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)
     )
       setUnreadHistory({ visit: unreadVisit, messageId: first });
@@ -1949,7 +1949,7 @@ export function Chat({
     setSending(true);
     if (!silentError) setError('');
     stickToBottom.current = true;
-    readHeld.current = null;
+    releaseRead();
     const seenMessageId = persistedMessages.findLast((item) => item.role === 'assistant')?.id;
     if (replyId) {
       const sends = activeReplySends.current.get(replyId) ?? new Set<{ retired: boolean }>();
@@ -2598,9 +2598,14 @@ export function Chat({
       return;
     void history();
   }
+  function releaseRead() {
+    if (!readHeld.current) return;
+    readHeld.current = null;
+    requestAnimationFrame(reportRead);
+  }
   function cancelReturn() {
     returning.current = false;
-    readHeld.current = null;
+    releaseRead();
     unreadPositioned.current = currentUnreadVisit.current;
   }
   function cancelFocusedMessage() {
@@ -3374,7 +3379,7 @@ export function Chat({
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
-                    readHeld.current = null;
+                    releaseRead();
                     stickToBottom.current = true;
                     returning.current = true;
                     setAway(null);
@@ -3503,6 +3508,8 @@ export function Chat({
             onInputCapture={() => {
               unreadPositioned.current = currentUnreadVisit.current;
             }}
+            onPointerDownCapture={releaseRead}
+            onKeyDownCapture={releaseRead}
           >
             <ChatComposer
               key={`${ownerId}.${threadId}.${chat?.id ?? ''}`}

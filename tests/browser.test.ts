@@ -9808,7 +9808,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
       });
       const opened = [message(0), message(1), message(2)];
-      const readCursor = { createdAt: opened[2].createdAt, messageIds: [opened[2].id] };
+      const cursorAt = item => ({ createdAt: item.createdAt, messageIds: [item.id] });
+      let readCursor = cursorAt(opened[2]);
       globalThis.fetch = async path => {
         if (path === '/api/apps') return Response.json([]);
         if (path === '/api/trust') return Response.json({});
@@ -9827,7 +9828,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const root = createRoot(document.getElementById('root'));
       const render = () => act(async () => root.render(createElement(Chat, {
         ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible,
-        readCursor, onReadLatest: () => { reads++; },
+        readCursor, onReadLatest: () => { reads++; readCursor = cursorAt(state.messages.at(-1)); },
       })));
       const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
       const firstUnread = () =>
@@ -9837,7 +9838,21 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await wait();
         const scroll = document.querySelector('.conversation-scroll');
         Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
-        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 100 });
+        let height = 100, top = 0;
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => height });
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true, get: () => top, set: value => { top = Math.max(0, Math.min(value, height - 100)); },
+        });
+        const away = async (change, back) => {
+          focused = false;
+          await act(async () => window.dispatchEvent(new Event('blur')));
+          state = { ...state, messages: [...state.messages, change] };
+          await render();
+          focused = true;
+          await act(async () => window.dispatchEvent(new Event('focus')));
+          await wait();
+          assert.equal(firstUnread(), back);
+        };
         assert.equal(firstUnread(), null);
         const seen = reads;
 
@@ -9868,31 +9883,55 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(dividerJumps, 0);
         assert.equal(reads, seen);
 
-        await act(async () => {
-          scroll.dispatchEvent(new Event('wheel', { bubbles: true }));
-          scroll.dispatchEvent(new Event('scroll'));
-        });
+        await act(async () => scroll.dispatchEvent(new Event('wheel', { bubbles: true })));
         await wait();
-        assert.ok(reads > seen, 'Expected scrolling after refocus to mark the chat read');
+        assert.ok(reads > seen, 'Expected a wheel that moves nothing after refocus to mark the chat read');
+        await render();
+
+        let held = reads;
+        await away(message(5), message(5).id);
+        assert.equal(reads, held);
+        height = 300;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        top = 0;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await act(async () => document.querySelector('.jump-latest').click());
+        top = 200;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        assert.ok(reads > held, 'Expected Back to latest after refocus to mark the chat read');
+        await render();
 
         visible = false;
         await render();
+        state = { ...state, messages: [...state.messages, message(6)] };
         visible = true;
         await render();
         await wait();
-        assert.equal(firstUnread(), message(3).id);
+        assert.equal(firstUnread(), message(6).id);
         assert.equal(dividerJumps, 1);
+        await render();
 
         const dialog = document.createElement('div');
         dialog.setAttribute('role', 'dialog');
         document.body.append(dialog);
-        state = { ...state, messages: [...state.messages, message(5)] };
+        state = { ...state, messages: [...state.messages, message(7)] };
         await render();
         await wait();
         const before = reads;
         dialog.remove();
         await wait();
         assert.ok(reads > before, 'Expected closing a dialog at the bottom to mark the chat read');
+        await render();
+
+        held = reads;
+        await away(message(8), message(8).id);
+        assert.equal(reads, held);
+        await act(async () => document.querySelector('.composer-wrap')
+          .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a' })));
+        await wait();
+        assert.ok(reads > held, 'Expected typing after refocus to mark the chat read');
       } finally {
         await act(async () => root.unmount());
         dom.window.close();
