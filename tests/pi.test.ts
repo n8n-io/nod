@@ -10684,9 +10684,14 @@ test('native OpenAI model discovery and requests keep each connection in its reg
       assert.equal(new Headers(init?.headers).get('authorization'), `Bearer fixture-${region}`);
       assert.equal(init?.redirect, 'error');
       return Response.json({
-        data: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna', 'gpt-audio-1.5'].map(
-          (id) => ({ id }),
-        ),
+        data: [
+          'gpt-6.1-sol',
+          'gpt-6.2-sol',
+          'gpt-6.2-astra',
+          'gpt-6.3-astra',
+          'gpt-6-luna',
+          'gpt-audio-1.5',
+        ].map((id) => ({ id })),
       });
     },
   });
@@ -10694,7 +10699,7 @@ test('native OpenAI model discovery and requests keep each connection in its reg
     (['global', 'eu', 'us', 'jp'] as const).map(async (region) => {
       const credential = modelKeyCredential('openai', `fixture-${region}`, { region });
       const definitions = await backend.catalog('openai', 'api_key', credential);
-      assert.equal(definitions.length, 5);
+      assert.equal(definitions.length, 6);
       for (const definition of definitions) {
         assert.equal(definition.spec.baseUrl, openAIBaseUrl(region));
         assert.equal(definition.spec.provider, 'openai');
@@ -10709,7 +10714,7 @@ test('native OpenAI model discovery and requests keep each connection in its reg
           effort: audio ? 'off' : 'low',
           read: async () => credential,
         });
-        if (definition.choice.id.startsWith('gpt-6.2-')) {
+        if (/^gpt-6\.[23]-/.test(definition.choice.id)) {
           for (const input of [100_000, 300_000]) {
             const usage = {
               input,
@@ -10721,7 +10726,7 @@ test('native OpenAI model discovery and requests keep each connection in its reg
             };
             calculateCost(model, usage);
             const standard = input === 100_000 ? 0.2135 : 1.222;
-            const family = definition.choice.id === 'gpt-6.2-astra' ? 4 : 1;
+            const family = definition.choice.id.endsWith('-astra') ? 4 : 1;
             const expected = standard * family * (region === 'global' ? 1 : 1.1);
             assert.ok(Math.abs(usage.cost.total - expected) < 1e-10);
           }
@@ -10768,6 +10773,7 @@ test('ChatGPT discovery preserves account visibility and reasoning controls thro
           ? [
               { slug: 'gpt-6.2-sol', visibility: hidden ? 'hide' : 'list' },
               { id: 'gpt-6.2-astra' },
+              { slug: 'gpt-6.3-astra', visibility: 'list' },
               { slug: 'gpt-6-astra', visibility: 'list' },
               { slug: 'gpt-6-luna', visibility: 'hide' },
               { slug: 'fixture-unsupported-model', visibility: 'list' },
@@ -10781,6 +10787,7 @@ test('ChatGPT discovery preserves account visibility and reasoning controls thro
     'gpt-6-astra',
     'gpt-6.2-astra',
     'gpt-6.2-sol',
+    'gpt-6.3-astra',
   ]);
   for (const definition of definitions) {
     const { runtime, model } = await createPiModelRuntime({
@@ -10823,7 +10830,7 @@ test('ChatGPT discovery preserves account visibility and reasoning controls thro
     (await backend.catalog('openai', 'subscription', credential))
       .map(({ choice }) => choice.id)
       .sort(),
-    ['gpt-6-astra', 'gpt-6.2-astra'],
+    ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.3-astra'],
   );
   listed = false;
   assert.deepEqual(await backend.catalog('openai', 'subscription', credential), []);
