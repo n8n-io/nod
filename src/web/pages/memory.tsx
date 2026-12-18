@@ -2288,6 +2288,7 @@ export function Memory({
             onClose={() => setCreating(false)}
             onAdd={async (body) => {
               const next = await send('/api/memory/skills', 'POST', body);
+              setStage('skills');
               setQuery('');
               setChosen(next.path ? { skill: next.path } : undefined);
             }}
@@ -2301,6 +2302,7 @@ export function Memory({
             }}
             onAdd={async (body) => {
               const next = await send('/api/memory/added-skills', 'POST', body);
+              setStage('skills');
               setQuery('');
               setChosen(next.path ? { addedSkill: next.path } : undefined);
             }}
