@@ -9928,10 +9928,141 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         held = reads;
         await away(message(8), message(8).id);
         assert.equal(reads, held);
+        for (const target of ['.composer-wrap', '.conversation-scroll'])
+          await act(async () => document.querySelector(target)
+            .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Meta', metaKey: true })));
+        await wait();
+        assert.equal(reads, held, 'Expected a bare modifier key to keep background replies unread');
         await act(async () => document.querySelector('.composer-wrap')
-          .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a' })));
+          .dispatchEvent(new Event('input', { bubbles: true })));
         await wait();
         assert.ok(reads > held, 'Expected typing after refocus to mark the chat read');
+        await render();
+
+        for (const [index, target] of [[10, '.composer-wrap'], [11, '.conversation-scroll']]) {
+          held = reads;
+          await away(message(index), message(index).id);
+          assert.equal(reads, held);
+          await act(async () => document.querySelector(target)
+            .dispatchEvent(new Event('pointerdown', { bubbles: true })));
+          await wait();
+          assert.ok(reads > held, 'Expected a click after refocus to mark the chat read');
+          await render();
+        }
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat keeps the reading position when refocus moves the New messages line', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      let top = 0;
+      const rows = () => Array.from(document.querySelectorAll(
+        '.conversation-scroll [data-message-id], .conversation-scroll .unread-divider'));
+      const size = row => row.classList.contains('unread-divider') ? 50 : 100;
+      const box = y => ({ x: 0, y, left: 0, top: y, right: 100, bottom: y + 100, width: 100, height: 100 });
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        const all = rows();
+        const index = all.indexOf(this);
+        if (index < 0) return box(0);
+        const y = all.slice(0, index).reduce((sum, row) => sum + size(row), 0) - top;
+        return { ...box(y), bottom: y + size(this), height: size(this) };
+      };
+      HTMLElement.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+      dom.window.Range.prototype.getBoundingClientRect = () => box(0);
+      dom.window.Range.prototype.getClientRects = () => [box(0)];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(600 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic line ' + index, attachments: [],
+        turnId: 'synthetic-line-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const cursorAt = item => ({ createdAt: item.createdAt, messageIds: [item.id] });
+      let readCursor = cursorAt(message(1));
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000690', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: Array.from({ length: 6 }, (_, index) => message(index)),
+        hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor, onReadLatest: () => { readCursor = cursorAt(state.messages.at(-1)); },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const firstUnread = () =>
+        document.querySelector('.unread-divider')?.nextElementSibling?.getAttribute('data-message-id') ?? null;
+      const offsetOf = index =>
+        document.querySelector('[data-message-id="' + message(index).id + '"]').getBoundingClientRect().top;
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        const height = () => rows().reduce((sum, row) => sum + size(row), 0);
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: height });
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true, get: () => top, set: value => { top = Math.max(0, Math.min(value, height() - 100)); },
+        });
+        assert.equal(firstUnread(), message(2).id);
+        await act(async () => scroll.dispatchEvent(new Event('wheel', { bubbles: true })));
+        top = height() - 100;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        assert.equal(readCursor.messageIds[0], message(5).id);
+        await render();
+        top = 400;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await render();
+        const before = offsetOf(3);
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        state = { ...state, messages: [...state.messages, message(6)] };
+        await render();
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+        assert.equal(firstUnread(), message(6).id);
+        assert.equal(offsetOf(3), before, 'Expected the reading position to stay when the line moves');
       } finally {
         await act(async () => root.unmount());
         dom.window.close();

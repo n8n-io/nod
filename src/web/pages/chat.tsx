@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type SetStateAction,
 } from 'react';
@@ -1473,6 +1474,7 @@ export function Chat({
   }, [historyPage]);
   const wasForeground = useRef(foreground);
   const readHeld = useRef<UnreadVisit | null>(null);
+  const lineAnchor = useRef<ReturnType<typeof scrollPosition> | null>(null);
   useLayoutEffect(() => {
     const returned = foreground && !wasForeground.current;
     wasForeground.current = foreground;
@@ -1484,9 +1486,19 @@ export function Chat({
     if (
       visitUnreadBoundary !== first &&
       !hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)
-    )
+    ) {
+      lineAnchor.current = stickToBottom.current ? null : scrollPosition(scroll.current);
       setUnreadHistory({ visit: unreadVisit, messageId: first });
+    }
   }, [foreground]);
+  useLayoutEffect(() => {
+    const position = lineAnchor.current;
+    const element = scroll.current;
+    lineAnchor.current = null;
+    if (!position || !element) return;
+    restoreScrollPosition(element, position);
+    updateAway();
+  }, [visitUnreadBoundary]);
   useLayoutEffect(() => {
     if (!foreground) return;
     if (unreadVisit && (readUnavailable || unreadPositioned.current === 'target')) {
@@ -2603,6 +2615,14 @@ export function Chat({
     readHeld.current = null;
     requestAnimationFrame(reportRead);
   }
+  function readingKey(event: ReactKeyboardEvent) {
+    return (
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !['Alt', 'Control', 'Meta', 'Shift', 'Tab', 'Escape'].includes(event.key)
+    );
+  }
   function cancelReturn() {
     returning.current = false;
     releaseRead();
@@ -3216,7 +3236,9 @@ export function Chat({
           onWheel={cancelReturn}
           onTouchStart={cancelReturn}
           onPointerDown={cancelReturn}
-          onKeyDown={cancelReturn}
+          onKeyDown={(event) => {
+            if (readingKey(event)) cancelReturn();
+          }}
         >
           <div className="conversation-column">
             {unreadError && (
@@ -3507,9 +3529,9 @@ export function Chat({
           <div
             onInputCapture={() => {
               unreadPositioned.current = currentUnreadVisit.current;
+              releaseRead();
             }}
             onPointerDownCapture={releaseRead}
-            onKeyDownCapture={releaseRead}
           >
             <ChatComposer
               key={`${ownerId}.${threadId}.${chat?.id ?? ''}`}
