@@ -816,24 +816,23 @@ export function createPiAgent(options: {
         const room = contextUsed
           ? Math.max(0, model.contextWindow - budget.margin - contextUsed)
           : Infinity;
+        const previewCharacters = Math.floor(budget.toolOutput.previewCharacters / toolCallCount);
         if (
-          Buffer.byteLength(text) <= budget.toolOutput.maxBytes / toolCallCount &&
-          estimateTokens({
-            role: 'toolResult',
-            toolCallId: '',
-            toolName: name,
-            content: result.content,
-            isError: result.isError ?? false,
-            timestamp: 0,
-          }) <=
-            Math.min(budget.toolOutput.maxTokens, room) / toolCallCount
+          (result.content.every((part) => part.type === 'text') &&
+            text.length <= previewCharacters) ||
+          (Buffer.byteLength(text) <= budget.toolOutput.maxBytes / toolCallCount &&
+            estimateTokens({
+              role: 'toolResult',
+              toolCallId: '',
+              toolName: name,
+              content: result.content,
+              isError: result.isError ?? false,
+              timestamp: 0,
+            }) <=
+              Math.min(budget.toolOutput.maxTokens, room) / toolCallCount)
         )
           return result;
-        const saved = await output.save(
-          result.content,
-          Math.floor(Math.min(budget.toolOutput.previewCharacters, room * 3) / toolCallCount),
-          signal,
-        );
+        const saved = await output.save(result.content, previewCharacters, signal);
         return {
           ...result,
           content: [
