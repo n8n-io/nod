@@ -3994,3 +3994,42 @@ test('docker workspace polls through transient daemon or container restarts with
   await pending;
   assert.ok(Date.now() - started < 1_000);
 });
+
+test('tool output retention prunes expired workspace outputs while preserving fresh files and symlinks', async () => {
+  const { utimes } = await import('node:fs/promises');
+  const { pruneToolOutputs, toolOutputRetentionMs } =
+    await import('../src/server/output-retention.ts');
+  assert.equal(toolOutputRetentionMs(undefined), 7 * 86_400_000);
+  assert.equal(toolOutputRetentionMs('0'), 0);
+  assert.equal(toolOutputRetentionMs('14'), 14 * 86_400_000);
+  assert.throws(() => toolOutputRetentionMs('-1'));
+  assert.throws(() => toolOutputRetentionMs('abc'));
+
+  const root = await mkdtemp(join(tmpdir(), 'nod-output-retention-'));
+  try {
+    const outputs = join(root, 'thread-1', '.nod', 'outputs');
+    await mkdir(outputs, { recursive: true });
+    const expired = join(outputs, 'expired.txt');
+    const fresh = join(outputs, 'fresh.txt');
+    const outside = join(root, 'thread-1', 'keep.txt');
+    const link = join(outputs, 'linked.txt');
+    await writeFile(expired, 'old');
+    await writeFile(fresh, 'new');
+    await writeFile(outside, 'user-file');
+    await symlink(outside, link);
+
+    const now = Date.now();
+    const tenDaysAgo = new Date(now - 10 * 86_400_000);
+    await utimes(expired, tenDaysAgo, tenDaysAgo);
+    await utimes(outside, tenDaysAgo, tenDaysAgo);
+
+    const removed = await pruneToolOutputs(root, 7 * 86_400_000, now);
+    assert.equal(removed, 1);
+    assert.equal(existsSync(expired), false);
+    assert.equal(existsSync(fresh), true);
+    assert.equal(existsSync(outside), true);
+    assert.equal(existsSync(link), true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

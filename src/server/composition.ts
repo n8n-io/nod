@@ -136,6 +136,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { createAgentRuntime } from '../runtime/index.ts';
 import { coreSkills } from '../runtime/prompt.ts';
 import { createApp } from './app.ts';
+import { startToolOutputRetention, toolOutputRetentionMs } from './output-retention.ts';
 import { traceKey } from './access.ts';
 import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
@@ -3479,7 +3480,12 @@ async function initializeApplication(
   adapters.models?.register(app, captureAnalytics);
   proactivity.registerRoutes(app);
 
+  const stopOutputRetention = startToolOutputRetention(
+    join(dataRoot, 'workspaces'),
+    toolOutputRetentionMs(),
+  );
   app.addHook('preClose', async () => {
+    stopOutputRetention();
     closing.abort();
     await adapters.models?.close();
   });
