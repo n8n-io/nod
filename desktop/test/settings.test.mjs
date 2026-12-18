@@ -11376,7 +11376,9 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
   view.flushSync(() => listener({ ...failed, checking: true }));
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
+  assert.equal(document.querySelector('aside button').disabled, true);
   view.flushSync(() => listener(failed));
+  assert.equal(document.querySelector('aside button').disabled, false);
   assert.equal(
     document.querySelector('a').href,
     'https://nod.n8n.io/docs/get-started/install-desktop/',

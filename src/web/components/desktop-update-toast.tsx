@@ -75,10 +75,10 @@ export function DesktopUpdateToast() {
         <div className="desktop-update-toast-actions">
           <Button
             size="sm"
-            disabled={busy}
+            disabled={busy || status.checking}
             onClick={() => run('retry', () => retryDesktopUpdate(failure.id))}
           >
-            {retrying ? 'Please wait…' : 'Try again'}
+            {retrying || status.checking ? 'Please wait…' : 'Try again'}
           </Button>
           <Button
             size="sm"

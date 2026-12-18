@@ -13,8 +13,14 @@
   overflow-y: auto;
   pointer-events: none;
 }
+body:has(.artifact-drawer:not([hidden])) .desktop-toasts {
+  --toast-bottom: 76px;
+}
 body:has(.feedback-toast) .desktop-toasts {
   --toast-bottom: 92px;
+}
+body:has(.composer) .desktop-toasts {
+  --toast-bottom: 148px;
 }
 .desktop-toasts:empty {
   display: none;
@@ -130,5 +136,8 @@ body:has(.feedback-toast) .desktop-toasts {
   }
   body:has(.feedback-toast) .desktop-toasts {
     --toast-bottom: 84px;
+  }
+  body:has(.composer) .desktop-toasts {
+    --toast-bottom: 148px;
   }
 }
