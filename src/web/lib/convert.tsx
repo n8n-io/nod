@@ -124,9 +124,12 @@ export async function exportFile(
   }
   if ((await expandedSize(data)) > expandedBytes)
     throw new Error('This spreadsheet is too large to convert.');
-  const workbook = read(data, { type: 'array' });
+  const workbook = read(data, { type: 'array', cellNF: true });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) throw new Error('This spreadsheet has no sheets to convert.');
+  for (const [address, cell] of Object.entries(sheet))
+    if (!address.startsWith('!') && cell.t === 'n' && (!cell.z || cell.z === 'General'))
+      cell.w = String(Number(cell.v.toPrecision(15)));
   save(new Blob(['﻿', utils.sheet_to_csv(sheet)], { type: 'text/csv' }), `${stem}.csv`);
   if (workbook.SheetNames.length > 1) return 'Only the first sheet was converted';
 }
