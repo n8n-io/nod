@@ -2238,7 +2238,7 @@ export async function sweepTurns({
   await reconcileQueuedTurns().catch((error) => logFailure('thread_drain_failed', error));
 }
 
-async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
+export async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
