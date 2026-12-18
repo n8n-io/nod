@@ -1,0 +1,4 @@
+*
+!deployment/
+!deployment/self-host/
+!deployment/self-host/docker-proxy.mjs
