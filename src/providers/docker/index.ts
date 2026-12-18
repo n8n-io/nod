@@ -7,6 +7,7 @@ import {
   botAccount,
   retireWorkspaceBot,
   runWorkspaceCommand,
+  workspaceLauncher,
   WorkspaceCommandError,
   type BotAccount,
   type WorkspaceCommandLauncher,
@@ -201,16 +202,21 @@ export function createDockerWorkspace(options: {
     runConnectedCommand: run,
     retireBot: (id, bot) =>
       retireWorkspaceBot({
-        container: options.container,
         threadId: id,
         bot,
-        spawn: options.spawn,
+        launch: (owner) =>
+          workspaceLauncher({
+            container: options.container,
+            threadId: id,
+            bot: owner,
+            spawn: options.spawn,
+          })('/var/tmp'),
       }),
     available: options.available,
   });
 }
 
-type CommandInput = {
+export type CommandInput = {
   input?: string;
   environment?: Record<string, string>;
   signal?: AbortSignal;

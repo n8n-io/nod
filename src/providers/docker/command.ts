@@ -74,7 +74,7 @@ const cliInstallTimeoutMs = 600_000;
 export const connectedUser = (cli: ConnectedCli) =>
   20_000 + (createHash('sha256').update(cli.id).digest().readUInt32BE() % 40_000);
 
-const botGroup = 1003;
+export const botGroup = 1003;
 
 export interface BotAccount {
   id: string;
@@ -87,17 +87,17 @@ export function botAccount(bot: BotAccount): BotAccount {
   return { id: botIdentity(bot.id), uid: bot.uid };
 }
 
-function botEnvironment(home: string) {
+export function botEnvironment(home: string) {
   return [
     `HOME=${home}`,
     `NPM_CONFIG_PREFIX=${home}/.local`,
     `PIPX_HOME=${home}/.local/pipx`,
     `PIPX_BIN_DIR=${home}/.local/bin`,
     `PATH=${home}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
-  ].flatMap((value) => ['--env', value]);
+  ];
 }
 
-const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,signal,time,threading,re,tempfile,shutil,glob
+export const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,signal,time,threading,re,tempfile,shutil,glob
 import ctypes
 try: ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)
 except Exception: pass
@@ -350,7 +350,7 @@ export type WorkspaceCommandLauncher = (
   options: SpawnOptionsWithoutStdio,
 ) => ChildProcessWithoutNullStreams;
 
-function launcher(options: {
+export function workspaceLauncher(options: {
   container: string;
   threadId: string;
   cli?: ConnectedCli;
@@ -373,7 +373,12 @@ function launcher(options: {
           : bot
             ? `${bot.uid}:${botGroup}`
             : 'node',
-        ...(bot ? botEnvironment(`/workspace/${id}/bots/${bot.id}/.home`) : []),
+        ...(bot
+          ? botEnvironment(`/workspace/${id}/bots/${bot.id}/.home`).flatMap((value) => [
+              '--env',
+              value,
+            ])
+          : []),
         '--workdir',
         workdir,
         options.container,
@@ -417,7 +422,13 @@ export async function runWorkspaceCommand(options: {
   drainTimeoutMs?: number;
   transportGraceMs?: number;
 }): Promise<{ stdout: Buffer; stderr: Buffer; exitCode: number }> {
-  const launch = launcher(options);
+  return runUserCommand(options, workspaceLauncher(options));
+}
+
+export async function runUserCommand(
+  options: Omit<Parameters<typeof runSupervisedCommand>[0], 'launch'> & { threadId: string },
+  launch: (workdir: string) => () => CommandProcess,
+) {
   try {
     return await runSupervisedCommand({
       ...options,
@@ -431,13 +442,12 @@ export async function runWorkspaceCommand(options: {
 }
 
 export async function retireWorkspaceBot(options: {
-  container: string;
   threadId: string;
   bot: BotAccount;
-  spawn?: WorkspaceCommandLauncher;
+  launch(bot?: BotAccount): () => CommandProcess;
 }) {
   const bot = botAccount(options.bot);
-  await stopUser(launcher(options)('/var/tmp'));
+  await stopUser(options.launch(bot));
   const removed = await runSupervisedCommand({
     args: [
       '/bin/rm',
@@ -447,7 +457,7 @@ export async function retireWorkspaceBot(options: {
     ],
     timeoutMs: 30_000,
     maxBytes: 4096,
-    launch: launcher({ ...options, bot: undefined })('/var/tmp'),
+    launch: options.launch(),
   });
   if (removed.exitCode)
     throw new Error(
@@ -455,7 +465,7 @@ export async function retireWorkspaceBot(options: {
     );
 }
 
-function runSupervisedCommand(options: {
+export function runSupervisedCommand(options: {
   args: string[];
   input?: string;
   environment?: Record<string, string>;
