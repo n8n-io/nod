@@ -1099,6 +1099,8 @@ function bind<P extends TSchema>(
   } as NodTool;
 }
 
+const pageAddress = (url: string) => (URL.canParse(url) ? new URL(url).href : url);
+
 function pageKey(url: string) {
   try {
     const page = new URL(url);
@@ -1121,6 +1123,19 @@ const inputRoles = new Set([
   'listbox',
   'option',
 ]);
+
+const areaRoles = new Set([
+  'RootWebArea',
+  'document',
+  'dialog',
+  'alertdialog',
+  'region',
+  'group',
+  'form',
+  'generic',
+]);
+
+const moves = new Set(['open', 'back', 'forward', 'reload', 'tab_switch']);
 
 const commits = (step: BrowserAction) =>
   ['click', 'press', 'drag', 'accept_dialog', 'evaluate', 'select', 'check', 'uncheck'].includes(
@@ -1343,7 +1358,9 @@ export function nodTools(
     return 'Waiting for the user to sign in.';
   };
   let typedPage = '';
+  let typedAddress = '';
   let typed: string[] = [];
+  let leftFrom: string | undefined;
   let pressing = false;
   const differ = createPageDiffer();
   const recordObservation = (
@@ -1353,8 +1370,14 @@ export function nodTools(
   ) => {
     turn.visited(browserId, page.url);
     const key = pageKey(page.url);
-    const same = typedPage === key || !typedPage;
-    if (key !== typedPage) {
+    const address = pageAddress(page.url);
+    const left = moves.has(step.action)
+      ? address !== typedAddress
+      : leftFrom !== undefined && address !== leftFrom && !['type', 'fill'].includes(step.action);
+    leftFrom = undefined;
+    typedAddress = address;
+    const same = !typedPage || (typedPage === key && !left);
+    if (key !== typedPage || left) {
       typedPage = key;
       typed = [];
     }
@@ -1405,6 +1428,7 @@ export function nodTools(
       }
     | { output: unknown }
   > => {
+    leftFrom = undefined;
     if (!context.browserStep) return { binding: {} };
     checkSignal.throwIfAborted();
     const page = await computer.currentPage(
@@ -1412,7 +1436,14 @@ export function nodTools(
       step.action === 'upload' ? { action: 'click', selector: step.selector } : step,
     );
     checkSignal.throwIfAborted();
-    const control = page.controls?.length === 1 ? page.controls[0]! : undefined;
+    const [first, ...wrappers] = page.controls ?? [];
+    const control = (
+      step.action === 'press'
+        ? !wrappers.length
+        : wrappers.every((wrapper) => areaRoles.has(wrapper.role))
+    )
+      ? first
+      : undefined;
     const choice =
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
@@ -1424,7 +1455,8 @@ export function nodTools(
       !page.dialog &&
       ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
       !(step.action === 'press' && isEnterKey(step.key))
-    )
+    ) {
+      if (['link', 'tab'].includes(control.role)) leftFrom = pageAddress(page.url);
       return {
         binding: {
           expectOrigin: page.origin,
@@ -1433,6 +1465,7 @@ export function nodTools(
         },
         ...(choice ? { choice } : {}),
       };
+    }
     const verdict = await context.browserStep({
       step,
       page,
@@ -1440,7 +1473,8 @@ export function nodTools(
       subagent: Boolean(turn.execution.parentRunId),
     });
     checkSignal.throwIfAborted();
-    if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict))
+    if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict)) {
+      leftFrom = pageAddress(page.url);
       return {
         ...(verdict === 'run' ? {} : { record: verdict.record }),
         binding: {
@@ -1450,6 +1484,7 @@ export function nodTools(
         },
         ...(choice ? { choice } : {}),
       };
+    }
     if (verdict === 'refused')
       throw new Error(
         "This step needs the owner's yes, and a subagent cannot ask. Stop and return it to the parent agent with the website, the control and what it would submit.",
@@ -1463,6 +1498,7 @@ export function nodTools(
     options?: { observe?: boolean; signal?: AbortSignal },
   ): Promise<{ page: BrowserObservation; choice?: string } | { output: unknown }> => {
     const activeSignal = options?.signal ?? signal;
+    leftFrom = undefined;
     if (step.action === 'evaluate' && context.browserStep)
       try {
         return { page: await computer.act(browserId, { ...step, readOnly: true }, activeSignal) };

@@ -2786,6 +2786,128 @@ test('links navigate without a check unless they send a known form', async () =>
   assert.deepEqual(seen, ['@form-link', '@button']);
 });
 
+test('a draft is checked with its own typing across address rewrites and named areas do not force a check', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox?compose=first';
+  const seen: Array<{ selector?: string; typed: string[] }> = [];
+  const page = { role: 'RootWebArea', name: 'Inbox - Mail' };
+  const draft = [{ role: 'dialog', name: 'New Message' }, page];
+  const controls = new Map([
+    ['@body', [{ role: 'textbox', name: 'Message Body' }, ...draft]],
+    [
+      '@to',
+      [
+        { role: 'combobox', name: 'To recipients' },
+        { role: 'group', name: 'Recipients' },
+        ...draft,
+      ],
+    ],
+    [
+      '@inside-button',
+      [
+        { role: 'textbox', name: 'Quantity' },
+        { role: 'group', name: 'Size' },
+        { role: 'button', name: 'Buy' },
+      ],
+    ],
+    ['@thread', [{ role: 'checkbox', name: '' }, { role: 'row', name: 'Sam, Lunch' }, page]],
+    [
+      '@select',
+      [{ role: 'checkbox', name: 'Select' }, { role: 'region', name: 'Conversations' }, page],
+    ],
+    ['@star', [{ role: 'checkbox', name: 'Starred' }, page]],
+    [
+      '@other-draft',
+      [{ role: 'link', name: 'Draft to Ann' }, { role: 'region', name: 'Drafts' }, page],
+    ],
+    ['@compose', [{ role: 'button', name: 'Compose' }, page]],
+    ['@send', [{ role: 'button', name: 'Send' }, ...draft]],
+  ]);
+  const moves: Record<string, string> = {
+    '@compose': 'https://mail.example.test/mail/u/0/#inbox?compose=new',
+    '@send': 'https://mail.example.test/mail/u/0/#inbox',
+    '@other-draft': 'https://mail.example.test/mail/u/0/#drafts?compose=ann',
+  };
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'Old subject' });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Old draft line\nOld closing',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@compose' });
+      await call(tools, 'browser', { action: 'click', selector: '@body' });
+      await call(tools, 'browser', { action: 'click', selector: '@to' });
+      await call(tools, 'browser', { action: 'click', selector: '@inside-button' });
+      await call(tools, 'browser', { action: 'click', selector: '@thread' });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'sam@example.test' });
+      url = 'https://mail.example.test/mail/u/0/#inbox?compose=saved';
+      await call(tools, 'browser', { action: 'press', selector: '@to', key: 'Tab' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'New subject' });
+      await call(tools, 'browser', {
+        action: 'type',
+        selector: '@body',
+        text: 'Hello Sam,\nSee you tomorrow.',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'press', selector: '@select', key: 'e' });
+      await call(tools, 'browser', { action: 'press', selector: '@star', key: 's' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'First secret' });
+      await call(tools, 'browser', {
+        action: 'open',
+        url: 'https://mail.example.test/mail/u/0/#inbox?compose=second',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'Second secret' });
+      await call(tools, 'browser', { action: 'back' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@subject', text: 'Third secret' });
+      await call(tools, 'browser', { action: 'click', selector: '@other-draft' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+    },
+    {
+      browserStep: async ({ step, typed }) => {
+        seen.push({ selector: step.selector, typed: [...typed] });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? ''),
+        }),
+        act: async (_id, step) => {
+          if (step.action === 'open') url = step.url ?? url;
+          else if (step.action === 'back')
+            url = 'https://mail.example.test/mail/u/0/#inbox?compose=first';
+          else url = moves[('selector' in step && step.selector) || ''] ?? url;
+          return { url, text: 'Synthetic mail' };
+        },
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { selector: '@body', typed: ['Old subject'] },
+    { selector: '@compose', typed: ['Old subject', 'Old draft line\nOld closing'] },
+    { selector: '@inside-button', typed: [] },
+    { selector: '@thread', typed: [] },
+    { selector: '@to', typed: ['sam@example.test'] },
+    { selector: '@body', typed: ['sam@example.test', 'New subject'] },
+    {
+      selector: '@send',
+      typed: ['sam@example.test', 'New subject', 'Hello Sam,\nSee you tomorrow.'],
+    },
+    { selector: '@select', typed: [] },
+    { selector: '@star', typed: ['e'] },
+    { selector: '@send', typed: [] },
+    { selector: '@send', typed: [] },
+    { selector: '@send', typed: [] },
+  ]);
+});
+
 test('browser_run executes multi-step scripts with isolation, Trust checks, diffs, step limits and non-catchable approval pauses', async () => {
   let url = 'https://example.com/start';
   let pageBody = 'Line A\nLine B\nLine C\nLine D\nLine E';
