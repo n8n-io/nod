@@ -4012,6 +4012,9 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     const compactionHash = 'a'.repeat(64);
     const shrunkUserHash = 'b'.repeat(64);
     const toolHash = 'c'.repeat(64);
+    const chainedCompactionHash = 'd'.repeat(64);
+    const deepCompactionHash = 'e'.repeat(64);
+    const recoveryRefHash = 'f'.repeat(64);
     const sessionDir = join(sessions, 'thread-1');
     await mkdir(sessionDir, { recursive: true });
     await writeFile(
@@ -4114,6 +4117,9 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     const expired = join(outputs, 'expired.txt');
     const expiredToolRef = join(outputs, `${toolHash}.txt`);
     const legacyCompaction = join(outputs, `${compactionHash}.txt`);
+    const chainedCompaction = join(outputs, `${chainedCompactionHash}.txt`);
+    const deepCompaction = join(outputs, `${deepCompactionHash}.txt`);
+    const recoveryRef = join(outputs, `${recoveryRefHash}.txt`);
     const legacyShrunkMeta = join(outputs, `${shrunkUserHash}.json`);
     const legacyShrunkPart = join(outputs, `${shrunkUserHash}-0.png`);
     const fresh = join(outputs, 'fresh.txt');
@@ -4128,11 +4134,23 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     const link = join(outputs, 'linked.txt');
     await writeFile(expired, 'old');
     await writeFile(expiredToolRef, 'old-tool');
-    await writeFile(legacyCompaction, 'keep-legacy-compaction');
+    await writeFile(
+      legacyCompaction,
+      JSON.stringify({ previousSummary: `.nod/outputs/${chainedCompactionHash}.txt` }),
+    );
+    await writeFile(
+      chainedCompaction,
+      JSON.stringify({ previousSummary: `.nod/outputs/${deepCompactionHash}.txt` }),
+    );
+    await writeFile(deepCompaction, 'keep-deep-compaction');
+    await writeFile(recoveryRef, 'keep-referenced-by-recovery');
     await writeFile(legacyShrunkMeta, 'keep-legacy-shrunk-meta');
     await writeFile(legacyShrunkPart, 'keep-legacy-shrunk-part');
     await writeFile(fresh, 'new');
-    await writeFile(recoveryFile, 'keep-recovery');
+    await writeFile(
+      recoveryFile,
+      JSON.stringify({ previousSummary: `.nod/outputs/${recoveryRefHash}.txt` }),
+    );
     await writeFile(runExpired, 'old-run');
     await writeFile(taskExpired, 'old-task');
     await writeFile(taskRunExpired, 'old-task-run');
@@ -4148,6 +4166,9 @@ test('tool output retention prunes expired workspace outputs while preserving fr
       expired,
       expiredToolRef,
       legacyCompaction,
+      chainedCompaction,
+      deepCompaction,
+      recoveryRef,
       legacyShrunkMeta,
       legacyShrunkPart,
       recoveryFile,
@@ -4174,6 +4195,9 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     assert.equal(existsSync(botExpired), false);
     assert.equal(existsSync(botTaskExpired), false);
     assert.equal(existsSync(legacyCompaction), true);
+    assert.equal(existsSync(chainedCompaction), true);
+    assert.equal(existsSync(deepCompaction), true);
+    assert.equal(existsSync(recoveryRef), true);
     assert.equal(existsSync(legacyShrunkMeta), true);
     assert.equal(existsSync(legacyShrunkPart), true);
     assert.equal(existsSync(fresh), true);

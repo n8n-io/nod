@@ -1,4 +1,5 @@
-import { lstat, readdir, readFile, realpath, unlink } from 'node:fs/promises';
+import { constants, type Dirent } from 'node:fs';
+import { lstat, open, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 export const defaultToolOutputRetentionDays = 7;
@@ -14,10 +15,30 @@ export function toolOutputRetentionMs(value = process.env.NOD_TOOL_OUTPUT_RETENT
   return days === 0 ? 0 : Math.floor(days * 86_400_000);
 }
 
-function collectLegacyHashes(text: string, into: Set<string>) {
+function collectLegacyHashes(text: string, into: Set<string>, added?: string[]) {
+  if (!text.includes('.nod/outputs/')) return;
   legacyOutputPattern.lastIndex = 0;
-  for (let match = legacyOutputPattern.exec(text); match; match = legacyOutputPattern.exec(text))
-    into.add(match[1]!);
+  for (let match = legacyOutputPattern.exec(text); match; match = legacyOutputPattern.exec(text)) {
+    const hash = match[1]!;
+    if (!into.has(hash)) {
+      into.add(hash);
+      added?.push(hash);
+    }
+  }
+}
+
+async function readSafeTextFile(path: string): Promise<string> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const info = await handle.stat();
+    if (!info.isFile()) return '';
+    return await handle.readFile('utf8');
+  } catch {
+    return '';
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 function parseSessionRows(text: string): Array<Record<string, unknown>> {
@@ -103,6 +124,56 @@ async function resolveSafeDirectory(
   return real;
 }
 
+async function expandProtectedOutputs(
+  root: string,
+  realRoot: string,
+  baseSegments: string[],
+  outputsDirectory: string,
+  entries: Dirent[],
+  initialKeep?: ReadonlySet<string>,
+): Promise<Set<string>> {
+  const protectedStems = new Set(initialKeep);
+  const recoveryDirectory = await resolveSafeDirectory(root, realRoot, [
+    ...baseSegments,
+    '.nod',
+    'recovery',
+  ]);
+  if (recoveryDirectory) {
+    const recoveryEntries = await readdir(recoveryDirectory, { withFileTypes: true }).catch(
+      () => [],
+    );
+    for (const entry of recoveryEntries) {
+      if (!entry.isFile() || entry.isSymbolicLink()) continue;
+      const text = await readSafeTextFile(join(recoveryDirectory, entry.name));
+      collectLegacyHashes(text, protectedStems);
+    }
+  }
+  if (!protectedStems.size) return protectedStems;
+  const filesByStem = new Map<string, string[]>();
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.isSymbolicLink()) continue;
+    const stem = outputFileStem(entry.name);
+    if (!stem) continue;
+    const list = filesByStem.get(stem);
+    if (list) list.push(entry.name);
+    else filesByStem.set(stem, [entry.name]);
+  }
+  const scanned = new Set<string>();
+  const queue = [...protectedStems];
+  while (queue.length > 0) {
+    const stem = queue.pop()!;
+    if (scanned.has(stem)) continue;
+    scanned.add(stem);
+    const names = filesByStem.get(stem);
+    if (!names) continue;
+    for (const name of names) {
+      const text = await readSafeTextFile(join(outputsDirectory, name));
+      collectLegacyHashes(text, protectedStems, queue);
+    }
+  }
+  return protectedStems;
+}
+
 async function pruneOutputsDirectory(
   root: string,
   realRoot: string,
@@ -118,12 +189,20 @@ async function pruneOutputsDirectory(
   ]);
   if (!directory) return 0;
   const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  const protectedStems = await expandProtectedOutputs(
+    root,
+    realRoot,
+    baseSegments,
+    directory,
+    entries,
+    keep,
+  );
   let removed = 0;
   for (const entry of entries) {
     if (!entry.isFile() || entry.isSymbolicLink()) continue;
-    if (keep?.size) {
+    if (protectedStems.size) {
       const stem = outputFileStem(entry.name);
-      if (stem && keep.has(stem)) continue;
+      if (stem && protectedStems.has(stem)) continue;
     }
     const file = join(directory, entry.name);
     const fileInfo = await lstat(file).catch(() => undefined);

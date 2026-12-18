@@ -432,10 +432,11 @@ export async function runWorkspaceCommand(options: {
   }
 }
 
-const pruneToolOutputsProgram = `import json,os,stat,sys,time
+const pruneToolOutputsProgram = `import json,os,re,stat,sys,time
 r=json.load(sys.stdin)
 cutoff=time.time()-float(r['maxAgeMs'])/1000.0
 keep=set(r.get('keep') or [])
+legacy_re=re.compile(r'\\.nod/outputs/([0-9a-f]{64})(?=[.-])')
 removed=0
 bots=[]
 def open_dir(parent_fd,name):
@@ -451,21 +452,71 @@ def list_dirs(dir_fd):
     except OSError: pass
  except OSError: pass
  return names
+def stem_of(name):
+ if len(name)<64 or (len(name)>64 and name[64] not in '.-'): return None
+ s=name[:64]
+ return s if all(c in '0123456789abcdef' for c in s) else None
+def read_text(dir_fd,name):
+ fd=None
+ try:
+  fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=dir_fd)
+  if not stat.S_ISREG(os.fstat(fd).st_mode): return ''
+  with os.fdopen(fd,'rb') as f:
+   fd=None
+   return f.read().decode('utf-8','ignore')
+ except OSError: return ''
+ finally:
+  if fd is not None: os.close(fd)
+def collect_hashes(text,into,queue=None):
+ if '.nod/outputs/' not in text: return
+ for m in legacy_re.finditer(text):
+  h=m.group(1)
+  if h not in into:
+   into.add(h)
+   if queue is not None: queue.append(h)
 def prune_outputs(nod_fd):
  global removed
  out_fd=open_dir(nod_fd,'outputs')
  if out_fd is None: return
  try:
+  local_keep=set(keep)
+  rec_fd=open_dir(nod_fd,'recovery')
+  if rec_fd is not None:
+   try:
+    with os.scandir(rec_fd) as it:
+     for entry in it:
+      try:
+       if entry.is_file(follow_symlinks=False): collect_hashes(read_text(rec_fd,entry.name),local_keep)
+      except OSError: pass
+   finally: os.close(rec_fd)
+  names=[]
   with os.scandir(out_fd) as it:
    for entry in it:
     try:
-     if not entry.is_file(follow_symlinks=False): continue
-     if keep and len(entry.name)>=64 and entry.name[:64] in keep and (len(entry.name)==64 or entry.name[64] in '.-'): continue
-     info=os.lstat(entry.name,dir_fd=out_fd)
-     if not stat.S_ISREG(info.st_mode) or info.st_mtime>cutoff: continue
-     os.unlink(entry.name,dir_fd=out_fd)
-     removed+=1
+     if entry.is_file(follow_symlinks=False): names.append(entry.name)
     except OSError: pass
+  if local_keep:
+   by_stem={}
+   for name in names:
+    s=stem_of(name)
+    if s: by_stem.setdefault(s,[]).append(name)
+   scanned=set()
+   queue=list(local_keep)
+   while queue:
+    s=queue.pop()
+    if s in scanned: continue
+    scanned.add(s)
+    for name in by_stem.get(s,()):
+     collect_hashes(read_text(out_fd,name),local_keep,queue)
+  for name in names:
+   try:
+    s=stem_of(name)
+    if s and s in local_keep: continue
+    info=os.lstat(name,dir_fd=out_fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_mtime>cutoff: continue
+    os.unlink(name,dir_fd=out_fd)
+    removed+=1
+   except OSError: pass
  finally: os.close(out_fd)
 def prune_dir(base_fd):
  nod_fd=open_dir(base_fd,'.nod')
