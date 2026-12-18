@@ -35,8 +35,8 @@ import {
   type BrowserAction,
   type BrowserObservation,
 } from '../ports/computer.ts';
-import { fileBytes } from '../shared/files.ts';
-import { basename } from 'node:path';
+import { fileBytes, uploadFileName } from '../shared/files.ts';
+import { posix } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { actionLink, paymentExplanation, paymentInvitation } from './communication.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
@@ -650,7 +650,7 @@ export const toolDefinitions = {
   ),
   browser: defineTool(
     'browser',
-    "Control the private browser (prefer connected apps/MCP first, and browser_run directly for multi-step flows). Check saved login metadata first; use the owner's method or a unique matching login, otherwise sign_in hands them the page (passkeys always fail here; never type secrets). open {url}; snapshot {selector?,offset?} returns full page text (up to 40k chars) and @eN refs (same-URL actions return only changed lines; snapshot after navigation before using @eN refs); click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector}|{points,durationMs?}; upload {selector,path}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?} or wait {waitMs} (up to 10s delay); accept_dialog/dismiss_dialog; evaluate {script}; screenshot; share_screenshot {name?}; download {url?|selector?,name?}. Set required form options including unchecked boxes and inspect before submitting (never submit private forms twice; unidentified click needs re-inspection, not approval). Decline optional cookies. CAPTCHA: read current instructions and fresh images (up to 3 attempts); hand off on block, rate limit, or lockout. handoff {text} pauses for owner action in the Browser panel (Return to Nod hands back; name no other controls; taskLedger browserHandoff marks an open panel, point there instead of task reply). Never send a /browser link.",
+    "Control the private browser (prefer connected apps/MCP first, and browser_run directly for multi-step flows). Check saved login metadata first; use the owner's method or a unique matching login, otherwise sign_in hands them the page (passkeys always fail here; never type secrets). open {url}; snapshot {selector?,offset?} returns full page text (up to 40k chars) and @eN refs (same-URL actions return only changed lines; snapshot after navigation before using @eN refs); click/fill/type/select/check/uncheck/hover {selector,text?}; press {key}; drag {selector,targetSelector}|{points,durationMs?}; upload {selector,path,name?}; back/forward/reload; tab_list/tab_switch {tabId}; scroll {direction,selector?,amount?}; wait {text|url|load,waitMs?} or wait {waitMs} (up to 10s delay); accept_dialog/dismiss_dialog; evaluate {script}; screenshot; share_screenshot {name?}; download {url?|selector?,name?}. Set required form options including unchecked boxes and inspect before submitting (never submit private forms twice; unidentified click needs re-inspection, not approval). Decline optional cookies. CAPTCHA: read current instructions and fresh images (up to 3 attempts); hand off on block, rate limit, or lockout. handoff {text} pauses for owner action in the Browser panel (Return to Nod hands back; name no other controls; taskLedger browserHandoff marks an open panel, point there instead of task reply). Never send a /browser link.",
     Type.Object({
       action: literals([
         'handoff',
@@ -1813,12 +1813,19 @@ export function nodTools(
       if (action === 'upload') {
         if (!context.readWorkspaceFile) throw new Error('Browser file upload is unavailable.');
         if (!rest.selector || !rest.path) throw new Error('Choose a file and upload field.');
+        if (name !== undefined) uploadFileName(name);
         const bytes = await context.readWorkspaceFile(rest.path, fileBytes);
-        const checked = await check({ action, selector: rest.selector, path: rest.path });
+        const uploadName = uploadFileName(name ?? posix.basename(rest.path));
+        const checked = await check({
+          action,
+          selector: rest.selector,
+          path: rest.path,
+          ...(name !== undefined ? { name: uploadName } : {}),
+        });
         if ('output' in checked) return checked.output;
         const page = await computer.upload(
           browserId,
-          { selector: rest.selector, name: basename(rest.path), bytes, ...checked.binding },
+          { selector: rest.selector, name: uploadName, bytes, ...checked.binding },
           signal,
         );
         await checked.record?.();
