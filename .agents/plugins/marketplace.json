@@ -1,0 +1,20 @@
+{
+  "name": "nod",
+  "interface": {
+    "displayName": "Nod"
+  },
+  "plugins": [
+    {
+      "name": "nod",
+      "source": {
+        "source": "local",
+        "path": "./plugins/nod"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

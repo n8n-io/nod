@@ -1,0 +1,23 @@
+{
+  "name": "nod",
+  "version": "0.1.0",
+  "description": "Skills for Nod: local setup, trust and approvals, sandboxed browsing, and custom MCP/HTTP/CLI app connectors.",
+  "author": {
+    "name": "n8n"
+  },
+  "homepage": "https://nod.n8n.io",
+  "repository": "https://github.com/n8n-io/nod",
+  "license": "Apache-2.0",
+  "keywords": [
+    "nod",
+    "n8n",
+    "personal-agent",
+    "trust",
+    "approvals",
+    "browser",
+    "sandbox",
+    "mcp",
+    "connectors",
+    "agent-skills"
+  ]
+}

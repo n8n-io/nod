@@ -331,6 +331,19 @@ See [Install from source](https://nod.n8n.io/docs/get-started/install-from-sourc
 
 <br />
 
+<a name="agents-marketplace"></a>
+
+<details>
+<summary><strong>Agents marketplace</strong></summary>
+<br />
+
+Install agent skills for Nod from the marketplace. See
+[Agents marketplace](https://nod.n8n.io/docs/contribute/agents-marketplace/).
+
+</details>
+
+<br />
+
 <a name="build-with-us"></a>
 
 <p align="center">
