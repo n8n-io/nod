@@ -1065,6 +1065,31 @@ for (const action of ['snapshot', 'click'] as const)
     }
   });
 
+test('private entry stops at once when the browser inspector closes during a key press', async () => {
+  const model: DevtoolsModel = {
+    document: 'loader-0',
+    frames: [{ id: 'main', session: 'page', origin: 'https://1.1.1.1' }],
+    focused: 'main',
+    field: '#password',
+    armed: '#password',
+    frameOf: { '#password': 'main' },
+    values: new Map(),
+  };
+  const inspector = await fakeDevtools(model);
+  const devtools = await openDevtools(inspector.url, 'fixture-target');
+  try {
+    const field = await devtools.focused();
+    assert.ok(field);
+    model.type = () => setImmediate(() => devtools.close());
+    const started = performance.now();
+    await assert.rejects(devtools.insert(field, 'Synthetic value'), /inspector closed/);
+    assert.ok(performance.now() - started < 2000);
+  } finally {
+    devtools.close();
+    await inspector.close();
+  }
+});
+
 test('a card goes only into the approved fields on the approved sites and stays out of what the model sees', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-browser-card-'));
   let url = 'about:blank';
@@ -1230,6 +1255,27 @@ test('a card goes only into the approved fields on the approved sites and stays 
     assert.equal(model.values.get('@e9'), undefined);
     await assert.rejects(computer.act('shop', { action: 'snapshot' }));
     model.steal = undefined;
+    for (const [after, leaked] of [
+      [3, ''],
+      [18, '8'],
+    ] as const) {
+      await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
+      model.steal = { after, field: '@e9', beforeKey: true };
+      model.keyUps = [];
+      const raced = await computer.cardDestinations('shop', fields);
+      await assert.rejects(
+        computer.fillCard({ ...entry, ...raced }),
+        (error: unknown) =>
+          error instanceof BrowserActionError && error.code === 'browser_card_site',
+      );
+      assert.equal(model.values.get('@e9') ?? '', leaked);
+      assert.deepEqual(
+        model.keyUps.filter((key) => key.startsWith('@e9')),
+        [],
+      );
+    }
+    model.steal = undefined;
+    model.keyUps = undefined;
     await computer.act('shop', { action: 'open', url: 'https://1.1.1.1/checkout' });
     assert.match(
       (
@@ -6042,7 +6088,7 @@ test('failed private entry holds every Pi action until the filled document chang
     page.afterInspect = undefined;
     await computer.act('private', { action: 'reload' });
     page.afterInspect = (script) => {
-      if (script.includes("execCommand('insertText'")) page.document = 'navigated-during-entry';
+      if (script.includes('globalThis.__nodKeyUntil =')) page.document = 'navigated-during-entry';
     };
     await assert.rejects(
       computer.injectCredentials({

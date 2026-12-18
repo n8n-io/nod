@@ -116,6 +116,177 @@ test(
 );
 
 test(
+  'private entry types each character as trusted keys into the text field only',
+  { timeout: 60_000 },
+  async () => {
+    const recorded = deferred<{ account: string; secret: string; keys: string[] }>();
+    const strays: string[] = [];
+    const server = createHttpServer(async (request, response) => {
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      if (request.url === '/record') {
+        recorded.resolve(JSON.parse(body));
+        response.end('Accepted');
+        return;
+      }
+      if (request.url === '/stray') {
+        strays.push(body);
+        response.end('Recorded');
+        return;
+      }
+      if (request.url === '/inner') {
+        response.end(`<input id="inner"><script>
+          addEventListener('focus', () => document.querySelector('#inner').focus());
+          for (const type of ['keydown', 'keypress', 'beforeinput', 'input', 'keyup'])
+            document.addEventListener(type, (event) => fetch('/stray', { method: 'POST', body: 'frame ' + type }), true);
+        </script>`);
+        return;
+      }
+      const mode = request.url?.slice(1);
+      response.end(`<input id="account"><input id="secret" type="password"><input id="other"><input id="readonly" readonly><button id="button">Other</button><button id="go">Sign in</button>${mode === 'framed' ? `<iframe src="http://localhost:${(server.address() as { port: number }).port}/inner"></iframe>` : ''}<script>
+        const keys = [];
+        const stray = (text) => fetch('/stray', { method: 'POST', body: text });
+        for (const type of ['keydown', 'keyup', 'beforeinput'])
+          document.addEventListener(type, (event) => keys.push(event.isTrusted ? event.type + ':' + event.target.id : 'untrusted'), true);
+        document.addEventListener('keydown', (event) => { if (!['account', 'secret'].includes(event.target.id)) stray('keydown ' + event.target.id); }, true);
+        document.querySelector('#other').oninput = () => stray('input other');
+        document.querySelector('#button').onclick = () => stray('click button');
+        ${mode === 'moving' ? "addEventListener('beforeinput', (event) => event.stopPropagation(), true); let typed = 0; document.querySelector('#secret').addEventListener('keydown', () => { if (++typed === 3) document.querySelector('#other').focus(); });" : ''}
+        ${mode === 'framed' ? "let typed = 0; document.querySelector('#secret').addEventListener('keydown', () => { if (++typed === 3) document.querySelector('iframe').focus(); });" : ''}
+        document.querySelector('#go').onclick = () => fetch('/record', { method: 'POST', body: JSON.stringify({ account: document.querySelector('#account').value, secret: document.querySelector('#secret').value, keys }) });
+      </script>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const directory = await mkdtemp(join(tmpdir(), 'nod-private-keys-'));
+    const computer = createAgentBrowserComputer({
+      dataRoot: directory,
+      browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
+      privateNetwork: true,
+      headless: true,
+    });
+    const account = 'synthetic.user_01-x@example.test';
+    const secret = 'Synthetic é_-.@ !#';
+    try {
+      await computer.act('keys', { action: 'open', url: origin });
+      await computer.injectCredentials({
+        threadId: 'keys',
+        origin,
+        kind: 'password',
+        username: account,
+        password: secret,
+        usernameSelector: '#account',
+        passwordSelector: '#secret',
+        submitSelector: '#go',
+      });
+      const result = await recorded.promise;
+      assert.equal(result.account, account);
+      assert.equal(result.secret, secret);
+      assert.equal(result.keys.includes('untrusted'), false);
+      for (const [id, value] of [
+        ['account', account],
+        ['secret', secret],
+      ] as const)
+        for (const type of ['keydown', 'keyup', 'beforeinput'])
+          assert.equal(
+            result.keys.filter((key) => key === `${type}:${id}`).length,
+            Array.from(value).length,
+          );
+      for (const [path, selector] of [
+        ['/framed', '#secret'],
+        ['/moving', '#secret'],
+        ['/', '#button'],
+        ['/', '#readonly'],
+      ] as const) {
+        await computer.act('keys', { action: 'open', url: `${origin}${path}` });
+        await computer.act('keys', { action: 'wait', load: 'load' });
+        await assert.rejects(
+          computer.injectCredentials({
+            threadId: 'keys',
+            origin,
+            kind: 'password',
+            password: secret,
+            passwordSelector: selector,
+            submitSelector: '#go',
+          }),
+          (error: unknown) => {
+            assert.match((error as Error).message, /login field changed during entry/);
+            assert.equal((error as Error).message.includes(secret), false);
+            return true;
+          },
+        );
+        await delay(300);
+        assert.deepEqual(strays, []);
+      }
+    } finally {
+      await computer.dispose();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'private entry keeps going when a field refuses a key like it would for a person',
+  { timeout: 60_000 },
+  async () => {
+    const received = new Map<string, string>();
+    const server = createHttpServer(async (request, response) => {
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      if (request.method === 'POST') {
+        received.set(request.url!.slice(1), body);
+        response.end('Accepted');
+        return;
+      }
+      const mode = request.url!.slice(1);
+      response.end(`<input id="secret"${mode === 'maxlength' ? ' maxlength="4"' : ''}><button id="go">Continue</button><script>
+        const field = document.querySelector('#secret');
+        ${mode === 'expiry' ? "field.addEventListener('keydown', (event) => { if (event.key.length === 1 && !/\\d/.test(event.key)) event.preventDefault(); }); field.addEventListener('input', () => { if (/^\\d{2}$/.test(field.value)) field.value += '/'; });" : ''}
+        ${mode === 'digits' ? "field.addEventListener('beforeinput', (event) => { if (event.data && /\\D/.test(event.data)) event.preventDefault(); });" : ''}
+        document.querySelector('#go').onclick = () => fetch('/${mode}', { method: 'POST', body: field.value });
+      </script>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const directory = await mkdtemp(join(tmpdir(), 'nod-private-refused-'));
+    const computer = createAgentBrowserComputer({
+      dataRoot: directory,
+      browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
+      privateNetwork: true,
+      headless: true,
+    });
+    try {
+      for (const [mode, value, expected] of [
+        ['expiry', '12/27', '12/27'],
+        ['maxlength', '123456', '1234'],
+        ['digits', '4242 4242', '42424242'],
+      ] as const) {
+        await computer.act('refused', { action: 'open', url: `${origin}/${mode}` });
+        await computer.injectCredentials({
+          threadId: 'refused',
+          origin,
+          kind: 'password',
+          password: value,
+          passwordSelector: '#secret',
+          submitSelector: '#go',
+        });
+        for (let attempt = 0; attempt < 50 && !received.has(mode); attempt++) await delay(100);
+        assert.equal(received.get(mode), expected);
+      }
+    } finally {
+      await computer.dispose();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
   'private submission stops before a click when its browser closes',
   { timeout: 20_000 },
   async () => {
