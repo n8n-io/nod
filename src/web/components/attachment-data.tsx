@@ -17,7 +17,7 @@ import { ExternalLink, FileText, Folder, Plus } from './icons';
 import { safeMessageLink } from '../lib/message-links';
 import { formatNumber } from '../lib/date-format';
 import { fileSize, textPreviewBytes } from '../lib/attachment-kind';
-import { csvDelimiter, expandedBytes, expandedSize } from '../lib/convert';
+import { csvDelimiter, expandedBytes, expandedSize, parseCsv } from '../lib/convert';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import { errorMessage } from '../lib/api';
 import {
@@ -123,66 +123,6 @@ function SpreadsheetCell({ value }: { value: string }) {
   const link = safeMessageLink(value, window.location.origin);
   if (link?.kind !== 'external') return value;
   return <SpreadsheetLink href={link.href} />;
-}
-
-function parseCsv(text: string, delimiter: string) {
-  const rows: string[][] = [];
-  const readOnlyCells = new Set<string>();
-  let row: string[] = [];
-  let cell = '';
-  let cellTruncated = false;
-  let quoted = false;
-  let cellStarted = false;
-  let total = 0;
-  let rowColumns = 0;
-  let columns = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === '"') {
-      cellStarted = true;
-      if (quoted && text[index + 1] === '"') {
-        if (cell.length < previewCellLength) cell += '"';
-        else cellTruncated = true;
-        index += 1;
-      } else if (!cell || quoted) quoted = !quoted;
-      else if (cell.length < previewCellLength) cell += char;
-      else cellTruncated = true;
-    } else if (!quoted && (char === delimiter || char === '\n' || char === '\r')) {
-      if (row.length < previewColumns) {
-        if (cellTruncated && rows.length < previewRows)
-          readOnlyCells.add(`${rows.length}:${row.length}`);
-        row.push(cell);
-      }
-      rowColumns += 1;
-      cell = '';
-      cellTruncated = false;
-      cellStarted = false;
-      if (char !== delimiter) {
-        total += 1;
-        if (rowColumns > columns) columns = rowColumns;
-        rowColumns = 0;
-        if (rows.length < previewRows) rows.push(row);
-        row = [];
-        if (char === '\r' && text[index + 1] === '\n') index += 1;
-      }
-    } else {
-      cellStarted = true;
-      if (cell.length < previewCellLength) cell += char;
-      else cellTruncated = true;
-    }
-  }
-  if (quoted) throw new Error('Invalid CSV');
-  if (row.length || cellStarted) {
-    total += 1;
-    rowColumns += 1;
-    if (rowColumns > columns) columns = rowColumns;
-    if (rows.length < previewRows) {
-      if (cellTruncated && row.length < previewColumns)
-        readOnlyCells.add(`${rows.length}:${row.length}`);
-      rows.push([...row, cell].slice(0, previewColumns));
-    }
-  }
-  return { rows, total, columns, readOnlyCells };
 }
 
 function columnName(index: number) {
@@ -913,6 +853,7 @@ export default function AttachmentData({
       const { rows, total, columns, readOnlyCells } = parseCsv(
         text,
         csvDelimiter(text, item.name, item.mimeType ?? ''),
+        { rows: previewRows, columns: previewColumns, cellLength: previewCellLength },
       );
       return [
         {
