@@ -160,6 +160,15 @@ function denied(error: unknown) {
   return code === 'EPERM' || code === 'EACCES';
 }
 
+function unresolved(path: string, error: unknown) {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ELOOP') return new IntegrationError(`${path} is a symbolic link loop.`);
+  if (code === 'ENOTDIR') return new IntegrationError(`Part of ${path} is a file, not a folder.`);
+  if (code === undefined || code === 'ENOENT')
+    return new IntegrationError(`${path} does not exist.`, 404);
+  return new IntegrationError(`Nod can't open ${path} (${code}).`, 500);
+}
+
 function permissionMessage(path: string) {
   return process.platform === 'darwin'
     ? `Nod can't open ${path}. Allow Nod in System Settings, Privacy & Security, Files and Folders (or Full Disk Access), then try again.`
@@ -359,7 +368,7 @@ export function createLocalFiles(
     } catch (error) {
       if (error instanceof IntegrationError) throw error;
       if (denied(error)) throw new IntegrationError(permissionMessage(path), 403);
-      throw new IntegrationError(`${path} does not exist.`, 404);
+      throw unresolved(path, error);
     }
   }
 
