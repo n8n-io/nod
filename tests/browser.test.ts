@@ -9506,6 +9506,128 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat keeps each chat draft when switching between the main chat and a bot chat', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const rect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [rect];
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      document.hasFocus = () => true;
+      const threadId = '00000000-0000-4000-8000-000000000911';
+      const bot = { id: '00000000-0000-4000-8000-000000000912', name: 'Synthetic helper', avatar: '' };
+      const mainKey = 'nod.chat-draft.synthetic-owner.' + threadId;
+      const botKey = mainKey + '.' + bot.id;
+      const artifact = {
+        id: '00000000-0000-4000-8000-000000000913', name: 'Synthetic helper notes.txt',
+        mimeType: 'text/plain', size: 12, url: '/api/artifacts/00000000-0000-4000-8000-000000000913',
+      };
+      const mainDraft = 'Synthetic main draft';
+      const botDraft = 'Synthetic helper draft';
+      localStorage.setItem(mainKey,
+        JSON.stringify({ version: 1, text: mainDraft, reply: null, attachments: [], missing: [] }));
+      localStorage.setItem(botKey,
+        JSON.stringify({ version: 1, text: botDraft, reply: null, attachments: [artifact], missing: [] }));
+      const sends = [];
+      globalThis.fetch = async (path, options = {}) => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        if (path === '/api/uploads/renew') {
+          const { ids } = JSON.parse(options.body);
+          return Response.json(ids.includes(artifact.id) ? [artifact] : []);
+        }
+        if (path === '/api/messages' && options.method === 'POST') {
+          const body = JSON.parse(options.body);
+          sends.push(body);
+          return Response.json({ messageId: body.clientMessageId, turnId: 'synthetic-sent-turn' });
+        }
+        return Response.json({ messages: [], hasMore: false });
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      const state = {
+        threadId, turns: [], activity: [], tasks: [], verificationRequests: [],
+        configuration: { llmReady: true }, hasEarlierMessages: false,
+        messages: [{ id: '00000000-0000-4000-8000-000000000914', role: 'assistant',
+          text: 'Synthetic conversation', attachments: [], turnId: null, createdAt: '2026-10-26T12:00:00Z' }],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const open = (chat) => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, chat,
+      })));
+      const settle = async check => {
+        for (let i = 0; i < 100 && !check(); i++)
+          await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected chat switch to settle');
+      };
+      const field = () => document.querySelector('[contenteditable]');
+      const shown = () => field()?.textContent;
+      const attached = () => document.querySelector('.composer')?.textContent.includes(artifact.name);
+      const saved = key => JSON.parse(localStorage.getItem(key) ?? 'null')?.text;
+      const type = text => act(async () => {
+        field().editor.commands.focus('end');
+        field().editor.commands.insertContent(text);
+      });
+      try {
+        await open(undefined);
+        await settle(() => shown() === mainDraft);
+        assert.equal(attached(), false);
+        await open(bot);
+        await settle(() => shown() === botDraft && attached());
+        await type(' with an edit');
+        await open(undefined);
+        assert.equal(saved(botKey), botDraft + ' with an edit');
+        await settle(() => shown() === mainDraft);
+        assert.equal(attached(), false);
+        await type(' and a question');
+        await open(bot);
+        assert.equal(saved(mainKey), mainDraft + ' and a question');
+        await settle(() => shown() === botDraft + ' with an edit' && attached());
+        await act(async () => new Promise(resolve => setTimeout(resolve, 450)));
+        assert.equal(saved(mainKey), mainDraft + ' and a question');
+        assert.equal(saved(botKey), botDraft + ' with an edit');
+        await open(undefined);
+        await settle(() => shown() === mainDraft + ' and a question');
+        await act(async () => document.querySelector('form').dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true })));
+        await settle(() => sends.length === 1);
+        assert.equal(sends[0].text, mainDraft + ' and a question');
+        assert.deepEqual(sends[0].attachments ?? [], []);
+        await settle(() => saved(mainKey) === undefined);
+        assert.equal(saved(botKey), botDraft + ' with an edit');
+        assert.equal(JSON.parse(localStorage.getItem(botKey)).attachments[0].id, artifact.id);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat removes a cached older reply quote when its target becomes hidden', async () => {
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
       timeoutMs: 60_000,
