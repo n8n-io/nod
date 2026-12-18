@@ -17,6 +17,7 @@ const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },
   { value: 'bearer', label: 'Access token' },
   { value: 'x-api-key', label: 'API key' },
+  { value: 'none', label: 'No authentication' },
 ];
 
 export function ManualMcpDialog({
