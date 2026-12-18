@@ -3354,12 +3354,14 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
     { pid: 61, bundle: 'com.apple.TextEdit', name: 'TextEdit' },
     { pid: 62, bundle: 'md.obsidian', name: 'Obsidian' },
   ];
+  const reads: Array<[number, unknown]> = [];
   const computer = createComputerUse(pool, 'owner', {
     platform: 'darwin',
     desktop: {
       request: async (request) => {
         if (request.op === 'apps') return { apps };
         if (request.op === 'windows') {
+          reads.push([Number(request.pid), request.read]);
           if (request.pid === 62) throw new Error('TIMEOUT: Operation exceeded its deadline');
           return { windows: [{ id: 'w-61', title: 'Draft' }] };
         }
@@ -3374,16 +3376,29 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
       'COMPUTER_OPEN',
       await computer.prepare(turn, 'COMPUTER_OPEN', { bundle }),
     );
+  assert.deepEqual(reads.splice(0), [
+    [61, true],
+    [62, true],
+  ]);
   const listed = (await computer.execute(
     turn,
     'COMPUTER_APPS',
     await computer.prepare(turn, 'COMPUTER_APPS', {}),
   )) as { apps: Array<{ pid: number; windows?: unknown; windowsError?: string }> };
+  assert.deepEqual(reads.splice(0), [
+    [61, undefined],
+    [62, undefined],
+  ]);
   assert.deepEqual(listed.apps.find((app) => app.pid === 61)?.windows, [
     { id: 'w-61', title: 'Draft' },
   ]);
   assert.match(listed.apps.find((app) => app.pid === 62)?.windowsError ?? '', /TIMEOUT/);
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
+  await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 61 });
+  assert.deepEqual(reads, [
+    [62, true],
+    [61, true],
+  ]);
 });
 
 test('computer use reads menu bar and ref snapshots without listing windows and avoids duplicate window queries', async () => {
