@@ -263,7 +263,13 @@ export interface IntegrationBackoff {
   status: number;
   code?: IntegrationConnectionError['code'];
 }
-export class ScheduledAppReadError extends Error {}
+export class ScheduledAppReadError extends Error {
+  readonly refused: boolean;
+  constructor(message: string, refused = true) {
+    super(message);
+    this.refused = refused;
+  }
+}
 export const scheduledReadRetryDelayMinMs = 15_000;
 export const scheduledReadRetryDelayMaxMs = 45_000;
 export function randomScheduledReadRetryDelayMs(random: () => number = Math.random): number {

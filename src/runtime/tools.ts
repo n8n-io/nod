@@ -588,7 +588,7 @@ export const toolDefinitions = {
       scheduleCompleted: Type.Optional(
         Type.Literal(true, {
           description:
-            'Use with final when a fallback fulfills a schedule after a connection refusal.',
+            'Use with final when a fallback fulfills a schedule after a failed app read.',
         }),
       ),
     }),
