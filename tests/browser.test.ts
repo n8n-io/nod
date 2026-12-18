@@ -11961,9 +11961,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { TaskNeedsYou } = await import('./src/web/components/task-reply.tsx');
+      const { TaskCard } = await import('./src/web/pages/tasks.tsx');
 
       const scoutId = '11111111-1111-4111-8111-111111111111';
       let currentMessage = null;
+      let nextPostError = null;
       const requests = [];
       globalThis.fetch = async (url, init = {}) => {
         const href = String(url);
@@ -11972,8 +11974,17 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         requests.push({ method, href, body });
         if (href.startsWith('/api/messages/around/')) return Response.json(currentMessage ? [currentMessage] : []);
         if (href === '/api/tasks') return Response.json([]);
-        if (href === '/api/messages' && method === 'POST') return Response.json({ messageId: body.clientMessageId, turnId: 'turn-1' });
+        if (href === '/api/messages' && method === 'POST') {
+          if (nextPostError) {
+            const failure = nextPostError;
+            nextPostError = null;
+            return Response.json(failure.body, { status: failure.status });
+          }
+          return Response.json({ messageId: body.clientMessageId, turnId: 'turn-1' });
+        }
         if (href.startsWith('/api/interactions/') && href.endsWith('/select')) return Response.json({ ok: true });
+        if (href.startsWith('/api/interactions/') && href.endsWith('/dismiss')) return Response.json({ ok: true });
+        if (href.startsWith('/api/messages/') && href.endsWith('/dismiss')) return Response.json({ ok: true });
         return Response.json({});
       };
 
@@ -11995,6 +12006,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           question: 'Which dates work best?',
           questionMessageId: 'q-text',
           waitingFor: [],
+          createdAt: '2026-10-26T12:00:00Z',
           delegation: { parentId: 'parent-1', messageId: 'm-main', name: 'Scout' },
           ...overrides,
         });
@@ -12007,22 +12019,35 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           onAnswered: () => { answered += 1; },
         })));
         await settle(() => document.querySelector('textarea.task-reply-input'));
-        assert.ok(requests.some((r) => r.href === '/api/messages/around/q-text?botId=' + scoutId));
+        assert.ok(requests.some((r) => r.href === '/api/messages/around/q-text?limit=1&botId=' + scoutId));
         const textarea = document.querySelector('textarea.task-reply-input');
         const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
         await act(async () => {
           setter.call(textarea, 'June 10 to June 14');
           textarea.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
         });
+        nextPostError = { status: 503, body: { error: 'Temporary network failure' } };
+        await act(async () => {
+          document.querySelector('form.task-reply-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => document.body.textContent.includes('Temporary network failure'));
+        assert.equal(answered, 0);
+        assert.equal(textarea.value, 'June 10 to June 14', 'Failed plain reply must retain draft for retry');
         await act(async () => {
           document.querySelector('form.task-reply-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         });
         await settle(() => answered === 1);
-        const textPost = requests.find((r) => r.method === 'POST' && r.href === '/api/messages');
-        assert.equal(textPost.body.text, 'June 10 to June 14');
-        assert.equal(textPost.body.botId, scoutId);
-        assert.equal(textPost.body.replyToMessageId, 'q-text');
-        assert.equal(textPost.body.approvalAnswer, undefined);
+        const textPosts = requests.filter((r) => r.method === 'POST' && r.href === '/api/messages');
+        assert.equal(textPosts.length, 2);
+        assert.equal(
+          textPosts[1].body.clientMessageId,
+          textPosts[0].body.clientMessageId,
+          'Retrying an unchanged plain reply must reuse clientMessageId',
+        );
+        assert.equal(textPosts[1].body.text, 'June 10 to June 14');
+        assert.equal(textPosts[1].body.botId, scoutId);
+        assert.equal(textPosts[1].body.replyToMessageId, 'q-text');
+        assert.equal(textPosts[1].body.approvalAnswer, undefined);
 
         requests.length = 0;
         currentMessage = {
@@ -12058,6 +12083,32 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
 
         requests.length = 0;
         currentMessage = {
+          id: 'q-approval-gone',
+          role: 'assistant',
+          text: 'Send another email?',
+          attachments: [],
+          createdAt: '2026-10-26T12:01:30Z',
+          approval: {
+            id: '33333333-3333-4333-8333-333333333333',
+            title: 'Send email',
+            state: 'pending',
+            app: 'Gmail',
+            fields: [{ label: 'To', value: 'ops@airline.test' }],
+          },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-approval-gone', question: 'Send another email?' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Send'));
+        nextPostError = { status: 409, body: { code: 'question_unavailable', error: 'Already answered' } };
+        const staleConfirm = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Send');
+        await act(async () => staleConfirm.click());
+        await settle(() => requests.some((r) => r.method === 'POST' && r.href === '/api/messages'));
+        assert.equal(answered, 2, 'Unavailable approval must not call onAnswered');
+
+        requests.length = 0;
+        currentMessage = {
           id: 'q-choice',
           role: 'assistant',
           text: 'Pick a cabin class',
@@ -12085,12 +12136,93 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(selectPost.body, { optionIds: ['opt-biz'] });
 
         requests.length = 0;
+        currentMessage = {
+          id: 'q-choice-custom',
+          role: 'assistant',
+          text: 'Pick a seat preference',
+          attachments: [],
+          createdAt: '2026-10-26T12:02:30Z',
+          answerChoicesPending: true,
+          answerChoices: {
+            multiple: false,
+            options: [{ id: 'opt-win', label: 'Window' }],
+          },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-choice-custom', question: 'Pick a seat preference' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => document.querySelector('input.answer-choices-write'));
+        const inputSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+        const customInput = document.querySelector('input.answer-choices-write');
+        await act(async () => {
+          inputSetter.call(customInput, 'Exit row aisle');
+          customInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+        await settle(() => document.querySelector('button.answer-choices-done'));
+        await act(async () => document.querySelector('button.answer-choices-done').click());
+        await settle(() => answered === 4);
+        const customPost = requests.find((r) => r.method === 'POST' && r.href === '/api/messages');
+        assert.equal(customPost.body.text, 'Exit row aisle');
+        assert.equal(customPost.body.botId, scoutId);
+        assert.equal(customPost.body.replyToMessageId, 'q-choice-custom');
+        assert.deepEqual(customPost.body.questionAnswer, { custom: true });
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-choice-dismiss',
+          role: 'assistant',
+          text: 'Pick a meal',
+          attachments: [],
+          createdAt: '2026-10-26T12:02:45Z',
+          answerChoicesPending: true,
+          answerChoices: {
+            multiple: false,
+            options: [{ id: 'opt-veg', label: 'Vegetarian' }],
+          },
+          interaction: { id: 'int-2', status: 'open', selectedOptionIds: null, validUntil: null },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-choice-dismiss', question: 'Pick a meal' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => document.querySelector('button.choice-card-skip'));
+        await act(async () => document.querySelector('button.choice-card-skip').click());
+        await settle(() => answered === 5);
+        assert.ok(requests.some((r) => r.method === 'POST' && r.href === '/api/interactions/int-2/dismiss'));
+
+        requests.length = 0;
         await act(async () => root.render(createElement(TaskNeedsYou, {
           task: baseTask({ questionMessageId: 'q-handoff', browserHandoff: true, question: 'Sign in on the browser' }),
           onAnswered: () => { answered += 1; },
         })));
         assert.equal(document.querySelector('textarea.task-reply-input'), null);
         assert.equal(requests.length, 0);
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-collapsed', role: 'assistant', text: 'Need confirmation?', attachments: [], createdAt: '2026-10-26T12:03:00Z',
+        };
+        await act(async () => root.render(createElement(TaskCard, {
+          task: baseTask({ id: 'task-collapsed', questionMessageId: 'q-collapsed', question: 'Need confirmation?' }),
+        })));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+        assert.equal(
+          requests.filter((r) => r.href.startsWith('/api/messages/around/')).length,
+          0,
+          'Collapsed TaskCard must not fetch message history',
+        );
+        const toggleBtn = document.querySelector('button.task-preview-head');
+        await act(async () => toggleBtn.click());
+        await settle(() => requests.some((r) => r.href === '/api/messages/around/q-collapsed?limit=1&botId=' + scoutId));
+        await act(async () => toggleBtn.click());
+        await act(async () => toggleBtn.click());
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+        assert.equal(
+          requests.filter((r) => r.href.startsWith('/api/messages/around/')).length,
+          1,
+          'Re-expanding TaskCard must not refetch the same question',
+        );
       } finally {
         await act(async () => root.unmount());
         dom.window.close();

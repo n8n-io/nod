@@ -234,6 +234,7 @@ export function TaskCard({
             {task.status === 'needs_you' && (task.question || task.questionMessageId) && (
               <TaskNeedsYou
                 task={task}
+                active={expanded}
                 onAnswered={onAnswered}
                 onStopTask={async () => {
                   captureAnalytics('task_action', { action: 'stop' });

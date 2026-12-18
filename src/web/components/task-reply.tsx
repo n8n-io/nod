@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { QuestionAnswer } from '../../shared/answer-choices';
 import { splitQuestion } from '../../shared/answer-text';
 import type { Message, Task } from '../../shared/contracts';
@@ -11,62 +11,93 @@ import { Button, Notice } from './ui';
 
 export function TaskNeedsYou({
   task,
+  active = true,
   onAnswered,
   onStopTask,
 }: {
   task: Task;
+  active?: boolean;
   onAnswered?(): void;
   onStopTask?(): Promise<void>;
 }) {
   const [message, setMessage] = useState<Message | null | undefined>(
-    task.questionMessageId && !task.browserHandoff ? undefined : null,
+    active && task.questionMessageId && !task.browserHandoff ? undefined : null,
   );
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const loadedKey = useRef<string | null>(null);
+  const attempt = useRef<{ signature: string; id: string } | null>(null);
 
   useEffect(() => {
     const id = task.questionMessageId;
-    if (!id || task.browserHandoff) {
-      setMessage(null);
-      return;
+    const key = id && !task.browserHandoff ? `${id}:${task.botId ?? ''}` : null;
+    if (loadedKey.current !== key) {
+      loadedKey.current = null;
+      attempt.current = null;
+      if (!key) {
+        setMessage(null);
+        return;
+      }
+      if (!active) {
+        setMessage(null);
+        return;
+      }
     }
-    let active = true;
+    if (!active || !id || !key) return;
+    if (loadedKey.current === key) return;
+    let mounted = true;
     setMessage(undefined);
-    const query = task.botId ? `?botId=${encodeURIComponent(task.botId)}` : '';
-    void api<Message[]>(`/api/messages/around/${encodeURIComponent(id)}${query}`)
+    const params = new URLSearchParams({ limit: '1' });
+    if (task.botId) params.set('botId', task.botId);
+    void api<Message[]>(`/api/messages/around/${encodeURIComponent(id)}?${params.toString()}`)
       .then((items) => {
-        if (!active) return;
+        if (!mounted) return;
+        loadedKey.current = key;
         setMessage(items.find((item) => item.id === id) ?? null);
       })
       .catch(() => {
-        if (active) setMessage(null);
+        if (mounted) setMessage(null);
       });
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [task.questionMessageId, task.botId, task.browserHandoff]);
+  }, [active, task.questionMessageId, task.botId, task.browserHandoff]);
+
+  const messageIdFor = (signature: string) => {
+    if (attempt.current?.signature === signature) return attempt.current.id;
+    const id = crypto.randomUUID();
+    attempt.current = { signature, id };
+    return id;
+  };
 
   const finish = () => {
+    attempt.current = null;
     void pageDataCache.refresh('/api/tasks', true);
     onAnswered?.();
   };
 
   const approve = async (approved: boolean, label: string): Promise<boolean | 'unavailable'> => {
     if (!message?.approval) return 'unavailable';
+    const clientMessageId = messageIdFor(
+      JSON.stringify(['approve', message.id, task.botId ?? null, message.approval.id, approved]),
+    );
     try {
       await post('/api/messages', {
         text: label,
         replyToMessageId: message.id,
         ...(task.botId ? { botId: task.botId } : {}),
-        clientMessageId: crypto.randomUUID(),
+        clientMessageId,
         approvalAnswer: { approvalId: message.approval.id, approved },
       });
       finish();
       return true;
     } catch (caught) {
       const code = (caught as { code?: string })?.code;
-      if (code === 'question_not_found' || code === 'question_unavailable') return 'unavailable';
+      if (code === 'question_not_found' || code === 'question_unavailable') {
+        attempt.current = null;
+        return 'unavailable';
+      }
       throw caught;
     }
   };
@@ -94,19 +125,25 @@ export function TaskNeedsYou({
         throw caught;
       }
     }
+    const clientMessageId = messageIdFor(
+      JSON.stringify(['answer', message.id, task.botId ?? null, value, selection]),
+    );
     try {
       await post('/api/messages', {
         text: value,
         replyToMessageId: message.id,
         ...(task.botId ? { botId: task.botId } : {}),
-        clientMessageId: crypto.randomUUID(),
+        clientMessageId,
         questionAnswer: selection,
       });
       finish();
       return true;
     } catch (caught) {
       const code = (caught as { code?: string })?.code;
-      if (code === 'question_not_found' || code === 'question_unavailable') return 'unavailable';
+      if (code === 'question_not_found' || code === 'question_unavailable') {
+        attempt.current = null;
+        return 'unavailable';
+      }
       throw caught;
     }
   };
@@ -142,6 +179,15 @@ export function TaskNeedsYou({
     const text = reply.trim();
     const replyToMessageId = message?.id ?? task.questionMessageId;
     if (!text || sending || !replyToMessageId) return;
+    const clientMessageId = messageIdFor(
+      JSON.stringify([
+        'reply',
+        replyToMessageId,
+        task.botId ?? null,
+        text,
+        Boolean(message?.answerChoicesPending),
+      ]),
+    );
     setSending(true);
     setError('');
     try {
@@ -149,7 +195,7 @@ export function TaskNeedsYou({
         text,
         replyToMessageId,
         ...(task.botId ? { botId: task.botId } : {}),
-        clientMessageId: crypto.randomUUID(),
+        clientMessageId,
         ...(message?.answerChoicesPending ? { questionAnswer: { custom: true } } : {}),
       });
       setReply('');
