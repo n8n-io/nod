@@ -34,6 +34,16 @@ export const trustErrorClasses = [
 ] as const;
 export type TrustErrorClass = (typeof trustErrorClasses)[number];
 
+export const trustFailureCodes = [
+  'decision_transport',
+  'decision_http',
+  'decision_response',
+  'decision_json',
+  'decision_validation',
+  'spending_limit',
+] as const;
+export type TrustFailureCode = (typeof trustFailureCodes)[number];
+
 export const trustRejections = [
   'no_answer',
   'previous_instruction_unavailable',
@@ -48,19 +58,24 @@ export const trustRejections = [
 export type TrustRejection = (typeof trustRejections)[number];
 
 export type TrustCheck =
-  { errorClass: TrustErrorClass; status?: number } | { rejection: TrustRejection };
+  | { errorClass: TrustErrorClass; status?: number; code?: TrustFailureCode }
+  | { rejection: TrustRejection };
 
 export function askText(reason: AskReason, check?: TrustCheck) {
   if (reason === 'check_failed') {
     const failure = check && 'errorClass' in check ? check : undefined;
     const detail = failure
-      ? ` (${failure.errorClass}${failure.status ? `, HTTP ${failure.status}` : ''})`
+      ? ` (${[
+          failure.errorClass,
+          ...(failure.status ? [`HTTP ${failure.status}`] : []),
+          ...(failure.code ? [failure.code] : []),
+        ].join(', ')})`
       : '';
     return `Nod asked because the action check failed${detail}.`;
   }
   if (reason === 'answer_rejected') {
     const detail = check && 'rejection' in check ? ` (${check.rejection})` : '';
-    return `Nod asked because the action check’s answer was rejected${detail}.`;
+    return `Nod asked because the action check gave no usable answer${detail}.`;
   }
   if (reason === 'rule') return 'Nod asked because one of your rules asks first.';
   if (reason === 'background')

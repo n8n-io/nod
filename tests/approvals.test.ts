@@ -26,6 +26,7 @@ import { unified } from 'unified';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { IntegrationConnectionError } from '../src/ports/integrations.ts';
+import { ModelServiceError } from '../src/providers/model-error.ts';
 import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey, registerLocalAccess } from '../src/server/access.ts';
@@ -2311,6 +2312,7 @@ test(
 
       await t.test('an approval card says why the trust check asked', async () => {
         const canary = 'PRIVATE_TRUST_REASON_CANARY';
+        const { spendingLimitReached } = await import('../src/server/ledger.ts');
         const asked = async (answer: typeof aligned) => {
           const turn = await begin(`Email ana@example.test the ${canary} invoice.`);
           aligned = answer;
@@ -2337,9 +2339,36 @@ test(
         );
         assert.deepEqual(
           await asked(() => {
-            throw new DOMException(canary, 'TimeoutError');
+            throw Object.assign(
+              new Error(`The action review model is unavailable. The provider said: ${canary}`),
+              { movesOn: true },
+              { providerStatus: 503, providerRetryable: true },
+            );
           }),
-          { reason: 'check_failed', trustCheck: { errorClass: 'TimeoutError' } },
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', status: 503 } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw new ModelServiceError(canary, canary, 429, canary);
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'ModelServiceError', status: 429 } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error('The decision service could not complete the check.'), {
+              code: 'decision_transport',
+            });
+          }),
+          {
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'Error', code: 'decision_transport' },
+          },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(spendingLimitReached), { code: canary });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'spending_limit' } },
         );
         assert.deepEqual(await asked(() => ({ run: true, source: 'message:99' })), {
           reason: 'answer_rejected',
@@ -3590,7 +3619,14 @@ test(
             undefined,
             prepared,
           );
-          assert.equal(checked.confirm, true);
+          assert.ok(checked.confirm);
+          assert.deepEqual(
+            { reason: checked.reason, trustCheck: checked.trustCheck },
+            {
+              reason: 'answer_rejected',
+              trustCheck: { rejection: 'previous_instruction_unavailable' },
+            },
+          );
           assert.equal(reviews.length, before);
           assert.equal(checked.instructionChange?.previousEvidence, undefined);
           await scoped.request(changed, 'NOD_schedule_update', patch, {

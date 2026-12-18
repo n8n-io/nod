@@ -25,11 +25,14 @@ import {
 import { createTrustReview } from './trust-review.ts';
 import { recordedTitle } from './action-presentation.ts';
 import { shorten } from '../shared/text.ts';
+import { spendingLimitReached } from './ledger.ts';
 import {
   trustErrorClasses,
+  trustFailureCodes,
   type AskReason,
   type TrustCheck,
   type TrustErrorClass,
+  type TrustFailureCode,
 } from '../shared/trust.ts';
 
 export type TrustReason = AskReason;
@@ -42,18 +45,30 @@ export function askedBecause(verdict: { reason: TrustReason; trustCheck?: TrustC
 }
 
 function checkFailure(error: unknown): TrustCheck {
-  const value = Object(error) as { name?: unknown; status?: unknown; statusCode?: unknown };
+  const value = Object(error) as {
+    name?: unknown;
+    message?: unknown;
+    code?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    providerStatus?: unknown;
+  };
   const errorClass =
     [value.name, value.constructor?.name].find(
       (name): name is TrustErrorClass =>
         name !== 'Error' && trustErrorClasses.includes(name as TrustErrorClass),
     ) ?? 'Error';
-  const status = value.status ?? value.statusCode;
+  const status = value.status ?? value.statusCode ?? value.providerStatus;
+  const code =
+    value.message === spendingLimitReached
+      ? 'spending_limit'
+      : trustFailureCodes.find((code): code is TrustFailureCode => code === value.code);
   return {
     errorClass,
     ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599
       ? { status }
       : {}),
+    ...(code ? { code } : {}),
   };
 }
 

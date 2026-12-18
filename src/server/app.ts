@@ -62,7 +62,12 @@ import { accessKey, registerLocalAccess } from './access.ts';
 import { registerAuditLog, type AuditLogSink } from './audit-log.ts';
 import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { fileBytes } from '../shared/files.ts';
-import { askReasons, trustErrorClasses, trustRejections } from '../shared/trust.ts';
+import {
+  askReasons,
+  trustErrorClasses,
+  trustFailureCodes,
+  trustRejections,
+} from '../shared/trust.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
 import { browserErrorMessage } from '../shared/browser-errors.ts';
 import { browserHandoffInputs } from '../shared/browser-handoff.ts';
@@ -170,6 +175,7 @@ const askedSchema = z.object({
       z.strictObject({
         errorClass: z.enum(trustErrorClasses),
         status: z.number().int().min(100).max(599).optional(),
+        code: z.enum(trustFailureCodes).optional(),
       }),
       z.strictObject({ rejection: z.enum(trustRejections) }),
     ])

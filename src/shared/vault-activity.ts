@@ -16,7 +16,7 @@ export const vaultReasons: Record<VaultActivityReason, string> = {
   unrequested: 'You didn’t mention it',
   rule: 'Your rule',
   check_failed: 'The check failed',
-  answer_rejected: 'The check’s answer was rejected',
+  answer_rejected: 'The check gave no usable answer',
   payment: 'You approved',
   code_typed: 'You approved',
   said_yes: 'You approved',

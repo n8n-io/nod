@@ -3297,6 +3297,7 @@ async function initializeApplication(
             signal: options.signal,
             admit: options.admit,
             details: {
+              ...(verdict.confirm ? askedBecause(verdict) : {}),
               ...(typeof args.path === 'string' ? { requestedPath: args.path } : {}),
               accessScope:
                 'Enable local file access in the home folder and external drives for work the owner starts. Hidden files, secrets, private system folders and kept-out folders stay blocked. This enables the setting only; the requested file action has not run.',
