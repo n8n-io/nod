@@ -172,13 +172,17 @@ test('the language registry answers code, direction and browser detection', () =
     ['fi', 'Suomi', 'ltr'],
     ['fr', 'Français', 'ltr'],
     ['he', 'עברית', 'rtl'],
+    ['hr', 'Hrvatski', 'ltr'],
     ['hu', 'Magyar', 'ltr'],
     ['it', 'Italiano', 'ltr'],
+    ['lt', 'Lietuvių', 'ltr'],
+    ['lv', 'Latviešu', 'ltr'],
     ['nl', 'Nederlands', 'ltr'],
     ['pl', 'Polski', 'ltr'],
     ['pt', 'Português', 'ltr'],
     ['ro', 'Română', 'ltr'],
     ['sk', 'Slovenčina', 'ltr'],
+    ['sl', 'Slovenščina', 'ltr'],
     ['sv', 'Svenska', 'ltr'],
   ] as const) {
     assert.ok(isLanguageCode(code));

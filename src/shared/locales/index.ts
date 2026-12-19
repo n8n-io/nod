@@ -9,13 +9,17 @@ import etResources from './et';
 import fiResources from './fi';
 import frResources from './fr';
 import heResources from './he';
+import hrResources from './hr';
 import huResources from './hu';
 import itResources from './it';
+import ltResources from './lt';
+import lvResources from './lv';
 import nlResources from './nl';
 import plResources from './pl';
 import ptResources from './pt';
 import roResources from './ro';
 import skResources from './sk';
+import slResources from './sl';
 import svResources from './sv';
 
 export type LanguageCode =
@@ -30,13 +34,17 @@ export type LanguageCode =
   | 'fi'
   | 'fr'
   | 'he'
+  | 'hr'
   | 'hu'
   | 'it'
+  | 'lt'
+  | 'lv'
   | 'nl'
   | 'pl'
   | 'pt'
   | 'ro'
   | 'sk'
+  | 'sl'
   | 'sv';
 export type LanguageDirection = 'ltr' | 'rtl';
 
@@ -60,13 +68,17 @@ export const languages: Record<LanguageCode, Language> = {
   fi: { code: 'fi', name: 'Suomi', dir: 'ltr' },
   fr: { code: 'fr', name: 'Français', dir: 'ltr' },
   he: { code: 'he', name: 'עברית', dir: 'rtl' },
+  hr: { code: 'hr', name: 'Hrvatski', dir: 'ltr' },
   hu: { code: 'hu', name: 'Magyar', dir: 'ltr' },
   it: { code: 'it', name: 'Italiano', dir: 'ltr' },
+  lt: { code: 'lt', name: 'Lietuvių', dir: 'ltr' },
+  lv: { code: 'lv', name: 'Latviešu', dir: 'ltr' },
   nl: { code: 'nl', name: 'Nederlands', dir: 'ltr' },
   pl: { code: 'pl', name: 'Polski', dir: 'ltr' },
   pt: { code: 'pt', name: 'Português', dir: 'ltr' },
   ro: { code: 'ro', name: 'Română', dir: 'ltr' },
   sk: { code: 'sk', name: 'Slovenčina', dir: 'ltr' },
+  sl: { code: 'sl', name: 'Slovenščina', dir: 'ltr' },
   sv: { code: 'sv', name: 'Svenska', dir: 'ltr' },
 };
 
@@ -82,13 +94,17 @@ export const translations: Record<LanguageCode, Record<string, object>> = {
   fi: fiResources,
   fr: frResources,
   he: heResources,
+  hr: hrResources,
   hu: huResources,
   it: itResources,
+  lt: ltResources,
+  lv: lvResources,
   nl: nlResources,
   pl: plResources,
   pt: ptResources,
   ro: roResources,
   sk: skResources,
+  sl: slResources,
   sv: svResources,
 };
 
