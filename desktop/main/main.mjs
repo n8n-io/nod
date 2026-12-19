@@ -4339,8 +4339,9 @@ else {
         },
       });
       configureAppSession();
-      const image = nativeImage.createFromPath(join(desktopRoot, 'main', 'trayTemplate.png'));
-      image.setTemplateImage(true);
+      const trayIcon = process.platform === 'linux' ? 'tray-light.png' : 'trayTemplate.png';
+      const image = nativeImage.createFromPath(join(desktopRoot, 'main', trayIcon));
+      if (process.platform !== 'linux') image.setTemplateImage(true);
       tray = new Tray(image);
       if (process.platform !== 'darwin') tray.on('click', showEngine);
       Menu.setApplicationMenu(
