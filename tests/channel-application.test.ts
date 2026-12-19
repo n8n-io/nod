@@ -677,6 +677,111 @@ test(
 );
 
 test(
+  'a schedule run due while channels start goes to the paired channel the owner last used',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 40_000 },
+  async (t) => {
+    const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
+    const schema = 'test_channel_route_' + suffix;
+    const bossSchema = 'test_channel_route_boss_' + suffix;
+    const data = await mkdtemp(join(tmpdir(), 'nod-channel-route-'));
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    t.after(async () => {
+      await admin.query(
+        `DROP SCHEMA IF EXISTS ${bossSchema} CASCADE; DROP SCHEMA IF EXISTS ${schema} CASCADE`,
+      );
+      await admin.end();
+      await rm(data, { recursive: true, force: true });
+    });
+    await admin.query('CREATE SCHEMA ' + schema);
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 35_000,
+      env: {
+        ...serviceEnvironment(),
+        DOTENV_CONFIG_PATH: '/dev/null',
+        TEST_DATABASE_URL: process.env.TEST_DATABASE_URL,
+        NOD_TEST_STARTUP_SCHEMA: schema,
+        NOD_TEST_STARTUP_BOSS: bossSchema,
+        NOD_TEST_STARTUP_ROOT: data,
+      },
+      input: String.raw`
+        import assert from 'node:assert/strict';
+        import { randomUUID } from 'node:crypto';
+        import { setTimeout as delay } from 'node:timers/promises';
+        const repo = process.cwd();
+        const url = new URL(process.env.TEST_DATABASE_URL);
+        url.searchParams.set('options', '-c search_path=' + process.env.NOD_TEST_STARTUP_SCHEMA);
+        process.env.DATABASE_URL = url.href;
+        process.env.PGBOSS_SCHEMA = process.env.NOD_TEST_STARTUP_BOSS;
+        process.env.NOD_DATA_ROOT = process.env.NOD_TEST_STARTUP_ROOT;
+        globalThis.fetch = async () => { throw new Error('This check must not call an outside service.'); };
+        const { createApplication } = await import(repo + '/src/server/composition.ts');
+        const { pool, initializeDatabase } = await import(repo + '/src/server/db.ts');
+        const { ownerId } = await import(repo + '/src/server/config.ts');
+        const thread = await import(repo + '/src/server/thread.ts');
+        const { createSchedules } = await import(repo + '/src/server/schedules.ts');
+        const { fakeComputer, fakeWorkspace } = await import(repo + '/tests/runtime-fixtures.ts');
+        const { createIntegrationFixture } = await import(repo + '/scripts/e2e-fixtures.ts');
+        const { createChatSdkTransport } = await import(repo + '/src/providers/chat-sdk/index.ts');
+        const { createChatSdkSetupVerifier } = await import(repo + '/src/providers/chat-sdk/settings.ts');
+        await initializeDatabase();
+        await thread.initializeThreads();
+        await createSchedules({ pool, ownerId, scheduler: { createQueue: async () => {} }, enqueueTurn: async () => { throw new Error('unused'); }, refresh() {} }).initialize({ workers: false });
+        await pool.query('CREATE TABLE channel_inbox (source_id text PRIMARY KEY, provider text NOT NULL, account_id text NOT NULL, sender_id text NOT NULL, thread_id text NOT NULL, text text NOT NULL, received_at timestamptz NOT NULL, turn_id uuid REFERENCES turns(id), state text NOT NULL DEFAULT \'pending\', created_at timestamptz NOT NULL DEFAULT now(), message_id uuid, owner_id text NOT NULL, channel text)');
+        await pool.query("INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,state,owner_id,channel) VALUES('channel:telegram:987:1','telegram','987','123456','synthetic-chat','Synthetic request',now(),'submitted',$1,'telegram:synthetic-paired')", [ownerId]);
+        await pool.query("INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,enabled,kind,run_at,next_run_at,authority) VALUES($1,$2,'Synthetic startup brief','Send the synthetic brief.','0 8 * * *','UTC',true,'once',now(),now(),$3)", [randomUUID(), ownerId, JSON.stringify({ messages: [{ text: 'Send me the synthetic brief.' }] })]);
+        let release;
+        let entered;
+        const held = new Promise(resolve => { release = resolve; });
+        const initializing = new Promise(resolve => { entered = resolve; });
+        const query = pool.query.bind(pool);
+        pool.query = async (...args) => {
+          if (typeof args[0] === 'string' && args[0].startsWith('CREATE TABLE IF NOT EXISTS channel_settings(')) {
+            await query('INSERT INTO account_settings(owner_id,onboarding_completed,usage_data,traces) VALUES($1,true,false,false) ON CONFLICT(owner_id) DO UPDATE SET onboarding_completed=true', [ownerId]);
+            entered();
+            await held;
+          }
+          return query(...args);
+        };
+        const curator = { id: 'fixture', configured: true, curate: async () => ({ run: false }) };
+        const transport = createChatSdkTransport(pool, { TELEGRAM_ENABLED: 'true', TELEGRAM_BOT_TOKEN: '987:fixture-not-live', TELEGRAM_ALLOWED_USER_ID: '123456', TELEGRAM_WEBHOOK_SECRET_TOKEN: 'fixture-webhook-secret-32-characters' });
+        let application;
+        const opening = createApplication({
+          agent: { open: async (options) => ({ resumed: false, abort() {}, dispose() {}, prompt: async () => { options.onEvent({ type: 'final', text: 'NO_REPLY' }); } }), dispose() {} },
+          computer: fakeComputer(), workspace: fakeWorkspace(),
+          integrations: createIntegrationFixture('http://localhost:4320').provider,
+          memoryCurator: { id: 'fixture', configured: false, curate: async () => undefined },
+          onboardingCurator: curator, trustCurator: curator, trustModel: 'llm',
+          speech: { id: 'fixture', configured: false, synthesize: async () => { throw new Error('Synthetic speech is unused.'); } },
+          keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 7) },
+          model: { provider: 'fixture', name: 'fixture', configured: true },
+          messagingSetup: { verifier: createChatSdkSetupVerifier(), create: () => transport },
+        }, { heartbeat: false });
+        const scheduled = () => query("SELECT channel FROM turns WHERE source='schedule'");
+        try {
+          await initializing;
+          await delay(4000);
+          assert.deepEqual((await scheduled()).rows, [], 'A schedule run chose its channel before channels were ready.');
+          release();
+          application = await opening;
+          let rows = [];
+          for (let attempt = 0; attempt < 250 && !rows.length; attempt++) {
+            rows = (await scheduled()).rows;
+            if (!rows.length) await delay(20);
+          }
+          assert.deepEqual(rows, [{ channel: 'telegram:synthetic-paired' }]);
+        } finally {
+          release();
+          application ??= await opening;
+          await application.app.close();
+          await pool.end();
+        }
+      `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  },
+);
+
+test(
   'saved voice changes reach the next explicit and automatic audio delivery',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async () => {
