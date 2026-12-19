@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "publora",
+  "version": "1.0.0",
+  "description": "Draft, schedule and publish posts on 10 social networks, including LinkedIn, X, Instagram, TikTok and Bluesky, from one Publora account.",
+  "homepage": "https://publora.com",
+  "repository": "https://github.com/publora/mcp-server",
+  "license": "Apache-2.0",
+  "keywords": ["social-media", "scheduling", "publishing", "analytics"],
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  },
+  "author": {
+    "name": "Publora",
+    "email": "support@publora.com",
+    "url": "https://publora.com"
+  }
+}
