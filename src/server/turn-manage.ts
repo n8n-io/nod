@@ -269,7 +269,17 @@ export function createTurnManage(options: {
       }
       return overlays;
     }
+    if (action === 'skill_review') return learnedSkills.review();
     const turnLock = signal ? { turnId: turn.turnId, signal } : turn.turnId;
+    if (action === 'skill_forget') {
+      const origin = await turnOrigin(turn.turnId);
+      if (!origin || !['user', 'schedule', 'task'].includes(origin.source))
+        throw new Error(
+          'Only work the owner started, in chat, a task or a schedule can forget a skill.',
+        );
+      await admit?.(false);
+      return learnedSkills.forgetLearned(z.string().parse(args.name));
+    }
     if (action === 'skill_save' || action === 'skill_patch') {
       const origin = await turnOrigin(turn.turnId);
       if (!origin || !['user', 'schedule', 'task'].includes(origin.source))
