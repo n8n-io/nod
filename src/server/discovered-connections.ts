@@ -906,9 +906,10 @@ export async function createDiscoveredConnections(
     }
   }
   async function beginOAuth(id: string, input: unknown, expectedStateHash?: string) {
-    const { clientId, returnTo, restart, restartAttempt } = z
+    const { clientId, clientSecret, returnTo, restart, restartAttempt } = z
       .object({
         clientId: z.string().trim().min(1).max(500).optional(),
+        clientSecret: z.string().trim().min(1).max(500).optional(),
         returnTo: z.enum(['apps', 'onboarding', 'window', 'desktop']).optional(),
         restart: z.boolean().default(false),
         restartAttempt: z
@@ -944,7 +945,8 @@ export async function createDiscoveredConnections(
       const prepared = await transaction(async (client) => {
         const pending = await proposal(id, client, true);
         const path = checkState(pending);
-        let saved: { url?: string; attempt?: string; clientId?: string } | undefined;
+        let saved:
+          { url?: string; attempt?: string; clientId?: string; clientSecret?: string } | undefined;
         if (pending.oauth_state_hash) {
           saved = JSON.parse((await options.grantVault.read(pending.id, client)).value);
           if (!restart) {
@@ -970,10 +972,19 @@ export async function createDiscoveredConnections(
         }
         const selectedClientId = clientId ?? saved?.clientId;
         if (path.clientIdRequired && !selectedClientId) throw error('Enter the client ID.');
+        if (clientSecret && path.kind !== 'mcp')
+          throw error('Only MCP servers take a client secret.');
+        if (clientSecret && !clientId) throw error('Enter the client ID with its secret.');
+        const selectedClientSecret = clientId
+          ? clientSecret
+          : saved?.clientId === selectedClientId
+            ? saved?.clientSecret
+            : undefined;
         return {
           pending,
           path,
           selectedClientId,
+          selectedClientSecret,
           priorStateHash: pending.oauth_state_hash ?? null,
         } as const;
       }, pool);
@@ -991,14 +1002,18 @@ export async function createDiscoveredConnections(
           prepared.path.kind === 'http'
             ? { kind: 'http', metadata: prepared.path.oauth }
             : { kind: 'mcp', clientMetadataUrl: clientDocument?.href },
+          prepared.selectedClientId ? prepared.selectedClientSecret : undefined,
         );
       } catch (cause) {
         authorizationFailed = true;
         authorizationError = cause;
         const reason =
           (cause instanceof Error && (cause.message || Object(cause).errorCode)) || String(cause);
+        const shown = prepared.selectedClientSecret
+          ? String(redact(String(reason), prepared.selectedClientSecret))
+          : String(reason);
         throw error(
-          `The service sign-in could not start: ${redactSecretText(String(reason).replaceAll('\0', '')).slice(0, 500)}`,
+          `The service sign-in could not start: ${redactSecretText(shown.replaceAll('\0', '')).slice(0, 500)}`,
           422,
         );
       }
@@ -1028,6 +1043,9 @@ export async function createDiscoveredConnections(
             url: started.url,
             attempt: state,
             ...(prepared.selectedClientId ? { clientId: prepared.selectedClientId } : {}),
+            ...(prepared.selectedClientId && prepared.selectedClientSecret
+              ? { clientSecret: prepared.selectedClientSecret }
+              : {}),
           }),
           client,
           new Date(Date.now() + 15 * 60_000),
@@ -1143,6 +1161,8 @@ export async function createDiscoveredConnections(
     try {
       const grant = JSON.parse((await options.grantVault.read(pending.id)).value);
       const saved = (grant.state ?? grant) as DiscoveredOAuthState;
+      const clientSecret = saved.clientInformation?.client_secret;
+      if (typeof clientSecret === 'string') secrets.push(clientSecret);
       const metadata = saved.discovery?.authorizationServerMetadata;
       const issuer = metadata?.issuer;
       if (parsed.iss && parsed.iss !== issuer) throw new Error('The issuer does not match.');
@@ -1357,7 +1377,12 @@ export async function createDiscoveredConnections(
         cause instanceof DiscoveredConnectionError
       )
         throw cause;
-      const secrets = [saved.tokens.access_token, saved.tokens.refresh_token];
+      const clientSecret = saved.clientInformation?.client_secret;
+      const secrets = [
+        saved.tokens.access_token,
+        saved.tokens.refresh_token,
+        typeof clientSecret === 'string' ? clientSecret : undefined,
+      ];
       const message = secrets.reduce<string>(
         (text, secret) => (secret ? String(redact(text, secret)) : text),
         cause instanceof Error ? cause.message : String(cause),
