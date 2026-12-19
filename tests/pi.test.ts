@@ -15377,6 +15377,100 @@ test('compatible servers offer the effort levels they publish for each model', a
   );
 });
 
+async function compatibleCatalog(data: unknown[], models: unknown[] = []) {
+  const backend = createPiModelBackend({
+    fetch: async (input) => {
+      const path = new URL(new Request(input).url).pathname;
+      if (path === '/v1/models') return Response.json({ data });
+      if (path === '/api/v1/models') return Response.json({ models });
+      return new Response(null, { status: 404 });
+    },
+  });
+  return backend.catalog('compatible', 'api_key', {
+    type: 'endpoint',
+    url: 'http://127.0.0.1:1/v1',
+  });
+}
+
+test('compatible servers list thinking levels from reasoning capabilities unless disabled', async () => {
+  const [enabled, disabled] = await compatibleCatalog([
+    { id: 'fixture-enabled', capabilities: { reasoning: { effort: ['low', 'high', 'max'] } } },
+    {
+      id: 'anthropic/claude-opus-5-5',
+      capabilities: { reasoning: { supported: false, effort: ['high'] } },
+    },
+  ]);
+  assert.deepEqual(enabled.choice.efforts, ['low', 'high', 'max']);
+  assert.deepEqual(disabled.choice.efforts, ['off']);
+});
+
+test('compatible servers report the context window in model limits', async () => {
+  const [large, invalid] = await compatibleCatalog([
+    { id: 'fixture-large', limit: { context: 1_000_000 } },
+    { id: 'fixture-invalid', limit: { context: -1 } },
+  ]);
+  assert.equal(large.choice.contextWindow, 1_000_000);
+  assert.equal(invalid.choice.contextWindow, 128_000);
+});
+
+test('compatible servers accept image MIME types only in input modalities', async () => {
+  const [vision, text, missing] = await compatibleCatalog([
+    { id: 'fixture-vision', modalities: { input: ['text/plain', 'image/png'] } },
+    { id: 'fixture-text', modalities: { input: ['text/plain'], output: ['image/jpeg'] } },
+    { id: 'fixture-missing' },
+  ]);
+  assert.equal(vision.choice.images, true);
+  assert.equal(text.choice.images, false);
+  assert.deepEqual(missing.spec.input, ['text']);
+});
+
+test('compatible servers prefer existing model details over nested fallbacks', async () => {
+  const fallback = {
+    capabilities: { reasoning: { effort: ['high'] } },
+    limit: { context: 256_000 },
+    modalities: { input: ['image/jpeg'] },
+  };
+  const [known, partial] = await compatibleCatalog(
+    [
+      {
+        id: 'fixture-known',
+        ...fallback,
+        reasoning: { supported_efforts: ['low'] },
+        max_model_len: 8192,
+      },
+      { id: 'fixture-partial', ...fallback, reasoning_effort_levels: [] },
+    ],
+    [{ key: 'fixture-known', type: 'llm', capabilities: { vision: false } }],
+  );
+  assert.deepEqual(known.choice.efforts, ['low']);
+  assert.equal(known.choice.contextWindow, 8192);
+  assert.deepEqual(known.spec.input, ['text', 'image']);
+  assert.deepEqual(partial.choice.efforts, ['off']);
+  assert.equal(partial.choice.contextWindow, 256_000);
+  assert.equal(partial.choice.images, true);
+});
+
+test('Bifrost models accept images when either pricing or input modalities report vision', async () => {
+  const backend = createPiModelBackend({
+    fetch: async (input) => {
+      if (new Request(input).url === 'https://getbifrost.ai/datasheet')
+        return Response.json({
+          priced: { supports_vision: true },
+          listed: { supports_vision: false },
+        });
+      return Response.json({
+        data: [{ id: 'priced' }, { id: 'listed', modalities: { input: ['image/png'] } }],
+      });
+    },
+  });
+  const [priced, listed] = await backend.catalog('bifrost', 'api_key', {
+    type: 'endpoint',
+    url: 'http://127.0.0.1:1/v1',
+  });
+  assert.deepEqual(priced.spec.input, ['text', 'image']);
+  assert.deepEqual(listed.spec.input, ['text', 'image']);
+});
+
 test('Bifrost models take prices and long-input prices from the Bifrost price sheet under Bifrost names', async () => {
   const price = (provider: string, input: number) => ({
     provider,

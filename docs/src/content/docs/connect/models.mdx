@@ -278,7 +278,7 @@ Select **Reload models** to update an existing connection. Nod checks the gatewa
 
 </Steps>
 
-Use this for Ollama, LM Studio, vLLM, llama.cpp and hosted services with an OpenAI-compatible API. See how to [set up your server](/connect/local-models/) and [set a model's price](/connect/local-models/#set-a-models-price).
+Use this for Ollama, LM Studio, vLLM, llama.cpp and hosted services with an OpenAI-compatible API. If other model details are missing, Nod also checks the server's `/models` response for thinking levels in `capabilities.reasoning.effort`, the context window in `limit.context` and image types such as `image/png` in `modalities.input`. See how to [set up your server](/connect/local-models/) and [set a model's price](/connect/local-models/#set-a-models-price).
 
 </TabItem>
 </Tabs>

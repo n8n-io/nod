@@ -523,6 +523,11 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         context_length: size,
         context_window: size,
         max_model_len: size,
+        limit: z.object({ context: size }).optional().catch(undefined),
+        modalities: z
+          .object({ input: z.array(z.string()) })
+          .optional()
+          .catch(undefined),
       }),
     );
     const root = found.url.replace(/\/v1$/, '');
@@ -580,11 +585,16 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           const thinkingLevelMap = known?.efforts
             ? effortMap(known.efforts)
             : gatewayThinking(entry, lookup(entry.id), price);
+          const images =
+            known?.images ||
+            price?.supports_vision ||
+            entry.modalities?.input.some((type) => type.startsWith('image/'));
           const reportedContext =
             known?.contextWindow ??
             entry.context_length ??
             entry.context_window ??
             entry.max_model_len ??
+            entry.limit?.context ??
             128_000;
           const contextWindow = Math.min(
             reportedContext,
@@ -608,7 +618,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               },
               reasoning: !!thinkingLevelMap,
               thinkingLevelMap,
-              input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
+              input: images ? ['text', 'image'] : ['text'],
               contextWindow,
               maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
               cost: bifrostCost(price),

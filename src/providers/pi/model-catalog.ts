@@ -27,6 +27,15 @@ const reasoningDetails = z.object({
 });
 export const gatewayModel = z.object({
   id: z.string().min(1).max(200),
+  capabilities: z
+    .object({
+      reasoning: z.object({
+        supported: z.boolean().optional().catch(undefined),
+        effort: z.array(z.string()).optional().catch(undefined),
+      }),
+    })
+    .optional()
+    .catch(undefined),
   supported_parameters: z.array(z.string()).optional().catch(undefined),
   reasoning: z.union([reasoningDetails, z.boolean()]).optional().catch(undefined),
   supports_reasoning: z.boolean().optional().catch(undefined),
@@ -43,7 +52,8 @@ export function listedEfforts(entry: z.infer<typeof gatewayModel>) {
     return [];
   return (
     (typeof entry.reasoning === 'object' ? entry.reasoning.supported_efforts : undefined) ??
-    entry.reasoning_effort_levels
+    entry.reasoning_effort_levels ??
+    (entry.capabilities?.reasoning.supported === false ? [] : entry.capabilities?.reasoning.effort)
   );
 }
 
