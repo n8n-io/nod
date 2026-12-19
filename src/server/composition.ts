@@ -163,7 +163,7 @@ import {
 } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
-import { channelReplyBot, createChannels } from './channels.ts';
+import { channelReplyBot, createChannels, createOwnerChannelRoute } from './channels.ts';
 import { channelConnected, createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
@@ -1262,6 +1262,7 @@ async function initializeApplication(
   });
   const writingStyle = createWritingStyleLearning({ memory, curator });
   let channels: Awaited<ReturnType<typeof createChannels>> | undefined;
+  const ownerChannelRoute = createOwnerChannelRoute();
   const phoneOffer = createPhoneOffer({
     pool,
     ownerId,
@@ -1333,7 +1334,7 @@ async function initializeApplication(
     scheduler: boss,
     enqueueTurn,
     refresh,
-    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    ownerChannel: ownerChannelRoute.ownerChannel,
     firstBrief: {
       connected: async () =>
         (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
@@ -2471,7 +2472,7 @@ async function initializeApplication(
         ? await adapters.models.automaticRequestsAllowed({ kind: 'background' }, true)
         : adapters.model.configured),
     redact: createTextRedactor(secrets),
-    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    ownerChannel: ownerChannelRoute.ownerChannel,
     sources: (client) => observations.sources(client),
     read: async (turn, input, signal) => {
       const source = (await observations.sources()).find(
@@ -3745,6 +3746,7 @@ async function initializeApplication(
       void observeChannels();
     }
   }
+  ownerChannelRoute.ready(channels);
   await startThreadConsumers?.();
   await onboardingSuggestions.initialize();
   if (adapters.model.configured)

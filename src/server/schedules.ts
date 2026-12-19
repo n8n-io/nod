@@ -11,8 +11,10 @@ import type {
   Schedule,
   ScheduleObservation,
   ScheduleRun,
+  ScheduleRunDelivery,
   TurnStatus,
 } from '../shared/contracts.ts';
+import { channelBlockReasons } from './channels.ts';
 import { abortTurns, cancelTurns, lockThread, type enqueueTurn } from './thread.ts';
 import { modelSelectionInput } from './models.ts';
 import {
@@ -282,7 +284,42 @@ function scheduleAnalytics(row: ScheduleRow) {
   };
 }
 
-function runValue(row: RunRow): ScheduleRun {
+interface DeliveryRow {
+  id: string;
+  channel: string;
+  messages: number;
+  routed: number;
+  blocked: boolean | null;
+  reason: string | null;
+  uncertain: boolean | null;
+  waiting: boolean | null;
+}
+
+function deliveryValue(row: DeliveryRow | undefined): ScheduleRunDelivery | null {
+  if (!row) return null;
+  const provider = row.channel.split(':')[0];
+  const result: ScheduleRunDelivery['result'] = !row.messages
+    ? 'nothing_sent'
+    : row.blocked
+      ? 'blocked'
+      : row.uncertain
+        ? 'not_confirmed'
+        : row.waiting
+          ? 'waiting'
+          : row.routed
+            ? 'sent'
+            : 'not_routed';
+  return {
+    target: provider === 'telegram' || provider === 'whatsapp' ? provider : 'web',
+    result,
+    reason:
+      result === 'blocked'
+        ? (channelBlockReasons.find((reason) => reason === row.reason) ?? null)
+        : null,
+  };
+}
+
+function runValue(row: RunRow, delivery?: DeliveryRow): ScheduleRun {
   return {
     id: row.id,
     scheduleId: row.scheduleId,
@@ -301,6 +338,7 @@ function runValue(row: RunRow): ScheduleRun {
     messageText: row.messageText,
     attachmentMessageId: row.attachmentMessageId,
     quiet: row.quiet,
+    delivery: row.status === 'queued' || row.status === 'running' ? null : deliveryValue(delivery),
   };
 }
 
@@ -810,6 +848,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         ADD COLUMN IF NOT EXISTS notice_shown boolean NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS model_failed boolean NOT NULL DEFAULT false;
       ALTER TABLE schedule_runs ALTER COLUMN notice_shown SET DEFAULT false;
+      ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS delivery_noticed boolean NOT NULL DEFAULT true;
+      ALTER TABLE schedule_runs ALTER COLUMN delivery_noticed SET DEFAULT false;
       ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS baseline_observation jsonb,
         ADD COLUMN IF NOT EXISTS observation jsonb, ADD COLUMN IF NOT EXISTS observed_at timestamptz;
       CREATE INDEX IF NOT EXISTS schedule_runs_owner_time ON schedule_runs(owner_id,created_at DESC,id DESC);
@@ -859,6 +899,30 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     }
   }
 
+  async function deliveries(connection: Pick<Pool, 'query'>, runIds: string[]) {
+    if (!runIds.length) return new Map<string, DeliveryRow>();
+    const outbox = Boolean(
+      (await connection.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name,
+    );
+    const { rows } = await connection.query<DeliveryRow>(
+      `SELECT r.id,root.channel,count(m.id)::int AS messages,${
+        outbox
+          ? `count(o.message_id)::int AS routed,bool_or(o.state='blocked') AS blocked,
+         (array_agg(o.reason ORDER BY m.created_at DESC,m.id DESC) FILTER (WHERE o.state='blocked'))[1] AS reason,
+         bool_or(o.state='uncertain') AS uncertain,bool_or(o.state IN ('pending','preparing','sending')) AS waiting`
+          : '0 AS routed,false AS blocked,NULL AS reason,false AS uncertain,false AS waiting'
+      }
+       FROM schedule_runs r JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
+       LEFT JOIN turns st ON st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+       LEFT JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
+       ${outbox ? 'LEFT JOIN channel_outbox o ON o.message_id=m.id' : ''}
+       WHERE r.owner_id=$1 AND r.id=ANY($2::uuid[])
+       GROUP BY r.id,root.channel`,
+      [ownerId, runIds],
+    );
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
   async function history(raw: unknown = {}, includeCosts = true, shared?: Pick<Pool, 'query'>) {
     const input = historySchema.parse(raw);
     let cursor: z.infer<typeof cursorSchema> | null = null;
@@ -890,6 +954,10 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     ).rows;
     const page = rows.slice(0, input.limit);
     const last = page.at(-1);
+    const delivered = await deliveries(
+      connection,
+      page.map((run) => run.id),
+    );
     const costs = includeCosts
       ? await dependencies
           .sessionCosts?.(
@@ -903,7 +971,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       : undefined;
     return {
       runs: page.map((row) => ({
-        ...runValue(row),
+        ...runValue(row, delivered.get(row.id)),
         ...(costs ? { costUsd: costs[row.turnId] ?? null } : {}),
       })),
       nextCursor:
@@ -1125,7 +1193,11 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         [ownerId, scheduleIds],
       )
     ).rows;
-    for (const row of rows) map.set(row.scheduleId, runValue(row));
+    const delivered = await deliveries(
+      pool,
+      rows.map((row) => row.id),
+    );
+    for (const row of rows) map.set(row.scheduleId, runValue(row, delivered.get(row.id)));
     return map;
   }
 
