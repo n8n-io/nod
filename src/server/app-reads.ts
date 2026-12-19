@@ -102,6 +102,7 @@ export function appToolArgs(tool: AppTool, args: Record<string, unknown>, connec
 }
 
 export const connectionSources = 'connections';
+export const connectionToolsId = (connectionId: string) => `${connectionId}:tools`;
 const fingerprint = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -133,16 +134,21 @@ export function createConnectionSources(options: {
 }): ObservationProvider & { sources(client?: PoolClient): Promise<ObservationSource[]> } {
   const catalogs = new Map<string, { binding: string; tools: AppTool[] }>();
   async function readTools(
-    connectionId: string,
+    sourceId: string,
     input: ObservationQuery,
     signal: AbortSignal,
   ): Promise<ObservationBatch> {
-    const account = (await options.accounts()).find((item) => item.connectionId === connectionId);
+    const account = (await options.accounts()).find(
+      (item) =>
+        item.connectionId === sourceId ||
+        (item.slug === 'gmail' && connectionToolsId(item.connectionId) === sourceId),
+    );
     if (
       !account ||
       (input.revision !== undefined && input.revision !== fingerprint(account.binding))
     )
       throw Object.assign(new Error('The source changed before its read.'), { notRun: true });
+    const { connectionId } = account;
     if (input.query) {
       const found = await options.search(account, input.query, signal);
       const tools = appTools(found, connectionId);
@@ -213,23 +219,26 @@ export function createConnectionSources(options: {
           readable: source.active,
           changeToken: source.changeToken,
         })),
-        ...accounts
-          .filter(
-            (account) => !recorded.some((source) => source.connectionId === account.connectionId),
-          )
-          .map((account) => ({
-            id: account.connectionId,
-            label: account.name,
-            description: `Read-only data from ${account.name}, through its own read tools.`,
-            revision: fingerprint(account.binding),
-            readable: true,
-            tools: true,
-          })),
+        ...accounts.flatMap((account) => {
+          const native = recorded.find((source) => source.connectionId === account.connectionId);
+          if (native && !(native.active && native.service === 'gmail' && account.slug === 'gmail'))
+            return [];
+          return [
+            {
+              id: native ? connectionToolsId(account.connectionId) : account.connectionId,
+              label: native ? `${native.account} read tools` : account.name,
+              description: `Read-only data from ${account.name}, through its own read tools.`,
+              revision: fingerprint(account.binding),
+              readable: true,
+              tools: true,
+            },
+          ];
+        }),
       ];
     },
-    read: (connectionId, input, signal) =>
-      input.query || input.tool
-        ? readTools(connectionId, input, signal)
-        : options.readRecorded(connectionId, input, signal),
+    read: (sourceId, input, signal) =>
+      input.query || input.tool || sourceId.endsWith(':tools')
+        ? readTools(sourceId, input, signal)
+        : options.readRecorded(sourceId, input, signal),
   };
 }
