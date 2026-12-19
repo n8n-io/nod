@@ -534,10 +534,13 @@ const settings = (section: SettingsSection, operation: SettingsOperation): Analy
   properties: { section, operation },
 });
 const channel =
-  (operation: SettingsOperation | ((provider: 'telegram' | 'whatsapp') => SettingsOperation)) =>
+  (
+    operation:
+      SettingsOperation | ((provider: 'telegram' | 'whatsapp' | 'discord') => SettingsOperation),
+  ) =>
   (request: FastifyRequest): AnalyticsEvent | undefined => {
     const provider = z
-      .enum(['telegram', 'whatsapp'])
+      .enum(['telegram', 'whatsapp', 'discord'])
       .safeParse(
         (request.params as { provider?: string }).provider ??
           (request.routeOptions.url?.includes('/telegram/')
@@ -567,7 +570,9 @@ export const analyticsRoutes = new Map<
   ['PATCH /api/preferences', settings('preferences', 'update')],
   [
     'PUT /api/channel-settings/:provider',
-    channel((provider) => (provider === 'telegram' ? 'connect_started' : 'update')),
+    channel((provider) =>
+      provider === 'telegram' || provider === 'discord' ? 'connect_started' : 'update',
+    ),
   ],
   ['POST /api/channel-settings/telegram/pairing', channel('connect_started')],
   ['POST /api/channel-settings/whatsapp/phone', channel('connect_started')],

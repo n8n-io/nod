@@ -2,6 +2,8 @@ import type { ChannelProvider, ChannelSetupSummary } from '../shared/contracts.t
 
 export const telegramUserId = /^[1-9]\d{0,15}$/;
 export const telegramSecret = /^[A-Za-z0-9_-]{16,256}$/;
+export const discordSnowflake = /^\d{1,32}$/;
+export const discordToken = /^[A-Za-z0-9_.-]{20,512}$/;
 export interface ChannelSetupConfiguration {
   environment: Record<string, string>;
   summary: ChannelSetupSummary;

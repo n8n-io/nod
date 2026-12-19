@@ -13,7 +13,7 @@ import type {
   MessagingTransport,
   MessagingWebhookResult,
 } from '../../ports/messaging.ts';
-import { telegramSecret, telegramUserId } from '../../ports/channel-settings.ts';
+import { telegramSecret, telegramUserId, discordToken } from '../../ports/channel-settings.ts';
 import { logRepeatedFailure } from '../../ports/failure-log.ts';
 import { MessagingConnectionError } from '../../ports/messaging.ts';
 import {
@@ -22,10 +22,11 @@ import {
   telegramPairing,
   telegramUpdateTypes,
 } from './telegram.ts';
+import { Discord, discordInbound, discordReaction } from './discord.ts';
 import { modelServiceError } from '../model-error.ts';
 import { errorCode } from '../../shared/error-code.ts';
 import { shorten } from '../../shared/text.ts';
-import { telegramText, whatsappText } from './format.ts';
+import { telegramText, textChunks as chunks, whatsappText } from './format.ts';
 import { contactCards, sharedLocation } from '../../shared/channel-content.ts';
 
 type Environment = Record<string, string | undefined>;
@@ -33,7 +34,7 @@ type Environment = Record<string, string | undefined>;
 const logger = new ConsoleLogger('silent');
 const telegramFileBytes = 50 * 1024 * 1024;
 const whatsappImageBytes = 5 * 1024 * 1024;
-const telegramTextLimit = 3500;
+const discordFileBytes = 10 * 1024 * 1024;
 const approveData = 'nod:approval:yes';
 const declineData = 'nod:approval:no';
 const interactionPrefix = 'nod:pick:';
@@ -366,29 +367,6 @@ const whatsappEnvelope = z.object({
   ),
 });
 
-function chunks(text: string, limit = telegramTextLimit) {
-  const parts: string[] = [];
-  let rest = text;
-  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  while (rest.length > limit) {
-    const slice = rest.slice(0, limit);
-    let cut = slice.lastIndexOf('\n\n');
-    if (cut < limit / 2) cut = slice.lastIndexOf('\n');
-    if (cut < limit / 2) cut = limit;
-    let boundary = 0;
-    for (const { index, segment } of graphemes.segment(rest)) {
-      if (index + segment.length > cut) break;
-      boundary = index + segment.length;
-    }
-    cut = boundary || cut;
-    const last = rest.charCodeAt(cut - 1);
-    if (last >= 0xd800 && last <= 0xdbff) cut--;
-    parts.push(rest.slice(0, cut).trimEnd());
-    rest = rest.slice(cut).trimStart();
-  }
-  return rest ? [...parts, rest] : parts;
-}
-
 function sameSecret(actual: string | undefined, expected: string) {
   if (!actual) return false;
   const a = Buffer.from(actual);
@@ -420,9 +398,27 @@ function channelConfiguration(env: Environment) {
   if (env.WHATSAPP_PHONE_NUMBER_ID && !/^\d+$/.test(env.WHATSAPP_PHONE_NUMBER_ID))
     whatsappMissing.push('WHATSAPP_PHONE_NUMBER_ID');
   if (env.WHATSAPP_POLICY_CONFIRMED !== 'true') whatsappMissing.push('WHATSAPP_POLICY_CONFIRMED');
-  return (['telegram', 'whatsapp'] as const).map((provider) => {
+  const discordMissing = [
+    'DISCORD_BOT_TOKEN',
+    'DISCORD_APPLICATION_ID',
+    'DISCORD_ALLOWED_USER_ID',
+  ].filter((key) => !env[key]);
+  if (env.DISCORD_BOT_TOKEN && !discordToken.test(env.DISCORD_BOT_TOKEN))
+    discordMissing.push('DISCORD_BOT_TOKEN');
+  if (env.DISCORD_APPLICATION_ID && !/^\d{1,32}$/.test(env.DISCORD_APPLICATION_ID))
+    discordMissing.push('DISCORD_APPLICATION_ID');
+  if (env.DISCORD_ALLOWED_USER_ID && !/^\d{1,32}$/.test(env.DISCORD_ALLOWED_USER_ID))
+    discordMissing.push('DISCORD_ALLOWED_USER_ID');
+  if (env.DISCORD_ALLOWED_GUILD_ID && !/^\d{1,32}$/.test(env.DISCORD_ALLOWED_GUILD_ID))
+    discordMissing.push('DISCORD_ALLOWED_GUILD_ID');
+  if (env.DISCORD_MODE && env.DISCORD_MODE !== 'gateway') discordMissing.push('DISCORD_MODE');
+  return (['telegram', 'whatsapp', 'discord'] as const).map((provider) => {
     const enabled = env[`${provider.toUpperCase()}_ENABLED`] === 'true';
-    const missing = provider === 'telegram' ? telegramMissing : whatsappMissing;
+    const missing = {
+      telegram: telegramMissing,
+      whatsapp: whatsappMissing,
+      discord: discordMissing,
+    }[provider];
     return {
       provider,
       status: (!enabled
@@ -453,6 +449,7 @@ export function createChatSdkTransport(
     configuration.some(
       (channel) => channel.provider === provider && channel.status === 'configured',
     );
+  const lifetime = new AbortController();
   const telegram = configured('telegram')
     ? new Telegram(
         {
@@ -481,10 +478,25 @@ export function createChatSdkTransport(
         timeouts,
       )
     : undefined;
+  const discord = configured('discord')
+    ? new Discord(
+        {
+          botToken: env.DISCORD_BOT_TOKEN!,
+          applicationId: env.DISCORD_APPLICATION_ID!,
+          webhookVerifier: async () => false,
+          logger,
+        },
+        lifetime.signal,
+      )
+    : undefined;
   const state = createPostgresState({ client: pool, keyPrefix: 'nod-channels', logger });
   const bot = new Chat({
     userName: 'nod',
-    adapters: { ...(telegram ? { telegram } : {}), ...(whatsapp ? { whatsapp } : {}) },
+    adapters: {
+      ...(telegram ? { telegram } : {}),
+      ...(whatsapp ? { whatsapp } : {}),
+      ...(discord ? { discord } : {}),
+    },
     state,
     logger,
   });
@@ -492,9 +504,18 @@ export function createChatSdkTransport(
     id: channel.provider,
     status: channel.status,
     missing: channel.missing,
-    accountId: channel.provider === 'telegram' ? telegramAccountId : env.WHATSAPP_PHONE_NUMBER_ID,
+    accountId:
+      channel.provider === 'telegram'
+        ? telegramAccountId
+        : channel.provider === 'discord'
+          ? env.DISCORD_APPLICATION_ID
+          : env.WHATSAPP_PHONE_NUMBER_ID,
     allowedSenderIds: [
-      channel.provider === 'telegram' ? env.TELEGRAM_ALLOWED_USER_ID : env.WHATSAPP_ALLOWED_NUMBER,
+      channel.provider === 'telegram'
+        ? env.TELEGRAM_ALLOWED_USER_ID
+        : channel.provider === 'discord'
+          ? env.DISCORD_ALLOWED_USER_ID
+          : env.WHATSAPP_ALLOWED_NUMBER,
     ].filter((value): value is string => Boolean(value)),
     ...(channel.provider === 'whatsapp'
       ? { supportsAttachments: true, replyWindowMs: 86400000, presenceMs: 20000 }
@@ -607,7 +628,6 @@ export function createChatSdkTransport(
   let closed = false;
   let polling = false;
   let offsetsReady: Promise<unknown> | undefined;
-  const lifetime = new AbortController();
   let fetching: Promise<void> | undefined;
   let fetched: Array<{ update_id: number }> = [];
   let fetchFailure: MessagingConnectionError | undefined;
@@ -742,7 +762,37 @@ export function createChatSdkTransport(
       if (!channel.missing.length) channel.status = 'configured';
     },
     async poll(accept, pair, react, approve, interact) {
-      if (closed || polling || !telegram || env.TELEGRAM_MODE !== 'polling') return;
+      if (closed) return;
+      if (discord) {
+        discord.listen(() => inputListener?.());
+        const options = {
+          accountId: env.DISCORD_APPLICATION_ID!,
+          applicationId: env.DISCORD_APPLICATION_ID!,
+          allowedUserId: env.DISCORD_ALLOWED_USER_ID!,
+          ...(env.DISCORD_ALLOWED_GUILD_ID ? { allowedGuildId: env.DISCORD_ALLOWED_GUILD_ID } : {}),
+          request: mediaRequest,
+          threadId: (guildId: string, channelId: string) =>
+            discord.encodeThreadId({ guildId, channelId }),
+        };
+        for (let event = discord.nextEvent(); event; event = discord.nextEvent()) {
+          if (closed) return;
+          if (event.type === 'GATEWAY_MESSAGE_CREATE') {
+            const message = discordInbound(event.data, options);
+            if (message) await accept(message);
+          } else if (
+            event.type === 'GATEWAY_MESSAGE_REACTION_ADD' ||
+            event.type === 'GATEWAY_MESSAGE_REACTION_REMOVE'
+          ) {
+            const reaction = discordReaction(
+              event.data,
+              event.type === 'GATEWAY_MESSAGE_REACTION_ADD',
+              options,
+            );
+            if (reaction) await react?.(reaction);
+          }
+        }
+      }
+      if (polling || !telegram || env.TELEGRAM_MODE !== 'polling') return;
       fetching ??= fetchUpdates();
       polling = true;
       try {
@@ -791,6 +841,8 @@ export function createChatSdkTransport(
     },
     async receive(request) {
       if (!configured(request.channelId)) return error(404, 'Channel is not configured.');
+      if (request.channelId === 'discord')
+        return error(404, 'Discord receives messages through its Gateway connection.');
       if (request.channelId === 'whatsapp' && request.method === 'GET') {
         const query = z
           .object({
@@ -1041,7 +1093,9 @@ export function createChatSdkTransport(
           ? telegram
           : input.channelId === 'whatsapp'
             ? whatsapp
-            : null;
+            : input.channelId === 'discord'
+              ? discord
+              : null;
       if (!adapter) return 'unsupported';
       const emoji =
         input.channelId === 'telegram' ? input.reaction?.replaceAll('\uFE0F', '') : input.reaction;
@@ -1049,8 +1103,16 @@ export function createChatSdkTransport(
         return 'unsupported';
       await bot.initialize();
       input.signal?.throwIfAborted();
-      if (emoji) await adapter.addReaction(input.threadId, input.messageId, emoji);
-      else await adapter.removeReaction(input.threadId, input.messageId, '');
+      if (emoji) {
+        await adapter.addReaction(input.threadId, input.messageId, emoji);
+        if (discord && input.channelId === 'discord')
+          discord.rememberReaction(input.messageId, emoji);
+      } else if (discord && input.channelId === 'discord') {
+        const previous = discord.previousReaction(input.messageId);
+        if (!previous) return 'unsupported';
+        await discord.removeReaction(input.threadId, input.messageId, previous);
+        discord.forgetReaction(input.messageId);
+      } else await adapter.removeReaction(input.threadId, input.messageId, '');
       return 'sent';
     },
     async presence(input) {
@@ -1068,6 +1130,7 @@ export function createChatSdkTransport(
         await telegram.typing(input.threadId, input.signal);
       }
       if (input.channelId === 'whatsapp' && whatsapp) await whatsapp.typing(input.messageId);
+      if (input.channelId === 'discord' && discord) await discord.startTyping(input.threadId);
     },
     async progress(input) {
       if (
@@ -1092,6 +1155,7 @@ export function createChatSdkTransport(
       await bot.initialize();
       const telegramParts =
         input.channelId === 'telegram' ? telegram!.chunks(input.text) : undefined;
+      const discordParts = input.channelId === 'discord' ? discord!.chunks(input.text) : undefined;
       let sendApprovalHint = false;
       if (
         telegram &&
@@ -1139,7 +1203,9 @@ export function createChatSdkTransport(
           ? !['image/png', 'image/jpeg'].includes(file.mimeType) ||
             !file.size ||
             file.size > whatsappImageBytes
-          : !file.size || file.size > telegramFileBytes,
+          : input.channelId === 'discord'
+            ? !file.size || file.size > discordFileBytes
+            : !file.size || file.size > telegramFileBytes,
       );
       const baseMime = (mimeType: string) => mimeType.split(';')[0]!.trim().toLowerCase();
       const firstMime = attachments[0] ? baseMime(attachments[0].mimeType) : '';
@@ -1153,16 +1219,26 @@ export function createChatSdkTransport(
         input.text.trim() &&
         telegram!.fits(input.text, 1024)
           ? input.text
-          : '';
+          : input.channelId === 'discord' &&
+              attachments.length === 1 &&
+              !unsent.length &&
+              discordParts?.length === 1 &&
+              input.text.trim()
+            ? input.text
+            : '';
       let id = '';
       const ids: string[] = [];
       const post = (message: Parameters<typeof thread.reply>[1]) =>
-        input.replyToMessageId
-          ? thread.reply(input.replyToMessageId, message)
-          : thread.post(message);
+        input.channelId === 'discord'
+          ? thread.post(message)
+          : input.replyToMessageId
+            ? thread.reply(input.replyToMessageId, message)
+            : thread.post(message);
       const messages = telegramParts
         ? (caption ? [] : telegramParts).map((markdown) => ({ markdown }))
-        : whatsapp!.chunks(input.text).map((raw) => ({ raw }));
+        : discordParts
+          ? (caption ? [] : discordParts).map((raw) => ({ raw }))
+          : whatsapp!.chunks(input.text).map((raw) => ({ raw }));
       for (const message of messages) {
         const sent = await post(message);
         id ||= sent.id;
@@ -1180,12 +1256,18 @@ export function createChatSdkTransport(
       }
       const refusals = new Map<(typeof attachments)[number], string>();
       const sendCaption = async () => {
-        if (caption)
-          for (const part of telegram!.chunks(input.text)) {
-            const sent = await post({ markdown: part });
-            id ||= sent.id;
-            ids.push(sent.id);
-          }
+        if (!caption) return;
+        const parts =
+          input.channelId === 'discord'
+            ? discord!.chunks(input.text)
+            : telegram!.chunks(input.text);
+        for (const part of parts) {
+          const sent = await post(
+            input.channelId === 'discord' ? { raw: part } : { markdown: part },
+          );
+          id ||= sent.id;
+          ids.push(sent.id);
+        }
       };
       for (const file of attachments) {
         if (unsent.includes(file)) continue;
@@ -1379,24 +1461,37 @@ export function createChatSdkTransport(
           }
           if (native.length) continue;
         }
-        await post({
-          markdown: caption,
-          attachments: [
-            {
-              type:
-                ['image/png', 'image/jpeg', 'image/webp'].includes(file.mimeType) &&
-                file.size <= 10 * 1024 * 1024
-                  ? 'image'
-                  : file.mimeType === 'video/mp4'
-                    ? 'video'
-                    : 'file',
-              data: Buffer.from(bytes),
-              name: file.name,
-              mimeType: file.mimeType,
-              size: file.size,
-            },
-          ],
-        }).then(
+        await post(
+          input.channelId === 'discord'
+            ? {
+                markdown: caption,
+                files: [
+                  {
+                    data: Buffer.from(bytes),
+                    filename: file.name,
+                    mimeType: file.mimeType,
+                  },
+                ],
+              }
+            : {
+                markdown: caption,
+                attachments: [
+                  {
+                    type:
+                      ['image/png', 'image/jpeg', 'image/webp'].includes(file.mimeType) &&
+                      file.size <= 10 * 1024 * 1024
+                        ? 'image'
+                        : file.mimeType === 'video/mp4'
+                          ? 'video'
+                          : 'file',
+                    data: Buffer.from(bytes),
+                    name: file.name,
+                    mimeType: file.mimeType,
+                    size: file.size,
+                  },
+                ],
+              },
+        ).then(
           (sent) => {
             id ||= sent.id;
             ids.push(sent.id);
@@ -1420,7 +1515,9 @@ export function createChatSdkTransport(
         const notices =
           input.channelId === 'telegram'
             ? telegram!.chunks(notice ?? '').map((markdown) => ({ markdown }))
-            : whatsapp!.chunks(notice ?? '').map((raw) => ({ raw }));
+            : input.channelId === 'discord'
+              ? discord!.chunks(notice ?? '').map((raw) => ({ raw }))
+              : whatsapp!.chunks(notice ?? '').map((raw) => ({ raw }));
         for (const notice of notices) {
           const sent = await post(notice).catch(() => undefined);
           if (sent) {
@@ -1438,6 +1535,7 @@ export function createChatSdkTransport(
         lifetime.abort();
         processed?.();
         await fetching;
+        await discord?.closed();
         await bot.shutdown();
       }
     },

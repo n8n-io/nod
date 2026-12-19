@@ -134,7 +134,7 @@ Leave every variable for a channel blank or unset to manage it in **Channels**. 
 
 Setting any nonempty variable for a channel makes that entire channel server-managed. Its environment configuration takes precedence over saved settings. The app shows this state and prevents configuration edits or removal.
 
-Set `TELEGRAM_ENABLED=false` or `WHATSAPP_ENABLED=false` to disable a channel explicitly. Otherwise, supplying channel settings enables it. Remove or clear every variable for that channel to return to its previous saved setup. Credentials from the environment are never copied into the database.
+Set `TELEGRAM_ENABLED=false`, `WHATSAPP_ENABLED=false` or `DISCORD_ENABLED=false` to disable a channel explicitly. Otherwise, supplying channel settings enables it. Remove or clear every variable for that channel to return to its previous saved setup. Credentials from the environment are never copied into the database.
 
 | Variable                        | What it does                                                                                                                                                       | Default                                 |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
@@ -151,10 +151,18 @@ Set `TELEGRAM_ENABLED=false` or `WHATSAPP_ENABLED=false` to disable a channel ex
 | `WHATSAPP_PHONE_NUMBER_ID`      | The ID of the business sender number.                                                                                                                              | Empty                                   |
 | `WHATSAPP_VERIFY_TOKEN`         | The token Meta sends when it verifies the webhook.                                                                                                                 | Empty                                   |
 | `WHATSAPP_ALLOWED_NUMBER`       | Your personal number, with country code, 7 to 15 digits. Required for Cloud API. With `linked`, a second phone that can write to Nod besides **Message yourself**. | Empty                                   |
+| `DISCORD_ENABLED`               | `true` enables Discord; `false` disables it. Either value makes the channel server-managed.                                                                        | Unset; follows supplied configuration   |
+| `DISCORD_MODE`                  | `gateway` connects to Discord's Gateway for messages and reactions.                                                                                                | `gateway` for environment-managed setup |
+| `DISCORD_BOT_TOKEN`             | The bot token from your Discord application.                                                                                                                       | Empty                                   |
+| `DISCORD_APPLICATION_ID`        | The Discord application ID, which is also the bot's user ID.                                                                                                       | Empty                                   |
+| `DISCORD_ALLOWED_USER_ID`       | The only Discord user ID Nod answers.                                                                                                                              | Empty                                   |
+| `DISCORD_ALLOWED_GUILD_ID`      | Optional server ID. Without it, Nod answers only direct messages. With it, Nod also answers in that server.                                                        | Empty                                   |
 
 For QR setup, use **Channels** to scan the code. The `linked` mode does not use the Meta access token, app secret, business phone number ID or webhook token. The saved device keys stay encrypted in the database. See [WhatsApp setup](/use/channels/#set-up-a-channel).
 
 The smallest Telegram configuration needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USER_ID`; it uses polling.
+
+The smallest Discord configuration needs `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID` and `DISCORD_ALLOWED_USER_ID`. Discord delivers messages over the Gateway, so no public callback address is needed. Turn on the Message Content intent in the Discord Developer Portal, and give the bot the permissions to read and send messages, add reactions and attach files. See [Discord setup](/use/channels/#set-up-a-channel).
 
 ### Telegram webhooks
 

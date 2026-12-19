@@ -84,7 +84,7 @@ type AnalyticsEvents = {
   answer_choices_selected: { multiple: boolean; option_count: number; selected_count: number };
   phone_offer_viewed: { path: 'chat' | 'form'; trigger?: 'schedule' | 'first_answer' };
   phone_offer_answered: {
-    choice: 'telegram' | 'whatsapp' | 'not_now';
+    choice: 'telegram' | 'whatsapp' | 'discord' | 'not_now';
     path: 'chat' | 'form';
     trigger?: 'schedule' | 'first_answer';
   };
@@ -296,7 +296,7 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   },
   phone_offer_viewed: { path: ['chat', 'form'], trigger: ['schedule', 'first_answer'] },
   phone_offer_answered: {
-    choice: ['telegram', 'whatsapp', 'not_now'],
+    choice: ['telegram', 'whatsapp', 'discord', 'not_now'],
     path: ['chat', 'form'],
     trigger: ['schedule', 'first_answer'],
   },
