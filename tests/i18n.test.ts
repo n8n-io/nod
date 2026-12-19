@@ -20,9 +20,28 @@ function flatten(value: unknown, prefix = ''): Map<string, string> {
   return leaves;
 }
 
+function countPounds(node: unknown): number {
+  if (Array.isArray(node)) {
+    let total = 0;
+    for (const child of node) total += countPounds(child);
+    return total;
+  }
+  if (!node || typeof node !== 'object') return 0;
+  const entry = node as Record<string, unknown>;
+  let total = entry.type === 'pound' ? 1 : 0;
+  for (const child of Object.values(entry)) total += countPounds(child);
+  return total;
+}
+
 function collect(
   node: unknown,
-  out: { args: Set<string>; tags: Set<string>; plurals: Map<string, Set<string>>; pounds: number },
+  out: {
+    args: Set<string>;
+    tags: Set<string>;
+    plurals: Map<string, Set<string>>;
+    casePounds: Map<string, number>;
+    pounds: number;
+  },
 ): void {
   if (Array.isArray(node)) {
     for (const child of node) collect(child, out);
@@ -34,8 +53,11 @@ function collect(
   if (typeof entry.tag === 'string') out.tags.add(entry.tag);
   if (typeof entry.pluralType === 'string' && typeof entry.value === 'string') {
     const cases = out.plurals.get(entry.value) ?? new Set<string>();
-    for (const option of Object.keys((entry.options ?? {}) as Record<string, unknown>))
-      cases.add(option);
+    for (const [name, option] of Object.entries((entry.options ?? {}) as Record<string, unknown>)) {
+      cases.add(name);
+      const key = `${entry.value}\u0000${name}`;
+      out.casePounds.set(key, (out.casePounds.get(key) ?? 0) + countPounds(option));
+    }
     out.plurals.set(entry.value, cases);
   }
   if (entry.type === 'pound') out.pounds++;
@@ -49,6 +71,7 @@ function messageArguments(locale: string, message: string) {
     args: new Set<string>(),
     tags: new Set<string>(),
     plurals: new Map<string, Set<string>>(),
+    casePounds: new Map<string, number>(),
     pounds: 0,
   };
   collect(ast, out);
@@ -99,11 +122,6 @@ test('translations keep exactly the placeholders of English', () => {
           [...source.tags].sort(),
           `${code}/${namespace}:${key} changes the rich-text tags of English`,
         );
-        assert.equal(
-          target.pounds,
-          source.pounds,
-          `${code}/${namespace}:${key} changes the number of plural # marks`,
-        );
         assert.deepEqual(
           [...target.plurals.keys()].sort(),
           [...source.plurals.keys()].sort(),
@@ -112,11 +130,20 @@ test('translations keep exactly the placeholders of English', () => {
         for (const [argument, sourceCases] of source.plurals) {
           const targetCases = target.plurals.get(argument)!;
           assert.ok(sourceCases.has('other') && targetCases.has('other'));
-          for (const used of targetCases)
+          const sourceOtherPounds = source.casePounds.get(`${argument}\u0000other`) ?? 0;
+          for (const pluralCase of targetCases) {
             assert.ok(
-              used === 'other' || used.startsWith('=') || observed.has(used),
-              `${code}/${namespace}:${key} uses plural case ${used}, which ${code} does not have`,
+              pluralCase === 'other' || pluralCase.startsWith('=') || observed.has(pluralCase),
+              `${code}/${namespace}:${key} uses plural case ${pluralCase}, which ${code} does not have`,
             );
+            const expected =
+              source.casePounds.get(`${argument}\u0000${pluralCase}`) ?? sourceOtherPounds;
+            assert.equal(
+              target.casePounds.get(`${argument}\u0000${pluralCase}`) ?? 0,
+              expected,
+              `${code}/${namespace}:${key} changes the # marks of plural case ${pluralCase}`,
+            );
+          }
         }
       }
     }
@@ -133,10 +160,21 @@ test('every catalog message parses and every value is non-empty', () => {
 });
 
 test('the language registry answers code, direction and browser detection', () => {
-  assert.ok(isLanguageCode('en'));
-  assert.ok(isLanguageCode('fr'));
-  assert.ok(isLanguageCode('nl'));
-  assert.ok(isLanguageCode('he'));
+  for (const [code, name, dir] of [
+    ['de', 'Deutsch', 'ltr'],
+    ['en', 'English', 'ltr'],
+    ['es', 'Español', 'ltr'],
+    ['fr', 'Français', 'ltr'],
+    ['he', 'עברית', 'rtl'],
+    ['it', 'Italiano', 'ltr'],
+    ['nl', 'Nederlands', 'ltr'],
+    ['pl', 'Polski', 'ltr'],
+    ['pt', 'Português', 'ltr'],
+  ] as const) {
+    assert.ok(isLanguageCode(code));
+    assert.equal(languageDir(code), dir);
+    assert.equal(languages[code].name, name);
+  }
   assert.ok(!isLanguageCode('xx'));
   assert.ok(!isLanguageCode(42));
   assert.equal(fallbackLanguage, 'en');
@@ -146,15 +184,12 @@ test('the language registry answers code, direction and browser detection', () =
   assert.equal(languageDir('xx'), 'ltr');
   assert.equal(languageDir(null), 'ltr');
   assert.equal(resolveLanguage(['fr-FR', 'fr', 'en']), 'fr');
-  assert.equal(resolveLanguage(['de', 'fr']), 'fr');
-  assert.equal(resolveLanguage(['fr', 'de']), 'fr');
+  assert.equal(resolveLanguage(['tr', 'fr']), 'fr');
+  assert.equal(resolveLanguage(['fr', 'tr']), 'fr');
   assert.equal(resolveLanguage(['he-IL']), 'he');
   assert.equal(resolveLanguage(['nl-BE']), 'nl');
+  assert.equal(resolveLanguage(['pt-PT']), 'pt');
   assert.equal(resolveLanguage([]), null);
-  assert.equal(languages.en.name, 'English');
-  assert.equal(languages.fr.name, 'Français');
-  assert.equal(languages.nl.name, 'Nederlands');
-  assert.equal(languages.he.name, 'עברית');
 });
 
 test('preferences accept only registered interface languages', async () => {
