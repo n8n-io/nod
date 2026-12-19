@@ -1,8 +1,12 @@
+import bgResources from './bg';
 import csResources from './cs';
+import daResources from './da';
 import deResources from './de';
 import elResources from './el';
 import enResources from './en';
 import esResources from './es';
+import etResources from './et';
+import fiResources from './fi';
 import frResources from './fr';
 import heResources from './he';
 import huResources from './hu';
@@ -12,9 +16,28 @@ import plResources from './pl';
 import ptResources from './pt';
 import roResources from './ro';
 import skResources from './sk';
+import svResources from './sv';
 
 export type LanguageCode =
-  'cs' | 'de' | 'el' | 'en' | 'es' | 'fr' | 'he' | 'hu' | 'it' | 'nl' | 'pl' | 'pt' | 'ro' | 'sk';
+  | 'bg'
+  | 'cs'
+  | 'da'
+  | 'de'
+  | 'el'
+  | 'en'
+  | 'es'
+  | 'et'
+  | 'fi'
+  | 'fr'
+  | 'he'
+  | 'hu'
+  | 'it'
+  | 'nl'
+  | 'pl'
+  | 'pt'
+  | 'ro'
+  | 'sk'
+  | 'sv';
 export type LanguageDirection = 'ltr' | 'rtl';
 
 export interface Language {
@@ -26,11 +49,15 @@ export interface Language {
 export const fallbackLanguage: LanguageCode = 'en';
 
 export const languages: Record<LanguageCode, Language> = {
+  bg: { code: 'bg', name: 'Български', dir: 'ltr' },
   cs: { code: 'cs', name: 'Čeština', dir: 'ltr' },
+  da: { code: 'da', name: 'Dansk', dir: 'ltr' },
   de: { code: 'de', name: 'Deutsch', dir: 'ltr' },
   el: { code: 'el', name: 'Ελληνικά', dir: 'ltr' },
   en: { code: 'en', name: 'English', dir: 'ltr' },
   es: { code: 'es', name: 'Español', dir: 'ltr' },
+  et: { code: 'et', name: 'Eesti', dir: 'ltr' },
+  fi: { code: 'fi', name: 'Suomi', dir: 'ltr' },
   fr: { code: 'fr', name: 'Français', dir: 'ltr' },
   he: { code: 'he', name: 'עברית', dir: 'rtl' },
   hu: { code: 'hu', name: 'Magyar', dir: 'ltr' },
@@ -40,14 +67,19 @@ export const languages: Record<LanguageCode, Language> = {
   pt: { code: 'pt', name: 'Português', dir: 'ltr' },
   ro: { code: 'ro', name: 'Română', dir: 'ltr' },
   sk: { code: 'sk', name: 'Slovenčina', dir: 'ltr' },
+  sv: { code: 'sv', name: 'Svenska', dir: 'ltr' },
 };
 
 export const translations: Record<LanguageCode, Record<string, object>> = {
+  bg: bgResources,
   cs: csResources,
+  da: daResources,
   de: deResources,
   el: elResources,
   en: enResources,
   es: esResources,
+  et: etResources,
+  fi: fiResources,
   fr: frResources,
   he: heResources,
   hu: huResources,
@@ -57,6 +89,7 @@ export const translations: Record<LanguageCode, Record<string, object>> = {
   pt: ptResources,
   ro: roResources,
   sk: skResources,
+  sv: svResources,
 };
 
 export function isLanguageCode(value: unknown): value is LanguageCode {
