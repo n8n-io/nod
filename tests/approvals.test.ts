@@ -245,6 +245,11 @@ test('schedule confirmations show the checked name and timing, never the instruc
       cron: '0 8,12,16 * * 1-5',
       expected: 'Every weekday at 08:00, 12:00 and 16:00',
     },
+    {
+      kind: 'recurring',
+      cron: '0 9 * * 1,3,5',
+      expected: 'Every Monday, Wednesday and Friday at 09:00',
+    },
     { kind: 'recurring', cron: '7 11 2,9 * *', expected: 'Custom timing: 7 11 2,9 * *' },
     ...[29, 30, 31].map((day) => ({
       kind: 'recurring',
