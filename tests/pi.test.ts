@@ -17223,3 +17223,19 @@ test(
     );
   },
 );
+
+test('skill library reads bundled text resources and refuses escapes and binaries', async () => {
+  const { createSkillLibrary } = await import('../src/providers/pi/skills.ts');
+  const { coreSkills } = await import('../src/runtime/prompt.ts');
+  const library = createSkillLibrary(join(process.cwd(), 'src/runtime/skills'), coreSkills);
+  assert.ok(
+    library.catalog.some((skill) => skill.name === 'feature-video'),
+    'feature-video is in the skill catalog',
+  );
+  const guide = library.read('feature-video', 'SKILL.md');
+  assert.match(guide.content, /feature-video/i);
+  const capture = library.read('feature-video', 'scripts/capture.mjs');
+  assert.match(capture.content, /baseUrl/);
+  assert.throws(() => library.read('feature-video', '../nod/SKILL.md'));
+  assert.throws(() => library.read('feature-video', 'assets/collage.jpg'));
+});

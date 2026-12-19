@@ -11,11 +11,28 @@ export function createSkillLibrary(
     realpathSync(path),
   );
   if (!roots.length) throw new Error('At least one skill directory is required.');
+  const readableSkillExtensions = [
+    '.md',
+    '.mjs',
+    '.js',
+    '.ts',
+    '.json',
+    '.html',
+    '.css',
+    '.sh',
+    '.svg',
+    '.txt',
+  ];
   const checkedPath = (base: string, file: string) => {
     const path = realpathSync(resolve(base, file));
-    if (!path.startsWith(base + sep) || !path.endsWith('.md'))
-      throw new Error('The skill file must be a Markdown file inside its skill directory.');
-    if (!statSync(path).isFile()) throw new Error('The skill file must be a regular file.');
+    if (
+      !path.startsWith(base + sep) ||
+      !readableSkillExtensions.some((extension) => path.endsWith(extension))
+    )
+      throw new Error('The skill file must be a text file inside its skill directory.');
+    const info = statSync(path);
+    if (!info.isFile()) throw new Error('The skill file must be a regular file.');
+    if (info.size > 512 * 1024) throw new Error('The skill file is too large.');
     return path;
   };
   const skillPaths = roots.flatMap((root, index) =>

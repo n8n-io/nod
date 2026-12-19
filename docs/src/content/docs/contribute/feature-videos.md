@@ -33,14 +33,14 @@ You need:
 
 ## Make a video with a coding agent
 
-The repository includes an agent skill, `feature-video`, in `.claude/skills/feature-video`. It holds the full instructions, the templates and the scripts.
+The repository includes an agent skill, `feature-video`, in `src/runtime/skills/feature-video`, bundled with Nod so the in-product agent can use the same workflow. It holds the full instructions, the templates and the scripts. Capture can run against a checkout with Vite, or against a running Nod instance by setting `baseUrl` in the capture plan.
 
 1. Open the repository in Claude Code, on your feature branch.
 2. Ask for the video, for example `/feature-video for the Run now button on schedules`.
 3. Watch the result. Check that every screen is your feature as it ships, and that every claim is true.
 4. Drag the MP4 into the **Summary** of your pull request description.
 
-Other coding agents can follow the same instructions. Point yours at `.claude/skills/feature-video/SKILL.md`.
+Other coding agents can follow the same instructions. Point yours at `src/runtime/skills/feature-video/SKILL.md` (also reachable through the `.claude/skills/feature-video` pointer).
 
 You don't have to remember to ask for a feature video. The repository's agent instructions tell a coding agent to offer one before it opens a pull request for a feature you can see. It makes that video only when you say yes. Individual fix, refactor, and docs PRs need no video.
 
