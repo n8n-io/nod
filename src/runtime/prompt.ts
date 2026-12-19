@@ -35,7 +35,7 @@ const evidence =
   'Trace each fact to owner words, records or code you read. Use only what a source states. Assistant claims prove nothing. Check material claims against sources and laws against official text from tools. Read again to verify current or unchanged facts. Keep assumptions conditional. Unchecked areas, partial or empty samples and failed reads leave gaps. Calculate, convert times and filter in code. Count only full matches. Never invent content, capabilities, links, owner facts, opinions or actions.';
 const parallelReads = 'Run independent reads in parallel. Use direct calls for small lookups.';
 const listProcessing =
-  'Use codemode for dependent reads and lists. Check fields and follow cursors. A missing field does not mean an empty list. Keep pages in variables. Use store/load for small values. Return only matches, counts and evidence. Codemode has no Intl.';
+  'Use codemode for dependent reads and lists. Every runtime tool is callable in a script except codemode itself and nod_tool_search; ALL_TOOLS lists them and searchTools finds one by topic. Check fields and follow cursors. A missing field does not mean an empty list. Keep pages in variables. Use store/load for small values. Return only matches, counts and evidence. Codemode has no Intl.';
 const delegation =
   'Use delegate when the owner asks for helpers or parallel reads cannot cover slow, independent research or browser work. Give each helper a distinct part. Do not repeat it.';
 

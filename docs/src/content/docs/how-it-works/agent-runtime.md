@@ -198,7 +198,7 @@ Tool definitions live in [`src/runtime/tools.ts`](https://github.com/n8n-io/nod/
 | `flights`                                                           | Searches Google Flights from the server and returns options that `send_message` can show by ID. Reading the `travel` guide loads it.                          |
 | `mcp__<server>__<tool>`                                             | One tool for each tool of a connected MCP server, such as `mcp__n8n__validate_workflow`. Each call runs like `apps`, after the trust check.                   |
 | `tool_search`                                                       | Finds connected MCP server tools by meaning and loads the matches for the next model call.                                                                    |
-| `codemode`                                                          | Runs a model-written script that calls workspace, web and connected MCP server tools.                                                                         |
+| `codemode`                                                          | Runs a model-written script that calls every other runtime tool, except `nod_tool_search`.                                                                    |
 
 The `pi-web-access` extension runs in the server process with the server's permissions, but has no direct access to workspace files and never uses the server's own logins, such as a GitHub CLI session. Its connections go only to public addresses, checked when each connection opens, IP addresses included. Nod drops any proxy, whether the model names it or the settings file sets it. Its settings live in `NOD_DATA_ROOT/pi/web-search.json`.
 
@@ -243,7 +243,9 @@ Pi's `codemode` tool runs model-written JavaScript in a QuickJS sandbox with no 
 
 Nod uses a direct call for a small lookup. When `codemode` is available, the prompt tells Pi to fetch lists inside a script, check the fields and follow the page links for the requested scope. The script keeps large pages in variables. It can use `store` and `load` to share small values such as IDs or counts between calls. It returns the relevant records, counts or calculations. A missing field does not show that a list is empty.
 
-- Scripts can call the workspace, `pi-web-access`, connected MCP and normal Nod tools. Independent calls can run in parallel. Scripts have no separate model API.
+- Scripts can call every runtime tool: the workspace tools, `pi-web-access`, connected MCP and Nod tools, the browser, apps, memory, skills, flights and artifacts. Independent calls can run in parallel. Scripts have no separate model API.
+- Two tools stay out of a script's scope. `codemode` itself is excluded because a script cannot start another script. `nod_tool_search` is excluded because it changes the next model request's tool declarations, not the running script's scope, and every tool it can load is already callable from the script.
+- Nod also keeps Pi's unused `find`, `grep`, `ls` and `powershell` tools out of the session. They would run outside the workspace, and the workspace `bash` tool covers them.
 - Each nested call passes the same turn guard, account checks, order and trust check as a direct call. If a check asks you first, later calls cannot act and the question goes to chat.
 - Nested calls return text. Use a direct tool call when the model needs an image, such as a browser screenshot.
 - Calls inside a script stay raw so the script can parse them. Codemode's output is wrapped when it returns.

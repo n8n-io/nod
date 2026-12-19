@@ -1178,6 +1178,7 @@ test('codemode app calls keep untrusted output and stop after an approval', asyn
       const directory = await mkdtemp(join(tmpdir(), 'nod-script-app-'));
       t.after(() => rm(directory, { recursive: true, force: true }));
       const calls: string[] = [];
+      const nested: boolean[] = [];
       const requests: string[] = [];
       const code =
         mode === 'parallel'
@@ -1248,9 +1249,10 @@ test('codemode app calls keep untrusted output and stop after an approval', asyn
         ...context(directory),
         turnId: randomUUID(),
         prompt: 'Read the synthetic items.',
-        integration: async (action, _args, _signal, admit) => {
+        integration: async (action, _args, _signal, admit, nestedCall) => {
           await admit?.(action !== 'SYNTHETIC_READ', action === 'SYNTHETIC_READ');
           calls.push(action);
+          nested.push(Boolean(nestedCall));
           if (action === 'SYNTHETIC_SEND')
             return { [appConfirmation]: 'Synthetic approval question.' };
           return {
@@ -1268,6 +1270,10 @@ test('codemode app calls keep untrusted output and stop after an approval', asyn
               ? ['SYNTHETIC_READ', 'SYNTHETIC_SEND']
               : ['SYNTHETIC_READ'],
       );
+      assert.deepEqual(
+        nested,
+        calls.map(() => mode !== 'parallel-read'),
+      );
       assert.equal(result.status, held ? 'waiting_user' : 'succeeded');
       if (held) assert.equal(result.waitingFor, 'approval');
       else {
@@ -1283,6 +1289,74 @@ test('codemode app calls keep untrusted output and stop after an approval', asyn
         assert.match(text, /Synthetic source text/);
       }
     });
+});
+
+test('a codemode script reads a workspace file and cannot call codemode or tool search', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-script-scope-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { workspace, root } = await hostSandbox(t);
+  await writeFile(join(root, 'workspace', 'synthetic.txt'), 'Synthetic workspace text.');
+  const requests: string[] = [];
+  let round = 0;
+  const runtime = createAgentRuntime({
+    agent: createPiAgent({
+      provider: 'openai',
+      apiKey: 'fixture-key',
+      sessionRoot: join(directory, 'sessions'),
+      createSession: async (options) => {
+        const result = await createAgentSession(options);
+        result.session.agent.streamFunction = (_model, request) => {
+          requests.push(JSON.stringify(request.messages));
+          const step = round++;
+          const scripts = [
+            'return await tools.read({ path: "synthetic.txt" });',
+            'const out = []; for (const name of ["codemode", "nod_tool_search"]) { try { await tools[name]({}); out.push(name + ": ran"); } catch (error) { out.push(name + ": " + String(error)); } } return out.join(" | ");',
+          ];
+          const script = scripts[step];
+          const message = fauxAssistantMessage(
+            script === undefined
+              ? 'Checked the synthetic scope.'
+              : [
+                  {
+                    type: 'toolCall' as const,
+                    id: `scope-${step}`,
+                    name: 'codemode',
+                    arguments: { code: script },
+                  },
+                ],
+            { stopReason: script === undefined ? 'stop' : 'toolUse' },
+          );
+          const stream = createAssistantMessageEventStream();
+          stream.push({ type: 'start', partial: message });
+          stream.push({ type: 'done', reason: script === undefined ? 'stop' : 'toolUse', message });
+          return stream;
+        };
+        return result;
+      },
+    }),
+    computer: fakeComputer(),
+    workspace: fakeWorkspace({ open: () => workspace }),
+  });
+  t.after(() => runtime.dispose());
+  const result = await runtime.runTurn({
+    ...context(directory),
+    turnId: randomUUID(),
+    prompt: 'Read the synthetic file and check the script scope.',
+  });
+  assert.equal(result.status, 'succeeded');
+  const toolTexts = requests.map((request) =>
+    JSON.parse(request)
+      .filter((message: { role: string }) => message.role === 'toolResult')
+      .flatMap((message: { content: Array<{ type: string; text?: string }> }) =>
+        message.content.flatMap((part) => (part.type === 'text' ? [part.text!] : [])),
+      )
+      .join('\n'),
+  );
+  assert.ok(toolTexts.some((text) => text.includes('Synthetic workspace text.')));
+  const scope = toolTexts.find((text) => text.includes('codemode:'))!;
+  assert.match(scope, /codemode: TypeError: tools\.codemode does not exist/);
+  assert.match(scope, /nod_tool_search: TypeError: tools\.nod_tool_search does not exist/);
+  assert.doesNotMatch(scope, /: ran/);
 });
 
 test('a codemode script parses a large app result that a direct call only previews', async (t) => {
@@ -13975,6 +14049,73 @@ test('the memory model reply is read whole when a skill body holds its own code 
   });
   const reply = await curator.curate({ task: 'skill', instructions: '', input: {} });
   assert.deepEqual(reply, { skill: { description: 'Use when building', body } });
+});
+
+test('codemode reaches every registered runtime tool except codemode and tool search', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-scope-'));
+  let sdk: Awaited<ReturnType<typeof createAgentSession>>['session'] | undefined;
+  const agent = createPiAgent({
+    provider: 'openai',
+    apiKey: 'fixture-key',
+    sessionRoot: directory,
+    createSession: async (options) => {
+      const result = await createAgentSession(options);
+      sdk = result.session;
+      return result;
+    },
+  });
+  try {
+    const opened = await agent.open({
+      ...fakeExecution(randomUUID(), randomUUID()),
+      ...sandbox,
+      systemPrompt: 'Fixture',
+      tools: [
+        {
+          name: 'synthetic_eager',
+          description: 'Eager synthetic tool',
+          parameters: { type: 'object', properties: {} },
+          eager: true,
+          execute: async () => ({ content: [] }),
+        },
+        {
+          name: 'synthetic_script',
+          description: 'Synthetic script tool',
+          parameters: { type: 'object', properties: {} },
+          execute: async () => ({ content: [] }),
+        },
+        {
+          name: 'synthetic_mcp',
+          description: 'Synthetic MCP tool',
+          parameters: { type: 'object', properties: {} },
+          deferred: { namespace: 'synthetic', description: 'Synthetic server' },
+          execute: async () => ({ content: [] }),
+        },
+      ],
+      shouldStop: () => false,
+      onEvent: () => {},
+    });
+    const all = sdk!.getAllTools();
+    const callable = new Set(sdk!.getCallableToolNames());
+    const outside = new Set(['codemode', 'nod_tool_search']);
+    for (const tool of all) {
+      if (outside.has(tool.name)) assert.equal(callable.has(tool.name), false, tool.name);
+      else
+        assert.equal(callable.has(tool.name), true, `${tool.name} must be callable from codemode`);
+    }
+    assert.deepEqual(
+      all
+        .filter((tool) => ['find', 'grep', 'ls', 'powershell'].includes(tool.name))
+        .map((tool) => tool.name),
+      [],
+    );
+    assert.equal(all.find((tool) => tool.name === 'synthetic_eager')?.exposure, 'direct');
+    assert.equal(all.find((tool) => tool.name === 'synthetic_script')?.exposure, 'codemode');
+    assert.equal(all.find((tool) => tool.name === 'synthetic_mcp')?.exposure, 'deferred');
+    await opened.dispose();
+  } finally {
+    await agent.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('restricted Pi sessions load no sandbox, web, or code tools', async () => {

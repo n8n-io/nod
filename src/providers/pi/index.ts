@@ -962,6 +962,23 @@ export function createPiAgent(options: {
         'nod_tool_search',
         ...['apps', 'send_message'].filter((name) => byName.has(name)),
       ];
+      const nodNamespace = {
+        name: 'nod',
+        description: 'Nod tools for apps, browsers, files, memory and tasks.',
+      };
+      const scope = (tool: AgentTool): Pick<ToolDefinition, 'exposure' | 'namespace'> => {
+        if (tool.deferred || budget.compact)
+          return {
+            exposure: 'deferred',
+            namespace: tool.deferred
+              ? { name: tool.deferred.namespace, description: tool.deferred.description }
+              : nodNamespace,
+          };
+        if (input.restricted || tool.eager) return { exposure: 'direct' };
+        return { exposure: 'codemode', namespace: nodNamespace };
+      };
+      const scriptOnly = (exposure: ToolDefinition['exposure']) =>
+        exposure === 'deferred' || exposure === 'codemode';
       const tools: ToolDefinition[] = [
         ...sandboxTools.map((definition): ToolDefinition => ({
           ...definition,
@@ -1002,17 +1019,7 @@ export function createPiAgent(options: {
           label: tool.name.replaceAll('_', ' '),
           description: tool.description,
           parameters: parameters(tool),
-          ...((!input.restricted && !tool.eager) || tool.deferred || budget.compact
-            ? {
-                exposure: 'deferred' as const,
-                namespace: tool.deferred
-                  ? { name: tool.deferred.namespace, description: tool.deferred.description }
-                  : {
-                      name: 'nod',
-                      description: 'Nod tools for apps, browsers, files, memory and tasks.',
-                    },
-              }
-            : { exposure: 'direct' as const }),
+          ...scope(tool),
           prepareArguments:
             tool.name === 'send_message' || tool.name === 'ask_user'
               ? (args) =>
@@ -1314,7 +1321,7 @@ export function createPiAgent(options: {
               ...registered.definition,
               ...((!input.restricted || budget.compact) &&
               !['nod_tool_search', 'codemode'].includes(name)
-                ? { exposure: 'deferred' as const, namespace: { name: web ? 'web' : 'workspace' } }
+                ? { exposure: 'codemode' as const, namespace: { name: web ? 'web' : 'workspace' } }
                 : {}),
               ...(web
                 ? {
@@ -1435,13 +1442,13 @@ export function createPiAgent(options: {
       );
       const directTools = [
         ...tools
-          .filter((tool) => budget.compact || tool.exposure !== 'deferred' || loaded.has(tool.name))
+          .filter((tool) => budget.compact || !scriptOnly(tool.exposure) || loaded.has(tool.name))
           .map((tool) => tool.name),
         ...extensions.extensions.flatMap((extension) =>
           [...extension.tools.entries()]
             .filter(
               ([name, tool]) =>
-                budget.compact || tool.definition.exposure !== 'deferred' || loaded.has(name),
+                budget.compact || !scriptOnly(tool.definition.exposure) || loaded.has(name),
             )
             .map(([name]) => name),
         ),
@@ -1459,6 +1466,7 @@ export function createPiAgent(options: {
         thinkingLevel,
         tools: directTools.map((name) => `+${name}`),
         customTools: tools,
+        excludeTools: ['find', 'grep', 'ls', 'powershell'],
         noTools: 'builtin',
         resourceLoader: resources(systemPrompt, extensions),
         sessionManager: manager,
@@ -1737,7 +1745,9 @@ export function createPiAgent(options: {
           const calls = event.message.content.filter((part) => part.type === 'toolCall');
           activate(
             calls.flatMap(({ name }) =>
-              definitions.get(name)?.exposure === 'deferred' ? [name] : [],
+              ['deferred', 'codemode'].includes(definitions.get(name)?.exposure ?? '')
+                ? [name]
+                : [],
             ),
           );
           const overflow = isContextOverflow(event.message, model.contextWindow);
