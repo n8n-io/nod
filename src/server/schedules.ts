@@ -146,7 +146,7 @@ export interface ScheduleDependencies {
   stopConsumer?: (id: string) => Promise<void>;
   enqueueTurn: typeof enqueueTurn;
   ownerChannel?(client: PoolClient): Promise<string>;
-  channelPaired?(): Promise<boolean>;
+  channelPaired?(): boolean | null;
   refresh(): void;
   clearBrowser?(id: string): Promise<void>;
   retireScheduleConfirmations?(client: PoolClient, id: string, waitForSend: boolean): Promise<void>;
@@ -533,8 +533,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     missed: Date[] = [],
   ) {
     const channel = row.botId ? 'web' : ((await dependencies.ownerChannel?.(client)) ?? 'web');
-    const noticed =
-      channel === 'web' && (Boolean(row.botId) || !(await dependencies.channelPaired?.()));
+    const paired = channel === 'web' && !row.botId ? dependencies.channelPaired?.() : false;
+    const noticed = channel === 'web' && (paired === null ? null : !paired);
     const turnId = await enqueueTurn(
       `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message (or ask_user when blocked on a necessary question), even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question, and otherwise reply with NO_REPLY.${note}`,
       {
@@ -853,7 +853,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         ADD COLUMN IF NOT EXISTS notice_shown boolean NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS model_failed boolean NOT NULL DEFAULT false;
       ALTER TABLE schedule_runs ALTER COLUMN notice_shown SET DEFAULT false;
-      ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS delivery_noticed boolean NOT NULL DEFAULT true;
+      ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS delivery_noticed boolean DEFAULT true;
       ALTER TABLE schedule_runs ALTER COLUMN delivery_noticed SET DEFAULT false;
       ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS baseline_observation jsonb,
         ADD COLUMN IF NOT EXISTS observation jsonb, ADD COLUMN IF NOT EXISTS observed_at timestamptz;

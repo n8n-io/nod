@@ -677,8 +677,8 @@ test(
 );
 
 test(
-  'a schedule run due while channels start goes to the paired channel the owner last used',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 40_000 },
+  'a schedule run due while channels start goes to the paired channel the owner last used, and a web run is marked for a notice',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 55_000 },
   async (t) => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
     const schema = 'test_channel_route_' + suffix;
@@ -694,7 +694,7 @@ test(
     });
     await admin.query('CREATE SCHEMA ' + schema);
     const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
-      timeoutMs: 35_000,
+      timeoutMs: 50_000,
       env: {
         ...serviceEnvironment(),
         DOTENV_CONFIG_PATH: '/dev/null',
@@ -764,11 +764,24 @@ test(
           release();
           application = await opening;
           let rows = [];
-          for (let attempt = 0; attempt < 250 && !rows.length; attempt++) {
+          for (let attempt = 0; attempt < 1250 && !rows.length; attempt++) {
             rows = (await scheduled()).rows;
             if (!rows.length) await delay(20);
           }
           assert.deepEqual(rows, [{ channel: 'telegram:synthetic-paired' }]);
+          await query("UPDATE channel_inbox SET sender_id='999999'");
+          const webId = randomUUID();
+          await query("INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,enabled) VALUES($1,$2,'Synthetic web brief','Send the synthetic brief.','0 8 * * *','UTC',false)", [webId, ownerId]);
+          const { accessCookie, accessKey } = await import(repo + '/src/server/access.ts');
+          const { dataRoot, port } = await import(repo + '/src/server/config.ts');
+          const started = await application.app.inject({
+            method: 'POST',
+            url: '/api/schedules/' + webId + '/run',
+            headers: { host: 'localhost:' + port, origin: 'http://localhost:' + port, cookie: accessCookie(port) + '=' + (await accessKey(dataRoot)) },
+            payload: { requestId: randomUUID(), expectedRevision: 0 },
+          });
+          assert.equal(started.statusCode, 200, started.body);
+          assert.deepEqual((await query('SELECT t.channel,r.delivery_noticed FROM schedule_runs r JOIN turns t ON t.id=r.turn_id WHERE r.schedule_id=$1', [webId])).rows, [{ channel: 'web', delivery_noticed: false }]);
         } finally {
           release();
           application ??= await opening;

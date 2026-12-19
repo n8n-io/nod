@@ -284,9 +284,8 @@ export function createOwnerChannelRoute(waitMs = 20_000) {
       if (!settled) await Promise.race([started, sleep(waitMs, undefined, { ref: false })]);
       return (await route?.ownerChannel(client)) ?? 'web';
     },
-    async paired() {
-      if (!settled) await Promise.race([started, sleep(waitMs, undefined, { ref: false })]);
-      return route?.paired() ?? false;
+    paired() {
+      return settled ? (route?.paired() ?? false) : null;
     },
   };
 }
@@ -1887,6 +1886,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       ).rowCount,
     );
     if (!scheduleRunsReady) return false;
+    await pool.query(
+      'UPDATE schedule_runs SET delivery_noticed=$2 WHERE owner_id=$1 AND delivery_noticed IS NULL',
+      [ownerId, !pairedChannels().length],
+    );
     const { rows } = await pool.query<{
       id: string;
       title: string;
