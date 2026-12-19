@@ -792,6 +792,7 @@ export function createAgentRuntime(dependencies: {
               [
                 'memory_read',
                 'memory_find',
+                'user_model_read',
                 'history_search',
                 'notification_preferences_get',
               ].includes(String((params as { action?: unknown })?.action)));
@@ -1232,7 +1233,7 @@ export function createAgentRuntime(dependencies: {
             const { name, execute } = tool;
             const description =
               context.proactivity && name === 'memory'
-                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
+                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, user_model_read {}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
                 : tool.description;
             const parameters =
               context.proactivity && name === 'memory'
@@ -1242,6 +1243,7 @@ export function createAgentRuntime(dependencies: {
                         [
                           'memory_read',
                           'memory_find',
+                          'user_model_read',
                           'history_search',
                           'notification_preferences_get',
                         ].map((action) => Type.Literal(action)),

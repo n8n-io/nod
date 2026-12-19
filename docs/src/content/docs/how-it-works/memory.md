@@ -125,6 +125,15 @@ A note that repeats an existing one adds the new message as evidence to it, and 
 A saved note never authorizes an action. For `memory_learn`, the sensitive-topic rule is a model instruction: the memory model saves sensitive topics only when they're turned on or the owner explicitly asks it to remember them, and the server checks the cited messages, not the topic.
 :::
 
+## The owner model
+
+Next to the notes, memory keeps a compact model of the owner: identity basics, stable preferences, recurring people, active projects and communication style. It is at most 2,000 characters.
+
+- **In the prompt.** A digest of at most 400 characters is part of the owner context, on one line starting `ownerModel:`, before the note index. It is context, never permission.
+- **Maintenance.** The hourly reflect job returns the full updated model with its memory operations, from the owner's messages and the current notes and model. It is written in the same version-checked save as those operations. A model over the limit or holding a secret is dropped and the previous one stays. It never includes sensitive topics unless **Include sensitive details** is on.
+- **Reading and changing it.** The `memory` tool has `user_model_read {}` and `user_model_update {text}`. The update replaces the whole text, needs work the owner started in chat or a task, and is saved as a memory change. It refuses passwords, codes, card numbers, login links and hidden instructions, like a note. Clearing memory clears it.
+- **Not a note.** It has no area or path, so it doesn't appear in the note list, the archive or the Markdown export. The owner reads and changes it in chat.
+
 ## Statuses
 
 Every entry has an origin: `stated`, `inferred` or `email`. Its status comes from the origin and the number of source messages.

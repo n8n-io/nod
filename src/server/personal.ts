@@ -337,6 +337,16 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       if (!memory) throw new Error('Memory is unavailable.');
       return memory.read(args);
     }
+    if (action === 'user_model_read') {
+      if (!memory) throw new Error('Memory is unavailable.');
+      return memory.profile();
+    }
+    if (action === 'user_model_update') {
+      if (!memory) throw new Error('Memory is unavailable.');
+      const result = await memory.updateProfile(args);
+      remembered('save', 'agent');
+      return result;
+    }
     if (action === 'memory_control') {
       if (!memory) throw new Error('Memory is unavailable.');
       const result = await memory.control(
