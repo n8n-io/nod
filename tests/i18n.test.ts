@@ -161,15 +161,20 @@ test('every catalog message parses and every value is non-empty', () => {
 
 test('the language registry answers code, direction and browser detection', () => {
   for (const [code, name, dir] of [
+    ['cs', 'Čeština', 'ltr'],
     ['de', 'Deutsch', 'ltr'],
+    ['el', 'Ελληνικά', 'ltr'],
     ['en', 'English', 'ltr'],
     ['es', 'Español', 'ltr'],
     ['fr', 'Français', 'ltr'],
     ['he', 'עברית', 'rtl'],
+    ['hu', 'Magyar', 'ltr'],
     ['it', 'Italiano', 'ltr'],
     ['nl', 'Nederlands', 'ltr'],
     ['pl', 'Polski', 'ltr'],
     ['pt', 'Português', 'ltr'],
+    ['ro', 'Română', 'ltr'],
+    ['sk', 'Slovenčina', 'ltr'],
   ] as const) {
     assert.ok(isLanguageCode(code));
     assert.equal(languageDir(code), dir);
