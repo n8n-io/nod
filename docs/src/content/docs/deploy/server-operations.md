@@ -34,23 +34,32 @@ Choose a new backup directory whose parent already exists:
 sh backup.sh /absolute/path/to/nod-backup-2026-10-23
 ```
 
+By default, `backup.sh` excludes `.env` so `NOD_VAULT_KEY`, `NOD_AUTH_TOKEN`, and `NOD_POSTGRES_PASSWORD` are not stored in plaintext beside `postgres.dump`. Keep a separate encrypted copy of `.env` in a password manager or secret store.
+
+Optional flags (or matching environment variables):
+
+- `--encrypt-passphrase-file /abs/path` (`NOD_BACKUP_PASSPHRASE_FILE`): encrypts the database dump and volume archives into `backup.tar.enc` with AES-256-CBC (PBKDF2, 600,000 iterations) and removes the unencrypted files.
+- `--keep N` (`NOD_BACKUP_KEEP`): prunes older completed Nod backup directories in the same parent directory after a successful backup, keeping the newest `N`.
+- `--include-env`: includes `.env` in the backup (use with `--encrypt-passphrase-file` if you want a single self-contained archive).
+
 The command stops the server, browser, and workspace while it copies data. It resumes only the services that were running beforehand, including if the backup fails.
 
-| Backup item              | What it preserves                                                                             |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `.env`                   | Server access token, Vault key, database password, and your environment settings.             |
-| `postgres.dump`          | A logical PostgreSQL backup of conversations, settings, schedules, and encrypted credentials. |
-| `server-data.tar.gz`     | Server state, transcripts, and local profile data.                                            |
-| `workspace-data.tar.gz`  | Files created in Nod's workspace.                                                             |
-| `workspace-tools.tar.gz` | Installed workspace tools and their files.                                                    |
-| `browser-data.tar.gz`    | Browser profiles and saved browser state.                                                     |
-| `source-commit`          | The bundle or source checkout revision to restore before starting Nod.                        |
-| `complete`               | The marker required by the restore command.                                                   |
+| Backup item              | What it preserves                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------- |
+| `postgres.dump`          | A logical PostgreSQL backup of conversations, settings, schedules, and encrypted credentials.   |
+| `server-data.tar.gz`     | Server state, transcripts, and local profile data.                                              |
+| `workspace-data.tar.gz`  | Files created in Nod's workspace.                                                               |
+| `workspace-tools.tar.gz` | Installed workspace tools and their files.                                                      |
+| `browser-data.tar.gz`    | Browser profiles and saved browser state.                                                       |
+| `backup.tar.enc`         | Encrypted archive replacing the files above when `--encrypt-passphrase-file` is used.           |
+| `.env`                   | Included only when `--include-env` is passed. Store separately in a password manager otherwise. |
+| `source-commit`          | The bundle or source checkout revision to restore before starting Nod.                          |
+| `complete`               | The marker required by the restore command.                                                     |
 
 The destination must not exist. The command creates private files and refuses a custom `DATABASE_URL`. For an external database, coordinate its backup with copies of the four data volumes while Nod is stopped.
 
-:::danger[The backup contains secrets]
-Store it encrypted and restrict who can read it. Without the original Vault key, the database cannot recover saved credentials.
+:::danger[Protect your backup and `.env` separately]
+Store `.env` (which holds `NOD_VAULT_KEY`) separately from the backup directory, and encrypt backups before copying them off the server. Without the original Vault key, the database cannot recover saved credentials.
 :::
 
 Copy the backup off the server. TLS certificates are not included; Caddy obtains new certificates when a restored HTTPS installation starts.
@@ -70,10 +79,10 @@ Keep the original installation until you have checked the restore. The restore c
    cd deployment/self-host
    ```
 
-2. Restore under a new Compose project name. Don't run `setup.sh` first: the backup supplies the original keys.
+2. Restore under a new Compose project name. Pass `--env-file` with your separately saved `.env` (omit `--env-file` only if the backup was created with `--include-env`), and `--decrypt-passphrase-file` if the backup is encrypted. Don't run `setup.sh` first: the restored `.env` supplies the original keys.
 
    ```sh title="Terminal"
-   sh restore.sh /absolute/path/to/nod-backup-2026-10-23 nod-restored
+   sh restore.sh --env-file /absolute/path/to/saved.env /absolute/path/to/nod-backup-2026-10-23 nod-restored
    ```
 
 3. Review the restored `.env`. Set the new public address if it changed. If the original server still runs on this machine, select another `PORT`.
