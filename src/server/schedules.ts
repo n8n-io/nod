@@ -146,6 +146,7 @@ export interface ScheduleDependencies {
   stopConsumer?: (id: string) => Promise<void>;
   enqueueTurn: typeof enqueueTurn;
   ownerChannel?(client: PoolClient): Promise<string>;
+  channelPaired?(): Promise<boolean>;
   refresh(): void;
   clearBrowser?(id: string): Promise<void>;
   retireScheduleConfirmations?(client: PoolClient, id: string, waitForSend: boolean): Promise<void>;
@@ -531,12 +532,15 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     note = '',
     missed: Date[] = [],
   ) {
+    const channel = row.botId ? 'web' : ((await dependencies.ownerChannel?.(client)) ?? 'web');
+    const noticed =
+      channel === 'web' && (Boolean(row.botId) || !(await dependencies.channelPaired?.()));
     const turnId = await enqueueTurn(
       `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message (or ask_user when blocked on a necessary question), even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question, and otherwise reply with NO_REPLY.${note}`,
       {
         sourceId: `schedule:${row.id}:${jobId}`,
         source: 'schedule',
-        channel: row.botId ? 'web' : ((await dependencies.ownerChannel?.(client)) ?? 'web'),
+        channel,
         background: true,
         botId: row.botId,
         client,
@@ -555,8 +559,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       ...missed.map((at) => ({ at: at.toISOString(), reason: 'stopped' as const })),
     ].slice(-skippedCountLimit);
     await client.query(
-      `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority,baseline_observation,skipped)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority,baseline_observation,skipped,delivery_noticed)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         randomUUID(),
         ownerId,
@@ -570,6 +574,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         row.authority ? JSON.stringify(row.authority) : null,
         row.baselineObservation ? JSON.stringify(row.baselineObservation) : null,
         JSON.stringify(skipped),
+        noticed,
       ],
     );
     return { turnId };

@@ -5015,7 +5015,10 @@ async function scheduledRunFixture(t: TestContext) {
   const { pool, threadId } = fixture;
   await pool.query('ALTER TABLE turns ADD COLUMN error text');
   const { createSchedules } = await import('../src/server/schedules.ts');
-  const schedulesFor = async (ownerChannel?: (client: pg.PoolClient) => Promise<string>) => {
+  const schedulesFor = async (
+    ownerChannel?: (client: pg.PoolClient) => Promise<string>,
+    channelPaired?: () => Promise<boolean>,
+  ) => {
     const schedules = createSchedules({
       pool,
       ownerId: 'local-development',
@@ -5029,6 +5032,7 @@ async function scheduledRunFixture(t: TestContext) {
         return turnId;
       }) as never,
       ...(ownerChannel ? { ownerChannel } : {}),
+      ...(channelPaired ? { channelPaired } : {}),
       refresh() {},
     });
     await schedules.initialize({ workers: false });
@@ -5041,6 +5045,7 @@ async function scheduledRunFixture(t: TestContext) {
     schedules: Awaited<ReturnType<typeof schedulesFor>>,
     title: string,
     brief: string,
+    status = 'succeeded',
   ) => {
     const scheduleId = randomUUID();
     await pool.query(
@@ -5056,7 +5061,7 @@ async function scheduledRunFixture(t: TestContext) {
     assert.equal(response.statusCode, 200, response.body);
     const { turnId } = response.json() as { turnId: string };
     await fixture.reply(turnId, brief, randomUUID(), 1);
-    await pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [turnId]);
+    await pool.query('UPDATE turns SET status=$2 WHERE id=$1', [turnId, status]);
     const [history] = (await schedules.history({ scheduleId })).runs;
     return { scheduleId, turnId, history: history! };
   };
@@ -5087,7 +5092,7 @@ test(
     try {
       receive('111', 'owner-wrote', 'private-chat-4688', 'Synthetic private request');
       await channels.drain();
-      const schedules = await schedulesFor(channels.ownerChannel);
+      const schedules = await schedulesFor(channels.ownerChannel, async () => channels.paired());
       const { scheduleId, turnId } = await run(
         schedules,
         'Synthetic morning brief',
@@ -5133,10 +5138,10 @@ test(
 );
 
 test(
-  'a scheduled run queued before channels start reaches the paired channel, and a web run is shown as not routed',
+  'a web scheduled run is shown as not routed and told in chat only when a channel was paired as it ran',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
   async (t) => {
-    const { pool, posts, receive, create, schedulesFor, run, notices } =
+    const { pool, posts, receive, create, transport, schedulesFor, run, notices } =
       await scheduledRunFixture(t);
     const { createOwnerChannelRoute } = await import('../src/server/channels.ts');
     const first = await create();
@@ -5147,7 +5152,7 @@ test(
       await first.close();
     }
     const route = createOwnerChannelRoute();
-    const early = await schedulesFor(route.ownerChannel);
+    const early = await schedulesFor(route.ownerChannel, route.paired);
     const queued = run(early, 'Synthetic startup brief', 'Synthetic startup result');
     await sleep(50);
     const channels = await create();
@@ -5159,7 +5164,11 @@ test(
           .channel,
         /^telegram:/,
       );
-      const web = await run(await schedulesFor(), 'Synthetic web brief', 'Synthetic web result');
+      const web = await run(
+        await schedulesFor(undefined, async () => true),
+        'Synthetic web brief',
+        'Synthetic web result',
+      );
       await channels.drain();
       assert.deepEqual(
         posts.map((post) => post.text),
@@ -5179,6 +5188,29 @@ test(
       ]);
       await channels.drain();
       assert.equal((await notices()).length, 1);
+      const sender = transport.channels[0]!;
+      sender.allowedSenderIds = [];
+      const unpaired = await schedulesFor(route.ownerChannel, route.paired);
+      await run(unpaired, 'Synthetic unpaired brief', 'Synthetic unpaired result');
+      const running = await run(
+        await schedulesFor(undefined, async () => true),
+        'Synthetic running brief',
+        'Synthetic running result',
+        'running',
+      );
+      await channels.drain();
+      sender.allowedSenderIds = ['111', '222'];
+      await channels.drain();
+      assert.equal((await notices()).length, 1);
+      await pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [running.turnId]);
+      await channels.drain();
+      assert.deepEqual((await notices()).slice(1), [
+        '“Synthetic running brief” ran, but its result didn’t reach Telegram. It’s here in Nod.',
+      ]);
+      assert.deepEqual(
+        posts.map((post) => post.text),
+        ['Synthetic startup result'],
+      );
     } finally {
       await channels.close();
     }

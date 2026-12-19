@@ -1335,6 +1335,7 @@ async function initializeApplication(
     enqueueTurn,
     refresh,
     ownerChannel: ownerChannelRoute.ownerChannel,
+    channelPaired: ownerChannelRoute.paired,
     firstBrief: {
       connected: async () =>
         (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
