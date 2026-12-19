@@ -347,12 +347,7 @@ button.choice-card-row[data-readonly] {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.action-card-cut {
-  margin: 8px 0 0;
-  color: var(--color-text-tertiary);
-  font-size: 13px;
-  line-height: 20px;
-}
+.action-card-cut,
 .approval-reason {
   margin: 8px 0 0;
   color: var(--color-text-tertiary);

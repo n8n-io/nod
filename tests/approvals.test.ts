@@ -2349,9 +2349,35 @@ test(
         );
         assert.deepEqual(
           await asked(() => {
-            throw new ModelServiceError(canary, canary, 429, canary);
+            throw Object.assign(new ModelServiceError(canary, canary, 429, canary), {
+              code: 'decision_http',
+            });
           }),
-          { reason: 'check_failed', trustCheck: { errorClass: 'ModelServiceError', status: 429 } },
+          {
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'ModelServiceError', status: 429, code: 'decision_http' },
+          },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw new DOMException(canary, 'TimeoutError');
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'TimeoutError' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(canary), { code: canary });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error('The decision service could not complete the check.'), {
+              code: 'decision_json',
+              status: 200,
+            });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'decision_json' } },
         );
         assert.deepEqual(
           await asked(() => {

@@ -61,29 +61,6 @@ export type TrustCheck =
   | { errorClass: TrustErrorClass; status?: number; code?: TrustFailureCode }
   | { rejection: TrustRejection };
 
-export function askText(reason: AskReason, check?: TrustCheck) {
-  if (reason === 'check_failed') {
-    const failure = check && 'errorClass' in check ? check : undefined;
-    const detail = failure
-      ? ` (${[
-          failure.errorClass,
-          ...(failure.status ? [`HTTP ${failure.status}`] : []),
-          ...(failure.code ? [failure.code] : []),
-        ].join(', ')})`
-      : '';
-    return `Nod asked because the action check failed${detail}.`;
-  }
-  if (reason === 'answer_rejected') {
-    const detail = check && 'rejection' in check ? ` (${check.rejection})` : '';
-    return `Nod asked because the action check gave no usable answer${detail}.`;
-  }
-  if (reason === 'rule') return 'Nod asked because one of your rules asks first.';
-  if (reason === 'background')
-    return 'Nod asked because your notification rule doesn’t cover this.';
-  if (reason === 'schedule') return 'Nod asked because the schedule doesn’t cover this.';
-  return 'Nod asked because your messages and rules don’t cover this.';
-}
-
 export interface TrustAction {
   label: string;
   target?: string;

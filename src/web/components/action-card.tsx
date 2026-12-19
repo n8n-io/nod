@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalState, MessageApproval } from '../../shared/contracts';
-import { askText } from '../../shared/trust';
+import type { AskReason } from '../../shared/trust';
 import { errorMessage } from '../lib/api';
 import { ChoiceBadge, ChoiceCopy } from './choice';
 import { AlertCircle, ArrowDown, Check, LoaderCircle, X } from '../ui/common-icons';
@@ -71,9 +71,33 @@ export function ApprovalFields({
   );
 }
 
-function ApprovalReason({ approval }: { approval: MessageApproval }) {
-  if (!approval.reason) return null;
-  return <p className="approval-reason">{askText(approval.reason, approval.trustCheck)}</p>;
+const uncovered = 'Your notification rule or the schedule doesn’t cover this';
+const askTexts: Record<AskReason, string> = {
+  unrequested: 'Your messages and rules don’t cover this',
+  rule: 'One of your rules asks first',
+  background: uncovered,
+  schedule: uncovered,
+  check_failed: 'The action check failed',
+  answer_rejected: 'The action check gave no usable answer',
+};
+
+function ApprovalReason({
+  approval: { reason, trustCheck: check },
+}: {
+  approval: MessageApproval;
+}) {
+  if (!reason) return null;
+  const detail =
+    check &&
+    ('rejection' in check
+      ? [check.rejection]
+      : [check.errorClass, check.status && `HTTP ${check.status}`, check.code].filter(Boolean));
+  return (
+    <p className="approval-reason">
+      {askTexts[reason]}
+      {detail?.length ? ` (${detail.join(', ')})` : ''}
+    </p>
+  );
 }
 
 type Answer = (approved: boolean, label: string) => Promise<boolean | 'unavailable'>;

@@ -65,7 +65,7 @@ function checkFailure(error: unknown): TrustCheck {
       : trustFailureCodes.find((code): code is TrustFailureCode => code === value.code);
   return {
     errorClass,
-    ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599
+    ...(typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599
       ? { status }
       : {}),
     ...(code ? { code } : {}),
