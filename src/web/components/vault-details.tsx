@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Copy, Eye, EyeOff } from '../ui/icons';
 import type {
   VaultEntry,
@@ -67,6 +68,7 @@ export function VaultDetails({
   onDeleted(id: string): void;
   children?: React.ReactNode | ((details: VaultEntryDetails) => React.ReactNode);
 }) {
+  const { t } = useTranslation('vault');
   const [details, setDetails] = useState<VaultEntryDetails | null>(null);
   const [detailsError, setDetailsError] = useState(false);
   const [secrets, setSecrets] = useState<Partial<Record<VaultSecretName, string>>>({});
@@ -95,13 +97,12 @@ export function VaultDetails({
   const actionGeneration = useRef(0);
   const isCard = entry.kind === 'card';
   const unreadable = 'unreadable' in entry && entry.unreadable === true;
-  const item = isCard ? 'card' : 'login';
   const identityName =
     details?.kind === 'login'
-      ? (details.identifierLabel ?? 'Username or email')
+      ? (details.identifierLabel ?? t('usernameOrEmail'))
       : isCard
-        ? 'Cardholder name'
-        : 'Username or email';
+        ? t('cardholder')
+        : t('usernameOrEmail');
 
   function cancelAction() {
     actionGeneration.current += 1;
@@ -202,7 +203,7 @@ export function VaultDetails({
   useSettingsDraft(`vault-edit-${entry.id}`, {
     changes:
       editing && dirty && details
-        ? [{ label: 'Vault', before: details.label, after: 'Unsaved edits' }]
+        ? [{ label: t('vault'), before: details.label, after: t('unsavedEdits') }]
         : [],
     busy: saving,
     save: persist,
@@ -225,7 +226,7 @@ export function VaultDetails({
     const data = new FormData(form);
     const expiry = isCard ? parseCardExpiry(data.get('expiry')) : null;
     if (isCard && !expiry) {
-      setError('Enter an expiry date as MM / YYYY.');
+      setError(t('expiryHint'));
       editForm.current?.querySelector<HTMLInputElement>('input[name="expiry"]')?.focus();
       return false;
     }
@@ -294,7 +295,7 @@ export function VaultDetails({
       setFormRevision((value) => value + 1);
       setDirty(false);
       setEditing(false);
-      setNotice(isCard ? 'Card updated.' : 'Login updated.');
+      setNotice(isCard ? t('updatedCard') : t('updatedLogin'));
       onSaved(updated.kind === 'card' ? updated : { ...updated, username });
       return true;
     } catch (error) {
@@ -303,8 +304,8 @@ export function VaultDetails({
           error instanceof ApiError
             ? error.message
             : isCard
-              ? 'This card could not be updated. Try again.'
-              : 'This login could not be updated. Try again.',
+              ? t('updateCardError')
+              : t('updateLoginError'),
         );
       return false;
     } finally {
@@ -337,7 +338,7 @@ export function VaultDetails({
       setDetails(null);
       onDeleted(entry.id);
     } catch {
-      if (current()) setError(`This ${item} could not be deleted. Try again.`);
+      if (current()) setError(isCard ? t('deleteCardError') : t('deleteLoginError'));
     } finally {
       if (current()) {
         saveRequest.current = null;
@@ -357,7 +358,7 @@ export function VaultDetails({
       generation === actionGeneration.current &&
       !request.signal.aborted &&
       !document.hidden;
-    const secretLabel = name === 'cardNumber' ? 'card number' : 'password';
+    const secretLabel = name === 'cardNumber' ? t('cardNumber') : t('password');
     setBusy({ action, name });
     setError('');
     setNotice('');
@@ -383,19 +384,17 @@ export function VaultDetails({
         value = '';
         await copying;
         if (current())
-          setNotice(
-            action === 'identity'
-              ? `${identityName} copied.`
-              : `${secretLabel[0].toUpperCase()}${secretLabel.slice(1)} copied.`,
-          );
+          setNotice(t('copiedName', { name: action === 'identity' ? identityName : secretLabel }));
       }
     } catch {
       if (current()) {
         setSecrets({});
         setError(
           action === 'show'
-            ? `The ${secretLabel} could not be shown. Try again.`
-            : 'Could not copy to the clipboard. Try again.',
+            ? name === 'cardNumber'
+              ? t('showCardNumberError')
+              : t('showPasswordError')
+            : t('copyError'),
         );
       }
     } finally {
@@ -414,7 +413,7 @@ export function VaultDetails({
         {value === undefined ? (
           editableValue(
             name,
-            <span className="vault-password-mask" aria-label={`${label} hidden`}>
+            <span className="vault-password-mask" aria-label={t('secretHidden', { name: label })}>
               {mask}
             </span>,
           )
@@ -426,7 +425,11 @@ export function VaultDetails({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={`${value === undefined ? 'Show' : 'Hide'} ${label.toLowerCase()}`}
+            aria-label={
+              value === undefined
+                ? t('showName', { name: label.toLowerCase() })
+                : t('hideName', { name: label.toLowerCase() })
+            }
             aria-pressed={value !== undefined}
             disabled={saving || (value === undefined && busy !== null)}
             onClick={() =>
@@ -467,7 +470,16 @@ export function VaultDetails({
   }
 
   function editableValue(field: string, value: React.ReactNode) {
-    const label = `Edit ${field === 'label' ? 'name' : field === 'username' ? identityName.toLowerCase() : field === 'authenticatorKey' ? 'authenticator key' : field}`;
+    const label = t('editField', {
+      field:
+        field === 'label'
+          ? t('fieldName')
+          : field === 'username'
+            ? identityName.toLowerCase()
+            : field === 'authenticatorKey'
+              ? t('fieldAuthenticator')
+              : field,
+    });
     return (
       <button
         type="button"
@@ -484,13 +496,13 @@ export function VaultDetails({
 
   const host = entry.kind === 'login' ? originLabel(entry.origin) : '';
   const name = details?.label ?? entry.label;
-  const removal = `Nod will remove “${name}”${host ? ` for ${host}` : ''} from your vault. You cannot undo this.`;
+  const removal = host ? t('removalHost', { name, host }) : t('removal', { name });
   const copyButton = (label: string, onClick: () => void) => (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      aria-label={`Copy ${label.toLowerCase()}`}
+      aria-label={t('copyName', { name: label.toLowerCase() })}
       disabled={saving || busy !== null}
       onClick={onClick}
     >
@@ -521,10 +533,10 @@ export function VaultDetails({
                 disabled={saving}
                 onClick={discardChanges}
               >
-                Cancel
+                {t('cancel')}
               </Button>
               <Button type="submit" size="sm" form={formId} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('saving') : t('save')}
               </Button>
             </>
           ) : (
@@ -536,7 +548,7 @@ export function VaultDetails({
               disabled={!details || saving}
               onClick={() => startEditing()}
             >
-              Edit
+              {t('edit')}
             </Button>
           )}
         </div>
@@ -560,18 +572,16 @@ export function VaultDetails({
         detailsError ? (
           <div className="vault-inset-note">
             <Notice>
-              {unreadable
-                ? 'The current Vault key can’t open this login. Restore the key or delete it.'
-                : `This ${item} could not be opened. Try again.`}
+              {unreadable ? t('unreadable') : isCard ? t('openCardError') : t('openLoginError')}
             </Notice>
             {!unreadable && (
               <Button variant="outline" onClick={() => void loadDetails()}>
-                Try again
+                {t('tryAgain')}
               </Button>
             )}
           </div>
         ) : (
-          <Loading label={`Opening ${item}…`} />
+          <Loading label={isCard ? t('openCardLabel') : t('openLoginLabel')} />
         )
       ) : editing ? (
         <form
@@ -598,30 +608,33 @@ export function VaultDetails({
           {details.kind === 'card' ? (
             <>
               {field(
-                'Card number',
-                secretControls('cardNumber', 'Card number', `•••• ${details.last4}`),
+                t('cardNumber'),
+                secretControls('cardNumber', t('cardNumber'), `•••• ${details.last4}`),
               )}
               {field(
-                'Expiry date',
+                t('expiryDate'),
                 editableValue('expiry', formatCardExpiry(details.expiryMonth, details.expiryYear)),
               )}
             </>
           ) : (
             <>
               {field(
-                'Password',
+                t('password'),
                 details.hasPassword === false
-                  ? editableValue('password', <span className="vault-secret-empty">Not saved</span>)
-                  : secretControls('password', 'Password', '••••••••'),
+                  ? editableValue(
+                      'password',
+                      <span className="vault-secret-empty">{t('notSaved')}</span>,
+                    )
+                  : secretControls('password', t('password'), '••••••••'),
               )}
               {field(
-                'Authenticator',
+                t('authenticator'),
                 editableValue(
                   'authenticatorKey',
                   details.hasAuthenticator ? (
-                    'Saved'
+                    t('saved')
                   ) : (
-                    <span className="vault-secret-empty">Not saved</span>
+                    <span className="vault-secret-empty">{t('notSaved')}</span>
                   ),
                 ),
               )}
@@ -645,7 +658,7 @@ export function VaultDetails({
             setDeleting(true);
           }}
         >
-          Delete {item}
+          {isCard ? t('deleteCard') : t('deleteLogin')}
         </button>
       )}
       <AlertDialog
@@ -662,7 +675,7 @@ export function VaultDetails({
           initialFocus={() => footer.current?.querySelector<HTMLButtonElement>('button') ?? true}
           finalFocus={false}
         >
-          <DialogTitle>Delete this {item}?</DialogTitle>
+          <DialogTitle>{isCard ? t('deleteThisCard') : t('deleteThisLogin')}</DialogTitle>
           <DialogDescription>{removal}</DialogDescription>
           {error && <Notice>{error}</Notice>}
           <div ref={footer} className="vault-confirm-actions">
@@ -677,7 +690,7 @@ export function VaultDetails({
               Cancel
             </Button>
             <Button variant="destructive" disabled={saving} onClick={() => void remove()}>
-              {saving ? 'Deleting…' : `Delete ${item}`}
+              {saving ? t('deleteBusy') : isCard ? t('deleteCard') : t('deleteLogin')}
             </Button>
           </div>
         </DialogContent>
