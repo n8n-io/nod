@@ -459,10 +459,19 @@ export function BotNav({
                         </span>
                         {bot.status === 'working' && <span className="sr-only">Working</span>}
                         {bot.status === 'needs_you' && <span className="sr-only">Needs you</span>}
-                        {isUnread && (
-                          <span className="bot-dot" style={dotColor(bot.avatar)}>
-                            <span className="sr-only">Unread</span>
+                        {bot.status === 'needs_you' ? (
+                          <span className="bot-ask" style={dotColor(bot.avatar)} aria-hidden="true">
+                            <svg viewBox="0 0 16 16">
+                              <path d="M6 5.6a2 2 0 0 1 3.9.6c0 1.3-1.9 1.8-1.9 2.8" />
+                              <circle cx="8" cy="11.5" r="0.4" />
+                            </svg>
                           </span>
+                        ) : (
+                          isUnread && (
+                            <span className="bot-dot" style={dotColor(bot.avatar)}>
+                              <span className="sr-only">Unread</span>
+                            </span>
+                          )
                         )}
                       </a>
                     </Tooltip>
