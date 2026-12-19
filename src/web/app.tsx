@@ -201,9 +201,9 @@ function AuthenticatedApp({
   }, [onboarding, path]);
   const [settingsRequest, setSettingsRequest] = useState(0);
   const settingsTab: AccountTab =
-    settingsSections.find((section) => section.path === path)?.label ?? 'General';
+    settingsSections.find((section) => section.path === path)?.id ?? 'general';
   const settingsPath = (tab: AccountTab) =>
-    settingsSections.find((section) => section.label === tab)?.path ?? '/settings';
+    settingsSections.find((section) => section.id === tab)?.path ?? '/settings';
   const openSettings = (tab: AccountTab, trigger?: HTMLElement) => {
     const current = window.location.pathname;
     if (!isSettingsPage(current) && current !== '/memory')
@@ -223,7 +223,7 @@ function AuthenticatedApp({
     if (!destination) return;
     if (isSettingsPage(destination))
       openSettings(
-        settingsSections.find((section) => section.path === destination)?.label ?? 'General',
+        settingsSections.find((section) => section.path === destination)?.id ?? 'general',
         trigger,
       );
     else {
@@ -234,7 +234,7 @@ function AuthenticatedApp({
   useEffect(
     () =>
       subscribeDesktopSettings((section) =>
-        openSettings(section === 'models' ? 'Models' : 'General'),
+        openSettings(section === 'models' ? 'models' : 'general'),
       ),
     [],
   );
@@ -309,7 +309,7 @@ function AuthenticatedApp({
       )
         return;
       event.preventDefault();
-      if (!settingsOpen) openSettings('General');
+      if (!settingsOpen) openSettings('general');
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
@@ -395,7 +395,7 @@ function AuthenticatedApp({
             account={account}
             initialFocusMessageId={browserNotificationTarget}
             onFocusMessageHandled={() => setBrowserNotificationTarget(undefined)}
-            onReturnToMemory={memorySource ? () => openSettings('Memory') : undefined}
+            onReturnToMemory={memorySource ? () => openSettings('memory') : undefined}
             settings={
               (settingsMounted || settingsOpen) && (
                 <AccountSettings

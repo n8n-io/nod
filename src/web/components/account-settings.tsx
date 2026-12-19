@@ -76,7 +76,7 @@ export function AccountSettings({
   const native = useDesktopSettings(desktop && open);
   const { drafts, register } = useSettingsDrafts();
   const selected =
-    settingsSections.find((section) => section.label === initialTab) ?? settingsSections[0];
+    settingsSections.find((section) => section.id === initialTab) ?? settingsSections[0];
   const section = selected.id;
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -360,7 +360,7 @@ export function AccountSettings({
                         : undefined
                     }
                     onOpenSkills={() => {
-                      onSection('Skills');
+                      onSection('skills');
                       setSkillImport((count) => count + 1);
                     }}
                   />
