@@ -310,7 +310,7 @@ Pi gets the full owner context when a session starts and when the context change
 
 Pi leaves the owner context out of a summary. If the summary removes it from the session, Nod adds the current copy after the summary.
 
-For providers that accept a prompt cache key, Nod uses one random key for the owner's running agent. A reset starts a new conversation. It does not send messages from the old conversation. The provider can reuse identical instructions and tool definitions at a lower cost. A different agent or a restart gets a new key. See [the Pi provider](https://github.com/n8n-io/nod/blob/main/src/providers/pi/index.ts).
+For providers that accept a prompt cache key, Nod derives one key per owner using a secret stored in the installation's data directory. The same owner keeps the key across restarts and chat resets. A reset starts a new conversation without sending earlier messages. The provider can reuse a matching prefix while it is still cached. Different owners and installations get different keys. See [the Pi provider](https://github.com/n8n-io/nod/blob/main/src/providers/pi/index.ts).
 
 ### Scheduled turn caching
 

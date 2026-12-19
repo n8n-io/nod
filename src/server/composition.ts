@@ -740,6 +740,7 @@ export function createDefaultAdapters(
       resolveLight: (choice) => models.resolveClassification(false, choice),
       provider,
       model,
+      ownerId,
       sessionRoot: join(dataRoot, 'sessions'),
       configRoot: join(dataRoot, 'pi'),
       traces,

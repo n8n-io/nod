@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { neutralised } from '../../shared/untrusted.ts';
@@ -64,6 +64,8 @@ import {
   startRequest,
 } from './checkpoint.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
+import { logRepeatedFailure } from '../../ports/failure-log.ts';
+import { localKey } from '../../shared/local-key.ts';
 import { createPiUsageTracker, piUsageMetrics, usageId } from './usage.ts';
 import { agentModels } from '../../shared/model-defaults.ts';
 import { lighterEffort, modelPricingSignature, type ModelSelection } from '../../shared/models.ts';
@@ -247,8 +249,7 @@ function configureWebAccess(root: string) {
 
 type ModelUsage = { input?: number; output?: number; cost?: { total?: number } };
 
-function ownerPromptCache() {
-  const key = randomUUID();
+function ownerPromptCache(key: string | undefined) {
   return (pi: ExtensionAPI) => {
     pi.on('before_provider_request', ({ payload }) => {
       const request = payload as { prompt_cache_key?: unknown } | null;
@@ -636,12 +637,13 @@ export function createPiAgent(options: {
   model?: string;
   apiKey?: string;
   sessionRoot: string;
+  ownerId?: string;
   configRoot?: string;
   createSession?: typeof createAgentSession;
   traces?: ModelTraces;
 }): Agent {
   configureWebAccess(options.configRoot ?? join(tmpdir(), 'nod-pi'));
-  const promptCache = ownerPromptCache();
+  let promptCacheKey: string | undefined = options.ownerId ? undefined : randomUUID();
   const catalogs = new WeakMap<object, ReturnType<typeof schemaCache>>();
   const parameters = (tool: AgentTool) => {
     if (!tool.deferred) return tool.parameters as ToolDefinition['parameters'];
@@ -711,6 +713,16 @@ export function createPiAgent(options: {
       const directory = resolve(options.sessionRoot, threadIdentity(sessionId));
       await warming.get(directory)?.();
       await mkdir(directory, { recursive: true, mode: 0o700 });
+      if (options.ownerId && !promptCacheKey) {
+        try {
+          const secret = await localKey(options.sessionRoot, '.prompt-cache-key');
+          promptCacheKey = createHmac('sha256', Buffer.from(secret, 'base64url'))
+            .update(options.ownerId)
+            .digest('base64url');
+        } catch (error) {
+          logRepeatedFailure('prompt_cache_key_unavailable', options.sessionRoot, error);
+        }
+      }
       const traces = options.traces;
       const runtimeOptions: Parameters<typeof createPiModelRuntime>[1] = {
         automatic: input.automatic,
@@ -1140,7 +1152,7 @@ export function createPiAgent(options: {
           (pi) => recentImages(pi, model.contextWindow >= 131_072),
           (pi) => systemContext(pi, ephemeral),
           audioContext(manager, readsNativeAudio(model) && Boolean(input.readAudio)),
-          promptCache,
+          ownerPromptCache(promptCacheKey),
           ...(keepCache || scheduleCache
             ? [
                 stableRequestCache(
