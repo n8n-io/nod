@@ -1928,6 +1928,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         return true;
       }, pool);
       if (!posted) continue;
+      options.refresh?.();
       logFailure(
         'schedule_result_not_delivered',
         {
@@ -1941,7 +1942,6 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         },
       );
     }
-    options.refresh?.();
     return false;
   }
 
