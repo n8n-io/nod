@@ -449,6 +449,7 @@ export interface Preferences {
   rules: string;
   timeZone: string | null;
   locale: string | null;
+  language: string | null;
   hourCycle: HourCycle;
   quietHoursEnabled: boolean;
   quietStart: string;
