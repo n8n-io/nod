@@ -1135,6 +1135,12 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     const bytes = Buffer.alloc(16 * 1024 * 1024 + 13);
     for (let i = 0; i < bytes.length; i++) bytes[i] = i % 256;
     await workspace.writeArtifact('fixture', 'nested/file.bin', bytes);
+    const beforeSize = launches;
+    assert.equal(
+      await workspace.artifactSize!('fixture', 'nested/file.bin', bytes.length),
+      bytes.length,
+    );
+    assert.equal(launches, beforeSize + 1);
     assert.equal((await lstat(join(f.directory, 'nested'))).mode & 0o777, 0o755);
     assert.equal((await lstat(join(f.directory, 'nested/file.bin'))).mode & 0o777, 0o644);
     assert.deepEqual(

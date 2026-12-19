@@ -236,6 +236,7 @@ export interface Workspace {
     maxBytes: number,
     purpose?: 'attachment' | 'publication',
   ): Promise<Uint8Array>;
+  artifactSize?(threadId: string, path: string, maxBytes: number): Promise<number>;
   open(input: {
     threadId: string;
     workspacePath: string;
