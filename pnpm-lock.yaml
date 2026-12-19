@@ -33,9 +33,9 @@ patchedDependencies:
   '@earendil-works/pi-coding-agent@1.7.0':
     hash: 3b2343baf641c3890d740612554cc9c8fb92850564f9999271a4781b89cb54b9
     path: patches/@earendil-works__pi-coding-agent@1.7.0.patch
-  '@whiskeysockets/baileys@7.0.0':
-    hash: cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50
-    path: patches/@whiskeysockets__baileys@7.0.0.patch
+  '@whiskeysockets/baileys@7.0.1':
+    hash: 8fe68d31b7b861b61d3e3caa0eea3887710c168351e1dfc0146aae16fd6dd988
+    path: patches/@whiskeysockets__baileys@7.0.1.patch
   libsignal@6.0.0:
     hash: c85a97bad5f112bb1fb62d6824af84561f086399ac2934b1e450eaad8a535447
     path: patches/libsignal@6.0.0.patch
@@ -108,8 +108,8 @@ importers:
         specifier: 0.2.1
         version: 0.2.1
       '@whiskeysockets/baileys':
-        specifier: 7.0.0
-        version: 7.0.0(patch_hash=cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50)(sharp@0.35.5(@types/node@24.19.2))
+        specifier: 7.0.1
+        version: 7.0.1(patch_hash=8fe68d31b7b861b61d3e3caa0eea3887710c168351e1dfc0146aae16fd6dd988)(sharp@0.35.5(@types/node@24.19.2))
       agent-browser:
         specifier: 0.43.0
         version: 0.43.0
@@ -1914,8 +1914,8 @@ packages:
   '@wasm-audio-decoders/ogg-vorbis@0.1.20':
     resolution: {integrity: sha512-zaQPasU5usRjUDXtXOHYED5tfkR4QMXd+EH3Nrz1+4+M5pCsdD+s9YxJqb0oqnTyRu/KUujOmu5Z/m/NT47vwg==}
 
-  '@whiskeysockets/baileys@7.0.0':
-    resolution: {integrity: sha512-Qk/xNFqThnHhoaJamfIfz68GGDs2xcO34fC6U/+puLR7z+3xQCOBVOI0SPQ+Kck2ulLO2kMyS3Z4ksilss2D0Q==}
+  '@whiskeysockets/baileys@7.0.1':
+    resolution: {integrity: sha512-/vQRGotMr9YprrKAYg3pBaGcWZIqhkiGP262aOOaRrsw22SrC/hCBXoBu3k6bCbKGi05FLqJcvqH6Ao0wymNZA==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       audio-decode: ^2.1.3
@@ -6020,7 +6020,7 @@ snapshots:
       '@wasm-audio-decoders/common': 9.0.7
       codec-parser: 2.5.0
 
-  '@whiskeysockets/baileys@7.0.0(patch_hash=cb1839e7bac5c2ef2628bf4047f4cdb60196ea8c58b66eaf9b30f1adaccf0b50)(sharp@0.35.5(@types/node@24.19.2))':
+  '@whiskeysockets/baileys@7.0.1(patch_hash=8fe68d31b7b861b61d3e3caa0eea3887710c168351e1dfc0146aae16fd6dd988)(sharp@0.35.5(@types/node@24.19.2))':
     dependencies:
       '@cacheable/node-cache': 1.7.6
       '@hapi/boom': 9.1.4
