@@ -26,6 +26,47 @@ const submitsScript = `function (enter) { const node = this.nodeType === 1 ? thi
 const blurScript = `(() => { const node = document.activeElement; if (node && node !== document.body && typeof node.blur === 'function') node.blur(); return ''; })()`;
 const armScript = (privateValue: boolean) =>
   `(() => { const node = ${active}; if (!node || node !== globalThis.__nodFocused) return ''; globalThis.__nodField = node; if (${privateValue}) (globalThis.__nodPrivateFields ??= new Set()).add(node); node.setAttribute('autocomplete', 'off'); if (node.tagName !== 'SELECT') { if (typeof node.select === 'function') node.select(); else document.execCommand('selectAll'); document.execCommand('delete'); } return node.tagName; })()`;
+const keyTargetScript = (target: string) =>
+  `(() => { const node = ${target}; const text = node && (node.isContentEditable || (!node.disabled && !node.readOnly && (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(node.type))))); if (!text || !node.isConnected || ${active} !== node) return false; const view = document.defaultView; globalThis.__nodKeyField = node; globalThis.__nodKeyUntil = Date.now() + 10000; globalThis.__nodKeyBefore = node.isContentEditable ? node.textContent : node.value; globalThis.__nodKeyInput = false; globalThis.__nodKeyLanded ??= (event) => { if (event.isTrusted) globalThis.__nodKeyInput = true; }; node.addEventListener('input', globalThis.__nodKeyLanded, true); if (!globalThis.__nodKeyGuard) { globalThis.__nodKeyGuard = (event) => { if (Date.now() < globalThis.__nodKeyUntil && ${active} !== globalThis.__nodKeyField) event.preventDefault(); }; view.addEventListener('beforeinput', globalThis.__nodKeyGuard, true); } return true; })()`;
+const keyLandedScript = `(() => { const node = globalThis.__nodKeyField; const value = node?.isContentEditable ? node.textContent : node?.value; return { landed: globalThis.__nodKeyInput === true || (Boolean(node?.isConnected) && value !== globalThis.__nodKeyBefore), held: Boolean(node?.isConnected) && ${active} === node, here: Boolean(${active}) }; })()`;
+const releaseKeysScript = `(() => { if (globalThis.__nodKeyGuard) document.defaultView.removeEventListener('beforeinput', globalThis.__nodKeyGuard, true); globalThis.__nodKeyField?.removeEventListener('input', globalThis.__nodKeyLanded, true); delete globalThis.__nodKeyGuard; delete globalThis.__nodKeyField; delete globalThis.__nodKeyBefore; return ''; })()`;
+const shiftedKeys = '~!@#$%^&*()_+{}|:"<>?';
+const unshiftedKeys = "`1234567890-=[]\\;',./";
+const keyCodes = new Map<string, [string, number]>([
+  ...[...'abcdefghijklmnopqrstuvwxyz'].map((letter): [string, [string, number]] => [
+    letter,
+    [`Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt(0)],
+  ]),
+  ...[...'0123456789'].map((digit): [string, [string, number]] => [
+    digit,
+    [`Digit${digit}`, digit.charCodeAt(0)],
+  ]),
+  ['`', ['Backquote', 192]],
+  ['-', ['Minus', 189]],
+  ['=', ['Equal', 187]],
+  ['[', ['BracketLeft', 219]],
+  [']', ['BracketRight', 221]],
+  ['\\', ['Backslash', 220]],
+  [';', ['Semicolon', 186]],
+  ["'", ['Quote', 222]],
+  [',', ['Comma', 188]],
+  ['.', ['Period', 190]],
+  ['/', ['Slash', 191]],
+  [' ', ['Space', 32]],
+]);
+const keyFor = (character: string) => {
+  const shifted = shiftedKeys.indexOf(character);
+  const base = shifted < 0 ? character.toLowerCase() : unshiftedKeys[shifted]!;
+  const known = keyCodes.get(base);
+  if (!known) return { key: character };
+  const [code, windowsVirtualKeyCode] = known;
+  return {
+    key: character,
+    code,
+    windowsVirtualKeyCode,
+    ...(base === character ? {} : { modifiers: 8 }),
+  };
+};
 const maskScript = (on: boolean, secrets: string[], allFields: boolean, snapshot: boolean) =>
   `(() => {
     globalThis.__nodMaskObserver?.disconnect();
@@ -131,6 +172,10 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
   const send = (method: string, params: object = {}, sessionId?: string, cleanup = false) =>
     new Promise<Record<string, unknown>>((resolve, reject) => {
       if (!cleanup) signal?.throwIfAborted();
+      if (socket.readyState !== WebSocket.OPEN) {
+        reject(new Error('The browser inspector closed.'));
+        return;
+      }
       const id = ++next;
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -240,6 +285,41 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
     )) as { result?: { value?: unknown }; exceptionDetails?: unknown };
     if (exceptionDetails) throw new Error('The page check failed.');
     return result?.value;
+  };
+  const typeInto = async (field: FocusedField, target: string, text: string) => {
+    const characters = Array.from(text);
+    const before = await documents();
+    try {
+      for (const [index, character] of characters.entries()) {
+        if ((await evaluate(field.session, field.context, keyTargetScript(target))) !== true)
+          return false;
+        const key = /\p{Cc}/u.test(character) ? undefined : keyFor(character);
+        if (key)
+          await send(
+            'Input.dispatchKeyEvent',
+            { ...key, type: 'keyDown', text: character },
+            field.session,
+          );
+        else await send('Input.insertText', { text: character }, field.session);
+        const after = (await evaluate(field.session, field.context, keyLandedScript).catch(
+          async (error: unknown) => {
+            if (index < characters.length - 1 || (await documents()) === before) throw error;
+            return { landed: true, here: false };
+          },
+        )) as { landed?: unknown; held?: unknown; here?: unknown } | undefined;
+        if (key && after?.here === true)
+          await send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' }, field.session);
+        if (after?.landed !== true && after?.held !== true) return false;
+      }
+      return true;
+    } finally {
+      await send(
+        'Runtime.evaluate',
+        { contextId: field.context, expression: releaseKeysScript },
+        field.session,
+        true,
+      ).catch(() => {});
+    }
   };
 
   const documents = async () =>
@@ -805,22 +885,38 @@ export async function openDevtools(url: string, targetId: string, signal?: Abort
       return String((await evaluate(field.session, field.context, armScript(privateValue))) ?? '');
     },
     async insert(field: FocusedField, text: string) {
-      return (
-        (await evaluate(
-          field.session,
-          field.context,
-          `(() => { const node = ${active}; if (!node || node !== globalThis.__nodField || node.tagName === 'SELECT') return false; for (const character of ${JSON.stringify(text)}) if (!node.isConnected || ${active} !== node || !document.execCommand('insertText', false, character)) return false; return true; })()`,
-        )) === true
-      );
+      return typeInto(field, 'globalThis.__nodField', text);
     },
     async code(field: FocusedField, selector: string, value: string) {
-      return (
-        (await evaluate(
-          field.session,
-          field.context,
-          `(() => { const active = ${active}; const nodes = ${selector.startsWith('@') ? '[active]' : `Array.from(document.querySelectorAll(${JSON.stringify(selector)}))`}; if (!active || active !== globalThis.__nodFocused || !nodes.includes(active) || !nodes.length || nodes.length > ${value.length}) return false; const values = nodes.length === 1 ? [${JSON.stringify(value)}] : Array.from(${JSON.stringify(value)}); if (nodes.length !== values.length) return false; for (let index = 0; index < nodes.length; index++) { const node = nodes[index]; (globalThis.__nodPrivateFields ??= new Set()).add(node); node.setAttribute('autocomplete', 'off'); node.focus(); if (${active} !== node) return false; if (typeof node.select === 'function') node.select(); else document.execCommand('selectAll'); document.execCommand('delete'); for (const character of values[index]) { if (${active} !== node || !document.execCommand('insertText', false, character)) return false; } } return true; })()`,
-        )) === true
+      const count = await evaluate(
+        field.session,
+        field.context,
+        `(() => { const active = ${active}; const nodes = ${selector.startsWith('@') ? '[active]' : `Array.from(document.querySelectorAll(${JSON.stringify(selector)}))`}; if (!active || active !== globalThis.__nodFocused || !nodes.includes(active) || !nodes.length || nodes.length > ${value.length}) return 0; globalThis.__nodCodeFields = nodes; return nodes.length; })()`,
       );
+      const values = count === 1 ? [value] : Array.from(value);
+      try {
+        if (!count || count !== values.length) return false;
+        for (const [index, text] of values.entries()) {
+          const node = `globalThis.__nodCodeFields[${index}]`;
+          if (
+            (await evaluate(
+              field.session,
+              field.context,
+              `(() => { const node = ${node}; (globalThis.__nodPrivateFields ??= new Set()).add(node); node.setAttribute('autocomplete', 'off'); node.focus(); if (${active} !== node) return false; if (typeof node.select === 'function') node.select(); else document.execCommand('selectAll'); document.execCommand('delete'); return true; })()`,
+            )) !== true ||
+            !(await typeInto(field, node, text))
+          )
+            return false;
+        }
+        return true;
+      } finally {
+        await send(
+          'Runtime.evaluate',
+          { contextId: field.context, expression: 'delete globalThis.__nodCodeFields' },
+          field.session,
+          true,
+        ).catch(() => {});
+      }
     },
     async choose(field: FocusedField, choices: string[]) {
       return (

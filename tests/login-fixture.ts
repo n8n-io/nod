@@ -28,14 +28,10 @@ class LoginPage {
     this.render();
   }
   render() {
-    this.dom.window.document.execCommand = (command: string, _ui?: boolean, value?: string) => {
+    this.dom.window.document.execCommand = (command: string) => {
       const node = this.dom.window.document.activeElement as HTMLInputElement;
       if (!node || !('value' in node)) return false;
       if (command === 'delete') node.value = '';
-      if (command === 'insertText') {
-        node.value += value ?? '';
-        node.dispatchEvent(new this.dom.window.Event('input', { bubbles: true }));
-      }
       return true;
     };
     this.dom.window.document.body.innerHTML = `<h1>Sign in ${this.stage}</h1><form><label>Account<input id="account"></label><button type="button" disabled>Next</button></form><input id="search" aria-label="Search"><div id="echo"></div>`;
@@ -151,6 +147,18 @@ export function stagedLoginBrowser() {
         },
         frameOf: {},
         values: new Map(),
+        type: (text) => {
+          const node = target.dom.window.document.activeElement as HTMLInputElement | null;
+          if (!node || !('value' in node)) return;
+          const event = new target.dom.window.InputEvent('beforeinput', {
+            bubbles: true,
+            cancelable: true,
+            data: text,
+          });
+          if (!node.dispatchEvent(event)) return;
+          node.value += text;
+          node.dispatchEvent(new target.dom.window.Event('input', { bubbles: true }));
+        },
         evaluate: (expression) => {
           const value = new Function(
             'document',
