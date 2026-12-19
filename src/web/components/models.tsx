@@ -76,7 +76,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { SearchPicker } from './search-picker';
 import { Tooltip } from './tooltip';
 import { useSettingsDraft } from './settings-drafts';
-import { desktopRuntimeAvailable } from '../lib/desktop';
+import { offersModelSignIn, type ModelsResponse } from '../../shared/models';
 import {
   AlertDialog,
   Button,
@@ -150,14 +150,6 @@ function serverSetting(provider: ModelProvider) {
   if (provider === 'compatible') return 'OPENAI_COMPATIBLE_BASE_URL';
   if (provider === 'bifrost') return 'BIFROST_BASE_URL';
   return modelProviderInfo[provider].env;
-}
-
-function offersSignIn(provider: ModelProvider) {
-  return (
-    provider === 'openai' ||
-    provider === 'openrouter' ||
-    (provider === 'anthropic' && desktopRuntimeAvailable())
-  );
 }
 
 export function ModelProviderLogo({
@@ -239,14 +231,16 @@ export function ModelKeyHelp({
   );
 }
 
-function providerDescription(provider: ModelProvider) {
+function providerDescription(provider: ModelProvider, plan: ModelsResponse['claudePlan']) {
   switch (provider) {
     case 'openai':
       return 'ChatGPT Plus or Pro plan, or an API key';
     case 'anthropic':
-      return offersSignIn('anthropic')
-        ? 'Claude Pro or Max plan through Claude Code, or an API key'
-        : 'Claude with an Anthropic API key';
+      return plan === 'server'
+        ? 'Use the Claude Pro or Max account signed in to Claude Code on the server, or an API key'
+        : plan
+          ? 'Claude Pro or Max plan through Claude Code, or an API key'
+          : 'Anthropic API key. Claude plans require local desktop mode or a server with Claude plan access enabled.';
     case 'google':
       return 'Gemini with an AI Studio key · Free tier available';
     case 'openrouter':
@@ -889,14 +883,14 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     (connection) => connection.status === 'connected' && connection.models.length > 0,
   );
   const listedProviders = modelProviders.filter((provider) =>
-    `${modelProviderNames[provider]} ${providerDescription(provider)} ${provider}`
+    `${modelProviderNames[provider]} ${providerDescription(provider, data.claudePlan)} ${provider}`
       .toLowerCase()
       .includes(providerSearch.trim().toLowerCase()),
   );
   function startConnection(provider: ModelProvider, connectionId?: string) {
     resetForm();
     setUrl(provider === 'compatible' ? localServerAddress : '');
-    setKeyForm(!offersSignIn(provider));
+    setKeyForm(!offersModelSignIn(provider, data.claudePlan));
     setPanel({ type: 'connect', provider, connectionId });
   }
   const manageRefreshShown =
@@ -1032,7 +1026,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     <ModelProviderLogo provider={provider} size={22} />
                     <span>
                       <strong>{modelProviderNames[provider]}</strong>
-                      <span>{providerDescription(provider)}</span>
+                      <span>{providerDescription(provider, data.claudePlan)}</span>
                     </span>
                     <Plus size={16} />
                   </button>
@@ -1231,9 +1225,9 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           )}
           {panel?.type === 'connect' && !flow.signIn && (
             <>
-              {!keyForm && offersSignIn(panel.provider) ? (
+              {!keyForm && offersModelSignIn(panel.provider, data.claudePlan) ? (
                 <div className="model-connect-methods">
-                  <p>{providerDescription(panel.provider)}</p>
+                  <p>{providerDescription(panel.provider, data.claudePlan)}</p>
                   <Button
                     type="button"
                     disabled={busy}
@@ -1246,7 +1240,9 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       : panel.provider === 'openai'
                         ? 'Sign in with ChatGPT'
                         : panel.provider === 'anthropic'
-                          ? 'Sign in with Claude'
+                          ? data.claudePlan === 'server'
+                            ? 'Connect server Claude account'
+                            : 'Sign in with Claude'
                           : 'Sign in with OpenRouter'}
                   </Button>
                   <Button
@@ -1353,7 +1349,9 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               <p>
                 {flow.signIn.url
                   ? 'Finish sign-in in your browser.'
-                  : 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then return here.'}
+                  : data.claudePlan === 'server'
+                    ? 'Checking Claude Code on the server…'
+                    : 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then return here.'}
               </p>
               <div className="model-service-actions">
                 {flow.signIn.url && (
