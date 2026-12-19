@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalState, MessageApproval } from '../../shared/contracts';
+import type { AskReason } from '../../shared/trust';
 import { errorMessage } from '../lib/api';
 import { ChoiceBadge, ChoiceCopy } from './choice';
 import { AlertCircle, ArrowDown, Check, LoaderCircle, X } from './common-icons';
@@ -66,6 +67,35 @@ export function ApprovalFields({
         <p className="action-card-cut">Only the start is shown. The rest is included too.</p>
       )}
     </>
+  );
+}
+
+const uncovered = 'Your notification rule or the schedule doesn’t cover this';
+const askTexts: Record<AskReason, string> = {
+  unrequested: 'Your messages and rules don’t cover this',
+  rule: 'One of your rules asks first',
+  background: uncovered,
+  schedule: uncovered,
+  check_failed: 'The action check failed',
+  answer_rejected: 'The action check gave no usable answer',
+};
+
+function ApprovalReason({
+  approval: { reason, trustCheck: check },
+}: {
+  approval: MessageApproval;
+}) {
+  if (!reason) return null;
+  const detail =
+    check &&
+    ('rejection' in check
+      ? [check.rejection]
+      : [check.errorClass, check.status && `HTTP ${check.status}`, check.code].filter(Boolean));
+  return (
+    <p className="approval-reason">
+      {askTexts[reason]}
+      {detail?.length ? ` (${detail.join(', ')})` : ''}
+    </p>
   );
 }
 
@@ -224,6 +254,7 @@ export function ApprovalChoiceCard({
         <div id={`${id}-question`} className="choice-card-title">
           {children}
         </div>
+        <ApprovalReason approval={approval} />
       </div>
       {state === 'pending' && !ended ? (
         <div className="choice-card-list" role="group" aria-labelledby={`${id}-question`}>
@@ -339,6 +370,7 @@ export function ApprovalCard({ approval, disabled = false, onAnswer, children }:
       }
     >
       {children}
+      <ApprovalReason approval={approval} />
       {approval.failure && (
         <p className="action-card-error" role="alert">
           {approval.failure}

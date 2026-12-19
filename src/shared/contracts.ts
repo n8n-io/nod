@@ -1,6 +1,6 @@
 import type { Presentation } from './presentation';
 import type { TaskSuggestions } from './onboarding';
-import type { TrustBecause } from './trust';
+import type { AskReason, TrustBecause, TrustCheck } from './trust';
 import type { AnswerChoices } from './answer-choices';
 import type { ModelIssue, ModelSelection, WorkKind } from './models';
 import type { Bot } from './bots';
@@ -82,6 +82,8 @@ export interface MessageApproval {
   body?: string;
   bodyCut?: true;
   cardQuestion?: string;
+  reason?: AskReason;
+  trustCheck?: TrustCheck;
 }
 export interface SubmitMessageResponse {
   threadId: string;
@@ -177,6 +179,8 @@ export type VaultActivityReason =
   | 'injection'
   | 'unrequested'
   | 'rule'
+  | 'check_failed'
+  | 'answer_rejected'
   | 'payment'
   | 'code_typed'
   | 'said_yes'

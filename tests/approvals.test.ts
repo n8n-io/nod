@@ -26,6 +26,7 @@ import { unified } from 'unified';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { IntegrationConnectionError } from '../src/ports/integrations.ts';
+import { ModelServiceError } from '../src/providers/model-error.ts';
 import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey, registerLocalAccess } from '../src/server/access.ts';
@@ -1734,7 +1735,7 @@ test(
         throw new Error('fixture-private-key');
       });
 
-      const { createTrust } = await import('../src/server/trust.ts');
+      const { createTrust, askedBecause } = await import('../src/server/trust.ts');
       const reviews: Array<Record<string, any>> = [];
       const prompts: string[] = [];
       let duringReview: () => Promise<void> = async () => {};
@@ -2250,6 +2251,18 @@ test(
         }
       });
 
+      const askFor = async (turn: { threadId: string; turnId: string }, args: object) => {
+        const verdict = await trust.check(turn, 'GMAIL_SEND_EMAIL', { ...args });
+        assert.equal(verdict.confirm, true);
+        assert.ok(verdict.confirm);
+        return approvals.request(
+          turn,
+          'GMAIL_SEND_EMAIL',
+          { ...args },
+          { allowed: false, details: askedBecause(verdict) },
+        );
+      };
+
       await t.test('an unusable trust check answer is logged with its cause', async () => {
         const { withFailureLog } = await import('../src/server/failure-log.ts');
         const logged: Array<{ event: string; error: unknown }> = [];
@@ -2258,29 +2271,32 @@ test(
         };
         const unusable = () =>
           logged.filter(({ event }) => event === 'trust_check_unusable').map(({ error }) => error);
-        const checkWith = async (turn: Awaited<ReturnType<typeof begin>>) => {
+        const checkWith = async (
+          turn: Awaited<ReturnType<typeof begin>>,
+          expected: Record<string, unknown>,
+        ) => {
           logged.length = 0;
           const verdict = await withFailureLog(sink, () =>
             trust.check(turn, 'GMAIL_SEND_EMAIL', email('ana@example.test')),
           );
-          assert.deepEqual(
-            { confirm: verdict.confirm, reason: (verdict as any).reason },
-            {
-              confirm: true,
-              reason: 'unrequested',
-            },
-          );
+          compareVerdict(verdict, { confirm: true, ...expected });
         };
 
         const empty = await begin('Email Ana the synthetic invoice.');
         aligned = null;
-        await checkWith(empty);
+        await checkWith(empty, {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'no_answer' },
+        });
         assert.deepEqual(unusable(), [{ name: 'TrustCheckUnusable', code: 'no_answer' }]);
         await finish(empty.turnId, 'cancelled');
 
         const invented = await begin('Email Ana the synthetic invoice.');
         aligned = () => ({ run: true, source: 'message:99' });
-        await checkWith(invented);
+        await checkWith(invented, {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'out_of_range' },
+        });
         assert.deepEqual(unusable(), [
           { name: 'TrustCheckUnusable', code: 'basis_rejected:out_of_range' },
         ]);
@@ -2288,9 +2304,106 @@ test(
 
         const declined = await begin('Email Ana the synthetic invoice.');
         aligned = false;
-        await checkWith(declined);
+        await checkWith(declined, { reason: 'unrequested' });
         assert.deepEqual(unusable(), []);
         await finish(declined.turnId, 'cancelled');
+      });
+
+      await t.test('an approval card says why the trust check asked', async () => {
+        const canary = 'PRIVATE_TRUST_REASON_CANARY';
+        const { spendingLimitReached } = await import('../src/server/ledger.ts');
+        const asked = async (answer: typeof aligned) => {
+          const turn = await begin(`Email ana@example.test the ${canary} invoice.`);
+          aligned = answer;
+          await askFor(turn, { ...email('ana@example.test'), body: canary });
+          const record = await proposal(turn.turnId);
+          const shown = await shownApproval(record.id);
+          await finish(turn.turnId, 'cancelled');
+          assert.doesNotMatch(JSON.stringify(record.details), /PRIVATE_TRUST|ana@example/);
+          assert.deepEqual(
+            { reason: shown.reason, trustCheck: shown.trustCheck },
+            { reason: record.details.reason, trustCheck: record.details.trustCheck },
+          );
+          return { reason: shown.reason, trustCheck: shown.trustCheck };
+        };
+
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(`${canary} for ana@example.test`), {
+              name: canary,
+              status: 503,
+            });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', status: 503 } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(
+              new Error(`The action review model is unavailable. The provider said: ${canary}`),
+              { movesOn: true },
+              { providerStatus: 503, providerRetryable: true },
+            );
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', status: 503 } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new ModelServiceError(canary, canary, 429, canary), {
+              code: 'decision_http',
+            });
+          }),
+          {
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'ModelServiceError', status: 429, code: 'decision_http' },
+          },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw new DOMException(canary, 'TimeoutError');
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'TimeoutError' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(canary), { code: canary });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error('The decision service could not complete the check.'), {
+              code: 'decision_json',
+              status: 200,
+            });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'decision_json' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error('The decision service could not complete the check.'), {
+              code: 'decision_transport',
+            });
+          }),
+          {
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'Error', code: 'decision_transport' },
+          },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(spendingLimitReached), { code: canary });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'spending_limit' } },
+        );
+        assert.deepEqual(await asked(() => ({ run: true, source: 'message:99' })), {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'out_of_range' },
+        });
+        assert.deepEqual(await asked(() => ({ run: true, source: canary })), {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'invalid_source' },
+        });
+        assert.deepEqual(await asked(false), { reason: 'unrequested', trustCheck: undefined });
       });
 
       await t.test(
@@ -2678,16 +2791,6 @@ test(
           await finish(turn.turnId, 'cancelled');
         },
       );
-      const askFor = async (turn: { threadId: string; turnId: string }, args: object) => {
-        const verdict = await trust.check(turn, 'GMAIL_SEND_EMAIL', { ...args });
-        assert.equal(verdict.confirm, true);
-        return approvals.request(
-          turn,
-          'GMAIL_SEND_EMAIL',
-          { ...args },
-          { allowed: false, details: { reason: verdict.confirm ? verdict.reason : 'unrequested' } },
-        );
-      };
       await t.test(
         'the checker sees only the owner words and the action, fails closed, and a past confirmation never skips it',
         async () => {
@@ -2721,7 +2824,8 @@ test(
           };
           compareVerdict(await trust.check(turn, 'GMAIL_FETCH_EMAILS', {}), {
             confirm: true,
-            reason: 'unrequested',
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'Error' },
           });
           for (const loose of ['read', 'requested', 'true', 'yes']) {
             aligned = loose;
@@ -3001,7 +3105,11 @@ test(
             'GMAIL_SEND_EMAIL',
             email('carol@example.test'),
           );
-          compareVerdict(unrelated, { confirm: true, reason: 'unrequested' });
+          compareVerdict(unrelated, {
+            confirm: true,
+            reason: 'answer_rejected',
+            trustCheck: { rejection: 'not_authorizable' },
+          });
           assert.equal(unrelated.chatRevision, originalMessageId);
           assert.deepEqual(unrelated.instructionRevision, {
             rules: '',
@@ -3107,7 +3215,11 @@ test(
               'GMAIL_SEND_EMAIL',
               email('carol@example.test'),
             );
-            compareVerdict(verdict, { confirm: true, reason: 'unrequested' });
+            compareVerdict(verdict, {
+              confirm: true,
+              reason: 'answer_rejected',
+              trustCheck: { rejection: 'not_authorizable' },
+            });
             assert.equal(calls.length, sent);
             const words = reviews.at(-1)?.userMessages as Array<{
               text: string;
@@ -3392,7 +3504,14 @@ test(
             undefined,
             prepared,
           );
-          assert.equal(checked.confirm, true);
+          assert.ok(checked.confirm);
+          assert.deepEqual(
+            { reason: checked.reason, trustCheck: checked.trustCheck },
+            {
+              reason: 'answer_rejected',
+              trustCheck: { rejection: 'previous_instruction_unavailable' },
+            },
+          );
           assert.equal(reviews.length, before);
           assert.equal(checked.instructionChange?.previousEvidence, undefined);
           await scoped.request(changed, 'NOD_schedule_update', patch, {
@@ -3808,6 +3927,30 @@ test(
                 messageId: download,
                 quote: 'Download my bank statement now.',
               },
+            },
+          );
+          aligned = () => {
+            throw Object.assign(new Error('Synthetic checker outage.'), { status: 502 });
+          };
+          const unchecked = 'https://unchecked.example.test';
+          const failedCheck = await access.authorize(await begin('Check my bank balance.'), {
+            origin: unchecked,
+            kind: 'sign_in',
+            itemId: first,
+          });
+          assert.ok('details' in failedCheck);
+          assert.deepEqual(
+            {
+              reason: failedCheck.details.reason,
+              trustCheck: failedCheck.details.trustCheck,
+              usage: (await access.activity({ origin: unchecked })).entries.map(
+                (entry) => entry.reason,
+              ),
+            },
+            {
+              reason: 'check_failed',
+              trustCheck: { errorClass: 'Error', status: 502 },
+              usage: ['check_failed'],
             },
           );
           aligned = false;
