@@ -56,6 +56,7 @@ import {
   type IntegrationFile,
   type IntegrationProvider,
   type IntegrationService,
+  type IntegrationSearch,
   type IntegrationSession,
 } from '../src/ports/integrations.ts';
 import { createComposioProvider } from '../src/providers/composio/integrations.ts';
@@ -5287,6 +5288,7 @@ test(
       search: async () => ({
         tools: { GMAIL_SEND_EMAIL: { inputSchema: { type: 'object' } } },
         suggestions: [{ useCase: 'Send email', primaryToolSlugs: ['GMAIL_SEND_EMAIL'] }],
+        incomplete: 'Additional fixture tools had no input schemas.',
       }),
     };
     const provider = fakeProvider(session);
@@ -5478,6 +5480,10 @@ test(
       const search = await integrations.execute('local-development', 'SEARCH_TOOLS', {
         query: 'Send an email',
       });
+      assert.equal(
+        (search as IntegrationSearch).incomplete,
+        'Additional fixture tools had no input schemas.',
+      );
       assert.equal(JSON.stringify(search).includes('do-not-expose'), false);
       const searches = t.mock.method(session, 'search', session.search);
       assert.deepEqual(
@@ -12934,14 +12940,16 @@ test('large Gmail searches hydrate visible schemas and exact names without loadi
     next_cursor: null,
   }));
   const slugs = Array.from({ length: 25 }, (_, index) => `GMAIL_SYNTHETIC_${index}`);
-  const incomplete = (slug: string) => ({
+  const incomplete = (slug: string, referenced = true) => ({
     toolSlug: slug,
     toolkit: 'gmail',
     hasFullSchema: false,
-    schemaRef: {
-      tool: 'COMPOSIO_GET_TOOL_SCHEMAS',
-      args: { toolSlugs: [slug] },
-    },
+    schemaRef: referenced
+      ? {
+          tool: 'COMPOSIO_GET_TOOL_SCHEMAS',
+          args: { toolSlugs: [slug] },
+        }
+      : undefined,
   });
   let advertised: Record<string, ReturnType<typeof incomplete>> = Object.fromEntries(
     slugs.map((slug) => [slug, incomplete(slug)]),
@@ -13015,8 +13023,29 @@ test('large Gmail searches hydrate visible schemas and exact names without loadi
   assert.deepEqual(requests, [slugs.slice(0, 5)]);
 
   requests.length = 0;
+  const missing = 'GMAIL_MISSING_SCHEMA';
+  const usable = 'GMAIL_FETCH_EMAILS';
+  advertised = { [missing]: incomplete(missing, false), [usable]: incomplete(usable) };
+  const partial = await session.search('Find Gmail messages');
+  assert.deepEqual(Object.keys(partial.tools as object), [usable]);
+  assert.deepEqual(requests, [[usable]]);
+  assert.ok(partial.incomplete);
+
+  requests.length = 0;
+  advertised = { [missing]: incomplete(missing, false) };
+  await assert.rejects(session.search(missing), /input schema/i);
+  assert.deepEqual(requests, []);
+
+  advertised = {
+    [missing]: { ...incomplete(missing, false), toolkit: 'slack' },
+    [usable]: incomplete(usable),
+  };
+  await assert.rejects(session.search('Find Gmail messages'), /schemas could not be loaded/);
+  assert.deepEqual(requests, []);
+
+  requests.length = 0;
   advertised = Object.fromEntries(slugs.map((slug) => [slug, incomplete(slug)]));
-  advertised[slugs[24]!]!.schemaRef.args.toolSlugs = ['GMAIL_UNADVERTISED'];
+  advertised[slugs[24]!]!.schemaRef!.args.toolSlugs = ['GMAIL_UNADVERTISED'];
   await assert.rejects(session.search('Find recent messages'), /schemas could not be loaded/);
   assert.deepEqual(requests, []);
 });
@@ -16972,6 +17001,7 @@ test(
         GOOGLECALENDAR_EVENTS_LIST: { description: 'List calendar events', parameters: {} },
       },
       suggestions: [],
+      incomplete: 'Some schemas were missing.',
     });
     const isolated = (await f.service.execute('local-development', 'SEARCH_TOOLS', {
       query: 'morning briefing',
@@ -16979,6 +17009,7 @@ test(
     assert.ok('GMAIL_FETCH_EMAILS' in isolated.tools);
     assert.ok('GOOGLECALENDAR_EVENTS_LIST' in isolated.tools);
     assert.match(isolated.incomplete ?? '', /toolkit_unavailable/);
+    assert.equal(isolated.incomplete?.split('Some schemas were missing.').length, 2);
     assert.ok(gmail.connectionId && calendar.connectionId && broken.connectionId);
 
     const f503 = await appsFixture(t, {});

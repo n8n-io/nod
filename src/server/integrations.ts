@@ -1869,6 +1869,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         );
         const services = knownServices(ownerRows);
         let tools: Record<string, unknown> = {};
+        const warnings = new Set<string>();
         let suggestions: IntegrationSearch['suggestions'] = [];
         const schemaLimit = discovery ? 20 : 3;
         let searched = false;
@@ -1896,7 +1897,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           const filteredSuggestions = found.suggestions.filter((suggestion) =>
             suggestion.primaryToolSlugs.every((action) => Object.hasOwn(filteredTools, action)),
           );
-          return { tools: filteredTools, suggestions: filteredSuggestions };
+          return {
+            tools: filteredTools,
+            suggestions: filteredSuggestions,
+            incomplete: found.incomplete,
+          };
         };
         if (provider.configured && (!connectionId || rows.length)) {
           try {
@@ -1904,6 +1909,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             const found = await searchManagedRows(rows);
             tools = found.tools;
             suggestions = found.suggestions;
+            if (found.incomplete) warnings.add(found.incomplete);
             searched = true;
           } catch (error) {
             signal?.throwIfAborted();
@@ -1923,6 +1929,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 if (outcome.status === 'fulfilled') {
                   Object.assign(tools, outcome.value.tools);
                   suggestions.push(...outcome.value.suggestions);
+                  if (outcome.value.incomplete) warnings.add(outcome.value.incomplete);
                   searched = true;
                 } else if (!failed) {
                   failed = outcome.reason;
@@ -1988,6 +1995,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             },
           });
         }
+        if (failed)
+          warnings.add(
+            `${failure(`Could not search ${providerId}`, failed)} Matching tools may be missing.`,
+          );
         const catalog = Object.entries(search.tools);
         const requested = new Set(query.toLowerCase().split(/[\s,]+/));
         const exact = catalog.filter(([name]) => requested.has(name.toLowerCase()));
@@ -2034,11 +2045,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             : {}),
           accounts,
           discovered: discovered?.accounts ?? [],
-          ...(failed
-            ? {
-                incomplete: `${failure(`Could not search ${providerId}`, failed)} Matching tools may be missing.`,
-              }
-            : {}),
+          ...(warnings.size ? { incomplete: [...warnings].join(' ') } : {}),
         };
       } catch (error) {
         throw requestFailure('App tool search failed', error);
