@@ -416,6 +416,20 @@ export interface ScheduleRun {
   attachmentMessageId: string | null;
   quiet?: boolean;
   costUsd?: number | null;
+  delivery?: ScheduleRunDelivery | null;
+}
+export type ChannelBlockReason =
+  | 'message_owner_changed'
+  | 'question_closed'
+  | 'channel_access_changed'
+  | 'reply_window_closed'
+  | 'message_changed'
+  | 'presentation_unavailable'
+  | 'thread_changed';
+export interface ScheduleRunDelivery {
+  target: 'web' | ChannelProvider;
+  result: 'sent' | 'blocked' | 'not_routed' | 'waiting' | 'not_confirmed' | 'nothing_sent';
+  reason: ChannelBlockReason | null;
 }
 export interface ScheduleHistory {
   runs: ScheduleRun[];

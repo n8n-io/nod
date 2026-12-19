@@ -6,7 +6,8 @@ import {
   questionWithChoices,
 } from '../shared/answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Artifact, SubmitMessageResponse } from '../shared/contracts.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Artifact, ChannelBlockReason, SubmitMessageResponse } from '../shared/contracts.ts';
 import type { FastifyInstance } from 'fastify';
 import pg, { type Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
@@ -255,6 +256,40 @@ const reactionSchema = z.object({
   reaction: z.string().max(64).refine(isMessageReaction).nullable(),
 });
 
+export const channelBlockReasons = Object.keys({
+  message_owner_changed: true,
+  question_closed: true,
+  channel_access_changed: true,
+  reply_window_closed: true,
+  message_changed: true,
+  presentation_unavailable: true,
+  thread_changed: true,
+} satisfies Record<ChannelBlockReason, true>) as ChannelBlockReason[];
+
+const channelNames: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
+
+export function createOwnerChannelRoute(waitMs = 20_000) {
+  type Route = { ownerChannel(client: PoolClient): Promise<string>; paired(): boolean };
+  let route: Route | undefined;
+  let settled = false;
+  let resolve!: () => void;
+  const started = new Promise<void>((done) => (resolve = done));
+  return {
+    ready(channels?: Route) {
+      route = channels;
+      settled = true;
+      resolve();
+    },
+    async ownerChannel(client: PoolClient) {
+      if (!settled) await Promise.race([started, sleep(waitMs, undefined, { ref: false })]);
+      return (await route?.ownerChannel(client)) ?? 'web';
+    },
+    paired() {
+      return settled ? (route?.paired() ?? false) : null;
+    },
+  };
+}
+
 function conversationChannel(row: ChannelIdentity) {
   const identity = createHash('sha256')
     .update(JSON.stringify([row.account_id, row.sender_id]))
@@ -420,6 +455,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   let lastError: string | null = null;
   let receiving = new AbortController();
   const pendingMedia = new Map<string, Promise<void>>();
+  async function activeThreadId(client: PoolClient): Promise<string | null> {
+    return options.activeThread
+      ? (await options.activeThread(client)).id
+      : ((
+          await client.query('SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL', [
+            ownerId,
+          ])
+        ).rows[0]?.id ?? null);
+  }
+
   async function saveReply(
     client: PoolClient,
     sourceId: string,
@@ -481,13 +526,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       ],
     );
     if (!receipt.rowCount) return;
-    const thread: string | null = options.activeThread
-      ? (await options.activeThread(client)).id
-      : ((
-          await client.query('SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL', [
-            ownerId,
-          ])
-        ).rows[0]?.id ?? null);
+    const thread = await activeThreadId(client);
     const reply = await compose(thread);
     await saveReply(client, inbox.sourceId, thread, reply);
     if (closed || replacing || !permitted(inbox)) throw new Error('Channel configuration changed.');
@@ -590,6 +629,14 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function ownerChannel(client: Pool | PoolClient = pool) {
     return (await recentOwners(client, true))[0]?.channel ?? 'web';
+  }
+
+  function pairedChannels() {
+    updateConfiguration();
+    return channels.filter(
+      (channel) =>
+        channel.status !== 'disabled' && channel.accountId && channel.allowedSenderIds.length,
+    );
   }
 
   async function accept(message: InboundMessage, channelId: string) {
@@ -1523,7 +1570,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const row = result.rows[0];
     if (!row) return false;
     const block = (
-      reason: string,
+      reason: ChannelBlockReason,
       state: 'preparing' | 'sending' = 'preparing',
       database: Pool | PoolClient = pool,
     ) =>
@@ -1532,7 +1579,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
          WHERE message_id=$1 AND claim_id=$3 AND state=$4`,
         [row.message_id, reason, claimId, state],
       );
-    let reason: string | null =
+    let reason: ChannelBlockReason | null =
       row.owner_id !== ownerId
         ? 'message_owner_changed'
         : row.answer_choices && !row.answer_choices_pending
@@ -1827,6 +1874,83 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       if (!postStarted) return false;
     }
     return true;
+  }
+
+  let scheduleRunsReady = false;
+  async function deliveryNotices() {
+    scheduleRunsReady ||= Boolean(
+      (
+        await pool.query(
+          "SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('schedule_runs') AND attname='delivery_noticed'",
+        )
+      ).rowCount,
+    );
+    if (!scheduleRunsReady) return false;
+    await pool.query(
+      'UPDATE schedule_runs SET delivery_noticed=$2 WHERE owner_id=$1 AND delivery_noticed IS NULL',
+      [ownerId, !pairedChannels().length],
+    );
+    const { rows } = await pool.query<{
+      id: string;
+      title: string;
+      provider: string | null;
+      reason: string | null;
+    }>(
+      `SELECT r.id,r.title,
+         (array_agg(i.provider ORDER BY m.created_at DESC,m.id DESC) FILTER (WHERE o.state='blocked'))[1] AS provider,
+         (array_agg(o.reason ORDER BY m.created_at DESC,m.id DESC) FILTER (WHERE o.state='blocked'))[1] AS reason
+       FROM schedule_runs r
+       JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
+       JOIN turns st ON st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+       JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
+       LEFT JOIN channel_outbox o ON o.message_id=m.id
+       LEFT JOIN channel_inbox i ON i.source_id=o.source_id
+       WHERE r.owner_id=$1 AND NOT r.delivery_noticed AND r.created_at>now()-interval '1 day'
+       GROUP BY r.id,r.title,root.channel
+       HAVING bool_or(o.state='blocked') OR (root.channel='web' AND count(o.message_id)=0
+         AND NOT EXISTS (SELECT 1 FROM turns w WHERE w.owner_id=r.owner_id AND (w.id=r.turn_id OR w.session_id=r.turn_id)
+           AND w.status IN ('queued','running','waiting')))
+       ORDER BY min(r.created_at) LIMIT 10`,
+      [ownerId],
+    );
+    if (!rows.length) return false;
+    const recent = (await recentOwners(pool, true))[0]?.provider;
+    for (const row of rows) {
+      const provider = row.provider ?? recent ?? pairedChannels()[0]?.id ?? '';
+      const posted = await transaction(async (client) => {
+        const thread = await activeThreadId(client);
+        const marked = await client.query(
+          'UPDATE schedule_runs SET delivery_noticed=true WHERE id=$1 AND owner_id=$2 AND NOT delivery_noticed',
+          [row.id, ownerId],
+        );
+        if (!thread || !marked.rowCount) return false;
+        await client.query(
+          "INSERT INTO messages(id,owner_id,role,text,thread_id,created_at) VALUES($1,$2,'assistant',$3,$4,clock_timestamp())",
+          [
+            randomUUID(),
+            ownerId,
+            `“${row.title.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '')}” ran, but its result didn’t reach ${channelNames[provider] ?? 'your chat app'}. It’s here in Nod.`,
+            thread,
+          ],
+        );
+        return true;
+      }, pool);
+      if (!posted) continue;
+      options.refresh?.();
+      logFailure(
+        'schedule_result_not_delivered',
+        {
+          code: row.provider
+            ? (channelBlockReasons.find((reason) => reason === row.reason) ?? 'blocked')
+            : 'not_routed',
+        },
+        {
+          provider: channelNames[provider] ? provider : 'other',
+          result: row.provider ? 'blocked' : 'not_routed',
+        },
+      );
+    }
+    return false;
   }
 
   const presence = new Map<string, { at: number; status: string }>();
@@ -2142,6 +2266,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             }
             if (outbox) outbox = await attempt(outboxStep);
           }
+          await attempt(deliveryNotices);
           void requestPresence().catch((cause) => logFailure('channel_presence_failed', cause));
         }
       } finally {
@@ -2282,6 +2407,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     close,
     replaceTransport,
     ownerChannel,
+    paired: () => pairedChannels().length > 0,
     status,
     react,
     async pairing() {
