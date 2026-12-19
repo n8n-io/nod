@@ -1945,6 +1945,7 @@ function baseEnvironment() {
       'NOD_ONBOARDING_EMAIL_URL',
       'OTEL_EXPORTER_OTLP_ENDPOINT',
       'AWS_BEDROCK_FORCE_HTTP1',
+      'NOD_CLAUDE_PATH',
     ]
       .filter((key) => typeof process.env[key] === 'string')
       .map((key) => [key, process.env[key]]),
