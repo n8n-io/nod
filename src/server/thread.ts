@@ -3596,6 +3596,15 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ran.failure === 'no_message' && (await tookOutsideAction(turnId, threadId))
         ? { status: 'succeeded' }
         : ran;
+    if (
+      result.status === 'failed' &&
+      result.failure === 'no_message' &&
+      result.cause !== undefined &&
+      (result.cause instanceof ModelRequestError ||
+        (result.cause instanceof Error && result.cause.message === spendingLimitReached) ||
+        Boolean(offlineFailure(result.cause, selectedModel?.provider)))
+    )
+      throw result.cause;
     if (!['succeeded', 'failed', 'waiting_credentials', 'waiting_user'].includes(result.status))
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)

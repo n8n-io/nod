@@ -4408,7 +4408,8 @@ test(
             agent: {
               open: async (input) => {
                 const sessionAbort = new AbortController();
-                let silentRun = false;
+                let silentRun: '' | 'empty' | 'auth' | 'limit' = '';
+                let silentPrompts = 0;
                 let briefingRun = false;
                 return {
                   resumed: false,
@@ -4417,8 +4418,25 @@ test(
                   },
                   dispose() {},
                   async prompt(instruction) {
-                    if (instruction.includes('silent-brief-fixture')) silentRun = true;
+                    if (instruction.includes('silent-brief-fixture'))
+                      silentRun = instruction.includes('follow-up auth')
+                        ? 'auth'
+                        : instruction.includes('follow-up limit')
+                          ? 'limit'
+                          : 'empty';
                     if (silentRun) {
+                      silentPrompts++;
+                      if (silentPrompts > 1 && silentRun === 'auth') {
+                        input.onEvent({ type: 'message_start' });
+                        input.onEvent({
+                          type: 'error',
+                          message: 'HTTP 401 Unauthorized',
+                          failure: { kind: 'authentication', status: 401 },
+                        });
+                        return;
+                      }
+                      if (silentPrompts > 1 && silentRun === 'limit')
+                        throw new Error(spendingLimitReached);
                       input.onEvent({ type: 'message_start' });
                       input.onEvent({ type: 'final', text: '' });
                       input.onEvent({ type: 'message_end', status: 'succeeded' });
@@ -4570,7 +4588,7 @@ test(
               context.prompt.startsWith('silent-brief-fixture')
             ) {
               assert.equal(context.scheduledRun, true);
-              if (context.prompt === 'silent-brief-fixture after action')
+              if (context.prompt.startsWith('silent-brief-fixture after action'))
                 await db.pool.query('UPDATE turns SET outside_action_at=now() WHERE id=$1', [
                   context.turnId,
                 ]);
@@ -4760,6 +4778,67 @@ test(
                 event.properties.run_id === analyticsRuns.get(silent.turnId),
             )?.properties.failure_reason,
             'unknown',
+          );
+
+          const silentAuth = await enqueueScheduled(
+            'Silent brief auth failure',
+            'silent-brief-fixture follow-up auth',
+          );
+          const silentLimit = await enqueueScheduled(
+            'Silent brief spending limit',
+            'silent-brief-fixture follow-up limit',
+          );
+          const silentAfterActionAuth = await enqueueScheduled(
+            'Silent brief after action auth failure',
+            'silent-brief-fixture after action follow-up auth',
+          );
+          await waitFor(settled(silentAuth.turnId));
+          await waitFor(settled(silentLimit.turnId));
+          await waitFor(settled(silentAfterActionAuth.turnId));
+          assert.equal(await turnStatus(silentAuth.turnId), 'failed');
+          assert.equal(await turnStatus(silentLimit.turnId), 'failed');
+          assert.equal(await turnStatus(silentAfterActionAuth.turnId), 'succeeded');
+          await waitFor(async () => (await silentMessages(silentAuth.turnId)).length === 1);
+          await waitFor(async () => (await silentMessages(silentLimit.turnId)).length === 1);
+          const [silentAuthNotice] = await silentMessages(silentAuth.turnId);
+          assert.equal(silentAuthNotice?.presentation?.type, 'schedule-run');
+          assert.equal(silentAuthNotice?.presentation?.outcome, 'failed');
+          assert.equal(silentAuthNotice?.presentation?.link, 'models');
+          assert.match(String(silentAuthNotice?.presentation?.reason), /401/);
+          const [silentLimitNotice] = await silentMessages(silentLimit.turnId);
+          assert.equal(silentLimitNotice?.presentation?.type, 'schedule-run');
+          assert.equal(silentLimitNotice?.presentation?.outcome, 'failed');
+          assert.equal(silentLimitNotice?.presentation?.link, 'usage');
+          assert.deepEqual(await silentMessages(silentAfterActionAuth.turnId), []);
+          await waitFor(() =>
+            analyticsEvents.some(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(silentAuth.turnId),
+            ),
+          );
+          assert.equal(
+            analyticsEvents.find(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(silentAuth.turnId),
+            )?.properties.failure_reason,
+            'model',
+          );
+          await waitFor(() =>
+            analyticsEvents.some(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(silentLimit.turnId),
+            ),
+          );
+          assert.equal(
+            analyticsEvents.find(
+              (event) =>
+                event.event === 'turn_completed' &&
+                event.properties.run_id === analyticsRuns.get(silentLimit.turnId),
+            )?.properties.failure_reason,
+            'spending_limit',
           );
 
           const beforeAnalytics = analyticsEvents.length;

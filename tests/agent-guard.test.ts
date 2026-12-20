@@ -4460,30 +4460,12 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     emit({ type: 'final', text });
     emit({ type: 'message_end', status: 'succeeded' });
   };
-  const quietBrief = await silentEnding('NO_REPLY', async (tools, emit) => {
-    await call(tools, 'send_message', { text: 'Synthetic morning brief: one meeting at 10.' });
-    end(emit, '');
+  const quietNoReply = await silentEnding('NO_REPLY', async () => {
+    throw new Error('NO_REPLY should not trigger a follow-up prompt.');
   });
-  assert.equal(quietBrief.prompts, 2);
-  assert.equal(quietBrief.result.status, 'succeeded');
-  assert.deepEqual(quietBrief.replies, ['Synthetic morning brief: one meeting at 10.']);
-  for (const declined of ['Nothing new.', 'All clear.', 'No new emails matched.']) {
-    const quietWatch = await silentEnding('NO_REPLY', async (_tools, emit) => end(emit, declined));
-    assert.equal(quietWatch.prompts, 2);
-    assert.deepEqual(quietWatch.replies, []);
-    assert.equal(quietWatch.result.status, 'succeeded');
-  }
-  const quietFailedFollowUp = await silentEnding('NO_REPLY', async (_tools, emit) => {
-    emit({ type: 'message_start' });
-    emit({
-      type: 'error',
-      message: '429 Too Many Requests',
-      failure: { kind: 'rate_limited', status: 429 },
-    });
-  });
-  assert.equal(quietFailedFollowUp.prompts, 2);
-  assert.deepEqual(quietFailedFollowUp.replies, []);
-  assert.equal(quietFailedFollowUp.result.status, 'succeeded');
+  assert.equal(quietNoReply.prompts, 1);
+  assert.deepEqual(quietNoReply.replies, []);
+  assert.equal(quietNoReply.result.status, 'succeeded');
   const markup =
     '<invoke name="send_message"><parameter name="text">Synthetic brief</parameter></invoke>';
   for (const ending of [markup, '\u200b']) {
@@ -4506,6 +4488,8 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
   assert.equal(failedFollowUp.result.status, 'failed');
   assert.equal(failedFollowUp.result.failure, 'no_message');
   assert.match(String(failedFollowUp.result.error), /429/);
+  assert.equal(failedFollowUp.result.cause instanceof ModelRequestError, true);
+  assert.equal((failedFollowUp.result.cause as ModelRequestError).failure?.kind, 'rate_limited');
   const sharedFollowUp = await silentEnding(
     '',
     async (tools, emit) => {
@@ -4580,7 +4564,7 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     },
     { background: true, scheduledRun: true },
   );
-  assert.equal(quietPrompts, 2);
+  assert.equal(quietPrompts, 1);
   assert.deepEqual(quiet.replies, []);
   assert.equal(quiet.result.status, 'succeeded');
 
@@ -4594,8 +4578,9 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     },
     { background: true, scheduledRun: true },
   );
-  assert.equal(lowercaseQuietPrompts, 2);
+  assert.equal(lowercaseQuietPrompts, 1);
   assert.deepEqual(lowercaseQuiet.replies, []);
+  assert.equal(lowercaseQuiet.result.status, 'succeeded');
 
   const senderText = 'Synthetic storage alert from no_reply@example.test: free space by Friday.';
   let senderPrompts = 0;

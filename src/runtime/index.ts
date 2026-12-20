@@ -2021,6 +2021,7 @@ export function createAgentRuntime(dependencies: {
       await settlePrompt();
       let silentSchedule = false;
       let nudgeFailure: string | undefined;
+      let nudgeError: unknown;
       if (
         context.scheduledRun &&
         !context.proactivity &&
@@ -2032,7 +2033,7 @@ export function createAgentRuntime(dependencies: {
       ) {
         const undelivered = stripToolMarkup(finalText);
         const quietEnding = Boolean(undelivered) && isQuietScheduleSignal(undelivered);
-        if ((undelivered && !quietEnding) || (!taskRecorded && !scheduledReadFailure)) {
+        if (!quietEnding && (undelivered || (!taskRecorded && !scheduledReadFailure))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
@@ -2049,16 +2050,18 @@ export function createAgentRuntime(dependencies: {
             nudgeSucceeded = true;
           } catch (error) {
             if (stopped || signal.aborted) throw error;
+            nudgeError = error;
             nudgeFailure = (dependencies.redactError ?? String)(
               error instanceof Error ? error.message : String(error),
             ).slice(0, 1000);
             modelError = undefined;
+            modelFailure = undefined;
             modelIncomplete = undefined;
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
             const text = (nudgeSucceeded && stripToolMarkup(finalText)) || undelivered;
-            const declined = quietEnding || (nudgeSucceeded && text && isQuietNudgeReply(text));
+            const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
             if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
               silentSchedule = !taskRecorded;
           }
@@ -2123,6 +2126,7 @@ export function createAgentRuntime(dependencies: {
             ? `This run finished without sending a message: the model ended without one, and asking it again failed: ${nudgeFailure}`
             : 'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
           failure: 'no_message',
+          ...(nudgeError !== undefined ? { cause: nudgeError } : {}),
         };
       if (!compactedDuringTurn) preparedMemory?.commit();
       return {
