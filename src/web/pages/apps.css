@@ -42,6 +42,15 @@
 .app-catalog-end {
   height: 1px;
 }
+.apps-catalog-note {
+  margin: 0 0 20px;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-control);
+}
+.apps-catalog-note a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
 .apps-empty {
   display: flex;
   flex-direction: column;
