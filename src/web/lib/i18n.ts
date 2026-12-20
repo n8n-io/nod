@@ -29,7 +29,7 @@ function storeLanguage(code: LanguageCode | null) {
 }
 
 function browserLanguages(): string[] {
-  if (typeof navigator === 'undefined') return [];
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return [];
   return [...(navigator.languages ?? []), ...(navigator.language ? [navigator.language] : [])];
 }
 

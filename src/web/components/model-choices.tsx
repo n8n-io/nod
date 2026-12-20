@@ -6,13 +6,7 @@ import { useModels } from '../hooks/use-models';
 import { usePageData } from '../hooks/use-page-data';
 import { money } from '../lib/money';
 import { ModelPicker } from './models';
-import {
-  botTarget,
-  modelOf,
-  scheduleTarget,
-  taskTarget,
-  workUsagePath,
-} from './model-targets';
+import { botTarget, modelOf, scheduleTarget, taskTarget, workUsagePath } from './model-targets';
 import './model-choices.css';
 import './models.css';
 

@@ -65,5 +65,16 @@
   "cancel": "Cancel",
   "save": "Save",
   "edit": "Edit",
-  "back": "Back"
+  "back": "Back",
+  "turnStatus": {
+    "queued": "Queued",
+    "running": "Working",
+    "waiting": "Needs your input",
+    "succeeded": "Done",
+    "failed": "Could not finish",
+    "cancelled": "Stopped"
+  },
+  "loading": "Loading…",
+  "retrying": "Retrying…",
+  "showAll": "Show all {count}"
 }

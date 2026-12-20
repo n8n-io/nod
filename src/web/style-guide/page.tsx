@@ -41,6 +41,7 @@ import '../components/voice-recorder.css';
 import '../components/work-dialog.css';
 import '../pages/tasks.css';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Popover } from '@base-ui/react/popover';
 import {
   AlertDialog,
@@ -73,7 +74,7 @@ import { InlineName } from '../components/inline-name';
 import { SettingRow } from '../ui/setting-row';
 import { ChoiceBadge } from '../components/choice';
 import { TaskMark } from '../components/task-mark';
-import { StatusIcon, statusLabels } from '../components/turn-status';
+import { StatusIcon, statusLabelKeys } from '../components/turn-status';
 import { BrandMark } from '../components/brand';
 import { NodGlyph } from '../ui/motion';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
@@ -85,7 +86,7 @@ import { FileGlyph } from '../components/attachment-glyph';
 import { SetupProgress } from '../components/setup-progress';
 import { ArrowUp } from '../ui/core-icons';
 import { Ellipsis, PenLine, Plus, Search, Settings, Trash2 } from '../ui/common-icons';
-import { taskLabels } from '../../shared/task-status';
+import { taskLabelKeys } from '../lib/task-status';
 import type { TaskStatus, TurnStatus } from '../../shared/contracts';
 
 const pseudoStates = {
@@ -435,7 +436,7 @@ const turnStatuses: TurnStatus[] = [
   'failed',
   'cancelled',
 ];
-const taskStatuses = Object.keys(taskLabels) as TaskStatus[];
+const taskStatuses = Object.keys(taskLabelKeys) as TaskStatus[];
 const files = [
   ['notes.txt', 'text/plain'],
   ['photo.jpg', 'image/jpeg'],
@@ -536,6 +537,7 @@ function SetupProgressPreview() {
 }
 
 export function StyleGuide() {
+  const { t } = useTranslation();
   usePseudoStates();
   const [theme, setTheme] = useState(document.documentElement.dataset.theme ?? 'light');
   const [text, setText] = useState('Weekly review');
@@ -1412,7 +1414,7 @@ export function StyleGuide() {
             {turnStatuses.map((status) => (
               <Cell key={status} label={status}>
                 <span className="gallery-inline">
-                  <StatusIcon status={status} /> {statusLabels[status]}
+                  <StatusIcon status={status} /> {t(statusLabelKeys[status])}
                 </span>
               </Cell>
             ))}
@@ -1422,7 +1424,7 @@ export function StyleGuide() {
             {taskStatuses.map((status) => (
               <Cell key={status} label={status}>
                 <span className="work-pill" data-status={status}>
-                  {taskLabels[status]}
+                  {t(taskLabelKeys[status])}
                 </span>
               </Cell>
             ))}

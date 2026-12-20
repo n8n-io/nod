@@ -120,7 +120,9 @@ export function AddedSkillReview({
               : t('memory.replacesAddedFrom', { source: replaces.source })}
           </p>
           {replaces.description !== preview.description && (
-            <p className="memory-meta">{t('memory.whenToUseWas', { description: replaces.description })}</p>
+            <p className="memory-meta">
+              {t('memory.whenToUseWas', { description: replaces.description })}
+            </p>
           )}
           {replaces.body !== preview.body &&
             (diff === null ? (

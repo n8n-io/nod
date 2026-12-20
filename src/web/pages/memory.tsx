@@ -203,9 +203,7 @@ function Sources({
             {t('memory.viewMessage')}
           </Button>
         ) : (
-          <blockquote>
-            {source.quote || source.text || t('memory.messageGone')}
-          </blockquote>
+          <blockquote>{source.quote || source.text || t('memory.messageGone')}</blockquote>
         )}
         {source.at && (
           <figcaption>
@@ -617,7 +615,9 @@ function ArchivedDetail({
       {error && <Notice>{error}</Notice>}
       {forgetting && (
         <div className="memory-confirm">
-          <p>{noun === 'skill' ? t('memory.forgetArchivedSkill') : t('memory.forgetArchivedNote')}</p>
+          <p>
+            {noun === 'skill' ? t('memory.forgetArchivedSkill') : t('memory.forgetArchivedNote')}
+          </p>
           <div className="memory-actions">
             <Button
               variant="destructive"
@@ -754,9 +754,7 @@ function SkillDetail({
       <Back onBack={onBack} disabled={dirty || busy} />
       <p className="memory-status">
         <MemoryMark stage="skills" />
-        {skill.overlayFor
-          ? t('memory.overlayFor', { name: skill.overlayFor })
-          : t('memory.skill')}
+        {skill.overlayFor ? t('memory.overlayFor', { name: skill.overlayFor }) : t('memory.skill')}
         {skill.version ? ` · v${skill.version}` : ''}
         {skill.stale ? ` · ${t('memory.needsReview')}` : ''}
       </p>
@@ -1439,9 +1437,7 @@ function ImportNotes({
         <DialogDescription>
           {result
             ? [
-                result.added
-                  ? t('memory.importAdded', { count: result.added })
-                  : '',
+                result.added ? t('memory.importAdded', { count: result.added }) : '',
                 result.existing ? t('memory.importExisting', { count: result.existing }) : '',
                 result.skipped ? t('memory.importSkipped', { count: result.skipped }) : '',
               ]

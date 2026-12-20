@@ -200,9 +200,7 @@ function ArtifactCards({
                 )}
               </ActionMenu>
             </div>
-            {failed === entry.id && (
-              <Notice>{t('artifacts.openFailed')}</Notice>
-            )}
+            {failed === entry.id && <Notice>{t('artifacts.openFailed')}</Notice>}
           </li>
         );
       })}
@@ -539,9 +537,7 @@ export function Artifacts({
         }}
       >
         <DialogContent>
-          <DialogTitle>
-            {t('artifacts.deleteTitle', { title: deleting?.title ?? '' })}
-          </DialogTitle>
+          <DialogTitle>{t('artifacts.deleteTitle', { title: deleting?.title ?? '' })}</DialogTitle>
           <p className="field-hint">{t('artifacts.deleteBody')}</p>
           {deleteError && <Notice>{deleteError}</Notice>}
           <div className="dialog-actions">

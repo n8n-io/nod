@@ -65,5 +65,16 @@
   "cancel": "Annuler",
   "save": "Enregistrer",
   "edit": "Modifier",
-  "back": "Retour"
+  "back": "Retour",
+  "turnStatus": {
+    "queued": "En file d'attente",
+    "running": "En cours",
+    "waiting": "Attend votre réponse",
+    "succeeded": "Terminé",
+    "failed": "Échec",
+    "cancelled": "Arrêté"
+  },
+  "loading": "Chargement…",
+  "retrying": "Nouvelle tentative…",
+  "showAll": "Tout afficher ({count})"
 }

@@ -36,7 +36,7 @@ import type {
   SubmitMessageResponse,
   Task,
 } from '../../shared/contracts';
-import { taskHeadline } from '../../shared/task-status';
+import { useTaskHeadline } from '../lib/task-status';
 import type { SuggestedTask, TaskSuggestions } from '../../shared/onboarding';
 import type { TrustView } from '../../shared/trust';
 import { describeModelFailure } from '../../shared/model-quota';
@@ -223,8 +223,9 @@ function WorkingAvatar({ chat, tasks = [] }: { chat?: Bot; tasks?: Task[] }) {
 }
 
 function TaskLine({ task, item, bot }: { task: Task; item?: Activity; bot?: Bot }) {
+  const headline = useTaskHeadline();
   const asking = asksYou(task);
-  const step = asking ? taskHeadline(task) : item?.step || task.now;
+  const step = asking ? headline(task) : item?.step || task.now;
   return (
     <Tooltip content="Go to task">
       <button
@@ -3430,9 +3431,7 @@ export function Chat({
                   variant="outline"
                   size="sm"
                   aria-label={
-                    unseen
-                      ? t('chat.backToLatestCount', { count: unseen })
-                      : t('chat.backToLatest')
+                    unseen ? t('chat.backToLatestCount', { count: unseen }) : t('chat.backToLatest')
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
@@ -3554,9 +3553,7 @@ export function Chat({
                         {t('tryAgain')}
                       </Button>
                     )}
-                    {modelAdvice && (
-                      <a href="/settings/models">{t('settings:sections.models')}</a>
-                    )}
+                    {modelAdvice && <a href="/settings/models">{t('settings:sections.models')}</a>}
                   </span>
                 </Notice>
               );
