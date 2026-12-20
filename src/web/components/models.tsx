@@ -469,10 +469,10 @@ type ModelPanel =
   | { type: 'connect'; provider: ModelProvider; connectionId?: string };
 
 const priceFields = [
-  ['input', 'Input'],
-  ['output', 'Output'],
-  ['cacheRead', 'Cache read'],
-  ['cacheWrite', 'Cache write'],
+  ['input', 'priceInput'],
+  ['output', 'priceOutput'],
+  ['cacheRead', 'priceCacheRead'],
+  ['cacheWrite', 'priceCacheWrite'],
 ] as const;
 
 function ModelPricingForm({
@@ -484,6 +484,7 @@ function ModelPricingForm({
   setPanel(panel: ModelPanel | null): void;
   models: ReturnType<typeof useModels>;
 }) {
+  const { t } = useTranslation('settings');
   const { connection, model } = panel;
   const saved = model.ownerPricing;
   const rates = typeof saved === 'object' ? saved : undefined;
@@ -521,7 +522,7 @@ function ModelPricingForm({
           back();
       }}
     >
-      <Field label="Model" hint={connectionName(connection)}>
+      <Field label={t('models.modelLabel')} hint={connectionName(connection)}>
         <Select
           className="input"
           options={connection.models.map(({ id, name }) => ({ value: id, label: name }))}
@@ -533,13 +534,13 @@ function ModelPricingForm({
           }}
         />
       </Field>
-      <Field label="Pricing">
+      <Field label={t('models.pricing')}>
         <Select
           className="input"
           options={[
-            { value: 'automatic', label: 'Automatic' },
-            { value: 'free', label: 'Free / included' },
-            { value: 'custom', label: 'Custom' },
+            { value: 'automatic', label: t('models.pricingAutomatic') },
+            { value: 'free', label: t('models.pricingFree') },
+            { value: 'custom', label: t('models.pricingCustom') },
           ]}
           value={mode}
           disabled={models.busy}
@@ -551,26 +552,18 @@ function ModelPricingForm({
       </Field>
       {mode === 'automatic' ? (
         <p className="model-key-note">
-          {saved
-            ? 'Remove your override and use the price Nod finds, if available.'
-            : tokenPrice(model.pricing)}
+          {saved ? t('models.removeOverrideNote') : tokenPrice(model.pricing)}
         </p>
       ) : mode === 'free' ? (
-        <Notice kind="info">
-          Only choose this if requests cost you nothing extra. Nod records $0, so requests won’t
-          count toward your monthly or proactive work limit. Proactive work still stops while it is
-          paused or after its limit is reached.
-        </Notice>
+        <Notice kind="info">{t('models.freePricingNotice')}</Notice>
       ) : (
         <>
-          <p className="model-key-note">
-            USD per million tokens. Blank cache rates use the input rate.
-          </p>
+          <p className="model-key-note">{t('models.priceCustomNote')}</p>
           <div className="model-price-fields">
             {priceFields.map(([name, label]) => {
               const required = name === 'input' || name === 'output';
               return (
-                <Field key={name} label={label}>
+                <Field key={name} label={t(`models.${label}`)}>
                   <Input
                     type="number"
                     name={name}
@@ -589,10 +582,10 @@ function ModelPricingForm({
       )}
       <div className="model-dialog-actions">
         <Button type="button" variant="secondary" disabled={models.busy} onClick={back}>
-          Cancel
+          {t('models.cancel')}
         </Button>
         <Button type="submit" disabled={models.busy || !panel.dirty}>
-          Save pricing
+          {t('models.savePricing')}
         </Button>
       </div>
     </form>
