@@ -8,12 +8,14 @@ import esResources from './es';
 import etResources from './et';
 import fiResources from './fi';
 import frResources from './fr';
+import gaResources from './ga';
 import heResources from './he';
 import hrResources from './hr';
 import huResources from './hu';
 import itResources from './it';
 import ltResources from './lt';
 import lvResources from './lv';
+import mtResources from './mt';
 import nlResources from './nl';
 import plResources from './pl';
 import ptResources from './pt';
@@ -33,12 +35,14 @@ export type LanguageCode =
   | 'et'
   | 'fi'
   | 'fr'
+  | 'ga'
   | 'he'
   | 'hr'
   | 'hu'
   | 'it'
   | 'lt'
   | 'lv'
+  | 'mt'
   | 'nl'
   | 'pl'
   | 'pt'
@@ -67,12 +71,14 @@ export const languages: Record<LanguageCode, Language> = {
   et: { code: 'et', name: 'Eesti', dir: 'ltr' },
   fi: { code: 'fi', name: 'Suomi', dir: 'ltr' },
   fr: { code: 'fr', name: 'Français', dir: 'ltr' },
+  ga: { code: 'ga', name: 'Gaeilge', dir: 'ltr' },
   he: { code: 'he', name: 'עברית', dir: 'rtl' },
   hr: { code: 'hr', name: 'Hrvatski', dir: 'ltr' },
   hu: { code: 'hu', name: 'Magyar', dir: 'ltr' },
   it: { code: 'it', name: 'Italiano', dir: 'ltr' },
   lt: { code: 'lt', name: 'Lietuvių', dir: 'ltr' },
   lv: { code: 'lv', name: 'Latviešu', dir: 'ltr' },
+  mt: { code: 'mt', name: 'Malti', dir: 'ltr' },
   nl: { code: 'nl', name: 'Nederlands', dir: 'ltr' },
   pl: { code: 'pl', name: 'Polski', dir: 'ltr' },
   pt: { code: 'pt', name: 'Português', dir: 'ltr' },
@@ -93,12 +99,14 @@ export const translations: Record<LanguageCode, Record<string, object>> = {
   et: etResources,
   fi: fiResources,
   fr: frResources,
+  ga: gaResources,
   he: heResources,
   hr: hrResources,
   hu: huResources,
   it: itResources,
   lt: ltResources,
   lv: lvResources,
+  mt: mtResources,
   nl: nlResources,
   pl: plResources,
   pt: ptResources,
