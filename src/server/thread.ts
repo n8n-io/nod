@@ -29,6 +29,7 @@ import { cancelTurnOperations } from './turn-cancellation.ts';
 import { modelFailureAdvice, modelFailureReason } from '../shared/model-quota.ts';
 import { appPages } from '../shared/app-links.ts';
 import { errorCode } from '../shared/error-code.ts';
+import { isQuietReply } from '../shared/quiet-reply.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -2254,7 +2255,7 @@ export async function sweepTurns({
   await reconcileQueuedTurns().catch((error) => logFailure('thread_drain_failed', error));
 }
 
-async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
+export async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
@@ -2771,6 +2772,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
     };
   const replies: Array<{ id: string; text: string; source: string }> = [];
+  const filed: Array<{ id: string; name: string }> = [];
   let replyCommitted = false;
   let taskStarted = false;
   let assignmentResult: string | undefined;
@@ -2875,6 +2877,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const created = new Map<string, Artifact>();
     const cleanup: Array<() => Promise<void>> = [];
     let rolledBack = false;
+    let posted: string | undefined;
     const assets = await fetchPresentationAssets(presentation);
     const references = replyFileReferences(text);
     const stagedFiles = new Map<
@@ -2971,12 +2974,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       if (spoken.trim()) replies.push({ id, text: spoken, source });
       if (plain && spoken.trim())
         plainReplies.push({ id, text: spoken, sourceMessageId: postedFor, handoff });
+      posted = id;
     } catch (error) {
       if (rolledBack) await Promise.allSettled(cleanup.map((remove) => remove()));
       throw error;
     }
     for (const [path, artifact] of created) published.set(path, artifact);
     refresh();
+    return posted!;
   };
   const shared: Artifact[] = [];
   try {
@@ -3200,25 +3205,27 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       publish = true,
       source?: Artifact['source'],
     ) => {
-      const artifact = await current(async (client) => {
+      const { artifact, messageId } = await current(async (client) => {
         const artifact = {
           ...(await artifacts.storeArtifact(Buffer.from(bytes), name, mimeType, threadId, client)),
           ...(source ? { source } : {}),
         };
-        if (publish)
-          await insertAssistantMessage(
-            client,
-            ref,
-            text,
-            [artifact],
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            dependencies.analytics,
-          );
-        return artifact;
+        const messageId = publish
+          ? await insertAssistantMessage(
+              client,
+              ref,
+              text,
+              [artifact],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              dependencies.analytics,
+            )
+          : undefined;
+        return { artifact, messageId };
       });
+      if (messageId && !source) filed.push({ id: messageId, name });
       if (publish) replyCommitted = true;
       refresh();
       return artifact;
@@ -3616,23 +3623,24 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       (assignmentResult || result.completed)
     )
       await post(assignmentResult || result.completed!, shared.splice(0));
-    const finishMessageId = replies.at(-1)?.id;
-    if (taskContext && result.completed)
-      await dependencies.settleTask?.(ref, result.completed, finishMessageId);
-    else if (taskContext && result.status === 'succeeded' && finishMessageId)
-      await dependencies.settleTask?.(ref, '', finishMessageId);
-    const opened =
-      !taskContext && result.status === 'succeeded'
-        ? await dependencies.taskContext?.(ref)
-        : undefined;
-    if (opened)
-      await dependencies.settleTask?.(
-        ref,
-        replies.at(-1)?.text.trim() || opened.title,
-        finishMessageId,
-      );
-    if (shared.length && (result.status === 'succeeded' || !result.message))
-      await post('', shared.splice(0));
+    if (shared.length && (result.status === 'succeeded' || !result.message)) {
+      const files = shared.splice(0);
+      filed.push({ id: await post('', files), name: files.map(({ name }) => name).join(', ') });
+    }
+    const finish = replies.findLast(({ text }) => !isQuietReply(text));
+    const finishMessageId = finish?.id ?? filed.at(-1)?.id;
+    const delivered =
+      [result.completed, finish?.text]
+        .map((text) => text?.trim())
+        .find((text) => text && !isQuietReply(text)) ??
+      filed.at(-1)?.name ??
+      '';
+    if (
+      taskContext
+        ? result.completed || result.status === 'succeeded'
+        : result.status === 'succeeded' && (await dependencies.taskContext?.(ref))
+    )
+      await dependencies.settleTask?.(ref, delivered, finishMessageId);
     const finalReply = result.spokenReply
       ? replies.findLast(({ source }) => source.trim() === result.spokenReply!.trim())
       : replies.at(-1);
