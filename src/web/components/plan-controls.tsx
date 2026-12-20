@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
 import { LoaderCircle, Pencil, Plus } from './icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
+import { Checkbox, Switch } from './check-controls';
 import {
   Button,
   Dialog,
@@ -11,7 +12,6 @@ import {
   Field,
   Input,
   Notice,
-  Switch,
 } from './ui';
 import { PhoneOfferCard } from './phone-offer';
 import { SearchPicker, type PickerOption } from './search-picker';
@@ -27,6 +27,7 @@ import {
 } from '../lib/schedule-reconciliation';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import {
+  newPlanPrompt,
   readSchedule,
   scheduleExpression,
   scheduleLocalTime,
@@ -300,12 +301,14 @@ export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: 
       <Switch
         checked={schedule.enabled}
         aria-label={`${schedule.title} active`}
-        disabled={change.busy || change.uncertain}
+        disabled={
+          change.busy || change.uncertain || (!schedule.enabled && schedule.needsInstruction)
+        }
         onCheckedChange={() =>
           void change.apply(
             { enabled: !schedule.enabled, expectedRevision: schedule.revision },
             pauseNote(schedule.enabled, schedule.title),
-            { enabled: schedule.enabled },
+            schedule.needsInstruction ? undefined : { enabled: schedule.enabled },
           )
         }
       />
@@ -383,8 +386,14 @@ function ScheduleEditorForm({
     draft.day !== initial.day ||
     draft.date !== initial.date ||
     draft.timeZone !== initial.timeZone;
+  const [confirmed, setConfirmed] = useState(false);
+  const repeatPrompt = schedule.needsInstruction && draft.prompt.trim() === schedule.prompt;
+  const savePrompt = repeatPrompt && confirmed;
   const dirty =
-    timingDirty || draft.title.trim() !== schedule.title || draft.prompt.trim() !== schedule.prompt;
+    savePrompt ||
+    timingDirty ||
+    draft.title.trim() !== schedule.title ||
+    draft.prompt.trim() !== schedule.prompt;
   const locked = change.busy || change.uncertain;
   const timing = () => ({
     timeZone: draft.timeZone,
@@ -438,9 +447,6 @@ function ScheduleEditorForm({
       controller.abort();
     };
   }, [draft.frequency, draft.time, draft.day, draft.date, draft.timeZone, timingDirty, schedule]);
-  const zones = [
-    ...new Set([schedule.timeZone, 'UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
-  ].sort();
   const update = (value: Partial<typeof draft>) => {
     setDraft((previous) => ({ ...previous, ...value }));
     setError('');
@@ -460,7 +466,8 @@ function ScheduleEditorForm({
           };
           const body = Object.fromEntries(
             Object.entries(values).filter(
-              ([key, value]) => value !== schedule[key as keyof Schedule],
+              ([key, value]) =>
+                (key === 'prompt' && savePrompt) || value !== schedule[key as keyof Schedule],
             ),
           );
           const undo = Object.fromEntries(
@@ -471,7 +478,7 @@ function ScheduleEditorForm({
             .apply(
               { ...body, expectedRevision: schedule.revision },
               `Updated ${draft.title.trim()}.`,
-              undo,
+              schedule.needsInstruction && 'prompt' in body ? undefined : undo,
             )
             .then((error) => {
               if (error) setError(error);
@@ -502,6 +509,12 @@ function ScheduleEditorForm({
             onChange={(event) => update({ prompt: event.target.value })}
           />
         </Field>
+        {repeatPrompt && (
+          <label className="field-hint">
+            <Checkbox checked={confirmed} disabled={locked} onCheckedChange={setConfirmed} /> Use
+            this text as my complete instruction for future runs.
+          </label>
+        )}
         <div className="schedule-editor-timing" role="group" aria-label="Timing">
           <div
             className="schedule-timing-fields"
@@ -583,7 +596,7 @@ function ScheduleEditorForm({
               </span>
               <TimeZonePicker
                 value={draft.timeZone}
-                zones={zones}
+                savedZone={schedule.timeZone}
                 disabled={locked}
                 labelledBy={timeZoneLabel}
                 onChange={(timeZone) => update({ timeZone })}
@@ -855,13 +868,7 @@ function TaskScheduleForm({
               </span>
               <TimeZonePicker
                 value={timeZone}
-                zones={[
-                  ...new Set([
-                    format.timeZone,
-                    'UTC',
-                    ...(Intl.supportedValuesOf?.('timeZone') ?? []),
-                  ]),
-                ].sort()}
+                savedZone={format.timeZone}
                 disabled={busy}
                 labelledBy={zoneLabel}
                 onChange={setTimeZone}
@@ -938,9 +945,6 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
     </div>
   );
 }
-
-export const newPlanPrompt =
-  'Help me create a schedule. Ask me one question at a time to work out what to do and when.';
 
 export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   return (

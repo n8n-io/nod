@@ -72,7 +72,7 @@ type AnalyticsEvents = {
   presentation_viewed: { kind: Presentation['type'] };
   presentation_action: {
     kind: Presentation['type'];
-    action: 'open' | 'copy';
+    action: 'open' | 'copy' | 'pass';
     location: 'message' | 'drawer';
   };
   schedule_notice_viewed: { kind: ScheduleNoticeKind };
@@ -82,8 +82,12 @@ type AnalyticsEvents = {
   };
   answer_choices_viewed: { multiple: boolean; option_count: number };
   answer_choices_selected: { multiple: boolean; option_count: number; selected_count: number };
-  phone_offer_viewed: { path: 'chat' | 'form' };
-  phone_offer_answered: { choice: 'telegram' | 'whatsapp' | 'not_now'; path: 'chat' | 'form' };
+  phone_offer_viewed: { path: 'chat' | 'form'; trigger?: 'schedule' | 'first_answer' };
+  phone_offer_answered: {
+    choice: 'telegram' | 'whatsapp' | 'not_now';
+    path: 'chat' | 'form';
+    trigger?: 'schedule' | 'first_answer';
+  };
   sleep_notice_viewed: { settings: SleepNoticeSettings };
   sleep_notice_answered: { settings: SleepNoticeSettings; choice: 'turn_on' | 'not_now' | 'ok' };
   team_bots_card_viewed: { location: 'sidebar' | 'sidebar_popover' | 'mobile_menu' };
@@ -111,13 +115,20 @@ type AnalyticsEvents = {
   chat_message_sent: {
     has_attachments: boolean;
     is_reply: boolean;
-    source: 'composer' | 'task_card' | 'ask_nod' | 'task_reply' | 'answer_choice' | 'approval_card';
+    source:
+      | 'composer'
+      | 'task_card'
+      | 'ask_nod'
+      | 'pass'
+      | 'task_reply'
+      | 'answer_choice'
+      | 'approval_card';
     input: 'text' | 'voice';
   };
   chat_stop_requested: undefined;
   task_card_started: {
     kind?: 'immediate' | 'ongoing';
-    origin: 'learned' | 'common' | 'fixed';
+    origin: 'learned' | 'common' | 'fixed' | 'helper';
     position: number;
   };
   setup_link_clicked: { setup: 'app' | 'vault' | 'browser' };
@@ -185,6 +196,7 @@ const presentationKinds = [
   'facts',
   'compare',
   'draft',
+  'pass',
 ];
 const scheduleNoticeKinds = [
   'failed_model',
@@ -268,7 +280,7 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   presentation_viewed: { kind: presentationKinds },
   presentation_action: {
     kind: presentationKinds,
-    action: ['open', 'copy'],
+    action: ['open', 'copy', 'pass'],
     location: ['message', 'drawer'],
   },
   schedule_notice_viewed: { kind: scheduleNoticeKinds },
@@ -282,8 +294,12 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
     option_count: [1, 2, 3, 4, 5, 6],
     selected_count: [1, 2, 3, 4, 5, 6],
   },
-  phone_offer_viewed: { path: ['chat', 'form'] },
-  phone_offer_answered: { choice: ['telegram', 'whatsapp', 'not_now'], path: ['chat', 'form'] },
+  phone_offer_viewed: { path: ['chat', 'form'], trigger: ['schedule', 'first_answer'] },
+  phone_offer_answered: {
+    choice: ['telegram', 'whatsapp', 'not_now'],
+    path: ['chat', 'form'],
+    trigger: ['schedule', 'first_answer'],
+  },
   sleep_notice_viewed: { settings: sleepNoticeSettings },
   sleep_notice_answered: { settings: sleepNoticeSettings, choice: ['turn_on', 'not_now', 'ok'] },
   team_bots_card_viewed: { location: ['sidebar', 'sidebar_popover', 'mobile_menu'] },
@@ -310,13 +326,21 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   chat_message_sent: {
     has_attachments: [true, false],
     is_reply: [true, false],
-    source: ['composer', 'task_card', 'ask_nod', 'task_reply', 'answer_choice', 'approval_card'],
+    source: [
+      'composer',
+      'task_card',
+      'ask_nod',
+      'pass',
+      'task_reply',
+      'answer_choice',
+      'approval_card',
+    ],
     input: ['text', 'voice'],
   },
   chat_stop_requested: {},
   task_card_started: {
     kind: ['immediate', 'ongoing'],
-    origin: ['learned', 'common', 'fixed'],
+    origin: ['learned', 'common', 'fixed', 'helper'],
     position: [0, 1, 2, 3, 4, 5],
   },
   setup_link_clicked: { setup: ['app', 'vault', 'browser'] },
@@ -597,7 +621,14 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       event.event === 'team_bots_notify_clicked' ||
       event.event === 'team_bots_card_dismissed' ||
       event.event === 'bots_intro_answered') &&
-    Object.entries(allowed).some(([key, values]) => !values.includes(event.properties[key]))
+    Object.entries(allowed).some(
+      ([key, values]) =>
+        !(
+          (event.event === 'phone_offer_viewed' || event.event === 'phone_offer_answered') &&
+          key === 'trigger' &&
+          event.properties[key] === undefined
+        ) && !values.includes(event.properties[key]),
+    )
   )
     return null;
   const properties = Object.fromEntries(

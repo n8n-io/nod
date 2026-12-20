@@ -1,7 +1,10 @@
 {
-  "version": "0.10.13",
-  "previousTag": "nod-v0.10.12",
-  "source": "ff5e631e101d03e9cff9b2111fd3a91cb2080c7c",
-  "highlights": "## Fixed in this release\n\n- **Bot chats and Skills in the desktop app:** In 0.10.12, opening a bot's chat or **Settings → Skills** showed \"This page needs an updated desktop app or a fresh connection.\" Both pages now open.",
-  "video": null
+  "version": "0.11.1",
+  "previousTag": "nod-v0.11.0",
+  "source": "4dd67a43b4e5440431589ecda1382ad3b49ea576",
+  "highlights": "## 📱 Message Nod from your phone\n\nAfter your first answer in the main chat, Nod can offer to connect WhatsApp or Telegram. Choose a service to start setup. Select **Not now** to skip the offer and connect later in **Channels**.\n\n## Remove a Nod from Settings\n\nOpen a Nod’s **Settings** tab and select **Remove** at the bottom. Review what will change before you confirm. Removing a Nod stops its work and deletes its schedules. You keep its workspace files and saved notes.\n\n## Also in this release\n\n- **Schedules** with incomplete instructions now pause. Open **Scheduled**, check the instructions and save them before you resume.\n- **Long requests** can continue past 30 minutes while Nod makes progress. Each request has a four-hour limit.\n- **Setup** can replace a partial download when the server sends the full file. On Windows, Nod can unpack your private computer on the drive you chose.\n- **Browser pages** open while images load. On a phone or tablet, tap the page to open the keyboard.\n- **WhatsApp** can finish pairing after a reconnect. WhatsApp and Telegram can then send replies that were waiting.",
+  "video": {
+    "url": "https://github.com/user-attachments/assets/adc868c1-af5b-4de0-b0cd-4fee4ad77274",
+    "releaseSha256": "eea64f6536b0b446986ce7465c444c715b88c42f8365ee05103bc341f824bc41"
+  }
 }

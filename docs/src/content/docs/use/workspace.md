@@ -66,7 +66,7 @@ Commands from a task's helpers have a **Helper** label. The task shows the lates
 
 The view is read-only. Commands run in Nod's isolated workspace. To stop a running command, stop the task.
 
-You can also open **Usage** and select a request to see its commands in the [step log](/use/spending/#see-your-spending). Select a command to open the same detail view. **Export** includes the recorded command, exit code, status and saved output in the CSV file. Older commands without a saved command record still appear as a Bash step.
+You can also open **Settings > Usage** and select a request to see its commands in the [step log](/use/spending/#see-your-spending). Select a command to open the same detail view. **Export** includes the recorded command, exit code, status and saved output in the CSV file. Older commands without a saved command record still appear as a Bash step.
 
 Before Nod saves an entry, it removes known secrets from the command and output. This includes provider keys, tokens and values assigned to names such as `password`. Nod cannot identify every secret. Private file content can remain in the saved output and the CSV export.
 
@@ -94,16 +94,16 @@ Desktop file actions prepare private copies in the system temporary folder, up t
 
 Native opening is limited to supported document and raster image types. Save other formats and open them from your file manager.
 
-| File                                    | How it opens                                                       |
-| --------------------------------------- | ------------------------------------------------------------------ |
-| Images, video and audio                 | At full size. Select an image to zoom; audio shows its waveform    |
-| PDF                                     | Every page, with zoom                                              |
-| Word (`.docx`) and PowerPoint (`.pptx`) | As a page or slides. The layout is close to, not exactly, Office's |
-| Excel, CSV and TSV                      | As a table with its sheets, up to the first 200 rows               |
-| Markdown, HTML and SVG                  | Rendered, with a **Code** view                                     |
-| n8n workflows (`.n8n.json`)             | As a canvas of nodes and connections, with a **Code** view         |
-| Code, JSON and text                     | With syntax highlighting                                           |
-| ZIP                                     | The list of files inside                                           |
+| File                                    | How it opens                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Images, video and audio                 | At full size. Select an image to zoom; audio shows its waveform                                                                            |
+| PDF                                     | Every page, with zoom                                                                                                                      |
+| Word (`.docx`) and PowerPoint (`.pptx`) | As a page or slides. The layout is close to, not exactly, Office's                                                                         |
+| Excel, CSV and TSV                      | As a table with its sheets, up to the first 200 rows. CSV, TSV and `.xlsx` artifacts can be edited in the panel and saved as a new version |
+| Markdown, HTML and SVG                  | Rendered, with a **Code** view                                                                                                             |
+| n8n workflows (`.n8n.json`)             | As a canvas of nodes and connections, with a **Code** view                                                                                 |
+| Code, JSON and text                     | With syntax highlighting                                                                                                                   |
+| ZIP                                     | The list of files inside                                                                                                                   |
 
 Ask for a page, a specification, a runbook, a reference page, a weekly update or meeting notes to view on screen, and Nod writes one HTML file that follows your light or dark theme and prints cleanly. Ask for PowerPoint, Word or PDF when you plan to edit or forward the file. Slides come as PowerPoint.
 

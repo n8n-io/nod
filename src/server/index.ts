@@ -1,4 +1,5 @@
 import { registerWebAssets } from './web-assets.ts';
+import { managedAddress, managedAddressError } from '../shared/managed-callback.ts';
 import { pool } from './db.ts';
 import { authToken, dataRoot, desktopMode, host, port, publicOrigin, webRoot } from './config.ts';
 import { accessKey } from './access.ts';
@@ -56,6 +57,7 @@ const starting = (step: string) => {
     ).parentPort?.postMessage({ type: 'nod-starting', step });
 };
 starting('loaded');
+if (!managedAddress(new URL(publicOrigin))) console.warn(managedAddressError);
 const { app } = await createApplication(createDefaultAdapters(process.env, computer), {
   starting,
 });

@@ -21,6 +21,7 @@ import {
   type IntegrationSession,
   type SentEmail,
 } from '../ports/integrations.ts';
+import { managedAddress, managedAddressError } from '../shared/managed-callback.ts';
 import { integrationMetadata, integrationServiceIds } from '../shared/integrations.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import {
@@ -646,14 +647,21 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
   }
 
-  async function refreshAccounts(rows: ConnectionRow[]) {
+  async function refreshAccounts(
+    rows: ConnectionRow[],
+    force = false,
+    work: 'read' | 'background' | 'action' = 'background',
+  ) {
+    const errors = new Map<string, unknown>();
     const pending = rows.filter(
       (row) =>
         row.account_id &&
         row.slug !== retiredNotionMcp &&
         !row.revoked &&
         configurationMatches(row) &&
-        (!row.account_checked_at || Date.now() - row.account_checked_at.getTime() > 60_000),
+        (force ||
+          !row.account_checked_at ||
+          Date.now() - row.account_checked_at.getTime() > 60_000),
     );
     await Promise.all(
       Array.from({ length: Math.min(4, pending.length) }, async () => {
@@ -661,7 +669,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           const row = pending.shift()!;
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
-            serviceWait('background');
+            serviceWait(work);
             const remote = await Promise.race([
               provider.inspectAccount(row.account_id!, row.owner_id),
               new Promise<never>((_, reject) => {
@@ -694,7 +702,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               (remote.accountEmail && remote.accountEmail !== row.account_email)
             )
               options.refresh?.();
-          } catch {
+          } catch (error) {
+            errors.set(row.id, error);
             if (!closed)
               await pool.query(
                 'UPDATE app_connections SET account_checked_at=now() WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND NOT revoked',
@@ -706,6 +715,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         }
       }),
     );
+    return errors;
   }
 
   async function list(
@@ -719,7 +729,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       options.discovered?.list(listing.client) ?? [],
     ]);
     if (listing.refresh !== false && provider.configured && !closed && !refreshing) {
-      refreshing = background(() => refreshAccounts(rows))
+      refreshing = background(async () => {
+        await refreshAccounts(rows);
+      })
         ?.catch(() => {})
         .finally(() => {
           refreshing = undefined;
@@ -803,7 +815,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           ...(row
             ? {
                 disconnectPending: row.revoked,
-                reconnectRequired: changed || row.inbox_reconnect_required,
+                reconnectRequired:
+                  changed || row.inbox_reconnect_required || (!row.revoked && !row.account_active),
                 canReconnect: Boolean(
                   !row.revoked &&
                   provider.configured &&
@@ -831,7 +844,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             ? "Nod's app connection settings changed since this account was connected. Connect it again to use it."
             : row?.inbox_reconnect_required
               ? 'Inbox history expired. Reconnect this account to resume new email updates. Review the missing interval separately; reconnecting does not recover it.'
-              : service.description,
+              : row && !row.revoked && !row.account_active
+                ? 'This account is inactive. Reconnect it to use it again.'
+                : service.description,
         });
       }
     }
@@ -950,6 +965,15 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     return rows[0];
   }
 
+  function signInCallback() {
+    const nonce = randomBytes(32).toString('base64url');
+    const hash = createHash('sha256').update(nonce).digest('hex');
+    const callbackUrl = new URL('/api/apps/callback', options.baseUrl);
+    callbackUrl.searchParams.set('state', nonce);
+    if (!managedAddress(callbackUrl)) throw new IntegrationError(managedAddressError, 422);
+    return { nonce, hash, callbackUrl };
+  }
+
   async function connect(
     slug: Slug,
     returnTo: ReturnTarget = 'apps',
@@ -957,6 +981,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     replacement?: ConnectionRow,
   ) {
     if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    const { nonce, hash, callbackUrl } = signInCallback();
     await requireService(slug);
     await pool.query(
       `DELETE FROM app_connections WHERE owner_id=$1 AND account_id IS NULL AND callback_expires<now()
@@ -975,10 +1000,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
     if (active.length >= 10)
       throw new IntegrationError('This service supports up to ten connected accounts.', 409);
-    const nonce = randomBytes(32).toString('base64url');
-    const hash = createHash('sha256').update(nonce).digest('hex');
-    const callbackUrl = new URL('/api/apps/callback', options.baseUrl);
-    callbackUrl.searchParams.set('state', nonce);
     const configurationId = provider.configurationId;
     track(slug, 'started');
     let session: IntegrationSession | undefined;
@@ -1139,6 +1160,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     turn?: TurnRef,
   ) {
     if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    const { nonce, hash, callbackUrl } = signInCallback();
     const row = await selectConnection(configuredOwner, slug, connectionId, true);
     if (protectedCallback(row))
       throw new IntegrationError(
@@ -1171,10 +1193,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         email = normalizedEmail(original.accountEmail ?? '');
     }
     if (!email) throw new IntegrationError(unverifiedAccount, 409);
-    const nonce = randomBytes(32).toString('base64url');
-    const hash = createHash('sha256').update(nonce).digest('hex');
-    const callbackUrl = new URL('/api/apps/callback', options.baseUrl);
-    callbackUrl.searchParams.set('state', nonce);
     const reserved = await pool.query<ConnectionRow>(
       `WITH previous AS (
          SELECT * FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND NOT revoked
@@ -1563,6 +1581,35 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   }
 
   const offeredActions = new Set<string>();
+  const advertisedSchemas = new Map<
+    string,
+    { schema: Record<string, unknown>; cachedAt: number }
+  >();
+  const maxCachedSchemas = 500;
+  const schemaTtlMs = 15 * 60 * 1000;
+  function hasFullToolSchema(schema: Record<string, unknown>) {
+    if (schema.hasFullSchema === false) return false;
+    const fields = schema.inputSchema ?? schema.input_schema ?? schema.parameters;
+    return Boolean(fields && typeof fields === 'object' && !Array.isArray(fields));
+  }
+  function rememberSchema(action: string, schema: Record<string, unknown>) {
+    if (!hasFullToolSchema(schema)) return;
+    advertisedSchemas.delete(action);
+    advertisedSchemas.set(action, { schema, cachedAt: Date.now() });
+    if (advertisedSchemas.size > maxCachedSchemas) {
+      const oldest = advertisedSchemas.keys().next().value;
+      if (oldest !== undefined) advertisedSchemas.delete(oldest);
+    }
+  }
+  function toolSchema(action: string): Record<string, unknown> | undefined {
+    const entry = advertisedSchemas.get(action);
+    if (!entry) return undefined;
+    if (Date.now() - entry.cachedAt > schemaTtlMs) {
+      advertisedSchemas.delete(action);
+      return undefined;
+    }
+    return entry.schema;
+  }
   async function assertOffered(ownerId: string, action: string, signal?: AbortSignal) {
     assertOwner(ownerId);
     if (offeredActions.has(action) || !provider.configured || provider.connectionBackoff?.())
@@ -1684,6 +1731,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         : undefined;
       known = observed ?? (await selectedConnection(ownerId, action, args));
       const connection = connectionAnalytics(known.slug);
+      let abortedBeforeDispatch = false;
       return await withServiceAnalytics(
         options.analytics,
         connection,
@@ -1699,7 +1747,14 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               throw Object.assign(new IntegrationError('The selected account changed.', 409), {
                 notRun: true,
               });
-            if (beforeDispatch) await beforeDispatch();
+            if (beforeDispatch) {
+              try {
+                await beforeDispatch();
+              } catch (error) {
+                abortedBeforeDispatch = true;
+                throw error;
+              }
+            }
             signal?.throwIfAborted();
             dispatched = true;
             return session.execute(action, providerArgs, row.account_id!, signal);
@@ -1707,6 +1762,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           return result;
         },
         signal,
+        undefined,
+        undefined,
+        () => !abortedBeforeDispatch,
       );
     } catch (error) {
       const failed =
@@ -1732,6 +1790,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     signal?: AbortSignal,
     expectedBinding?: string,
     work: 'read' | 'background' | 'action' = 'action',
+    discovery = false,
+    beforeDispatch?: () => Promise<void>,
   ) {
     assertOwner(ownerId);
     signal?.throwIfAborted();
@@ -1752,13 +1812,52 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         };
       const { query, connectionId } = input.data;
       try {
-        const inventory = await connectedApps(ownerId);
+        let ownerRows = await connectionRows(ownerId);
+        let inventory = await connectedApps(ownerId);
         if (
           connectionId &&
           !inventory.some((connection) => connection.connectionId === connectionId)
-        )
-          throw new IntegrationError('This connected account is unavailable.', 404);
-        const ownerRows = await connectionRows(ownerId);
+        ) {
+          const inactive = ownerRows.find(
+            (row) =>
+              row.id === connectionId &&
+              row.account_id &&
+              !row.revoked &&
+              !row.account_active &&
+              row.slug !== retiredNotionMcp &&
+              configurationMatches(row),
+          );
+          if (inactive && provider.configured && !closed) {
+            const refreshErrors = await refreshAccounts([inactive], true, work);
+            ownerRows = await connectionRows(ownerId);
+            inventory = await connectedApps(ownerId);
+            if (!inventory.some((connection) => connection.connectionId === connectionId)) {
+              const refreshError = refreshErrors.get(inactive.id);
+              if (refreshError) throw refreshError;
+              throw new IntegrationError(
+                'This connected account is inactive. Reconnect it before using it again.',
+                409,
+              );
+            }
+          }
+          if (!inventory.some((connection) => connection.connectionId === connectionId))
+            throw new IntegrationError('This connected account is unavailable.', 404);
+        } else if (!connectionId && provider.configured && !closed) {
+          const staleInactive = ownerRows.filter(
+            (row) =>
+              row.account_id &&
+              !row.revoked &&
+              !row.account_active &&
+              row.slug !== retiredNotionMcp &&
+              configurationMatches(row) &&
+              (!row.account_checked_at || Date.now() - row.account_checked_at.getTime() > 60_000),
+          );
+          if (staleInactive.length) {
+            await refreshAccounts(staleInactive, false, work);
+            ownerRows = await connectionRows(ownerId);
+            inventory = await connectedApps(ownerId);
+          }
+        }
         const rows = ownerRows.filter(
           (row) =>
             row.account_id &&
@@ -1771,34 +1870,67 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         const services = knownServices(ownerRows);
         let tools: Record<string, unknown> = {};
         let suggestions: IntegrationSearch['suggestions'] = [];
+        const schemaLimit = discovery ? 20 : 3;
         let searched = false;
         let failed: unknown;
+        const searchManagedRows = async (targetRows: ConnectionRow[]) => {
+          const found = await withAccountSession(ownerId, targetRows, signal, async (session) => {
+            signal?.throwIfAborted();
+            return session.search(query, signal, schemaLimit);
+          });
+          for (const [action, schema] of Object.entries(found.tools as Record<string, unknown>)) {
+            offeredActions.add(action);
+            if (schema && typeof schema === 'object')
+              rememberSchema(action, schema as Record<string, unknown>);
+          }
+          const filteredTools = Object.fromEntries(
+            Object.entries(found.tools as Record<string, unknown>).filter(([action]) => {
+              const slug = matchingService(action, services);
+              return (
+                !(slug && directApps.has(slug)) &&
+                slug !== retiredNotionMcp &&
+                (!connectionId || targetRows.some((row) => row.slug === slug))
+              );
+            }),
+          );
+          const filteredSuggestions = found.suggestions.filter((suggestion) =>
+            suggestion.primaryToolSlugs.every((action) => Object.hasOwn(filteredTools, action)),
+          );
+          return { tools: filteredTools, suggestions: filteredSuggestions };
+        };
         if (provider.configured && (!connectionId || rows.length)) {
           try {
             serviceWait(work);
-            const found = await withAccountSession(ownerId, rows, signal, async (session) => {
-              signal?.throwIfAborted();
-              return session.search(query, signal);
-            });
-            for (const action of Object.keys(found.tools as Record<string, unknown>))
-              offeredActions.add(action);
-            tools = Object.fromEntries(
-              Object.entries(found.tools as Record<string, unknown>).filter(([action]) => {
-                const slug = matchingService(action, services);
-                return (
-                  !(slug && directApps.has(slug)) &&
-                  slug !== retiredNotionMcp &&
-                  (!connectionId || rows.some((row) => row.slug === slug))
-                );
-              }),
-            );
-            suggestions = found.suggestions.filter((suggestion) =>
-              suggestion.primaryToolSlugs.every((action) => Object.hasOwn(tools, action)),
-            );
+            const found = await searchManagedRows(rows);
+            tools = found.tools;
+            suggestions = found.suggestions;
             searched = true;
           } catch (error) {
             signal?.throwIfAborted();
-            failed = error;
+            const bySlug = new Map<string, ConnectionRow[]>();
+            for (const row of rows)
+              (bySlug.get(row.slug) ?? bySlug.set(row.slug, []).get(row.slug)!).push(row);
+            if (
+              !connectionId &&
+              connectionCode((error as { code?: unknown } | null)?.code) ===
+                'toolkit_unavailable' &&
+              bySlug.size > 1
+            ) {
+              const settled = await Promise.allSettled(
+                [...bySlug.values()].map((group) => searchManagedRows(group)),
+              );
+              for (const outcome of settled) {
+                if (outcome.status === 'fulfilled') {
+                  Object.assign(tools, outcome.value.tools);
+                  suggestions.push(...outcome.value.suggestions);
+                  searched = true;
+                } else if (!failed) {
+                  failed = outcome.reason;
+                }
+              }
+            } else {
+              failed = error;
+            }
           }
         }
         const search = { tools, suggestions };
@@ -1811,7 +1943,18 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             accountEmail,
           }));
         const discovered = await options.discovered?.search(query, connectionId, signal);
-        if (!searched && !discovered?.accounts.length && (failed || !options.discovered))
+        const refusal = serviceRefusal.safeParse(failed);
+        const refusalCode = connectionCode((failed as { code?: unknown } | null)?.code);
+        const backgroundServiceRefusal =
+          work === 'background' &&
+          refusal.success &&
+          Boolean(refusalCode) &&
+          (refusal.data.status === 503 || failed instanceof IntegrationConnectionError);
+        if (
+          !searched &&
+          (backgroundServiceRefusal ||
+            (!discovered?.accounts.length && (failed || !options.discovered)))
+        )
           throw failed ?? new Error('No app tool catalog is available.');
         if (discovered?.accounts.length) {
           Object.assign(tools, {
@@ -1851,6 +1994,14 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         const exactMatch = exact.length === requested.size;
         const selected = exactMatch ? exact : catalog;
         const indexed = !exactMatch && selected.length > 6;
+        let spare = discovery ? 12_000 : 0;
+        const include = (index: number, definition: object) => {
+          if (index >= schemaLimit || spare <= 0) return false;
+          const size = JSON.stringify(definition).length;
+          if (size > spare) return false;
+          spare -= size;
+          return true;
+        };
         return {
           ...search,
           ...(!exactMatch && /^[A-Z][A-Z0-9_]+$/.test(query)
@@ -1862,7 +2013,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             Object.fromEntries(
               selected.map(([name, definition], index) => [
                 name,
-                !indexed || index < 3 || !definition || typeof definition !== 'object'
+                !indexed ||
+                index < 3 ||
+                !definition ||
+                typeof definition !== 'object' ||
+                include(index, definition)
                   ? definition
                   : {
                       description: (definition as { description?: unknown }).description,
@@ -1897,6 +2052,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       turn,
       signal,
       expectedBinding,
+      beforeDispatch,
     );
   }
 
@@ -2966,6 +3122,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     watchable,
     watchState,
     assertOffered,
+    toolSchema,
     execute,
     executeApproved,
     serviceWait,

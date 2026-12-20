@@ -18,7 +18,7 @@ import {
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { Readable, Transform, Writable } from 'node:stream';
+import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { createGunzip } from 'node:zlib';
@@ -36,10 +36,16 @@ const criticalFiles = [
 
 function commandText(chunks) {
   const bytes = Buffer.concat(chunks);
-  return bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').replaceAll('\uFEFF', '');
+  if (!bytes.includes(0)) return bytes.toString('utf8').replaceAll('\uFEFF', '');
+  const end = bytes.lastIndexOf('\n\0');
+  const split = end < 0 || bytes.includes(0, end + 2) ? bytes.length : end + 2;
+  return (bytes.toString('utf16le', 0, split) + bytes.toString('utf8', split)).replaceAll(
+    '\uFEFF',
+    '',
+  );
 }
 
-export function execute(command, args, { env, signal, timeout = 120_000, input } = {}) {
+export function execute(command, args, { env, signal, timeout = 120_000, input, expect } = {}) {
   signal?.throwIfAborted();
   return new Promise((resolveRun, reject) => {
     const child = spawn(command, args, {
@@ -67,6 +73,35 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
       timedOut = true;
       stop();
     }, timeout);
+    let stalled;
+    const arm = (item) => {
+      item.timer = setTimeout(() => {
+        stalled ??= item;
+        stop();
+      }, item.within);
+    };
+    const expected = [].concat(expect ?? []).map((item) => {
+      const entry = { ...item, timer: undefined, matched: false };
+      if (!item.after) arm(entry);
+      return entry;
+    });
+    const watch = () => {
+      for (const item of expected) {
+        if (item.matched) continue;
+        const seen = [tails.stdout, tails.stderr].some((tail) =>
+          item.output.test(commandText(tail.chunks)),
+        );
+        if (!seen) continue;
+        item.matched = true;
+        if (item.timer) {
+          clearTimeout(item.timer);
+          item.timer = undefined;
+        }
+        for (const waiting of expected)
+          if (waiting.after === item.code && !waiting.matched && !waiting.timer) arm(waiting);
+        item.onMatch?.();
+      }
+    };
     const keep = (tail, chunk) => {
       tail.chunks.push(chunk);
       tail.bytes += chunk.length;
@@ -83,8 +118,12 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
       stdoutBytes += chunk.length;
       if (stdoutBytes <= 8 * 1024 * 1024) stdout.push(chunk);
       keep(tails.stdout, chunk);
+      watch();
     });
-    child.stderr.on('data', (chunk) => keep(tails.stderr, chunk));
+    child.stderr.on('data', (chunk) => {
+      keep(tails.stderr, chunk);
+      watch();
+    });
     child.on('error', (error) => {
       spawnError = error;
     });
@@ -98,6 +137,7 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
     else child.stdin.end(input);
     child.on('close', (code) => {
       clearTimeout(timer);
+      for (const item of expected) clearTimeout(item.timer);
       clearTimeout(killTimer);
       signal?.removeEventListener('abort', stop);
       if (signal?.aborted) return reject(new Error('Nod setup was cancelled.'));
@@ -109,6 +149,7 @@ export function execute(command, args, { env, signal, timeout = 120_000, input }
         Object.assign(new Error(message), facts, {
           details: [spawnError?.stack, output].filter(Boolean).join('\n'),
         });
+      if (stalled) return reject(failure(stalled.message, { code: stalled.code }));
       if (timedOut)
         return reject(
           failure('Nod runtime setup took too long. Please retry.', { name: 'TimeoutError' }),
@@ -328,7 +369,43 @@ async function verifyFiles(root, release, signal) {
   }
 }
 
-async function reusableFiles(root, release, signal) {
+async function inspectReusableFiles(root, release, signal) {
+  const reused = new Set();
+  const rootMeta = await lstat(root).catch(() => undefined);
+  if (!rootMeta?.isDirectory()) return reused;
+  const directories = runtimeDirectories(root, release);
+  const validDirectories = new Set();
+  for (const directory of directories) {
+    let current = directory;
+    let ok = true;
+    while (true) {
+      const meta = await lstat(current).catch(() => undefined);
+      if (!meta?.isDirectory()) {
+        ok = false;
+        break;
+      }
+      if (current === root) break;
+      current = dirname(current);
+    }
+    if (ok) validDirectories.add(directory);
+  }
+  for (const file of release.files) {
+    signal?.throwIfAborted();
+    const path = join(root, file.path);
+    if (!validDirectories.has(dirname(path))) continue;
+    const metadata = await lstat(path).catch(() => undefined);
+    if (
+      metadata?.isFile() &&
+      metadata.size === file.bytes &&
+      (metadata.mode & 0o7777) === file.mode &&
+      (await assetHash(path, signal)) === file.sha256
+    )
+      reused.add(file.path);
+  }
+  return reused;
+}
+
+async function prepareRuntimeRoot(root, release, reused) {
   const paths = new Set(release.files.map((file) => join(root, file.path)));
   const directories = runtimeDirectories(root, release);
   if (!(await lstat(root).catch(() => undefined))?.isDirectory())
@@ -344,20 +421,14 @@ async function reusableFiles(root, release, signal) {
   }
   await clean(root);
   for (const directory of directories) await mkdir(directory, { recursive: true, mode: 0o700 });
-  const reused = new Set();
   for (const file of release.files) {
-    signal?.throwIfAborted();
-    const path = join(root, file.path);
-    const metadata = await lstat(path).catch(() => undefined);
-    if (
-      metadata?.isFile() &&
-      metadata.size === file.bytes &&
-      (metadata.mode & 0o7777) === file.mode &&
-      (await assetHash(path, signal)) === file.sha256
-    )
-      reused.add(file.path);
-    else await rm(path, { force: true });
+    if (!reused.has(file.path)) await rm(join(root, file.path), { force: true });
   }
+}
+
+async function reusableFiles(root, release, signal) {
+  const reused = await inspectReusableFiles(root, release, signal);
+  await prepareRuntimeRoot(root, release, reused);
   return reused;
 }
 
@@ -488,6 +559,7 @@ function unpackRuntime(
     signal,
     cacheRoot,
     inspectDisk = statfs,
+    skipVerify = false,
   },
 ) {
   const root = runtimeCacheRoot(release, cacheRoot);
@@ -496,8 +568,10 @@ function unpackRuntime(
   const temporary = `${root}.install-${randomBytes(6).toString('hex')}`;
   for (const file of files.values()) file.promise.catch(() => {});
   const done = (async () => {
-    const existing = await verifiedCache(release, signal, cacheRoot);
-    if (existing) return existing;
+    if (!skipVerify) {
+      const existing = await verifiedCache(release, signal, cacheRoot);
+      if (existing) return existing;
+    }
     const writes = [];
     const writing = new AbortController();
     const writeSignal = signal ? AbortSignal.any([signal, writing.signal]) : writing.signal;
@@ -505,10 +579,12 @@ function unpackRuntime(
       signal?.throwIfAborted();
       await verifySource?.();
       await mkdir(dirname(root), { recursive: true, mode: 0o700 });
-      const published = await reusableFiles(root, release, signal);
+      const published = await inspectReusableFiles(root, release, signal);
       for (const path of published) files.get(path).resolve();
       await requireDiskSpace(release, dirname(root), inspectDisk, published);
       await mkdir(temporary, { mode: 0o700 });
+      const input = await source(published);
+      await prepareRuntimeRoot(root, release, published);
       onStatus({ phase: 'installing', message, progress: 0 });
       const expected = new Map(release.files.map((file) => [file.path, file]));
       let invalid = false;
@@ -579,8 +655,8 @@ function unpackRuntime(
           ).then(async () => {
             if (hash.digest('hex') !== file.sha256)
               throw new Error(`The runtime file failed its SHA-256 check: ${file.path}.`);
-            await chmod(path, file.mode);
             if (!reused) {
+              await chmod(path, file.mode);
               await rename(path, target);
               published.add(file.path);
             }
@@ -590,7 +666,6 @@ function unpackRuntime(
           writes.push(write);
         },
       });
-      const input = await source(published);
       try {
         await pipeline(input, counted, createGunzip(), bounded, parser, { signal });
         await Promise.all(writes);
@@ -665,7 +740,7 @@ export async function installRuntimeArchive({
   }).done;
 }
 
-export function timeLeft(span = 45_000) {
+function timeLeft(span = 45_000) {
   const samples = [];
   return (fetched, remaining) => {
     const now = Date.now();
@@ -680,12 +755,14 @@ export function timeLeft(span = 45_000) {
 export async function resumableDownload(
   url,
   path,
-  { bytes, fetch: request = fetch, signal, save = true, onData = () => {} },
+  { bytes, fetch: request = fetch, signal, save = true, onData = () => {}, onEnd = () => {} },
 ) {
   const metadata = save ? await lstat(path).catch(() => undefined) : undefined;
   const start = metadata?.isFile() && metadata.size < bytes ? metadata.size : 0;
   if (!start) await rm(path, { force: true });
   let interrupted = false;
+  let reused = 0;
+  const estimate = timeLeft();
   async function respond(ranged) {
     let response;
     for (let redirects = 0; redirects <= 3; redirects++) {
@@ -706,9 +783,15 @@ export async function resumableDownload(
     }
     return response;
   }
-  async function* network() {
+  async function* stream({ signal: reading }) {
+    let file;
+    let response;
+    let reader;
+    let incoming;
+    const cancel = () => reader?.cancel().catch(() => {});
+    reading.addEventListener('abort', cancel, { once: true });
     try {
-      let response = await respond(start > 0);
+      response = await respond(start > 0);
       const resumed =
         response?.status === 206 &&
         response.headers.get('content-range') === `bytes ${start}-${bytes - 1}/${bytes}`;
@@ -717,39 +800,66 @@ export async function resumableDownload(
         response = await respond(false);
       }
       if (!response?.ok || !response.body || (response.status === 206 && !resumed)) {
-        await response?.body?.cancel();
-        throw Object.assign(new Error('The Nod download is unavailable. Try again.'), {
+        const reason = response?.ok ? 'returned invalid data' : 'failed';
+        throw Object.assign(new Error(`The Nod download ${reason} (HTTP ${response?.status}).`), {
           status: response?.status,
         });
       }
-      let skip = resumed ? 0 : start;
-      for await (const chunk of response.body) {
+      reader = response.body.getReader();
+      reused = resumed ? start : 0;
+      let received = reused;
+      async function next() {
+        const { done, value } = await reader.read().catch((error) => {
+          interrupted = true;
+          throw error;
+        });
+        if (done) return;
         onData();
-        const data = chunk.subarray(Math.min(skip, chunk.length));
-        skip -= chunk.length - data.length;
-        if (data.length) yield data;
+        received += value.length;
+        if (received > bytes) throw new Error('The Nod download is larger than expected.');
+        if (save && !file) {
+          if (start && !reused) await rm(path, { force: true });
+          file = await open(path, reused ? 'a' : 'wx', 0o600);
+        }
+        await file?.appendFile(value);
+        return value;
       }
+      if (reused) {
+        let offset = 0;
+        let saved = reused;
+        async function saveAhead() {
+          while (offset < saved) {
+            const chunk = await next();
+            if (!chunk || offset === saved) return chunk;
+            saved = received;
+          }
+        }
+        incoming = saveAhead();
+        incoming.catch(() => {});
+        while (offset < saved) {
+          const end = saved;
+          yield* createReadStream(path, { start: offset, end: end - 1, signal: reading });
+          offset = end;
+        }
+        const pending = await incoming;
+        if (pending) yield pending;
+      }
+      for (let chunk; (chunk = await next());) yield chunk;
     } catch (error) {
-      interrupted = true;
+      interrupted = !reading.aborted && (!reader || interrupted);
+      if (!reader) await response?.body?.cancel().catch(() => {});
       throw error;
-    }
-  }
-  async function* whole() {
-    let file;
-    try {
-      if (start) yield* createReadStream(path, { end: start - 1, signal });
-      for await (const chunk of network()) {
-        if (save) file ??= await open(path, 'a', 0o600);
-        await file?.appendFile(chunk);
-        yield chunk;
-      }
     } finally {
+      reading.removeEventListener('abort', cancel);
+      await cancel();
+      await incoming?.catch(() => {});
       await file?.close();
+      onEnd();
     }
   }
   return {
-    start,
-    stream: Readable.from(whole(), { objectMode: false }),
+    secondsLeft: (received) => estimate(Math.max(0, received - reused), bytes - received),
+    stream,
     interrupted: () => interrupted || Boolean(signal?.aborted),
   };
 }
@@ -785,7 +895,6 @@ function downloadRuntime(release, options) {
     throw new Error('The Nod runtime download address is invalid.');
   const partial = `${root}.${release.archive.sha256.slice(0, 12)}.download`;
   const total = release.archive.bytes;
-  const estimate = timeLeft();
   let download;
   const assets = unpackRuntime(
     release,
@@ -801,8 +910,8 @@ function downloadRuntime(release, options) {
         signal: downloadSignal,
         save,
         onData: alive,
+        onEnd: () => clearTimeout(timer),
       });
-      download.stream.once('end', () => clearTimeout(timer));
       return download.stream;
     },
     {
@@ -810,11 +919,7 @@ function downloadRuntime(release, options) {
       failure: 'The Nod runtime download did not complete. Try again.',
       onStatus: (value) => {
         if (!download || !Number.isFinite(value.progress)) return onStatus(value);
-        const received = value.progress * total;
-        onStatus({
-          ...value,
-          secondsLeft: estimate(Math.max(0, received - download.start), total - received),
-        });
+        onStatus({ ...value, secondsLeft: download.secondsLeft(value.progress * total) });
       },
       onBytes: alive,
       finish: async (error) => {
@@ -823,6 +928,7 @@ function downloadRuntime(release, options) {
       signal: downloadSignal,
       cacheRoot,
       inspectDisk,
+      skipVerify: options.skipVerify === true,
     },
   );
   assets.done.finally(() => clearTimeout(timer)).catch(() => {});
@@ -830,11 +936,14 @@ function downloadRuntime(release, options) {
 }
 
 export async function openRuntimeAssets(options) {
-  const found = await findRuntimeAssets(options);
-  if (found) return { root: found, paths: [], ready: async () => {}, done: Promise.resolve(found) };
   const release = options.release
     ? validateRuntimeRelease(options.release)
     : await runtimeRelease(options.resourcesPath);
+  if (!options.skipVerify) {
+    const found = await findRuntimeAssets({ ...options, ...(release ? { release } : {}) });
+    if (found)
+      return { root: found, paths: [], ready: async () => {}, done: Promise.resolve(found) };
+  }
   if (release) {
     const root = runtimeCacheRoot(release, options.cacheRoot);
     if (pending.has(root)) return pending.get(root);
@@ -843,10 +952,12 @@ export async function openRuntimeAssets(options) {
       if (error.code !== 'ENOENT') throw error;
     });
     if (pending.has(root)) return pending.get(root);
-    const cached = await verifiedCache(release, options.signal, options.cacheRoot);
-    if (cached)
-      return { root: cached, paths: [], ready: async () => {}, done: Promise.resolve(cached) };
-    if (pending.has(root)) return pending.get(root);
+    if (!metadata && !options.skipVerify) {
+      const cached = await verifiedCache(release, options.signal, options.cacheRoot);
+      if (cached)
+        return { root: cached, paths: [], ready: async () => {}, done: Promise.resolve(cached) };
+      if (pending.has(root)) return pending.get(root);
+    }
     if (metadata?.isFile() && metadata.size >= release.archive.bytes) {
       return unpackRuntime(release, () => createReadStream(archivePath), {
         message: setupMessage,
@@ -855,6 +966,7 @@ export async function openRuntimeAssets(options) {
         signal: options.signal,
         cacheRoot: options.cacheRoot,
         inspectDisk: options.inspectDisk,
+        skipVerify: true,
         verifySource: async () => {
           options.signal?.throwIfAborted();
           options.onStatus?.({ phase: 'verifying', message: setupMessage });
@@ -881,7 +993,8 @@ export async function openRuntimeAssets(options) {
     downloadUrl = await options.resolveDownloadUrl(release, options.signal);
     options.signal?.throwIfAborted();
   }
-  if (release && downloadUrl) return downloadRuntime(release, { ...options, downloadUrl });
+  if (release && downloadUrl)
+    return downloadRuntime(release, { ...options, downloadUrl, skipVerify: true });
   throw Object.assign(
     new Error('Choose the Nod Runtime pack to finish setting up this computer.'),
     {
@@ -897,16 +1010,37 @@ export async function ensureRuntimeAssets(options) {
 export async function prepareRuntimeUpdate(release, options) {
   validateRuntimeRelease(release);
   const current = await runtimeRelease(options.resourcesPath);
+  let repairing = false;
+  let skipVerify = false;
   if (current?.id === release.id) {
     if (!isDeepStrictEqual({ ...current, url: undefined }, { ...release, url: undefined }))
       throw new Error(
         'The update changed the installed runtime descriptor without changing its ID.',
       );
     const found = await verifiedCache(current, options.signal, options.cacheRoot);
-    if (!found) throw new Error('The installed runtime could not be verified.');
-    return found;
+    if (found) return found;
+    skipVerify = true;
+    const root = runtimeCacheRoot(current, options.cacheRoot);
+    if (!pending.has(root)) {
+      const existing = await lstat(root).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (existing) {
+        const marker = await lstat(join(root, '.ready.json')).catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        const partial = await lstat(
+          `${root}.${current.archive.sha256.slice(0, 12)}.download`,
+        ).catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        repairing = Boolean(marker?.isFile() || !partial);
+      }
+    }
   }
-  return ensureRuntimeAssets({ ...options, release });
+  const assets = await ensureRuntimeAssets({ ...options, release, skipVerify });
+  if (repairing) options.onRepair?.();
+  return assets;
 }
 
 export async function availablePort() {

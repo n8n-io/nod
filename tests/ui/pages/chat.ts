@@ -5,7 +5,18 @@ export class ChatPage {
 
   async send(text: string) {
     await this.page.getByRole('textbox', { name: 'Message Nod' }).fill(text);
-    await this.page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const [response] = await Promise.all([
+      this.page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/messages',
+      ),
+      this.page.getByRole('button', { name: 'Send message', exact: true }).click(),
+    ]);
+    if (!response.ok())
+      throw new Error(
+        `Sending a chat message failed (${response.status()}): ${await response.text()}`,
+      );
   }
 
   async stop() {
@@ -13,7 +24,7 @@ export class ChatPage {
   }
 
   approvalCard(messageId: string) {
-    const card = this.page.locator(`article[data-message-id="${messageId}"]`).getByRole('region');
+    const card = this.page.getByTestId(messageId).getByRole('region');
     return {
       pause: card.getByRole('button', { name: /pause/i }),
       skip: card.getByRole('button', { name: /skip this step/i }),

@@ -6,6 +6,13 @@ const hash = /^[a-f0-9]{64}$/;
 const sourceHash = /^[a-f0-9]{40}$/;
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
+function optionalHighlights(value) {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || Buffer.byteLength(trimmed) > 8192) return undefined;
+  return trimmed;
+}
+
 function versionParts(value) {
   if (typeof value !== 'string' || !versionPattern.test(value))
     throw new Error('The desktop update version is invalid.');
@@ -72,7 +79,10 @@ async function json(url, request, signal, accept = 'application/json') {
       continue;
     }
     if (!response.ok)
-      throw new Error(`The desktop update request failed (HTTP ${response.status}).`);
+      throw Object.assign(
+        new Error(`The desktop update request failed (HTTP ${response.status}).`),
+        { status: response.status },
+      );
     if (!response.body) throw new Error('The desktop update response is empty.');
     const chunks = [];
     let bytes = 0;
@@ -94,7 +104,9 @@ async function githubReleaseTag(repository, name, request, signal) {
   });
   await response.body?.cancel();
   if (response.status >= 400)
-    throw new Error(`The desktop update request failed (HTTP ${response.status}).`);
+    throw Object.assign(new Error(`The desktop update request failed (HTTP ${response.status}).`), {
+      status: response.status,
+    });
   const target = new URL(response.headers.get('location') || '', alias);
   const prefix = `/${repository}/releases/download/`;
   const path = target.pathname.slice(prefix.length);
@@ -169,9 +181,15 @@ export function createUpdateSource({
               : !hash.test(manifest.commit))
           )
             throw new Error('The desktop update metadata is incompatible.');
+          const highlights = optionalHighlights(manifest.highlights);
           return rpm
-            ? { version, source: manifest.source }
-            : { version, source: manifest.source, commit: manifest.commit };
+            ? { version, source: manifest.source, ...(highlights ? { highlights } : {}) }
+            : {
+                version,
+                source: manifest.source,
+                commit: manifest.commit,
+                ...(highlights ? { highlights } : {}),
+              };
         },
       };
     }
@@ -206,7 +224,13 @@ export function createUpdateSource({
               throw new Error('The desktop update files do not match their metadata.');
             files[key] = { ...entry, url: direct(tag, entry.file) };
           }
-          return { version, source: manifest.source, ...files };
+          const highlights = optionalHighlights(manifest.highlights);
+          return {
+            version,
+            source: manifest.source,
+            ...(highlights ? { highlights } : {}),
+            ...files,
+          };
         },
       };
     const runtimeDownloadUrl = async (runtime) => {
@@ -268,9 +292,11 @@ export function createUpdateSource({
           ![`Nod ${version}`, `nod ${version}`].includes(feed.name)
         )
           throw new Error('The desktop update feed does not match.');
+        const highlights = optionalHighlights(manifest.highlights);
         return {
           version,
           source: manifest.source,
+          ...(highlights ? { highlights } : {}),
           runtime,
           downloadUrl,
           feedUrl: direct(tag, metadataName('update')),
@@ -388,7 +414,13 @@ export function createUpdateSource({
               url: assetUrl(release, item),
             };
           }
-          return { version, source: manifest.source, ...files };
+          const highlights = optionalHighlights(manifest.highlights);
+          return {
+            version,
+            source: manifest.source,
+            ...(highlights ? { highlights } : {}),
+            ...files,
+          };
         }),
     };
   return {
@@ -424,9 +456,11 @@ export function createUpdateSource({
           throw new Error('The desktop update runtime does not match.');
         const downloadUrl = await runtimeDownloadUrl(runtime, signal);
         const feedUrl = `${releasePath(release.id)}/feed/${zip.id}?version=${currentVersion}&platform=${platform}`;
+        const highlights = optionalHighlights(manifest.highlights);
         return {
           version,
           source: manifest.source,
+          ...(highlights ? { highlights } : {}),
           runtime,
           downloadUrl,
           feedUrl,

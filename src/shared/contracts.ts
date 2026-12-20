@@ -33,6 +33,9 @@ export type AgentReactionResult =
       reason: 'already_reacted' | 'unavailable' | 'unsupported' | 'delivery_failed';
     };
 export interface Message {
+  speakerBotId?: string | null;
+  speakerName?: string | null;
+  mentions?: BotMention[] | null;
   id: string;
   role: 'user' | 'assistant';
   text: string;
@@ -63,6 +66,7 @@ export interface Message {
   retryable?: boolean;
   work?: { kind: 'task' | 'schedule'; id: string; title: string; turnId?: string };
   scheduleId?: string;
+  passed?: true;
   botId?: string | null;
 }
 export type ApprovalState = 'pending' | 'working' | 'done' | 'declined' | 'expired' | 'uncertain';
@@ -266,6 +270,7 @@ export interface Configuration {
   conversationResetEnabled: boolean;
 }
 export interface AppState {
+  eventRevision?: string;
   chatRecovery?: { turnId: string };
   chatClearedAt?: string;
   tasks?: Task[];
@@ -285,9 +290,11 @@ export interface AppState {
   sleepNotice?: true;
   configuration: Configuration;
 }
+export type PhoneOfferTrigger = 'schedule' | 'first_answer';
 export interface PhoneOffer {
   turnId?: string;
   messageId?: string;
+  trigger?: PhoneOfferTrigger;
   channels: ChannelProvider[];
 }
 export interface MessageHistoryPage {
@@ -306,7 +313,14 @@ export interface TaskWait {
   who: string;
   via: string;
 }
+export type BotMention = { botId: string; name: string; offset: number; displayOffset?: number };
 export interface Task {
+  delegation?: {
+    messageId: string;
+    resultId: string | null;
+    name: string;
+    parentId: string | null;
+  };
   id: string;
   title: string;
   doneWhen: string;
@@ -363,6 +377,7 @@ export interface Schedule {
   runAt: string | null;
   timeZone: string;
   enabled: boolean;
+  needsInstruction?: boolean;
   revision: number;
   nextRun: string | null;
   lastRun: ScheduleRun | null;

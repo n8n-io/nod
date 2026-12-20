@@ -20,6 +20,7 @@ import { localTimestamp } from '../shared/date-locale.ts';
 import { lockKey, locksTable } from './locks.ts';
 import { withdrawnSql } from './turn-chain.ts';
 import { afterCommit, transaction } from './transaction.ts';
+import { chromeRequestArgs, isChromeAction } from './chrome-browser.ts';
 import { computerRequestArgs, isComputerAction } from './computer-use.ts';
 import { createErrorRedactor } from './redaction.ts';
 import type { CaptureAnalytics } from './analytics.ts';
@@ -111,7 +112,7 @@ function chatConfirmationSql(match: string, delivered = false) {
   FROM approvals a JOIN turns u ON u.id=a.turn_id
   WHERE ${match}
     AND a.owner_id=$2 AND u.owner_id=$2 AND a.thread_id=$3 AND u.thread_id=$3
-    AND (u.channel=$4 OR a.confirmation_message_id=COALESCE((SELECT m.reply_to_message_id FROM messages m
+    AND ($4='web' OR u.channel=$4 OR a.confirmation_message_id=COALESCE((SELECT m.reply_to_message_id FROM messages m
       WHERE m.id=$5::uuid AND m.owner_id=$2 AND m.thread_id=$3 AND m.role='assistant' AND m.turn_id IS NULL AND m.hidden_at IS NULL),$5::uuid)${
         delivered ? ` OR ${deliveredSql('a.confirmation_message_id', '$2', '$4')}` : ''
       })
@@ -160,7 +161,7 @@ function confirmedOutcome(
       schedule?.enabled === false &&
       (schedule.kind === 'recurring' ||
         (schedule.kind === 'once' && schedule.lastRun?.scheduledFor !== schedule.runAt));
-    return `The exact action confirmed by the user was executed once by the trusted worker. Do not repeat it.${resumed ? ' Continue from its result.' : ''}${paused ? ' The schedule is paused, remains in Scheduled, and can be resumed.' : ''}\n${untrustedBlock(`${legacyPause ? 'NOD_schedule_pause' : action} result`, JSON.stringify(result))}`;
+    return `The exact action confirmed by the user was executed once by the trusted worker. Do not repeat it.${resumed ? ' Continue from this result. Report only what the action set or the service verified. For a reply, omit the subject in the title, card and text unless the send action set it or this result confirms it.' : ''}${paused ? ' The schedule is paused, remains in Scheduled, and can be resumed.' : ''}\n${untrustedBlock(`${legacyPause ? 'NOD_schedule_pause' : action} result`, JSON.stringify(result))}`;
   }
   const reason =
     error ??
@@ -304,17 +305,18 @@ export async function turnOrigin(turnId: string) {
   }
 }
 
-export async function turnStartedSideEffect(turnId: string) {
+export async function turnStartedSideEffect(turnId: string, replies = true) {
   return Boolean(
     (
       await pool.query<{ started: boolean }>(
         `SELECT
            EXISTS (SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND outside_action_at IS NOT NULL)
            OR EXISTS (SELECT 1 FROM approvals WHERE owner_id=$2 AND (turn_id=$1 OR execution_turn_id=$1)
-             AND status IN ('confirmed','executing','uncertain','completed'))
-           OR EXISTS (SELECT 1 FROM messages WHERE owner_id=$2 AND turn_id=$1 AND role='assistant')
+             AND status IN ('pending','confirmed','executing','uncertain','completed','declined','expired'))
+           OR ($3 AND EXISTS (SELECT 1 FROM tasks WHERE owner_id=$2 AND turn_id=$1))
+           OR ($3 AND EXISTS (SELECT 1 FROM messages WHERE owner_id=$2 AND turn_id=$1 AND role='assistant'))
            AS started`,
-        [turnId, ownerId],
+        [turnId, ownerId, replies],
       )
     ).rows[0]?.started,
   );
@@ -425,7 +427,9 @@ export async function createApprovals(
       ? ['version']
       : isComputerAction(action)
         ? computerRequestArgs
-        : [];
+        : isChromeAction(action)
+          ? chromeRequestArgs
+          : [];
     const loose = ignored.length > 0;
     let details = options.details ? JSON.stringify(options.details) : undefined;
     turn = { ...turn };
@@ -906,10 +910,10 @@ export async function createApprovals(
       (
         await pool.query(
           `SELECT m.id FROM messages m JOIN turns u ON u.id=m.turn_id WHERE m.owner_id=$1 AND u.owner_id=$1 AND m.thread_id=$2 AND m.role='assistant' AND m.hidden_at IS NULL
-           AND (u.channel=$3${delivered ? ` OR ${deliveredSql('m.id', '$1', '$3')}` : ''})
+           AND ($3='web' OR u.channel=$3${delivered ? ` OR ${deliveredSql('m.id', '$1', '$3')}` : ''})
            AND m.bot_id IS NOT DISTINCT FROM $5::uuid
            AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.id=$4 AND s.owner_id=$1 AND s.thread_id=$2 AND date_trunc('milliseconds',s.created_at)<date_trunc('milliseconds',m.created_at))
-           AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.owner_id=$1 AND n.thread_id=$2 AND n.role='assistant' AND n.turn_id IS NULL AND n.delivered_channel=$3 AND n.hidden_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.owner_id=$1 AND n.thread_id=$2 AND n.role='assistant' AND n.turn_id IS NULL AND ($3='web' OR n.delivered_channel=$3) AND n.hidden_at IS NULL
              AND n.bot_id IS NOT DISTINCT FROM $5::uuid AND (n.created_at,n.id)>(m.created_at,m.id)
              AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.id=$4 AND s.owner_id=$1 AND s.thread_id=$2 AND date_trunc('milliseconds',s.created_at)<date_trunc('milliseconds',n.created_at)))
            ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,

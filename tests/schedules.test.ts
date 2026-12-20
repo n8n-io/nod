@@ -53,6 +53,7 @@ test(
     const { turnOrigin } = await import('../src/server/approvals.ts');
     const { createPhoneOffer } = await import('../src/server/phone-offer.ts');
     const { createSleepNotice } = await import('../src/server/sleep-notice.ts');
+    const { scheduleStartSpreadMs } = await import('../src/server/schedules.ts');
     const ownerId = 'local-development';
     let clock = new Date('2035-10-26T12:00:00.000Z');
     type Data = { scheduleId: string; revision: number; scheduledFor: string };
@@ -1064,6 +1065,7 @@ test(
             ).statusCode,
             409,
           );
+          const offsets = new Set<number>();
           for (const [frequency, day, expected] of [
             ['daily', '1', '2035-10-27T09:30:00.000Z'],
             ['weekdays', '1', '2035-10-29T10:30:00.000Z'],
@@ -1079,7 +1081,9 @@ test(
             assert.equal(response.statusCode, 200, response.body);
             assert.equal(response.json<Schedule>().nextRun, expected);
             const job = await jobFor(schedule.id);
-            assert.equal(job.startAfter.toISOString(), expected);
+            const offset = job.startAfter.getTime() - Date.parse(expected);
+            assert.ok(offset >= 0 && offset < scheduleStartSpreadMs, String(offset));
+            offsets.add(offset);
             await deliver([job]);
             assert.equal((await runs(schedule.id))[0].scheduledFor, expected);
             if (frequency === 'monthly')
@@ -1089,6 +1093,7 @@ test(
               );
             await request('DELETE', `/api/schedules/${schedule.id}`);
           }
+          assert.ok(offsets.size > 1);
           const customCron = '15 8 1,15 * 1-5';
           const custom = await create({ cron: customCron });
           const draft = readSchedule(custom.cron!);
@@ -1099,10 +1104,10 @@ test(
           assert.equal(response.statusCode, 200, response.body);
           assert.equal(response.json<Schedule>().cron, customCron);
           assert.equal(response.json<Schedule>().timeZone, 'America/New_York');
-          assert.equal(
-            (await jobFor(custom.id)).startAfter.toISOString(),
-            response.json<Schedule>().nextRun,
-          );
+          const customOffset =
+            (await jobFor(custom.id)).startAfter.getTime() -
+            Date.parse(response.json<Schedule>().nextRun!);
+          assert.ok(customOffset >= 0 && customOffset < scheduleStartSpreadMs);
           await request('DELETE', `/api/schedules/${custom.id}`);
 
           for (const [date, timeZone, expected] of [
@@ -2341,7 +2346,11 @@ test(
           });
           await save(approved, 'Phone offer reminder');
           assert.equal(await offered(), approved);
-          assert.deepEqual(await phoneOffer.pending(), { turnId: approved, channels: providers });
+          assert.deepEqual(await phoneOffer.pending(), {
+            turnId: approved,
+            trigger: 'schedule',
+            channels: providers,
+          });
           await answer('telegram');
           assert.equal(await phoneOffer.pending(), undefined);
           assert.equal((await save(origin.turnId, 'Phone offer reminder')).existing, true);
@@ -2386,12 +2395,16 @@ test(
           assert.deepEqual(await phoneOffer.pending(), {
             turnId: working,
             messageId: asked,
+            trigger: 'schedule',
             channels: providers,
           });
           await answer('telegram');
           await db.pool.query('DELETE FROM approvals WHERE execution_turn_id=$1', [working]);
           await db.pool.query('DELETE FROM tasks WHERE id=$1', [taskId]);
-          assert.deepEqual(await form('Form reminder'), { channels: providers });
+          assert.deepEqual(await form('Form reminder'), {
+            trigger: 'schedule',
+            channels: providers,
+          });
           phoneChannels = [unlinked[0]!, { ...linked[0]!, provider: 'whatsapp' }];
           await save(origin.turnId, 'Connected reminder');
           assert.equal(await offered(), null);
@@ -2410,6 +2423,7 @@ test(
           phoneStatusFails = false;
           assert.deepEqual(await phoneOffer.pending(), {
             turnId: origin.turnId,
+            trigger: 'schedule',
             channels: providers,
           });
           phoneChannels = linked;
@@ -2433,6 +2447,110 @@ test(
           phoneStatusFails = false;
           phoneChannels = linked;
           for (const id of new Set(created)) await request('DELETE', `/api/schedules/${id}`);
+        }
+      });
+
+      await t.test('first completed web answer offers a phone channel once', async () => {
+        const linked = phoneChannels;
+        const unlinked = [
+          { provider: 'telegram', status: 'setup_required', ownerLinked: false },
+          { provider: 'whatsapp', status: 'setup_required', ownerLinked: false },
+        ];
+        const providers = ['telegram', 'whatsapp'];
+        const withClient = async (fn: (client: import('pg').PoolClient) => Promise<void>) => {
+          const client = await db.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await fn(client);
+            await client.query('COMMIT');
+          } finally {
+            client.release();
+          }
+        };
+        const resetPrefs = async () => {
+          await db.pool.query(
+            `UPDATE preferences SET phone_offer_dismissed=false, phone_offer_turn=NULL,
+             phone_offer_trigger='schedule', phone_offer_first_answer_shown=false WHERE owner_id=$1`,
+            [ownerId],
+          );
+        };
+        const insertAnswer = async (turnId: string, text: string) => {
+          await db.pool.query(
+            `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text)
+             SELECT $1,$2,thread_id,$3,'assistant',$4 FROM turns WHERE id=$3`,
+            [randomUUID(), ownerId, turnId, text],
+          );
+        };
+        try {
+          phoneChannels = unlinked;
+          await resetPrefs();
+          await db.pool.query(
+            `UPDATE turns SET status='cancelled' WHERE owner_id=$1 AND source IN ('user','resume') AND channel='web' AND status='succeeded'`,
+            [ownerId],
+          );
+          await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
+          const folded = await thread.submitUserMessage('Quick follow-up folded in.', [], {
+            channel: 'web',
+          });
+          await db.pool.query(`UPDATE turns SET status='succeeded' WHERE id=$1`, [folded.turnId]);
+          const first = await thread.submitUserMessage('First web question.', [], {
+            channel: 'web',
+          });
+          await db.pool.query(`UPDATE turns SET status='waiting' WHERE id=$1`, [first.turnId]);
+          const resumed = await thread.enqueueTurn('Approved continuation.', {
+            source: 'resume',
+            parentTurnId: first.turnId,
+            channel: 'web',
+          });
+          await db.pool.query(`UPDATE turns SET status='succeeded' WHERE id=$1`, [resumed]);
+          await withClient((client) => phoneOffer.answered(client, resumed));
+          assert.equal(await phoneOffer.pending(), undefined);
+
+          await insertAnswer(resumed, 'Here is your first answer.');
+          await withClient((client) => phoneOffer.answered(client, resumed));
+          assert.deepEqual(await phoneOffer.pending(), {
+            turnId: resumed,
+            trigger: 'first_answer',
+            channels: providers,
+          });
+
+          await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
+          assert.equal(await phoneOffer.pending(), undefined);
+
+          const second = await thread.submitUserMessage('Second web question.', [], {
+            channel: 'web',
+          });
+          await db.pool.query(`UPDATE turns SET status='succeeded' WHERE id=$1`, [second.turnId]);
+          await insertAnswer(second.turnId, 'Second answer.');
+          await withClient((client) => phoneOffer.answered(client, second.turnId));
+          assert.equal(await phoneOffer.pending(), undefined);
+
+          await resetPrefs();
+          await withClient((client) => phoneOffer.answered(client, second.turnId));
+          assert.equal(await phoneOffer.pending(), undefined);
+
+          await db.pool.query(
+            `UPDATE turns SET status='cancelled' WHERE owner_id=$1 AND source IN ('user','resume') AND channel='web' AND status='succeeded'`,
+            [ownerId],
+          );
+          await resetPrefs();
+          const withSchedule = await thread.submitUserMessage('Remind me tomorrow.', [], {
+            channel: 'web',
+          });
+          await db.pool.query(`UPDATE turns SET status='succeeded' WHERE id=$1`, [
+            withSchedule.turnId,
+          ]);
+          await insertAnswer(withSchedule.turnId, 'Scheduled it for you.');
+          await withClient((client) => phoneOffer.saved(client, withSchedule.turnId));
+          await withClient((client) => phoneOffer.answered(client, withSchedule.turnId));
+          assert.deepEqual(await phoneOffer.pending(), {
+            turnId: withSchedule.turnId,
+            trigger: 'schedule',
+            channels: providers,
+          });
+        } finally {
+          phoneChannels = linked;
+          await resetPrefs();
         }
       });
 
@@ -2895,11 +3013,54 @@ test(
             validateOwnerInstructions(db.pool, ownerId, await incompleteEvidence()),
             /changes without source records/,
           );
+          const stale = await jobFor(incomplete.id);
+          await deliver([stale]);
+          const paused = await saved(incomplete.id);
+          assert.equal(paused.enabled, false);
+          assert.equal(paused.nextRun, null);
+          assert.equal(paused.needsInstruction, true);
+          assert.equal((await personal.getSchedule(incomplete.id)).needsInstruction, true);
+          assert.equal((await runs(incomplete.id)).length, 0);
+          await deliver([stale]);
+          const skip = [{ at: stale.data.scheduledFor, reason: 'instruction' }];
+          assert.deepEqual(
+            (await db.pool.query('SELECT skipped FROM schedules WHERE id=$1', [incomplete.id]))
+              .rows[0].skipped,
+            skip,
+          );
+          const resume = { id: incomplete.id, enabled: true };
+          for (const check of [
+            personal.prepareScheduleChange,
+            personal.validateReview,
+            personal.manage,
+          ])
+            await assert.rejects(check('schedule_update', resume), {
+              statusCode: 400,
+              notRun: true,
+            });
+          assert.equal(
+            (await request('PATCH', `/api/schedules/${incomplete.id}`, { enabled: true }))
+              .statusCode,
+            400,
+          );
           const replacement = await request('PATCH', `/api/schedules/${incomplete.id}`, {
-            prompt: 'Read the synthetic report. Never send email.',
+            enabled: true,
+            prompt: paused.prompt,
           });
           assert.equal(replacement.statusCode, 200, replacement.body);
-          assert.equal((await runNow(await saved(incomplete.id))).statusCode, 200);
+          assert.equal(replacement.json().needsInstruction, false);
+          assert.equal((await saved(incomplete.id)).needsInstruction, false);
+          await deliver([stale]);
+          const resumed = await runNow(await saved(incomplete.id));
+          assert.equal(resumed.statusCode, 200, resumed.body);
+          assert.deepEqual(
+            (
+              await db.pool.query('SELECT skipped FROM schedule_runs WHERE turn_id=$1', [
+                resumed.json().turnId,
+              ])
+            ).rows[0].skipped,
+            skip,
+          );
           await personal.initialize({ workers: false });
           assert.deepEqual(
             (await db.pool.query('SELECT authority FROM schedules WHERE id=$1', [schedule.id]))
@@ -3014,6 +3175,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   let current: Schedule | null = schedule;
   const mutations: string[] = [];
   const attempts: string[] = [];
+  let savedInstruction: unknown;
   let mutationDelay = 650;
   let finishAfterAbort = false;
   let holdNextMutation = false;
@@ -3027,6 +3189,10 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     }
     if (options.method === 'PATCH') {
       const body = JSON.parse(String(options.body));
+      if ('prompt' in body) {
+        savedInstruction = body;
+        return Response.json({ ...schedule, needsInstruction: false, revision: 2 });
+      }
       assert.deepEqual(
         body,
         'title' in body
@@ -3328,6 +3494,17 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   assert.equal(title.value, 'My unsaved title');
   assert.ok(dom.window.document.querySelector('.schedule-editor-dialog'));
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE', 'DELETE', 'PATCH', 'DELETE']);
+
+  schedule.enabled = false;
+  schedule.needsInstruction = true;
+  await act(async () => root.render(createElement(Controls)));
+  await click('button[aria-label="Edit schedule Delayed schedule"]');
+  await click('.schedule-editor-form [role="checkbox"]');
+  await click('.schedule-editor-form button[type="submit"]');
+  assert.deepEqual(savedInstruction, {
+    prompt: schedule.prompt,
+    expectedRevision: schedule.revision,
+  });
 });
 
 test('waiting scheduled runs open their pending question without starting another run (LAB-1215)', async (t) => {
@@ -3423,7 +3600,7 @@ test('waiting scheduled runs open their pending question without starting anothe
   let releaseSchedules = () => {};
   let scheduleWait: Promise<void> | undefined;
   let oneTime: Schedule | undefined;
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, options?: RequestInit) => {
+  const fetchPage = async (input: RequestInfo | URL, options?: RequestInit) => {
     const path = String(input);
     const method = options?.method ?? 'GET';
     if (method !== 'GET') {
@@ -3456,7 +3633,12 @@ test('waiting scheduled runs open their pending question without starting anothe
     if (path === '/api/tasks') return Response.json([]);
     assert.equal(path, historyPath);
     return Response.json(history);
+  };
+  t.mock.method(globalThis, 'fetch', fetchPage).mock.mockImplementationOnce(async () => {
+    pageDataCache.revalidateActive('/api/schedules');
+    return Response.json([]);
   });
+  await pageDataCache.refresh('/api/schedules');
   const asked: string[] = [];
   const focused: unknown[] = [];
   dom.window.addEventListener('nod:focus-message', (event) =>
@@ -3852,6 +4034,147 @@ test(
   },
 );
 
+test(
+  'a new Nod offers themes only from its owner’s eligible messages, never sensitive ones, before the owner writes',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_bot_themes_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const url = new URL(process.env.TEST_DATABASE_URL!);
+    url.searchParams.set('options', `-c search_path=${schema}`);
+    const pool = new pg.Pool({ connectionString: url.href });
+    t.after(async () => {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,archived_at timestamptz);
+      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,turn_id uuid,role text,text text,
+        attachments jsonb NOT NULL DEFAULT '[]',approval_answer text,suggestions jsonb,bot_id uuid,created_at timestamptz);
+      CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text,message_id uuid,withdrawn boolean NOT NULL DEFAULT false);
+      CREATE TABLE approvals(owner_id text,source_message_id uuid,action text);
+      CREATE TABLE preferences(owner_id text,time_zone text);
+      CREATE TABLE bots(id uuid PRIMARY KEY,owner_id text,name text,job text,archived_at timestamptz);`);
+    const thread = randomUUID();
+    await pool.query('INSERT INTO threads VALUES($1,$2,NULL)', [thread, 'owner-a']);
+    const say = async (
+      owner: string,
+      role: string,
+      text: string,
+      minutes: number,
+      bot?: string,
+    ) => {
+      const id = randomUUID();
+      await pool.query(
+        `INSERT INTO messages(id,owner_id,thread_id,role,text,bot_id,created_at)
+         VALUES($1,$2,$3,$4,$5,$6,now()-make_interval(mins=>$7))`,
+        [id, owner, thread, role, text, bot ?? null, minutes],
+      );
+      return id;
+    };
+    const [penny, nova, quill, archived] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await pool.query(
+      `INSERT INTO bots VALUES($1,'owner-a','Penny','Track my bills',NULL),($2,'owner-a','Nova','',NULL),
+       ($3,'owner-a','Quill','',NULL),($4,'owner-a','Archived','',NULL),($5,'owner-b','Other','Other synthetic job',NULL)`,
+      [penny, nova, quill, archived, randomUUID()],
+    );
+    await say('owner-a', 'user', 'I run a synthetic gym on weekends.', 90);
+    await say('owner-a', 'user', 'Fresh synthetic message.', 1);
+    await say('owner-b', 'user', 'Other owner synthetic detail.', 40);
+    const greeting = await say('owner-a', 'assistant', 'Hi, I’m Nova.', 0, nova);
+    await say('owner-a', 'assistant', 'Hi, I’m Quill.', 0, quill);
+    await say('owner-a', 'user', 'Watch my synthetic flights', 0, quill);
+    const archivedGreeting = await say('owner-a', 'assistant', 'Hi, I’m Archived.', 0, archived);
+    const inputs: unknown[] = [];
+    let memory = { enabled: false, sensitive: false };
+    let allowed = false;
+    const shutdown = new AbortController();
+    const { createBotThemes } = await import('../src/server/bot-themes.ts');
+    const themes = createBotThemes({
+      pool,
+      ownerId: 'owner-a',
+      curator: {
+        id: 'fixture',
+        configured: true,
+        async curate({ task, input, automatic }, signal) {
+          assert.equal(task, 'ideas');
+          assert.equal(automatic, true);
+          assert.equal(signal, shutdown.signal);
+          inputs.push(input);
+          if (inputs.length === 1)
+            await pool.query('UPDATE bots SET name=$2 WHERE id=$1', [nova, 'Nova Two']);
+          else await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [thread]);
+          return {
+            themes: [
+              { title: 'Help me run the gym', sensitive: false },
+              { title: 'Help me with my synthetic therapy', sensitive: true },
+              { title: 'Help me run the gym.', sensitive: false },
+            ],
+          };
+        },
+      },
+      memory: async () => memory,
+      limitReached: async () => false,
+      allowed: async () => allowed,
+      signal: shutdown.signal,
+      run: (work) => work(),
+    });
+    await themes.offer(nova);
+    assert.deepEqual(inputs, []);
+    allowed = true;
+    await themes.offer(nova);
+    assert.deepEqual(inputs, []);
+    memory = { enabled: true, sensitive: false };
+    await themes.offer(nova);
+    await themes.offer(quill);
+    assert.equal(inputs.length, 1);
+    assert.deepEqual(inputs[0], {
+      messages: ['I run a synthetic gym on weekends.'],
+      helpers: [
+        { name: 'Penny', job: 'Track my bills' },
+        { name: 'Quill', job: '' },
+        { name: 'Archived', job: '' },
+      ],
+    });
+    await themes.offer(archived);
+    assert.equal(inputs.length, 2);
+    assert.equal(
+      (
+        await pool.query('SELECT 1 FROM messages WHERE id=$1 AND suggestions IS NOT NULL', [
+          archivedGreeting,
+        ])
+      ).rowCount,
+      0,
+    );
+    shutdown.abort();
+    await themes.offer(archived);
+    assert.equal(inputs.length, 2);
+    const offered = (
+      await pool.query('SELECT bot_id,text,suggestions FROM messages WHERE suggestions IS NOT NULL')
+    ).rows;
+    assert.equal(offered.length, 1);
+    assert.equal(offered[0].bot_id, nova);
+    assert.match(offered[0].text, /^Hi, I’m Nova Two\./);
+    assert.equal(offered[0].suggestions.intro, offered[0].text);
+    assert.deepEqual(
+      offered[0].suggestions.tasks.map(({ title, origin }: { title: string; origin: string }) => [
+        title,
+        origin,
+      ]),
+      [['Help me run the gym', 'helper']],
+    );
+    assert.equal(
+      (
+        await pool.query('SELECT 1 FROM messages WHERE id=$1 AND suggestions IS NOT NULL', [
+          greeting,
+        ])
+      ).rowCount,
+      1,
+    );
+  },
+);
+
 test('a pause in the engine resets how long it has been awake', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2035-10-26T12:00:00Z') });
   const { awakeMs } = (await import(
@@ -3923,6 +4246,9 @@ test(
         archived_at timestamptz, chat_restarted_at timestamptz, chat_cleared_at timestamptz, observer_session_id uuid
       );
       CREATE UNIQUE INDEX threads_active_owner ON threads(owner_id) WHERE archived_at IS NULL;
+      CREATE TABLE bots (
+        id uuid PRIMARY KEY, owner_id text NOT NULL, name text NOT NULL, archived_at timestamptz
+      );
       CREATE TABLE turns (
         id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),
         session_id uuid NOT NULL, parent_turn_id uuid REFERENCES turns(id), message_id uuid,

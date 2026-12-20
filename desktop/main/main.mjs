@@ -46,7 +46,7 @@ import {
   serverToken,
   setupResource,
 } from './settings.mjs';
-import { createDesktopAnalytics } from './analytics.mjs';
+import { createDesktopAnalytics, observeMainRenderer } from './analytics.mjs';
 import {
   assistantNotificationPreview,
   createReadinessNotice,
@@ -55,6 +55,7 @@ import {
   watchAssistantMessages,
 } from './notifications.mjs';
 import { createAppPreferencesStore } from './app-preferences.mjs';
+import { createChromeExtensionBridge } from './chrome-extension.mjs';
 import { createComputerHelper } from './computer-helper.mjs';
 import { createComputerOverlay } from './computer-overlay.mjs';
 import { createChatReadCursorStore } from './chat-read-cursors.mjs';
@@ -62,6 +63,7 @@ import { chromiumFetch } from './chromium-fetch.mjs';
 import { registerArtifactFileHandlers } from './artifact-file-handlers.mjs';
 import { saveArtifactDownload } from './downloads.mjs';
 import {
+  computerNeedsReset,
   createDesktopLifecycle,
   startRuntimeWakeMonitor,
   startupErrorDetails,
@@ -165,6 +167,7 @@ const systemAwake =
 const computerOverlay = createComputerOverlay({
   onStop: () => {
     void computerHelper.cancel();
+    void chromeBridge?.request({ op: 'stop' }).catch(() => {});
     void engineRequest('/api/thread/stop', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -173,6 +176,35 @@ const computerOverlay = createComputerOverlay({
   },
   focusSelf: () => showEngine(),
 });
+let chromeBridge;
+function ensureChromeBridge() {
+  if (chromeBridge) return chromeBridge;
+  try {
+    chromeBridge = createChromeExtensionBridge({
+      stateDir: join(app.getPath('userData'), 'chrome-bridge'),
+      extensionId: process.env.NOD_CHROME_EXTENSION_ID || undefined,
+      storeUrl: process.env.NOD_CHROME_STORE_URL || undefined,
+      manifestDir: process.env.NOD_CHROME_NATIVE_HOST_DIR || undefined,
+      openExternal: (url) => shell.openExternal(url),
+      onStop: () => {
+        void engineRequest('/api/thread/stop', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ all: true }),
+        }).catch(() => {});
+      },
+    });
+    void chromeBridge.ready.catch((error) => {
+      void writeDiagnostic(`Chrome extension bridge failed to listen. ${error.message}`).catch(
+        () => {},
+      );
+    });
+  } catch (error) {
+    void writeDiagnostic(`Chrome extension bridge setup failed. ${error.message}`).catch(() => {});
+    return undefined;
+  }
+  return chromeBridge;
+}
 const computerHelper = createComputerHelper({
   presence: computerOverlay,
   binary: join(
@@ -248,12 +280,16 @@ function deferAppOpening() {
 }
 let setupWindow;
 let setupWindowLoaded;
+let setupFocusRequested = false;
 let engineWindow;
 let engineFocusRequested = false;
 let resumeWindow;
 let resumePort;
 let pendingFeedback = false;
+let unacknowledgedFeedback;
 let startupFeedbackOpen = false;
+let resumeChatAfterFeedback;
+let feedbackOpeningObserved = false;
 let engine;
 let engineFailure;
 let welcomePassed = false;
@@ -302,6 +338,9 @@ let waitingTimer;
 let trayKey;
 let openedInBackground = false;
 let resumeHidden = false;
+let resumedFromUpdate = false;
+let screenLocked = false;
+const idleUpdateSeconds = 5 * 60;
 let engineRestarts = [];
 let connectionSettingsOpen = false;
 let onboardingSetupOpen = false;
@@ -366,6 +405,8 @@ let zoomPersistence = Promise.resolve();
 let downloadShown = false;
 let bounceWhenReady = false;
 const pendingRenderers = new Map();
+const stalledRenderers = new WeakMap();
+const launchWindowMs = 30_000;
 let appPreferences = createAppPreferencesStore(join(profileRoot, 'preferences.json'), {
   request: (path, options) => engineRequest(path, options),
   isReady: () => Boolean(engine) && enginePreferencesReady && !closingEngine && !quitting,
@@ -468,6 +509,12 @@ const lifecycle = createDesktopLifecycle({
     );
     await stopRuntime({ dataRoot: profileRoot, resourcesPath: engineRoot });
   },
+  replaceComputer: async () => {
+    const { replaceComputer } = await import(
+      pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
+    );
+    await replaceComputer({ dataRoot: profileRoot });
+  },
   onRuntimeStatus: (value) => {
     const runtime = {
       ...value,
@@ -508,6 +555,10 @@ const lifecycle = createDesktopLifecycle({
         }
       : { environment: value.environment };
     runtimeFailureFacts = value.error ? startupErrorFacts(value.error) : undefined;
+    wslStartFailure =
+      value.error?.code === 'NOD_WSL_REQUIRED'
+        ? bounded(value.error.wslReason || value.error.message)
+        : undefined;
     sendComputerState();
     captureWslFailure();
     preloadPendingUpdate();
@@ -573,22 +624,31 @@ const showWslRestart = () =>
     'Restart your PC to finish installing WSL. Nod’s browser and workspace start after that.',
   );
 
-const wslHypervisorMissing = () =>
-  (status.runtime?.phase === 'error' ? status.runtime.failure : status.failure)?.wslCode ===
-  'HCS_E_HYPERV_NOT_INSTALLED';
-
-const showWslHypervisorMissing = () =>
-  showWslStep(
-    'WSL is installed, but Windows can’t start its virtual machine on this PC (HCS_E_HYPERV_NOT_INSTALLED), so installing WSL again won’t help. Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
-  );
-
 let wslInstalledBeforeBoot = false;
+let wslStartFailure;
+
+const wslRecoverySteps = {
+  HCS_E_HYPERV_NOT_INSTALLED:
+    'Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
+  HCS_E_SERVICE_NOT_AVAILABLE:
+    'Select Try again. If it still fails, check that Virtual Machine Platform is on and Windows can start the Hyper-V Host Compute Service (vmcompute).',
+};
+
+function showWslRecovery() {
+  if (!wslStartFailure || quitting) return;
+  const code = runtimeFailureFacts?.wslCode;
+  const steps = wslRecoverySteps[code];
+  const guidance = steps
+    ? `WSL is installed, but Windows can’t start its virtual machine (${code}). ${steps}`
+    : 'WSL setup finished, but Nod still can’t start WSL after the restart. Run wsl.exe --status in a terminal and check for updates with wsl.exe --update.';
+  showWslStep(`${guidance} ${wslStartFailure}`, !steps);
+}
 
 async function installWslOnce() {
   if (process.platform !== 'win32' || remoteConnection || quitting) return;
   if (!welcomePassed && !onboardingCompleted) return;
   if (wslInstalled) return showWslRestart();
-  if (wslInstalledBeforeBoot && wslHypervisorMissing()) return showWslHypervisorMissing();
+  if (wslInstalledBeforeBoot) return showWslRecovery();
   if (wslInstall) return;
   wslInstall = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
@@ -598,7 +658,7 @@ async function installWslOnce() {
     }
     if (marker?.installedAt && !marker.readyAt) {
       wslInstalledBeforeBoot = true;
-      if (wslHypervisorMissing()) return showWslHypervisorMissing();
+      return showWslRecovery();
     }
     if (marker) return;
     await installWslWith('automatic');
@@ -670,7 +730,8 @@ function remindWslOnce() {
   if (!window) return;
   wslReminder = (async () => {
     const marker = await readWslInstall().catch(() => undefined);
-    if (!marker || marker.trigger || marker.readyAt || marker.remindedAt) return;
+    if (!marker || marker.trigger || marker.installedAt || marker.readyAt || marker.remindedAt)
+      return;
     await writeFile(
       wslInstallMarker(),
       JSON.stringify({ ...marker, remindedAt: new Date().toISOString() }),
@@ -705,6 +766,7 @@ function reportWslReady() {
     wslReadyReport
   )
     return;
+  wslInstalledBeforeBoot = false;
   wslReadyReport = (async () => {
     const marker = await readWslInstall();
     if (marker.readyAt || !wslTriggers.includes(marker.trigger)) return;
@@ -739,12 +801,33 @@ function captureWslFailure() {
   const key = JSON.stringify(properties);
   if (reportedWslFailures.has(key)) return;
   reportedWslFailures.add(key);
-  captureWslEvent('wsl_failure_observed', properties);
+  captureDesktopEvent('wsl_failure_observed', properties);
 }
 
-const captureWslInstall = (properties) => captureWslEvent('wsl_install_changed', properties);
+const captureWslInstall = (properties) => captureDesktopEvent('wsl_install_changed', properties);
 
-function captureWslEvent(event, properties) {
+const reportedUpdateFailures = new Set();
+let reportedRuntimeRepair = false;
+
+function captureUpdateFailure(phase, error) {
+  if (!engineReady || quitting) return;
+  const failure = startupErrorFacts(error);
+  const code = failure.code ?? failure.errno;
+  const properties = {
+    phase,
+    trigger: updateRequestedManually ? 'manual' : 'automatic',
+    ...(code && { failure_code: code }),
+    ...(failure.class && { failure_class: failure.class }),
+    ...(failure.httpStatus && { failure_http_status: failure.httpStatus }),
+    ...(failure.syscall && { failure_syscall: failure.syscall }),
+  };
+  const key = JSON.stringify(properties);
+  if (reportedUpdateFailures.has(key)) return;
+  reportedUpdateFailures.add(key);
+  captureDesktopEvent('desktop_update_failed', properties);
+}
+
+function captureDesktopEvent(event, properties) {
   if (quitting) return;
   const openedAt = Date.now();
   void (async () => {
@@ -886,12 +969,14 @@ async function readDesktopSettings() {
   };
 }
 
+const lightBackground = '#fdfdfd';
+
 function windowsTitleBar(dark) {
   return process.platform === 'win32'
     ? {
         titleBarStyle: 'hidden',
         titleBarOverlay: {
-          color: dark ? '#191919' : '#fafafa',
+          color: dark ? '#191919' : lightBackground,
           symbolColor: dark ? '#fafafa' : '#191919',
           height: 48,
         },
@@ -903,7 +988,7 @@ function publishPreferences() {
   const value = publicPreferences();
   for (const window of [setupWindow, ...engineWindows]) {
     if (!window || window.isDestroyed()) continue;
-    window.setBackgroundColor(value.resolvedTheme === 'dark' ? '#191919' : '#fafafa');
+    window.setBackgroundColor(value.resolvedTheme === 'dark' ? '#191919' : lightBackground);
     if (overlayWindows.has(window))
       window.setTitleBarOverlay(windowsTitleBar(value.resolvedTheme === 'dark').titleBarOverlay);
     window.webContents.send('nod:preferences', value);
@@ -1373,8 +1458,40 @@ function protectWindow(window, origin) {
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
 }
 
-function waitForRenderer(window, present, failed) {
-  const timeout = setTimeout(failed, 30_000);
+function waitForRenderer(window, present, onFailure) {
+  const name = window === setupWindow ? 'Setup' : 'Main';
+  const failed = (error) => {
+    if (quitting || window.isDestroyed() || !pendingRenderers.has(window)) return;
+    const reason = error
+      ? bounded(error.message || String(error)).replace(/\b(?:https?|nod-setup):\/\/\S+/gi, '<url>')
+      : `The window did not respond within ${launchWindowMs / 1000} seconds.`;
+    void writeDiagnostic(`${name} window failed to open. ${reason}`, {
+      event: error ? 'renderer_load_failed' : 'renderer_timeout',
+      phase: status.phase,
+    }).catch(() => {});
+    onFailure(reason);
+  };
+  window.on('unresponsive', () => {
+    if (quitting || stalledRenderers.has(window)) return;
+    stalledRenderers.set(window, Date.now());
+    if (window === engineWindow && (pendingFeedback || unacknowledgedFeedback === window))
+      showStartupFeedback();
+    void writeDiagnostic(`${name} window stopped responding.`, {
+      event: 'renderer_unresponsive',
+      phase: status.phase,
+    }).catch(() => {});
+  });
+  window.on('responsive', () => {
+    const stalledAt = stalledRenderers.get(window);
+    if (quitting || stalledAt === undefined) return;
+    const durationMs = Date.now() - stalledAt;
+    stalledRenderers.delete(window);
+    void writeDiagnostic(`${name} window responded again after ${durationMs} ms.`, {
+      event: 'renderer_responsive',
+      durationMs,
+    }).catch(() => {});
+  });
+  const timeout = setTimeout(failed, launchWindowMs);
   timeout.unref?.();
   pendingRenderers.set(window, () => {
     clearTimeout(timeout);
@@ -1384,6 +1501,7 @@ function waitForRenderer(window, present, failed) {
     clearTimeout(timeout);
     pendingRenderers.delete(window);
   });
+  return failed;
 }
 
 function openingBounds(bounds) {
@@ -1402,11 +1520,11 @@ function openingBounds(bounds) {
   };
 }
 
-function showSettings(section = 'general', loading = false) {
+function showSettings(section = 'general', loading = false, { focus = true } = {}) {
   if (quitting) return;
   void app.dock?.show();
   if (!loading && onboardingCompleted && (engine || remoteConnection) && status.phase === 'ready') {
-    showEngine();
+    showEngine({ focus });
     const window = engineWindow;
     if (!window || window.isDestroyed()) return;
     const open = () => {
@@ -1418,10 +1536,12 @@ function showSettings(section = 'general', loading = false) {
   }
   if (setupWindow && !setupWindow.isDestroyed()) {
     const window = setupWindow;
-    if (!pendingRenderers.has(window)) {
+    if (pendingRenderers.has(window)) {
+      if (focus) setupFocusRequested = true;
+    } else if (focus) {
       window.show();
       window.focus();
-    }
+    } else window.showInactive();
     return setupWindowLoaded.then(() => {
       if (window.isDestroyed()) return;
       window.webContents.send('nod:status', status);
@@ -1429,6 +1549,7 @@ function showSettings(section = 'general', loading = false) {
   }
   const resumed = resumeWindow;
   resumeWindow = undefined;
+  setupFocusRequested = false;
   const bounds = openingBounds(resumed?.bounds ?? { width: 1200, height: 860 });
   setupWindow = new BrowserWindow({
     show: false,
@@ -1436,7 +1557,7 @@ function showSettings(section = 'general', loading = false) {
     minWidth: Math.min(700, bounds.width),
     minHeight: Math.min(600, bounds.height),
     title: 'Nod',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : '#fafafa',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : lightBackground,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 20, y: 17 } } : {}),
     ...windowsTitleBar(nativeTheme.shouldUseDarkColors),
@@ -1449,25 +1570,15 @@ function showSettings(section = 'general', loading = false) {
   if (process.platform === 'win32') overlayWindows.add(setupWindow);
   const window = setupWindow;
   let presented;
-  const ready = new Promise((resolve) => {
+  setupWindowLoaded = new Promise((resolve) => {
     presented = resolve;
   });
-  const failed = () => {
-    if (quitting || window.isDestroyed() || !pendingRenderers.has(window)) return;
-    window.destroy();
-    update({ windowError: 'Nod could not open setup. Try again.' });
-    void dialog.showMessageBox({
-      type: 'error',
-      message: 'Nod could not open setup.',
-      detail: 'Close and reopen Nod to try again. Your progress is saved.',
-      buttons: ['OK'],
-    });
-  };
-  waitForRenderer(
+  const failed = waitForRenderer(
     window,
     () => {
       if ((!quitting || status.phase === 'updating') && !window.isDestroyed()) {
-        window.show();
+        if (focus || setupFocusRequested) window.show();
+        else window.showInactive();
         if (
           section === 'general' &&
           !onboardingCompleted &&
@@ -1483,7 +1594,22 @@ function showSettings(section = 'general', loading = false) {
       }
       presented();
     },
-    failed,
+    (reason) => {
+      window.destroy();
+      const message = [
+        engineFailure && bounded(engineFailure),
+        `Nod could not open setup. ${reason}`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      update({ windowError: message });
+      void dialog.showMessageBox({
+        type: 'error',
+        message,
+        detail: 'Close and reopen Nod to try again. Your progress is saved.',
+        buttons: ['OK'],
+      });
+    },
   );
   protectWindow(window);
   window.on('closed', () => {
@@ -1491,26 +1617,25 @@ function showSettings(section = 'general', loading = false) {
     presented();
     if (setupWindow === window) {
       setupWindow = undefined;
+      setupFocusRequested = false;
       connectionSettingsOpen = false;
       onboardingSetupOpen = false;
       startupFeedbackOpen = false;
+      resumeChatAfterFeedback = undefined;
     }
   });
-  setupWindowLoaded = Promise.all([
-    window
-      .loadURL(
-        `${setupURL}?${new URLSearchParams({
-          firstSetup: String(!onboardingCompleted && !welcomePassed),
-          ...(section === 'server' ? { server: 'true' } : {}),
-          ...(section === 'onboarding'
-            ? { onboarding: 'true', remote: String(Boolean(remoteConnection || status.remote)) }
-            : {}),
-          ...(status.unlockingKeys ? { unlocking: process.platform } : {}),
-        })}`,
-      )
-      .catch(failed),
-    ready,
-  ]);
+  void window
+    .loadURL(
+      `${setupURL}?${new URLSearchParams({
+        firstSetup: String(!onboardingCompleted && !welcomePassed),
+        ...(section === 'server' ? { server: 'true' } : {}),
+        ...(section === 'onboarding'
+          ? { onboarding: 'true', remote: String(Boolean(remoteConnection || status.remote)) }
+          : {}),
+        ...(status.unlockingKeys ? { unlocking: process.platform } : {}),
+      })}`,
+    )
+    .catch(failed);
   return setupWindowLoaded;
 }
 
@@ -1577,7 +1702,7 @@ function showEngine({ focus = true } = {}) {
     minWidth: Math.min(700, bounds.width),
     minHeight: Math.min(600, bounds.height),
     title: 'Nod',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : '#fafafa',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : lightBackground,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 20, y: 17 } } : {}),
     ...windowsTitleBar(nativeTheme.shouldUseDarkColors),
@@ -1601,49 +1726,62 @@ function showEngine({ focus = true } = {}) {
     update({ windowError: 'Nod’s window stopped unexpectedly. Try again or report the bug.' });
     void showSettings('general', true);
   });
-  const failed = () => {
-    if (quitting || window.isDestroyed() || !pendingRenderers.has(window)) return;
-    welcomeNavigation ||= initialWelcome;
-    replayingProductOnboarding ||= initialReplay;
-    window.destroy();
-    update({ windowError: 'Nod could not open. Try again.' });
-    if (!setupWindow && (!previousSetup || engineFocusRequested))
-      void showSettings('general', true);
-  };
-  waitForRenderer(
+  const failed = waitForRenderer(
     window,
     () => {
       if (quitting || window.isDestroyed()) return;
-      const startup = setupWindow;
-      if (startup && !startup.isDestroyed()) {
-        window.setBounds(startup.getNormalBounds());
-        const waiting = pendingRenderers.has(startup);
-        if (startup.isMinimized()) window.minimize();
-        else if (startup.isVisible() || waiting) {
-          if (startup.isFocused() || waiting) window.show();
-          else window.showInactive();
-          if (startup.isMaximized()) window.maximize();
-        }
-        startup.destroy();
-      } else if (!previousSetup || engineFocusRequested) {
-        if (focus || engineFocusRequested) window.show();
-        else window.showInactive();
-      }
-      deliverFeedbackRequest(window);
-      deliverAppLink(window);
-      void loaded.then(() => {
-        if (!quitting && !window.isDestroyed() && replayingProductOnboarding) showEngine();
-      });
+      if (!remoteConnection) observeMainRenderer(window, captureDesktopEvent);
+      if (startupFeedbackOpen) resumeChatAfterFeedback = presentChat;
+      else presentChat();
     },
-    failed,
+    (reason) => {
+      welcomeNavigation ||= initialWelcome;
+      replayingProductOnboarding ||= initialReplay;
+      window.destroy();
+      update({ windowError: `Nod could not open. ${reason}` });
+      if (!setupWindow && (!previousSetup || engineFocusRequested))
+        void showSettings('general', true);
+    },
   );
+  function presentChat() {
+    const startup = setupWindow;
+    if (startup && !startup.isDestroyed()) {
+      window.setBounds(startup.getNormalBounds());
+      const waiting = pendingRenderers.has(startup);
+      if (startup.isMinimized()) window.minimize();
+      else if (startup.isVisible() || waiting) {
+        if (startup.isFocused() || (waiting && (focus || setupFocusRequested))) window.show();
+        else window.showInactive();
+        if (startup.isMaximized()) window.maximize();
+      }
+      startup.destroy();
+    } else if (!previousSetup || engineFocusRequested) {
+      if (focus || engineFocusRequested) window.show();
+      else window.showInactive();
+    }
+    deliverFeedbackRequest(window);
+    deliverAppLink(window);
+    void loaded.then(() => {
+      if (!quitting && !window.isDestroyed() && replayingProductOnboarding) showEngine();
+    });
+  }
   window.webContents.on('did-finish-load', () => {
     deliverFeedbackRequest(window);
     deliverAppLink(window);
   });
+  window.webContents.on('ipc-message', (event, channel) => {
+    if (
+      channel === 'nod:feedback:opened' &&
+      event.senderFrame === window.webContents.mainFrame &&
+      unacknowledgedFeedback === window
+    )
+      unacknowledgedFeedback = undefined;
+  });
   engineWindow.on('closed', () => {
     pendingRenderers.delete(window);
     engineWindows.delete(window);
+    if (unacknowledgedFeedback === window) unacknowledgedFeedback = undefined;
+    if (resumeChatAfterFeedback === presentChat) resumeChatAfterFeedback = undefined;
     if (engineWindow === window) engineWindow = undefined;
   });
   const destination = nativePreferencesPending
@@ -1658,21 +1796,32 @@ function showEngine({ focus = true } = {}) {
   const loaded = window.loadURL(destination).catch(failed);
 }
 
+function showStartupFeedback() {
+  if (quitting) return;
+  pendingFeedback = false;
+  unacknowledgedFeedback = undefined;
+  const opening = !startupFeedbackOpen;
+  if (opening) feedbackOpeningObserved = false;
+  startupFeedbackOpen = true;
+  const loaded = showSettings('general', true);
+  const window = setupWindow;
+  void loaded.then(() => {
+    if (opening && startupFeedbackOpen && window === setupWindow && !window.isDestroyed())
+      window.webContents.send('nod:startup-feedback:open');
+  });
+}
+
 function showFeedback() {
   if (quitting) return;
   if (
+    startupFeedbackOpen ||
+    stalledRenderers.has(engineWindow) ||
     !enginePreferencesReady ||
     status.phase === 'error' ||
     status.windowError ||
     status.runtime?.phase === 'error'
-  ) {
-    startupFeedbackOpen = true;
-    void showSettings('general', true).then(() => {
-      if (startupFeedbackOpen && setupWindow && !setupWindow.isDestroyed())
-        setupWindow.webContents.send('nod:startup-feedback:open');
-    });
-    return;
-  }
+  )
+    return showStartupFeedback();
   pendingFeedback = true;
   showEngine();
 }
@@ -1700,6 +1849,7 @@ function deliverFeedbackRequest(window) {
   )
     return;
   pendingFeedback = false;
+  unacknowledgedFeedback = window;
   window.webContents.send('nod:feedback:open');
 }
 
@@ -1808,6 +1958,18 @@ async function answerComputer(child, { id, request }) {
     (error) => ({ error: error.message }),
   );
   if (engine === child) child.postMessage({ type: 'nod-computer-result', id, ...answer });
+}
+
+async function answerChrome(child, { id, request }) {
+  if (typeof id !== 'string' || !request || typeof request !== 'object') return;
+  const bridge = ensureChromeBridge();
+  const answer = bridge
+    ? await bridge.request(request).then(
+        (result) => ({ result }),
+        (error) => ({ error: error.message }),
+      )
+    : { error: 'Chrome extension bridge is unavailable.' };
+  if (engine === child) child.postMessage({ type: 'nod-chrome-result', id, ...answer });
 }
 
 async function moveToTrash(child, { id, path }) {
@@ -2255,7 +2417,10 @@ async function startRemote(connection) {
     runtime: { phase: 'ready', message: 'Your server is ready.' },
   });
   synchronizeNotifications();
-  if (!openedInBackground || openWindow()) showEngine();
+  const backgroundResume = resumedFromUpdate;
+  resumedFromUpdate = false;
+  if (!openedInBackground || openWindow())
+    showEngine({ focus: !backgroundResume || foregroundWindow() });
   if (connected.analyticsAllowed && !testInstall)
     void analyticsConfiguration()
       .then((analytics) => {
@@ -2471,8 +2636,30 @@ async function showKeptOnNotice() {
   notification.show();
 }
 
+function userIdleForUpdate() {
+  if (screenLocked) return true;
+  try {
+    const state = powerMonitor.getSystemIdleState?.(idleUpdateSeconds);
+    if (state === 'idle' || state === 'locked') return true;
+    if (state === 'active') return false;
+  } catch {}
+  try {
+    const seconds = powerMonitor.getSystemIdleTime?.();
+    if (Number.isFinite(seconds)) return seconds >= idleUpdateSeconds;
+  } catch {}
+  return false;
+}
+
 async function updateWhenIdle(current) {
-  if (!updates?.ready || quitting || checkingUpdates || macInstallerBusy || openWindow()) return;
+  if (
+    !updates?.ready ||
+    quitting ||
+    checkingUpdates ||
+    macInstallerBusy ||
+    openWindow() ||
+    !userIdleForUpdate()
+  )
+    return;
   if (
     !remoteConnection &&
     (!current ||
@@ -2480,13 +2667,24 @@ async function updateWhenIdle(current) {
       (current.next && current.next.at.getTime() - Date.now() < 15 * 60_000))
   )
     return;
-  void updateEvent('idle-restart', { version: updates.ready.version });
+  const staged = updates.ready.version;
+  await checkForUpdates(false, true);
+  if (
+    updates?.ready?.version !== staged ||
+    quitting ||
+    checkingUpdates ||
+    openWindow() ||
+    !userIdleForUpdate()
+  )
+    return;
+  void updateEvent('idle-restart', { version: staged });
   await rememberState(undefined, true);
   await quit(installUpdate, undefined, true);
 }
 
 async function stopEngine() {
   void computerHelper.cancel().catch(() => {});
+  void chromeBridge?.request({ op: 'cancel' }).catch(() => {});
   waiting = undefined;
   stayAwake(false);
   enginePreferencesReady = false;
@@ -2562,6 +2760,7 @@ async function transferWelcome() {
     else if (setupWindow && !setupWindow.isDestroyed()) showEngine({ focus: false });
   })()
     .catch((error) => {
+      if (engineFailure) throw new Error(engineFailure);
       welcomeTransferError = bounded(error.message);
       update({ phase: 'error', error: welcomeTransferError, message: welcomeTransferError });
       throw error;
@@ -2692,6 +2891,7 @@ async function finishEnginePreparation() {
   if (!welcomeTransferError) await transferWelcome().catch(() => {});
   if (welcomeTransferError)
     update({ phase: 'error', error: welcomeTransferError, message: welcomeTransferError });
+  resumedFromUpdate = false;
   if (onboardingCompleted || welcomePassed) {
     if (pendingFeedback || foregroundWindow()) showEngine();
     else if (setupWindow && !setupWindow.isDestroyed()) showEngine({ focus: false });
@@ -2726,6 +2926,7 @@ function publicUpdateStatus() {
     checking: Boolean(checkingUpdates),
     ...(updateProgress === undefined ? {} : { progress: updateProgress }),
     ...(updates?.ready ? { readyVersion: updates.ready.version } : {}),
+    ...(updates?.ready?.highlights ? { readyHighlights: updates.ready.highlights } : {}),
     ...(dismissedUpdateVersion ? { dismissedVersion: dismissedUpdateVersion } : {}),
     ...(updateFailure ? { failure: { ...updateFailure } } : {}),
   };
@@ -2815,7 +3016,8 @@ function updateFailureDetails(error) {
       .replace(/\blocalhost(?::\d{1,5})?/gi, '<host>')
       .replace(/(\b(?:ENOTFOUND|EAI_AGAIN)\s+)[^\s,;]+/g, '$1<host>')
       .replace(/[A-Za-z0-9+/_=-]{24,}/g, '<redacted>');
-    parts.push(`${code}${message}${status ? ` (HTTP ${status})` : ''}`);
+    const statusSuffix = status && !message.includes(`(HTTP ${status})`) ? ` (HTTP ${status})` : '';
+    parts.push(`${code}${message}${statusSuffix}`);
   }
   return parts.join(' ').slice(0, 2000);
 }
@@ -2913,7 +3115,10 @@ function refreshTray() {
     { type: 'separator' },
     { label: 'Open Nod', click: showEngine },
     { label: 'Settings…', click: () => showSettings() },
-    { label: 'Report bug…', click: showFeedback },
+    {
+      label: 'Report bug…',
+      click: process.platform === 'win32' ? showStartupFeedback : showFeedback,
+    },
     {
       label: updateMenuLabel(),
       enabled: Boolean(updates) && !checkingUpdates && !macInstallerBusy,
@@ -3013,13 +3218,15 @@ async function checkForUpdates(
           return;
         }
         const previousVersion = updates.ready?.version;
-        if (!restartReady)
-          void updateEvent('check-started', {
-            trigger: updateRequestedManually ? 'manual' : 'automatic',
-          });
-        const candidate = restartReady ? updates.ready : await updates.check();
-        if (!restartReady)
-          void updateEvent('check-finished', { ready: candidate?.version ?? 'none' });
+        void updateEvent('check-started', {
+          trigger: updateRequestedManually ? 'manual' : 'automatic',
+        });
+        const candidate = await updates.check().catch((error) => {
+          if (!restartReady || !updates.ready || quitting) throw error;
+          void updateEvent('error', { phase: updateStep, message: updateFailureDetails(error) });
+          return updates.ready;
+        });
+        void updateEvent('check-finished', { ready: candidate?.version ?? 'none' });
         if (!restartReady) updateFailure = undefined;
         if (quitting) return;
         if (!candidate) {
@@ -3061,6 +3268,7 @@ async function checkForUpdates(
         if (updatePrompts || updateFailure?.phase !== phase || updateFailure?.message !== message)
           updateFailure = { id: ++nextUpdateFailureId, phase, message };
         publishUpdateStatus();
+        captureUpdateFailure(phase, error);
         await updateEvent('error', {
           phase,
           message,
@@ -3207,6 +3415,8 @@ async function resumeState() {
   await rm(resumePath, { force: true }).catch(() => {});
   try {
     const saved = JSON.parse(text);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+    resumedFromUpdate = true;
     if (typeof saved.version === 'string' && /^\d+\.\d+\.\d+$/.test(saved.version))
       void updateEvent('installed', {
         expected: saved.version,
@@ -3217,20 +3427,22 @@ async function resumeState() {
     pendingAppPath ||= appOpenPath(`nod://open${saved.path}`, appPages) || undefined;
     if (Number.isInteger(saved.port) && saved.port > 1023 && saved.port < 65536)
       resumePort = saved.port;
-    const { x, y, width, height } = saved.bounds;
-    if (
-      [x, y, width, height].every(Number.isInteger) &&
-      screen
-        .getAllDisplays()
-        .some(
-          ({ workArea: area }) =>
-            x < area.x + area.width &&
-            x + width > area.x &&
-            y < area.y + area.height &&
-            y + height > area.y,
-        )
-    )
-      resumeWindow = { bounds: { x, y, width, height }, maximized: saved.maximized === true };
+    if (saved.bounds && typeof saved.bounds === 'object') {
+      const { x, y, width, height } = saved.bounds;
+      if (
+        [x, y, width, height].every(Number.isInteger) &&
+        screen
+          .getAllDisplays()
+          .some(
+            ({ workArea: area }) =>
+              x < area.x + area.width &&
+              x + width > area.x &&
+              y < area.y + area.height &&
+              y + height > area.y,
+          )
+      )
+        resumeWindow = { bounds: { x, y, width, height }, maximized: saved.maximized === true };
+    }
   } catch {}
 }
 
@@ -3339,6 +3551,7 @@ async function quit(complete, failure = 'Nod could not finish shutting down.', u
   unreadBadge = undefined;
   for (const notification of displayedNotifications) notification.close();
   await stoppingUpdates;
+  await chromeBridge?.close().catch(() => {});
   await chatReadCursors.flush().catch(() => {});
   await finishQuit(complete, failure, update);
 }
@@ -3519,6 +3732,7 @@ async function startEngine({ database, signal }) {
     }
     if (engine === child && message?.type === 'nod-trash') void moveToTrash(child, message);
     if (engine === child && message?.type === 'nod-computer') void answerComputer(child, message);
+    if (engine === child && message?.type === 'nod-chrome') void answerChrome(child, message);
     if (
       engine === child &&
       !closingEngine &&
@@ -3547,7 +3761,13 @@ async function startEngine({ database, signal }) {
   });
   child.on('exit', (code) => {
     if (engine !== child) return;
-    const crashed = enginePreferencesReady && onboardingCompleted && !closingEngine && !quitting;
+    const unsignedCode = code >>> 0;
+    const windowsStatus =
+      process.platform === 'win32' && unsignedCode >= 0xc0000000
+        ? `0x${unsignedCode.toString(16).toUpperCase()}`
+        : undefined;
+    const launching = pendingRenderers.has(engineWindow) || Date.now() - started < launchWindowMs;
+    const recover = engineReady && onboardingCompleted && !(windowsStatus && launching);
     const shown = [...engineWindows].some((window) => !window.isDestroyed() && window.isVisible());
     waiting = undefined;
     stayAwake(false);
@@ -3555,7 +3775,7 @@ async function startEngine({ database, signal }) {
       failure =
         (status.phase === 'error' && status.error) ||
         failure ||
-        `Nod’s background service stopped${enginePreferencesReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${code})` : ''}. Try again to restart it.`;
+        `Nod’s background service stopped${engineReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${windowsStatus ?? code})` : ''}. Try again to restart it.`;
     stopNotifications?.({ clear: closingEngine || quitting });
     stopNotifications = undefined;
     if (!closingEngine)
@@ -3582,10 +3802,11 @@ async function startEngine({ database, signal }) {
       engineWindows.clear();
     }
     if (!quitting && !closingEngine) {
-      if (crashed && restartEngine(shown)) return;
+      if (recover && restartEngine(shown)) return;
       engineFailure = failure;
       update({
         phase: 'error',
+        windowError: undefined,
         message: failure,
         error: failure,
         failure: startupErrorFacts({ exitCode: code }),
@@ -3689,11 +3910,13 @@ async function prepare(options = {}) {
       secondsLeft: status.runtime.secondsLeft,
       needsRuntimeArchive: false,
       needsStorage: false,
+      needsComputerReset: false,
     });
     await lifecycle.start({ retry: options?.retry === true });
     return status;
   })()
     .catch((error) => {
+      if (engineFailure) return status;
       void writeDiagnostic(
         `Startup failed. ${diagnosticFields({ phase: status.phase, stage: status.stage, code: error.code, ms: Date.now() - started })}\n${startupErrorDetails(error)}`,
         {
@@ -3719,6 +3942,7 @@ async function prepare(options = {}) {
         needsRuntimeArchive: error.code === 'RUNTIME_ARCHIVE_REQUIRED',
         needsWsl: error.code === 'NOD_WSL_REQUIRED',
         needsStorage: error.code === 'NOD_COMPUTER_STORAGE_FULL',
+        needsComputerReset: computerNeedsReset(error) && lifecycle.savedDataOutsideComputer,
         needsServerConnection: error.code === 'NOD_SERVER_TOKEN_UNAVAILABLE',
       });
       return status;
@@ -3762,6 +3986,52 @@ async function chooseComputerDirectory(parent = setupWindow) {
   return prepare({ retry: true });
 }
 
+let resettingComputer = false;
+
+async function resetComputer(parent = setupWindow) {
+  if (process.platform === 'win32' || quitting || !status.runtime.needsComputerReset)
+    throw new Error('This setup action is unavailable.');
+  if (lifecycle.computerBusy || resettingComputer)
+    throw new Error('Wait for Nod to finish its current setup step.');
+  resettingComputer = true;
+  try {
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'warning',
+      message: 'Reset your private computer?',
+      detail:
+        'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
+      buttons: ['Reset private computer', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0 || quitting) return status;
+    if (!status.runtime.needsComputerReset) throw new Error('This setup action is unavailable.');
+    await lifecycle.replaceComputer();
+  } finally {
+    resettingComputer = false;
+  }
+  if (engineReady || preparing) {
+    update({
+      runtime: {
+        ...status.runtime,
+        phase: 'preparing',
+        stage: 'computer',
+        message: 'Setting up Nod on this computer…',
+        progress: undefined,
+        secondsLeft: undefined,
+        needsRuntimeArchive: false,
+        needsWsl: false,
+        needsStorage: false,
+        needsComputerReset: false,
+      },
+    });
+    void lifecycle.warmup({ retry: true }).catch(() => {});
+    return status;
+  }
+  return prepare({ retry: true });
+}
+
 async function importRuntime(parent = setupWindow) {
   if (lifecycle.busy || quitting) throw new Error('Wait for Nod to finish its current setup step.');
   const chosen = await dialog.showOpenDialog(parent, {
@@ -3801,6 +4071,7 @@ if (!app.requestSingleInstanceLock()) app.exit();
 else if (process.argv.includes('--quit')) app.exit();
 else if (await openedDuringUpdateRestart()) app.exit();
 else {
+  ensureChromeBridge();
   if (macInstallerBusy) void waitForMacInstaller();
   if (testInstall) process.on('SIGTERM', () => app.quit());
   app.on('second-instance', (_event, argv) => {
@@ -3925,6 +4196,12 @@ else {
               downloadUrl: candidate.downloadUrl,
               signal,
               fetch: chromiumFetch,
+              onRepair: () => {
+                void updateEvent('runtime-repair', { version });
+                if (!engineReady || quitting || reportedRuntimeRepair) return;
+                reportedRuntimeRepair = true;
+                captureDesktopEvent('update_runtime_repaired', {});
+              },
               onStatus: ({ progress }) => {
                 if (Number.isFinite(progress)) report('downloading', progress);
               },
@@ -4002,6 +4279,15 @@ else {
       nativeTheme.on('updated', publishPreferences);
       for (const name of ['on-ac', 'on-battery']) powerMonitor.on(name, holdAwake);
       powerMonitor.on('resume', () => void checkWaiting());
+      powerMonitor.on('lock-screen', () => {
+        screenLocked = true;
+        void checkWaiting()
+          .then(updateWhenIdle)
+          .catch((error) => void writeDiagnostic(error.message).catch(() => {}));
+      });
+      powerMonitor.on('unlock-screen', () => {
+        screenLocked = false;
+      });
       watchWaiting();
       try {
         refreshLoginItem();
@@ -4224,7 +4510,17 @@ else {
       ipcMain.handle('nod:startup-feedback:close', (event) => {
         allowSetup(event);
         startupFeedbackOpen = false;
-        if (enginePreferencesReady && status.phase === 'ready') showEngine();
+        if (resumeChatAfterFeedback) return resumeChatAfterFeedback();
+        if (enginePreferencesReady && status.phase === 'ready') {
+          if (
+            engineWindow &&
+            !pendingRenderers.has(engineWindow) &&
+            !connectionSettingsOpen &&
+            !onboardingSetupOpen
+          )
+            setupWindow.destroy();
+          showEngine();
+        }
       });
       ipcMain.handle('nod:startup-feedback:action', (event, action, input) => {
         allowSetup(event);
@@ -4233,6 +4529,10 @@ else {
           !['context', 'review', 'send', 'status', 'repair', 'recover'].includes(action)
         )
           throw new Error('This report action is unavailable.');
+        if (action === 'context' && !remoteConnection && !feedbackOpeningObserved) {
+          feedbackOpeningObserved = true;
+          captureDesktopEvent('independent_feedback_opened', {});
+        }
         return (async () => {
           if (action === 'review') {
             await startupFeedback.request('snapshot', {
@@ -4402,6 +4702,10 @@ else {
         allowLocalRuntime(event);
         return chooseComputerDirectory(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
       });
+      ipcMain.handle('nod:runtime:reset-computer', (event) => {
+        allowLocalRuntime(event);
+        return resetComputer(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
+      });
       ipcMain.handle('nod:chat-read:get', (event, ownerId, threadId) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
         if (remoteConnection && ownerId !== remoteConnection.owner)
@@ -4445,7 +4749,9 @@ else {
           (resumeHidden || openedAtLogin()) &&
           Boolean(saved.serverUrl || saved.onboardingPreferenceStep === 'complete');
         if (openedInBackground) app.dock?.hide();
-        const presented = openedInBackground ? undefined : showSettings('general', true);
+        const presented = openedInBackground
+          ? undefined
+          : showSettings('general', true, { focus: !resumedFromUpdate });
         if (saved.serverUrl || saved.onboardingPreferenceStep === 'complete' || saved.welcome)
           void prepare().then(showStartupError);
         await presented;

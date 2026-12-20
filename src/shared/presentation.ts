@@ -163,7 +163,9 @@ const scheduleRunPresentation = z.strictObject({
   outcome: z.enum(['failed', 'ran']),
   dueAt: instant,
   startedAt: instant,
-  skipped: z.array(z.strictObject({ at: instant, reason: z.enum(['stopped', 'paused']) })).max(100),
+  skipped: z
+    .array(z.strictObject({ at: instant, reason: z.enum(['stopped', 'paused', 'instruction']) }))
+    .max(100),
   reason: text(2400).optional(),
   code: text(40).optional(),
   link: z.enum(['server', 'models', 'usage']).optional(),
@@ -532,6 +534,13 @@ const draftPresentation = z.strictObject({
   open: appLink.describe('Link that opens the draft or message in its app.').optional(),
 });
 
+const passPresentation = z.strictObject({
+  ...common,
+  type: z.literal('pass'),
+  botId: z.uuid().describe('The other bot, from bots, that should get the text.'),
+  body: text(8000).describe('The text to hand over, exactly as the other bot should read it.'),
+});
+
 export const compareColumn = (
   column:
     | string
@@ -720,6 +729,7 @@ const presentationUnion = z.discriminatedUnion('type', [
   factsPresentation,
   comparePresentation,
   draftPresentation,
+  passPresentation,
   bugReportPresentation,
   scheduleRunPresentation,
 ]);
@@ -1282,6 +1292,7 @@ export function presentationText(value: Presentation) {
       if (venue.url) lines.push(venue.url);
     }
   }
+  if (value.type === 'pass') lines.push(value.body);
   if (value.type === 'draft') {
     lines.push(
       [

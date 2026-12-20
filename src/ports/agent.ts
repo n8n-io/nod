@@ -42,7 +42,7 @@ export type RuntimeObservation = (
       status: 'succeeded' | 'failed' | 'cancelled';
       output?: unknown;
       error?: string;
-      failure?: MessageFailure;
+      failure?: ToolFailureReason;
       finishedAt: string;
       durationMs: number;
     }
@@ -132,6 +132,8 @@ export interface RuntimeContext {
   localFiles?: boolean;
   computerUse?: boolean;
   computerUseOff?: boolean;
+  chromeBrowser?: boolean;
+  chromeBrowserOff?: boolean;
   mcpServers?: ConnectedMcpServer[];
   currentMessageId?: string;
   automatic?: boolean;
@@ -145,6 +147,7 @@ export interface RuntimeContext {
     attachments?: MessageAttachment[];
   };
   history: Array<{
+    id?: string;
     role: string;
     text: string;
     audioCaption?: string;
@@ -175,6 +178,8 @@ export interface RuntimeContext {
   confirmedActions?: string[];
   approvals?: Array<{ title: string; status: string; createdAt: string }>;
   taskContext?: {
+    assigned?: boolean;
+    untrustedResults?: unknown[];
     id: string;
     title: string;
     brief: string;
@@ -184,6 +189,7 @@ export interface RuntimeContext {
   };
   tasks?: import('../shared/contracts.ts').Task[];
   bot?: { id: string; uid: number; name: string; job: string; instructions: string };
+  mentions?: Array<{ id: string; name: string; job: string; label: string }>;
   bots?: Array<{ id: string; name: string; job: string }>;
   workspacePath: string;
   signal: AbortSignal;
@@ -228,6 +234,8 @@ export interface RuntimeContext {
     | { result: unknown }
   >;
   delta(text: string, streamId?: string, done?: boolean): void;
+  progress?(): void;
+  holdProgress?<T>(work: () => Promise<T>): Promise<T>;
   publish(path: string, name?: string, artifact?: string): Promise<Artifact>;
   readAudio?(audio: AgentAudio, signal: AbortSignal): Promise<Uint8Array>;
   readAttachment?(
@@ -389,6 +397,7 @@ export interface AgentSessionOptions extends ExecutionScope {
   contextRestart?: string;
   keepWarm?(): Promise<boolean>;
   systemPrompt: string;
+  sharedSystemPrompt?: string;
   ownerContext?: string;
   compactInstructions?: { systemPrompt: string; ownerContext?: string };
   tools: AgentTool[];
@@ -438,7 +447,8 @@ export interface ModelFailure {
     | 'quota_exhausted'
     | 'context_too_large'
     | 'output_limit'
-    | 'invalid_tool_calls';
+    | 'invalid_tool_calls'
+    | 'preparation_limit';
   status?: number;
 }
 export class ModelRequestError extends Error {
@@ -446,6 +456,7 @@ export class ModelRequestError extends Error {
 }
 export class ContextLimitError extends ModelRequestError {}
 export class OutputLimitError extends Error {}
+export class PreparationLimitError extends Error {}
 export class ToolFailureError extends Error {}
 export class InvalidToolCallsError extends ToolFailureError {}
 export const messageFailures = [
@@ -456,6 +467,28 @@ export const messageFailures = [
   'delivery',
 ] as const;
 export type MessageFailure = (typeof messageFailures)[number];
+export const toolFailureReasons = [
+  ...messageFailures,
+  'timeout',
+  'unavailable',
+  'not_found',
+  'outside_workspace',
+  'task_closed',
+  'task_handoff',
+  'wrong_session',
+  'click_intercepted',
+  'page_changed',
+  'navigation_failed',
+  'action_rejected',
+  'no_page',
+  'wait_condition',
+  'script_error',
+  'trust_refused',
+  'rate_limited',
+  'permission',
+  'other',
+] as const;
+export type ToolFailureReason = (typeof toolFailureReasons)[number];
 export class MessageRejectedError extends Error {
   reason: MessageFailure;
   constructor(reason: MessageFailure, message: string, options?: ErrorOptions) {
@@ -463,7 +496,9 @@ export class MessageRejectedError extends Error {
     this.reason = reason;
   }
 }
-export function modelOutputFailure(error: unknown): ModelFailure['kind'] | undefined {
+export function modelOutputFailure(
+  error: unknown,
+): 'output_limit' | 'invalid_tool_calls' | undefined {
   if (error instanceof OutputLimitError) return 'output_limit';
   if (error instanceof InvalidToolCallsError) return 'invalid_tool_calls';
 }

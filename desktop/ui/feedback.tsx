@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FeedbackReceipt, StartupFeedbackContext } from '../../src/shared/feedback';
 import { feedbackLimits } from '../../src/shared/feedback';
-import { Button, Checkbox, Dialog, DialogContent, DialogTitle } from '../../src/web/components/ui';
+import { Button, Dialog, DialogContent, DialogTitle } from '../../src/web/components/ui';
+import { Checkbox } from '../../src/web/components/check-controls';
 import './feedback.css';
 
 export type StartupFeedbackDesktop = {
@@ -101,8 +102,8 @@ export function StartupFeedback({
       }}
     >
       <DialogContent className="startup-feedback" aria-busy={busy}>
-        <DialogTitle>Report a startup bug</DialogTitle>
-        <p>Nod can send this report while its background service is stopped.</p>
+        <DialogTitle>Report a bug</DialogTitle>
+        <p>You can review the report before sending it, even if chat isn’t responding.</p>
         {context && (
           <p>
             Recipient:{' '}

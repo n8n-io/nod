@@ -55,11 +55,39 @@ For a local source install without `NOD_AUTH_TOKEN`, Nod prints a link with `#ac
 
 ## Desktop app
 
+### The window opens but does not respond
+
+You can type in chat while Nod prepares the 3D avatars in a separate worker. If the worker cannot draw an avatar or does not respond for 10 seconds, Nod uses the brand mark or the bot's first letter. You do not need to restart Nod.
+
+On Windows, right-click the Nod icon in the taskbar notification area and select **Report bug…**. The form opens in a separate window even if chat stops responding. If the tray menu also stops responding, [report the problem](#report-a-bug-with-a-diagnostic-report) when Nod responds again. Include the app version and how long you had to wait. The startup log records when the desktop app detects a freeze and how long it lasts.
+
+### The background service stops during startup on Windows
+
+If Windows reports a native error during launch, Nod shows the exit code and waits for you to select **Try again**. If the service stops again, include the code in your [bug report](#report-a-bug-with-a-diagnostic-report). Keep your profile and the private computer.
+
 ### Linux cannot start its private computer
 
 A local Linux desktop assistant requires hardware virtualization and access to `/dev/kvm`. Check that virtualization is enabled in your firmware and that your Linux account can use KVM. On distributions with a `kvm` group, your account must belong to it. Sign out and back in after a group change, then reopen Nod. Nod does not use software emulation as a fallback.
 
 If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
+
+### Nod cannot find the settings for an existing private computer
+
+On a Mac or Linux, Nod can find an old private computer after a reinstall. If the settings file is missing and the local database is ready, Nod creates a separate private computer. The old disk stays on your device. Nod does not copy the old workspace files or browser profiles. Sign in to websites again in the new browser.
+
+If Nod still needs to move your saved data, setup stops. Keep the old disk and [report a bug](#report-a-bug-with-a-diagnostic-report).
+
+### Nod's private computer did not finish booting
+
+If Lima reports that the private computer is in the `Broken` state, Nod stops it and checks that it has stopped. Nod then starts it with the same disk.
+
+On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Nod stops the computer. Select **Try again**. A computer that finished setup keeps its disk. An unfinished first setup is replaced on the next attempt, as described in [Setup fails or stops partway](#setup-fails-or-stops-partway).
+
+The same steps apply when the computer boots but its container engine is not ready within 5 minutes, or does not answer within a minute after the computer starts (`NOD_COMPUTER_DOCKER_UNAVAILABLE`). A computer that stopped uncleanly can leave the engine failed. Nod restarts a failed engine inside the computer while it starts, so you only see this error when that did not help. A damaged disk can also leave the engine's image storage unreadable.
+
+If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. Select **Show startup log**, then [report a bug](#report-a-bug-with-a-diagnostic-report) and paste the lines around the error into your description. The diagnostic report itself doesn't include log text.
+
+To set up a new private computer, select **Reset private computer…** and confirm. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod's browser, including the sites you signed in to. Your conversations, memory, settings and connected apps stay. Nod offers the reset only after your saved data has moved out of the private computer. If you want to keep the workspace files, [report a bug](#report-a-bug-with-a-diagnostic-report) with the startup log before you reset.
 
 ### Linux cannot save or unlock keys
 
@@ -99,7 +127,7 @@ On macOS, unlock your Mac keychain, then quit and reopen Nod. On Windows, sign i
 
 On a Mac, the message says how much free space Nod needs and how much more to free. Nod needs room for the extracted runtime plus 512 MiB. Free that space, then retry. Your conversations and settings are kept.
 
-On Windows, the message reads "Nod needs more free disk space to prepare its private computer." Allow at least 20 GB, then select **Try again**.
+On Windows, allow at least 20 GB, then select **Try again**. For a new private computer, you can select **Choose folder** to use another drive. Nod can unpack the image on that drive if the profile drive has space for the download but cannot hold the unpacked image. If setup stops, Nod removes its temporary image before the next space check. During an update, Nod checks the drive that holds the existing computer.
 
 ### Setup fails or stops partway
 
@@ -115,6 +143,8 @@ On Windows, an unfinished import is replaced on the next attempt. Nod removes it
 
 Before another import, Nod removes a partial disk only from a generated folder named in its valid unfinished-import record. Older and unknown folders are kept.
 
+During startup, Nod checks each Docker network and container. If Docker returns incomplete data, Nod asks for a compact copy once. If the second reply is also incomplete, setup stops. Nod creates a missing network only if Docker confirms that it is missing.
+
 Startup repairs the private computer instead of stopping:
 
 - If the workspace or browser stops right after it starts, Nod deletes its container images and loads them again from the runtime files. It does this once per start. Your data stays.
@@ -127,7 +157,9 @@ If setup needs more disk space, select a folder on another drive or free space. 
 
 On a Mac, setup keeps runtime files that passed their checks, even if a later download fails. **Try again** checks and reuses those files. It does not remove a verified image while the private computer loads it.
 
-Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
+On a Mac, Nod starts PostgreSQL with a fixed locale. After an interrupted shutdown, Nod checks the identity of the database folder before it stops the old server. This also works if two paths lead to the same folder. If another process has the old process ID, Nod can clear a stale lock when the port refuses the connection. If a different server rejects the password, Nod clears the lock only if it predates the last system start. This also covers a lock left during database startup or shutdown before the computer restarted.
+
+Database errors name the step that failed: reading its saved settings (`NOD_DATABASE_STATE_INVALID`), finding free disk space (`NOD_DATABASE_STORAGE_FULL`), finding its bundled database files (`NOD_DATABASE_RUNTIME_MISSING`), creating the database (`NOD_DATABASE_SETUP_FAILED`), starting it (`NOD_DATABASE_START_FAILED`), connecting to it (`NOD_DATABASE_CONNECTION_FAILED`), or moving data out of the private computer (`NOD_DATABASE_MOVE_FAILED`). On Windows, `NOD_DATABASE_RUNTIME_MISSING` names the missing files in `resources\engine\postgres\bin`; reinstall Nod or check whether security software quarantined files in the Nod folder. A failed move changes nothing; select **Try again** or open Nod again to retry it. Before a move, Nod checks for free disk space of about twice the data's size plus 256 MB and reports `NOD_DATABASE_STORAGE_FULL` when there isn't enough. Open **Details** to read the original error, its code, its stack, the last lines of the database log and available native command output. These details also appear in the startup log. Saved secrets are removed.
 
 During use, Nod waits up to 30 seconds for each query reply after it gets a database connection. The wait for a connection has a separate timeout. If the connection stops returning data, Nod closes it and reports the failure. Nod does not repeat the failed work. After the connection is restored, a new request can use a new connection. Check the result of an action before you ask Nod to do it again.
 
@@ -156,6 +188,10 @@ When WSL is missing, Nod starts installing it once after setup. Approve the admi
 A recognized WSL location conflict, access error, import error or timeout keeps its specific cause. These errors do not offer **Install WSL**. After a timeout, such as `ERROR_TIMEOUT` or `WSAETIMEDOUT`, select **Try again**. If it keeps timing out, restart the PC. If WSL reports `Wsl/CallMsi/E_ACCESSDENIED`, Windows denied access while WSL was installing or updating itself. A device policy or missing administrator rights can cause this. Run `wsl.exe --update` in a terminal opened as administrator, or ask whoever manages the PC. Then select **Try again**.
 
 If an install finished and the PC restarted, but Windows still reports `HCS_E_HYPERV_NOT_INSTALLED`, installing WSL again won't help. Nod stops offering **Install WSL** and asks you to turn on virtualization in your PC's firmware (BIOS or UEFI) settings and to check that the Virtual Machine Platform Windows feature is on. If Windows runs in a virtual machine, turn on nested virtualization for that machine. Then restart the PC.
+
+If Windows reports `HCS_E_SERVICE_NOT_AVAILABLE` after the restart, select **Try again**. If it keeps failing, check that **Virtual Machine Platform** is on in Windows and that the **Hyper-V Host Compute Service** (`vmcompute`) can start. Ask your administrator if your organization manages those settings. You don't need to reset the private computer.
+
+If setup finished but WSL still won't start and neither code appears, run `wsl.exe --status` in a terminal to see what Windows reports. Run `wsl.exe --update` to update WSL. Nod also keeps **Install WSL** available for a manual repair.
 
 ### Moving data fails after a Mac VM kernel update
 

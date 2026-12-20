@@ -18,7 +18,7 @@ const browserErrors = {
   browser_snapshot_scope_invalid:
     'The snapshot selector is not valid CSS. Take a snapshot without a selector to read the page, or use a valid CSS selector.',
   browser_wait_condition_required:
-    'The browser wait needs exactly one condition: text, url, or load. Use waitMs to set the timeout for that condition.',
+    'The browser wait needs one condition (text, url, or load) or a positive waitMs delay. When a condition is given, waitMs sets its timeout.',
   browser_card_paused:
     'A private entry document is still open. Reload it before Pi reads or controls it. Check the result before another attempt.',
   browser_script_paused:
@@ -27,6 +27,8 @@ const browserErrors = {
     'A script ran on this document, so Nod will not enter a saved value on it. Reload the page and take a fresh snapshot before a new private operation.',
   browser_card_field:
     'Nod could not prepare a field for private entry, so nothing more was entered. Check the result before another attempt.',
+  browser_card_frame_moved:
+    'A payment frame navigated to another site while preparing private entry, so Nod stopped without entering card details. Check the checkout and report that the card form moved before trying again.',
   browser_card_disabled:
     'The submit control stayed disabled. Nod did not activate it. Check the result before another attempt.',
   browser_card_site:

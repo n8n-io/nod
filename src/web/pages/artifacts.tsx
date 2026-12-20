@@ -5,10 +5,12 @@ import {
   type ArtifactSort,
   type ArtifactType,
 } from '../../shared/attachment-kind';
-import type { ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
+import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
+import type { Bot } from '../lib/bots';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { useArtifactDrawer } from '../components/artifact-context';
-import { ArtifactWorkspace } from '../components/artifact-drawer';
+import { ArtifactWorkspace } from '../components/artifact-workspace';
+import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
@@ -41,6 +43,7 @@ import { attachmentKind } from '../lib/attachment-kind';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
+import '../components/attachment-card.css';
 import './artifacts.css';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
@@ -164,7 +167,13 @@ function ArtifactCards({
   );
 }
 
-export function Artifacts() {
+export function Artifacts({
+  bots = [],
+  onAttach,
+}: {
+  bots?: Bot[];
+  onAttach?(artifact: Artifact, botId?: string): void;
+}) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -230,17 +239,19 @@ export function Artifacts() {
     }
   };
   useEffect(() => {
+    if (onAttach) return;
     const attached = () => navigate('/');
     window.addEventListener('nod:attach-artifact', attached);
     return () => window.removeEventListener('nod:attach-artifact', attached);
-  }, []);
-  const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }) => ({
+  }, [onAttach]);
+  const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }, index) => ({
     id: artifact.id,
     url: artifact.url,
     name: `${opened!.entry.title} (version ${version})${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
     size: artifact.size,
     mimeType: artifact.mimeType,
     version: artifact.version,
+    readOnly: index > 0,
   }));
   const shown = [
     ...(data?.artifacts ?? []),
@@ -269,8 +280,36 @@ export function Artifacts() {
       setLoadingOlder(false);
     }
   };
-  return (
-    <ArtifactWorkspace files={files} className="artifacts-workspace">
+  const handleArtifactSaved = (_previousId: string, artifact: Artifact) => {
+    setOpened((currentOpened) => {
+      if (!currentOpened || !artifact.version || currentOpened.entry.id !== artifact.version.id)
+        return currentOpened;
+      const nextVersion: ArtifactVersion = {
+        version: artifact.version.version,
+        createdAt: new Date().toISOString(),
+        artifact,
+      };
+      return {
+        entry: {
+          ...currentOpened.entry,
+          version: nextVersion.version,
+          createdAt: nextVersion.createdAt,
+          artifact,
+        },
+        versions: [
+          nextVersion,
+          ...currentOpened.versions.filter((item) => item.artifact.id !== artifact.id),
+        ],
+      };
+    });
+    void refresh();
+  };
+  const workspace = (
+    <ArtifactWorkspace
+      files={files}
+      className="artifacts-workspace"
+      onArtifactSaved={handleArtifactSaved}
+    >
       <div className="artifacts-scroll">
         <div className="content-page secondary-page artifacts-page">
           <div className="artifacts-toolbar">
@@ -414,5 +453,10 @@ export function Artifacts() {
         </DialogContent>
       </AlertDialog>
     </ArtifactWorkspace>
+  );
+  return onAttach ? (
+    <AttachTargets.Provider value={{ bots, onAttach }}>{workspace}</AttachTargets.Provider>
+  ) : (
+    workspace
   );
 }

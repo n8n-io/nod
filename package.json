@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "node scripts/start.mjs",
     "dev:server": "tsx watch src/server/index.ts",
+    "style-guide": "vite --open /style-guide.html",
     "desktop:dev": "node desktop/scripts/build-ui.mjs && pnpm --dir desktop start",
     "desktop:prepare": "node desktop/scripts/prepare-runtime.mjs",
     "desktop:build": "pnpm --dir desktop run build",
@@ -31,7 +32,8 @@
     "eval:voice": "tsx scripts/voice-eval.ts",
     "eval:capability": "tsx evals/src/cli.ts",
     "typecheck": "bun check --no-script",
-    "generate:app-schemas": "tsx scripts/app-schemas.ts"
+    "generate:app-schemas": "tsx scripts/app-schemas.ts",
+    "rotate:vault-key": "tsx src/server/rotate-vault-key.ts"
   },
   "dependencies": {
     "@audio/decode-mp3": "1.3.1",
@@ -85,7 +87,6 @@
     "@e965/xlsx": "^0.20.3",
     "@napi-rs/canvas": "1.1.1",
     "@playwright/test": "1.65.2",
-    "@tailwindcss/vite": "^4.3.5",
     "@tiptap/core": "3.34.0",
     "@tiptap/extension-placeholder": "3.34.0",
     "@tiptap/extension-table": "3.34.0",
@@ -108,6 +109,7 @@
     "clsx": "^2.1.1",
     "emoji-picker-react": "5.1.4",
     "esbuild": "0.28.2",
+    "eslint-plugin-playwright": "2.12.3",
     "fake-indexeddb": "^6.2.6",
     "fflate": "0.8.3",
     "jsdom": "31.0.1",
@@ -129,7 +131,6 @@
     "remark-inline-links": "7.0.0",
     "remark-rehype": "^11.1.2",
     "shiki": "4.5.0",
-    "tailwind-merge": "^3.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "unist-util-visit": "^5.2.0",

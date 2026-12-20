@@ -120,13 +120,36 @@ rl.on('line', (line) => {
   else entry.reject(new Error(msg.error));
 });
 
+const inflight = new Set();
+
 function invoke(method, args) {
-  return new Promise((resolve, reject) => {
+  const promise = new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
     send({ type: 'call', id, method, args });
   });
+  inflight.add(promise);
+  const forget = () => {
+    inflight.delete(promise);
+  };
+  promise.then(forget, forget);
+  return promise;
 }
+
+async function settleCalls() {
+  while (inflight.size > 0) {
+    await Promise.allSettled(Array.from(inflight));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+const unhandledRejections = new Map();
+process.on('unhandledRejection', (reason, promise) => {
+  unhandledRejections.set(promise, reason);
+});
+process.on('rejectionHandled', (promise) => {
+  unhandledRejections.delete(promise);
+});
 
 function safeSerialize(value) {
   if (value === undefined) return '';
@@ -161,11 +184,11 @@ const bridge = new Script(\`
       return '[unserializable]';
     }
   }
-  function call(method, args) {
+  function call(method, rawArgs) {
     return new Promise(function(resolve, reject) {
       let serializedArgs;
       try {
-        serializedArgs = JSON.stringify(args);
+        serializedArgs = JSON.stringify(makeArgs(method, rawArgs));
       } catch (err) {
         reject(new Error(safeString(err && err.message ? err.message : err)));
         return;
@@ -183,9 +206,29 @@ const bridge = new Script(\`
       });
     });
   }
-  function makeArgs() {
+  function makeArgs(method, raw) {
     var out = [];
-    for (var i = 0; i < arguments.length; i++) out.push(arguments[i]);
+    for (var i = 0; i < raw.length; i++) out.push(raw[i]);
+    if (method === 'evaluate' && typeof out[0] === 'function') {
+      var fn = Function.prototype.toString.call(out[0]);
+      if (out.length > 1) {
+        var extra = [];
+        for (var j = 1; j < out.length; j++) {
+          if (out[j] === undefined) {
+            extra.push('undefined');
+          } else {
+            var encoded = JSON.stringify(out[j]);
+            if (encoded === undefined) {
+              throw new TypeError('page.evaluate arguments must be JSON-serializable.');
+            }
+            extra.push(encoded);
+          }
+        }
+        out = ['(' + fn + ')(' + extra.join(',') + ')'];
+      } else {
+        out = ['(' + fn + ')()'];
+      }
+    }
     return out;
   }
   function formatLog() {
@@ -203,7 +246,7 @@ const bridge = new Script(\`
   for (let i = 0; i < methods.length; i++) {
     const name = methods[i];
     page[name] = function() {
-      return call(name, makeArgs.apply(null, arguments));
+      return call(name, arguments);
     };
   }
   Object.freeze(page);
@@ -270,6 +313,11 @@ async function runScript(code) {
       filename: 'browser_run.js',
     });
     const value = await script.runInContext(context);
+    await new Promise((resolve) => setImmediate(resolve));
+    await settleCalls();
+    if (unhandledRejections.size > 0) {
+      throw unhandledRejections.values().next().value;
+    }
     const hasResult = value !== undefined;
     const result = hasResult ? safeSerialize(value) : '';
     payload = { type: 'done', result, hasResult, logs };
@@ -419,7 +467,10 @@ function buildAction(
     case 'reload':
       return { step: { action: 'reload' }, observe: false };
     case 'wait': {
-      const opts = optObj(args[0]);
+      const opts =
+        typeof args[0] === 'number' && Number.isFinite(args[0])
+          ? { waitMs: args[0] }
+          : optObj(args[0]);
       const text = asOptionalString(opts.text);
       const url = asOptionalString(opts.url);
       const load =
