@@ -33,6 +33,7 @@ import { becauseOf, type TrustBasis } from './trust-basis.ts';
 import { workKindSql, workOriginSql } from './turn-chain.ts';
 import { recordedAction, toolTitle } from './action-presentation.ts';
 import { workspaceCommandsSql, workspaceCommand } from './workspace-commands.ts';
+import { createTimeZoneFunction, ownerTimeZoneSql as zone } from './preferences.ts';
 import { formattingLocale, localeRegion, timeZoneRegion } from '../shared/date-locale.ts';
 import type { UsageReport } from './usage-report.ts';
 import { afterCommit, transaction } from './transaction.ts';
@@ -71,7 +72,6 @@ export const limitsInput = z
   .strict()
   .refine((value) => Object.keys(value).length > 0, 'Choose a limit to change.');
 
-const zone = `COALESCE((SELECT time_zone FROM preferences WHERE owner_id=$1),'UTC')`;
 const monthStart = `(date_trunc('month', now() AT TIME ZONE ${zone}) AT TIME ZONE ${zone})`;
 const spentThisMonth = `COALESCE((SELECT sum(cost_usd::text::numeric) FROM model_usage WHERE owner_id=$1 AND created_at>=${monthStart}),0)::float8`;
 const pageSize = 30;
@@ -236,10 +236,10 @@ function presentStep(row: Record<string, any>): TrustStep {
   };
 }
 
-function modelUsed(
+function modelEvents(
   usage: ProviderUsageEvent,
   execution?: (ExecutionScope & Pick<AgentSessionOptions, 'restricted'>) | null,
-): Parameters<CaptureAnalytics>[0] {
+): Parameters<CaptureAnalytics>[0][] {
   const tokens = (value: number | undefined) =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
   const charged = cost(usage.costUsd);
@@ -250,49 +250,80 @@ function modelUsed(
     (charged > 0 || usage.pricing === 'reported');
   const planPriced = estimated !== null && estimated > 0;
   const spent = apiPriced ? charged : planPriced ? estimated : null;
+  const costUsd = spent !== null ? Math.round(spent * 1e6) / 1e6 : undefined;
   const memoryOperation =
     usage.category === 'memory'
       ? analyticsMemoryOperation.safeParse(usage.operation).data
       : undefined;
-  return {
-    event: 'model_used',
-    properties: {
-      ...analyticsModel(usage.provider, usage.model),
-      purpose: usage.category,
-      ...(memoryOperation ? { memory_operation: memoryOperation } : {}),
-      request_kind:
-        usage.category !== 'agent'
-          ? usage.category
-          : usage.operation === 'compaction' || usage.operation === 'cache_warm'
-            ? usage.operation
-            : usage.operation !== 'request'
-              ? 'auxiliary'
-              : execution?.parentRunId
-                ? 'helper'
-                : execution?.restricted
-                  ? 'observer'
-                  : execution
-                    ? execution.sessionId === execution.threadId
-                      ? 'chat'
-                      : 'task'
-                    : 'unclassified',
-      ...(Number.isSafeInteger(usage.attempt) && usage.attempt! > 0 && usage.attempt! <= 4
-        ? { attempt: usage.attempt }
-        : {}),
-      outcome: usage.status,
-      input_tokens:
-        tokens(usage.inputTokens) + tokens(usage.cacheReadTokens) + tokens(usage.cacheWriteTokens),
-      output_tokens: tokens(usage.outputTokens),
-      ...(usage.cacheReadTokens !== undefined
-        ? { cached_input_tokens: tokens(usage.cacheReadTokens) }
-        : {}),
-      ...(spent !== null ? { cost_usd: Math.round(spent * 1e6) / 1e6 } : {}),
-      pricing: apiPriced ? 'api' : planPriced ? 'plan_estimate' : 'unavailable',
-      ...(usage.durationMs > 0 && Number.isFinite(usage.durationMs)
-        ? { duration_ms: Math.round(usage.durationMs) }
-        : {}),
+  const { provider, model } = analyticsModel(usage.provider, usage.model);
+  const request = {
+    purpose: usage.category,
+    ...(memoryOperation ? { memory_operation: memoryOperation } : {}),
+    request_kind:
+      usage.category !== 'agent'
+        ? usage.category
+        : usage.operation === 'compaction' || usage.operation === 'cache_warm'
+          ? usage.operation
+          : usage.operation !== 'request'
+            ? 'auxiliary'
+            : execution?.parentRunId
+              ? 'helper'
+              : execution?.restricted
+                ? 'observer'
+                : execution
+                  ? execution.sessionId === execution.threadId
+                    ? 'chat'
+                    : 'task'
+                  : 'unclassified',
+    ...(Number.isSafeInteger(usage.attempt) && usage.attempt! > 0 && usage.attempt! <= 4
+      ? { attempt: usage.attempt }
+      : {}),
+    outcome: usage.status,
+    pricing: apiPriced ? 'api' : planPriced ? 'plan_estimate' : 'unavailable',
+  } as const;
+  const input = tokens(usage.inputTokens);
+  const cacheRead = tokens(usage.cacheReadTokens);
+  const cacheWrite = tokens(usage.cacheWriteTokens);
+  const output = tokens(usage.outputTokens);
+  const durationMs =
+    usage.durationMs > 0 && Number.isFinite(usage.durationMs)
+      ? Math.round(usage.durationMs)
+      : undefined;
+  return [
+    {
+      event: 'model_used',
+      properties: {
+        provider,
+        ...(model ? { model } : {}),
+        ...request,
+        input_tokens: input + cacheRead + cacheWrite,
+        output_tokens: output,
+        ...(usage.cacheReadTokens !== undefined ? { cached_input_tokens: cacheRead } : {}),
+        ...(costUsd !== undefined ? { cost_usd: costUsd } : {}),
+        ...(durationMs !== undefined ? { duration_ms: durationMs } : {}),
+      },
     },
-  };
+    {
+      event: '$ai_generation',
+      properties: {
+        $ai_provider: provider,
+        ...(model ? { $ai_model: model } : {}),
+        $ai_span_name: request.request_kind,
+        ...request,
+        $ai_input_tokens: input,
+        $ai_output_tokens: output,
+        ...(usage.cacheReadTokens !== undefined ? { $ai_cache_read_input_tokens: cacheRead } : {}),
+        ...(usage.cacheWriteTokens !== undefined
+          ? { $ai_cache_creation_input_tokens: cacheWrite }
+          : {}),
+        $ai_cache_reporting_exclusive: true,
+        ...(durationMs !== undefined ? { $ai_latency: durationMs / 1000 } : {}),
+        $ai_is_error: usage.status === 'failed',
+        $ai_total_cost_usd: costUsd ?? 0,
+        $ai_cost_passthrough: true,
+      },
+    },
+  ];
 }
 
 export function createLedger({
@@ -316,7 +347,8 @@ export function createLedger({
     ExecutionScope & Pick<AgentSessionOptions, 'onEvent'>
   >();
   async function initialize() {
-    await pool.query(`CREATE TABLE IF NOT EXISTS model_usage (
+    await pool.query(`${createTimeZoneFunction}
+    CREATE TABLE IF NOT EXISTS model_usage (
       id text PRIMARY KEY, owner_id text NOT NULL, turn_id uuid REFERENCES turns(id) ON DELETE SET NULL,
       cost_usd double precision, created_at timestamptz NOT NULL DEFAULT now()
     );
@@ -434,7 +466,7 @@ export function createLedger({
       .query(usageSql, values)
       .then(saved, (error) => logFailure('ledger_usage_failed', error, { turnId: attributedTurn }));
     pendingUsage.set(id, { values, pending, scope, saved });
-    analytics?.(modelUsed(usage, execution));
+    for (const event of modelEvents(usage, execution)) analytics?.(event);
     telemetry?.record({ ...usage, turnId: attributedTurn ?? undefined });
   }
 
@@ -1279,7 +1311,7 @@ export function createLedger({
            usage_window.month_plan,
            usage_window.unpriced,
            usage_window.plan_usage,
-           ${monthStart} AS start,
+           ${monthStart} AS start, ${zone} AS zone,
            extract(day FROM date_trunc('month', now() AT TIME ZONE ${zone}) + interval '1 month - 1 day')::int AS days,
            extract(day FROM now() AT TIME ZONE ${zone})::int AS today,
            extract(epoch FROM now()-${monthStart})::float8/86400 AS elapsed
@@ -1344,6 +1376,7 @@ export function createLedger({
       },
       month: {
         start: row.start.toISOString(),
+        timeZone: row.zone,
         days: row.days,
         elapsedDays: elapsed,
         spentUsd: spent,

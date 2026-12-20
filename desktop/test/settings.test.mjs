@@ -41,13 +41,13 @@ import {
   serverToken,
   setupResource,
 } from '../main/settings.mjs';
-import { createDesktopAnalytics } from '../main/analytics.mjs';
+import { createDesktopAnalytics, observeMainRenderer } from '../main/analytics.mjs';
 import { createAppPreferencesStore } from '../main/app-preferences.mjs';
 import { createChatReadCursorStore } from '../main/chat-read-cursors.mjs';
 import { createComputerHelper } from '../main/computer-helper.mjs';
 import { createReadinessNotice, createUnreadBadge, isQuietTime } from '../main/notifications.mjs';
 import { saveArtifactDownload } from '../main/downloads.mjs';
-import { createArtifactFiles } from '../main/artifact-files.mjs';
+import { createArtifactFiles, openArtifactFile } from '../main/artifact-files.mjs';
 import {
   computerNeedsReset,
   createDesktopLifecycle,
@@ -643,6 +643,8 @@ async function runningDesktop(
     version = '0.0.0-test',
     argv = [],
     onBattery = () => false,
+    idleState = () => 'idle',
+    idleTime = () => 600,
     prompt = () => assert.fail('No restart prompt is needed.'),
     reveal = () => assert.fail('No file should be revealed.'),
     openExternal,
@@ -815,6 +817,7 @@ async function runningDesktop(
       showOpenDialog: async () => openDialog(),
     },
     Menu: {
+      buildFromTemplate: (items) => items,
       getApplicationMenu: () => ({
         getMenuItemById: (id) => (id === 'desktop-restart' ? restartMenu : updateMenu),
       }),
@@ -893,6 +896,7 @@ async function runningDesktop(
     desktopContentPolicy,
     createHash,
     createDesktopAnalytics,
+    observeMainRenderer,
     createAppPreferencesStore: () => ({
       sync: async () => {},
       get: async () => ({
@@ -901,8 +905,23 @@ async function runningDesktop(
     }),
     createChatReadCursorStore,
     createComputerHelper: () => ({ request: async () => ({}), cancel: async () => {} }),
+    createChromeExtensionBridge: () => ({
+      ready: Promise.resolve(),
+      status: () => ({
+        chromeInstalled: false,
+        nativeHostRegistered: false,
+        connected: false,
+        extensionVersion: null,
+        profileName: null,
+        activeTab: null,
+        installUrl: null,
+      }),
+      request: async () => ({}),
+      close: async () => {},
+    }),
     createComputerOverlay: () => ({}),
     createArtifactFiles: createFiles,
+    openArtifactFile,
     saveArtifactDownload,
     createReadinessNotice,
     createUnreadBadge,
@@ -946,7 +965,11 @@ async function runningDesktop(
       }
     },
     clipboard: { writeText: (text) => clipboardText.push(text) },
-    powerMonitor: { isOnBatteryPower: () => onBattery() },
+    powerMonitor: {
+      isOnBatteryPower: () => onBattery(),
+      getSystemIdleState: (threshold) => idleState(threshold),
+      getSystemIdleTime: () => idleTime(),
+    },
     createSystemAwake: () => ({
       set: (hold) => systemHolds.push(hold),
       close: () => systemHolds.push('closed'),
@@ -1022,6 +1045,7 @@ async function runningDesktop(
           setWindowOpenHandler(handler) {
             this.openWindow = handler;
           },
+          isDestroyed: () => this.isDestroyed(),
           isLoadingMainFrame: () => Boolean(this.loading),
           getURL: () => this.webContents.mainFrame.url,
           getZoomFactor: () => this.zoomFactor ?? 1,
@@ -1195,6 +1219,12 @@ async function runningDesktop(
       showSettings,
       replayOnboarding,
       showFeedback,
+      trayMenu: () => {
+        let menu;
+        tray = { setContextMenu: (items) => { menu = items; }, setToolTip() {} };
+        refreshTray();
+        return menu;
+      },
       writeDiagnostic,
       bounded,
       engineRoot,
@@ -1229,6 +1259,7 @@ async function runningDesktop(
   return {
     ...context.running,
     openLink: (value) => appEvents.emit('open-url', { preventDefault() {} }, value),
+    activate: () => appEvents.emit('activate'),
     secondInstance: (argv) => appEvents.emit('second-instance', {}, argv),
     windows,
     children,
@@ -2419,9 +2450,8 @@ test('a failed WSL install names the Windows exit code and offers Install WSL ag
   }
 });
 
-test('a WSL install that still has no hypervisor after a restart stops offering Install WSL', async (t) => {
-  for (const wslCode of ['HCS_E_HYPERV_NOT_INSTALLED', 'HCS_E_SERVICE_NOT_AVAILABLE']) {
-    const blocked = wslCode === 'HCS_E_HYPERV_NOT_INSTALLED';
+test('after a restart WSL recovery retries service and hypervisor failures without reinstalling', async (t) => {
+  for (const wslCode of ['HCS_E_HYPERV_NOT_INSTALLED', 'HCS_E_SERVICE_NOT_AVAILABLE', undefined]) {
     let installs = 0;
     let attempts = 0;
     const f = await runningDesktop(
@@ -2439,8 +2469,10 @@ test('a WSL install that still has no hypervisor after a restart stops offering 
         },
         prepareRuntime: async () => {
           attempts++;
+          if (attempts === 3) return { environment: {} };
           throw Object.assign(new Error('Synthetic WSL start failure'), {
             code: 'NOD_WSL_REQUIRED',
+            wslReason: 'Synthetic Windows reason',
             wslCode,
           });
         },
@@ -2451,15 +2483,15 @@ test('a WSL install that still has no hypervisor after a restart stops offering 
         () => {
           assert.equal(attempts, count);
           assert.equal(f.status().runtime?.phase, 'error');
-          assert.equal(f.status().runtime?.needsWsl, !blocked);
-          if (blocked) {
-            assert.match(f.status().runtime?.message ?? '', /^WSL is installed.*virtualization/);
-            assert.equal(
-              f.children[0].sent.filter((message) => message.type === 'nod-runtime').at(-1)?.error
-                ?.message,
-              f.status().runtime.message,
-            );
-          }
+          const runtime = f.status().runtime;
+          assert.equal(runtime.needsWsl, !wslCode);
+          assert.ok(runtime.message.includes('Synthetic Windows reason'));
+          if (wslCode) assert.ok(runtime.message.includes(wslCode));
+          assert.equal(
+            f.children[0].sent.filter((message) => message.type === 'nod-runtime').at(-1)?.error
+              ?.message,
+            runtime.message,
+          );
         },
         { attempts: 80, interval: 10 },
       );
@@ -2479,6 +2511,12 @@ test('a WSL install that still has no hypervisor after a restart stops offering 
       await settled(1);
       await f.prepare({ retry: true });
       await settled(2);
+      await f.prepare({ retry: true });
+      await waitFor(() => assert.equal(f.status().runtime?.phase, 'ready'), {
+        attempts: 80,
+        interval: 10,
+      });
+      assert.equal(f.status().runtime.needsWsl, false);
       assert.equal(installs, 0);
     } finally {
       await f.close();
@@ -2628,12 +2666,29 @@ test('native Welcome waits for local selection and the database before system-ke
   }
 });
 
+async function setupScripts(output) {
+  const launch = await readFile(join(output, 'launch.js'), 'utf8');
+  const setup = await readFile(join(output, 'setup.js'), 'utf8');
+  return ({ window }, beforeSetup) => {
+    const observer = new window.MutationObserver(() => {
+      const script = window.document.querySelector('script[src="./setup.js"]');
+      if (!script) return;
+      observer.disconnect();
+      beforeSetup?.();
+      window.eval(setup);
+      script.dispatchEvent(new window.Event('load'));
+    });
+    observer.observe(window.document.head, { childList: true });
+    window.eval(launch);
+  };
+}
+
 test('local selection shows startup progress and hands off to app onboarding before workspace readiness', async (t) => {
   const output = await mkdtemp(join(tmpdir(), 'nod-native-storage-gate-'));
   t.after(() => rm(output, { recursive: true, force: true }));
   await buildDesktopUI(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
-  const script = await readFile(join(output, 'setup.js'), 'utf8');
+  const launch = await setupScripts(output);
   for (const scenario of ['ready', 'waiting', 'retry', 'remote']) {
     await t.test(scenario, async (t) => {
       const page = new JSDOM(html, {
@@ -2681,7 +2736,7 @@ test('local selection shows startup progress and hands off to app onboarding bef
           return { welcome: saved };
         },
       };
-      page.window.eval(script);
+      launch(page);
       const settle = async (predicate) => {
         for (let attempt = 0; attempt < 100 && !predicate(); attempt++)
           await new Promise((accept) => setTimeout(accept, 10));
@@ -2800,7 +2855,11 @@ test('native startup recovery keeps current status and serializes retry, prerequ
       let publish;
       const calls = [];
       let imports = 0;
+      let acknowledgments = 0;
       page.window.nodDesktop = {
+        async ready() {
+          acknowledgments++;
+        },
         onStatus(listener) {
           publish = listener;
         },
@@ -2824,7 +2883,9 @@ test('native startup recovery keeps current status and serializes retry, prerequ
           return imports++ ? { runtime: { phase: 'ready' } } : undefined;
         },
       };
-      page.window.eval(await readFile(join(output, 'setup.js'), 'utf8'));
+      const fail = () => publish({ phase: 'error', error: 'Synthetic startup failure' });
+      const duringDownload = initialResult === 'stale response';
+      (await setupScripts(output))(page, duringDownload ? fail : undefined);
       const settle = async (predicate) => {
         for (let attempt = 0; attempt < 100; attempt++) {
           await new Promise((accept) => setTimeout(accept, 10));
@@ -2832,8 +2893,9 @@ test('native startup recovery keeps current status and serializes retry, prerequ
         }
         assert.ok(predicate());
       };
-      await settle(() => publish);
-      publish({ phase: 'error', error: 'Synthetic startup failure' });
+      await settle(() => publish && acknowledgments === 1);
+      if (duringDownload) publish({ phase: 'preparing', progress: 0.1 });
+      else fail();
       if (initialResult === 'stale response') initial.resolve({ phase: 'ready' });
       else initial.reject(new page.window.Error('Synthetic stale failure'));
       await settle(() => page.window.document.querySelector('[role="alert"]'));
@@ -2899,6 +2961,7 @@ test('native startup recovery keeps current status and serializes retry, prerequ
       button('Choose runtime file').click();
       await settle(() => calls.filter(([name]) => name === 'prepare').length === 2);
       assert.deepEqual(calls.at(-1), ['prepare', undefined]);
+      assert.equal(acknowledgments, 1);
       await settle(() => !page.window.document.querySelector('[role="alert"]'));
     });
   }
@@ -2953,7 +3016,7 @@ test('native startup preserves saved metadata failures until retry without repla
         },
         saveSettings: () => assert.fail('Acknowledged consent must not be resubmitted.'),
       };
-      page.window.eval(await readFile(join(output, 'setup.js'), 'utf8'));
+      (await setupScripts(output))(page);
       const settle = async (predicate) => {
         for (let attempt = 0; attempt < 100 && !predicate(); attempt++)
           await new Promise((accept) => setTimeout(accept, 10));
@@ -3339,6 +3402,8 @@ test('native windows wait for owned renderer readiness before replacing startup'
     'minimized',
     'closed',
     'resized',
+    'report-before-renderer',
+    'report-before-service',
     'late-load-failure',
     'early-load-failure',
     'load-failure',
@@ -3360,6 +3425,7 @@ test('native windows wait for owned renderer readiness before replacing startup'
           ),
         {
           initialState: scenario.startsWith('upgrade-') ? 'upgrade' : 'fresh',
+          platform: scenario.startsWith('report-') ? 'win32' : undefined,
           argv: scenario.includes('replay') ? ['--onboarding'] : [],
           allowStart: true,
           readyRenderers: false,
@@ -3433,7 +3499,8 @@ test('native windows wait for owned renderer readiness before replacing startup'
             setup.destroy();
             f.showEngine();
           }
-          loaded.reject(new Error('Synthetic page failure'));
+          f.knownSecrets.add('synthetic-secret');
+          loaded.reject(new Error('ERR_FAILED synthetic-secret https://example.test/private-page'));
           await new Promise(setImmediate);
           assert.equal(engine.isDestroyed(), true);
           const recovery = f.windows.find((window) => window.path && !window.isDestroyed());
@@ -3441,7 +3508,8 @@ test('native windows wait for owned renderer readiness before replacing startup'
           if (recovery !== setup) await f.rendererReady(recovery);
           assert.equal(recovery.isVisible(), true);
           assert.equal(f.status().phase, 'ready');
-          assert.ok(f.status().windowError);
+          assert.match(f.status().windowError, /ERR_FAILED/);
+          assert.doesNotMatch(f.status().windowError, /synthetic-secret|private-page/);
           const backend = f.children[0];
           retried = true;
           let retry;
@@ -3481,6 +3549,30 @@ test('native windows wait for owned renderer readiness before replacing startup'
         loaded.resolve();
         await new Promise(setImmediate);
         assert.equal(engine.isVisible(), false);
+        if (scenario.startsWith('report-')) {
+          f.setReady(false);
+          f.trayMenu()
+            .find((item) => item.label === 'Report bug…')
+            .click();
+          setup.bounds = { x: 150, y: 75, width: 1300, height: 900 };
+          if (scenario === 'report-before-service') await f.rendererReady(engine);
+          else f.setReady(true);
+          assert.ok(setup.isVisible());
+          assert.ok(!engine.isVisible());
+          await f.handlers.get('nod:startup-feedback:close')({
+            sender: setup.webContents,
+            senderFrame: setup.webContents.mainFrame,
+          });
+          if (scenario === 'report-before-renderer') {
+            assert.ok(setup.isVisible());
+            assert.ok(!engine.isVisible());
+            await f.rendererReady(engine);
+          }
+          assert.ok(engine.isVisible());
+          assert.deepEqual(engine.getBounds(), setup.getNormalBounds());
+          assert.ok(setup.isDestroyed());
+          return;
+        }
         if (!['foreground', 'resized'].includes(scenario)) setup.focused = false;
         if (scenario === 'resized') setup.bounds = { x: 150, y: 75, width: 1300, height: 900 };
         if (scenario === 'minimized') {
@@ -3578,7 +3670,6 @@ test('a missing native setup renderer offers explicit recovery without hidden ke
         assert.ok(window);
         assert.equal(window.isVisible(), false);
         if (failure === 'timeout') {
-          loaded.resolve();
           t.mock.timers.tick(30_000);
         } else {
           loaded.reject(new Error('Synthetic setup page failure'));
@@ -5320,6 +5411,39 @@ test('a crashed engine restarts by itself with backoff and repeated crashes wait
   assert.equal(f.children.length, 5);
 });
 
+test('a Windows service failure during launch keeps the exit status and waits for one explicit retry', async (t) => {
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    allowStart: true,
+    platform: 'win32',
+  });
+  try {
+    f.crash();
+    assert.equal((await f.prepare()).phase, 'ready');
+    f.showEngine();
+    await new Promise(setImmediate);
+    const chat = f.windows.at(-1);
+    assert.ok(chat.isVisible());
+    const code = 0xe0000027;
+    f.children[0].emit('exit', code);
+    await new Promise(setImmediate);
+    assert.ok(chat.isDestroyed());
+    assert.equal(f.status().phase, 'error');
+    assert.equal(startupStatusFacts(f.status()).failure.exitCode, code);
+    assert.match(f.status().error, /0xE0000027/i);
+    assert.equal((await f.prepare()).phase, 'error');
+    assert.equal(f.children.length, 1);
+    const setup = f.windows.at(-1);
+    assert.ok(setup.isVisible());
+    const event = { sender: setup.webContents, senderFrame: setup.webContents.mainFrame };
+    await f.handlers.get('nod:prepare')(event, { retry: true });
+    assert.equal(f.status().phase, 'ready');
+    assert.equal(f.children.length, 2);
+    assert.ok(setup.isDestroyed());
+  } finally {
+    await f.close();
+  }
+});
+
 test('the engine token waits for the engine Nod started to report its port', async (t) => {
   const requests = [];
   const f = await runningDesktop(
@@ -5567,6 +5691,7 @@ test('late startup responses cannot make an exited engine ready or block its exp
         assert.equal(f.status().phase, 'error');
         assert.equal(f.status().engineReady, false);
         assert.equal(f.status().error, 'Synthetic startup response lost');
+        assert.equal(startupStatusFacts(f.status()).failure.exitCode, 1);
         assert.equal(f.children.length, 1);
         const shell = f.windows.find((window) => window.path && !window.isDestroyed());
         await f.handlers.get('nod:prepare')(
@@ -5841,7 +5966,13 @@ test('a ready update installs by itself only when Nod is idle, closed and no run
   t.after(() => f.close());
   f.crash();
   assert.equal((await f.prepare()).phase, 'ready');
-  f.setUpdates({ ready: { version: '0.10.2' }, dispose: async () => {} });
+  let latest = '0.10.2';
+  const updater = {
+    ready: { version: latest },
+    check: async () => (updater.ready = { version: latest }),
+    dispose: async () => {},
+  };
+  f.setUpdates(updater);
   const idle = async () => {
     await f.updateWhenIdle(await f.checkWaiting());
   };
@@ -5865,11 +5996,139 @@ test('a ready update installs by itself only when Nod is idle, closed and no run
   await idle();
   assert.deepEqual(installs, []);
   unavailable = false;
+  latest = '0.10.3';
+  await idle();
+  assert.deepEqual(installs, []);
   await idle();
   assert.deepEqual(installs, [true]);
   const resume = JSON.parse(await readFile(join(f.profileRoot, 'update-resume.json'), 'utf8'));
   assert.equal(resume.hidden, true);
-  assert.equal(resume.version, '0.10.2');
+  assert.equal(resume.version, '0.10.3');
+});
+
+test('idle auto-updates wait for system idle or screen lock and abort if the user returns during the check', async (t) => {
+  const installs = [];
+  let state = 'active';
+  let becomeActiveOnCheck = false;
+  const f = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/desktop/status'
+        ? Response.json({ running: [], next: null, channels: [] })
+        : Response.json({ ok: true }),
+    {
+      platform: 'win32',
+      allowStart: true,
+      idleState: () => state,
+      startWindowsInstall: async (options) => installs.push(options.relaunch),
+    },
+  );
+  t.after(() => f.close());
+  f.crash();
+  assert.equal((await f.prepare()).phase, 'ready');
+  const updater = {
+    ready: { version: '0.10.4' },
+    check: async () => {
+      if (becomeActiveOnCheck) state = 'active';
+      return updater.ready;
+    },
+    dispose: async () => {},
+  };
+  f.setUpdates(updater);
+  const idle = async () => {
+    await f.updateWhenIdle(await f.checkWaiting());
+  };
+  await idle();
+  assert.deepEqual(installs, []);
+  state = 'idle';
+  becomeActiveOnCheck = true;
+  await idle();
+  assert.deepEqual(installs, []);
+  state = 'locked';
+  becomeActiveOnCheck = false;
+  await idle();
+  assert.deepEqual(installs, [true]);
+});
+
+test('relaunching after an update reopens windows without stealing focus and handles hidden resumes without bounds', async (t) => {
+  const visible = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/session'
+        ? Response.json({ settings: { onboardingCompleted: true } })
+        : Response.json({ ok: true }),
+    {
+      platform: 'darwin',
+      initialState: 'upgrade',
+      allowStart: true,
+      updateResume: {
+        version: '0.10.4',
+        hidden: false,
+        bounds: { x: 120, y: 90, width: 1000, height: 700 },
+      },
+    },
+  );
+  t.after(() => visible.close());
+  await visible.launch();
+  await visible.settle();
+  assert.equal(visible.windows.length, 2);
+  assert.equal(visible.windows[0].inactiveShows, 1);
+  assert.ok(!visible.windows[0].isFocused());
+  assert.equal(visible.windows[1].inactiveShows, 1);
+  assert.ok(!visible.windows[1].isFocused());
+  assert.deepEqual(visible.windows[1].getBounds(), { x: 120, y: 90, width: 1000, height: 700 });
+
+  const hidden = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/session'
+        ? Response.json({ settings: { onboardingCompleted: true } })
+        : Response.json({ ok: true }),
+    {
+      platform: 'darwin',
+      initialState: 'upgrade',
+      allowStart: true,
+      updateResume: { version: '0.10.4', hidden: true },
+    },
+  );
+  t.after(() => hidden.close());
+  await hidden.launch();
+  await hidden.settle();
+  assert.equal(hidden.windows.length, 0);
+
+  let releaseSetup;
+  const setupLoaded = new Promise((resolve) => {
+    releaseSetup = resolve;
+  });
+  const activated = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/session'
+        ? Response.json({ settings: { onboardingCompleted: true } })
+        : Response.json({ ok: true }),
+    {
+      platform: 'darwin',
+      initialState: 'upgrade',
+      allowStart: true,
+      nativePageLoaded: setupLoaded,
+      updateResume: {
+        version: '0.10.4',
+        hidden: false,
+        bounds: { x: 120, y: 90, width: 1000, height: 700 },
+      },
+    },
+  );
+  t.after(() => activated.close());
+  const launching = activated.launch();
+  while (activated.windows.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  activated.activate();
+  releaseSetup();
+  await launching;
+  await activated.settle();
+  assert.equal(activated.windows.length, 2);
+  assert.equal(activated.windows[0].inactiveShows ?? 0, 0);
+  assert.equal(activated.windows[1].inactiveShows ?? 0, 0);
+  assert.ok(activated.windows[1].isFocused());
 });
 
 async function fixture(t, platform = 'win32') {
@@ -6680,7 +6939,7 @@ test('remote setup remains visible and navigable while the encrypted server toke
   t.after(() => rm(output, { recursive: true, force: true }));
   await buildDesktopUI(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
-  const script = await readFile(join(output, 'setup.js'), 'utf8');
+  const launch = await setupScripts(output);
   const storedProfile = await fixture(t, 'darwin');
   await storedProfile.store.saveConnection({
     url: 'https://assistant.example.test',
@@ -6749,7 +7008,7 @@ test('remote setup remains visible and navigable while the encrypted server toke
         };
       },
     };
-    page.window.eval(script);
+    launch(page);
     return page;
   }
   const launched = f.launch();
@@ -7049,6 +7308,21 @@ app.whenReady().then(async () => {
       ],
       windowsEnvironment(),
     );
+    await execute(
+      powershell,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference = 'Stop'
+$folder = Get-Item -LiteralPath $env:NOD_STORAGE_TEST_PROFILE
+$owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl = $folder.GetAccessControl()
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($owner, 'TakeOwnership', 'Deny')))
+$folder.SetAccessControl($acl)`,
+      ],
+      { ...windowsEnvironment(), NOD_STORAGE_TEST_PROFILE: profile },
+    );
     await protectWindowsProfile(profile, engineRoot);
     const restarted = await run('read');
     assert.deepEqual(restarted, first);
@@ -7310,7 +7584,7 @@ test('native onboarding replay keeps server recovery reachable without restartin
   t.after(() => rm(output, { recursive: true, force: true }));
   await buildDesktopUI(output);
   const html = await readFile(join(output, 'index.html'), 'utf8');
-  const script = await readFile(join(output, 'setup.js'), 'utf8');
+  const launch = await setupScripts(output);
   const settle = async (predicate) => {
     for (let attempt = 0; attempt < 100 && !predicate(); attempt++)
       await new Promise((accept) => setTimeout(accept, 10));
@@ -7368,7 +7642,7 @@ test('native onboarding replay keeps server recovery reachable without restartin
           continueOnboarding: () => invoke('nod:onboarding:continue'),
           onPreferences() {},
         };
-        page.window.eval(script);
+        launch(page);
         return page.window.document;
       }
       f.replayOnboarding();
@@ -7794,9 +8068,17 @@ test('feedback screenshots stay in the trusted visible app and exclude private v
 
 test('engine preload exposes no credential reveal and withholds privileged IPC event objects', async () => {
   const listeners = new Map();
+  const frames = [];
+  const messages = [];
+  const input = new Map();
   let bridge;
   runInNewContext(await readFile(new URL('../preload/engine.cjs', import.meta.url), 'utf8'), {
     process: { argv: [] },
+    window: {
+      addEventListener: (type, listener) => input.set(type, listener),
+      removeEventListener: (type) => input.delete(type),
+    },
+    requestAnimationFrame: (callback) => frames.push(callback),
     require: () => ({
       contextBridge: {
         exposeInMainWorld(_name, value) {
@@ -7805,9 +8087,21 @@ test('engine preload exposes no credential reveal and withholds privileged IPC e
       },
       ipcRenderer: {
         on: (channel, receive) => listeners.set(channel, receive),
+        send: (...values) => messages.push(values),
       },
     }),
   });
+  listeners.get('nod:check-responsiveness')();
+  input.get('keydown')({ isTrusted: false, key: 'synthetic' });
+  assert.equal(frames.length, 1);
+  input.get('keydown')({ isTrusted: true, key: 'private' });
+  assert.equal(input.size, 0);
+  assert.deepEqual(messages, []);
+  for (const frame of frames) frame();
+  assert.deepEqual(messages, [
+    ['nod:renderer-responsive', 'frame'],
+    ['nod:renderer-responsive', 'input'],
+  ]);
   for (const field of [
     'revealKey',
     'revealComposioKey',
@@ -8740,13 +9034,41 @@ test(
         await f.checkUpdates(updater, true, true);
         assert.equal(restarts, 2);
       }
-      assert.equal(selections, 1);
+      assert.equal(selections, retry ? 1 : 2);
       assert.equal(preparations, 1);
       assert.equal(downloads, 1);
       assert.equal(f.updateMenu.enabled, true);
     }
   },
 );
+
+test('restarting to update installs the newest release, or the staged one when the lookup fails', async (t) => {
+  let latest = '0.2.0';
+  let lookupFails = false;
+  const restarted = [];
+  const updater = createDesktopUpdater({
+    currentVersion: '0.1.0',
+    source: {
+      latest: async () => {
+        if (lookupFails) throw new Error('Synthetic release lookup failure');
+        return { version: latest };
+      },
+    },
+    prepareRuntime: async () => {},
+    restart: async (ready) => restarted.push(ready.version),
+  });
+  t.after(() => updater.dispose());
+  const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
+    prompt: () => ({ response: 0 }),
+  });
+  await f.checkUpdates(updater, false);
+  latest = '0.2.2';
+  await f.checkUpdates(updater, true, true);
+  latest = '0.2.3';
+  lookupFails = true;
+  await f.checkUpdates(updater, true, true);
+  assert.deepEqual(restarted, ['0.2.2', '0.2.2']);
+});
 
 test('background update readiness respects notification permission and quiet time without opening or repeating a dialog', async (t) => {
   for (const scenario of [
@@ -8802,7 +9124,7 @@ test('background update readiness respects notification permission and quiet tim
     if (scenario.expected) updateNotifications[0].emit('click');
     await f.checkUpdates(updater, true, true);
     assert.equal(prompts.length, 1);
-    assert.equal(selections, 2);
+    assert.equal(selections, 3);
   }
 });
 
@@ -9376,7 +9698,7 @@ test('ShipIt waiting promotes a confirmed request and checks current work after 
   }
 });
 
-test('ShipIt waiting restarts a staged update without another source check', async (t) => {
+test('ShipIt waiting restarts the staged update when the source is offline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let active = true;
   let online = true;
@@ -9434,7 +9756,7 @@ test('ShipIt waiting restarts a staged update without another source check', asy
     active = false;
     t.mock.timers.tick(5_000);
     await Promise.all(pending);
-    assert.equal(lookups, 1);
+    assert.equal(lookups, 2);
     assert.equal(downloads, 1);
     assert.deepEqual(restarts, ['0.3.0']);
     assert.deepEqual(prompts, []);
@@ -9519,7 +9841,7 @@ test('ShipIt waiting preserves staged restart intent through later state changes
         active = false;
         t.mock.timers.tick(5_000);
         await Promise.all(pending);
-        assert.equal(checks, mode === 'candidate unavailable' ? 1 : 0);
+        assert.equal(checks, mode === 'quit' ? 0 : 1);
         assert.equal(restarts, mode === 'quit' ? 0 : 1);
         assert.equal(quits, mode === 'quit' ? 1 : 0);
         assert.equal(installs, 0);
@@ -10457,7 +10779,8 @@ test('native readiness notification follows the engine without waiting for the c
 });
 
 test('artifact exports keep owned bytes, safe names, separate saves and restricted opening, and remove failed downloads', async () => {
-  const { createArtifactFiles, canOpenArtifact } = await import('../main/artifact-files.mjs');
+  const { createArtifactFiles, canOpenArtifact, openArtifactFile } =
+    await import('../main/artifact-files.mjs');
   const root = await mkdtemp(join(tmpdir(), 'nod-artifact-contract-'));
   let requests = 0;
   let filename = '../report.pdf';
@@ -10490,8 +10813,53 @@ test('artifact exports keep owned bytes, safe names, separate saves and restrict
     );
     await assert.rejects(files.prepare('../../private'), /unavailable/);
     assert.equal(canOpenArtifact(first), true);
+    assert.equal(canOpenArtifact({ name: 'notes.md', type: 'text/markdown' }), true);
+    assert.equal(
+      canOpenArtifact({ name: 'notes.md', type: 'text/x-markdown; charset=utf-8' }),
+      true,
+    );
+    assert.equal(canOpenArtifact({ name: 'notes.md', type: 'text/plain' }), true);
+    assert.equal(
+      canOpenArtifact({ name: 'notes.markdown', type: 'application/octet-stream' }),
+      true,
+    );
+    assert.equal(canOpenArtifact({ name: 'notes.md', type: '' }), true);
+    assert.equal(canOpenArtifact({ name: null, type: 'text/markdown' }), false);
+    assert.equal(canOpenArtifact({ name: 'script.sh', type: 'text/plain' }), false);
     assert.equal(canOpenArtifact({ name: 'report.desktop', type: 'application/pdf' }), false);
     assert.equal(canOpenArtifact({ name: 'report.pdf', type: 'text/html' }), false);
+    const fallbackPaths = [];
+    await openArtifactFile(
+      { path: '/tmp/notes.md', name: 'notes.md', type: 'text/markdown' },
+      {
+        platform: 'darwin',
+        openPath: async () => 'No application knows how to open /tmp/notes.md',
+        openText: async (path) => {
+          fallbackPaths.push(path);
+        },
+      },
+    );
+    assert.deepEqual(fallbackPaths, ['/tmp/notes.md']);
+    await assert.rejects(
+      openArtifactFile(
+        { path: '/tmp/notes.md', name: 'notes.md', type: 'text/markdown' },
+        {
+          platform: 'darwin',
+          openPath: async () => 'No application knows how to open /tmp/notes.md',
+          openText: async () => {
+            throw new Error('TextEdit missing');
+          },
+        },
+      ),
+      /No application knows how to open/,
+    );
+    await assert.rejects(
+      openArtifactFile(
+        { path: '/tmp/report.desktop', name: 'report.desktop', type: 'application/pdf' },
+        { openPath: async () => '' },
+      ),
+      /Save this file and open it from Downloads/,
+    );
     filename = 'report:Q4?.pdf';
     assert.equal((await files.prepare(randomUUID())).name, 'report_Q4_.pdf');
     filename = 'CON.pdf';
@@ -10864,7 +11232,7 @@ test('a failed in-app restart keeps the verified update and keeps a dismissed fa
   assert.equal(status(event).failure.dismissed, true);
   await client.retryDesktopUpdate(id);
   assert.equal(restarts, 3);
-  assert.equal(checks, 1);
+  assert.equal(checks, 4);
   assert.equal(status(event).failure, undefined);
   await assert.rejects(client.retryDesktopUpdate(id), /changed/);
   assert.equal(restarts, 3);
@@ -10929,11 +11297,18 @@ test('the update notice shows failure recovery and keeps newer status after a la
     stdin: {
       contents: `import {createRoot} from 'react-dom/client';
         import {flushSync} from 'react-dom';
-        import {createElement} from 'react';
+        import {createElement, Fragment} from 'react';
         import {DesktopUpdateToast} from './src/web/components/desktop-update-toast';
-        export {flushSync};
+        import {DesktopUpdateButton, summarizeUpdateHighlights} from './src/web/components/desktop-update-button';
+        export {flushSync, summarizeUpdateHighlights};
         const root = createRoot(document.getElementById('root'));
-        export function mount() { flushSync(() => root.render(createElement(DesktopUpdateToast))); }
+        export function mount() {
+          flushSync(() =>
+            root.render(
+              createElement(Fragment, null, createElement(DesktopUpdateButton), createElement(DesktopUpdateToast)),
+            ),
+          );
+        }
         export function close() { flushSync(() => root.unmount()); }`,
       resolveDir: fileURLToPath(new URL('../..', import.meta.url)),
     },
@@ -10950,16 +11325,21 @@ test('the update notice shows failure recovery and keeps newer status after a la
   t.after(() => page.window.close());
   const initial = deferred();
   const retried = deferred();
+  const restarted = deferred();
   const retries = [];
   const dismissals = [];
   let downloads = 0;
-  let listener;
+  let restarts = 0;
+  const listeners = new Set();
+  const listener = (value) => {
+    for (const receive of listeners) receive(value);
+  };
   page.window.nodDesktop = {
     updateStatus: () => initial.promise,
     onUpdateStatus: (receive) => {
-      listener = receive;
+      listeners.add(receive);
       return () => {
-        listener = undefined;
+        listeners.delete(receive);
       };
     },
     retryUpdate: async (id) => {
@@ -10972,6 +11352,10 @@ test('the update notice shows failure recovery and keeps newer status after a la
     downloadUpdate: async () => {
       downloads++;
       return true;
+    },
+    restartUpdate: async () => {
+      restarts++;
+      await restarted.promise;
     },
   };
   page.window.eval(bundled.outputFiles[0].text);
@@ -10992,7 +11376,9 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
   view.flushSync(() => listener({ ...failed, checking: true }));
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
+  assert.equal(document.querySelector('aside button').disabled, true);
   view.flushSync(() => listener(failed));
+  assert.equal(document.querySelector('aside button').disabled, false);
   assert.equal(
     document.querySelector('a').href,
     'https://nod.n8n.io/docs/get-started/install-desktop/',
@@ -11005,25 +11391,43 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.deepEqual(retries, [1]);
   assert.equal(button('Please wait…').disabled, true);
   assert.equal(button('Dismiss').disabled, false);
+  view.flushSync(() => button('Dismiss').click());
   retried.reject(new Error('The update failure has changed. Check the update notice.'));
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.match(document.body.textContent, /failure has changed/);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
-  assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
+  assert.equal(document.querySelector('aside.desktop-update-toast'), null);
   assert.equal(document.body.textContent.includes('failure has changed'), false);
-  view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
-  assert.equal(document.body.textContent.includes('failure has changed'), false);
+  assert.equal(button('Restart to update').disabled, true);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, id: 2 } }));
   view.flushSync(() => button('Dismiss').click());
   assert.deepEqual(dismissals, [1, 2]);
-  view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
-  assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
-  view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
-  assert.match(document.body.textContent, /Nod 0.5.2 is ready/);
-  assert.equal(document.body.textContent.includes('failure has changed'), false);
+  view.flushSync(() =>
+    listener({
+      phase: 'ready',
+      checking: false,
+      readyVersion: '0.5.2',
+      readyHighlights:
+        '## Faster replies\n\nReplies stream sooner.\n\n## Also in this release\n\n- **Schedules** pause when incomplete.',
+    }),
+  );
+  assert.equal(document.querySelector('aside.desktop-update-toast'), null);
   assert.equal(button('Restart to update').disabled, false);
-  view.flushSync(() => button('Later').click());
-  assert.deepEqual(dismissals, [1, 2, '0.5.2']);
+  assert.deepEqual(
+    [
+      ...view.summarizeUpdateHighlights(
+        '## Faster replies\n\nReplies stream sooner.\n\n## Also in this release\n\n- **Schedules** pause when incomplete.',
+      ),
+    ],
+    ['Faster replies', 'Schedules pause when incomplete.'],
+  );
+  view.flushSync(() => button('Restart to update').click());
+  assert.equal(restarts, 1);
+  assert.equal(button('Restarting…').disabled, true);
+  restarted.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  view.flushSync(() => listener({ phase: 'idle', checking: false }));
+  assert.equal(document.querySelector('button.bot-foot-update'), null);
 });
 
 test('ready desktop updates share Later across engine windows and reopen for a new version', async (t) => {
@@ -11032,7 +11436,7 @@ test('ready desktop updates share Later across engine windows and reopen for a n
   const updater = {
     ready: undefined,
     async check() {
-      this.ready = { version };
+      this.ready = { version, highlights: '## Faster startup\n\nStarts quicker.' };
       return this.ready;
     },
     async restart() {
@@ -11056,6 +11460,7 @@ test('ready desktop updates share Later across engine windows and reopen for a n
   await f.checkUpdates(updater, false);
   assert.equal(f.notifications.length, 0);
   assert.equal(status(event).readyVersion, version);
+  assert.equal(status(event).readyHighlights, '## Faster startup\n\nStarts quicker.');
   assert.equal(status(event).checking, false);
   assert.ok(
     window.sent.some(
@@ -12688,6 +13093,312 @@ test('computer use keeps no focus session when the window cannot come to the fro
   );
 });
 
+test('computer use reports macOS permissions and bounded details on window inventory timeout without leaking private skipped records', async (t) => {
+  const timeout = {
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: {
+        kind: 'global_window_inventory_unstable',
+        last_code: 'APP_UNRESPONSIVE',
+        last_kind: 'inventory_source',
+        attempts: 812,
+        skipped: [{ pid: 32966, name: 'PrivateSecretApp' }],
+      },
+    },
+  };
+  const desktop = await fakeDesktop(t, {
+    'list-windows': timeout,
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  await assert.rejects(
+    desktop.helper.request({ op: 'windows', app: 'Preview', bundle: 'Preview', pid: 32966 }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+      );
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=denied/);
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=812, skipped=1/,
+      );
+      assert.doesNotMatch(error.message, /PrivateSecretApp/);
+      return true;
+    },
+  );
+
+  const failingStatus = await fakeDesktop(t, {
+    'list-windows': timeout,
+    status: refused('ERROR', 'status unavailable'),
+  });
+  await assert.rejects(
+    failingStatus.helper.request({ op: 'windows', app: 'Preview', bundle: 'Preview', pid: 32966 }),
+    (error) => {
+      assert.match(
+        error.message,
+        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+      );
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=812, skipped=1/,
+      );
+      assert.doesNotMatch(error.message, /status unavailable/);
+      return true;
+    },
+  );
+});
+
+test('computer use fails fast on macOS screenshot when Screen Recording is denied and enriches inventory timeouts once', async (t) => {
+  const denied = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'denied' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  await assert.rejects(
+    denied.helper.request({ op: 'screenshot', app: 'Preview', window: 'w-1', noSecureFocus: true }),
+    /PERM_DENIED:.*Screen Recording/,
+  );
+  assert.equal(
+    (await denied.calls()).some((call) => call.startsWith('screenshot')),
+    false,
+  );
+
+  const unknown = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'unknown' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+  });
+  const captured = await unknown.helper.request({
+    op: 'screenshot',
+    app: 'Preview',
+    window: 'w-1',
+    noSecureFocus: true,
+  });
+  assert.equal(captured.image, Buffer.from('png').toString('base64'));
+  await unknown.helper.request({
+    op: 'screenshot',
+    app: 'Preview',
+    window: 'w-1',
+    noSecureFocus: true,
+  });
+  assert.equal((await unknown.calls()).filter((call) => call === 'status').length, 1);
+
+  const timedOut = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'granted' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+    screenshot: {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'APP_UNRESPONSIVE',
+          last_kind: 'inventory_source',
+          attempts: 42,
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    timedOut.helper.request({
+      op: 'screenshot',
+      app: 'Preview',
+      window: 'w-1',
+      noSecureFocus: true,
+    }),
+    (error) => {
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=granted/);
+      assert.match(
+        error.message,
+        /details: last_code=APP_UNRESPONSIVE, last_kind=inventory_source, attempts=42/,
+      );
+      assert.equal(error.message.match(/permissions:/g)?.length, 1);
+      return true;
+    },
+  );
+  assert.equal((await timedOut.calls()).filter((call) => call === 'status').length, 1);
+
+  const focusedInspect = await fakeDesktop(t, {
+    status: {
+      ok: true,
+      data: {
+        permissions: {
+          accessibility: { state: 'granted' },
+          screen_recording: { state: 'granted' },
+        },
+        supported_surfaces: ['window', 'menubar'],
+      },
+    },
+    'list-windows': {
+      ok: false,
+      error: {
+        code: 'TIMEOUT',
+        message: 'Global application window inventory did not stabilize before deadline',
+        details: {
+          kind: 'global_window_inventory_unstable',
+          last_code: 'APP_UNRESPONSIVE',
+          attempts: 9,
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    focusedInspect.helper.request({
+      op: 'inspect',
+      app: 'Preview',
+      window: 'w-1',
+      focus: true,
+    }),
+    (error) => {
+      assert.match(error.message, /permissions: accessibility=granted, screen_recording=granted/);
+      assert.match(error.message, /details: last_code=APP_UNRESPONSIVE, attempts=9/);
+      return true;
+    },
+  );
+});
+
+test('computer use resolves macOS bundle_id for main executable only and handles pid reuse', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-bundle-id-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const previewBundle = join(root, 'Preview.app');
+  await mkdir(join(previewBundle, 'Contents', 'MacOS'), { recursive: true });
+  await writeFile(
+    join(previewBundle, 'Contents', 'Info.plist'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>Preview</string>
+  <key>CFBundleIdentifier</key><string>com.apple.Preview</string>
+</dict></plist>
+`,
+  );
+  const textEditBundle = join(root, 'TextEdit.app');
+  await mkdir(join(textEditBundle, 'Contents', 'MacOS'), { recursive: true });
+  await writeFile(
+    join(textEditBundle, 'Contents', 'Info.plist'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>TextEdit</string>
+  <key>CFBundleIdentifier</key><string>com.apple.TextEdit</string>
+</dict></plist>
+`,
+  );
+  const commands = [];
+  let reused = false;
+  let psFailedOnce = true;
+  const commandOutput = async (file, args) => {
+    commands.push([file, ...args]);
+    if (file === '/bin/ps') {
+      const pid = args.at(-1);
+      if (pid === '32966') {
+        if (psFailedOnce) {
+          psFailedOnce = false;
+          return '';
+        }
+        return reused
+          ? `${join(textEditBundle, 'Contents', 'MacOS', 'TextEdit')}\n`
+          : `${join(previewBundle, 'Contents', 'MacOS', 'Preview')}\n`;
+      }
+      if (pid === '32967') return `${join(previewBundle, 'Contents', 'MacOS', 'PreviewSidecar')}\n`;
+      return '';
+    }
+    if (file === '/usr/libexec/PlistBuddy' && process.platform === 'darwin')
+      return await new Promise((resolve) =>
+        execFile(file, args, { timeout: 5000 }, (error, stdout) => resolve(error ? '' : stdout)),
+      );
+    if (file === '/usr/libexec/PlistBuddy') {
+      const isTextEdit = args.at(-1)?.includes('TextEdit.app');
+      if (args.includes('Print :CFBundleExecutable'))
+        return isTextEdit ? 'TextEdit\n' : 'Preview\n';
+      return isTextEdit ? 'com.apple.TextEdit\n' : 'com.apple.Preview\n';
+    }
+    return '';
+  };
+  const desktop = await fakeDesktop(
+    t,
+    {
+      'list-apps': {
+        ok: true,
+        data: {
+          apps: [
+            { pid: 32966, name: 'Preview' },
+            { pid: 32967, name: 'PreviewSidecar' },
+            { pid: 32968, name: 'Mail', bundle_id: 'com.apple.mail' },
+          ],
+        },
+      },
+    },
+    { commandOutput },
+  );
+
+  const initial = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(initial.apps, [
+    { pid: 32966, bundle: 'Preview', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+
+  const resolved = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(resolved.apps, [
+    { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+  const plistCallsAfterResolved = commands.filter(
+    ([file]) => file === '/usr/libexec/PlistBuddy',
+  ).length;
+
+  const cached = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(cached.apps, resolved.apps);
+  assert.equal(
+    commands.filter(([file]) => file === '/usr/libexec/PlistBuddy').length,
+    plistCallsAfterResolved,
+  );
+
+  reused = true;
+  const afterReuse = await desktop.helper.request({ op: 'apps' });
+  assert.deepEqual(afterReuse.apps, [
+    { pid: 32966, bundle: 'com.apple.TextEdit', name: 'Preview' },
+    { pid: 32967, bundle: 'PreviewSidecar', name: 'PreviewSidecar' },
+    { pid: 32968, bundle: 'com.apple.mail', name: 'Mail' },
+  ]);
+});
+
 async function updateDownloadFixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'nod-update-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -12838,13 +13549,13 @@ test(
   },
 );
 
-test('Windows update resumes when a server ignores ranges and rejects corrupt saved bytes', async (t) => {
-  for (const response of ['full', 'wrong-range', 'corrupt-prefix']) {
+test('Windows update replaces a damaged prefix when the server sends the full installer', async (t) => {
+  for (const response of ['full', 'wrong-range', 'corrupt-prefix', 'corrupt-range']) {
     const f = await updateDownloadFixture(t);
     await mkdir(f.target, { recursive: true });
     const path = join(f.target, f.candidate.installer.file);
     const bytes = f.bytes[f.candidate.installer.file];
-    await writeFile(path, response === 'corrupt-prefix' ? Buffer.alloc(7) : bytes.subarray(0, 7));
+    await writeFile(path, response.startsWith('corrupt') ? Buffer.alloc(7) : bytes.subarray(0, 7));
     let calls = 0;
     const operation = stageWindowsUpdate(f.candidate, {
       ...f.options,
@@ -12852,6 +13563,11 @@ test('Windows update resumes when a server ignores ranges and rejects corrupt sa
       fetch: (_url, { headers }) => {
         calls++;
         assert.equal(headers.range, calls === 1 ? 'bytes=7-' : undefined);
+        if (response === 'corrupt-range')
+          return new Response(bytes.subarray(7), {
+            status: 206,
+            headers: { 'content-range': `bytes 7-${bytes.length - 1}/${bytes.length}` },
+          });
         if (response === 'wrong-range' && calls === 1)
           return new Response(bytes.subarray(8), {
             status: 206,
@@ -12860,11 +13576,12 @@ test('Windows update resumes when a server ignores ranges and rejects corrupt sa
         return new Response(bytes);
       },
     });
-    if (response === 'corrupt-prefix') {
+    if (response === 'corrupt-range') {
       await assert.rejects(operation, /integrity check/);
       await assert.rejects(stat(path), { code: 'ENOENT' });
-      await stageWindowsUpdate(f.candidate, { ...f.options, includeRuntime: false });
-    } else await operation;
+      continue;
+    }
+    await operation;
     assert.deepEqual(await readFile(path), bytes);
     assert.equal(calls, response === 'wrong-range' ? 2 : 1);
   }
@@ -12942,6 +13659,72 @@ test('background checks cap the retry wait and retry on wake after a failure', a
   t.mock.timers.tick(1);
   await settle();
   assert.equal(calls, before + 1);
+});
+
+test('Windows tray and stalled chat reports use one independent window even as chat recovers', async (t) => {
+  const calls = [];
+  const f = await runningDesktop(t, async () => assert.fail('Reports must not need chat.'), {
+    platform: 'win32',
+    readyRenderers: false,
+    startupFeedbackAction: async (message) => {
+      calls.push(message);
+    },
+  });
+  t.after(() => {
+    f.crash();
+    return f.quit(() => {});
+  });
+  f.showEngine();
+  const [chat] = f.windows;
+  f.showFeedback();
+  const report = f.trayMenu().find((item) => item.label === 'Report bug…');
+  report.click();
+  report.click();
+  const setup = f.windows[1];
+  await f.rendererReady(setup);
+  chat.emit('unresponsive');
+  f.showFeedback();
+  await f.rendererReady(chat);
+  assert.ok(setup.isVisible());
+  const event = { sender: setup.webContents, senderFrame: setup.webContents.mainFrame };
+  const action = f.handlers.get('nod:startup-feedback:action');
+  await action(event, 'review', { feedback: 'Synthetic hang.', includeReport: true });
+  await action(event, 'send', randomUUID());
+  assert.deepEqual(
+    calls.map(({ action }) => action),
+    ['initialize', 'snapshot', 'review', 'send'],
+  );
+  assert.equal(calls[1].input.status.phase, 'ready');
+  assert.equal(setup.sent.filter(([name]) => name === 'nod:startup-feedback:open').length, 1);
+  const close = f.handlers.get('nod:startup-feedback:close');
+  await close(event);
+  assert.ok(setup.isDestroyed());
+  f.showFeedback();
+  const recovery = f.windows[2];
+  await f.rendererReady(recovery);
+  chat.emit('responsive');
+  f.showFeedback();
+  await close({ sender: recovery.webContents, senderFrame: recovery.webContents.mainFrame });
+  assert.equal(recovery.sent.filter(([name]) => name === 'nod:startup-feedback:open').length, 1);
+  assert.ok(!chat.sent.some(([name]) => name === 'nod:feedback:open'));
+  f.showFeedback();
+  assert.equal(chat.sent.filter(([name]) => name === 'nod:feedback:open').length, 1);
+  chat.emit('unresponsive');
+  const fallback = f.windows[3];
+  assert.ok(fallback);
+  await f.rendererReady(fallback);
+  assert.equal(fallback.sent.filter(([name]) => name === 'nod:startup-feedback:open').length, 1);
+  chat.emit('responsive');
+  await close({ sender: fallback.webContents, senderFrame: fallback.webContents.mainFrame });
+  f.showFeedback();
+  assert.equal(chat.sent.filter(([name]) => name === 'nod:feedback:open').length, 2);
+  chat.webContents.emit(
+    'ipc-message',
+    { senderFrame: chat.webContents.mainFrame },
+    'nod:feedback:opened',
+  );
+  chat.emit('unresponsive');
+  assert.equal(f.windows.length, 4);
 });
 
 test('startup bug reports open without the engine and refuse other renderer frames', async (t) => {
@@ -13129,7 +13912,7 @@ test('the built startup report form requires exact review and keeps uncertain se
       assert.fail(action);
     },
   };
-  page.window.eval(await readFile(join(output, 'setup.js'), 'utf8'));
+  (await setupScripts(output))(page);
   const settle = async (predicate) => {
     for (let attempt = 0; attempt < 150 && !predicate(); attempt++)
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -13591,10 +14374,19 @@ test('startup report facts survive retry and disk failure without keeping diagno
   const window = f.windows.find((window) =>
     window.sent.some(([name]) => name === 'nod:startup-feedback:open'),
   );
+  window.emit('unresponsive', { detail: privateText });
+  window.emit('responsive', { detail: privateText });
+  await f.writeDiagnostic(privateText);
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   const action = f.handlers.get('nod:startup-feedback:action');
   await action(event, 'context');
   const initial = calls.find((call) => call.action === 'initialize').input;
+  assert.ok(initial.startupLog.entries.some((row) => row.event === 'renderer_unresponsive'));
+  assert.ok(
+    initial.startupLog.entries.some(
+      (row) => row.event === 'renderer_responsive' && Number.isInteger(row.durationMs),
+    ),
+  );
   assert.equal(initial.startupLog.entries.length, 100);
   assert.equal(initial.startupLog.truncated, true);
   assert.equal(initial.status.failure.errno, 'EACCES');

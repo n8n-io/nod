@@ -20,6 +20,7 @@ import { localTimestamp } from '../shared/date-locale.ts';
 import { lockKey, locksTable } from './locks.ts';
 import { withdrawnSql } from './turn-chain.ts';
 import { afterCommit, transaction } from './transaction.ts';
+import { chromeRequestArgs, isChromeAction } from './chrome-browser.ts';
 import { computerRequestArgs, isComputerAction } from './computer-use.ts';
 import { createErrorRedactor } from './redaction.ts';
 import type { CaptureAnalytics } from './analytics.ts';
@@ -160,7 +161,7 @@ function confirmedOutcome(
       schedule?.enabled === false &&
       (schedule.kind === 'recurring' ||
         (schedule.kind === 'once' && schedule.lastRun?.scheduledFor !== schedule.runAt));
-    return `The exact action confirmed by the user was executed once by the trusted worker. Do not repeat it.${resumed ? ' Continue from its result.' : ''}${paused ? ' The schedule is paused, remains in Scheduled, and can be resumed.' : ''}\n${untrustedBlock(`${legacyPause ? 'NOD_schedule_pause' : action} result`, JSON.stringify(result))}`;
+    return `The exact action confirmed by the user was executed once by the trusted worker. Do not repeat it.${resumed ? ' Continue from this result. Report only what the action set or the service verified. For a reply, omit the subject in the title, card and text unless the send action set it or this result confirms it.' : ''}${paused ? ' The schedule is paused, remains in Scheduled, and can be resumed.' : ''}\n${untrustedBlock(`${legacyPause ? 'NOD_schedule_pause' : action} result`, JSON.stringify(result))}`;
   }
   const reason =
     error ??
@@ -304,17 +305,18 @@ export async function turnOrigin(turnId: string) {
   }
 }
 
-export async function turnStartedSideEffect(turnId: string) {
+export async function turnStartedSideEffect(turnId: string, replies = true) {
   return Boolean(
     (
       await pool.query<{ started: boolean }>(
         `SELECT
            EXISTS (SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND outside_action_at IS NOT NULL)
            OR EXISTS (SELECT 1 FROM approvals WHERE owner_id=$2 AND (turn_id=$1 OR execution_turn_id=$1)
-             AND status IN ('confirmed','executing','uncertain','completed'))
-           OR EXISTS (SELECT 1 FROM messages WHERE owner_id=$2 AND turn_id=$1 AND role='assistant')
+             AND status IN ('pending','confirmed','executing','uncertain','completed','declined','expired'))
+           OR ($3 AND EXISTS (SELECT 1 FROM tasks WHERE owner_id=$2 AND turn_id=$1))
+           OR ($3 AND EXISTS (SELECT 1 FROM messages WHERE owner_id=$2 AND turn_id=$1 AND role='assistant'))
            AS started`,
-        [turnId, ownerId],
+        [turnId, ownerId, replies],
       )
     ).rows[0]?.started,
   );
@@ -425,7 +427,9 @@ export async function createApprovals(
       ? ['version']
       : isComputerAction(action)
         ? computerRequestArgs
-        : [];
+        : isChromeAction(action)
+          ? chromeRequestArgs
+          : [];
     const loose = ignored.length > 0;
     let details = options.details ? JSON.stringify(options.details) : undefined;
     turn = { ...turn };

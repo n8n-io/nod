@@ -1,3 +1,6 @@
+import { resolveMentions } from '../shared/bot-mentions.ts';
+import type { BotMention } from '../shared/contracts.ts';
+
 import {
   mapFrame,
   pictureAlt,
@@ -76,6 +79,8 @@ import type { WorkConsumers } from './work-admission.ts';
 import {
   analyticsModel,
   snapshotAnalytics,
+  turnAnalyticsSession,
+  turnEvents,
   type AnalyticsEvent,
   type CaptureAnalytics,
 } from './analytics.ts';
@@ -100,7 +105,8 @@ const queue = 'thread-drain';
 const cardInteractions = createCardInteractions(pool, ownerId);
 const turnLeaseMs = 60_000;
 const turnHeartbeatMs = 20_000;
-const turnMaxWallClockMs = 30 * 60_000;
+const turnInactivityMs = 30 * 60_000;
+const turnMaxWallClockMs = 4 * 60 * 60_000;
 const maxReadOnlyRetries = 1;
 const readOnlyRetryDelayMs = 2_000;
 const rasterTypes = new Set([
@@ -172,15 +178,23 @@ async function cardMap(
 
 const running = new Map<string, AbortController>();
 const runningFences = new Map<string, { fenceToken: number; markLeaseLost: () => void }>();
+const streamedTurns = new Set<string>();
+export function turnStreamedReply(turnId: string): boolean {
+  return streamedTurns.has(turnId);
+}
+export function runningTurnFence(turnId: string): number | undefined {
+  return runningFences.get(turnId)?.fenceToken;
+}
 const inflight = new Set<Promise<void>>();
 let stopping = false;
 let nextStop = new AbortController();
 let chatStop = new AbortController();
-const chatIntakes = new WeakMap<AbortSignal, AbortSignal>();
+const intakeSignals = new WeakMap<AbortSignal, { stop: AbortSignal; chat: AbortSignal }>();
 export const stopSignal = () => {
-  const signal = AbortSignal.any([nextStop.signal]);
-  chatIntakes.set(signal, chatStop.signal);
-  return signal;
+  const signals = { stop: nextStop.signal, chat: chatStop.signal };
+  const arrival = AbortSignal.any([signals.stop]);
+  intakeSignals.set(arrival, signals);
+  return arrival;
 };
 
 const burstCoalesceMs = (() => {
@@ -215,11 +229,22 @@ function scheduleDelayedWake(threadId: string, startAfter: Date) {
 export type TurnSource = 'user' | 'schedule' | 'event' | 'resume' | 'task';
 export const ownerStarted = (turn = 'u') => `${turn}.source IN ('user','task','resume')`;
 export interface TurnRef {
+  scheduledRun?: boolean;
   threadId: string;
   turnId: string;
   browserId?: string;
   taskMessageId?: string;
   chat?: string | null;
+  workspaceDir?: string;
+}
+
+export function turnWorkspaceDir(
+  threadId: string,
+  botId?: string | null,
+  taskId?: string | null,
+): string {
+  const root = botId ? `/workspace/${threadId}/bots/${botId}` : `/workspace/${threadId}`;
+  return taskId ? `${root}/tasks/${taskId}` : root;
 }
 
 export async function turnChat(turnId?: string | null, database: Pool | PoolClient = pool) {
@@ -244,6 +269,7 @@ interface EnqueueTurnOptions {
   client?: PoolClient;
 }
 interface SubmitUserMessageOptions {
+  mentions?: BotMention[];
   chatClearedAt?: string | null;
   threadId?: string;
   sourceId?: string;
@@ -291,6 +317,8 @@ export interface ThreadDependencies {
   ) => Promise<{ selection: ModelSelection; provider: string; name: string } | undefined>;
   modelAlternative?: () => string | undefined;
   desktopRuntime?: boolean;
+  turnInactivityMs?: number;
+  turnMaxWallClockMs?: number;
   present?: (
     threadId: string,
     input:
@@ -303,6 +331,7 @@ export interface ThreadDependencies {
     turnId: string,
     operation: () => Promise<void>,
     sessionId: string,
+    analyticsSession?: string,
   ) => Promise<void>;
   taskChecks?: (threadId: string) => Promise<void>;
   taskClassification?: boolean;
@@ -339,6 +368,7 @@ export interface ThreadDependencies {
     signal: AbortSignal,
   ) => Promise<{ prompt: string } | undefined>;
   stoppedOutcomes?: (turnId: string) => Promise<string[]>;
+  phoneOfferAnswered?: (client: PoolClient, turnId: string) => Promise<void>;
   bindVerificationQuestion?: (
     turnId: string,
     messageId: string,
@@ -353,6 +383,7 @@ export interface ThreadDependencies {
   connectedApps?: () => Promise<NonNullable<RuntimeContext['connectedApps']>>;
   localFiles?: boolean;
   computerUse?: boolean;
+  chromeBrowser?: boolean;
   mcpServers?: () => Promise<NonNullable<RuntimeContext['mcpServers']>>;
   memoryContext?: () => Promise<RuntimeContext['memory']>;
   recall?: (
@@ -374,6 +405,7 @@ export interface ThreadDependencies {
   settleTask?: (turn: TurnRef, result: string, finishMessageId?: string) => Promise<void>;
   taskLedger?: (threadId: string) => Promise<NonNullable<RuntimeContext['tasks']>>;
   startTurn?: (turn: TurnRef) => Promise<void>;
+  endTurn?: (turnId: string) => void;
   runTurn: (context: RuntimeContext) => Promise<RuntimeResult>;
   speech: Pick<SpeechService, 'synthesize'> & Partial<Pick<SpeechService, 'configured'>>;
   audioReplies?: () => Promise<SpeechReplyMode>;
@@ -448,6 +480,19 @@ function httpError(message: string, statusCode = 409) {
 const turnStopped = () => httpError('This turn is no longer active.');
 const messageIdInUse = () =>
   httpError('This message ID is already in use. Send this as a new message.');
+const sameQuestionAnswer = (
+  left: QuestionAnswer | null | undefined,
+  right: QuestionAnswer | null | undefined,
+) => {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  if (Boolean(left.custom) !== Boolean(right.custom)) return false;
+  const leftIds = 'choiceIds' in left ? left.choiceIds : undefined;
+  const rightIds = 'choiceIds' in right ? right.choiceIds : undefined;
+  if (!leftIds && !rightIds) return true;
+  if (!leftIds || !rightIds || leftIds.length !== rightIds.length) return false;
+  return leftIds.every((id, index) => id === rightIds[index]);
+};
 
 export async function withTurnLock<T>(
   turn: string | { turnId: string; signal: AbortSignal; fenceToken?: number },
@@ -491,6 +536,7 @@ export async function wakeThreadAt(client: PoolClient, at: Date) {
 }
 
 async function sendDrain(client: PoolClient | undefined, threadId: string, startAfter?: Date) {
+  if (!client && stopping) return;
   await boss.send(
     queue,
     { threadId },
@@ -585,12 +631,19 @@ async function assertReplyTarget(
   botId?: string | null,
 ) {
   if (!messageId) return;
-  const target = await client.query<{ bot_id: string | null }>(
-    `SELECT bot_id FROM messages WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND hidden_at IS NULL${lock ? ' FOR SHARE' : ''}`,
+  const target = await client.query<{ bot_id: string | null; parent_bot_id: string | null }>(
+    `SELECT m.bot_id,
+      (SELECT p.bot_id FROM messages p WHERE p.id=m.reply_to_message_id AND p.owner_id=m.owner_id AND p.thread_id=m.thread_id AND p.hidden_at IS NULL AND m.turn_id IS NULL AND m.role='assistant') AS parent_bot_id
+     FROM messages m WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL${lock ? ' FOR SHARE' : ''}`,
     [messageId, ownerId, threadId],
   );
   if (!target.rowCount) throw httpError('The reply is unavailable in this conversation.', 404);
-  if (botId !== undefined && target.rows[0]!.bot_id !== botId)
+  const row = target.rows[0]!;
+  if (
+    botId !== undefined &&
+    row.bot_id !== botId &&
+    !(row.bot_id === null && row.parent_bot_id === botId)
+  )
     throw Object.assign(httpError('That message belongs to another chat.', 409), {
       code: 'chat_mismatch',
     });
@@ -862,7 +915,7 @@ async function repliesOutsideChat(
      WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND (
        EXISTS(SELECT 1 FROM tasks t JOIN turns current ON current.id=t.turn_id AND current.owner_id=t.owner_id AND current.thread_id=m.thread_id
          WHERE t.owner_id=$2 AND t.session_id<>$3
-         AND ${taskMessageSql})
+         AND (${taskMessageSql} OR t.main_message_id=m.id))
        OR (u.session_id<>$3 AND u.status='waiting' AND u.waiting_reason IN ('question','approval')
          AND NOT ${laterSupersedingTurnSql}
          AND m.id=(SELECT q.id FROM messages q WHERE q.owner_id=$2 AND q.turn_id=u.id
@@ -881,7 +934,7 @@ export async function messageIntakeSignal(
   >,
   database: Pool | PoolClient = pool,
 ) {
-  const chat = chatIntakes.get(arrival);
+  const chat = intakeSignals.get(arrival)?.chat;
   if (input.botId || (!chat && input.chatClearedAt === undefined)) return undefined;
   const threadId = input.threadId ?? (await activeThread(database)).id;
   if (await repliesOutsideChat(database, threadId, input.replyToMessageId)) return undefined;
@@ -929,7 +982,13 @@ type TaskReply = (
   threadId: string,
   messageId: string,
 ) => Promise<
-  | { id: string; session_id: string; background: boolean; record(turnId: string): Promise<void> }
+  | {
+      id: string;
+      session_id: string;
+      bot_id?: string | null;
+      background: boolean;
+      record(turnId: string): Promise<void>;
+    }
   | undefined
 >;
 
@@ -1010,8 +1069,7 @@ export async function submitUserMessage(
           previous.audio_caption !== (options.audioCaption ?? null) ||
           previous.reply_to_message_id !== (options.replyToMessageId ?? null) ||
           previous.reply_quote !== (options.replyQuote ?? null) ||
-          JSON.stringify(previous.question_answer) !==
-            JSON.stringify(options.questionAnswer ?? null) ||
+          !sameQuestionAnswer(previous.question_answer, options.questionAnswer) ||
           Boolean(previous.card_choice) !== Boolean(options.cardChoice) ||
           previous.approval_answer !== (options.approvalAnswer?.approved ?? null) ||
           (options.approvalAnswer && previous.approval_id !== options.approvalAnswer.approvalId) ||
@@ -1147,7 +1205,7 @@ export async function submitUserMessage(
         question?.id ?? null,
         live ? 'queued' : 'cancelled',
         startAfter,
-        botId,
+        taskTarget ? (taskTarget.bot_id ?? botId) : botId,
       ],
     );
     if (taskTarget) await taskTarget.record(turnId);
@@ -1169,8 +1227,25 @@ export async function submitUserMessage(
       }
     }
     const prepared = (await options.prepareAttachments?.(client, thread.id)) ?? [];
+    const activeBots =
+      !botId && (text.includes('@') || options.mentions?.length)
+        ? (
+            await client.query<{ id: string; name: string }>(
+              'SELECT id,name FROM bots WHERE owner_id=$1 AND archived_at IS NULL',
+              [ownerId],
+            )
+          ).rows
+        : [];
+    const mentions =
+      !botId && text.includes('@') ? resolveMentions(text, activeBots, options.mentions) : [];
+    if (
+      options.mentions?.some(
+        (pin) => !mentions.some((m) => m.offset === pin.offset && m.botId === pin.botId),
+      )
+    )
+      throw httpError('A tagged bot is unavailable. Remove the tag or select the bot again.', 409);
     await client.query(
-      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+      "INSERT INTO messages(id,owner_id,role,text,display_text,thread_id,turn_id,attachments,reply_to_message_id,reply_quote,audio_caption,question_answer,card_choice,bot_id,mentions) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
       [
         messageId,
         ownerId,
@@ -1185,6 +1260,7 @@ export async function submitUserMessage(
         options.questionAnswer ? JSON.stringify(options.questionAnswer) : null,
         options.cardChoice === true,
         botId,
+        mentions.length ? JSON.stringify(mentions) : null,
       ],
     );
     if (live) await sendDrain(client, thread.id, startAfter ?? undefined);
@@ -1217,27 +1293,29 @@ export async function submitUserMessage(
 async function withdraw(
   client: PoolClient,
   turnIds: string[],
-  wholeRequest: boolean,
-  requireOwnerWords = true,
+  { wholeRequest = false, requireOwnerWords = true, preserveShared = true } = {},
 ) {
   if (!turnIds.length) return;
-  if (!requireOwnerWords && !wholeRequest) {
-    await client.query('UPDATE turns SET withdrawn=true WHERE owner_id=$2 AND id=ANY($1::uuid[])', [
-      turnIds,
-      ownerId,
-    ]);
-    return;
-  }
   await client.query(
     `WITH RECURSIVE line(id,parent,session_id,start) AS (
        SELECT id,parent_turn_id,session_id,id FROM turns WHERE owner_id=$2 AND id=ANY($1::uuid[])
        UNION
        SELECT p.id,p.parent_turn_id,p.session_id,l.start FROM line l
-       JOIN turns p ON $3 AND p.id=l.parent AND p.owner_id=$2 AND p.session_id=l.session_id)
-     UPDATE turns t SET withdrawn=true FROM line l
-     WHERE t.id=l.id AND EXISTS(SELECT 1 FROM line said JOIN turns c ON c.id=said.id WHERE said.start=l.start
-       AND (c.message_id IS NOT NULL OR EXISTS(SELECT 1 FROM messages m WHERE m.owner_id=c.owner_id AND m.turn_id=c.id AND m.role='user')))`,
-    [turnIds, ownerId, wholeRequest],
+       JOIN turns p ON $3 AND p.id=l.parent AND p.owner_id=$2 AND p.session_id=l.session_id),
+     targets AS (
+       SELECT id,start FROM line
+       UNION ALL
+       SELECT a.id,l.start FROM line l JOIN turns a ON a.parent_turn_id=l.id AND a.owner_id=$2 AND a.session_id=l.session_id
+       WHERE a.source IN ('user','task') AND a.status='succeeded' AND a.started_at IS NULL AND a.message_id IS NOT NULL)
+     UPDATE turns t SET withdrawn=true FROM targets l
+     WHERE t.id=l.id AND t.owner_id=$2
+       AND (NOT $4 OR EXISTS(SELECT 1 FROM targets said JOIN turns c ON c.id=said.id WHERE said.start=l.start
+         AND (c.message_id IS NOT NULL OR EXISTS(SELECT 1 FROM messages m WHERE m.owner_id=c.owner_id AND m.turn_id=c.id AND m.role='user'))))
+       AND (NOT $5 OR t.source<>'task' OR NOT EXISTS(SELECT 1 FROM tasks d
+         WHERE d.id=t.session_id AND d.owner_id=t.owner_id AND d.main_message_id IS NOT NULL
+           AND (d.source_message_id=t.message_id OR EXISTS(SELECT 1 FROM turns sibling
+             WHERE sibling.owner_id=t.owner_id AND sibling.message_id=t.message_id AND sibling.task_id<>d.id))))`,
+    [turnIds, ownerId, wholeRequest, requireOwnerWords, preserveShared],
   );
 }
 
@@ -1269,18 +1347,26 @@ export async function cancelTurns(
     scope.all ?? false,
   ];
   const scoped = (alias: string) =>
-    `($6 OR $3::uuid IS NOT NULL OR ${alias}bot_id IS NOT DISTINCT FROM $5::uuid)
+    `($3::uuid IS NULL OR ${alias}session_id=$3 OR EXISTS(SELECT 1 FROM tasks child
+       WHERE child.owner_id=$2 AND child.coordinator_id=$3 AND child.state='open' AND child.session_id=${alias}session_id))
+     AND ($6 OR $3::uuid IS NOT NULL OR ${alias}bot_id IS NOT DISTINCT FROM $5::uuid OR
+       ($5::uuid IS NULL AND EXISTS(SELECT 1 FROM tasks delegated WHERE delegated.owner_id=$2 AND delegated.session_id=${alias}session_id AND (delegated.report_main OR delegated.coordinator_id IS NOT NULL))))
      AND (NOT $4 OR ${alias}session_id NOT IN ($1,COALESCE($5::uuid,$1)))`;
   const candidates = await client.query<{ id: string; live: boolean }>(
     `SELECT u.id,u.status<>'waiting' OR NOT ${laterSupersedingTurnSql} AS live FROM turns u
-     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3) AND ${scoped('u.')} AND u.status IN ('queued','running','waiting')`,
+     WHERE u.thread_id=$1 AND u.owner_id=$2 AND ${scoped('u.')} AND u.status IN ('queued','running','waiting')`,
     values,
   );
   const cancelledIds = candidates.rows.map(({ id }) => id);
   abortTurns(cancelledIds);
   afterCommit(client, () => abortTurns(cancelledIds));
-  const current = await client.query<{ id: string; session_id: string; bot_id: string | null }>(
-    `UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2 AND ($3::uuid IS NULL OR session_id=$3) AND ${scoped('turns.')} AND status IN ('queued','running','waiting') RETURNING id,session_id,bot_id`,
+  const current = await client.query<{
+    id: string;
+    session_id: string;
+    bot_id: string | null;
+  }>(
+    `UPDATE turns SET status='cancelled',finished_at=now() WHERE thread_id=$1 AND owner_id=$2
+       AND ${scoped('turns.')} AND status IN ('queued','running','waiting') RETURNING id,session_id,bot_id`,
     values,
   );
   if (actor === 'owner' && scope.withdrawRequest !== false) {
@@ -1288,14 +1374,17 @@ export async function cancelTurns(
     await withdraw(
       client,
       candidates.rows.flatMap(({ id, live }) => (live && stopped.has(id) ? [id] : [])),
-      scope.withdrawWholeRequest !== false,
-      scope.withdrawWholeRequest !== false,
+      {
+        wholeRequest: scope.withdrawWholeRequest !== false,
+        requireOwnerWords: scope.withdrawWholeRequest !== false,
+        preserveShared: Boolean(scope.sessionId || scope.botId),
+      },
     );
   }
   const taskIds = (
     await client.query(
       `SELECT DISTINCT to_jsonb(u)->>'task_id' AS id FROM turns u
-       WHERE u.thread_id=$1 AND u.owner_id=$2 AND ($3::uuid IS NULL OR u.session_id=$3)
+       WHERE u.thread_id=$1 AND u.owner_id=$2
          AND ${scoped('u.')} AND to_jsonb(u)->>'task_id' IS NOT NULL`,
       values,
     )
@@ -1308,6 +1397,8 @@ export async function cancelTurns(
         )
       ).rows
     : [];
+  if (cancelledTasks.some((row) => row.bot_id) && (scope.botId || scope.sessionId))
+    await sendDrain(client, threadId);
   const tasks = cancelledTasks.map((row) => ({ title: row.title, sessionId: row.session_id }));
   if (tasks.length)
     afterCommit(client, () => {
@@ -1450,6 +1541,10 @@ export async function clearChatContext(
     await client.query(
       'UPDATE threads SET chat_restarted_at=clock_timestamp(),chat_cleared_at=clock_timestamp(),updated_at=now() WHERE id=$1 AND owner_id=$2',
       [thread.id, ownerId],
+    );
+    await client.query(
+      'UPDATE preferences SET phone_offer_turn=NULL WHERE owner_id=$1 AND phone_offer_turn IS NOT NULL',
+      [ownerId],
     );
     await client.query(
       "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,created_at) VALUES($1,$2,$3,$4,'user','/clear',clock_timestamp())",
@@ -1726,7 +1821,13 @@ function interruption(paused: boolean, desktop: boolean | undefined) {
     : { reason: 'It stopped partway because Nod was paused for more than a minute' };
 }
 
-const runtimeLimitCause = { reason: 'It reached the 30-minute limit for one run and was stopped' };
+const inactivityLimitCause = {
+  reason: 'It made no progress for 30 minutes and was stopped',
+};
+
+const runtimeLimitCause = {
+  reason: 'It reached the 4-hour limit for one run and was stopped',
+};
 
 const offlineCause =
   /\(transport cause: (ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\)\s*\[request phase: [^\]]*\]$/;
@@ -1916,7 +2017,7 @@ async function failTurn(
     ).rows[0];
     if (!turn) return;
     await finishTurn(client, turnId, 'failed', { error, contextExhausted });
-    if (modelFailure || failure === 'preparation_limit') await withdraw(client, [turnId], false);
+    if (modelFailure || failure === 'preparation_limit') await withdraw(client, [turnId]);
     const task = turn.task_id
       ? (
           await client.query(
@@ -2078,12 +2179,13 @@ export async function sweepExpiredTurns({
   desktop,
 }: { present?: ThreadDependencies['present']; desktop?: boolean } = {}) {
   await cardInteractions.expireOffers().catch(() => {});
-  const { rows } = await pool.query<{ id: string }>(
-    `SELECT id FROM turns
+  const { rows } = await pool.query<{ id: string; thread_id: string }>(
+    `SELECT id,thread_id FROM turns
      WHERE owner_id=$1 AND status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=now()`,
     [ownerId],
   );
   let swept = 0;
+  const sweptThreads = new Set<string>();
   for (const row of rows) {
     const active = running.get(row.id);
     const fenced = runningFences.get(row.id);
@@ -2098,10 +2200,12 @@ export async function sweepExpiredTurns({
     const cause = interruption(running.has(row.id), desktop);
     if (await failTurn(row.id, present, interrupted, { cause, onlyExpired: true })) {
       swept++;
+      sweptThreads.add(row.thread_id);
       fenced?.markLeaseLost();
       abortTurns([row.id]);
     }
   }
+  for (const threadId of sweptThreads) await sendDrain(undefined, threadId);
   return swept;
 }
 
@@ -2156,8 +2260,8 @@ async function takeQueuedMessages(turnId: string, sessionId: string, channel: st
       [turnId, ids, ownerId],
     );
     await client.query(
-      "UPDATE turns SET status='succeeded',finished_at=now() WHERE id=ANY($1::uuid[])",
-      [ids],
+      "UPDATE turns SET status='succeeded',finished_at=now(),parent_turn_id=$2 WHERE id=ANY($1::uuid[]) AND owner_id=$3",
+      [ids, turnId, ownerId],
     );
     for (const row of taken) {
       if (row.task_id)
@@ -2199,7 +2303,7 @@ async function drainThread(threadId: string, dependencies: ThreadDependencies) {
     const execute = () => executeTurn(turn, dependencies);
     const work = (
       dependencies.observeTurn
-        ? dependencies.observeTurn(turn.id, execute, turn.session_id)
+        ? dependencies.observeTurn(turn.id, execute, turn.session_id, turnAnalyticsSession(turn))
         : execute()
     )
       .catch((error) => logFailure('turn_unfinished', error, { threadId, turnId: turn.id }))
@@ -2229,7 +2333,7 @@ async function loadMessage(messageId: string | null) {
   const message = messageId
     ? (
         await pool.query(
-          `SELECT s.attachments,s.audio_caption,r.audio_caption AS reply_audio_caption,r.id,r.role,COALESCE(s.reply_quote,r.text) AS text,r.attachments AS reply_attachments,r.presentation,r.answer_choices,
+          `SELECT s.mentions,s.attachments,s.audio_caption,r.audio_caption AS reply_audio_caption,r.id,r.role,COALESCE(s.reply_quote,r.text) AS text,r.attachments AS reply_attachments,r.presentation,r.answer_choices,
            s.role='user' AND NOT EXISTS (
              SELECT 1 FROM messages earlier WHERE earlier.owner_id=s.owner_id AND earlier.thread_id=s.thread_id
                AND earlier.role='user' AND (earlier.created_at,earlier.id)<(s.created_at,s.id)
@@ -2254,6 +2358,7 @@ async function loadMessage(messageId: string | null) {
       }
     : undefined;
   return {
+    mentions: (message?.mentions ?? []) as BotMention[],
     ...(typeof message?.audio_caption === 'string'
       ? { audioCaption: message.audio_caption as string }
       : {}),
@@ -2294,7 +2399,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       `WITH seen AS (SELECT max(started_at) AS at FROM turns
          WHERE owner_id=$1 AND thread_id=$2 AND session_id=$6 AND id<>$4),
        ${backgroundBoundarySql('$1', '$2', '$4')}
-       SELECT role,text,audio_caption AS "audioCaption",created_at AS "createdAt",reaction,attachments,presentation,answer_choices AS "answerChoices",unseen,turn_id AS "turnId" FROM (
+       SELECT id,role,text,audio_caption AS "audioCaption",created_at AS "createdAt",reaction,attachments,presentation,answer_choices AS "answerChoices",unseen,turn_id AS "turnId" FROM (
        SELECT m.role,m.text,m.audio_caption,m.created_at,m.id,m.reaction,m.attachments,m.presentation,m.answer_choices,m.turn_id,
        COALESCE(u.background AND m.created_at > COALESCE(seen.at,'-infinity'),false) AS unseen
        FROM messages m JOIN threads th ON th.id=m.thread_id CROSS JOIN seen CROSS JOIN boundary
@@ -2315,7 +2420,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       [ownerId, turn.session_id, turn.id],
     ),
     pool.query(
-      'SELECT time_zone,locale,hour_cycle,notification_rule,rules,quiet_hours_enabled,quiet_start,quiet_end,computer_use FROM preferences WHERE owner_id=$1',
+      'SELECT time_zone,locale,hour_cycle,notification_rule,rules,quiet_hours_enabled,quiet_start,quiet_end,computer_use,chrome_browser FROM preferences WHERE owner_id=$1',
       [ownerId],
     ),
     dependencies.accountProfile?.().catch(() => undefined),
@@ -2331,7 +2436,13 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
           'SELECT chat_restarted_at AS at FROM threads WHERE id=$1 AND owner_id=$2',
           [threadId, ownerId],
         )
-      : undefined,
+      : turn.bot_id && turn.session_id === turn.bot_id
+        ? pool.query<{ at: Date | null }>(
+            `SELECT th.created_at AS at FROM threads th JOIN bots b ON b.owner_id=th.owner_id AND b.id=$3
+             WHERE th.id=$1 AND th.owner_id=$2 AND th.created_at>b.created_at`,
+            [threadId, ownerId, turn.bot_id],
+          )
+        : undefined,
     loadConversationLanguage(
       pool,
       ownerId,
@@ -2418,8 +2529,18 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
           ? { computerUse: true }
           : { computerUseOff: true }
         : {}),
+      ...(dependencies.chromeBrowser
+        ? preference?.chrome_browser
+          ? { chromeBrowser: true }
+          : { chromeBrowserOff: true }
+        : {}),
       ...(mcpServers?.length ? { mcpServers } : {}),
       ...(bot ? { bot } : {}),
+      mentions: source.mentions.flatMap((pin) =>
+        team.rows
+          .filter((b) => b.id === pin.botId)
+          .map(({ id, name, job }) => ({ id, name, job, label: pin.name })),
+      ),
       bots: team.rows.map(({ id, name, job }) => ({ id, name, job })),
     },
   };
@@ -2490,6 +2611,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ? providerChannel
       : 'other') as 'web' | 'telegram' | 'whatsapp' | 'other',
     background: Boolean(turn.background),
+    chat: (turn.bot_id ? 'bot' : 'nod') as 'nod' | 'bot',
     ...model,
   };
   let outcome: Extract<AnalyticsEvent, { event: 'turn_completed' }>['properties']['outcome'] =
@@ -2552,11 +2674,55 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   };
   const leaseTimer = setInterval(renewLease, turnHeartbeatMs);
   leaseTimer.unref();
-  let timedOut = false;
+  const inactivityTimeoutMs = dependencies.turnInactivityMs ?? turnInactivityMs;
+  const maxWallClockMs = dependencies.turnMaxWallClockMs ?? turnMaxWallClockMs;
+  let timeoutKind: 'inactivity' | 'ceiling' | undefined;
+  let lastProgressAt = performance.now();
+  let activeBoundedCalls = 0;
+  let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  const touchProgress = () => {
+    lastProgressAt = performance.now();
+  };
+  const scheduleInactivityCheck = () => {
+    clearTimeout(inactivityTimer);
+    inactivityTimer = undefined;
+    if (settledTurn || signal.aborted || stopping || activeBoundedCalls > 0) return;
+    const remaining = inactivityTimeoutMs - (performance.now() - lastProgressAt);
+    if (remaining <= 0) {
+      timeoutKind ??= 'inactivity';
+      abortTurns([turnId]);
+      return;
+    }
+    inactivityTimer = setTimeout(scheduleInactivityCheck, remaining);
+    inactivityTimer.unref();
+  };
+  const holdProgress = async <T>(work: () => Promise<T>) => {
+    activeBoundedCalls++;
+    clearTimeout(inactivityTimer);
+    inactivityTimer = undefined;
+    try {
+      return await work();
+    } finally {
+      activeBoundedCalls = Math.max(0, activeBoundedCalls - 1);
+      touchProgress();
+      scheduleInactivityCheck();
+    }
+  };
+  const timeoutFailure = () =>
+    timeoutKind === 'ceiling'
+      ? {
+          message: 'This turn reached its 4-hour runtime limit and was stopped.',
+          cause: runtimeLimitCause,
+        }
+      : {
+          message: 'This turn made no progress for 30 minutes and was stopped.',
+          cause: inactivityLimitCause,
+        };
+  scheduleInactivityCheck();
   const wallClockTimer = setTimeout(() => {
-    timedOut = true;
+    timeoutKind ??= 'ceiling';
     abortTurns([turnId]);
-  }, turnMaxWallClockMs);
+  }, maxWallClockMs);
   wallClockTimer.unref();
   const current = async <T>(operation: (client: PoolClient) => Promise<T>) => {
     if (signal.aborted) throw turnStopped();
@@ -2581,11 +2747,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
     async (...args: A) => {
       await ensureCurrent();
-      return call(...args);
+      touchProgress();
+      try {
+        return await call(...args);
+      } finally {
+        touchProgress();
+      }
     };
   const replies: Array<{ id: string; text: string; source: string }> = [];
   let replyCommitted = false;
   let taskStarted = false;
+  let assignmentResult: string | undefined;
   let explicitAudio = false;
   const published = new Map<string, Artifact>();
   let sourceMessageId: string | null = null;
@@ -2809,6 +2981,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await dependencies.startTurn?.(ref);
     const taskContext = await dependencies.taskContext?.(ref);
     if (taskContext?.messageId) ref.taskMessageId = taskContext.messageId;
+    const workspaceDir = turnWorkspaceDir(threadId, turn.bot_id, taskContext?.id);
+    ref.workspaceDir = workspaceDir;
+    const resolveWorkspacePath = (path: string) =>
+      path && !path.includes('\0') && !path.includes('\\')
+        ? posix.resolve(workspaceDir, path)
+        : path;
     const ownerTask = Boolean(taskContext) && ownerTaskSources.includes(turn.source);
     const tasks = await dependencies.taskLedger?.(threadId);
     const workspacePath = join(dataRoot, 'workspaces', threadId);
@@ -3047,6 +3225,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       };
     };
     const emit = async (type: string, summary: string, event?: ExecutionEvent) => {
+      touchProgress();
       await current((client) => insertEvent(client, turnId, type, summary, event));
       working();
     };
@@ -3118,6 +3297,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         readAttachment(audio, 25 * 1024 * 1024, requestSignal, 'audio/'),
       emit,
       reply: async (text, streamId, replyToMessageId, presentation, handoff) => {
+        touchProgress();
         const pending = shared.slice();
         await post(text, pending, streamId, replyToMessageId, presentation, handoff);
         shared.splice(0, pending.length);
@@ -3129,8 +3309,12 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           await validatePresentationImages(client, ownerId, threadId, visual);
         });
       },
+      progress: touchProgress,
+      holdProgress,
       delta: (text, streamId, done) => {
-        if (!signal.aborted && !turn.background && turn.channel === 'web')
+        touchProgress();
+        if (!signal.aborted && !turn.background && turn.channel === 'web') {
+          if (text) streamedTurns.add(turnId);
           delta({
             ownerId,
             channel: turn.channel,
@@ -3141,6 +3325,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             streamId,
             done,
           });
+        }
       },
       reactToMessage:
         reactToMessage &&
@@ -3156,24 +3341,20 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         dependencies.requestCredential(ref, input, admit),
       ),
       browserStep: fenced(
-        (request: BrowserStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) =>
-          dependencies.browserStep(
+        (request: BrowserStep, admit?: (asks: boolean, read?: boolean) => Promise<void>) => {
+          if (request.step.action !== 'upload')
+            return dependencies.browserStep(ref, request, signal, admit);
+          const base = `/workspace/${threadId}`;
+          const targetPath = resolveWorkspacePath(request.step.path);
+          if (!targetPath.startsWith(base + '/'))
+            throw new Error(`Files must stay within the task workspace (${base}).`);
+          return dependencies.browserStep(
             ref,
-            request.step.action === 'upload' && taskContext
-              ? {
-                  ...request,
-                  step: {
-                    ...request.step,
-                    path: posix.resolve(
-                      `/workspace/${threadId}/tasks/${taskContext.id}`,
-                      request.step.path,
-                    ),
-                  },
-                }
-              : request,
+            { ...request, step: { ...request.step, path: posix.relative(base, targetPath) } },
             signal,
             admit,
-          ),
+          );
+        },
       ),
       ...(dependencies.requestPayment
         ? {
@@ -3227,6 +3408,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         fenced(async (raw) => {
           const { request, ...input } = (raw ?? {}) as {
             request?: unknown;
+            status?: string;
+            result?: string;
             action?: unknown;
             message?: string;
             now?: string;
@@ -3251,7 +3434,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           const sourcePrompt =
             bound && burst.length > 1 && bound === burst.at(-1) ? initialPrompt : undefined;
           return dependencies.task!(
-            ref,
+            scheduledRun ? { ...ref, scheduledRun } : ref,
             input,
             bound,
             prior?.id,
@@ -3259,6 +3442,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             sourcePrompt,
           ).then((res) => {
             if (input.action === 'start') taskStarted = true;
+            if (taskContext?.assigned && input.action === 'finish') assignmentResult = input.result;
             return res;
           });
         }),
@@ -3341,9 +3525,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       publish: async (path, name, target) => {
         const read = dependencies.readArtifact;
         if (!read) throw new Error('Workspace file delivery is unavailable.');
-        const targetPath = taskContext
-          ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
-          : path;
+        const targetPath = resolveWorkspacePath(path);
         const resolved = artifacts.resolvePublication(threadId, targetPath, name, target);
         await ensureCurrent();
         const bytes = Buffer.from(
@@ -3365,27 +3547,19 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             )
           );
         });
-        published.set(
-          posix.resolve(
-            `/workspace/${threadId}${taskContext ? `/tasks/${taskContext.id}` : ''}`,
-            path,
-          ),
-          artifact,
-        );
+        published.set(resolved.sourcePath, artifact);
         shared.push(artifact);
         return artifact;
       },
       readWorkspaceFile:
         dependencies.readArtifact &&
-        fenced((path, maxBytes) =>
-          dependencies.readArtifact!(
-            threadId,
-            taskContext
-              ? posix.resolve(`/workspace/${threadId}/tasks/${taskContext.id}`, path)
-              : path,
-            maxBytes,
-          ),
-        ),
+        fenced((path, maxBytes) => {
+          const base = `/workspace/${threadId}`;
+          const targetPath = resolveWorkspacePath(path);
+          if (!targetPath.startsWith(base + '/'))
+            throw new Error(`Files must stay within the task workspace (${base}).`);
+          return dependencies.readArtifact!(threadId, posix.relative(base, targetPath), maxBytes);
+        }),
       publishScreenshot: async (bytes, name) => {
         const fileName =
           name && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/.test(name) ? name : 'screenshot.png';
@@ -3406,6 +3580,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
       await post(result.result, shared.splice(0));
+    if (
+      taskContext?.assigned &&
+      result.status === 'succeeded' &&
+      !replies.length &&
+      (assignmentResult || result.completed)
+    )
+      await post(assignmentResult || result.completed!, shared.splice(0));
     const finishMessageId = replies.at(-1)?.id;
     if (taskContext && result.completed)
       await dependencies.settleTask?.(ref, result.completed, finishMessageId);
@@ -3518,6 +3699,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             undefined,
             notice,
           );
+        if (
+          (turn.source === 'user' || turn.source === 'resume') &&
+          !turn.background &&
+          !turn.bot_id &&
+          providerChannel === 'web'
+        )
+          await dependencies.phoneOfferAnswered?.(client, turnId);
         return;
       }
       const waiting = await finishTurn(client, turnId, 'waiting', {
@@ -3578,16 +3766,16 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
     }).catch(async (error) => {
       if (questionRolledBack) await Promise.allSettled(questionCleanup.map((remove) => remove()));
-      if (!signal.aborted || timedOut) throw error;
+      if (!signal.aborted || timeoutKind) throw error;
     });
-    if (timedOut) {
+    if (timeoutKind) {
       outcome = 'failed';
-      await failTurn(
-        turnId,
-        dependencies.present,
-        'This turn reached its 30-minute runtime limit and was stopped.',
-        { expected: true, failure: 'unknown', cause: runtimeLimitCause },
-      );
+      const limit = timeoutFailure();
+      await failTurn(turnId, dependencies.present, limit.message, {
+        expected: true,
+        failure: 'unknown',
+        cause: limit.cause,
+      });
       return;
     }
     settledTurn = true;
@@ -3621,14 +3809,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     }
     if (shared.length) await post('', shared.splice(0)).catch(() => {});
     if (signal.aborted) {
-      if (timedOut) {
+      if (timeoutKind) {
         outcome = 'failed';
-        await failTurn(
-          turnId,
-          dependencies.present,
-          'This turn reached its 30-minute runtime limit and was stopped.',
-          { expected: true, failure: 'unknown', cause: runtimeLimitCause },
-        );
+        const limit = timeoutFailure();
+        await failTurn(turnId, dependencies.present, limit.message, {
+          expected: true,
+          failure: 'unknown',
+          cause: limit.cause,
+        });
         return;
       }
       if (leaseLost) {
@@ -3645,6 +3833,18 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       limited = true;
       const limit = await dependencies.spendingLimit?.().catch(() => null);
       await failAtLimit(turnId, limit?.monthlyUsd);
+    } else if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'owner_instruction_unavailable' &&
+      'notRun' in error &&
+      error.notRun === true
+    ) {
+      const reason = failureText(error);
+      await failTurn(turnId, undefined, reason, {
+        expected: true,
+        cause: { reason, code: error.code },
+      });
     } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
       failure = 'preparation_limit';
       settledTurn = true;
@@ -3765,8 +3965,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   } finally {
     settledTurn = true;
     clearInterval(leaseTimer);
+    clearTimeout(inactivityTimer);
     clearTimeout(wallClockTimer);
-    if (signal.aborted && !stopping && !timedOut && !leaseLost)
+    if (signal.aborted && !stopping && !timeoutKind && !leaseLost)
       await cancellationTransaction((client) =>
         client.query(
           "UPDATE turns SET status='cancelled',lease_expires_at=NULL,fence_token=fence_token+1,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running'",
@@ -3778,45 +3979,45 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         })
         .catch((error: unknown) => logFailure('turn_cancellation_failed', error));
     if (work)
-      dependencies.analytics?.({
-        event: 'turn_completed',
-        properties: {
-          ...analyticsProperties,
-          ...work,
-          outcome,
-          result:
-            outcome === 'succeeded'
-              ? replyCommitted
-                ? 'reply'
-                : taskStarted
-                  ? 'task_started'
-                  : 'no_reply'
-              : outcome === 'waiting_user' || outcome === 'waiting_credentials'
-                ? 'needs_owner'
-                : outcome,
-          duration_ms: Math.max(0, Date.now() - startedAt),
-          queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
-          ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
-          ...(waitingReason ? { waiting_reason: waitingReason } : {}),
-          ...(outcome === 'failed'
-            ? {
-                failure_reason: limited
-                  ? ('spending_limit' as const)
-                  : modelOutput
-                    ? ('model' as const)
-                    : failure,
-                ...(failure === 'model' || modelOutput
-                  ? {
-                      failure_class: modelFailure.kind,
-                      ...(modelFailure.status ? { provider_status: modelFailure.status } : {}),
-                    }
-                  : {}),
-              }
-            : {}),
-        },
-      });
+      for (const event of turnEvents({
+        ...analyticsProperties,
+        ...work,
+        outcome,
+        result:
+          outcome === 'succeeded'
+            ? replyCommitted
+              ? 'reply'
+              : taskStarted
+                ? 'task_started'
+                : 'no_reply'
+            : outcome === 'waiting_user' || outcome === 'waiting_credentials'
+              ? 'needs_owner'
+              : outcome,
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
+        ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
+        ...(waitingReason ? { waiting_reason: waitingReason } : {}),
+        ...(outcome === 'failed'
+          ? {
+              failure_reason: limited
+                ? ('spending_limit' as const)
+                : modelOutput
+                  ? ('model' as const)
+                  : failure,
+              ...(failure === 'model' || modelOutput
+                ? {
+                    failure_class: modelFailure.kind,
+                    ...(modelFailure.status ? { provider_status: modelFailure.status } : {}),
+                  }
+                : {}),
+            }
+          : {}),
+      }))
+        dependencies.analytics?.(event);
     running.delete(turnId);
     runningFences.delete(turnId);
+    streamedTurns.delete(turnId);
+    dependencies.endTurn?.(turnId);
   }
 }
 

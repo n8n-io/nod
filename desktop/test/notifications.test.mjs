@@ -238,10 +238,10 @@ test('a bot reply notifies once with its bot and the engine preview text', async
   f.send('data: {"type":"refresh"}\n\n');
   await eventually(() => f.snapshots.length === 3);
   assert.equal(f.notifications, 1);
-  f.bots(bot('bot-message-3', 'Synthetic question?'));
+  f.bots(bot('bot-message-3', 'Synthetic later reply'));
   f.send('data: {"type":"refresh"}\n\n');
   await eventually(() => f.notifications === 2);
-  assert.equal(assistantNotificationPreview(f.delivered[1]), 'Synthetic question?');
+  assert.equal(assistantNotificationPreview(f.delivered[1]), 'Synthetic later reply');
 });
 
 test('notification reconnect reconciles missed messages and stop aborts subscription', async (t) => {

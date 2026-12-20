@@ -684,6 +684,89 @@ test('final replies finish after persistence, retain staged files and speech, an
   }
 });
 
+test('a task does not post its raw final text again after sending a reply', async () => {
+  for (const suffix of [
+    '   ',
+    '<invoke name="synthetic"></invoke>',
+    'Synthetic result.',
+    'Synthetic result.<invoke name="synthetic"></invoke>',
+  ]) {
+    const { result, replies } = await taskFixture(async (tools, emit) => {
+      await call(tools, 'send_message', { text: 'Synthetic result.' });
+      emit({ type: 'final', text: suffix });
+    });
+    assert.deepEqual(replies, ['Synthetic result.']);
+    assert.equal(result.result, undefined);
+    assert.equal(result.spokenReply, 'Synthetic result.');
+  }
+});
+
+test('a task keeps a final answer that reuses the words of a progress update', async () => {
+  const answer = 'The report is ready for the team.';
+  const { result } = await taskFixture(async (tools, emit) => {
+    await call(tools, 'send_message', {
+      text: 'I will check if the report is ready for the team.',
+    });
+    emit({ type: 'final', text: answer });
+  });
+  assert.equal(result.result, answer);
+  assert.equal(result.completed, answer);
+  assert.equal(result.spokenReply, answer);
+});
+
+test('chat keeps fenced examples and removes incomplete tool calls from a reply', async () => {
+  const example = 'Example <Parameter name="x"/>\n```xml\n<invoke name="example"></invoke>\n```';
+  for (const suffix of [
+    '<parameter name="item">',
+    '<antml:parameter name="item">',
+    '<invoke name="unfinished"><parameter name="item">',
+    '<antml:invoke name="unfinished">',
+    '<function_calls>\n<invoke name="example">\n<parameter name="item">',
+    '<antml:function_calls>\n<antml:invoke name="example">',
+  ]) {
+    const { replies, result } = await fixture(async (tools) => {
+      await call(tools, 'send_message', { intent: 'final', text: example + suffix });
+    });
+    assert.deepEqual(replies, [example]);
+    assert.equal(result.spokenReply, example);
+    assert.equal(result.result, undefined);
+  }
+  for (const text of [
+    'Use the <invoke> tag. Keep the rest.',
+    'Pass a `<parameter>` here. Write <parameter values, then if a > b stop.',
+    'See `<invoke name="example"></invoke>` in this example.',
+    '<invoke name="example">\nThe answer is 42.',
+    '```xml\n<invoke name="example">\nThe answer is 42.',
+  ]) {
+    const { replies } = await fixture(async (tools) => {
+      await call(tools, 'send_message', { intent: 'final', text });
+    });
+    assert.deepEqual(replies, [text]);
+  }
+});
+
+test('a task requests a missing answer and preserves code in an answer', async () => {
+  for (const text of [
+    '<invoke name="synthetic"></invoke>',
+    '<function_calls>\n<invoke name="synthetic">',
+  ]) {
+    const empty = await taskFixture(async (_tools, emit) => {
+      emit({ type: 'final', text });
+    });
+    assert.equal(empty.result.completed, 'Synthetic task complete.');
+    assert.deepEqual(empty.replies, [empty.result.completed]);
+    assert.equal(empty.result.result, undefined);
+  }
+  const example =
+    'Example <Parameter name="x"/>\n```xml\n<invoke name="example"></invoke>\n```\nAn open <invoke tag.';
+  const code = await taskFixture(async (_tools, emit) => {
+    emit({ type: 'final', text: example });
+  });
+  assert.equal(code.result.completed, example);
+  assert.deepEqual(code.replies, [example]);
+  assert.equal(code.result.result, undefined);
+});
+
 test('final visual delivery finishes only for a new delivered result', async () => {
   const visual: Presentation = {
     version: 1,
@@ -2719,8 +2802,13 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
             code: `
               const opened = await page.open('https://example.com/results');
               const title = await page.evaluate('document.title');
+              const fnTitle = await page.evaluate(() => document.title);
+              const argTitle = await page.evaluate((prefix, n) => prefix + n, 'item-', 2);
+              const undefArg = await page.evaluate((a, b) => [a, b], undefined, 3);
+              await page.wait({ waitMs: 25 });
+              await page.wait(15);
               await page.fill('#query', 'Synthetic query');
-              return { title, url: opened.url };
+              return { title, fnTitle, argTitle, undefArg, url: opened.url };
             `,
           }),
         ),
@@ -2731,6 +2819,12 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
       outputs.push(text(await call(tools, 'browser', { action: 'scroll', direction: 'down' })));
       outputs.push(text(await call(tools, 'browser', { action: 'snapshot' })));
 
+      await assert.rejects(
+        call(tools, 'browser_run', {
+          code: `await page.evaluate((x) => x, () => 1);`,
+        }),
+        /JSON-serializable/,
+      );
       await assert.rejects(
         call(tools, 'browser_run', {
           code: `return (() => {}).constructor('return process.env')();`,
@@ -2813,6 +2907,53 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
       );
       assert.match(cyclicLog, /safe/);
       assert.match(cyclicLog, /\[unserializable\]/);
+      const actedBeforeChain = acted.length;
+      const chained = text(
+        await call(tools, 'browser_run', {
+          code: `
+            page.scroll('down').then(() => page.fill('#chained-fill', 'Synthetic chained'));
+            return 'chain started';
+          `,
+        }),
+      );
+      assert.match(chained, /chain started/);
+      const chainedActs = acted.slice(actedBeforeChain);
+      assert.deepEqual(
+        chainedActs.map((entry) => entry.action),
+        ['scroll', 'fill'],
+      );
+      assert.equal(chainedActs[1]?.target, '#chained-fill');
+      await assert.rejects(
+        call(tools, 'browser_run', {
+          code: `
+            page.fill('#broken', 'Synthetic unawaited');
+            return 'script finished';
+          `,
+        }),
+        /Synthetic browser failure/,
+      );
+      await assert.rejects(
+        call(tools, 'browser_run', {
+          code: `
+            page.fill('#unserializable', 1n);
+            return 'script finished';
+          `,
+        }),
+        /serialize a BigInt/,
+      );
+      const lateHandled = text(
+        await call(tools, 'browser_run', {
+          code: `
+            const failing = page.fill('#unserializable', 1n);
+            await page.scroll('down');
+            try {
+              await failing;
+            } catch {}
+            return 'handled later';
+          `,
+        }),
+      );
+      assert.match(lateHandled, /handled later/);
       const actedBeforeThrow = acted.length;
       await assert.rejects(
         call(tools, 'browser_run', {
@@ -2873,7 +3014,11 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
         act: async (_id, step, signal) => {
           acted.push({
             action: step.action,
-            target: step.selector ?? step.url ?? step.script ?? '',
+            target:
+              step.selector ??
+              step.url ??
+              step.script ??
+              (step.waitMs !== undefined ? String(step.waitMs) : ''),
             observe: step.observe,
           });
           if (step.selector === '#slow-before-throw') {
@@ -2899,7 +3044,19 @@ test('browser_run executes multi-step scripts with isolation, Trust checks, diff
     },
   );
   assert.equal(acted[0]?.observe, false);
-  assert.equal(acted[2]?.observe, false);
+  assert.equal(acted[1]?.action, 'evaluate');
+  assert.equal(acted[1]?.target, 'document.title');
+  assert.equal(acted[2]?.action, 'evaluate');
+  assert.match(acted[2]!.target, /^\(\(\) => document\.title\)\(\)$/);
+  assert.equal(acted[3]?.action, 'evaluate');
+  assert.match(acted[3]!.target, /^\(\(prefix, n\) => prefix \+ n\)\("item-",2\)$/);
+  assert.equal(acted[4]?.action, 'evaluate');
+  assert.match(acted[4]!.target, /^\(\(a, b\) => \[a, b\]\)\(undefined,3\)$/);
+  assert.equal(acted[5]?.action, 'wait');
+  assert.equal(acted[5]?.target, '25');
+  assert.equal(acted[6]?.action, 'wait');
+  assert.equal(acted[6]?.target, '15');
+  assert.equal(acted[7]?.observe, false);
   assert.ok(!acted.some((item) => item.target === '#after-broken'));
   assert.ok(!acted.some((item) => item.target === '#after-approve'));
   assert.deepEqual(checked, ['#broken', '#refused', '#approve']);
@@ -3042,11 +3199,56 @@ test('private entry returns page data once and stops before an observation after
   }
 });
 
+test('a reordered MCP catalog keeps each tool bound to the same account and original name', async () => {
+  const server = (service: string, names: string[]) => ({
+    name: service,
+    service,
+    connectionId: service + '-account',
+    pathId: service + '-path',
+    accountName: 'Fixture',
+    tools: names.map((name) => ({ name, inputSchema: { type: 'object' } })),
+  });
+  const servers = [
+    server('records', ['get_item', 'get-item', 't01', 't1']),
+    server('mail', ['search']),
+  ];
+  const collect = async (mcpServers: typeof servers) => {
+    const calls: unknown[] = [];
+    await fixture(
+      async (tools, _, input) => {
+        calls.push(input.ownerContext, input.compactInstructions?.ownerContext);
+        for (const [name, tool] of tools)
+          if (tool.deferred) {
+            calls.push(name);
+            await tool.execute({});
+          }
+      },
+      {
+        mcpServers,
+        integration: async (_, args) => {
+          calls.push(args);
+          return {};
+        },
+      },
+    );
+    return calls;
+  };
+  const first = await collect(servers);
+  assert.equal(first.filter((call) => typeof call === 'object').length, 5);
+  assert.deepEqual(
+    await collect(
+      servers.toReversed().map((item) => ({ ...item, tools: item.tools.toReversed() })),
+    ),
+    first,
+  );
+});
+
 test('a subagent cannot hand over its browser to the owner', async () => {
   let refused = false;
   const result = await taskFixture(async (tools, emit, execution) => {
     if (execution.parentRunId) {
-      assert.equal(tools.has('create_audio'), false);
+      for (const name of ['create_audio', 'share_file', 'react_to_message', 'bot'])
+        assert.equal(tools.has(name), false);
       await assert.rejects(
         call(tools, 'browser', { action: 'handoff', text: 'Complete sign-in.' }),
         /subagent cannot hand over/,
@@ -4076,6 +4278,22 @@ test('repeated input, sign-in and action review failures stop while source text 
       'The workspace command did not run. Trust could not verify permission for all of its effects.',
     ],
     ['bash', 'The workspace command did not run because its Trust check failed: HTTP 503.'],
+    [
+      'browser_run',
+      'Ran 1 action: open. Action 2 (open) was still running and may have taken effect. browser_run timed out after 60s.',
+    ],
+    [
+      'browser_run',
+      'Ran 2 actions: open, scroll. Action 3 (click) failed and may have taken effect. The page did not accept that browser action. Take a fresh snapshot and use a current control.',
+    ],
+    [
+      'browser_run',
+      'Action 1 (open) failed and may have taken effect. The workspace browser is unavailable.',
+    ],
+    [
+      'browser',
+      'The click was not performed because another element covers the target. Inspect the page again and dismiss the covering dialog or choose another visible control before retrying.',
+    ],
   ]) {
     let calls = 0;
     await assert.rejects(
@@ -4426,6 +4644,11 @@ describe('memory evidence resend', () => {
     );
     assert.equal(second.alreadyInConversation, 2);
     assert.equal(second.searches.length, 1);
+    const corrected = { ...message('a'), text: 'Updated text.' };
+    const update = { ...brief([]), messages: [corrected, message('b')] };
+    assert.deepEqual(unsentMemory('s1', update, 'reuse').messages, [corrected]);
+    assert.deepEqual(unsentMemory('s1', update, 'reuse').messages, []);
+    assert.deepEqual(unsentMemory('s1', brief(['a', 'b']), 'reuse').messages, [message('a')]);
   });
 
   test('a fresh session resends everything and sessions do not share state', () => {
@@ -4506,6 +4729,7 @@ describe('memory evidence resend', () => {
       unsentMemory(session, withFacts(dentist), 'record');
       const next = unsentMemory(session, withFacts({ ...dentist, ...change }), 'reuse');
       assert.equal(next.facts.length, 1);
+      assert.deepEqual(unsentMemory(session, withFacts(dentist), 'reuse').facts, [dentist]);
     });
 
   test('facts rendered in shortened form are not sent again next turn', () => {
@@ -4664,6 +4888,22 @@ describe('memory evidence resend through the runtime', () => {
     const second = await turn({ ids: ['a', 'b', 'c'] });
     assert.deepEqual(ids(second), ['c']);
     assert.equal(memory(second)?.alreadyInConversation, 2);
+  });
+
+  test('a new excerpt matters when the full source is missing or has changed', async (t) => {
+    const { turn } = await harness(t);
+    const history = [{ id: 'a', role: 'user', text: 'First item. Second item.' }];
+    const selection = (text: string) => ({
+      ids: [],
+      messages: ['a', 'b'].map((id) => ({ ...message(id), text, shortened: true })),
+    });
+    const first = await turn({ ...selection('First item.'), resumed: false }, { history });
+    assert.deepEqual(ids(first), ['a', 'b']);
+    const next = await turn(selection('Second item.'), { history });
+    assert.deepEqual(ids(next), ['b']);
+    history[0]!.text = 'First item. Revised item.';
+    const changed = await turn(selection('Revised item.'), { history });
+    assert.deepEqual(ids(changed), ['a', 'b']);
   });
 
   test('a compact turn resets the record, so the next normal turn sends everything', async (t) => {

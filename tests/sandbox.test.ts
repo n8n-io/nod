@@ -429,10 +429,44 @@ test('a bot session runs every command as its own user in its own folder', async
     calls.map((call) => call.bot),
     [undefined, bot.id, bot.id, bot.id],
   );
-  assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots /);
-  assert.match(calls[0]!.script, /stat -c %u "\$p"\)" = 100007 \] \|\| mv -- "\$p"/);
-  assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \]/);
+  assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots$/);
+  assert.match(calls[1]!.script, /stat -c %u "\$p"\)" = "\$\(id -u\)" \] \|\| echo "\$p"/);
+  assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \] && ln/);
   assert.match(calls[1]!.script, new RegExp(`mkdir -p /workspace/thread/bots/${bot.id}/\\.home`));
+  const note = `team/${bot.id}.md`;
+  for (const held of [1, 2]) {
+    const steps: Array<{ bot?: string; script: string }> = [];
+    let checks = 0;
+    const taken = createCommandWorkspace({
+      workspaceRoot: '/tmp/nod-bot-root',
+      instructions: '',
+      runCommand: async (_id, args, input) => {
+        const script = args.at(-1)!;
+        steps.push({ bot: input.bot?.id, script });
+        const foreign = script.includes('echo "$p"') && ++checks <= held;
+        return {
+          stdout: Buffer.from(foreign ? `${note}\n` : ''),
+          stderr: Buffer.alloc(0),
+          exitCode: 0,
+        };
+      },
+    });
+    const run = taken
+      .open({
+        threadId: 'thread',
+        workspacePath: '/tmp/nod-bot-root/thread',
+        signal: new AbortController().signal,
+        bot,
+      })
+      .exec('echo one');
+    if (held === 2) await assert.rejects(run, /another user holds them/);
+    else await run;
+    assert.deepEqual(
+      steps.map((step) => step.bot),
+      [undefined, bot.id, undefined, bot.id, ...(held === 1 ? [bot.id] : [])],
+    );
+    assert.match(steps[2]!.script, new RegExp(`for p in ${note}; do mv -- "\\$p"`));
+  }
   const launches: string[][] = [];
   await runWorkspaceCommand({
     container: 'nod-workspace-fixture',
@@ -1138,7 +1172,7 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     );
     await assert.rejects(
       workspace.readArtifact('fixture', 'nested/missing.bin', bytes.length),
-      /No file exists/,
+      /No file exists at \/workspace\/fixture\/nested\/missing\.bin\./,
     );
     await assert.rejects(
       workspace.readArtifact('fixture', 'nested', bytes.length),
@@ -1345,7 +1379,7 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       403,
     );
     const { connect } = await import('node:net');
-    const attach = (body: unknown) =>
+    const attach = (body: unknown, split = false) =>
       new Promise<{ head: string; stream: ReturnType<typeof connect> }>((resolve, reject) => {
         const stream = connect(address.port, '127.0.0.1');
         const payload = JSON.stringify(body);
@@ -1357,14 +1391,19 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
           stream.off('data', read);
           resolve({ head, stream });
         });
-        stream.write(
-          `POST /v1.44/exec/${executionId}/start HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\n\r\n${payload}`,
-        );
+        const headers = `POST /v1.44/exec/${executionId}/start HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\n\r\n`;
+        if (split) {
+          stream.write(headers + payload.slice(0, 5));
+          setTimeout(() => stream.write(payload.slice(5)), 20);
+        } else stream.write(headers + payload);
       });
     const refused = await attach({ Detach: true, Tty: false });
     assert.match(refused.head, /^HTTP\/1\.1 403 /);
     refused.stream.destroy();
-    const attached = await attach({ Detach: false, Tty: false });
+    const rejected = await attach({ Detach: false, Tty: true }, true);
+    assert.match(rejected.head, /^HTTP\/1\.1 403 /);
+    rejected.stream.destroy();
+    const attached = await attach({ Detach: false, Tty: false }, true);
     assert.match(attached.head, /^HTTP\/1\.1 101 /);
     assert.equal(forwarded.at(-1)!.path, `/v1.44/exec/${executionId}/start`);
     proxy.closeAllConnections();
@@ -3347,6 +3386,93 @@ test('computer use lists apps when one opened app cannot list its windows', asyn
   await assert.rejects(computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 62 }), /TIMEOUT/);
 });
 
+test('computer use reads menu bar and ref snapshots without listing windows and avoids duplicate window queries', async () => {
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.startsWith('SELECT computer_use'))
+        return { rows: [{ computer_use: true, computer_keep_out: [] }] };
+      if (sql.startsWith('WITH RECURSIVE'))
+        return {
+          rows: [{ id: 'root-turn', source: 'user', message_id: 'message', proactive: false }],
+        };
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const apps = [
+    { pid: 32966, bundle: 'com.apple.Preview', name: 'Preview' },
+    { pid: 61, bundle: 'com.apple.TextEdit', name: 'TextEdit' },
+    { pid: 63, bundle: 'org.python.python', name: 'Python' },
+  ];
+  const windowCalls: number[] = [];
+  const computer = createComputerUse(pool, 'owner', {
+    platform: 'darwin',
+    desktop: {
+      request: async (request) => {
+        if (request.op === 'apps') return { apps };
+        if (request.op === 'windows') {
+          windowCalls.push(Number(request.pid));
+          if (request.pid === 32966)
+            throw new Error(
+              'TIMEOUT: Global application window inventory did not stabilize before deadline',
+            );
+          return { windows: [{ id: 'w-61', title: 'Draft' }] };
+        }
+        if (request.op === 'snapshot')
+          return {
+            tree: {
+              role: 'menubar',
+              name: 'Preview',
+              children: [
+                { role: 'menuitem', name: 'Apple' },
+                { role: 'menuitem', name: 'Preview' },
+                { role: 'menuitem', name: 'File', ref_id: '@sprev01:e1' },
+              ],
+            },
+          };
+        if (request.op === 'screenshot') return { image: 'cG5n' };
+        throw new Error(`Unexpected ${request.op}`);
+      },
+    },
+  });
+  const turn = { turnId: 'turn', threadId: 'thread' };
+  for (const bundle of ['com.apple.Preview', 'com.apple.TextEdit'])
+    await computer.execute(
+      turn,
+      'COMPUTER_OPEN',
+      await computer.prepare(turn, 'COMPUTER_OPEN', { bundle }),
+    );
+  windowCalls.length = 0;
+
+  const menu = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 32966, menu: true }),
+  )) as { tree: string };
+  assert.match(menu.tree, /File/);
+  assert.deepEqual(windowCalls, []);
+
+  const drill = (await computer.execute(
+    turn,
+    'COMPUTER_SNAPSHOT',
+    await computer.prepare(turn, 'COMPUTER_SNAPSHOT', { pid: 32966, ref: '@sprev01:e1' }),
+  )) as { tree: string };
+  assert.match(drill.tree, /File/);
+  assert.deepEqual(windowCalls, []);
+
+  const shot = (await computer.execute(
+    turn,
+    'COMPUTER_SCREENSHOT',
+    await computer.prepare(turn, 'COMPUTER_SCREENSHOT', { pid: 61 }),
+  )) as { image: string };
+  assert.equal(shot.image, 'cG5n');
+  assert.deepEqual(windowCalls, [61]);
+
+  await assert.rejects(
+    computer.prepare(turn, 'COMPUTER_OPEN', { bundle: 'org.python.python' }),
+    /runs scripts or commands/,
+  );
+});
+
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
   test(
     'workspace egress through native helpers ignores user startup and PATH hooks',
@@ -3533,6 +3659,13 @@ test('sandbox file tools reject Windows host paths and direct callers to the loc
 
 test('docker workspace polls through transient daemon or container restarts without weakening process fencing', async (t) => {
   for (const failure of [
+    ...[
+      'failed to connect to the docker API at unix:///fixture.sock',
+      'Error response from daemon: Runtime unavailable.',
+      'unexpected EOF',
+      'write EPIPE',
+      'read: connection reset by peer',
+    ].map((stop) => ({ initial: 'unexpected EOF', stop, withReady: true })),
     {
       initial:
         'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',

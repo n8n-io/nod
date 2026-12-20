@@ -131,7 +131,7 @@ finally:
 `;
 
 const daemonUnavailable =
-  /cannot connect to the docker daemon|is the docker daemon running|error during connect|write eof|connection refused|container .* is not running|no such container|container .* is restarting/i;
+  /cannot connect to the docker daemon|failed to connect to the docker api|is the docker daemon running|error during connect|runtime unavailable\b|(?:write|unexpected) eof|\b(?:EPIPE|ECONNRESET)\b|connection (?:refused|reset by peer)|container .* is not running|no such container|container .* is restarting/i;
 const daemonRecoveryTimeoutMs = 15_000;
 const daemonRecoveryIntervalMs = 250;
 
@@ -172,7 +172,8 @@ export function createDockerWorkspace(options: {
               if (
                 signal?.aborted ||
                 remaining <= 0 ||
-                !daemonUnavailable.test(cause instanceof Error ? cause.message : String(cause))
+                !(cause instanceof WorkspaceCommandError && cause.uncertain) ||
+                !daemonUnavailable.test(cause.message)
               )
                 throw cause;
               if (ready) await ready(signal);
@@ -359,18 +360,26 @@ export function createCommandWorkspace(options: {
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
         throw new Error('The artifact size limit is invalid.');
       const base = `/workspace/${id}`;
-      const target = posix.relative(base, workspaceFile(id, path));
+      const full = workspaceFile(id, path);
+      const target = posix.relative(base, full);
       const chunks: Buffer[] = [];
       let identity: string | undefined;
       let offset = 0;
       let size = 0;
       do {
-        const { stdout } = await helper(
-          id,
-          artifactReadProgram,
-          { base, path: target, maxBytes, offset, identity },
-          { maxBytes: artifactChunk + 1024 },
-        );
+        let stdout: Buffer;
+        try {
+          ({ stdout } = await helper(
+            id,
+            artifactReadProgram,
+            { base, path: target, maxBytes, offset, identity },
+            { maxBytes: artifactChunk + 1024 },
+          ));
+        } catch (error) {
+          if (error instanceof Error && error.message === artifactReadFailures.get('missing'))
+            throw new Error(`No file exists at ${full}.`);
+          throw error;
+        }
         const line = stdout.indexOf(10);
         const header = stdout.subarray(0, Math.max(line, 0)).toString();
         if (line < 0 || line > 1024 || (identity !== undefined && header !== identity))
@@ -409,17 +418,31 @@ export function createCommandWorkspace(options: {
           throw new Error(
             `The bot folders could not be prepared: ${result.stderr.toString().trim() || `exit code ${result.exitCode}`}.`,
           );
+        return result.stdout.toString();
       };
       let ready: Promise<void> | undefined;
       const prepare = () =>
         (ready ??= (async () => {
+          const own = [`bots/${bot!.id}`, `team/${bot!.id}.md`];
+          const settle = async () =>
+            (
+              await step(
+                `cd ${root} && taken=$(for p in ${own.join(' ')}; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = "$(id -u)" ] || echo "$p"; fi; done) && if [ -n "$taken" ]; then echo "$taken"; else mkdir -p ${path}/.home && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team; fi`,
+                bot,
+              )
+            )
+              .split('\n')
+              .filter((name) => own.includes(name));
           await step(
-            `chmod 755 ${root} && mkdir -p ${root}/team ${root}/bots && chmod 1777 ${root}/team ${root}/bots && cd ${root} && for p in bots/${bot!.id} team/${bot!.id}.md; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = ${bot!.uid} ] || mv -- "$p" "$(dirname "$p")/.taken-$(date +%s%N)-$(basename "$p")"; fi; done`,
+            `chmod 755 ${root} && mkdir -p ${root}/team ${root}/bots && chmod 1777 ${root}/team ${root}/bots`,
           );
+          const taken = await settle();
+          if (!taken.length) return;
           await step(
-            `mkdir -p ${path}/.home && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team`,
-            bot,
+            `cd ${root} && for p in ${taken.join(' ')}; do mv -- "$p" "$(dirname "$p")/.taken-$(date +%s%N)-$(basename "$p")"; done`,
           );
+          if ((await settle()).length)
+            throw new Error('The bot folders could not be prepared: another user holds them.');
         })().catch((error) => {
           ready = undefined;
           throw error;

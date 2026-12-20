@@ -7,7 +7,7 @@ sidebar:
 
 import { Steps } from '@astrojs/starlight/components';
 
-**Vault** in the sidebar keeps your website logins and cards. Nod can sign in with a saved login, but the model never receives the password: the Nod server types it into the website for you.
+**Settings > Vault** keeps your website logins and cards. Nod can sign in with a saved login, but the model never receives the password: the Nod server types it into the website for you.
 
 While Vault is empty, it lists the ways to fill it: import passwords, add a login or a card, or sign in to a website.
 
@@ -17,7 +17,7 @@ If you stop the task while Nod enters a saved login or card, Nod stops the priva
 
 <Steps>
 
-1. Open **Vault**, select **Add**, then **Login**.
+1. Open **Settings > Vault**, select **Add**, then **Login**.
 2. Enter a **Name** you'll recognize, such as "Work reports", and the **Website domain**.
 3. Enter the username or email and the **Password**.
 4. If the website asks for a code from an authenticator app, paste its setup key or `otpauth://` link into **Authenticator key**. Websites show it next to the QR code when you turn on two-step sign-in, and password managers keep it with the login.
@@ -153,7 +153,7 @@ Vault fails closed. Nod checks the key against your existing data before it uses
 A connected desktop client uses the server's Vault and key. Its operating system protects only the client's saved server token.
 
 :::caution[Back up NOD_VAULT_KEY]
-If you set the key yourself, keep a copy somewhere safe. Saved logins can't be read without it.
+If you set the key yourself, keep a copy somewhere safe. Saved logins can't be read without it. To rotate `NOD_VAULT_KEY` on a self-hosted server, follow [Rotate the Vault key](/deploy/server-operations/#rotate-the-vault-key).
 :::
 
 ## Where this is enforced
