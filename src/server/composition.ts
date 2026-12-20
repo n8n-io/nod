@@ -394,6 +394,7 @@ function lazyPiModelBackend(): ModelBackend {
     exchange: (provider, secret, callback) =>
       load().then((backend) => backend.exchange(provider, secret, callback)),
     refresh: (credential) => load().then((backend) => backend.refresh(credential)),
+    signOut: (configDir) => load().then((backend) => backend.signOut?.(configDir)),
   };
 }
 
@@ -587,6 +588,7 @@ export function createDefaultAdapters(
     backend: lazyPiModelBackend(),
     origin: publicOrigin,
     desktop: desktopMode,
+    claudeProfiles: join(dataRoot, 'claude'),
     bootstrap,
     changed: refresh,
   });

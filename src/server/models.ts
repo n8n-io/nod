@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -9,6 +11,7 @@ import type {
   ModelDefinition,
 } from '../ports/models.ts';
 import {
+  claudeUnknownAccount,
   ModelAuthError,
   ModelCatalogError,
   ModelWorkspaceSelectionError,
@@ -272,7 +275,7 @@ function sameAccount(
     return (
       saved?.type === 'claude_cli' &&
       saved.accountId === value.accountId &&
-      saved.configDir === value.configDir
+      (value.accountId !== claudeUnknownAccount || saved.configDir === value.configDir)
     );
   if (value.type === 'endpoint') return saved?.type === 'endpoint' && saved.url === value.url;
   return JSON.stringify(saved) === JSON.stringify(value);
@@ -382,6 +385,7 @@ export function createModelService(options: {
   backend: ModelBackend;
   origin: string;
   desktop?: boolean;
+  claudeProfiles?: string;
   bootstrap?: {
     provider: ModelProvider;
     model?: string;
@@ -453,6 +457,14 @@ export function createModelService(options: {
   let backups: ModelSelection[] = [];
   let starting: Promise<unknown> = Promise.resolve();
   const pendingControllers = new Set<AbortController>();
+  const profileRoot =
+    options.claudeProfiles &&
+    join(
+      options.claudeProfiles,
+      createHash('sha256').update(options.ownerId).digest('hex').slice(0, 32),
+    );
+  const liveProfiles = new Set<string>();
+  let profileWork: Promise<unknown> = Promise.resolve();
   let closed = false;
   const secrets = new Set<string>();
   const observers = new Set<(values: string[]) => void>();
@@ -471,8 +483,34 @@ export function createModelService(options: {
       error?: string;
       completion?: Promise<void>;
       cancelled?: { reason: string; phase: string };
+      profile?: string;
     }
   >();
+  function pruneProfiles(released?: string) {
+    const run = profileWork.then(async () => {
+      if (released) liveProfiles.delete(released);
+      if (!profileRoot) return;
+      const names = await readdir(profileRoot).catch(() => []);
+      if (!names.length) return;
+      const state = await store.read().catch(() => undefined);
+      if (!state) return;
+      const used = new Set(
+        state.connections.flatMap((row) =>
+          row.credential?.type === 'claude_cli' && row.credential.configDir
+            ? [row.credential.configDir]
+            : [],
+        ),
+      );
+      for (const name of names) {
+        const path = join(profileRoot, name);
+        if (used.has(path) || liveProfiles.has(path)) continue;
+        await backend.signOut?.(path).catch(() => {});
+        if (!liveProfiles.has(path)) await rm(path, { recursive: true, force: true });
+      }
+    });
+    profileWork = run.catch(() => {});
+    return run;
+  }
   function signInFailure(attempt: NonNullable<ReturnType<typeof attempts.get>>, error: unknown) {
     return {
       provider: attempt.provider,
@@ -1251,6 +1289,7 @@ export function createModelService(options: {
       throw error;
     } finally {
       attempt.secret = {};
+      if (attempt.profile) await pruneProfiles(attempt.profile);
     }
   }
   async function completeCallback(callback: URL) {
@@ -1263,10 +1302,10 @@ export function createModelService(options: {
       : complete(callback));
     return attempt?.provider;
   }
-  function start(provider: SignInModelProvider, connectionId?: string) {
+  function start(provider: SignInModelProvider, connectionId?: string, another = false) {
     const capture = snapshotAnalytics(analytics);
     const result = starting
-      .then(() => begin(provider, connectionId))
+      .then(() => begin(provider, connectionId, another))
       .catch((error) => {
         if (!closed && capture)
           connectionChanged(
@@ -1284,11 +1323,15 @@ export function createModelService(options: {
     starting = result.catch(() => {});
     return result;
   }
-  async function begin(provider: SignInModelProvider, connectionId?: string) {
+  async function begin(provider: SignInModelProvider, connectionId?: string, another = false) {
     if (closed) throw new ConnectionError('Model connections have stopped.');
     if (provider === 'anthropic' && !options.desktop)
       throw new ConnectionError(
         'Claude plan sign-in is available only in the Nod desktop app, on the computer with Claude Code.',
+      );
+    if (another && (provider !== 'anthropic' || connectionId || !profileRoot))
+      throw new ConnectionError(
+        'Another account can be added only for a new Claude plan connection.',
       );
     await checkStorage();
     const saved = await store.read();
@@ -1310,6 +1353,7 @@ export function createModelService(options: {
     if (closed) throw new ConnectionError('Model connections have stopped.');
     const controller = new AbortController();
     pendingControllers.add(controller);
+    const profile = another && profileRoot ? join(profileRoot, randomUUID()) : undefined;
     let flow: Awaited<ReturnType<ModelBackend['signIn']>> | undefined;
     const started = Date.now();
     let timedOut = false;
@@ -1319,6 +1363,10 @@ export function createModelService(options: {
     }, 15000);
     timeout.unref();
     try {
+      if (profile) {
+        liveProfiles.add(profile);
+        await mkdir(profile, { recursive: true, mode: 0o700 });
+      }
       const auth =
         provider === 'openai' || provider === 'anthropic'
           ? await backend.signIn({
@@ -1326,6 +1374,7 @@ export function createModelService(options: {
               signal: controller.signal,
               hostId: saved.hostId,
               previous: saved.connections.find((item) => item.id === row?.id)?.credential,
+              ...(profile ? { configDir: profile } : {}),
             })
           : backend.authorize({
               provider,
@@ -1348,6 +1397,7 @@ export function createModelService(options: {
         expires: Date.now() + 600000,
         timer,
         status: 'waiting',
+        profile,
       };
       attempts.set(auth.state, attempt);
       if (flow) {
@@ -1365,6 +1415,7 @@ export function createModelService(options: {
       });
       controller.abort();
       await flow?.result.catch(() => {});
+      if (profile) await pruneProfiles(profile);
       if (timedOut && !(error instanceof ConnectionError || error instanceof ModelAuthError))
         throw new ConnectionError('Sign-in did not start within 15 seconds. Try again.', {
           cause: { reason: 'timeout' },
@@ -1797,6 +1848,7 @@ export function createModelService(options: {
             properties: { setting, actor: 'owner', state: 'cleared' },
           });
       await reload();
+      await pruneProfiles();
       if (removed.row && capture)
         connectionChanged(removed.row.provider, removed.row.method, 'disconnected', capture);
     },
@@ -2013,10 +2065,11 @@ export function createModelService(options: {
             .object({
               provider: z.enum(['openai', 'anthropic', 'openrouter']),
               connectionId: z.uuid().optional(),
+              another: z.boolean().optional(),
             })
             .strict()
             .parse(request.body);
-          return start(input.provider, input.connectionId);
+          return start(input.provider, input.connectionId, input.another);
         });
         routes.get<{ Params: { attempt: string } }>(
           '/api/models/oauth/status/:attempt',

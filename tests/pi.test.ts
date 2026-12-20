@@ -1,12 +1,13 @@
 import { lightestEffort, type ModelSelection } from '../src/shared/models.ts';
 import { defaultEffort } from '../src/shared/model-defaults.ts';
 import type { Context, UserMessage } from '@earendil-works/pi-ai';
-import { ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
+import { claudeUnknownAccount, ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
 import { createPiModelBackend, createPiModelRuntime } from '../src/providers/pi/models.ts';
 import {
   claudeCliRefresh,
   claudeInvocation,
   claudeSignIn,
+  claudeSignOut,
   createClaudeCodeFetch,
   resolveClaudeCli,
 } from '../src/providers/pi/claude-cli.ts';
@@ -16574,12 +16575,17 @@ if (args[0] === 'auth' && args[1] === 'status') {
   const marker = process.env.FAKE_CLAUDE_MARKER;
   const base = JSON.parse(process.env.FAKE_CLAUDE_STATUS || '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"fixture@example.com","subscriptionType":"max"}');
   if (marker && fs.existsSync(marker)) { base.loggedIn = true; base.authMethod = 'claude.ai'; base.apiProvider = 'firstParty'; base.email = 'fixture@example.com'; }
+  if (process.env.CLAUDE_CONFIG_DIR) base.email = 'second@example.com';
   console.log(JSON.stringify(base));
   process.exit(0);
 }
+if (args[0] === 'auth' && args[1] === 'logout') {
+  if (process.env.FAKE_CLAUDE_LOGOUT) fs.writeFileSync(process.env.FAKE_CLAUDE_LOGOUT, process.env.CLAUDE_CONFIG_DIR || '');
+  process.exit(process.env.FAKE_CLAUDE_LOGOUT_FAIL ? 1 : 0);
+}
 if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Opening browser: https://claude.ai/oauth/authorize?fixture=1');
-  if (process.env.FAKE_CLAUDE_MARKER) fs.writeFileSync(process.env.FAKE_CLAUDE_MARKER, '1');
+  if (process.env.FAKE_CLAUDE_MARKER) fs.writeFileSync(process.env.FAKE_CLAUDE_MARKER, process.env.CLAUDE_CONFIG_DIR || '1');
   process.exit(0);
 }
 if (process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY leaked into the Claude Code child'); process.exit(3); }
@@ -16927,6 +16933,32 @@ test(
     assert.equal(credential.type, 'claude_cli');
     assert.equal(credential.type === 'claude_cli' && credential.email, 'fixture@example.com');
     assert.equal(credential.type === 'claude_cli' && credential.plan, 'max');
+    assert.equal(credential.type === 'claude_cli' && credential.configDir, undefined);
+    const profile = join(directory, 'profile');
+    const profileMarker = join(directory, 'profile-marker');
+    process.env.FAKE_CLAUDE_MARKER = profileMarker;
+    const separate = await (
+      await claudeSignIn({ signal: controller.signal, configDir: profile })
+    ).result;
+    assert.equal(await readFile(profileMarker, 'utf8'), profile);
+    assert.deepEqual(separate.type === 'claude_cli' && [separate.email, separate.configDir], [
+      'second@example.com',
+      profile,
+    ]);
+    const logoutMarker = join(directory, 'logout-marker');
+    process.env.FAKE_CLAUDE_LOGOUT = logoutMarker;
+    await claudeSignOut(profile);
+    assert.equal(await readFile(logoutMarker, 'utf8'), profile);
+    process.env.FAKE_CLAUDE_LOGOUT_FAIL = '1';
+    await claudeSignOut(profile);
+    delete process.env.FAKE_CLAUDE_LOGOUT_FAIL;
+    delete process.env.FAKE_CLAUDE_LOGOUT;
+    delete process.env.FAKE_CLAUDE_MARKER;
+    process.env.FAKE_CLAUDE_STATUS =
+      '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}';
+    const unnamed = await (await claudeSignIn({ signal: controller.signal })).result;
+    assert.equal(unnamed.type === 'claude_cli' && unnamed.accountId, claudeUnknownAccount);
+    delete process.env.FAKE_CLAUDE_STATUS;
     const reconnectMarker = join(directory, 'reconnect-marker');
     process.env.FAKE_CLAUDE_MARKER = reconnectMarker;
     const connected = await claudeSignIn({ signal: controller.signal });

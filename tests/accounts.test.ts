@@ -20,6 +20,8 @@ import { createKeychainKeyStore } from '../src/providers/keychain/key-store.ts';
 import { createFilesystemKeyStore } from '../src/providers/filesystem/key-store.ts';
 import { openCredential, sealCredential } from '../src/server/vault.ts';
 import { chmod, lstat, mkdtemp, readFile, readdir, rm, symlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { claudeUnknownAccount } from '../src/ports/models.ts';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
@@ -4160,6 +4162,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       bootstrap?: Parameters<typeof createModelService>[0]['bootstrap'],
       changed?: () => void,
       desktop?: boolean,
+      claudeProfiles?: string,
     ) => {
       const service = createModelService({
         database,
@@ -4170,6 +4173,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         bootstrap,
         changed,
         desktop,
+        claudeProfiles,
       });
       await service.initialize();
       services.push(service);
@@ -5790,6 +5794,183 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(row?.method, 'subscription');
     assert.equal(row?.label, 'fixture-claude@example.com');
     assert.equal(row?.status, 'connected');
+  });
+
+  test('another Claude account signs in to its own profile folder and removes only that folder', async (t) => {
+    const f = await fixture(t);
+    const definitions = (await f.backend.catalog('anthropic', 'api_key')).filter(
+      (model) => model.choice.id === 'claude-opus-5-5',
+    );
+    const root = await mkdtemp(join(tmpdir(), 'nod-claude-profiles-'));
+    const outside = await mkdtemp(join(tmpdir(), 'nod-claude-outside-'));
+    t.after(async () => {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    });
+    const flows: {
+      configDir?: string;
+      previous?: import('../src/ports/models.ts').ModelCredential;
+      resolve(value: import('../src/ports/models.ts').ModelCredential): void;
+      reject(error: Error): void;
+    }[] = [];
+    const signedOut: [string, boolean][] = [];
+    let signOutFails = false;
+    const owner = await f.create(
+      'fixture-claude-profiles',
+      {
+        ...f.backend,
+        catalog: async () => definitions,
+        signOut: async (configDir) => {
+          signedOut.push([configDir, existsSync(configDir)]);
+          if (signOutFails) throw new Error('fixture sign-out failed');
+        },
+        signIn: async ({ configDir, previous, signal }) => {
+          let resolve!: (value: import('../src/ports/models.ts').ModelCredential) => void;
+          let reject!: (error: Error) => void;
+          const result = new Promise<import('../src/ports/models.ts').ModelCredential>(
+            (done, fail) => {
+              resolve = done;
+              reject = fail;
+            },
+          );
+          signal.addEventListener('abort', () => reject(new Error('fixture sign-in aborted')));
+          flows.push({ configDir, previous, resolve, reject });
+          return { state: `fixture-claude-profile-sign-in-state-${flows.length}`, result };
+        },
+      },
+      undefined,
+      undefined,
+      true,
+      root,
+    );
+    const app = Fastify();
+    owner.register(app);
+    t.after(() => app.close());
+    const begin = async (payload: Record<string, unknown>) => {
+      const started = await app.inject({ method: 'POST', url: '/api/models/oauth', payload });
+      assert.equal(started.statusCode, 200, started.body);
+      return started.json().attempt as string;
+    };
+    const settled = async (attempt: string) => {
+      for (
+        let tries = 0;
+        tries < 200 && ['waiting', 'completing'].includes(owner.signInStatus(attempt).status);
+        tries++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      return owner.signInStatus(attempt).status;
+    };
+    const profiles = async () => {
+      const [folder] = await readdir(root);
+      return folder
+        ? (await readdir(join(root, folder))).map((name) => join(root, folder, name))
+        : [];
+    };
+    const claude = (accountId: string, configDir?: string) => ({
+      type: 'claude_cli' as const,
+      accountId,
+      email: `${accountId}@example.com`,
+      ...(configDir ? { configDir } : {}),
+      checkedAt: Date.now(),
+    });
+
+    const first = await begin({ provider: 'anthropic' });
+    assert.equal(flows[0]!.configDir, undefined);
+    flows[0]!.resolve(claude('fixture-default', outside));
+    assert.equal(await settled(first), 'connected');
+    assert.deepEqual(await profiles(), []);
+
+    const second = await begin({ provider: 'anthropic', another: true });
+    const profile = flows[1]!.configDir!;
+    assert.ok(profile.startsWith(root));
+    assert.equal((await lstat(profile)).mode & 0o777, 0o700);
+    flows[1]!.resolve(claude('fixture-second', profile));
+    assert.equal(await settled(second), 'connected');
+    assert.deepEqual(await profiles(), [profile]);
+    assert.deepEqual(
+      owner
+        .view()
+        .connections.filter((row) => row.provider === 'anthropic')
+        .map((row) => row.label)
+        .sort(),
+      ['fixture-default@example.com', 'fixture-second@example.com'],
+    );
+    const secondRow = owner
+      .view()
+      .connections.find((row) => row.label === 'fixture-second@example.com')!;
+    await begin({ provider: 'anthropic', connectionId: secondRow.id });
+    assert.equal(flows[2]!.configDir, undefined);
+    assert.equal(
+      flows[2]!.previous?.type === 'claude_cli' && flows[2]!.previous.configDir,
+      profile,
+    );
+    flows[2]!.reject(new Error('fixture reconnect stopped'));
+
+    const cancelled = await begin({ provider: 'anthropic', another: true });
+    assert.equal((await profiles()).length, 2);
+    const stopped = await app.inject({
+      method: 'DELETE',
+      url: `/api/models/oauth/${cancelled}`,
+    });
+    assert.equal(stopped.statusCode, 200, stopped.body);
+    assert.deepEqual(await profiles(), [profile]);
+    assert.deepEqual(signedOut, [[flows[3]!.configDir, true]]);
+
+    const failed = await begin({ provider: 'anthropic', another: true });
+    signOutFails = true;
+    flows[4]!.reject(new Error('fixture sign-in failed'));
+    assert.equal(await settled(failed), 'failed');
+    for (let tries = 0; tries < 200 && (await profiles()).length > 1; tries++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(await profiles(), [profile]);
+    assert.deepEqual(signedOut.at(-1), [flows[4]!.configDir, true]);
+    signOutFails = false;
+
+    const again = await begin({ provider: 'anthropic', another: true });
+    const replacement = flows[5]!.configDir!;
+    flows[5]!.resolve(claude('fixture-second', replacement));
+    assert.equal(await settled(again), 'connected');
+    assert.deepEqual(await profiles(), [replacement]);
+    const rows = owner.view().connections.filter((row) => row.provider === 'anthropic');
+    assert.equal(rows.length, 2);
+
+    await assert.rejects(
+      owner.start('anthropic', rows[0]!.id, true),
+      /only for a new Claude plan connection/,
+    );
+    for (const row of rows) await owner.remove(row.id);
+    assert.deepEqual(await profiles(), []);
+    assert.equal((await lstat(outside)).isDirectory(), true);
+    assert.equal(
+      signedOut.some(([configDir]) => configDir === outside),
+      false,
+    );
+
+    const overlapped = await begin({ provider: 'anthropic', another: true });
+    const [stoppedFirst, next] = await Promise.all([
+      app.inject({ method: 'DELETE', url: `/api/models/oauth/${overlapped}` }),
+      begin({ provider: 'anthropic', another: true }),
+    ]);
+    assert.equal(stoppedFirst.statusCode, 200, stoppedFirst.body);
+    const survivor = flows.at(-1)!.configDir!;
+    assert.deepEqual(await profiles(), [survivor]);
+    flows.at(-1)!.resolve(claude('fixture-third', survivor));
+    assert.equal(await settled(next), 'connected');
+    assert.deepEqual(await profiles(), [survivor]);
+
+    const unknown = (configDir: string) => ({
+      type: 'claude_cli' as const,
+      accountId: claudeUnknownAccount,
+      configDir,
+      checkedAt: Date.now(),
+    });
+    for (let index = 0; index < 2; index++) {
+      const attempt = await begin({ provider: 'anthropic', another: true });
+      flows.at(-1)!.resolve(unknown(flows.at(-1)!.configDir!));
+      assert.equal(await settled(attempt), 'connected');
+    }
+    assert.equal(owner.view().connections.filter((row) => row.provider === 'anthropic').length, 3);
+    assert.equal((await profiles()).length, 3);
   });
 
   test('Claude sign-in is refused outside the desktop app', async (t) => {

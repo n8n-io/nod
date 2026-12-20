@@ -1249,6 +1249,16 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                           ? 'Sign in with Claude'
                           : 'Sign in with OpenRouter'}
                   </Button>
+                  {panel.provider === 'anthropic' && !panel.connectionId && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void flow.connect('anthropic', undefined, true)}
+                    >
+                      Sign in with another Claude account
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
