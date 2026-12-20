@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Tooltip } from '../ui/tooltip';
 const ResetChat = lazy(() =>
   import('../components/reset-chat').then((m) => ({ default: m.ResetChat })),
@@ -39,7 +40,6 @@ import { taskHeadline } from '../../shared/task-status';
 import type { SuggestedTask, TaskSuggestions } from '../../shared/onboarding';
 import type { TrustView } from '../../shared/trust';
 import { describeModelFailure } from '../../shared/model-quota';
-import { appPages } from '../../shared/app-links';
 import { choiceAnswerText } from '../../shared/answer-text';
 import type { QuestionAnswer } from '../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
@@ -446,6 +446,7 @@ function TaskCards({
   disabled: boolean;
   onStart(task: SuggestedTask, position: number): void;
 }) {
+  const { t } = useTranslation('common');
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setShown(true));
@@ -456,16 +457,16 @@ function TaskCards({
     const connection = connections.find((entry) => entry.slug === task.source);
     const label =
       state === 'working'
-        ? 'On it…'
+        ? t('chat.statusOnIt')
         : state === 'needs_you'
-          ? 'Waiting for you'
+          ? t('chat.statusWaitingForYou')
           : state === 'waiting'
-            ? 'Waiting'
+            ? t('chat.statusWaiting')
             : state === 'sent'
-              ? 'Request sent'
+              ? t('chat.statusRequestSent')
               : task.kind === 'ongoing'
-                ? 'Set up'
-                : 'Done';
+                ? t('chat.statusSetUp')
+                : t('chat.statusDone');
     return (
       <Rise key={task.id} show={shown} index={index} className="task-card-rise">
         <button
@@ -509,7 +510,7 @@ function TaskCards({
               {task.kind === 'ongoing' && (
                 <>
                   <Repeat size={12} aria-hidden="true" />
-                  Repeats
+                  {t('chat.repeats')}
                 </>
               )}
               {state !== 'idle' && (
@@ -773,6 +774,7 @@ export function Chat({
   onDismissFeedbackDiscovery?(): void;
   onReturnToMemory?(): void;
 }) {
+  const { t } = useTranslation('common');
   const dateFormat = useDateFormat();
   const messagesUrl = chat ? `/api/bots/${chat.id}/messages` : '/api/messages';
   const aroundScope = chat ? `?botId=${chat.id}` : '';
@@ -793,11 +795,11 @@ export function Chat({
       <BrandMark />
       <h2>
         {state.configuration.modelReconnect
-          ? 'Reconnect your model to keep chatting'
-          : 'Choose a model to start chatting'}
+          ? t('chat.reconnectModel')
+          : t('chat.chooseModelToStart')}
       </h2>
       <Button variant="outline" render={<a href="/settings/models" />}>
-        Open {appPages['/settings/models']}
+        {t('openPage', { name: t('settings:sections.models') })}
       </Button>
     </div>
   );
@@ -3419,7 +3421,7 @@ export function Chat({
                   }}
                 >
                   <CornerUpLeft size={16} />
-                  Return to previous position
+                  {t('chat.returnToPrevious')}
                 </Button>
               )}
               {away && (
@@ -3429,8 +3431,8 @@ export function Chat({
                   size="sm"
                   aria-label={
                     unseen
-                      ? `Back to latest, ${unseen} new ${unseen === 1 ? 'reply' : 'replies'}`
-                      : 'Back to latest'
+                      ? t('chat.backToLatestCount', { count: unseen })
+                      : t('chat.backToLatest')
                   }
                   onClick={() => {
                     unreadPositioned.current = currentUnreadVisit.current;
@@ -3443,8 +3445,10 @@ export function Chat({
                 >
                   <ArrowDown size={16} />
                   {unseen
-                    ? `${unseen > 99 ? '99+' : unseen} new ${unseen === 1 ? 'reply' : 'replies'}`
-                    : 'Back to latest'}
+                    ? unseen > 99
+                      ? t('chat.newRepliesPlus')
+                      : t('chat.newReplies', { count: unseen })
+                    : t('chat.backToLatest')}
                 </Button>
               )}
             </div>
@@ -3505,7 +3509,7 @@ export function Chat({
             !state.configuration.modelIssue && (
               <div className="chat-model-check" role="status">
                 <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                Checking your model connection…
+                {t('chat.checkingModel')}
               </div>
             )}
           {state.configuration.llmReady &&
@@ -3521,10 +3525,12 @@ export function Chat({
               return (
                 <Notice kind="info">
                   {state.configuration.modelIssue
-                    ? issueSummary
-                      ? `Your model connection needs attention: ${issueSummary.title}.`
-                      : `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
-                    : 'Your model’s last request failed.'}
+                    ? t('chat.modelNeedsAttention', {
+                        reason: issueSummary
+                          ? issueSummary.title
+                          : state.configuration.modelIssue.reason.replace(/[.!?]+$/, ''),
+                      })
+                    : t('chat.modelLastFailed')}
                   <span className="notice-actions">
                     {modelAdvice && state.configuration.modelAlternative && (
                       <Button
@@ -3534,7 +3540,7 @@ export function Chat({
                         disabled={recovering || working || sending}
                         onClick={() => void recover(state.configuration.modelAlternative)}
                       >
-                        Use {state.configuration.modelAlternative.label}
+                        {t('chat.useModel', { name: state.configuration.modelAlternative.label })}
                       </Button>
                     )}
                     {failedRequest && (
@@ -3545,10 +3551,12 @@ export function Chat({
                         disabled={recovering || working || sending}
                         onClick={() => void recover()}
                       >
-                        Try again
+                        {t('tryAgain')}
                       </Button>
                     )}
-                    {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
+                    {modelAdvice && (
+                      <a href="/settings/models">{t('settings:sections.models')}</a>
+                    )}
                   </span>
                 </Notice>
               );

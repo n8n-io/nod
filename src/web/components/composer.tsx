@@ -12,6 +12,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { EditorContent } from '@tiptap/react';
+import { useTranslation } from 'react-i18next';
 import { Progress } from '@base-ui/react/progress';
 import { openingEditor, takeOpening } from '../lib/opening';
 import type { Editor, JSONContent } from '@tiptap/core';
@@ -139,6 +140,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   },
   ref,
 ) {
+  const { t } = useTranslation('common');
   const [internalText, setInternalText] = useState(controlledText ?? '');
   const text = controlledText !== undefined ? controlledText : internalText;
   const setText = (value: SetStateAction<string>) => {
@@ -215,8 +217,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     upload: (_files: File[], _method: 'paste') => {},
   });
   const placeholder = busy
-    ? `Send another message to ${name}…`
-    : (emptyPlaceholder ?? `Message ${name}…`);
+    ? t('composer.sendAnother', { name })
+    : (emptyPlaceholder ?? t('composer.placeholder', { name }));
   const touch = useSyncExternalStore(subscribeTouchKeyboard, touchKeyboard, () => false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const starting = useRef<ReturnType<typeof takeOpening>>(undefined);

@@ -29,5 +29,41 @@
   "skipToContent": "Skip to content",
   "tryAnotherPhrase": "Try another word or phrase.",
   "useSelectedFile": "Use selected file in message",
-  "you": "You"
+  "you": "You",
+  "composer": {
+    "placeholder": "Message {name}…",
+    "sendAnother": "Send another message to {name}…"
+  },
+  "chat": {
+    "backToLatest": "Back to latest",
+    "backToLatestCount": "Back to latest, {count, plural, one {# new reply} other {# new replies}}",
+    "newReplies": "{count, plural, one {# new reply} other {# new replies}}",
+    "newRepliesPlus": "99+ new replies",
+    "returnToPrevious": "Return to previous position",
+    "repeats": "Repeats",
+    "statusOnIt": "On it…",
+    "statusWaitingForYou": "Waiting for you",
+    "statusWaiting": "Waiting",
+    "statusRequestSent": "Request sent",
+    "statusSetUp": "Set up",
+    "statusDone": "Done",
+    "reconnectModel": "Reconnect your model to keep chatting",
+    "chooseModelToStart": "Choose a model to start chatting",
+    "checkingModel": "Checking your model connection…",
+    "modelNeedsAttention": "Your model connection needs attention: {reason}.",
+    "modelLastFailed": "Your model’s last request failed.",
+    "useModel": "Use {name}",
+    "skeletonWelcome": "What’s on your mind?",
+    "skeletonStill": "Still working on it.",
+    "skeletonGettingReady": "Getting things ready…",
+    "skeletonOpening": "Opening Nod…",
+    "preparingFiles": "Preparing files…",
+    "waitingToSend": "Waiting to send…",
+    "openingChat": "Opening chat…"
+  },
+  "send": "Send",
+  "cancel": "Cancel",
+  "save": "Save",
+  "edit": "Edit",
+  "back": "Back"
 }

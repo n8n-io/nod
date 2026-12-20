@@ -29,5 +29,41 @@
   "skipToContent": "Aller au contenu",
   "tryAnotherPhrase": "Essayez un autre mot ou une autre expression.",
   "useSelectedFile": "Utiliser le fichier sélectionné dans le message",
-  "you": "Vous"
+  "you": "Vous",
+  "composer": {
+    "placeholder": "Écrire à {name}…",
+    "sendAnother": "Envoyer un autre message à {name}…"
+  },
+  "chat": {
+    "backToLatest": "Revenir au dernier message",
+    "backToLatestCount": "Revenir au dernier message, {count, plural, one {# nouvelle réponse} other {# nouvelles réponses}}",
+    "newReplies": "{count, plural, one {# nouvelle réponse} other {# nouvelles réponses}}",
+    "newRepliesPlus": "99+ nouvelles réponses",
+    "returnToPrevious": "Revenir à la position précédente",
+    "repeats": "Répété",
+    "statusOnIt": "En cours…",
+    "statusWaitingForYou": "En attente de vous",
+    "statusWaiting": "En attente",
+    "statusRequestSent": "Demande envoyée",
+    "statusSetUp": "Configurer",
+    "statusDone": "Terminé",
+    "reconnectModel": "Reconnectez votre modèle pour continuer à discuter",
+    "chooseModelToStart": "Choisissez un modèle pour commencer à discuter",
+    "checkingModel": "Vérification de votre connexion au modèle…",
+    "modelNeedsAttention": "Votre connexion au modèle nécessite votre attention : {reason}.",
+    "modelLastFailed": "La dernière requête de votre modèle a échoué.",
+    "useModel": "Utiliser {name}",
+    "skeletonWelcome": "À quoi pensez-vous ?",
+    "skeletonStill": "Toujours en cours.",
+    "skeletonGettingReady": "Préparation en cours…",
+    "skeletonOpening": "Ouverture de Nod…",
+    "preparingFiles": "Préparation des fichiers…",
+    "waitingToSend": "En attente d’envoi…",
+    "openingChat": "Ouverture de la discussion…"
+  },
+  "send": "Envoyer",
+  "cancel": "Annuler",
+  "save": "Enregistrer",
+  "edit": "Modifier",
+  "back": "Retour"
 }

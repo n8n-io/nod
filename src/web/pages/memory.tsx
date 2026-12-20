@@ -11,6 +11,8 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 import {
   Check,
   ChevronLeft,
@@ -27,7 +29,6 @@ import {
   X,
 } from '../ui/icons';
 import {
-  areaLabels,
   memoryAreas,
   noteChars,
   skillChars,
@@ -98,32 +99,32 @@ export type MemoryNavigationState = {
 
 type Section = 'notes' | 'skills';
 
+type StageDef = { id: Stage; labelKey: string; hintKey: string };
 const stageLabel: Record<MemoryStatus, string> = {
-  tentative: 'Not sure',
-  observed: 'Learned',
-  stated: 'Confirmed',
+  tentative: 'memory.stageTentative',
+  observed: 'memory.stageLearned',
+  stated: 'memory.stageConfirmed',
 };
-const skillStages: Array<{ id: Stage; label: string; hint: string }> = [
-  {
-    id: 'skills',
-    label: 'Active',
-    hint: 'How to do a task, written by Nod from what it did and read, by you, or added from another agent. Nod follows them next time.',
-  },
-  {
-    id: 'archive',
-    label: 'Disabled',
-    hint: 'Skills Nod wrote that moved out when 40 were full. You can bring them back.',
-  },
+const skillStages: StageDef[] = [
+  { id: 'skills', labelKey: 'memory.stageActive', hintKey: 'memory.hintActive' },
+  { id: 'archive', labelKey: 'memory.stageDisabled', hintKey: 'memory.hintDisabled' },
 ];
-const reasons: Record<MemoryArchived['reason'], string> = {
-  superseded: 'Replaced',
-  merged: 'Merged',
-  duplicate: 'Duplicate',
-  expired: 'Expired',
-  stale: 'Not mentioned again',
-  obsolete: 'No longer true',
-  contradicted: 'Contradicted',
-  manual: 'Archived by you',
+const reasonLabels: Record<MemoryArchived['reason'], string> = {
+  superseded: 'memory.reasonSuperseded',
+  merged: 'memory.reasonMerged',
+  duplicate: 'memory.reasonDuplicate',
+  expired: 'memory.reasonExpired',
+  stale: 'memory.reasonStale',
+  obsolete: 'memory.reasonObsolete',
+  contradicted: 'memory.reasonContradicted',
+  manual: 'memory.reasonManual',
+};
+const areaLabelKeys: Record<MemoryArea, string> = {
+  about: 'memory.areaAbout',
+  preferences: 'memory.areaPreferences',
+  people: 'memory.areaPeople',
+  routines: 'memory.areaRoutines',
+  lessons: 'memory.areaLessons',
 };
 const channels: Record<string, string> = {
   web: 'Nod web',
@@ -133,7 +134,6 @@ const channels: Record<string, string> = {
 
 const archivedKey = (item: MemoryArchived) => `${item.path}@${item.archived}`;
 const archivedSkillKey = (item: ArchivedLearnedSkill) => `${item.name}@${item.archived}`;
-const noteCount = (count: number) => (count === 1 ? '1 note' : `${formatNumber(count)} notes`);
 
 function MemoryMark({ stage }: { stage: Stage }) {
   return (
@@ -157,19 +157,20 @@ function Stages({
   onSelect(stage: Stage | null): void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation('settings');
   return (
     <ToggleGroup
       className="memory-stages"
-      aria-label="Filter by status"
+      aria-label={t('memory.filterStatus')}
       value={[selected ?? 'skills']}
       disabled={disabled}
       onValueChange={([value]) => onSelect(value ?? null)}
     >
       {skillStages.map((stage) => (
-        <Tooltip key={stage.id} content={stage.hint}>
+        <Tooltip key={stage.id} content={t(stage.hintKey)}>
           <Toggle value={stage.id} className="memory-stage">
             <MemoryMark stage={stage.id} />
-            {stage.label}
+            {t(stage.labelKey)}
             <span className="memory-stage-count">{counts[stage.id]}</span>
           </Toggle>
         </Tooltip>
@@ -185,6 +186,7 @@ function Sources({
   sources: MemorySource[];
   onOpenSource(messageId: string, botId?: string): void;
 }) {
+  const { t } = useTranslation('settings');
   const format = useDateFormat();
   return sources
     .toSorted((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
@@ -198,11 +200,11 @@ function Sources({
             onClick={() => onOpenSource(source.id, source.botId)}
           >
             <MessageCircle size={14} aria-hidden="true" />
-            View message
+            {t('memory.viewMessage')}
           </Button>
         ) : (
           <blockquote>
-            {source.quote || source.text || 'This message is no longer in your chat history.'}
+            {source.quote || source.text || t('memory.messageGone')}
           </blockquote>
         )}
         {source.at && (
@@ -226,7 +228,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 function MemoryDetails({
   children,
-  dateLabel = 'Last updated',
+  dateLabel,
   updated,
   sources = [],
   history = [],
@@ -243,28 +245,29 @@ function MemoryDetails({
   task?: string | null;
   onOpenSource(messageId: string, botId?: string): void;
 }) {
+  const { t } = useTranslation('settings');
   const format = useDateFormat();
   return (
     <dl className="memory-facts">
       {children}
-      <Fact label={dateLabel}>
+      <Fact label={dateLabel ?? t('memory.updated')}>
         <time dateTime={updated}>{formatDayLabel(updated, format)}</time>
       </Fact>
-      <Fact label={task !== undefined ? 'Original task' : 'Source'}>
+      <Fact label={task !== undefined ? t('memory.originalTask') : t('memory.source')}>
         {task !== undefined ? (
-          task || 'Source unavailable.'
+          task || t('memory.sourceUnavailable')
         ) : sources.length ? (
           <Sources sources={sources} onOpenSource={onOpenSource} />
         ) : (
-          origin || 'Source unavailable.'
+          origin || t('memory.sourceUnavailable')
         )}
       </Fact>
       {history.length > 0 && (
-        <Fact label="Earlier versions">
+        <Fact label={t('memory.earlierVersions')}>
           <div className="memory-history">
             {history.map((item) => (
               <p key={archivedKey(item)}>
-                {reasons[item.reason]} “{item.text}” · {formatDayLabel(item.archived, format)}
+                {t(reasonLabels[item.reason])} “{item.text}” · {formatDayLabel(item.archived, format)}
               </p>
             ))}
           </div>
@@ -314,6 +317,7 @@ function NoteDetail({
   onOpenSource(messageId: string, botId?: string): void;
   startEditing?: boolean;
 }) {
+  const { t } = useTranslation('settings');
   const format = useDateFormat();
   const [mode, setMode] = useState<'view' | 'edit' | 'forget'>(startEditing ? 'edit' : 'view');
   const [text, setText] = useState(note.text);
@@ -328,14 +332,14 @@ function NoteDetail({
     mode === 'edit'
       ? [
           ...(text.trim() !== note.text
-            ? [{ label: 'Note text', before: note.text, after: text.trim() }]
+            ? [{ label: t('memory.noteTextLabel'), before: note.text, after: text.trim() }]
             : []),
           ...((expires || null) !== note.expires
             ? [
                 {
-                  label: 'Note end date',
-                  before: note.expires || 'No end date',
-                  after: expires || 'No end date',
+                  label: t('memory.noteEndDateLabel'),
+                  before: note.expires || t('memory.noEndDate'),
+                  after: expires || t('memory.noEndDate'),
                 },
               ]
             : []),
@@ -385,7 +389,7 @@ function NoteDetail({
       return true;
     }
     if (!text.trim()) {
-      setError('Write a note before saving.');
+      setError(t('memory.writeNoteFirst'));
       form.current?.querySelector('textarea')?.focus();
       return false;
     }
@@ -410,15 +414,15 @@ function NoteDetail({
       <Back onBack={onBack} disabled={dirty || busy} />
       <div className="memory-detail-header">
         <h3 className="memory-item-title" tabIndex={-1}>
-          {areaLabels[note.area]}
+          {t(areaLabelKeys[note.area])}
         </h3>
         {mode === 'view' && (
           <div className="memory-actions">
             <Button variant="secondary" size="sm" disabled={busy} onClick={edit}>
-              Edit
+              {t('common:edit')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(onArchive)}>
-              Archive
+              {t('memory.archiveNote')}
             </Button>
             <Button
               variant="ghost"
@@ -427,7 +431,7 @@ function NoteDetail({
               disabled={busy}
               onClick={() => setMode('forget')}
             >
-              Forget
+              {t('memory.forgetNote')}
             </Button>
           </div>
         )}
@@ -435,7 +439,7 @@ function NoteDetail({
       {error && <Notice>{error}</Notice>}
       {mode === 'forget' && (
         <div className="memory-confirm">
-          <p>Forget this note and its earlier versions?</p>
+          <p>{t('memory.forgetNoteConfirm')}</p>
           <div className="memory-actions">
             <Button
               variant="destructive"
@@ -443,10 +447,10 @@ function NoteDetail({
               disabled={busy}
               onClick={() => void run(onForget)}
             >
-              Forget note
+              {t('memory.forgetNote')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={discard}>
-              Keep note
+              {t('memory.keepNote')}
             </Button>
           </div>
         </div>
@@ -479,7 +483,7 @@ function NoteDetail({
             }
           }}
         >
-          <Field label="Note">
+          <Field label={t('memory.noteField')}>
             <textarea
               className="input"
               value={text}
@@ -489,7 +493,7 @@ function NoteDetail({
               onChange={(event) => setText(event.target.value)}
             />
           </Field>
-          <Field label="Keep until" hint="Optional. After this date, the note moves to Archived.">
+          <Field label={t('memory.keepUntil')} hint="Optional. After this date, the note moves to Archived.">
             <input
               className="input memory-short-input"
               type="date"
@@ -500,10 +504,10 @@ function NoteDetail({
           </Field>
           <div className="memory-actions">
             <Button type="submit" size="sm" disabled={busy || !text.trim() || !dirty}>
-              Save
+              {t('common:save')}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discard}>
-              Cancel
+              {t('common:cancel')}
             </Button>
           </div>
         </form>
@@ -514,19 +518,19 @@ function NoteDetail({
           history={history}
           origin={
             note.learnedFrom === 'email'
-              ? 'Learned from your sent email.'
+              ? t('memory.learnedFromEmail')
               : note.edited
-                ? 'Written by you.'
+                ? t('memory.writtenByYou')
                 : undefined
           }
           onOpenSource={onOpenSource}
         >
-          <Fact label="Note">
+          <Fact label={t('memory.noteField')}>
             <p className="memory-text">{note.text}</p>
           </Fact>
           <Fact label="Status">
             <div className="memory-fact-status">
-              {stageLabel[note.status]}
+              {t(stageLabel[note.status])}
               {note.status !== 'stated' && (
                 <Button
                   variant="outline"
@@ -534,13 +538,13 @@ function NoteDetail({
                   disabled={busy || mode !== 'view'}
                   onClick={() => void run(() => onChange({ confirm: true }))}
                 >
-                  Confirm
+                  {t('memory.confirmNote')}
                 </Button>
               )}
             </div>
           </Fact>
           {note.expires && (
-            <Fact label="Keep until">{formatCalendarDate(note.expires, format)}</Fact>
+            <Fact label={t('memory.keepUntil')}>{formatCalendarDate(note.expires, format)}</Fact>
           )}
         </MemoryDetails>
       )}
@@ -561,6 +565,7 @@ function ArchivedDetail({
   onBack?: () => void;
   onOpenSource(messageId: string, botId?: string): void;
 }) {
+  const { t } = useTranslation('settings');
   const noun = 'name' in item ? 'skill' : 'note';
   const [busy, setBusy] = useState(false);
   const [forgetting, setForgetting] = useState(false);
@@ -585,7 +590,7 @@ function ArchivedDetail({
       <Back onBack={onBack} disabled={busy} />
       <div className="memory-detail-header">
         <h3 className="memory-item-title" tabIndex={-1}>
-          {'name' in item ? skillTitle(item.name) : areaLabels[item.area]}
+          {'name' in item ? skillTitle(item.name) : t(areaLabelKeys[item.area])}
         </h3>
         {!forgetting && (
           <div className="memory-actions">
@@ -595,7 +600,7 @@ function ArchivedDetail({
               disabled={busy}
               onClick={() => void run(onRestore)}
             >
-              Bring back
+              {t('memory.bringBack')}
             </Button>
             <Button
               variant="ghost"
@@ -604,7 +609,7 @@ function ArchivedDetail({
               disabled={busy}
               onClick={() => setForgetting(true)}
             >
-              Forget
+              {noun === 'skill' ? t('memory.forgetSkill') : t('memory.forgetNote')}
             </Button>
           </div>
         )}
@@ -612,7 +617,7 @@ function ArchivedDetail({
       {error && <Notice>{error}</Notice>}
       {forgetting && (
         <div className="memory-confirm">
-          <p>Forget this archived {noun}?</p>
+          <p>{noun === 'skill' ? t('memory.forgetArchivedSkill') : t('memory.forgetArchivedNote')}</p>
           <div className="memory-actions">
             <Button
               variant="destructive"
@@ -620,17 +625,19 @@ function ArchivedDetail({
               disabled={busy}
               onClick={() => void run(onForget)}
             >
-              Forget {noun}
+              {noun === 'skill' ? t('memory.forgetSkill') : t('memory.forgetNote')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(false)}>
-              Keep {noun}
+              {noun === 'skill' ? t('memory.keepSkill') : t('memory.keepNote')}
             </Button>
           </div>
         </div>
       )}
       {'name' in item ? (
         <>
-          <p className="memory-meta">Moved here when Nod had 40 skills. {item.description}</p>
+          <p className="memory-meta">
+            {t('memory.movedWhen40')} {item.description}
+          </p>
           <SkillBody text={item.body} />
         </>
       ) : (
@@ -640,10 +647,10 @@ function ArchivedDetail({
           sources={item.sources}
           onOpenSource={onOpenSource}
         >
-          <Fact label="Note">
+          <Fact label={t('memory.noteField')}>
             <p className="memory-text">{item.text}</p>
           </Fact>
-          <Fact label="Reason">{reasons[item.reason]}</Fact>
+          <Fact label="Reason">{t(reasonLabels[item.reason])}</Fact>
         </MemoryDetails>
       )}
     </article>
@@ -667,6 +674,7 @@ function SkillDetail({
   onDirtyChange?(dirty: boolean): void;
   onOpenSource(messageId: string, botId?: string): void;
 }) {
+  const { t } = useTranslation('settings');
   const [mode, setMode] = useState<'view' | 'edit' | 'forget'>('view');
   const [description, setDescription] = useState(skill.description);
   const [body, setBody] = useState(skill.body);
@@ -679,10 +687,16 @@ function SkillDetail({
     mode === 'edit'
       ? [
           ...(description.trim() !== skill.description
-            ? [{ label: 'Skill description', before: skill.description, after: description.trim() }]
+            ? [
+                {
+                  label: t('memory.skillDescription'),
+                  before: skill.description,
+                  after: description.trim(),
+                },
+              ]
             : []),
           ...(body.trim() !== skill.body
-            ? [{ label: 'Skill steps', before: skill.body, after: body.trim() }]
+            ? [{ label: t('memory.skillSteps'), before: skill.body, after: body.trim() }]
             : []),
         ]
       : [];
@@ -717,7 +731,7 @@ function SkillDetail({
   async function saveDraft() {
     if (busyRef.current) return false;
     if (!description.trim() || !body.trim()) {
-      setError('Add a description and steps before saving.');
+      setError(t('memory.fillSkill'));
       return false;
     }
     if (!dirty) {
@@ -740,9 +754,11 @@ function SkillDetail({
       <Back onBack={onBack} disabled={dirty || busy} />
       <p className="memory-status">
         <MemoryMark stage="skills" />
-        {skill.overlayFor ? `Overlay for ${skill.overlayFor}` : 'Skill'}
+        {skill.overlayFor
+          ? t('memory.overlayFor', { name: skill.overlayFor })
+          : t('memory.skill')}
         {skill.version ? ` · v${skill.version}` : ''}
-        {skill.stale ? ' · Needs review' : ''}
+        {skill.stale ? ` · ${t('memory.needsReview')}` : ''}
       </p>
       {mode === 'edit' ? (
         <form
@@ -771,7 +787,7 @@ function SkillDetail({
             }
           }}
         >
-          <Field label="When to use it">
+          <Field label={t('memory.whenToUse')}>
             <input
               className="input"
               value={description}
@@ -781,7 +797,7 @@ function SkillDetail({
               onChange={(event) => setDescription(event.target.value)}
             />
           </Field>
-          <Field label="Steps">
+          <Field label={t('memory.steps')}>
             <textarea
               className="input memory-skill-body"
               value={body}
@@ -797,10 +813,10 @@ function SkillDetail({
               size="sm"
               disabled={busy || !description.trim() || !body.trim() || !dirty}
             >
-              Save
+              {t('common:save')}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discard}>
-              Cancel
+              {t('common:cancel')}
             </Button>
           </div>
         </form>
@@ -813,7 +829,7 @@ function SkillDetail({
       {error && <Notice>{error}</Notice>}
       {mode === 'forget' ? (
         <div className="memory-confirm">
-          <p>Forget this skill?</p>
+          <p>{t('memory.forgetSkillConfirm')}</p>
           <div className="memory-actions">
             <Button
               variant="destructive"
@@ -821,10 +837,10 @@ function SkillDetail({
               disabled={busy}
               onClick={() => void run(onForget)}
             >
-              Forget skill
+              {t('memory.forgetSkill')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={discard}>
-              Keep skill
+              {t('memory.keepSkill')}
             </Button>
           </div>
         </div>
@@ -842,10 +858,10 @@ function SkillDetail({
               }}
             >
               <PenLine size={15} aria-hidden="true" />
-              Edit skill
+              {t('memory.editSkill')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMode('forget')}>
-              Forget skill
+              {t('memory.forgetSkill')}
             </Button>
             {skill.history && skill.history.length > 0 && (
               <Button
@@ -855,7 +871,7 @@ function SkillDetail({
                 onClick={() => void run(() => onRestore(skill.history!.at(-1)!.version))}
               >
                 <Undo2 size={15} aria-hidden="true" />
-                Restore v{skill.history.at(-1)!.version}
+                {t('memory.restoreVersion', { version: skill.history.at(-1)!.version })}
               </Button>
             )}
           </div>
@@ -881,6 +897,7 @@ function AddedSkillDetail({
   onForget(): Promise<void>;
   onUpdate(hash: string): Promise<void>;
 }) {
+  const { t } = useTranslation('settings');
   const [busy, setBusy] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [error, setError] = useState('');
@@ -907,18 +924,14 @@ function AddedSkillDetail({
       <Back onBack={onBack} disabled={busy} />
       <p className="memory-status">
         <MemoryMark stage="skills" />
-        Added skill
+        {t('memory.addedSkill')}
       </p>
       {!update && (
         <>
           <SkillHeader name={skill.name} description={skill.description} source={skill.source} />
         </>
       )}
-      {!skill.inUse && (
-        <Notice>
-          This skill changed outside Nod. Nod won’t use it until you read it and confirm.
-        </Notice>
-      )}
+      {!skill.inUse && <Notice>{t('memory.skillChangedOutside')}</Notice>}
       {update ? (
         <div className="memory-form">
           <AddedSkillReview preview={update} />
@@ -940,14 +953,12 @@ function AddedSkillDetail({
                 } catch (cause) {
                   if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
                   setUpdate(await check());
-                  throw new Error(
-                    'The skill changed since you opened it. This is the new version.',
-                  );
+                  throw new Error(i18n.t('settings:memory.skillChangedConflict'));
                 }
               })
             }
           >
-            Update skill
+            {t('memory.updateSkill')}
           </Button>
           <Button
             variant="ghost"
@@ -958,12 +969,12 @@ function AddedSkillDetail({
               setError('');
             }}
           >
-            Cancel
+            {t('common:cancel')}
           </Button>
         </div>
       ) : forgetting ? (
         <div className="memory-confirm">
-          <p>Forget this skill?</p>
+          <p>{t('memory.forgetSkillConfirm')}</p>
           <div className="memory-actions">
             <Button
               variant="destructive"
@@ -971,10 +982,10 @@ function AddedSkillDetail({
               disabled={busy}
               onClick={() => void run(onForget)}
             >
-              Forget skill
+              {t('memory.forgetSkill')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(false)}>
-              Keep skill
+              {t('memory.keepSkill')}
             </Button>
           </div>
         </div>
@@ -983,7 +994,7 @@ function AddedSkillDetail({
           {!skill.inUse && (
             <Button size="sm" disabled={busy} onClick={() => void run(onConfirm)}>
               <Check size={15} aria-hidden="true" />
-              Use this skill
+              {t('memory.useThisSkill')}
             </Button>
           )}
           {checkable && (
@@ -994,12 +1005,12 @@ function AddedSkillDetail({
               onClick={() => void run(async () => setUpdate(await check()))}
             >
               <RefreshCw size={15} aria-hidden="true" />
-              Check for update
+              {t('memory.checkForUpdate')}
             </Button>
           )}
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(true)}>
             <Trash2 size={15} aria-hidden="true" />
-            Forget skill
+            {t('memory.forgetSkill')}
           </Button>
         </div>
       )}
@@ -1014,6 +1025,7 @@ function ImportSkill({
   onClose(): void;
   onAdd(body: ({ text: string } | { path: string }) & { hash: string }): Promise<void>;
 }) {
+  const { t } = useTranslation('settings');
   const [text, setText] = useState('');
   const [found, setFound] = useState<LocalSkill[]>([]);
   const [input, setInput] = useState<{ text: string } | { path: string }>({ text: '' });
@@ -1058,7 +1070,11 @@ function ImportSkill({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="memory-dialog" aria-describedby={undefined} data-analytics-private>
         <DialogTitle>
-          {preview?.replaces ? 'Review update' : preview ? 'Review skill' : 'Add a skill'}
+          {preview?.replaces
+            ? t('memory.reviewUpdate')
+            : preview
+              ? t('memory.reviewSkill')
+              : t('memory.addASkill')}
         </DialogTitle>
         {preview ? (
           <div className="memory-form">
@@ -1079,15 +1095,13 @@ function ImportSkill({
                           body: JSON.stringify(input),
                         }),
                       );
-                      throw new Error(
-                        'The skill changed since you opened it. This is the new version.',
-                      );
+                      throw new Error(i18n.t('settings:memory.skillChangedConflict'));
                     }
                     onClose();
                   })
                 }
               >
-                {preview.replaces ? 'Update skill' : 'Add skill'}
+                {preview.replaces ? t('memory.updateSkill') : t('memory.addSkill')}
               </Button>
               <Button
                 variant="ghost"
@@ -1097,7 +1111,7 @@ function ImportSkill({
                   setError('');
                 }}
               >
-                Back
+                {t('common:back')}
               </Button>
             </div>
           </div>
@@ -1110,13 +1124,13 @@ function ImportSkill({
             }}
           >
             {usable.length > 0 && (
-              <Field label="Skills on this computer">
+              <Field label={t('memory.skillsOnComputer')}>
                 {usable.length > 8 && (
                   <input
                     className="input"
                     type="search"
-                    placeholder="Search"
-                    aria-label="Search skills on this computer"
+                    placeholder={t('memory.search')}
+                    aria-label={t('memory.searchSkillsOnComputer')}
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                   />
@@ -1142,25 +1156,25 @@ function ImportSkill({
                       <span>{skillTitle(skill.name!)}</span>
                       <span className="memory-row-meta">
                         {skill.added
-                          ? 'Added'
+                          ? t('memory.added')
                           : skill.changed
-                            ? 'Changed since you added it'
+                            ? t('memory.changedSinceAdded')
                             : skill.replaces
-                              ? 'Same name as a skill you added'
+                              ? t('memory.sameNameAdded')
                               : skill.path.split('/').slice(0, 3).join('/')}
                       </span>
                     </Button>
                   ))}
-                  {shown.length === 0 && <p className="memory-meta">No skill matches.</p>}
+                  {shown.length === 0 && (
+                    <p className="memory-meta">{t('memory.noSkillMatches')}</p>
+                  )}
                 </div>
               </Field>
             )}
             {broken.length > 0 && (
               <details className="memory-local-broken">
                 <summary className="memory-meta">
-                  {broken.length === 1
-                    ? '1 file Nod can’t add'
-                    : `${broken.length} files Nod can’t add`}
+                  {t('memory.filesCannotAdd', { count: broken.length })}
                 </summary>
                 <ul>
                   {broken.map((skill) => (
@@ -1171,7 +1185,7 @@ function ImportSkill({
                 </ul>
               </details>
             )}
-            <Field label="Paste a SKILL.md or another agent’s skill">
+            <Field label={t('memory.pasteSkillMd')}>
               <textarea
                 className="input memory-skill-body"
                 value={text}
@@ -1182,7 +1196,7 @@ function ImportSkill({
             </Field>
             {error && <Notice>{error}</Notice>}
             <Button type="submit" disabled={busy || !text.trim()}>
-              Review
+              {t('memory.review')}
             </Button>
           </form>
         )}
@@ -1198,6 +1212,7 @@ function AddSkill({
   onClose(): void;
   onAdd(body: { title: string; description: string; body: string }): Promise<void>;
 }) {
+  const { t } = useTranslation('settings');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [body, setBody] = useState('');
@@ -1218,30 +1233,30 @@ function AddSkill({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="memory-dialog" aria-describedby={undefined} data-analytics-private>
-        <DialogTitle>New skill</DialogTitle>
+        <DialogTitle>{t('memory.newSkill')}</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
-          <Field label="Name">
+          <Field label={t('memory.nameField')}>
             <input
               className="input"
               value={title}
               maxLength={64}
-              placeholder="Supplier statement download"
+              placeholder={t('memory.nameSample')}
               required
               autoFocus
               onChange={(event) => setTitle(event.target.value)}
             />
           </Field>
-          <Field label="When to use it">
+          <Field label={t('memory.whenToUse')}>
             <input
               className="input"
               value={description}
               maxLength={skillDescriptionChars}
-              placeholder="Use when I ask for a supplier statement"
+              placeholder={t('memory.whenSample')}
               required
               onChange={(event) => setDescription(event.target.value)}
             />
           </Field>
-          <Field label="Steps">
+          <Field label={t('memory.steps')}>
             <textarea
               className="input memory-skill-body"
               value={body}
@@ -1256,7 +1271,7 @@ function AddSkill({
             type="submit"
             disabled={busy || !title.trim() || !description.trim() || !body.trim()}
           >
-            Save skill
+            {t('memory.saveSkill')}
           </Button>
         </form>
       </DialogContent>
@@ -1273,6 +1288,7 @@ function AddNote({
   returnFocus: React.RefObject<HTMLButtonElement | null>;
   onAdd(body: { area: MemoryArea; text: string; expires?: string }): Promise<void>;
 }) {
+  const { t } = useTranslation('settings');
   const format = useDateFormat();
   const [area, setArea] = useState<MemoryArea>('about');
   const [text, setText] = useState('');
@@ -1298,28 +1314,28 @@ function AddNote({
         data-analytics-private
         finalFocus={() => (returnFocus.current?.isConnected ? returnFocus.current : false)}
       >
-        <DialogTitle>Add a note</DialogTitle>
+        <DialogTitle>{t('memory.addANote')}</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
-          <Field label="Note">
+          <Field label={t('memory.noteField')}>
             <textarea
               className="input"
               value={text}
               maxLength={noteChars}
               rows={3}
-              placeholder="I prefer an aisle seat"
+              placeholder={t('memory.noteSample')}
               autoFocus
               onChange={(event) => setText(event.target.value)}
             />
           </Field>
-          <Field label="Category">
+          <Field label={t('memory.kindField')}>
             <Select
               className="input memory-short-input"
-              options={memoryAreas.map((value) => ({ value, label: areaLabels[value] }))}
+              options={memoryAreas.map((value) => ({ value, label: t(areaLabelKeys[value]) }))}
               value={area}
               onValueChange={setArea}
             />
           </Field>
-          <Field label="Keep until" hint="Optional. After this date, the note moves to Archived.">
+          <Field label={t('memory.keepUntil')} hint="Optional. After this date, the note moves to Archived.">
             <input
               className="input memory-short-input"
               type="date"
@@ -1331,10 +1347,10 @@ function AddNote({
           {error && <Notice>{error}</Notice>}
           <div className="dialog-actions">
             <Button variant="ghost" disabled={busy} onClick={onClose}>
-              Cancel
+              {t('common:cancel')}
             </Button>
             <Button type="submit" disabled={busy || !text.trim()}>
-              {busy ? 'Adding…' : 'Add note'}
+              {t('memory.addNote')}
             </Button>
           </div>
         </form>
@@ -1354,6 +1370,7 @@ function ImportNotes({
   onSkills?(): void;
   onImport(notes: ImportedNote[]): Promise<MemoryImported | undefined>;
 }) {
+  const { t } = useTranslation('settings');
   const answer = useRef<HTMLTextAreaElement>(null);
   const prompt = useRef<HTMLPreElement>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
@@ -1374,7 +1391,7 @@ function ImportNotes({
       answer.current?.focus();
     } catch {
       if (prompt.current) window.getSelection()?.selectAllChildren(prompt.current);
-      setError('Could not copy to the clipboard. The prompt is selected, so copy it yourself.');
+      setError(t('memory.copyFailed'));
     }
   }
   function change(event: ChangeEvent<HTMLTextAreaElement>) {
@@ -1413,39 +1430,39 @@ function ImportNotes({
         initialFocus={copyButton}
       >
         <DialogTitle>
-          {!result ? 'Import memory' : result.added ? 'Memory imported' : 'Nothing new to add'}
+          {!result
+            ? t('memory.importMemory')
+            : result.added
+              ? t('memory.memoryImported')
+              : t('memory.nothingNew')}
         </DialogTitle>
         <DialogDescription>
           {result
             ? [
                 result.added
-                  ? `Nod now knows ${formatNumber(result.added)} more ${result.added === 1 ? 'thing' : 'things'} about you.`
+                  ? t('memory.importAdded', { count: result.added })
                   : '',
-                result.existing
-                  ? `${formatNumber(result.existing)} ${result.existing === 1 ? 'was' : 'were'} already saved.`
-                  : '',
-                result.skipped
-                  ? `${formatNumber(result.skipped)} looked like a password or card number, so Nod left ${result.skipped === 1 ? 'it' : 'them'} out.`
-                  : '',
+                result.existing ? t('memory.importExisting', { count: result.existing }) : '',
+                result.skipped ? t('memory.importSkipped', { count: result.skipped }) : '',
               ]
                 .filter(Boolean)
                 .join(' ')
             : reviewing
-              ? 'Remove anything you don’t want Nod to keep.'
-              : 'Copy this prompt into ChatGPT, Claude or Gemini, then paste its answer below.'}
+              ? t('memory.removeUnwanted')
+              : t('memory.copyPromptHint')}
         </DialogDescription>
         {!result && !reviewing && onSkills && (
           <p className="memory-meta">
-            Adding a skill from another agent?{' '}
+            {t('memory.addingSkillQuestion')}{' '}
             <button type="button" className="memory-link" onClick={onSkills}>
-              Import a skill
+              {t('memory.importASkill')}
             </button>
           </p>
         )}
         {result ? (
           <div className="memory-form">
             <Button autoFocus onClick={onFinish}>
-              Continue using Nod
+              {t('memory.continueUsing')}
             </Button>
           </div>
         ) : (
@@ -1458,7 +1475,7 @@ function ImportNotes({
                   );
                   return group.length ? (
                     <section key={area} className="memory-group">
-                      <h3>{areaLabels[area]}</h3>
+                      <h3>{t(areaLabelKeys[area])}</h3>
                       <ul>
                         {group.map((note) => {
                           const gone = removed.has(note.index);
@@ -1473,8 +1490,12 @@ function ImportNotes({
                                 variant="ghost"
                                 size="icon"
                                 disabled={busy}
-                                aria-label={`${gone ? 'Keep' : 'Remove'} “${note.text}”`}
-                                title={gone ? 'Keep' : 'Remove'}
+                                aria-label={
+                                  gone
+                                    ? t('memory.keepItemAria', { text: note.text })
+                                    : t('memory.removeItemAria', { text: note.text })
+                                }
+                                title={gone ? t('memory.keepItem') : t('common:remove')}
                                 onClick={() => toggle(note.index)}
                               >
                                 {gone ? (
@@ -1494,7 +1515,7 @@ function ImportNotes({
             ) : (
               <>
                 <div className="memory-import-prompt">
-                  <pre ref={prompt} tabIndex={0} role="region" aria-label="Prompt">
+                  <pre ref={prompt} tabIndex={0} role="region" aria-label={t('memory.promptAria')}>
                     {memoryImportPrompt}
                   </pre>
                   <Button
@@ -1509,7 +1530,7 @@ function ImportNotes({
                     ) : (
                       <Copy size={16} aria-hidden="true" />
                     )}
-                    {copied ? 'Copied' : 'Copy prompt'}
+                    {copied ? t('memory.copied') : t('memory.copyPrompt')}
                   </Button>
                 </div>
                 <textarea
@@ -1517,8 +1538,8 @@ function ImportNotes({
                   className="input"
                   value={text}
                   rows={4}
-                  placeholder="Paste the answer here"
-                  aria-label="Answer"
+                  placeholder={t('memory.answerPlaceholder')}
+                  aria-label={t('memory.answerAria')}
                   onChange={change}
                 />
               </>
@@ -1536,15 +1557,17 @@ function ImportNotes({
                       requestAnimationFrame(() => answer.current?.focus());
                     }}
                   >
-                    Back
+                    {t('common:back')}
                   </Button>
                 )}
                 <Button type="submit" disabled={busy || !kept.length}>
                   {!kept.length
                     ? reviewing
-                      ? 'Import'
-                      : 'Review notes'
-                    : `${reviewing ? 'Import' : 'Review'} ${noteCount(kept.length)}`}
+                      ? t('memory.importWord')
+                      : t('memory.reviewNotesWord')
+                    : reviewing
+                      ? t('memory.importCount', { count: kept.length })
+                      : t('memory.reviewCount', { count: kept.length })}
                 </Button>
               </div>
             )}
@@ -1673,6 +1696,7 @@ export function Memory({
   initialView?: MemoryNavigationState;
   headingId?: string;
 }) {
+  const { t } = useTranslation('settings');
   const skillsSection = section === 'skills';
   const defaultStage: Stage | null = skillsSection ? 'skills' : null;
   const { data: view, error: loadError, loading, update } = usePageData<MemoryView>('/api/memory');
@@ -1770,7 +1794,7 @@ export function Memory({
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       if (!mounted.current || request.signal.aborted)
-        throw new DOMException('Request cancelled.', 'AbortError');
+        throw new DOMException(i18n.t('settings:memory.requestCancelled'), 'AbortError');
       update(() => next);
       return next;
     } finally {
@@ -1925,9 +1949,9 @@ export function Memory({
       <span className="memory-row-text">{item.text}</span>
       <span className="memory-row-meta">
         {item.status === 'tentative' ? (
-          <span className="memory-unsure">{stageLabel.tentative}</span>
+          <span className="memory-unsure">{t(stageLabel.tentative)}</span>
         ) : item.expires ? (
-          `Until ${formatCalendarDate(item.expires, format)}`
+          t('memory.untilDate', { date: formatCalendarDate(item.expires, format) })
         ) : (
           formatCalendarDate(item.updated, format)
         )}
@@ -1963,15 +1987,15 @@ export function Memory({
             >
               <MemoryMark stage="skills" />
               <span className="memory-row-text">{skillTitle(item.name)}</span>
-              <span className="memory-row-meta">{item.inUse ? 'Added' : 'Needs your OK'}</span>
+              <span className="memory-row-meta">
+                {item.inUse ? t('memory.added') : t('memory.needsYourOk')}
+              </span>
             </button>
           )),
         ]
       ) : (
         <p className="memory-empty">
-          {search
-            ? 'Nothing here.'
-            : 'Nothing yet. Nod writes one after a task worth repeating. Select New skill to write one, or Import to add one from another agent.'}
+          {search ? t('memory.nothingHere') : t('memory.skillsEmptyYet')}
         </p>
       )
     ) : stage === 'archive' ? (
@@ -1986,7 +2010,7 @@ export function Memory({
               onClick={() => setChosen({ archived: archivedKey(item) })}
             >
               <span className="memory-row-text is-muted">{item.text}</span>
-              <span className="memory-row-meta">{reasons[item.reason]}</span>
+              <span className="memory-row-meta">{t(reasonLabels[item.reason])}</span>
               <ChevronRight size={16} aria-hidden="true" className="memory-row-chevron" />
             </button>
           )),
@@ -2000,26 +2024,30 @@ export function Memory({
             >
               <MemoryMark stage="archive" />
               <span className="memory-row-text is-muted">{skillTitle(item.name)}</span>
-              <span className="memory-row-meta">Skill</span>
+              <span className="memory-row-meta">{t('memory.skill')}</span>
             </button>
           )),
         ]
       ) : (
-        <p className="memory-empty">{search ? 'Nothing here.' : 'Nothing archived.'}</p>
+        <p className="memory-empty">
+          {search ? t('memory.nothingHere') : 'Nothing archived.'}
+        </p>
       )
     ) : notes.length ? (
       memoryAreas.map((area) => {
         const group = notes.filter((n) => n.area === area);
         return group.length ? (
           <div key={area} className="memory-group">
-            <h4>{areaLabels[area]}</h4>
+            <h4>{t(areaLabelKeys[area])}</h4>
             {group.map(row)}
           </div>
         ) : null;
       })
     ) : (
       <p className="memory-empty">
-        {search ? 'Nothing here.' : 'Nothing yet. Tell Nod something to remember, or add it here.'}
+        {search
+          ? t('memory.nothingHere')
+          : 'Nothing yet. Tell Nod something to remember, or add it here.'}
       </p>
     );
 
@@ -2160,8 +2188,8 @@ export function Memory({
       className="memory-search"
       type="search"
       value={query}
-      placeholder="Search"
-      aria-label={skillsSection ? 'Search skills' : 'Search memory'}
+      placeholder={t('memory.search')}
+      aria-label={skillsSection ? t('memory.searchSkills') : t('memory.searchMemory')}
       disabled={locked}
       onChange={(event) => setQuery(event.target.value)}
     />
@@ -2172,7 +2200,7 @@ export function Memory({
   const notesScreen = !browsing ? (
     <>
       <h2 id={headingId} tabIndex={-1} className="settings-page-title">
-        Memory
+        {t('sections.memory')}
       </h2>
       {settingError && <Notice>{settingError}</Notice>}
       {view && (
@@ -2284,7 +2312,7 @@ export function Memory({
         }}
       >
         <ChevronLeft size={16} aria-hidden="true" />
-        {inArchive ? 'Nod’s memory' : 'Memory'}
+        {inArchive ? 'Nod’s memory' : t('sections.memory')}
       </Button>
       <div className="memory-title">
         <h2 id={headingId} tabIndex={-1} className="settings-page-title">
@@ -2352,7 +2380,7 @@ export function Memory({
   );
 
   return (
-    <BackLabel.Provider value={skillsSection ? 'Skills' : listTitle}>
+    <BackLabel.Provider value={skillsSection ? t('sections.skills') : listTitle}>
       <div className="memory-panel" ref={panelRef} data-analytics-private>
         {!skillsSection ? (
           view ? (
@@ -2360,16 +2388,16 @@ export function Memory({
           ) : (
             <>
               <h2 id={headingId} tabIndex={-1} className="settings-page-title">
-                Memory
+                {t('sections.memory')}
               </h2>
-              {loadError && <Notice>Could not load your memory. {loadError}</Notice>}
-              {loading && <Loading label="Loading memory…" />}
+              {loadError && <Notice>{t('memory.loadErrorMemory')} {loadError}</Notice>}
+              {loading && <Loading label={t('memory.loadingMemory')} />}
             </>
           )
         ) : !view ? (
           <>
-            {loadError && <Notice>Could not load your skills. {loadError}</Notice>}
-            {loading && <Loading label="Loading skills…" />}
+            {loadError && <Notice>{t('memory.loadErrorSkills')} {loadError}</Notice>}
+            {loading && <Loading label={t('memory.loadingSkills')} />}
           </>
         ) : pageMode ? (
           detail
@@ -2382,24 +2410,29 @@ export function Memory({
                 ref={importButton}
                 variant="ghost"
                 size="sm"
-                aria-label="Import"
-                title="Import"
+                aria-label={t('memory.import')}
+                title={t('memory.import')}
                 disabled={locked}
                 onClick={() => setImporting(true)}
               >
                 <Import size={16} aria-hidden="true" />
-                <span className="memory-bar-label">Import</span>
+                <span className="memory-bar-label">{t('memory.import')}</span>
               </Button>
               <Button size="sm" disabled={locked} onClick={() => setCreating(true)}>
                 <Plus size={16} aria-hidden="true" />
-                New skill
+                {t('memory.newSkill')}
               </Button>
             </div>
             {!onlyActiveSkills && (
               <Stages counts={counts} selected={stage} onSelect={filter} disabled={locked} />
             )}
             {stage && !onlyActiveSkills && (
-              <p className="memory-hint">{skillStages.find((item) => item.id === stage)?.hint}</p>
+              <p className="memory-hint">
+                {(() => {
+                  const item = skillStages.find((item) => item.id === stage);
+                  return item ? t(item.hintKey) : undefined;
+                })()}
+              </p>
             )}
             {listRegion}
           </>
