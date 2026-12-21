@@ -1101,6 +1101,21 @@ export function createAgentBrowserComputer(options: {
       return `A ${dialog.type} dialog blocks the page: "${dialog.message}". Use accept_dialog {text?} or dismiss_dialog.`;
   }
 
+  async function dialogObservation(
+    state: BrowserState,
+    signal?: AbortSignal,
+  ): Promise<BrowserObservation | undefined> {
+    const dialog = await pendingDialog(state, signal);
+    if (!dialog) return;
+    let url = state.saved.url;
+    try {
+      url = redactBrowserUrl(await dialogPageUrl(state, signal), state.secrets);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+    return { text: dialog, url };
+  }
+
   async function currentUrl(state: BrowserState, signal?: AbortSignal): Promise<string> {
     if (await pendingDialog(state, signal)) throw new BrowserActionError('browser_dialog_open');
     const data = await observationCommand(state, { action: 'url' }, { signal });
@@ -1175,8 +1190,8 @@ export function createAgentBrowserComputer(options: {
       const dialog =
         error instanceof BrowserActionError &&
         error.code === 'browser_dialog_open' &&
-        (await pendingDialog(state, signal));
-      if (dialog) return { text: dialog, url: state.saved.url };
+        (await dialogObservation(state, signal));
+      if (dialog) return dialog;
       throw error;
     }
     if (url === 'about:blank')
@@ -1693,8 +1708,8 @@ export function createAgentBrowserComputer(options: {
           const dialog =
             error instanceof BrowserActionError &&
             error.code === 'browser_dialog_open' &&
-            (await pendingDialog(state, signal));
-          if (dialog) return { text: dialog, url: state.saved.url };
+            (await dialogObservation(state, signal));
+          if (dialog) return dialog;
           throw error;
         }
       }

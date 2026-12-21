@@ -889,6 +889,7 @@ async function transportFixture() {
   let failedAction: string | undefined;
   let failedMessage = 'Navigation failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE PRIVATE-UPSTREAM';
   let streamPort: number | undefined;
+  let dialog: { type: string; message: string } | undefined;
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on('error', () => {});
@@ -913,6 +914,12 @@ async function transportFixture() {
       const page = pages.pages.get('fixture')!;
       let data: Record<string, unknown> = {};
       if (command.action === 'url') data = { url: page.location.href };
+      if (command.action === 'tab_list')
+        data = {
+          tabs: [{ tabId: 't1', targetId: 'target-1', active: true, url: page.location.href }],
+        };
+      if (command.action === 'dialog' && command.response === 'status')
+        data = dialog ? { hasDialog: true, ...dialog } : { hasDialog: false };
       if (command.action === 'evaluate') data = { result: await page.evaluate(command.script) };
       if (command.action === 'snapshot') data = { snapshot: page.text() };
       if (command.action === 'navigate') page.location.href = command.url;
@@ -970,6 +977,9 @@ async function transportFixture() {
     },
     setStreamPort(port: number | undefined) {
       streamPort = port;
+    },
+    setDialog(value: { type: string; message: string } | undefined) {
+      dialog = value;
     },
     async cleanup() {
       before = async () => {};
@@ -1063,6 +1073,35 @@ for (const action of ['snapshot', 'click'] as const)
       await browser.cleanup();
     }
   });
+
+test('dialog observations return the full redacted page URL matching currentPage', async () => {
+  const browser = await transportFixture();
+  const fullUrl = 'https://1.1.1.1/checkout?cart=9&token=secret#confirm';
+  const expectedUrl = 'https://1.1.1.1/checkout?cart=9&token=%5Bredacted%5D#confirm';
+  try {
+    await browser.computer.act('fixture', { action: 'open', url: fullUrl });
+    browser.after(async (current) => {
+      if (current === 'click') browser.setDialog({ type: 'confirm', message: 'Place order?' });
+    });
+    const observed = await browser.computer.act('fixture', {
+      action: 'click',
+      selector: 'button',
+    });
+    const quiet = await browser.computer.act('fixture', {
+      action: 'click',
+      selector: 'button',
+      observe: false,
+    });
+    const page = await browser.computer.currentPage('fixture', { action: 'accept_dialog' });
+    assert.equal(observed.url, expectedUrl);
+    assert.equal(quiet.url, expectedUrl);
+    assert.equal(page.url, expectedUrl);
+    assert.match(observed.text, /Place order?/);
+    assert.match(quiet.text, /Place order?/);
+  } finally {
+    await browser.cleanup();
+  }
+});
 
 test('a card goes only into the approved fields on the approved sites and stays out of what the model sees', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-browser-card-'));

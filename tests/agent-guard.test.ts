@@ -2926,6 +2926,50 @@ test('a draft is checked with its own typing across address rewrites and named a
   ]);
 });
 
+test('accept_dialog keeps typed text on a page with query and hash after a checked click opens a dialog', async () => {
+  const url = 'https://shop.example.test/checkout?cart=9#confirm';
+  const seen: Array<{ action: string; typed: string[]; dialog?: string }> = [];
+  let dialogOpen = false;
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'fill', selector: '@note', text: 'Leave at door' });
+      await call(tools, 'browser', { action: 'click', selector: '@pay' });
+      await call(tools, 'browser', { action: 'accept_dialog' });
+    },
+    {
+      browserStep: async ({ step, page, typed }) => {
+        seen.push({ action: step.action, typed: [...typed], dialog: page.dialog });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          ...(step?.action === 'accept_dialog' && dialogOpen ? { dialog: 'Place order?' } : {}),
+        }),
+        act: async (_id, step) => {
+          if (step.action === 'click') {
+            dialogOpen = true;
+            return {
+              url,
+              text: 'A confirm dialog blocks the page: "Place order?". Use accept_dialog {text?} or dismiss_dialog.',
+            };
+          }
+          if (step.action === 'accept_dialog') dialogOpen = false;
+          return { url, text: 'Order placed' };
+        },
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { action: 'click', typed: ['Leave at door'], dialog: undefined },
+    { action: 'accept_dialog', typed: ['Leave at door'], dialog: 'Place order?' },
+  ]);
+});
+
 test('browser_run executes multi-step scripts with isolation, Trust checks, diffs, step limits and non-catchable approval pauses', async () => {
   let url = 'https://example.com/start';
   let pageBody = 'Line A\nLine B\nLine C\nLine D\nLine E';
