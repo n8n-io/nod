@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { prefetchPageData } from './hooks/use-page-data';
@@ -68,8 +69,9 @@ function replayingOnboarding(path: string) {
   return (import.meta.env?.DEV === true || desktopSettingsAvailable()) && path === '/onboarding';
 }
 function Workspace(props: WorkspaceProps) {
+  const { t } = useTranslation('common');
   const showWorkspace = useDeferredValue(true, false);
-  const progress = <SetupProgress title="Opening Nod…" />;
+  const progress = <SetupProgress title={t('app.opening')} />;
   const appState = useAppState(props.session.user!.id);
   useBrowserNotifications(props.session.user!.id, appState.state);
   useEffect(() => {
@@ -122,6 +124,7 @@ function AuthenticatedApp({
   feedbackRequest: number;
   onFeedbackHandled(): void;
 }) {
+  const { t } = useTranslation('common');
   const feedbackDiscoveryKey = `nod.feedback.discovery.${session.user!.id}` as const;
   const [feedbackDiscovery, setFeedbackDiscovery] = useState(
     () => readUiPreference(feedbackDiscoveryKey) === 'pending',
@@ -340,9 +343,9 @@ function AuthenticatedApp({
     <>
       {!allowed ? (
         <main className="empty-state">
-          <h1>This page isn’t here.</h1>
+          <h1>{t('app.notFound')}</h1>
           <Button variant="outline" onClick={() => navigate('/')}>
-            Back to chat
+            {t('app.backToChat')}
           </Button>
         </main>
       ) : path === '/browser' ? (
@@ -487,6 +490,7 @@ function AccountApp({
   feedbackRequest: number;
   onFeedbackHandled(): void;
 }) {
+  const { t } = useTranslation('common');
   const { session } = sessionState;
   useEffect(() => {
     if (!sessionState.loading && (!session?.user || !session.settings)) desktopRendererReady();
@@ -529,9 +533,7 @@ function AccountApp({
       return (
         <main className="initial-loading">
           <Notice>
-            {path !== '/'
-              ? 'This page needs an updated desktop app or a fresh connection.'
-              : 'Nod could not confirm your desktop session.'}
+            {t(path !== '/' ? 'app.desktopUpdated' : 'app.desktopSessionUnconfirmed')}
           </Notice>
           <div className="notice-actions">
             {path !== '/' && (
@@ -543,22 +545,22 @@ function AccountApp({
                   void sessionState.refresh();
                 }}
               >
-                Back to chat
+                {t('app.backToChat')}
               </Button>
             )}
             <Button variant="outline" onClick={() => void sessionState.refresh()}>
-              Try again
+              {t('tryAgain')}
             </Button>
           </div>
         </main>
       );
-  if (sessionState.loading) return <SetupProgress title="Opening Nod…" />;
+  if (sessionState.loading) return <SetupProgress title={t('app.opening')} />;
   if (!session?.user || !session.settings)
     return (
       <main className="initial-loading">
-        <Notice>{sessionState.error || 'Nod could not be opened.'}</Notice>
+        <Notice>{sessionState.error || t('app.couldNotOpen')}</Notice>
         <Button variant="outline" onClick={() => void sessionState.refresh()}>
-          Try again
+          {t('tryAgain')}
         </Button>
       </main>
     );
@@ -577,6 +579,7 @@ function AccountApp({
 }
 
 export function App({ sessionState }: { sessionState: ReturnType<typeof useSession> }) {
+  const { t } = useTranslation('common');
   const [path, setPath] = useState(window.location.pathname);
   const [feedbackRequest, setFeedbackRequest] = useState(0);
   const [updating, setUpdating] = useState(false);
@@ -608,7 +611,7 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
     <>
       {desktopSettingsAvailable() && <div className="desktop-titlebar" aria-hidden="true" />}
       {updating ? (
-        <SetupProgress title="Updating Nod…" description="Nod reopens when it’s done." />
+        <SetupProgress title={t('app.updating')} description={t('app.updatingNote')} />
       ) : /^\/privacy\/?$/.test(path) ? (
         <Suspense fallback={null}>
           <Privacy />

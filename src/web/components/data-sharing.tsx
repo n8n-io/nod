@@ -90,10 +90,8 @@ export function DataSharing({
         <p>{d('email')}</p>
         <p>{d('stops')}</p>
         <div className="data-sharing-actions">
-          <a href={detailsUrl} target="_blank" rel="noreferrer">
-            {d('fullDetails')} <ArrowUpRight size={14} aria-hidden="true" />
           <a href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
-            Full details <ArrowUpRight size={14} aria-hidden="true" />
+            {d('fullDetails')} <ArrowUpRight size={14} aria-hidden="true" />
           </a>
           <DialogClose render={<Button />}>{d('gotIt')}</DialogClose>
         </div>

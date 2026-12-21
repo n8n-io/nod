@@ -1,3 +1,4 @@
+import i18n from '../../../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { OnboardingStep } from '../../../../shared/onboarding';
 import { OnboardingFrame } from '../frame';
@@ -34,8 +35,7 @@ export function DesktopPreferencesSetup({
       })
       .then((value) => {
         if (!current) return;
-        if (value.preferenceStep !== 'complete')
-          throw new Error('Nod couldn’t finish setup. Try again.');
+        if (value.preferenceStep !== 'complete') throw new Error(i18n.t('onboarding.setupFailed'));
         ready.current();
       })
       .catch((cause) => {
