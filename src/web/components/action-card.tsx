@@ -71,12 +71,11 @@ export function ApprovalFields({
   );
 }
 
-const uncovered = 'Your notification rule or the schedule doesn’t cover this';
 const askTexts: Record<AskReason, string> = {
   unrequested: 'Your messages and rules don’t cover this',
   rule: 'One of your rules asks first',
-  background: uncovered,
-  schedule: uncovered,
+  background: 'Your notification rule doesn’t cover this',
+  schedule: 'The schedule doesn’t cover this',
   check_failed: 'The action check failed',
   answer_rejected: 'The action check gave no usable answer',
 };
@@ -88,10 +87,11 @@ function ApprovalReason({
 }) {
   if (!reason) return null;
   const detail =
-    check &&
-    ('rejection' in check
+    reason === 'answer_rejected' && check && 'rejection' in check
       ? [check.rejection]
-      : [check.errorClass, check.status && `HTTP ${check.status}`, check.code].filter(Boolean));
+      : reason === 'check_failed' && check && !('rejection' in check)
+        ? [check.errorClass, check.status && `HTTP ${check.status}`, check.code].filter(Boolean)
+        : undefined;
   return (
     <p className="approval-reason">
       {askTexts[reason]}

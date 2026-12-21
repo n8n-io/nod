@@ -174,7 +174,7 @@ const askedSchema = z.object({
     .union([
       z.strictObject({
         errorClass: z.enum(trustErrorClasses),
-        status: z.number().int().min(100).max(599).optional(),
+        status: z.number().int().min(400).max(599).optional(),
         code: z.enum(trustFailureCodes).optional(),
       }),
       z.strictObject({ rejection: z.enum(trustRejections) }),
