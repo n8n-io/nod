@@ -12,6 +12,124 @@ const decisionFailures: Record<string, string> = {
   decision_validation: 'the check model returned an invalid response',
 };
 
+const knownProviderErrorCodes: Record<string, string> = {
+  model_not_found: 'the configured check model is unavailable or not found',
+  not_found_error: 'the configured check model is unavailable or not found',
+  context_length_exceeded: 'the email exceeded the check model context limit',
+  request_too_large: 'the email exceeded the check model context limit',
+  authentication_error: 'provider authentication failed',
+  invalid_api_key: 'provider authentication failed',
+  permission_error: 'provider permission was denied',
+  insufficient_quota: 'provider credits or quota are exhausted',
+  billing_hard_limit_reached: 'provider credits or quota are exhausted',
+  payment_required: 'provider credits or quota are exhausted',
+  rate_limit_error: 'provider rate limit reached',
+  rate_limit_exceeded: 'provider rate limit reached',
+  content_filter: 'the provider content filter rejected the check request',
+  content_policy_violation: 'the provider content filter rejected the check request',
+  overloaded_error: 'the provider is temporarily overloaded',
+  service_unavailable: 'the provider is temporarily unavailable',
+  invalid_request_error: 'the provider rejected the request parameters',
+  invalid_parameter: 'the provider rejected the request parameters',
+  unsupported_parameter: 'the provider rejected the request parameters',
+};
+
+const knownProviderErrorPatterns: Array<[RegExp, string]> = [
+  [
+    /clear_thinking|\bthinking\b[^\n]{0,60}\b(?:enabled|adaptive)\b/i,
+    'the provider rejected a thinking configuration option',
+  ],
+  [
+    /\bmodel_not_found\b|not a valid model|\bmodel\b[^\n]{0,40}\b(?:not found|deprecated|unavailable|does not exist)\b|unknown model|no endpoints found/i,
+    'the configured check model is unavailable or not found',
+  ],
+  [
+    /context_length_exceeded|maximum context length|context window|prompt is too long|too many tokens|request_too_large/i,
+    'the email exceeded the check model context limit',
+  ],
+  [
+    /invalid[_ ]api[_ ]key|incorrect api key|authentication_error|\bunauthorized\b/i,
+    'provider authentication failed',
+  ],
+  [/permission_error|\bforbidden\b/i, 'provider permission was denied'],
+  [
+    /insufficient_quota|insufficient credits|credit balance|more credits|billing_hard_limit/i,
+    'provider credits or quota are exhausted',
+  ],
+  [/rate_limit|rate limit|too many requests/i, 'provider rate limit reached'],
+  [
+    /content_filter|content_policy|content policy|safety filter|usage policy|output blocked/i,
+    'the provider content filter rejected the check request',
+  ],
+  [
+    /overloaded_error|\boverloaded\b|temporarily unavailable|service_unavailable/i,
+    'the provider is temporarily overloaded',
+  ],
+  [/stopped at the token limit/i, 'the check model stopped at the token limit'],
+  [
+    /invalid_request_error|invalid parameter|unsupported parameter|unrecognized request argument|unknown parameter|missing required parameter|response_format|json_schema/i,
+    'the provider rejected the request parameters',
+  ],
+];
+
+function classifyMailCheckReason(error: unknown): string | undefined {
+  const candidate =
+    (error as { reason?: unknown })?.reason ??
+    (error as { providerReason?: unknown })?.providerReason;
+  if (typeof candidate !== 'string') return undefined;
+  const text = candidate
+    .trim()
+    .replace(/(?:\s*\[request phase: [^\]]+\])+\s*$/i, '')
+    .replace(/\s*\(HTTP \d{3}\)\s*$/i, '')
+    .trim();
+  if (!text) return undefined;
+  let type: string | undefined;
+  let code: string | undefined;
+  let message = text;
+  const jsonStart = text.indexOf('{');
+  if (jsonStart >= 0 && (jsonStart === 0 || /^\d{3}:?\s+$/.test(text.slice(0, jsonStart)))) {
+    try {
+      const parsed = JSON.parse(text.slice(jsonStart)) as {
+        error?: { type?: unknown; code?: unknown; message?: unknown; detail?: unknown } | string;
+        type?: unknown;
+        code?: unknown;
+        message?: unknown;
+        detail?: unknown;
+      };
+      const nested = parsed?.error;
+      if (nested && typeof nested === 'object') {
+        if (typeof nested.type === 'string') type = nested.type.toLowerCase();
+        if (typeof nested.code === 'string') code = nested.code.toLowerCase();
+        if (typeof nested.message === 'string') message = nested.message;
+        else if (typeof nested.detail === 'string') message = nested.detail;
+        else message = '';
+      } else if (typeof nested === 'string') {
+        message = nested;
+      } else {
+        if (typeof parsed?.type === 'string') type = parsed.type.toLowerCase();
+        if (typeof parsed?.code === 'string') code = parsed.code.toLowerCase();
+        if (typeof parsed?.message === 'string') message = parsed.message;
+        else if (typeof parsed?.detail === 'string') message = parsed.detail;
+        else message = '';
+      }
+    } catch {}
+  }
+  const normalized = message.replace(/\s+/g, ' ').trim();
+  if (normalized) {
+    for (const [pattern, label] of knownProviderErrorPatterns) {
+      if (pattern.test(normalized)) return label;
+    }
+  }
+  if (code && Object.hasOwn(knownProviderErrorCodes, code)) return knownProviderErrorCodes[code];
+  if (type && Object.hasOwn(knownProviderErrorCodes, type)) return knownProviderErrorCodes[type];
+  return undefined;
+}
+
+function formatCheckModel(error: unknown): string | undefined {
+  const model = (error as { model?: unknown })?.model;
+  return typeof model === 'string' && /^[a-z0-9._:/-]{1,120}$/i.test(model) ? model : undefined;
+}
+
 export function createMailCheck({
   curator,
   decisions,
@@ -155,7 +273,12 @@ export function createMailCheck({
               ...(httpStatus === undefined ? {} : { status: httpStatus }),
             }),
           );
-          return `${decisionFailures[code] ?? 'the check model request failed'}${httpStatus === undefined ? '' : ` (HTTP ${httpStatus})`}`;
+          const model = formatCheckModel(error);
+          const prefix = `${decisionFailures[code] ?? 'the check model request failed'}${model ? ` for ${model}` : ''}${httpStatus === undefined ? '' : ` (HTTP ${httpStatus})`}`;
+          const reason = classifyMailCheckReason(error);
+          return reason && prefix.length + 2 + reason.length <= 300
+            ? `${prefix}: ${reason}`
+            : prefix;
         }
       }),
     );
