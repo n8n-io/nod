@@ -87,6 +87,33 @@ function extractProperties(body) {
   return properties;
 }
 
+function splitSelectors(header) {
+  const parts = [];
+  let current = '';
+  let quote = null;
+  let depth = 0;
+  for (let i = 0; i < header.length; i++) {
+    const ch = header[i];
+    if (quote) {
+      if (ch === '\\') {
+        current += ch + (header[++i] ?? '');
+        continue;
+      }
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
 function parseCss(file, raw) {
   const src = raw.replace(/\/\*[\s\S]*?\*\//g, '');
   const imports = [];
@@ -152,17 +179,17 @@ function parseCss(file, raw) {
           }
           const body = src.slice(bodyStart, index - 1);
           const props = extractProperties(body);
-          const cleaned = header.replace(/(['"])(?:\\.|[^\\])*?\1/g, '');
-          for (const selector of cleaned.split(',')) {
+          for (const selector of splitSelectors(header)) {
             const normalized = selector.replace(/\s+/g, ' ').trim();
             if (!normalized) continue;
             if (!selectorProps.has(normalized)) selectorProps.set(normalized, new Set());
             const existing = selectorProps.get(normalized);
             for (const prop of props) existing.add(prop);
-            for (const match of normalized.matchAll(/\.([A-Za-z_-][A-Za-z0-9_-]*)/g)) {
+            const unquoted = normalized.replace(/(['"])(?:\\.|[^\\])*?\1/g, '');
+            for (const match of unquoted.matchAll(/\.([A-Za-z_-][A-Za-z0-9_-]*)/g)) {
               classes.add(match[1]);
             }
-            const firstCompound = normalized.split(/[\s>+~]/)[0];
+            const firstCompound = unquoted.split(/[\s>+~]/)[0];
             for (const match of firstCompound.matchAll(/\.([A-Za-z_-][A-Za-z0-9_-]*)/g)) {
               primaryClasses.add(match[1]);
             }
