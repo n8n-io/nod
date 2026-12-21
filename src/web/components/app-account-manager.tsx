@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Unlink,
   UserRound,
-} from './icons';
+} from '../ui/icons';
 import { ServiceLogo } from './service-logo';
 import {
   AlertDialog,
@@ -23,7 +23,8 @@ import {
   Field,
   Input,
   Notice,
-} from './ui';
+} from '../ui/ui';
+import './app-account-manager.css';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);

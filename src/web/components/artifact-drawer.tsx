@@ -20,7 +20,7 @@ import {
   Maximize2,
   Minimize2,
   X,
-} from './icons';
+} from '../ui/icons';
 import { attachmentKind, fileSize, fileType, vectorImage } from '../lib/attachment-kind';
 import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
@@ -30,17 +30,18 @@ import type { ImagePreview } from './attachment-images';
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 
 const AttachmentData = lazy(() => import('./attachment-data'));
-const Select = lazy(() => import('./select'));
+const Select = lazy(() => import('../ui/select'));
 const PdfPreview = lazy(() => import('./attachment-pdf'));
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import { apiResponse, errorMessage, responseError } from '../lib/api';
-import { Button, Toggle, ToggleGroup } from './ui';
-import { Tooltip } from './tooltip';
+import { Button, Toggle, ToggleGroup } from '../ui/ui';
+import { Tooltip } from '../ui/tooltip';
 import { SharedMessageCard } from './shared-message-card';
 import { AudioPlayer, StickerPlayer } from './media-players';
 import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
 import { AttachmentVideo } from './attachment-video';
 import { usePresentations } from '../hooks/use-presentations';
+import './artifact-drawer.css';
 
 const minimumWidth = 360;
 const minimumChat = 360;

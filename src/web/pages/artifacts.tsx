@@ -7,14 +7,14 @@ import {
 } from '../../shared/attachment-kind';
 import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
-import { ActionMenu, ActionMenuItem } from '../components/action-menu';
+import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { useArtifactDrawer } from '../components/artifact-context';
 import { ArtifactWorkspace } from '../components/artifact-workspace';
 import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import { Ellipsis, FileText, LayoutGrid, List, ListSort, Trash2 } from '../components/icons';
+import { Ellipsis, FileText, LayoutGrid, List, ListSort, Trash2 } from '../ui/icons';
 import { PageHeader } from '../components/page-title';
 import {
   AlertDialog,
@@ -26,15 +26,15 @@ import {
   SearchField,
   Toggle,
   ToggleGroup,
-} from '../components/ui';
+} from '../ui/ui';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
 import { attachmentKind } from '../lib/attachment-kind';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import '../components/attachment-card.css';
 import './artifacts.css';
+import '../components/artifact-preview.css';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 

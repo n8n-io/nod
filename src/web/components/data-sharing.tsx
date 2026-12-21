@@ -6,7 +6,7 @@ import {
   LockKeyhole,
   MessageSquareText,
   type IconComponent,
-} from './icons';
+} from '../ui/icons';
 import {
   Button,
   Dialog,
@@ -15,7 +15,8 @@ import {
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from './ui';
+} from '../ui/ui';
+import './data-sharing.css';
 
 const detailsUrl = 'https://nod.n8n.io/docs/trust/privacy/';
 

@@ -1,4 +1,4 @@
-@import './components/controls.css';
+@import './ui/controls.css';
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, 'Inter Variable', system-ui, sans-serif;
   --font-mono: ui-monospace, Menlo, 'Geist Mono', monospace;

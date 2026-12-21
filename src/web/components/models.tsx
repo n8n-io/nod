@@ -14,7 +14,7 @@ import {
   SlidersHorizontal,
   UserRound,
   Trash2,
-} from './icons';
+} from '../ui/icons';
 import type { Schedule, Task } from '../../shared/contracts';
 import type {
   ModelChoice,
@@ -73,8 +73,8 @@ import {
   type KeySettings,
 } from '../hooks/use-models';
 import { usePageData } from '../hooks/use-page-data';
-import { SearchPicker } from './search-picker';
-import { Tooltip } from './tooltip';
+import { SearchPicker } from '../ui/search-picker';
+import { Tooltip } from '../ui/tooltip';
 import { useSettingsDraft } from './settings-drafts';
 import { desktopRuntimeAvailable } from '../lib/desktop';
 import {
@@ -88,8 +88,9 @@ import {
   Loading,
   Notice,
   SearchField,
-} from './ui';
-import Select from './select';
+} from '../ui/ui';
+import Select from '../ui/select';
+import './models.css';
 
 const listsPrices = (provider: ModelProvider) =>
   provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';

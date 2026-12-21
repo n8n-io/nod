@@ -1,11 +1,12 @@
 import { useEffect, type CSSProperties } from 'react';
 import { DataSharing } from '../../../components/data-sharing';
-import { LockKeyhole, MousePointerClick, ShieldCheck, Sparkles } from '../../../components/icons';
-import { Button } from '../../../components/ui';
+import { LockKeyhole, MousePointerClick, ShieldCheck, Sparkles } from '../../../ui/icons';
+import { Button } from '../../../ui/ui';
 import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import { legalLinks } from '../../../../shared/onboarding';
 import type { StepProps } from '..';
+import './welcome.css';
 
 function differentiators(local: boolean) {
   return [
@@ -84,7 +85,20 @@ export function Welcome({
             <DataSharing className="ob-link" usage traces={traces?.enabled} />
           </p>
         )}
-        <Button onClick={onNext}>{actionLabel}</Button>
+        <div className="ob-welcome-start">
+          <p className="ob-welcome-terms">
+            By clicking {actionLabel}, you agree to the{' '}
+            <a className="ob-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
+              Nod Terms of Use
+            </a>
+            . Our{' '}
+            <a className="ob-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
+              Privacy Policy
+            </a>{' '}
+            explains how Nod uses data.
+          </p>
+          <Button onClick={onNext}>{actionLabel}</Button>
+        </div>
       </div>
       {note && <WelcomeNote />}
     </section>

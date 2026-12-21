@@ -10,7 +10,7 @@ import {
   Settings,
   Unlink,
   UserRound,
-} from '../components/icons';
+} from '../ui/icons';
 import { IntegrationCard } from '../components/integration-card';
 import { TelegramLink, TelegramSetup } from '../components/telegram-setup';
 import {
@@ -23,7 +23,7 @@ import { telegramState, useChannelSettings } from '../hooks/use-channel-settings
 import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
 import { PageHeader } from '../components/page-title';
-import { Checkbox } from '../components/check-controls';
+import { Checkbox } from '../ui/check-controls';
 import {
   AlertDialog,
   Button,
@@ -36,7 +36,9 @@ import {
   Input,
   Loading,
   Notice,
-} from '../components/ui';
+} from '../ui/ui';
+import './channels.css';
+import '../components/app-account-manager.css';
 
 const providers = [
   {

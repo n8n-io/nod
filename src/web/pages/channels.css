@@ -1,6 +1,3 @@
-@import '../components/whatsapp-setup.css';
-@import '../components/telegram-setup.css';
-
 .channels-page {
   container-type: inline-size;
 }

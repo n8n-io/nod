@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, ListFilter, MessageCircle, Plus, Users, X } from '../components/icons';
+import { AlertCircle, ListFilter, MessageCircle, Plus, Users, X } from '../ui/icons';
 import type { Configuration, Connection } from '../../shared/contracts';
 import { SetupNotice } from '../components/setup-notice';
 import { ServiceLogo } from '../components/service-logo';
@@ -8,10 +8,10 @@ import { AppConnectionDialog, type AppSignIn } from '../components/app-connectio
 import { AppDiscoveryDialog } from '../components/app-discovery-dialog';
 import { ManualMcpDialog } from '../components/manual-mcp-dialog';
 import { IntegrationCard } from '../components/integration-card';
-import { SearchPicker } from '../components/search-picker';
-import { Tabs } from '../components/tabs';
+import { SearchPicker } from '../ui/search-picker';
+import { Tabs } from '../ui/tabs';
+import { Tooltip } from '../ui/tooltip';
 import { PageHeader } from '../components/page-title';
-import { Tooltip } from '../components/tooltip';
 import { AppAccountManager } from '../components/app-account-manager';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { connectionUrl, openSignInWindow, readSetup } from '../lib/connection-url';
@@ -39,7 +39,9 @@ import {
   Loading,
   Notice,
   SearchField,
-} from '../components/ui';
+} from '../ui/ui';
+import './apps.css';
+import '../components/app-connection-dialog.css';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);
