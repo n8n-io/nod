@@ -786,7 +786,7 @@ export function Apps({
                   )}
                 </>
               )}
-              {view === 'all' && catalogLoading && !filtered.length && (
+              {view === 'all' && catalogLoading && filtered.every(hasCurrentAccount) && (
                 <Loading label="Loading more apps…" />
               )}
               {empty && (

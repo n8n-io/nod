@@ -250,3 +250,8 @@
   bottom: 0;
   box-shadow: var(--shadow-menu);
 }
+@media (hover: none) {
+  .artifacts-card-menu {
+    opacity: 1;
+  }
+}
