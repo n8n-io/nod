@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { errorMessage } from '../lib/api';
@@ -24,6 +25,7 @@ export function EditorFormatting({
   active?: boolean;
   underlineShortcut?: boolean;
 }) {
+  const { t } = useTranslation('common');
   const controls = useRef<FormattingControls>({ dismissed: false }).current;
   const [Menu, setMenu] = useState<typeof import('./editor-formatting').FormattingMenu>();
   const [failure, setFailure] = useState('');
@@ -142,7 +144,7 @@ export function EditorFormatting({
               className="editor-formatting"
               initialFocus={false}
               finalFocus={false}
-              aria-label="Link"
+              aria-label={t('format.link')}
             >
               <EditorLink
                 editor={editor}

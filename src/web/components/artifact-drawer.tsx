@@ -156,6 +156,7 @@ const ArtifactView = memo(function ArtifactView({
   onDetail(detail: string): void;
   onSaved?(artifact: Artifact): void;
 }) {
+  const { t } = useTranslation('common');
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   const kind = attachmentKind(item.mimeType ?? '', item.name);
@@ -182,7 +183,7 @@ const ArtifactView = memo(function ArtifactView({
         <SharedMessageCard item={item} />
       </div>
     );
-  if (!kind) return <PreviewUnavailable item={item} message="No preview for this file type" />;
+  if (!kind) return <PreviewUnavailable item={item} message={t('preview.noPreviewForType')} />;
   if (kind === 'sticker')
     return (
       <div className="artifact-stage is-sticker">

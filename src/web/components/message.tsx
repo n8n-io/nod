@@ -180,7 +180,7 @@ function CopyBlock({ children, table = false }: { children: React.ReactNode; tab
           )}
           {status && (
             <span className={status === 'Copied' ? 'sr-only' : undefined} role="status">
-              {status}
+              {status === 'Copied' ? t('feedback.copied') : status}
             </span>
           )}
         </button>

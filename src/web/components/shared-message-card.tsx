@@ -90,7 +90,7 @@ export function SharedMessageCard({
               {lat.toFixed(5)}, {lon.toFixed(5)}
             </span>
             <a href={mapUrl} target="_blank" rel="noopener noreferrer">
-              Open in OpenStreetMap <ExternalLink size={12} aria-hidden="true" />
+              {t('sharedCard.openOsm')} <ExternalLink size={12} aria-hidden="true" />
             </a>
           </div>
         </>

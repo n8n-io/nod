@@ -963,6 +963,7 @@ export function FactList({ visual }: { visual: Visual<'facts'> }) {
 }
 
 export function Compare({ visual }: { visual: Visual<'compare'> }) {
+  const { t } = useTranslation('common');
   const winner = visual.winner;
   const columns = visual.columns.map(compareColumn);
   const pick = useContext(CardPickContext);
@@ -1051,7 +1052,11 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
                       >
                         <span className="card-cell">
                           {row.best === index && (
-                            <Check size={12} className="card-best" aria-label="Better" />
+                            <Check
+                              size={12}
+                              className="card-best"
+                              aria-label={t('presentation.better')}
+                            />
                           )}
                           {value}
                         </span>

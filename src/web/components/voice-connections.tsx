@@ -158,7 +158,7 @@ export function VoiceConnections({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Browse voices <ExternalLink size={13} />
+                      {t('voiceConnections.browseVoices')} <ExternalLink size={13} />
                     </a>
                     <Button
                       type="button"

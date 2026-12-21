@@ -367,6 +367,7 @@ function PresentedImage({ visual }: { visual: Visual<'image'> }) {
 }
 
 function Diagram({ visual }: { visual: Visual<'diagram'> }) {
+  const { t } = useTranslation('common');
   const viewport = useRef<HTMLDivElement>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
   useEffect(() => {
@@ -437,7 +438,12 @@ function Diagram({ visual }: { visual: Visual<'diagram'> }) {
   const connections = visual.edges.filter((edge) => edge.from === selected || edge.to === selected);
   return (
     <>
-      <div className="diagram-scroll" ref={viewport} role="group" aria-label="Diagram">
+      <div
+        className="diagram-scroll"
+        ref={viewport}
+        role="group"
+        aria-label={t('presentation.diagramAria')}
+      >
         <div className="diagram-fit" style={{ width: width * scale, height: height * scale }}>
           <div className="diagram-canvas" style={{ width, height, transform: `scale(${scale})` }}>
             <svg width={width} height={height} aria-hidden="true">

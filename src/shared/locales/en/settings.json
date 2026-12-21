@@ -798,6 +798,7 @@
       "outlook": "Read email and plan your calendar.",
       "slack": "Find conversations and keep up with your team."
     },
+    "signInIssue": "Can’t check sign-in right now.",
     "signInNotOpened": "The app sign-in could not be opened. Try again.",
     "signInUnavailable": "Sign-in unavailable",
     "startAgain": "Start again",

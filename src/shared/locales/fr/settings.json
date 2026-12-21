@@ -798,6 +798,7 @@
       "outlook": "Lisez vos e‑mails et gérez votre calendrier.",
       "slack": "Retrouvez les conversations et suivez l’actualité de votre équipe."
     },
+    "signInIssue": "Impossible de vérifier la connexion pour le moment.",
     "signInNotOpened": "La connexion à l’application n’a pas pu être ouverte. Réessayez.",
     "signInUnavailable": "Connexion indisponible",
     "startAgain": "Recommencer",

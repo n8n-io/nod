@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import i18n from '../lib/i18n';
 import type { useAppSignIn } from '../hooks/use-app-sign-in';
 import { desktopLinksAvailable } from '../lib/desktop';
 import { clsx as cn } from 'clsx';
@@ -47,7 +48,7 @@ export function ConnectRow({
 }
 
 export function signInIssue(signIn: SignIn) {
-  return signIn.pending && signIn.pollFailing ? 'Can’t check sign-in right now.' : '';
+  return signIn.pending && signIn.pollFailing ? i18n.t('settings:apps.signInIssue') : '';
 }
 
 export function SignInActions({ signIn, onRestart }: { signIn: SignIn; onRestart(): void }) {

@@ -365,7 +365,7 @@ function AuthenticatedApp({
           <Payment key={payment[1]} id={payment[1]} />
         </Suspense>
       ) : onboarding ? (
-        <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
+        <Suspense fallback={<SetupProgress title={t('openingNod')} />}>
           <Onboarding
             user={session.user!}
             onFeedback={openFeedback}

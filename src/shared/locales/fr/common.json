@@ -941,6 +941,7 @@
   },
   "openKey": "↵ Ouvrir",
   "openPage": "Ouvrir {name}",
+  "openingNod": "Ouverture de Nod…",
   "pageNotFound": "Cette page n'existe pas.",
   "passwordField": "le mot de passe",
   "payment": {
@@ -994,6 +995,7 @@
   "presentation": {
     "asOf": "Au {date}",
     "askForChange": "Demander une modification",
+    "better": "Meilleur",
     "botRemoved": "Ce Nod a été supprimé.",
     "connectAria": "{action} {name}",
     "copiedLabel": "{label} copié",
@@ -1001,6 +1003,7 @@
     "copyLabel": "Copier {label}",
     "couldNotCopy": "Copie impossible",
     "dataDetails": "Détails des données",
+    "diagramAria": "Diagramme",
     "dismiss": "Ignorer",
     "draftCc": "Cc",
     "draftFrom": "De",
@@ -1031,6 +1034,9 @@
     "typeOwnAnswer": "Écrivez votre propre réponse",
     "unavailable": "Ce visuel est indisponible. La réponse reste disponible ci-dessus.",
     "via": "via {places}"
+  },
+  "preview": {
+    "noPreviewForType": "Aucun aperçu pour ce type de fichier"
   },
   "previewFile": "Aperçu de {name}",
   "privacy": {
@@ -1383,6 +1389,7 @@
   "voiceConnections": {
     "addApiKey": "Ajouter une clé d’API",
     "apiKeyLabel": "Clé d’API {provider}",
+    "browseVoices": "Parcourir les voix",
     "callbackLabel": "URL de rappel",
     "cancelSignIn": "Annuler la connexion",
     "chooseInLead": "Choisissez une connexion de modèle {provider} dans",

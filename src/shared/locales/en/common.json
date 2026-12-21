@@ -941,6 +941,7 @@
   },
   "openKey": "↵ Open",
   "openPage": "Open {name}",
+  "openingNod": "Opening Nod…",
   "pageNotFound": "This page isn’t here.",
   "passwordField": "password",
   "payment": {
@@ -994,6 +995,7 @@
   "presentation": {
     "asOf": "As of {date}",
     "askForChange": "Ask for a change",
+    "better": "Better",
     "botRemoved": "This bot was removed.",
     "connectAria": "{action} {name}",
     "copiedLabel": "Copied {label}",
@@ -1001,6 +1003,7 @@
     "copyLabel": "Copy {label}",
     "couldNotCopy": "Could not copy",
     "dataDetails": "Data details",
+    "diagramAria": "Diagram",
     "dismiss": "Dismiss",
     "draftCc": "Cc",
     "draftFrom": "From",
@@ -1031,6 +1034,9 @@
     "typeOwnAnswer": "Type your own answer",
     "unavailable": "This visual is unavailable. The answer is still available above.",
     "via": "via {places}"
+  },
+  "preview": {
+    "noPreviewForType": "No preview for this file type"
   },
   "previewFile": "Preview {name}",
   "privacy": {
@@ -1383,6 +1389,7 @@
   "voiceConnections": {
     "addApiKey": "Add API key",
     "apiKeyLabel": "{provider} API key",
+    "browseVoices": "Browse voices",
     "callbackLabel": "Callback URL",
     "cancelSignIn": "Cancel sign-in",
     "chooseInLead": "Choose a {provider} model connection in",
