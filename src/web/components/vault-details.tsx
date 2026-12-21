@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Copy, Eye, EyeOff } from '../ui/icons';
 import type {
@@ -146,7 +147,8 @@ export function VaultDetails({
         { method: 'POST', body: '{}', cache: 'no-store', signal: request.signal },
       );
       if (!active.current || request.signal.aborted || detailsRequest.current !== request) return;
-      if (value.id !== entry.id || value.kind !== entry.kind) throw new Error('Unexpected item');
+      if (value.id !== entry.id || value.kind !== entry.kind)
+        throw new Error(i18n.t('vaultEntry.unexpected'));
       setDetails(value);
     } catch {
       if (active.current && !request.signal.aborted && detailsRequest.current === request)
@@ -286,7 +288,7 @@ export function VaultDetails({
         updated.kind !== details.kind ||
         (updated.kind === 'login' && details.kind === 'login' && updated.origin !== details.origin)
       )
-        throw new Error('Unexpected item');
+        throw new Error(i18n.t('vaultEntry.unexpected'));
       setDetails(
         updated.kind === 'card'
           ? { ...updated, cardholder }

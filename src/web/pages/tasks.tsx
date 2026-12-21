@@ -478,7 +478,7 @@ export function Scheduled({
       <PlanToast />
       <header className="page-heading secondary-heading">
         <div className="secondary-heading-actions">
-          <Button variant="ghost" size="sm" onClick={() => onAsk('Show my rules')}>
+          <Button variant="ghost" size="sm" onClick={() => onAsk(t('tasks.showRules'))}>
             {t('tasks.rules')}
           </Button>
           {!empty && <NewPlan onAsk={onAsk} />}

@@ -150,7 +150,7 @@ export function PrivateEntryWorkspace({
             className="private-entry-panel"
             role={narrow ? 'dialog' : undefined}
             aria-modal={narrow || undefined}
-            aria-label={entry.kind === 'card' ? 'New payment card' : 'Private payment'}
+            aria-label={t(entry.kind === 'card' ? 'payment.newCard' : 'payment.privatePayment')}
             tabIndex={-1}
             data-analytics-private
             onKeyDown={(event) => {

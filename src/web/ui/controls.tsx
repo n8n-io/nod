@@ -1,4 +1,5 @@
 import * as React from 'react';
+import i18n from '../lib/i18n';
 import { Field as FieldPrimitive } from '@base-ui/react/field';
 import { Input as InputPrimitive } from '@base-ui/react/input';
 import { useRender } from '@base-ui/react/use-render';
@@ -135,7 +136,7 @@ export function Notice({
           variant="ghost"
           size="icon"
           className="notice-dismiss"
-          aria-label="Dismiss notification"
+          aria-label={i18n.t('dismissNotification')}
           onClick={onDismiss}
         >
           <X size={16} aria-hidden="true" />

@@ -176,7 +176,7 @@ function parseCsv(text: string, delimiter: string) {
       else cellTruncated = true;
     }
   }
-  if (quoted) throw new Error('Invalid CSV');
+  if (quoted) throw new Error(i18n.t('attachmentData.invalidCsv'));
   if (row.length || cellStarted) {
     total += 1;
     rowColumns += 1;
@@ -630,7 +630,7 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
       range &&
       (!Number.isFinite(range.e.r) || !Number.isFinite(range.e.c) || range.e.r < 0 || range.e.c < 0)
     )
-      throw new Error('Invalid spreadsheet range');
+      throw new Error(i18n.t('attachmentData.invalidRange'));
     const readOnlyCells = new Set<string>();
     const editRows: (string | undefined)[][] = [];
     const maxRow = range ? Math.min(range.e.r, previewRows - 1) : -1;
@@ -1041,7 +1041,7 @@ export default function AttachmentData({
     return content.entries.length ? (
       <ArchiveView entries={content.entries} />
     ) : (
-      <PreviewUnavailable item={item} message="This archive is empty" />
+      <PreviewUnavailable item={item} message={i18n.t('attachmentData.archiveEmpty')} />
     );
   if (source === null) return <PreviewLoading />;
   if (!source.trim())

@@ -1049,6 +1049,14 @@ export function Apps({
                   </p>
                   <Button
                     variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      onAsk(
+                        query.trim()
+                          ? t('apps.connectNamedPrompt', { tool: query.trim() })
+                          : t('apps.connectToolPrompt'),
+                      )
+                    }
                     disabled={view === 'all' && !hasFilters && catalogRefreshing}
                     onClick={() => {
                       if (hasFilters) {

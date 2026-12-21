@@ -161,7 +161,7 @@ export function BrowserHandoff({
                 if (!signal.aborted) setError(t('browserHandoff.copyFailed'));
               });
               deferred.resolve(new Blob([copiedText], { type: 'text/plain' }));
-            } else deferred.reject(new Error('No selected text.'));
+            } else deferred.reject(new Error(t('browserHandoff.noSelection')));
           } else if (copy && copiedText)
             try {
               void navigator.clipboard.writeText(copiedText).catch(() => {
@@ -760,7 +760,7 @@ export function BrowserHandoff({
             }}
             onError={(event) => {
               if (imageLoad.current?.url !== event.currentTarget.src) return;
-              imageLoad.current?.reject(new Error('The browser frame could not load.'));
+              imageLoad.current?.reject(new Error(t('browserHandoff.frameNotLoaded')));
             }}
             onMouseMove={(event) => mouse(event, 'move')}
             onMouseDown={(event) => mouse(event, 'down')}

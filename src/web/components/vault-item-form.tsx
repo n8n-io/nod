@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { CreditCard, Globe } from '../ui/icons';
 import type { VaultEntry, VaultEntryDetails, VaultListEntry } from '../../shared/contracts';
@@ -307,7 +308,7 @@ export function VaultItemForm({
       body = '';
       const entry = await pending;
       if (!current()) return false;
-      if (entry.kind !== kind) throw new Error('Unexpected item');
+      if (entry.kind !== kind) throw new Error(i18n.t('vaultEntry.unexpected'));
       form.current?.reset();
       setDirty(false);
       onSaved(entry.kind === 'login' ? { ...entry, username } : entry);

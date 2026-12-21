@@ -176,7 +176,10 @@ export default function WorkspaceView({
   );
   const lastMain = state?.messages.findLast((message) => message.text.trim());
   const nodLine = useMemo(
-    () => (lastMain ? `${lastMain.role === 'user' ? 'You: ' : ''}${plainText(lastMain.text)}` : ''),
+    () =>
+      lastMain
+        ? `${lastMain.role === 'user' ? `${t('you')}: ` : ''}${plainText(lastMain.text)}`
+        : '',
     [lastMain?.role, lastMain?.text],
   );
   const nodWorking = Boolean(

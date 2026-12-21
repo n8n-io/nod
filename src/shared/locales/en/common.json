@@ -65,11 +65,16 @@
     "previewUnavailable": "Preview unavailable"
   },
   "attachmentData": {
+    "archiveEmpty": "This archive is empty",
     "cellAria": "Row {row}, Column {column}",
     "changes": "{count, plural, one {# change} other {# changes}}",
     "column": "Column",
+    "convertTooLarge": "This file is too large to convert. Files up to 4 MB can be converted.",
     "fileTooLarge": "File too large",
     "fileUnavailable": "File unavailable",
+    "firstSheetOnly": "Only the first sheet was converted",
+    "invalidCsv": "Invalid CSV",
+    "invalidRange": "Invalid spreadsheet range",
     "linkBlocked": "This page tried to open a website",
     "notReadyToSave": "The file is not ready to save.",
     "openHost": "Open {host}",
@@ -78,6 +83,8 @@
     "saveVersion": "Save version",
     "sheetEmpty": "This sheet is empty.",
     "sheets": "Sheets",
+    "spreadsheetNoSheets": "This spreadsheet has no sheets to convert.",
+    "spreadsheetTooLarge": "This spreadsheet is too large to convert.",
     "tooLarge": "This file is too large to preview"
   },
   "attachmentImages": {
@@ -89,6 +96,8 @@
     "fitAria": "Fit",
     "fitPage": "Fit page",
     "fitWidth": "Fit width",
+    "invalidPage": "Invalid PDF page.",
+    "invalidSource": "Invalid PDF source.",
     "loadingPage": "Loading page…",
     "unavailable": "PDF preview unavailable",
     "viewAria": "PDF view",
@@ -149,6 +158,7 @@
     "frameNotLoaded": "The browser frame did not load.",
     "keyboard": "Keyboard",
     "largerView": "Nod's browser is open in a larger view.",
+    "noSelection": "No selected text.",
     "nodBrowser": "Nod's browser",
     "notConfirmed": "The browser did not confirm this request. Check the page before trying again.",
     "opening": "Opening browser…",
@@ -176,6 +186,7 @@
     "captured": "Captured {time}",
     "enlarge": "Enlarge browser screen",
     "enlargedAlt": "Enlarged browser screen",
+    "heading": "Workspace browser",
     "noneYet": "No browser view is available yet.",
     "openingView": "Opening the browser view…",
     "reconnecting": "Reconnecting to the browser…",
@@ -204,6 +215,11 @@
     "viewReport": "View report"
   },
   "cancel": "Cancel",
+  "canvas": {
+    "closeDetails": "Close details",
+    "fitView": "Fit to view",
+    "openIn": "Open in n8n"
+  },
   "chart": {
     "barAria": "{label}. {readings}",
     "categoriesAria": "Chart categories",
@@ -289,6 +305,7 @@
     "searchCommands": "Search commands",
     "searchMessages": "Search messages"
   },
+  "clearSearch": "Clear search",
   "close": "Close",
   "commands": "Commands",
   "commandsCount": "{count, plural, one {# command} other {# commands}}",
@@ -361,6 +378,7 @@
     "restarting": "Restarting…",
     "updateNote": "Nod will update when you quit, or click to restart now."
   },
+  "dismissNotification": "Dismiss notification",
   "edit": "Edit",
   "emoji": {
     "categories": {
@@ -423,6 +441,7 @@
     "dismissToast": "Dismiss notification",
     "downloadReport": "Download report",
     "duration": "Duration",
+    "editorAria": "Your feedback",
     "finishWithout": "Finish without attachments",
     "fullReport": "Full report",
     "fullReportAria": "Full diagnostic report",
@@ -591,6 +610,14 @@
     "underline": "Underline"
   },
   "goTo": "Go to {name}",
+  "hide": "Hide",
+  "link": {
+    "apply": "Apply link",
+    "cancel": "Cancel link",
+    "placeholder": "Type or paste a link",
+    "remove": "Remove link",
+    "url": "Link URL"
+  },
   "liveLine": {
     "gotMessage": "Got your message. I’ll read it after this step.",
     "idle": {
@@ -915,6 +942,7 @@
   "openKey": "↵ Open",
   "openPage": "Open {name}",
   "pageNotFound": "This page isn’t here.",
+  "passwordField": "password",
   "payment": {
     "approve": "Approve payment",
     "cardDetailsTo": "Card details go to {destinations}.",
@@ -922,10 +950,12 @@
     "continueNote": "Nod will check the result and continue your task in the same conversation.",
     "expiredTitle": "This payment request has expired.",
     "mayHaveReached": "The card may have reached the website. Ask Nod to check the order before another attempt.",
+    "newCard": "New payment card",
     "noValues": "No values were entered in this step. Return to chat if you want to start a new payment.",
     "openingSecure": "Opening secure payment…",
     "payAmount": "Pay {amount}",
     "paySummary": "{amount} at {origin} with {card}",
+    "privatePayment": "Private payment",
     "resultUnknown": "The result is unknown.",
     "returnToCheck": "Return to chat to check the checkout and request a new approval.",
     "securityCode": "Security code",
@@ -941,8 +971,11 @@
   },
   "places": {
     "count": "{count, plural, one {# place} other {# places}}",
+    "forName": "for {name}",
+    "listAria": "Places",
     "map": "Map",
     "mapOf": "Map of {name}",
+    "openInMaps": "Open in Maps",
     "overview": "Overview",
     "relativeAria": "Relative location overview",
     "show": "Show {name}",
@@ -1055,7 +1088,9 @@
     "sharedLocation": "Shared location",
     "viewMap": "View map"
   },
+  "show": "Show",
   "showAll": "Show all {count}",
+  "showHideAria": "{action} {label}",
   "sidebar": "Sidebar",
   "skipToContent": "Skip to content",
   "sleep": {
@@ -1198,6 +1233,7 @@
     "hasNote": "Has a note",
     "journeyStopsAria": "{label} stops",
     "nonstop": "Nonstop",
+    "nothingReserved": "Nothing is reserved.",
     "recommended": "Recommended",
     "rowAria": "Row {label}",
     "seatAria": "Seat {label}, {status}, {section}{deck}{recommended}{note}",
@@ -1296,6 +1332,7 @@
     "yourUsageIs": "Your usage is"
   },
   "useSelectedFile": "Use selected file in message",
+  "valueField": "value",
   "vaultActivity": {
     "asked": "Asked to sign in to {where}",
     "askedCard": "Asked to pay at {where}",
@@ -1321,7 +1358,8 @@
     "backToChat": "Back to chat",
     "cardSaved": "Card saved",
     "cardSavedBody": "Return to chat to continue. Each payment still needs your approval.",
-    "closeAria": "Close private entry"
+    "closeAria": "Close private entry",
+    "unexpected": "Unexpected item"
   },
   "vaultReason": {
     "allowed": "You allowed it",

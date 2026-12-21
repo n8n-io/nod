@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ActionMenu, ActionMenuItem } from './action-menu';
 import { Button } from './ui';
 import { Check, ChevronDown } from './icons';
@@ -60,6 +61,7 @@ export function TimePicker({
   disabled = false,
   invalid = false,
 }: TimePickerProps) {
+  const { t } = useTranslation('settings');
   const twelveHour = usesTwelveHourClock(format);
   const hintId = useId();
   const initial = parseTime(value) ?? '00:00';
@@ -154,9 +156,15 @@ export function TimePicker({
     setAnnouncement(
       fullTime
         ? twelveHour
-          ? 'Enter a valid 12-hour time, such as 9:30 AM.'
-          : 'Enter a valid 24-hour time, such as 09:30.'
-        : `${segment === 'hours' ? (twelveHour ? 'Hours must be from 1 to 12' : 'Hours must be from 00 to 23') : 'Minutes must be from 00 to 59'}. Your time is unchanged.`,
+          ? t('dateTime.invalid12')
+          : t('dateTime.invalid24')
+        : `${t(
+            segment === 'hours'
+              ? twelveHour
+                ? 'dateTime.hours12'
+                : 'dateTime.hours24'
+              : 'dateTime.minutesRange',
+          )}${t('dateTime.timeUnchanged')}`,
     );
     selectAfterRender(segment);
   }
@@ -251,7 +259,10 @@ export function TimePicker({
         spellCheck={false}
         disabled={disabled}
         value={draft[segment]}
-        aria-label={`${label} ${segment}`}
+        aria-label={t('dateTime.segmentAria', {
+          label,
+          segment: t(segment === 'hours' ? 'dateTime.hours' : 'dateTime.minutes'),
+        })}
         aria-valuemin={segment === 'hours' && twelveHour ? 1 : 0}
         aria-valuemax={segment === 'hours' ? (twelveHour ? 12 : 23) : 59}
         aria-valuenow={
@@ -320,15 +331,19 @@ export function TimePicker({
             size="sm"
             className="settings-time-period"
             disabled={disabled}
-            aria-label={`${label} period: ${shownPeriod}. Switch to ${shownNextPeriod}`}
-            title={`Switch to ${shownNextPeriod}`}
+            aria-label={t('dateTime.periodAria', {
+              label,
+              period: shownPeriod,
+              next: shownNextPeriod,
+            })}
+            title={t('dateTime.switchTo', { period: shownNextPeriod })}
             onClick={() => accept(nextPeriodTime)}
           >
             {shownPeriod}
           </Button>
         )}
         <ActionMenu
-          label={`Choose ${label.toLowerCase()} time`}
+          label={t('dateTime.chooseTime', { label })}
           contentClassName="settings-time-menu"
           open={open}
           onOpenChange={setOpen}
@@ -338,7 +353,7 @@ export function TimePicker({
               variant="ghost"
               size="icon"
               className="settings-time-toggle"
-              title={disabled ? undefined : `Choose ${label.toLowerCase()} time`}
+              title={disabled ? undefined : t('dateTime.chooseTime', { label })}
               disabled={disabled}
             >
               <ChevronDown size={14} aria-hidden="true" />

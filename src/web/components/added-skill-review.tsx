@@ -152,7 +152,7 @@ export function AddedSkillReview({
       ))}
       <SkillBody
         text={preview.body}
-        label={replaces ? 'New SKILL.md' : 'SKILL.md'}
+        label={t(replaces ? 'memory.newSkillFile' : 'memory.skillFile')}
         open={preview.warnings.length > 0}
       />
       <p className="memory-skill-meta">{t('memory.skillReadNote')}</p>

@@ -806,9 +806,7 @@ function CopyValueButton({ value, label }: { value: string; label: string }) {
       className="card-copy"
       data-copy-state={state === 'idle' ? undefined : state}
       aria-label={statusText}
-      title={
-        state === 'copied' ? 'Copied' : state === 'failed' ? 'Could not copy' : `Copy ${label}`
-      }
+      title={statusText}
       onClick={() => copy(value)}
     >
       {state === 'copied' ? (

@@ -175,13 +175,18 @@ function SetupAction({
           data-setup={setup}
           className="setup-app-action"
           disabled={app?.available === false}
-          aria-label={`${app?.available === false ? 'Expired' : 'Connect'} ${app?.name ?? label.replace(/^Connect\s+/i, '')}`}
+          aria-label={i18n.t('common:presentation.connectAria', {
+            action: i18n.t(
+              app?.available === false ? 'settings:apps.expired' : 'settings:apps.connect',
+            ),
+            name: app?.name ?? label.replace(/^Connect\s+/i, ''),
+          })}
           onClick={(event) => {
             captureAnalytics('setup_link_clicked', { setup });
             onConnect(href, event.currentTarget);
           }}
         >
-          {app?.available === false ? 'Expired' : 'Connect'}
+          {i18n.t(app?.available === false ? 'settings:apps.expired' : 'settings:apps.connect')}
         </Button>
       </div>
     );

@@ -360,9 +360,11 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                     )}
                     {(visual.asOf || visual.sources.length > 0) && (
                       <div className="flight-evidence">
-                        {visual.asOf && <span>As of {visual.asOf}</span>}
+                        {visual.asOf && (
+                          <span>{t('presentation.asOf', { date: visual.asOf })}</span>
+                        )}
                         {visual.sources.length > 0 && (
-                          <div className="flight-sources" aria-label="Sources">
+                          <div className="flight-sources" aria-label={t('presentation.sources')}>
                             {visual.sources.map((source, index) => (
                               <a
                                 key={index}
@@ -628,7 +630,7 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
             {current.seat.price && <strong className="seat-price">{current.seat.price}</strong>}
             {current.seat.note && <p>{current.seat.note}</p>}
           </div>
-          <p className="presentation-footnote">Nothing is reserved.</p>
+          <p className="presentation-footnote">{t('travel.nothingReserved')}</p>
         </div>
       </div>
     </>

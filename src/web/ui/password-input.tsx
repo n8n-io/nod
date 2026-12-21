@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   forwardRef,
   useEffect,
@@ -15,10 +16,11 @@ export const PasswordInput = forwardRef<
   HTMLInputElement,
   InputHTMLAttributes<HTMLInputElement> & { revealLabel?: string }
 >(({ className, disabled, revealLabel, ...props }, ref) => {
+  const { t } = useTranslation('common');
   const [visible, setVisible] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current!, []);
-  const label = revealLabel ?? (props.name === 'password' ? 'password' : 'value');
+  const label = revealLabel ?? t(props.name === 'password' ? 'passwordField' : 'valueField');
   useEffect(() => {
     const hide = () => setVisible(false);
     const form = input.current?.form;
@@ -45,12 +47,12 @@ export const PasswordInput = forwardRef<
         data-secret-input
         data-analytics-private
       />
-      <Tooltip content={`${visible ? 'Hide' : 'Show'} ${label}`}>
+      <Tooltip content={t('showHideAria', { action: t(visible ? 'hide' : 'show'), label })}>
         <button
           type="button"
           className="button button-ghost button-icon password-input-toggle"
           disabled={disabled}
-          aria-label={`${visible ? 'Hide' : 'Show'} ${label}`}
+          aria-label={t('showHideAria', { action: t(visible ? 'hide' : 'show'), label })}
           aria-pressed={visible}
           onClick={(event) => {
             event.preventDefault();

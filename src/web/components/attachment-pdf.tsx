@@ -16,7 +16,8 @@ export type PreviewPdfLoading = {
 type LoadPdf = (url: string, signal: AbortSignal) => Promise<PreviewPdfLoading>;
 
 export const loadPreviewPdf: LoadPdf = async (url, signal) => {
-  if (!ownedArtifactUrl(url) && !localPreviewUrl(url)) throw new Error('Invalid PDF source.');
+  if (!ownedArtifactUrl(url) && !localPreviewUrl(url))
+    throw new Error(i18n.t('attachmentPdf.invalidSource'));
   if (typeof Worker === 'undefined') throw new Error('PDF worker unavailable.');
   const [pdf, worker] = await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'),
@@ -78,7 +79,7 @@ export function PdfPage({
           !Number.isFinite(viewport.height) ||
           !(viewport.width > 0 && viewport.height > 0)
         )
-          throw new Error('Invalid PDF page.');
+          throw new Error(i18n.t('attachmentPdf.invalidPage'));
         setPage({ source, width: viewport.width, height: viewport.height });
       })
       .catch(() => {

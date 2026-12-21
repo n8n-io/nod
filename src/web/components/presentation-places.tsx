@@ -198,11 +198,11 @@ export function Places({ visual }: { visual: PlacesVisual }) {
                   );
                 })}
               </div>
-              <span className="places-map-label">Relative locations</span>
+              <span className="places-map-label">{t('presentation.relativeLocations')}</span>
             </>
           )}
         </div>
-        <ol className="places-list" aria-label="Places" data-place-options>
+        <ol className="places-list" aria-label={t('places.listAria')} data-place-options>
           {visual.places.map((item, index) => (
             <li key={item.id}>
               <button
@@ -245,7 +245,8 @@ export function Places({ visual }: { visual: PlacesVisual }) {
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
           >
-            Open in Maps<span className="sr-only"> for {place.name}</span>
+            {t('places.openInMaps')}
+            <span className="sr-only">{t('places.forName', { name: place.name })}</span>
             <ExternalLink size={13} aria-hidden="true" />
           </a>
         </div>
