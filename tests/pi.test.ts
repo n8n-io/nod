@@ -17223,3 +17223,103 @@ test(
     );
   },
 );
+
+const openCodeGoListing = {
+  data: [
+    {
+      id: 'deepseek-v4.1-flash',
+      name: 'Fixture Renamed Flash',
+      type: 'chat',
+      recommended_api: 'chat-completions',
+    },
+    {
+      id: 'fixture-new-chat',
+      name: 'Fixture New Chat',
+      type: 'chat',
+      recommended_api: 'chat-completions',
+      api: { 'chat-completions': { base_url: 'https://opencode.ai/inference/go/openai/v1' } },
+      capabilities: { reasoning: { supported: true, effort: ['low', 'high', 'max'] } },
+      modalities: { input: ['text', 'image/png'] },
+      limit: { context: 1_000_000, output: 500_000 },
+      cost: { text: { input: { price: 1, cache: { read: 0.1, write: 1 } }, output: { price: 4 } } },
+    },
+    {
+      id: 'fixture-new-responses',
+      type: 'chat',
+      recommended_api: 'responses',
+      api: { responses: { base_url: 'https://elsewhere.example/v1' } },
+      capabilities: { reasoning: { supported: true, effort: ['minimal', 'medium', 'max'] } },
+      modalities: { input: ['text'] },
+      limit: { context: 200_000 },
+    },
+    { id: 'fixture-new-messages', type: 'chat', recommended_api: 'messages' },
+    { id: 'fixture-embedding', type: 'embedding', recommended_api: 'embeddings' },
+    { id: 'fixture-broken', type: 'chat', recommended_api: 'chat-completions', limit: 'bad' },
+  ],
+};
+
+test('OpenCode Go adds new models from its live list and drops retired ones', async () => {
+  const requests: string[] = [];
+  const models = await createPiModelBackend({
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      requests.push(`${request.url} ${request.headers.get('authorization')}`);
+      return Response.json(openCodeGoListing);
+    },
+  }).catalog('opencode-go', 'api_key', { type: 'api_key', key: 'fixture' });
+  assert.deepEqual(requests, ['https://opencode.ai/inference/go/openai/v1/models Bearer fixture']);
+  assert.deepEqual(models.map(({ choice }) => choice.id).sort(), [
+    'deepseek-v4.1-flash',
+    'fixture-broken',
+    'fixture-new-chat',
+    'fixture-new-responses',
+  ]);
+  const find = (id: string) => models.find(({ choice }) => choice.id === id)!;
+  assert.equal(find('deepseek-v4.1-flash').choice.name, 'Fixture Renamed Flash');
+  const chat = find('fixture-new-chat');
+  assert.equal(chat.spec.api, 'openai-completions');
+  assert.equal(chat.spec.contextWindow, 1_000_000);
+  assert.equal(chat.spec.maxTokens, 131_072);
+  assert.deepEqual(chat.spec.input, ['text', 'image']);
+  assert.deepEqual(chat.spec.cost, { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 1 });
+  assert.deepEqual(chat.choice.efforts, ['low', 'high', 'max']);
+  const responses = find('fixture-new-responses');
+  assert.equal(responses.spec.api, 'openai-responses');
+  assert.equal(new URL(String(responses.spec.baseUrl)).origin, 'https://opencode.ai');
+  assert.deepEqual(responses.choice.efforts, ['minimal', 'medium', 'max']);
+  assert.equal(find('fixture-broken').spec.contextWindow, 128_000);
+});
+
+test('New OpenCode Go responses models receive plain tools', async () => {
+  const definitions = await createPiModelBackend({
+    fetch: async () => Response.json(openCodeGoListing),
+  }).catalog('opencode-go', 'api_key', { type: 'api_key', key: 'fixture' });
+  const { runtime, model } = await createPiModelRuntime({
+    provider: 'opencode-go',
+    method: 'api_key',
+    definition: definitions.find(({ choice }) => choice.id === 'fixture-new-responses')!,
+    effort: 'max',
+    read: async () => ({ type: 'api_key', key: 'fixture' }),
+  });
+  const bodies: { input: { type?: string }[]; tools?: { name?: string }[] }[] = [];
+  await runtime
+    .completeSimple(
+      model,
+      {
+        systemPrompt: 'Synthetic instructions',
+        messages: [{ role: 'user', content: 'Synthetic request', timestamp: 1 }],
+        tools: [{ name: 'fixture_tool', description: 'Fixture', parameters: Type.Object({}) }],
+      },
+      {
+        maxRetries: 0,
+        fetch: async (_input, init) => {
+          bodies.push(JSON.parse(String(init?.body)));
+          return Response.json({ error: { message: 'Synthetic stop.' } }, { status: 400 });
+        },
+      },
+    )
+    .catch(() => undefined);
+  assert.equal(bodies.length, 1);
+  assert.ok(!bodies[0].input.some((item) => item.type === 'additional_tools'));
+  assert.ok(bodies[0].tools?.some((tool) => tool.name === 'fixture_tool'));
+});
