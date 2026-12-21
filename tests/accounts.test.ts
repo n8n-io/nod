@@ -4159,7 +4159,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       selectedBackend = backend,
       bootstrap?: Parameters<typeof createModelService>[0]['bootstrap'],
       changed?: () => void,
-      desktop?: boolean,
+      claudePlan?: 'desktop' | 'server',
     ) => {
       const service = createModelService({
         database,
@@ -4169,7 +4169,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
         origin: 'http://127.0.0.1:4310',
         bootstrap,
         changed,
-        desktop,
+        claudePlan,
       });
       await service.initialize();
       services.push(service);
@@ -5752,7 +5752,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       },
       undefined,
       undefined,
-      true,
+      'desktop',
     );
     const app = Fastify();
     owner.register(app);
@@ -5792,7 +5792,41 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(row?.status, 'connected');
   });
 
-  test('Claude sign-in is refused outside the desktop app', async (t) => {
+  test('Claude sign-in requires an existing login on opted-in servers and is blocked after opt-out', async (t) => {
+    const f = await fixture(t);
+    const id = 'fixture-claude-server';
+    const owner = await f.create(
+      id,
+      {
+        ...f.backend,
+        async signIn(input) {
+          assert.equal(input.existingClaudeLoginOnly, true);
+          return {
+            state: 'fixture-server-state',
+            result: Promise.resolve({
+              type: 'claude_cli' as const,
+              accountId: 'fixture-server',
+              checkedAt: Date.now(),
+            }),
+          };
+        },
+        catalog: async () => f.backend.catalog('anthropic', 'api_key'),
+      },
+      undefined,
+      undefined,
+      'server',
+    );
+    assert.equal(owner.view().claudePlan, 'server');
+    const flow = await owner.start('anthropic');
+    for (let i = 0; i < 200 && owner.signInStatus(flow.attempt).status === 'waiting'; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(owner.signInStatus(flow.attempt).status, 'connected');
+    const disabled = await f.create(id);
+    assert.equal(disabled.view().connections[0]?.status, 'reconnect');
+    await assert.rejects(disabled.start('anthropic'), /disabled/);
+  });
+
+  test('Claude sign-in is refused on servers by default', async (t) => {
     const f = await fixture(t);
     const owner = await f.create('fixture-claude-desktop-gate');
     await assert.rejects(owner.start('anthropic'), /desktop app/);

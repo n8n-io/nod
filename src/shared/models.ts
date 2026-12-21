@@ -317,7 +317,15 @@ export interface ModelIssue {
   reason: string;
 }
 
+export function offersModelSignIn(
+  provider: ModelProvider,
+  plan: ModelsResponse['claudePlan'],
+): provider is SignInModelProvider {
+  return provider === 'openai' || provider === 'openrouter' || (provider === 'anthropic' && !!plan);
+}
+
 export interface ModelsResponse {
+  claudePlan?: 'desktop' | 'server';
   connections: ModelConnection[];
   selection: ModelSelection | null;
   selectionIssue?: ModelIssue;

@@ -383,6 +383,7 @@ function planCredential(status: AuthStatus, configDir?: string): ClaudeCliCreden
 }
 
 export async function claudeSignIn(input: {
+  existingOnly?: boolean;
   signal: AbortSignal;
   previous?: ModelCredential;
 }): Promise<{ state: string; result: Promise<ModelCredential> }> {
@@ -399,7 +400,19 @@ export async function claudeSignIn(input: {
   const state = randomBytes(32).toString('base64url');
   const previous = input.previous?.type === 'claude_cli' ? input.previous : undefined;
   const configDir = previous?.configDir;
-  const status = previous ? undefined : await readAuthStatus(command, configDir);
+  const status =
+    previous && !input.existingOnly ? undefined : await readAuthStatus(command, configDir);
+  if (input.existingOnly) {
+    if (!status?.loggedIn)
+      throw new ModelAuthError(
+        status
+          ? 'Claude Code is signed out on the server. Run `claude auth login` as the user running Nod, then reconnect.'
+          : 'Nod could not read the server login. Check `claude auth status` as the user running Nod.',
+        true,
+        { cause: { reason: status ? 'claude_logged_out' : 'claude_status_unreadable' } },
+      );
+    return { state, result: Promise.resolve(planCredential(status, configDir)) };
+  }
   if (
     status?.loggedIn &&
     !meteredAuth.has(status.authMethod ?? '') &&

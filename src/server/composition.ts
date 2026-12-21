@@ -586,7 +586,11 @@ export function createDefaultAdapters(
     keyStore,
     backend: lazyPiModelBackend(),
     origin: publicOrigin,
-    desktop: desktopMode,
+    claudePlan: desktopMode
+      ? 'desktop'
+      : env.NOD_SERVER_CLAUDE_PLAN === 'true'
+        ? 'server'
+        : undefined,
     bootstrap,
     changed: refresh,
   });
