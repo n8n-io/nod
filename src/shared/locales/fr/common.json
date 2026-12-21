@@ -32,7 +32,44 @@
   "you": "Vous",
   "composer": {
     "placeholder": "Écrire à {name}…",
-    "sendAnother": "Envoyer un autre message à {name}…"
+    "sendAnother": "Envoyer un autre message à {name}…",
+    "attachFiles": "Joindre des fichiers",
+    "attachFilesHint": "Joindre des fichiers ou coller une image",
+    "cancelReply": "Annuler la réponse",
+    "checkFailed": "Échec de la vérification",
+    "checking": "Vérification…",
+    "chooseFileAgain": "Choisissez à nouveau ce fichier.",
+    "chooseFiles": "Choisir des fichiers",
+    "messageAttachments": "Pièces jointes du message",
+    "micCannotRecord": "Ce navigateur ne peut pas enregistrer l’audio",
+    "micHoldHint": "Appuyez et maintenez pour enregistrer\nClic droit pour les réglages du microphone",
+    "micNeedsAttention": "L’audio nécessite votre attention",
+    "micPreparing": "Préparation de l’enregistrement",
+    "micRecord": "Enregistrer un message vocal",
+    "micRecordAgain": "Enregistrer à nouveau",
+    "micSettingsHint": "\nClic droit pour les réglages du microphone",
+    "micStopPreview": "Arrêter et prévisualiser l’enregistrement",
+    "micWaitingMic": "En attente du microphone",
+    "removeFile": "Retirer {name}",
+    "replyCheckFailed": "Impossible de vérifier cette réponse.",
+    "replyChecking": "Vérification de la disponibilité de la réponse…",
+    "retry": "Réessayer",
+    "retryCheckingFile": "Vérifier à nouveau {name}",
+    "retryReplyAvailability": "Vérifier à nouveau la disponibilité de la réponse",
+    "retryUploadingFile": "Relancer l’envoi de {name}",
+    "sendAudio": "Envoyer le message vocal",
+    "sendHint": "Entrée pour envoyer. Maj ou Alt + Entrée pour une nouvelle ligne ou un nouvel élément de liste.",
+    "sendHintTouch": "Retour pour une nouvelle ligne ou un nouvel élément de liste. Utilisez le bouton d’envoi{command} pour envoyer.",
+    "sendHintTouchMac": ", ou Commande et Retour,",
+    "sendMessage": "Envoyer le message",
+    "sendingAudio": "Envoi du message vocal",
+    "stopAllWork": "Tout arrêter",
+    "uploadFailed": "Échec de l’envoi",
+    "uploading": "Envoi…",
+    "uploadingFile": "Envoi de {name}",
+    "waiting": "En attente…",
+    "waitingToUploadFile": "En attente d’envoi : {name}",
+    "writeTo": "Écrire à {name}"
   },
   "chat": {
     "backToLatest": "Revenir au dernier message",
@@ -59,7 +96,9 @@
     "skeletonOpening": "Ouverture de Nod…",
     "preparingFiles": "Préparation des fichiers…",
     "waitingToSend": "En attente d’envoi…",
-    "openingChat": "Ouverture de la discussion…"
+    "openingChat": "Ouverture de la discussion…",
+    "newMessages": "Nouveaux messages",
+    "title": "Discussion"
   },
   "send": "Envoyer",
   "cancel": "Annuler",
@@ -76,5 +115,99 @@
   },
   "loading": "Chargement…",
   "retrying": "Nouvelle tentative…",
-  "showAll": "Tout afficher ({count})"
+  "showAll": "Tout afficher ({count})",
+  "message": {
+    "attachment": "Pièce jointe",
+    "choiceDismissFailed": "Impossible d’écarter cette invite. Réessayez.",
+    "choiceSendFailed": "Votre choix n’a pas pu être envoyé. Réessayez.",
+    "choiceUnavailable": "Ce choix n’est plus disponible.",
+    "copied": "Copié",
+    "copyCode": "Copier le code",
+    "copyMarkdown": "Copier en Markdown",
+    "copyMessage": "Copier le message",
+    "copyTable": "Copier le tableau",
+    "copyTextFailed": "Copie impossible. Sélectionnez le texte et copiez-le.",
+    "goToMessage": "Aller au message d’origine",
+    "goToTask": "Aller à la tâche",
+    "image": "Image",
+    "messageActions": "Actions sur le message",
+    "messageCopied": "Message copié",
+    "moreActions": "Plus d’actions sur le message",
+    "react": "Réagir",
+    "reactAria": "Réagir au message",
+    "reply": "Répondre",
+    "replyAria": "Répondre au message",
+    "replyToSelection": "Répondre à la sélection",
+    "replyingTo": "Réponse à ",
+    "responding": "{name} répond",
+    "seeSchedule": "Voir la planification",
+    "seeSchedules": "Voir les planifications",
+    "yourReaction": "Votre réaction : {name}. Cliquez pour retirer",
+    "removeReaction": "Retirer votre réaction {name}",
+    "nodReacted": "Nod a réagi : {name}",
+    "yourself": "vous-même"
+  },
+  "feedback": {
+    "dismissHint": "Masquer cette suggestion",
+    "helpShapeNod": "Aidez-nous à améliorer Nod",
+    "hintBody": "Dites-nous ce qui fonctionne, ce qui ne va pas, ou ce que vous aimeriez voir. Nous lisons tous les messages.",
+    "reportBug": "Signaler un bug"
+  },
+  "reactions": {
+    "chooseReaction": "Choisir une réaction",
+    "loadingEmoji": "Chargement des émojis…",
+    "moreEmoji": "Plus d’émojis",
+    "quickReactions": "Réactions rapides"
+  },
+  "taskCard": {
+    "details": "Détails",
+    "done": "Tâche terminée",
+    "failed": "Tâche échouée",
+    "finishing": "Finalisation",
+    "fromNodShowRequest": "De Nod · Voir la demande",
+    "needsYou": "Besoin de vous",
+    "open": "Ouvrir",
+    "reply": "Répondre",
+    "running": "Tâche en cours",
+    "seeAnswer": "Voir la réponse",
+    "show": "Afficher",
+    "stopped": "Tâche arrêtée",
+    "waiting": "Tâche en attente"
+  },
+  "boundary": {
+    "body": "L’espace de travail n’a pas pu être affiché.",
+    "reload": "Recharger Nod",
+    "title": "On recommence."
+  },
+  "emoji": {
+    "categories": {
+      "activities": "Activités",
+      "animalsNature": "Animaux et nature",
+      "flags": "Drapeaux",
+      "foodDrink": "Nourriture et boissons",
+      "objects": "Objets",
+      "symbols": "Symboles",
+      "smileysPeople": "Smileys et personnes",
+      "travelPlaces": "Voyages et lieux"
+    },
+    "search": "Rechercher un émoji"
+  },
+  "chatTools": {
+    "goToPage": "Aller à une page, un fichier ou une tâche",
+    "searchChat": "Rechercher dans la discussion",
+    "searchCommands": "Rechercher des commandes",
+    "searchMessages": "Rechercher dans les messages"
+  },
+  "onboardingFrame": {
+    "stepOf": "Étape {current} sur {total}",
+    "steps": {
+      "about": "À propos de vous",
+      "brain": "Connectez un fournisseur d’IA",
+      "email": "Connectez votre e-mail",
+      "join": "Restez informé",
+      "notifications": "Notifications",
+      "privacy": "Aidez à améliorer Nod",
+      "welcome": "Bienvenue sur Nod"
+    }
+  }
 }

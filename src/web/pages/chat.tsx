@@ -2978,9 +2978,9 @@ export function Chat({
                 className="unread-divider"
                 ref={unreadDivider}
                 role="separator"
-                aria-label="New messages"
+                aria-label={t('chat.newMessages')}
               >
-                <span aria-hidden="true">New messages</span>
+                <span aria-hidden="true">{t('chat.newMessages')}</span>
               </div>
             )}
             {message.suggestions?.tasks.length &&
@@ -3224,12 +3224,12 @@ export function Chat({
       >
         {toolbarActions || desktopSettingsAvailable() ? (
           <>
-            <h1 className="sr-only">Chat</h1>
+            <h1 className="sr-only">{t('chat.title')}</h1>
             {toolbarActions && createPortal(chatActions, toolbarActions)}
           </>
         ) : (
           <header className="chat-report-action">
-            <h1 className="sr-only">Chat</h1>
+            <h1 className="sr-only">{t('chat.title')}</h1>
             {chatActions}
           </header>
         )}

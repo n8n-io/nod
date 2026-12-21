@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ChatBot, ChatBots, focusMessage } from '../lib/bots';
 import { BotAvatar } from './bot-avatar';
 import { ArrowDown } from 'lucide-react';
@@ -17,6 +18,7 @@ export function TaskChip({
   running: boolean;
   answerId?: string;
 }) {
+  const { t } = useTranslation('common');
   const botId = useContext(ChatBot);
   const assigned = useContext(ChatBots).find((b) => b.id === task.botId);
   const delegated = !botId && task.delegation;
@@ -36,31 +38,31 @@ export function TaskChip({
             : 'idle';
   const kicker =
     task.status === 'needs_you'
-      ? 'Needs you'
+      ? t('taskCard.needsYou')
       : task.status === 'failed'
-        ? 'Task failed'
+        ? t('taskCard.failed')
         : inStack
           ? started(task)
-            ? 'Task running'
-            : 'Finishing'
+            ? t('taskCard.running')
+            : t('taskCard.finishing')
           : task.status === 'done'
-            ? 'Task done'
+            ? t('taskCard.done')
             : task.status === 'cancelled'
-              ? 'Task stopped'
-              : 'Task waiting';
+              ? t('taskCard.stopped')
+              : t('taskCard.waiting');
   const action =
     delegated && task.status !== 'done'
       ? task.status === 'needs_you'
         ? task.browserHandoff
-          ? 'Open'
-          : 'Reply'
-        : 'Details'
+          ? t('taskCard.open')
+          : t('taskCard.reply')
+        : t('taskCard.details')
       : inStack
         ? task.status === 'needs_you'
-          ? 'Reply'
-          : 'Show'
+          ? t('taskCard.reply')
+          : t('taskCard.show')
         : task.status === 'done' && doneTarget
-          ? 'See answer'
+          ? t('taskCard.seeAnswer')
           : null;
   const link = (taskId: string | null) =>
     window.dispatchEvent(new CustomEvent('nod:hover-task', { detail: { taskId } }));
@@ -91,7 +93,7 @@ export function TaskChip({
         type="button"
         onClick={() => focusMessage(task.delegation!.messageId)}
       >
-        From Nod · Show request
+        {t('taskCard.fromNodShowRequest')}
       </button>
     );
   const chip = {

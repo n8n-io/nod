@@ -32,7 +32,44 @@
   "you": "You",
   "composer": {
     "placeholder": "Message {name}…",
-    "sendAnother": "Send another message to {name}…"
+    "sendAnother": "Send another message to {name}…",
+    "attachFiles": "Attach files",
+    "attachFilesHint": "Attach files or paste an image",
+    "cancelReply": "Cancel reply",
+    "checkFailed": "Check failed",
+    "checking": "Checking…",
+    "chooseFileAgain": "Choose this file again.",
+    "chooseFiles": "Choose files",
+    "messageAttachments": "Message attachments",
+    "micCannotRecord": "This browser cannot record audio",
+    "micHoldHint": "Press and hold to record\nRight-click for microphone settings",
+    "micNeedsAttention": "Audio needs attention",
+    "micPreparing": "Preparing recording",
+    "micRecord": "Record an audio message",
+    "micRecordAgain": "Record again",
+    "micSettingsHint": "\nRight-click for microphone settings",
+    "micStopPreview": "Stop and preview recording",
+    "micWaitingMic": "Waiting for microphone",
+    "removeFile": "Remove {name}",
+    "replyCheckFailed": "Couldn’t check this reply.",
+    "replyChecking": "Checking reply availability…",
+    "retry": "Retry",
+    "retryCheckingFile": "Retry checking {name}",
+    "retryReplyAvailability": "Retry reply availability",
+    "retryUploadingFile": "Retry uploading {name}",
+    "sendAudio": "Send audio message",
+    "sendHint": "Enter to send. Shift or Alt plus Enter for a new line or list item.",
+    "sendHintTouch": "Return for a new line or list item. Use the send button{command} to send.",
+    "sendHintTouchMac": ", or Command plus Return,",
+    "sendMessage": "Send message",
+    "sendingAudio": "Sending audio",
+    "stopAllWork": "Stop all work",
+    "uploadFailed": "Upload failed",
+    "uploading": "Uploading…",
+    "uploadingFile": "Uploading {name}",
+    "waiting": "Waiting…",
+    "waitingToUploadFile": "Waiting to upload {name}",
+    "writeTo": "Message {name}"
   },
   "chat": {
     "backToLatest": "Back to latest",
@@ -59,7 +96,9 @@
     "skeletonOpening": "Opening Nod…",
     "preparingFiles": "Preparing files…",
     "waitingToSend": "Waiting to send…",
-    "openingChat": "Opening chat…"
+    "openingChat": "Opening chat…",
+    "newMessages": "New messages",
+    "title": "Chat"
   },
   "send": "Send",
   "cancel": "Cancel",
@@ -76,5 +115,99 @@
   },
   "loading": "Loading…",
   "retrying": "Retrying…",
-  "showAll": "Show all {count}"
+  "showAll": "Show all {count}",
+  "message": {
+    "attachment": "Attachment",
+    "choiceDismissFailed": "Could not dismiss this prompt. Try again.",
+    "choiceSendFailed": "Your choice could not be sent. Try again.",
+    "choiceUnavailable": "This choice is no longer available.",
+    "copied": "Copied",
+    "copyCode": "Copy code",
+    "copyMarkdown": "Copy Markdown",
+    "copyMessage": "Copy message",
+    "copyTable": "Copy table",
+    "copyTextFailed": "Could not copy. Select the text and copy it.",
+    "goToMessage": "Go to original message",
+    "goToTask": "Go to task",
+    "image": "Image",
+    "messageActions": "Message actions",
+    "messageCopied": "Message copied",
+    "moreActions": "More message actions",
+    "react": "React",
+    "reactAria": "React to message",
+    "reply": "Reply",
+    "replyAria": "Reply to message",
+    "replyToSelection": "Reply to selection",
+    "replyingTo": "Replying to ",
+    "responding": "{name} is responding",
+    "seeSchedule": "See schedule",
+    "seeSchedules": "See schedules",
+    "yourReaction": "Your reaction: {name}. Click to remove",
+    "removeReaction": "Remove your {name} reaction",
+    "nodReacted": "Nod reacted: {name}",
+    "yourself": "yourself"
+  },
+  "feedback": {
+    "dismissHint": "Dismiss feedback hint",
+    "helpShapeNod": "Help shape Nod",
+    "hintBody": "Tell us what’s working, what went wrong, or what you’d like to see. We read every message.",
+    "reportBug": "Report bug"
+  },
+  "reactions": {
+    "chooseReaction": "Choose a reaction",
+    "loadingEmoji": "Loading emoji…",
+    "moreEmoji": "More emoji",
+    "quickReactions": "Quick reactions"
+  },
+  "taskCard": {
+    "details": "Details",
+    "done": "Task done",
+    "failed": "Task failed",
+    "finishing": "Finishing",
+    "fromNodShowRequest": "From Nod · Show request",
+    "needsYou": "Needs you",
+    "open": "Open",
+    "reply": "Reply",
+    "running": "Task running",
+    "seeAnswer": "See answer",
+    "show": "Show",
+    "stopped": "Task stopped",
+    "waiting": "Task waiting"
+  },
+  "boundary": {
+    "body": "The workspace could not be displayed.",
+    "reload": "Reload Nod",
+    "title": "Let’s try that again."
+  },
+  "emoji": {
+    "categories": {
+      "activities": "Activities",
+      "animalsNature": "Animals and nature",
+      "flags": "Flags",
+      "foodDrink": "Food and drink",
+      "objects": "Objects",
+      "symbols": "Symbols",
+      "smileysPeople": "Smileys and people",
+      "travelPlaces": "Travel and places"
+    },
+    "search": "Search emoji"
+  },
+  "chatTools": {
+    "goToPage": "Go to a page, file, or task",
+    "searchChat": "Search chat",
+    "searchCommands": "Search commands",
+    "searchMessages": "Search messages"
+  },
+  "onboardingFrame": {
+    "stepOf": "Step {current} of {total}",
+    "steps": {
+      "about": "About you",
+      "brain": "Connect an AI provider",
+      "email": "Connect your email",
+      "join": "Stay up to date",
+      "notifications": "Notifications",
+      "privacy": "Help improve Nod",
+      "welcome": "Welcome to Nod"
+    }
+  }
 }

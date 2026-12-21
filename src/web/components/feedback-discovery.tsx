@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Popover } from '@base-ui/react/popover';
 import { Bug, X } from '../ui/common-icons';
 import { BrandMark } from './brand';
@@ -13,6 +14,7 @@ export function FeedbackLauncher({
   onFeedback(): void;
   onDismissDiscovery?(): void;
 }) {
+  const { t } = useTranslation('common');
   const launcher = useRef<HTMLButtonElement>(null);
   const hint = useRef<HTMLDivElement>(null);
   const title = useId();
@@ -29,8 +31,8 @@ export function FeedbackLauncher({
         variant="ghost"
         size="icon"
         className="chat-report-button"
-        aria-label="Report bug"
-        title="Report bug"
+        aria-label={t('feedback.reportBug')}
+        title={t('feedback.reportBug')}
         aria-describedby={shown ? description : undefined}
         data-discovery={shown || undefined}
         onClick={() => {
@@ -75,16 +77,13 @@ export function FeedbackLauncher({
               <Popover.Arrow className="feedback-discovery-arrow" />
               <div className="feedback-discovery-heading">
                 <BrandMark small />
-                <h2 id={title}>Help shape Nod</h2>
+                <h2 id={title}>{t('feedback.helpShapeNod')}</h2>
               </div>
-              <p id={description}>
-                Tell us what’s working, what went wrong, or what you’d like to see. We read every
-                message.
-              </p>
+              <p id={description}>{t('feedback.hintBody')}</p>
               <button
                 type="button"
                 className="feedback-discovery-dismiss"
-                aria-label="Dismiss feedback hint"
+                aria-label={t('feedback.dismissHint')}
                 onClick={() => {
                   onDismissDiscovery?.();
                   launcher.current?.focus({ preventScroll: true });
