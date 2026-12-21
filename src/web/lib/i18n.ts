@@ -30,8 +30,9 @@ function storeLanguage(code: LanguageCode | null) {
 }
 
 function browserLanguages(): string[] {
-  if (typeof window === 'undefined' || typeof window.navigator === 'undefined') return [];
+  if (typeof window === 'undefined') return [];
   const nav = window.navigator;
+  if (!nav) return [];
   return [...(nav.languages ?? []), ...(nav.language ? [nav.language] : [])];
 }
 
