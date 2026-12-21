@@ -22,4 +22,14 @@ export function serverTexts(language: string | null | undefined): ServerText {
   return instance.getFixedT(isLanguageCode(language) ? language : fallbackLanguage);
 }
 
+let ownerLanguage: string | null = null;
+
+export function setOwnerLanguage(language: string | null | undefined) {
+  ownerLanguage = isLanguageCode(language) ? language : null;
+}
+
+export function ownerText(): ServerText {
+  return serverTexts(ownerLanguage);
+}
+
 export default instance;

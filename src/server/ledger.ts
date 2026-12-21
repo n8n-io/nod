@@ -1,4 +1,5 @@
 import { logFailure } from './failure-log.ts';
+import { ownerText } from './texts.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
@@ -36,8 +37,11 @@ import { analyticsMemoryOperation } from './analytics-events.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
 
 export const spendingLimitReached = 'This month’s spending limit is reached.';
+export const limitReachedText = () => ownerText()('server.ledger.spendingLimitReached');
 export const spendingLimitText = (monthlyUsd: number) =>
-  `This month’s $${Number.isInteger(monthlyUsd) ? monthlyUsd : monthlyUsd.toFixed(2)} spending limit is reached.`;
+  ownerText()('server.ledger.spendingLimit', {
+    limit: Number.isInteger(monthlyUsd) ? monthlyUsd : monthlyUsd.toFixed(2),
+  });
 const defaultTaskUsd = 5;
 const newOwnerMonthlyUsd = 200;
 const defaultPreparationUsd = 5;

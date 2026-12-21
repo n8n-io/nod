@@ -23,6 +23,10 @@ export const vaultReasons: Record<VaultActivityReason, string> = {
   said_yes: 'You approved',
 };
 
+export function vaultReasonText(reason: VaultActivityReason, t?: TFunction<'common'>): string {
+  return t ? t(`vaultReason.${reason}`) : vaultReasons[reason];
+}
+
 function formatMoney(amount: { minor: number; currency: string }, locale?: string) {
   const format = new Intl.NumberFormat(locale, { style: 'currency', currency: amount.currency });
   return format.format(amount.minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));

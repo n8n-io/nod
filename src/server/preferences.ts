@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { setOwnerLanguage } from './texts.ts';
 import type { Pool, PoolClient } from 'pg';
 import { isLanguageCode } from '../shared/locales/index.ts';
 import { isSpeechVoiceId } from '../shared/speech.ts';
@@ -185,6 +186,7 @@ export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: 
               notRun: true,
             },
           );
+        if (patch.language !== undefined) setOwnerLanguage(result.rows[0]?.language);
         return result.rows[0] as Preferences;
       };
       if (!analytics) return save(shared ?? pool);

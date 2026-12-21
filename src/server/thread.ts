@@ -30,6 +30,7 @@ import { modelFailureAdvice, modelFailureReason } from '../shared/model-quota.ts
 import { appPages } from '../shared/app-links.ts';
 import { errorCode } from '../shared/error-code.ts';
 import { isQuietReply } from '../shared/quiet-reply.ts';
+import { ownerText } from './texts.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -89,7 +90,7 @@ import {
 import { attachmentKind } from '../shared/attachment-kind.ts';
 import { inlineAppResult, noMailCheck, type MailCheck } from './integration-result.ts';
 import { saveIntegrationFiles } from './integration-files.ts';
-import { spendingLimitReached, spendingLimitText } from './ledger.ts';
+import { limitReachedText, spendingLimitReached, spendingLimitText } from './ledger.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
 import { lockKey } from './locks.ts';
@@ -667,7 +668,7 @@ export async function insertBugReportDraft(
   );
   return insertAssistantMessage(client, turn, text, [], streamId, undefined, {
     version: 1,
-    title: 'Bug report for the Nod team',
+    title: ownerText()('server.thread.bugReportTitle'),
     sources: [],
     type: 'bug-report',
     draftId,
@@ -1810,30 +1811,23 @@ async function finishTurn(
 const interrupted = 'Interrupted.';
 
 function interruption(paused: boolean, desktop: boolean | undefined) {
-  if (!paused)
-    return {
-      reason: 'It stopped partway because Nod was closed or restarted while it was running',
-    };
+  const t = ownerText();
+  if (!paused) return { reason: t('server.thread.interruptedClosed') };
   return desktop
     ? {
-        reason:
-          'It stopped partway because Nod was paused for more than a minute, usually because this computer went to sleep',
+        reason: t('server.thread.interruptedSleep'),
         link: 'server' as const,
       }
-    : { reason: 'It stopped partway because Nod was paused for more than a minute' };
+    : { reason: t('server.thread.interruptedPaused') };
 }
 
-const inactivityLimitCause = {
-  reason: 'It made no progress for 30 minutes and was stopped',
-};
+const inactivityLimitCause = () => ({ reason: ownerText()('server.thread.inactivity') });
 
-const runtimeLimitCause = {
-  reason: 'It reached the 4-hour limit for one run and was stopped',
-};
+const runtimeLimitCause = () => ({ reason: ownerText()('server.thread.runtimeLimit') });
 
 const offlineCause =
   /\(transport cause: (ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\)\s*\[request phase: [^\]]*\]$/;
-const offlineHint = `Scheduled tasks run only while this computer is awake and online. To keep them running while it sleeps, [run Nod on a server](https://nod.n8n.io/docs/deploy/self-host/).`;
+const offlineHint = () => ownerText()('server.thread.offlineHint');
 
 function offlineFailure(error: unknown, provider: string | undefined) {
   if (
@@ -1846,7 +1840,7 @@ function offlineFailure(error: unknown, provider: string | undefined) {
   const name =
     (modelProviderNames as Record<string, string>)[provider ?? ''] ?? 'the model provider';
   return {
-    reason: `Nod couldn't reach ${name} because this computer had no internet connection`,
+    reason: ownerText()('server.thread.offline', { name }),
     code,
   };
 }
@@ -1943,12 +1937,12 @@ function hostFailure(error: unknown) {
     if (code === 'ENOSPC' || code === 'EDQUOT')
       return {
         expected: true,
-        text: `This computer is out of disk space, so Nod couldn't save its work (${failureText(error)}). Free up some space, then reply to continue.`,
+        text: ownerText()('server.thread.diskFull', { detail: failureText(error) }),
       };
     if (syscall === 'connect' && typeof address === 'string' && loopbackHost(address))
       return {
         expected: false,
-        text: `Nod lost the connection to a service it runs on this computer (${failureText(error)}). Restart Nod, then reply to continue. If it keeps happening, restart this computer.`,
+        text: ownerText()('server.thread.serviceLost', { detail: failureText(error) }),
       };
   }
 }
@@ -2064,8 +2058,8 @@ async function failTurn(
     typeof presented === 'string' && presented.trim()
       ? presented
       : error === interrupted
-        ? `I was interrupted before I finished${work ? ` “${work}”` : ''}. ${turn.outside_action ? 'Something I started outside Nod may not have finished, so check it before you ask me to continue.' : 'Nothing was sent, submitted or deleted since your last message. Reply to continue.'}`
-        : `I couldn't finish ${work ? `“${work}”` : 'this'}. ${error}${next && (work || failure !== 'offline') ? ` ${next}` : ''}`;
+        ? `${ownerText()(work ? 'server.thread.interruptedWork' : 'server.thread.interruptedPlain', work ? { work } : {})} ${ownerText()(turn.outside_action ? 'server.thread.interruptedOutside' : 'server.thread.interruptedSafe')}`
+        : `${ownerText()(work ? 'server.thread.failedWork' : 'server.thread.failedPlain', work ? { work } : {})} ${error}${next && (work || failure !== 'offline') ? ` ${next}` : ''}`;
   const message =
     failure === 'model'
       ? `${body}\n\n[Change the model or check its connection in ${appPages['/settings/models']}](/settings/models).`
@@ -2097,7 +2091,7 @@ async function failTurn(
         client,
         ref,
         message.trim(),
-        `Nod stopped on an unexpected error${type ? ` (${type})` : ''} while working on a request.`,
+        ownerText()('server.thread.unexpectedError', { detail: type ? ` (${type})` : '' }),
         streamId,
       );
     else
@@ -2123,9 +2117,9 @@ async function failTurn(
 }
 
 function failAtLimit(turnId: string, monthlyUsd?: number) {
-  const reason = monthlyUsd === undefined ? spendingLimitReached : spendingLimitText(monthlyUsd);
+  const reason = monthlyUsd === undefined ? limitReachedText() : spendingLimitText(monthlyUsd);
   return failTurn(turnId, undefined, reason, {
-    next: 'Raise or remove it in [Usage](/usage), or tell me here.',
+    next: ownerText()('server.thread.limitNext'),
     cause: { reason, link: 'usage' },
   });
 }
@@ -2730,11 +2724,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     timeoutKind === 'ceiling'
       ? {
           message: 'This turn reached its 4-hour runtime limit and was stopped.',
-          cause: runtimeLimitCause,
+          cause: runtimeLimitCause(),
         }
       : {
           message: 'This turn made no progress for 30 minutes and was stopped.',
-          cause: inactivityLimitCause,
+          cause: inactivityLimitCause(),
         };
   scheduleInactivityCheck();
   const wallClockTimer = setTimeout(() => {
@@ -3985,7 +3979,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         expected:
           error instanceof ToolFailureError || error instanceof OutputLimitError || host?.expected,
         type: errorType(error),
-        next: alternative ?? (server ? offlineHint : undefined),
+        next: alternative ?? (server ? offlineHint() : undefined),
         contextExhausted: error instanceof ContextLimitError,
         cause: offline
           ? { ...offline, ...(server ? { link: 'server' as const } : {}) }
