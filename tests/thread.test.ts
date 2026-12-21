@@ -4409,7 +4409,6 @@ test(
               open: async (input) => {
                 const sessionAbort = new AbortController();
                 let silentRun: '' | 'empty' | 'auth' | 'limit' = '';
-                let silentPrompts = 0;
                 let briefingRun = false;
                 return {
                   resumed: false,
@@ -4418,15 +4417,21 @@ test(
                   },
                   dispose() {},
                   async prompt(instruction) {
-                    if (instruction.includes('silent-brief-fixture'))
+                    if (instruction.includes('silent-brief-fixture')) {
                       silentRun = instruction.includes('follow-up auth')
                         ? 'auth'
                         : instruction.includes('follow-up limit')
                           ? 'limit'
                           : 'empty';
-                    if (silentRun) {
-                      silentPrompts++;
-                      if (silentPrompts > 1 && silentRun === 'auth') {
+                      input.onEvent({ type: 'message_start' });
+                      input.onEvent({ type: 'final', text: '' });
+                      input.onEvent({ type: 'message_end', status: 'succeeded' });
+                      return;
+                    }
+                    if (silentRun && instruction.includes('You ended this scheduled run')) {
+                      const mode = silentRun;
+                      silentRun = '';
+                      if (mode === 'auth') {
                         input.onEvent({ type: 'message_start' });
                         input.onEvent({
                           type: 'error',
@@ -4435,8 +4440,7 @@ test(
                         });
                         return;
                       }
-                      if (silentPrompts > 1 && silentRun === 'limit')
-                        throw new Error(spendingLimitReached);
+                      if (mode === 'limit') throw new Error(spendingLimitReached);
                       input.onEvent({ type: 'message_start' });
                       input.onEvent({ type: 'final', text: '' });
                       input.onEvent({ type: 'message_end', status: 'succeeded' });
