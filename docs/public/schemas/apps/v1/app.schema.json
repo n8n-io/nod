@@ -173,20 +173,36 @@
               "additionalProperties": false
             },
             "authentication": {
-              "type": "array",
-              "prefixItems": [
+              "anyOf": [
                 {
-                  "type": "string",
-                  "const": "oauth2"
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "const": "oauth2"
+                    },
+                    {
+                      "type": "string",
+                      "const": "bearer"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
                 },
                 {
-                  "type": "string",
-                  "const": "bearer"
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "const": "password"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 1,
+                  "maxItems": 1
                 }
-              ],
-              "items": false,
-              "minItems": 2,
-              "maxItems": 2
+              ]
             },
             "hints": {
               "type": "object",

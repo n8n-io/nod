@@ -107,7 +107,7 @@ Use this connection shape and omit `mcp.json`:
 
 The path contains slash-separated letters, digits, underscores, and hyphens. Nod appends it to the address the user enters. Use the authentication tuple in the order shown. Fixed scopes are not supported for this setup.
 
-Nod applies its address policy outside the manifest. Only n8n has the existing local-address exception and fixed localhost probe. Tokens go only to the saved address.
+Nod applies its address policy outside the manifest. Only n8n probes a fixed localhost address. The built-in Synology adapter uses `["password"]` with an owner-supplied HTTPS origin and the fixed `/webapi` path. Nod exposes its tools through the same interface as MCP apps. For a QuickConnect ID, the adapter resolves the HTTPS relay through Synology for each session. A direct DSM address skips that lookup. A manifest alone cannot register an adapter or enable access to a private network.
 
 ## HTTP API and CLI bindings
 
