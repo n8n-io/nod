@@ -59,11 +59,11 @@ const statusKeys = {
   'connection-failed': 'statusConnectionFailed',
   connecting: 'statusConnecting',
 };
-const whatsappSteps = [
-  'Before you begin',
-  'Choose the numbers',
-  'Verify your business app',
-  'Set up message delivery',
+const whatsappStepKeys = [
+  'channels.cloudStep0',
+  'channels.cloudStep1',
+  'channels.cloudStep2',
+  'channels.cloudStep3',
 ];
 
 function ExternalLinkText({ href, children }: { href: string; children: React.ReactNode }) {
@@ -76,17 +76,18 @@ function ExternalLinkText({ href, children }: { href: string; children: React.Re
 }
 
 function TelegramChat({ url }: { url: string }) {
+  const { t } = useTranslation('settings');
   const id = useId();
   return (
     <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
-      <h3 id={`${id}-title`}>Chat from Telegram</h3>
+      <h3 id={`${id}-title`}>{t('channels.chatFromTelegram')}</h3>
       <div className="channel-chat-actions">
         <Button render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
-          Open on this computer
+          {t('channels.openOnComputer')}
           <ExternalLink size={16} aria-hidden="true" />
         </Button>
         <Collapsible.Trigger render={<Button variant="outline" />}>
-          Scan on phone
+          {t('channels.scanOnPhone')}
         </Collapsible.Trigger>
       </div>
       <Collapsible.Panel className="channel-chat-phone">
@@ -97,10 +98,10 @@ function TelegramChat({ url }: { url: string }) {
             marginSize={4}
             level="M"
             role="img"
-            title="Open your Telegram bot on your phone"
+            title={t('channels.qrOpenBot')}
           />
         </div>
-        <p>Scan with your phone camera to open this bot in Telegram.</p>
+        <p>{t('channels.scanHint')}</p>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -119,6 +120,7 @@ function ChannelSetupStep({
   policy: boolean;
   onPolicy(value: boolean): void;
 }) {
+  const { t } = useTranslation('settings');
   const field = (name: string) => ({
     value: fields[name] ?? '',
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => onField(name, event.target.value),
@@ -126,25 +128,19 @@ function ChannelSetupStep({
   if (step === 0)
     return (
       <>
-        <p>
-          Use a business bot number with Meta’s WhatsApp Cloud API. This does not connect your
-          personal WhatsApp inbox.
-        </p>
+        <p>{t('channels.cloudIntro')}</p>
         <ul className="channel-requirements">
-          <li>A Meta app with WhatsApp enabled</li>
-          <li>A business sender number and its credentials</li>
-          <li>A public HTTPS callback for messages</li>
+          <li>{t('channels.requirementApp')}</li>
+          <li>{t('channels.requirementNumber')}</li>
+          <li>{t('channels.requirementCallback')}</li>
         </ul>
-        <p>
-          Replies are available for 24 hours after your message. Delayed proactive messages are not
-          supported.
-        </p>
+        <p>{t('channels.repliesWindow')}</p>
         <label className="channel-policy">
           <Checkbox checked={policy} required onCheckedChange={onPolicy} />
           <span>
-            I have checked that my use is allowed under the{' '}
+            {t('channels.policyLead')}{' '}
             <ExternalLinkText href="https://www.whatsapp.com/legal/business-solution-terms">
-              current WhatsApp terms
+              {t('channels.policyTerms')}
             </ExternalLinkText>
             .
           </span>
@@ -154,10 +150,7 @@ function ChannelSetupStep({
   if (step === 1)
     return (
       <>
-        <Field
-          label="Business phone number ID"
-          hint="Find the sender ID in Meta’s WhatsApp API setup. This is not the phone number itself."
-        >
+        <Field label={t('channels.phoneNumberIdLabel')} hint={t('channels.phoneNumberIdHint')}>
           <Input
             inputMode="numeric"
             pattern="[0-9]+"
@@ -166,10 +159,7 @@ function ChannelSetupStep({
             {...field('phoneNumberId')}
           />
         </Field>
-        <Field
-          label="Your WhatsApp number"
-          hint="International digits without +. Only messages from this number are accepted."
-        >
+        <Field label={t('channels.numberLabel')} hint={t('channels.numberHint')}>
           <Input
             inputMode="tel"
             pattern="[0-9]{7,15}"
@@ -183,25 +173,19 @@ function ChannelSetupStep({
   if (step === 2)
     return (
       <>
-        <p>Copy these from your Meta app. They stay outside chat and are encrypted when saved.</p>
-        <Field label="Business access token">
+        <p>{t('channels.copyMeta')}</p>
+        <Field label={t('channels.accessTokenLabel')}>
           <Input type="password" autoComplete="off" required autoFocus {...field('accessToken')} />
         </Field>
-        <Field label="Meta app secret">
+        <Field label={t('channels.appSecretLabel')}>
           <Input type="password" autoComplete="off" required {...field('appSecret')} />
         </Field>
       </>
     );
   return (
     <>
-      <p>
-        Use these same callback settings in Meta, then subscribe the app to messages. Expose only
-        this route; keep the rest of Nod private.
-      </p>
-      <Field
-        label="Public HTTPS callback"
-        hint="You can leave this blank and finish delivery setup later."
-      >
+      <p>{t('channels.callbackIntro')}</p>
+      <Field label={t('channels.callbackLabel')} hint={t('channels.callbackHint')}>
         <Input
           type="url"
           pattern="https://.*"
@@ -210,10 +194,7 @@ function ChannelSetupStep({
           {...field('webhookUrl')}
         />
       </Field>
-      <Field
-        label="Webhook verification token"
-        hint="Choose 16–256 letters, digits, underscores or hyphens. Use the same token in Meta; it will not be shown again."
-      >
+      <Field label={t('channels.tokenLabel')} hint={t('channels.tokenHint')}>
         <Input
           type="password"
           autoComplete="off"
@@ -502,7 +483,7 @@ export function Channels() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!editing || busy || !settings?.ready) return;
-    if (editing === 'whatsapp' && whatsappCloud && step < whatsappSteps.length - 1) {
+    if (editing === 'whatsapp' && whatsappCloud && step < whatsappStepKeys.length - 1) {
       setStep((value) => value + 1);
       return;
     }
@@ -744,6 +725,31 @@ export function Channels() {
               )?.focus({ preventScroll: true });
           }}
         >
+          {managing ? (
+            <>
+              <div className="dialog-heading app-manage-heading">
+                <img src={`/logos/${editing}.svg`} alt="" width={28} height={28} />
+                <DialogTitle ref={manageTitle} tabIndex={-1}>
+                  {selected?.provider.name}
+                </DialogTitle>
+              </div>
+              <div className="compact-account" data-analytics-private>
+                <span className="app-account-avatar" aria-hidden="true">
+                  {editing === 'telegram' ? <Bot size={18} /> : <UserRound size={18} />}
+                </span>
+                <div className="compact-account-details">
+                  <span className="compact-account-name">
+                    {selected?.setup?.accountName ||
+                      selected?.setup?.accountHandle ||
+                      t('channels.yourAccount')}
+                  </span>
+                  {selected?.setup?.accountName && selected.setup.accountHandle && (
+                    <span className="compact-account-email">{selected.setup.accountHandle}</span>
+                  )}
+                  <span className="app-account-status">
+                    <CircleCheck size={12} aria-hidden="true" />
+                    {t('apps.connected')}
+                  </span>
           <DialogContent
             className="channel-remove-dialog"
             aria-busy={busy}
@@ -816,6 +822,9 @@ export function Channels() {
                     {editing === 'telegram' ? <Bot size={18} /> : <UserRound size={18} />}
                   </span>
                   <div className="compact-account-details">
+                    <span className="channel-identity-label">{t('channels.allowedAccount')}</span>
+                    <span className="compact-account-name">
+                      {telegramSetup?.pairedUser || t('channels.telegramAccountFallback')}
                     <span className="compact-account-name">
                       {selected?.setup?.accountName ||
                         selected?.setup?.accountHandle ||
@@ -848,9 +857,9 @@ export function Channels() {
               {editing === 'telegram' &&
                 !telegramSetup?.managed &&
                 (telegramStatus.waiting && pairingUrl ? (
-                  <TelegramLink url={pairingUrl} title="Scan to link another Telegram account">
-                    Open the bot from the account you want to use and press <strong>Start</strong>.
-                    It replaces the current account. The code works for 15 minutes.
+                  <TelegramLink url={pairingUrl} title={t('channels.qrLinkAnother')}>
+                    {t('channels.linkAnotherLead')} <strong>Start</strong>.{' '}
+                    {t('channels.linkAnotherTail')}
                   </TelegramLink>
                 ) : (
                   <Button
@@ -884,11 +893,9 @@ export function Channels() {
             <>
               <DialogTitle className="channel-wizard-title">
                 <img src="/logos/telegram.svg" alt="" width={24} height={24} />
-                {telegramStatus.paired ? 'Telegram' : 'Connect Telegram'}
+                {telegramStatus.paired ? 'Telegram' : t('channels.connectTelegram')}
               </DialogTitle>
-              <DialogDescription>
-                Nod replies only in your private chat with the bot, not in groups.
-              </DialogDescription>
+              <DialogDescription>{t('channels.telegramWizardDescription')}</DialogDescription>
               <TelegramSetup
                 setup={telegramSetup}
                 pairingUrl={pairingUrl}
@@ -961,14 +968,14 @@ export function Channels() {
                 <img src="/logos/whatsapp.svg" alt="" width={24} height={24} />
                 <span>WhatsApp</span>
                 <small>
-                  Step {step + 1} of {whatsappSteps.length}
+                  {t('channels.stepOf', { current: step + 1, total: whatsappStepKeys.length })}
                 </small>
               </div>
-              <DialogTitle>{whatsappSteps[step]}</DialogTitle>
+              <DialogTitle>{t(whatsappStepKeys[step])}</DialogTitle>
               <DialogDescription>
-                {step === 0
-                  ? 'Connect in a few small steps. Nod checks your credentials before saving.'
-                  : 'Credentials stay in this secure form, outside the conversation.'}
+                {t(
+                  step === 0 ? 'channels.cloudFirstDescription' : 'channels.cloudLaterDescription',
+                )}
               </DialogDescription>
               {error && <Notice>{error}</Notice>}
               <form onSubmit={(event) => void submit(event)}>
@@ -1057,6 +1064,24 @@ export function Channels() {
                   onNewLink={() => void newTelegramLink()}
                 />
                 <div className="channel-wizard-actions">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => (step ? setStep((value) => value - 1) : close())}
+                  >
+                    {step ? <ArrowLeft size={16} /> : null}
+                    {step ? t('channels.back') : t('channels.cancel')}
+                  </Button>
+                  <Button type="submit" disabled={busy}>
+                    {busy
+                      ? t('channels.verifying')
+                      : step === whatsappStepKeys.length - 1
+                        ? t('channels.verifyAndSave')
+                        : t('channels.continue')}
+                    {!busy && step < whatsappStepKeys.length - 1 && <ArrowRight size={16} />}
+                  </Button>
                   {telegramSetup?.enabled && (
                     <Button
                       variant="ghost"
