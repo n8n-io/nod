@@ -1731,6 +1731,7 @@ export const approvalCases = inParts(
               { label: 'Subject', value: 'Synthetic invoices' },
             ],
             body: 'Synthetic forwarded content.',
+            reason: 'unrequested',
           });
           const click = (approvalId: string) =>
             request('POST', '/api/messages', {
