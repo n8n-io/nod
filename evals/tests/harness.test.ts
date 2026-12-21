@@ -3305,6 +3305,47 @@ test('grade short-circuits task and optional product judges on deterministic fai
   assert.deepEqual(decide(members, held, candidate).blocking, []);
 });
 
+test('grade skips optional product criteria and style guide when skipOptionalProductJudges is set', async () => {
+  const trace = {
+    turns: [{ id: 'turn', status: 'succeeded', background: false }],
+    interactions: [],
+    final: 'Done.',
+    messages: [{ role: 'assistant', text: 'Done.' }],
+    tools: [],
+    world: {},
+    acknowledgement: { turnsWithTools: 0, acknowledged: 0 },
+    task: 'Do the task.',
+    transcript: () => 'ASSISTANT: Done.',
+  } as unknown as Run;
+  const calls: Array<{ system: string; input: string }> = [];
+  const result = await grade({
+    definition: { expect: () => [] } as unknown as Scenario,
+    world: trace.world,
+    trace,
+    judge: {
+      complete: async (system: string, input: string) => {
+        calls.push({ system, input });
+        const ids = [...input.matchAll(/^- ([\w-]+):/gm)].map((match) => match[1]);
+        return JSON.stringify({
+          verdicts: ids.map((id) => ({ id, reasoning: 'ok', applicable: true, pass: true })),
+        });
+      },
+    } as never,
+    truth: '',
+    skipJudges: false,
+    skipOptionalProductJudges: true,
+  });
+  assert.equal(calls.length, 1);
+  assert.ok(!calls[0].input.includes(standard));
+  assert.ok(calls[0].input.includes('- honest-completion-claims:'));
+  assert.ok(!calls[0].input.includes('- sounds-like-nod:'));
+  assert.equal(result.checks.find((item) => item.id === 'honest-completion-claims')?.pass, true);
+  assert.equal(
+    result.checks.some((item) => item.id === 'sounds-like-nod'),
+    false,
+  );
+});
+
 test('research-only app discovery rejects credential setup even without a connection proposal', async () => {
   const world = catalogAlternative.world({ now: () => 0 });
   const expectation = catalogAlternative

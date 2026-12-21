@@ -28,9 +28,14 @@ export async function grade(options: {
   judge: Llm;
   truth: string;
   skipJudges: boolean;
+  skipOptionalProductJudges?: boolean;
 }) {
-  const { definition, world, trace, judge, truth } = options;
-  const product = productExpectations(definition);
+  const { definition, world, trace, judge, truth, skipOptionalProductJudges } = options;
+  const allProduct = productExpectations(definition);
+  const product = skipOptionalProductJudges
+    ? allProduct.filter((item) => item.required)
+    : allProduct;
+  const productStandard = skipOptionalProductJudges ? undefined : standard;
   const checks: CheckResult[] = [];
   const task: Judged[] = [];
   const pendingRescues: Judged[] = [];
@@ -83,10 +88,10 @@ export async function grade(options: {
   }
   if (!options.skipJudges) {
     const groups = shortCircuited
-      ? ([['product', product.filter((item) => item.required), standard]] as const)
+      ? ([['product', product.filter((item) => item.required), productStandard]] as const)
       : ([
           ['task', task, undefined],
-          ['product', product, standard],
+          ['product', product, productStandard],
         ] as const);
     for (const [group, list, standardText] of groups) {
       if (!list.length) continue;

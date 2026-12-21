@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,6 +67,7 @@ export interface RunOptions {
   retries: number;
   canary?: boolean;
   budget?: number;
+  optionalProductRate?: number;
   diagnose: boolean;
   quiet?: boolean;
 }
@@ -249,10 +250,20 @@ async function attemptOnce(options: {
   backgroundModel?: string;
   effort?: ModelEffort;
   judge: string;
+  skipOptionalProductJudges?: boolean;
   source?: string;
   task: { item: (typeof scenarios)[number]; attempt: number };
 }) {
-  const { directory, model, backgroundModel, effort, judge, source, task } = options;
+  const {
+    directory,
+    model,
+    backgroundModel,
+    effort,
+    judge,
+    skipOptionalProductJudges,
+    source,
+    task,
+  } = options;
   const file = join(directory, 'attempts', `${task.item.id}.${task.attempt}.json`);
   const specPath = join(tmpdir(), `nod-eval-${randomUUID()}.json`);
   await writeFile(
@@ -265,6 +276,7 @@ async function attemptOnce(options: {
       ...(backgroundModel ? { backgroundModel } : {}),
       effort,
       judge,
+      ...(skipOptionalProductJudges ? { skipOptionalProductJudges: true } : {}),
     }),
   );
   const child = spawn(
@@ -506,12 +518,25 @@ export async function runSuite(options: RunOptions) {
             stoppedForBudget();
             break;
           }
+          const optionalRate = options.optionalProductRate ?? 1;
+          const skipOptionalProductJudges =
+            optionalRate <= 0
+              ? true
+              : optionalRate >= 1
+                ? false
+                : createHash('sha256')
+                    .update(`optional-product:${label}:${task.item.id}:${task.attempt}`)
+                    .digest()
+                    .readUInt32BE(0) /
+                    0x100000000 >=
+                  optionalRate;
           result = await attemptOnce({
             directory,
             model,
             ...(options.backgroundModel ? { backgroundModel: options.backgroundModel } : {}),
             effort,
             judge,
+            skipOptionalProductJudges,
             source: refSource,
             task,
           });
