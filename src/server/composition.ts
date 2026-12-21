@@ -44,6 +44,7 @@ import {
   analyticsEnabled,
   analyticsEnvironment,
   createAnalytics,
+  exceptionEvent,
   snapshotAnalytics,
   toolEvents,
   type CaptureAnalytics,
@@ -931,10 +932,13 @@ export async function createApplication(
   const diagnostics: {
     log?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
+    exception?: (event: string, error: unknown) => void;
     failure: FailureLogSink;
   } = {
-    failure: (event, error, context) =>
-      diagnostics.failures?.record('failure', { event, error, context }, context),
+    failure: (event, error, context) => {
+      if (error !== undefined && error !== null) diagnostics.exception?.(event, error);
+      return diagnostics.failures?.record('failure', { event, error, context }, context);
+    },
   };
   try {
     return await withFailureLog(diagnostics.failure, () =>
@@ -965,6 +969,7 @@ async function initializeApplication(
   diagnostics: {
     log?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
+    exception?: (event: string, error: unknown) => void;
     failure: FailureLogSink;
   },
 ) {
@@ -994,6 +999,11 @@ async function initializeApplication(
   let observeConnections: ((only?: 'apps' | 'models') => Promise<void>) | undefined;
   let observeChannels: (() => Promise<void>) | undefined;
   const feedbackActivity = createFeedbackActivity('runtime');
+  diagnostics.exception = (event, error) => {
+    try {
+      analytics.capture(ownerId, exceptionEvent(event, error));
+    } catch {}
+  };
   const captureAnalytics: CaptureAnalytics = (event, delivery) => {
     feedbackActivity.record(event.event, 'properties' in event ? event.properties : undefined);
     const activity = parseFeedbackActivity([

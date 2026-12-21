@@ -19,7 +19,7 @@ class AppBoundary extends Component<
     hideOpening();
     recordFeedbackError('render', error);
     desktopRendererReady();
-    captureAnalytics('ui_error', { area: 'application', action: 'render' });
+    captureAnalytics('ui_error', { area: 'application', action: 'render' }, error);
   }
   render() {
     if (this.state.failed)

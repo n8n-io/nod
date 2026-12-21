@@ -392,6 +392,8 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
   },
 };
 
+let exceptions: typeof import('../../shared/analytics-exception') | undefined;
+
 const appOpenRoutes = new Set([
   '/',
   '/onboarding',
@@ -604,7 +606,12 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       : null
     : undefined;
   if (survey === null) return null;
-  if (event.event !== '$pageview' && !allowed && !survey) return null;
+  const exception =
+    event.event === '$exception'
+      ? (exceptions?.pageExceptionFields(event.properties, eventProperties.ui_error) ?? null)
+      : undefined;
+  if (exception === null) return null;
+  if (event.event !== '$pageview' && !allowed && !survey && !exception) return null;
   if (
     (event.event === 'answer_choices_viewed' ||
       event.event === 'answer_choices_selected' ||
@@ -638,7 +645,7 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
   );
   for (const [key, values] of Object.entries(allowed ?? {}))
     if (values.includes(event.properties[key])) properties[key] = event.properties[key];
-  Object.assign(properties, survey);
+  Object.assign(properties, survey, exception);
   const route = analyticsRoute(
     String(event.properties.route ?? lastPage ?? window.location.pathname),
   );
@@ -658,6 +665,7 @@ function sanitizeEvent(event: CaptureResult | null): CaptureResult | null {
       $host: analyticsHost,
       $process_person_profile: false,
       $geoip_disable: true,
+      ...(exception ? { $ip: '0.0.0.0' } : {}),
       delivery: 'sdk',
     },
   };
@@ -896,9 +904,15 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
 
 export function captureAnalytics<Event extends keyof AnalyticsEvents>(
   event: Event,
-  ...args: AnalyticsEvents[Event] extends undefined ? [] : [AnalyticsEvents[Event]]
+  ...args: AnalyticsEvents[Event] extends undefined
+    ? []
+    : Event extends 'ui_error'
+      ? [AnalyticsEvents[Event], error?: unknown]
+      : [AnalyticsEvents[Event]]
 ) {
   captureEvent(event, args[0]);
+  if (event === 'ui_error')
+    captureAnalyticsException(args[0] as AnalyticsEvents['ui_error'], args[1]);
 }
 
 function captureEvent(
@@ -909,6 +923,29 @@ function captureEvent(
     feedbackActivity.record(event, properties);
     sendOrBuffer(event, properties as Record<string, unknown> | undefined);
   } catch {}
+}
+
+export function captureAnalyticsException(
+  source: AnalyticsEvents['ui_error'] | 'window_error' | 'unhandled_rejection',
+  error: unknown,
+) {
+  if (!configuration?.enabled || error === undefined || error === null) return;
+  void import('../../shared/analytics-exception')
+    .then((module) => {
+      exceptions = module;
+      const properties = module.pageException(error, source, `${window.location.origin}/`);
+      if (properties) sendOrBuffer('$exception', properties);
+    })
+    .catch(() => {});
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('error', (event) =>
+    captureAnalyticsException('window_error', event.error),
+  );
+  window.addEventListener('unhandledrejection', (event) =>
+    captureAnalyticsException('unhandled_rejection', event.reason),
+  );
 }
 
 function captureAppOpened(path: string) {
