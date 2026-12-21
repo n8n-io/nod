@@ -42,7 +42,17 @@ import {
 } from '../../shared/models';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { money } from '../lib/money';
-import { backupTarget, kept, laneTarget, modelOf, workUsagePath } from './model-targets';
+import {
+  backupTarget,
+  kept,
+  laneTarget,
+  modelOf,
+  sameModelSelection,
+  workUsagePath,
+} from './model-targets';
+import { routeModel } from '../../shared/models';
+import { schedulesPath } from '../lib/schedule-reconciliation';
+import type { Schedule, Task } from '../../shared/contracts';
 import {
   keyConnection,
   keySettingsReady,
@@ -668,6 +678,57 @@ function ModelChoices() {
   );
 }
 
+function ModelOverrides() {
+  const models = useModels();
+  const schedules = usePageData<Schedule[]>(schedulesPath);
+  const tasks = usePageData<Task[]>('/api/tasks');
+  const data = models.data;
+  if (!data) return null;
+  const rows = [
+    ...(schedules.data ?? [])
+      .filter(
+        (schedule) =>
+          kept(data, schedule.model) &&
+          !sameModelSelection(
+            routeModel(data, 'schedule', { schedule: schedule.model })?.selection,
+            routeModel(data, 'schedule')?.selection,
+          ),
+      )
+      .map((schedule) => ({
+        id: schedule.id,
+        title: schedule.title,
+        kind: 'Schedule',
+        model: schedule.model,
+      })),
+    ...(tasks.data ?? [])
+      .filter(
+        (task) =>
+          Boolean(task.work && kept(data, task.model)) &&
+          !task.closedAt &&
+          !sameModelSelection(
+            task.model,
+            routeModel(data, task.work!, { schedule: task.scheduleModel })?.selection,
+          ),
+      )
+      .map((task) => ({ id: task.id, title: task.title, kind: 'Task', model: task.model })),
+  ];
+  if (!rows.length) return null;
+  return (
+    <section className="model-overrides" aria-labelledby="model-overrides-heading">
+      <div className="model-section-heading">
+        <h3 id="model-overrides-heading">Schedule and task overrides</h3>
+      </div>
+      {rows.map((row) => (
+        <SettingRow key={row.id} label={row.title} description={row.kind}>
+          <span className="model-override-value">
+            {modelOf(data, row.model)?.name ?? 'Model unavailable'}
+          </span>
+        </SettingRow>
+      ))}
+    </section>
+  );
+}
+
 export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean): void } = {}) {
   const models = useModels();
   const keyErrorId = useId();
@@ -805,6 +866,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   return (
     <div className="model-settings">
       {available && <ModelChoices />}
+      {available && <ModelOverrides />}
       <div className="model-section-heading">
         <h3>Providers</h3>
         <Button
