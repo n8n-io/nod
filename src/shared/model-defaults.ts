@@ -66,6 +66,25 @@ export function defaultModel(provider: ModelProvider, models: ModelChoice[], met
   return models[0];
 }
 
+const vettedModelPatterns = [
+  /^claude-(?:fable|opus|sonnet)(?:[-.]|$)/,
+  /^gpt-6(?:\.\d+)?-(?:astra|sol)(?:[-.]|$)/,
+  /^gemini-4-(?:neon|carbon|hydrogen)(?:[-.]|$)/,
+];
+
+function normalizedModelName(modelId: string) {
+  const afterSlash = modelId.trim().toLowerCase().split('/').pop() ?? '';
+  return afterSlash.replace(/^(?:(?:us|eu|ap|global)\.)?(?:anthropic|openai|google)\./, '');
+}
+
+export function isSecurityVettedModel(
+  provider: ModelProvider | undefined,
+  modelId: string | undefined,
+) {
+  if (!provider || !modelId || provider === 'compatible') return false;
+  return vettedModelPatterns.some((pattern) => pattern.test(normalizedModelName(modelId)));
+}
+
 export function defaultEffort(model: ModelChoice): ModelEffort {
   return (
     (['medium', 'high', 'low'] as const).find((effort) => model.efforts.includes(effort)) ??

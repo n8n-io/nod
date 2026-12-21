@@ -120,7 +120,7 @@ export function Notice({
   onDismiss,
 }: {
   children: React.ReactNode;
-  kind?: 'error' | 'info' | 'success';
+  kind?: 'error' | 'warning' | 'info' | 'success';
   onDismiss?(): void;
 }) {
   return (
