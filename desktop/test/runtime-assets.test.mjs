@@ -6987,6 +6987,24 @@ test('Windows database failures name the library Windows cannot load from the im
   assert.match(damagedStartError.message, /\(liblz4\.dll\)/);
   assert.match(damagedStartError.details, /postgres log tail/);
   assert.equal(startupErrorFacts(damagedStartError).library, 'liblz4.dll');
+  await writeFile(join(tools, 'liblz4.dll'), windowsProgram(crt));
+
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    await chmod(join(tools, 'libpq.dll'), 0o000);
+    try {
+      await assert.rejects(windowsDatabaseLibraries(tools, windows), { code: 'EACCES' });
+      const lockedError = await databaseFailure(
+        'NOD_DATABASE_SETUP_FAILED',
+        'Nod could not create its database.',
+        dllCause,
+        options,
+      );
+      assert.equal(lockedError.code, 'NOD_DATABASE_SETUP_FAILED');
+      assert.match(lockedError.message, /0xC0000135/);
+    } finally {
+      await chmod(join(tools, 'libpq.dll'), 0o600);
+    }
+  }
 
   for (const unreadable of [
     { tools: join(tools, 'initdb.exe') },

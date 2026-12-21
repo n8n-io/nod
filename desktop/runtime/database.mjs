@@ -102,11 +102,21 @@ export async function windowsDatabaseLibraries(tools, windows) {
       if (!windows.has(name) && !missing.includes(name)) missing.push(name);
       continue;
     }
+    let bytes;
     try {
-      queue.push(...windowsImports(await readFile(join(tools, file))));
+      bytes = await readFile(join(tools, file));
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        if (!missing.includes(name)) missing.push(name);
+        continue;
+      }
+      throw error;
+    }
+    try {
+      queue.push(...windowsImports(bytes));
       files.push(file);
     } catch {
-      missing.push(name);
+      if (!missing.includes(name)) missing.push(name);
     }
   }
   return { files, missing };
