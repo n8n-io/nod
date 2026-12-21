@@ -4404,11 +4404,11 @@ test(
           await waitFor(settledThread);
           const created: string[] = [];
           const previousObserver = inspectObserver;
+          let activeScheduledPrompt = '';
           const scheduleRuntime = createAgentRuntime({
             agent: {
               open: async (input) => {
                 const sessionAbort = new AbortController();
-                let silentRun: '' | 'empty' | 'auth' | 'limit' = '';
                 let briefingRun = false;
                 return {
                   resumed: false,
@@ -4417,30 +4417,20 @@ test(
                   },
                   dispose() {},
                   async prompt(instruction) {
-                    if (instruction.includes('silent-brief-fixture')) {
-                      silentRun = instruction.includes('follow-up auth')
-                        ? 'auth'
-                        : instruction.includes('follow-up limit')
-                          ? 'limit'
-                          : 'empty';
-                      input.onEvent({ type: 'message_start' });
-                      input.onEvent({ type: 'final', text: '' });
-                      input.onEvent({ type: 'message_end', status: 'succeeded' });
-                      return;
-                    }
-                    if (silentRun && instruction.includes('You ended this scheduled run')) {
-                      const mode = silentRun;
-                      silentRun = '';
-                      if (mode === 'auth') {
-                        input.onEvent({ type: 'message_start' });
-                        input.onEvent({
-                          type: 'error',
-                          message: 'HTTP 401 Unauthorized',
-                          failure: { kind: 'authentication', status: 401 },
-                        });
-                        return;
+                    if (activeScheduledPrompt.startsWith('silent-brief-fixture')) {
+                      if (instruction.includes('You ended this scheduled run')) {
+                        if (activeScheduledPrompt.includes('follow-up auth')) {
+                          input.onEvent({ type: 'message_start' });
+                          input.onEvent({
+                            type: 'error',
+                            message: 'HTTP 401 Unauthorized',
+                            failure: { kind: 'authentication', status: 401 },
+                          });
+                          return;
+                        }
+                        if (activeScheduledPrompt.includes('follow-up limit'))
+                          throw new Error(spendingLimitReached);
                       }
-                      if (mode === 'limit') throw new Error(spendingLimitReached);
                       input.onEvent({ type: 'message_start' });
                       input.onEvent({ type: 'final', text: '' });
                       input.onEvent({ type: 'message_end', status: 'succeeded' });
@@ -4601,6 +4591,7 @@ test(
                   "INSERT INTO tasks(id,owner_id,turn_id,title,done_when,now_text) VALUES($1,$2,$3,'Synthetic brief task','Synthetic result','Working')",
                   [randomUUID(), ownerId, context.turnId],
                 );
+              activeScheduledPrompt = context.prompt;
               return scheduleRuntime.runTurn(context);
             }
             if (context.prompt === 'transient-schedule-retry-fixture') {
