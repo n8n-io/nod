@@ -3069,6 +3069,74 @@ test(
           );
         },
       );
+      await t.test(
+        'declined approval followed by a quiet resume turn reports cancelled unless an earlier outside action ran',
+        async () => {
+          const schedule = await create({ cron: '15 11 * * *' });
+          try {
+            const job = await jobFor(schedule.id);
+            await deliver([job]);
+            const runTurnId = (await runs(schedule.id))[0].turnId;
+            const threadRow = await db.pool.query('SELECT thread_id FROM turns WHERE id=$1', [
+              runTurnId,
+            ]);
+            const threadId = threadRow.rows[0].thread_id as string;
+            const t1 = new Date(Date.now() + 1_000);
+            const t2 = new Date(Date.now() + 2_000);
+            const resumeTurnId = randomUUID();
+            const approvalId = randomUUID();
+            const questionMessageId = randomUUID();
+            await db.pool.query("UPDATE turns SET status='waiting',started_at=$2 WHERE id=$1", [
+              runTurnId,
+              t1,
+            ]);
+            await db.pool.query(
+              "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,'local-development',$2,$3,'assistant','Approve synthetic CRM action?')",
+              [questionMessageId, threadId, runTurnId],
+            );
+            await db.pool.query(
+              "INSERT INTO turns(id,owner_id,thread_id,session_id,parent_turn_id,source,prompt,status,background,created_at,started_at) VALUES($1,'local-development',$2,$3,$3,'resume','Declined; finish quietly.','succeeded',true,$4,$4)",
+              [resumeTurnId, threadId, runTurnId, t2],
+            );
+            await db.pool.query(
+              "INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,status,confirmation_message_id,execution_turn_id) VALUES($1,'local-development',$2,$3,'CONNECTED_MCP_CALL','{}','declined',$4,$5)",
+              [approvalId, threadId, runTurnId, questionMessageId, resumeTurnId],
+            );
+
+            const declinedRun = (await runs(schedule.id))[0];
+            assert.equal(declinedRun.status, 'cancelled');
+            assert.equal(declinedRun.error, 'Action declined by owner.');
+            assert.equal(declinedRun.quiet, false);
+
+            const approvedMessageId = randomUUID();
+            await db.pool.query(
+              "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text) VALUES($1,'local-development',$2,$3,'assistant','Approve earlier synthetic CRM action?')",
+              [approvedMessageId, threadId, runTurnId],
+            );
+            await db.pool.query(
+              "INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,status,confirmation_message_id) VALUES($1,'local-development',$2,$3,'CONNECTED_MCP_CALL','{}','approved',$4)",
+              [randomUUID(), threadId, runTurnId, approvedMessageId],
+            );
+            const approvedThenDeclinedRun = (await runs(schedule.id))[0];
+            assert.equal(approvedThenDeclinedRun.status, 'succeeded');
+            assert.equal(approvedThenDeclinedRun.error, null);
+
+            await db.pool.query('DELETE FROM approvals WHERE confirmation_message_id=$1', [
+              approvedMessageId,
+            ]);
+            await db.pool.query('DELETE FROM messages WHERE id=$1', [approvedMessageId]);
+            await db.pool.query('UPDATE turns SET outside_action_at=$2 WHERE id=$1', [
+              runTurnId,
+              t1,
+            ]);
+            const partialRun = (await runs(schedule.id))[0];
+            assert.equal(partialRun.status, 'succeeded');
+            assert.equal(partialRun.error, null);
+          } finally {
+            await request('DELETE', `/api/schedules/${schedule.id}`);
+          }
+        },
+      );
       await t.test('scheduled cache retention follows the actual recurring cadence', async () => {
         const before = clock;
         try {
@@ -4266,6 +4334,13 @@ test(
       CREATE TABLE turn_events (
         id uuid PRIMARY KEY, turn_id uuid NOT NULL REFERENCES turns(id), type text NOT NULL,
         summary text NOT NULL, detail text, created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE approvals (
+        id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),
+        turn_id uuid NOT NULL REFERENCES turns(id), action text NOT NULL, args jsonb NOT NULL DEFAULT '{}',
+        status text NOT NULL DEFAULT 'pending', confirmation_message_id uuid,
+        execution_turn_id uuid REFERENCES turns(id),
+        created_at timestamptz NOT NULL DEFAULT now()
       );
       CREATE TABLE messages (
         id uuid PRIMARY KEY, owner_id text NOT NULL, thread_id uuid NOT NULL REFERENCES threads(id),

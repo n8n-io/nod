@@ -28,8 +28,10 @@ export type ConnectedApp = Pick<
   | 'accountEmail'
   | 'supportsTriggers'
   | 'triggersEnabled'
+  | 'triggersActive'
   | 'triggerStatus'
   | 'checkedAt'
+  | 'inboxCheckedAt'
 > & { access: Array<'api' | 'http' | 'mcp' | 'browser' | 'cli'> };
 export interface IntegrationFile {
   name: string;

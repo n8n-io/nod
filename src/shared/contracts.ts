@@ -244,6 +244,7 @@ export interface Connection {
   supportsTriggers?: boolean;
   accessPaths?: Array<{ id: string; kind: 'http' | 'mcp' | 'browser' | 'cli'; endpoint: string }>;
   checkedAt?: string;
+  inboxCheckedAt?: string;
   browserUrl?: string;
 }
 export interface AppSetupStatus {

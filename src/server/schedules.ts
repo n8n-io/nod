@@ -55,11 +55,30 @@ const runTurn = `JOIN LATERAL (
   ORDER BY CASE WHEN u.status='running' THEN 0 WHEN u.status='queued' THEN 1
     WHEN ${waitingTurnSql('u')} THEN 2 ELSE 3 END,u.created_at DESC,u.id DESC LIMIT 1
 ) u ON true`;
+const declinedQuietRunSql = `(u.status='succeeded' AND u.error IS NULL AND r.observation IS NULL
+  AND EXISTS (
+    SELECT 1 FROM approvals a JOIN turns at ON at.id=a.turn_id AND at.owner_id=a.owner_id
+    WHERE a.owner_id=r.owner_id AND (at.id=r.turn_id OR at.session_id=r.turn_id) AND a.status='declined'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM turns ot
+    WHERE ot.owner_id=r.owner_id AND (ot.id=r.turn_id OR ot.session_id=r.turn_id) AND ot.outside_action_at IS NOT NULL
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM turns st JOIN messages sm ON sm.turn_id=st.id AND sm.owner_id=st.owner_id
+    WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id) AND sm.role='assistant'
+      AND NOT EXISTS (
+        SELECT 1 FROM approvals ca
+        WHERE ca.confirmation_message_id=sm.id AND ca.owner_id=sm.owner_id AND ca.status='declined'
+      )
+  ))`;
 const runColumns = `r.id,r.schedule_id AS "scheduleId",r.title,r.turn_id AS "turnId",
   r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
-  u.status,u.error,r.observation,r.observed_at AS "observedAt",
+  CASE WHEN ${declinedQuietRunSql} THEN 'cancelled' ELSE u.status END AS status,
+  CASE WHEN ${declinedQuietRunSql} THEN 'Action declined by owner.' ELSE u.error END AS error,
+  r.observation,r.observed_at AS "observedAt",
   m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
-  (u.status='succeeded' AND u.error IS NULL AND r.observation IS NULL AND NOT EXISTS (
+  (u.status='succeeded' AND u.error IS NULL AND r.observation IS NULL AND NOT ${declinedQuietRunSql} AND NOT EXISTS (
     SELECT 1 FROM turns st JOIN messages sm ON sm.turn_id=st.id AND sm.owner_id=st.owner_id
     WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id) AND sm.role='assistant'
   )) AS quiet,
