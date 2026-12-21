@@ -950,22 +950,21 @@ export function Chat({
   );
   const [unreadHistory, setUnreadHistory] = useState<{
     visit: NonNullable<typeof unreadVisit>;
-    messageId: string | null;
+    messageIds: string[];
   } | null>(null);
   const [unreadFailure, setUnreadFailure] = useState<{
     visit: NonNullable<typeof unreadVisit>;
     error: string;
   } | null>(null);
   const [unreadAttempt, setUnreadAttempt] = useState(0);
-  const visitUnreadBoundary =
+  const visitUnreadIds =
     unreadHistory?.visit === unreadVisit
-      ? unreadHistory.messageId
+      ? unreadHistory.messageIds
       : unreadVisit?.cursor &&
           !hasUnreadHistory(unreadVisit.messages, unreadVisit.hasEarlier, unreadVisit.cursor)
-        ? (unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor).values().next().value ??
-          null)
+        ? [...unreadChatMessageIds(unreadVisit.messages, unreadVisit.cursor)]
         : undefined;
-  const unreadPending = !!unreadVisit && visitUnreadBoundary === undefined && !readUnavailable;
+  const unreadPending = !!unreadVisit && visitUnreadIds === undefined && !readUnavailable;
   const unreadError = unreadFailure?.visit === unreadVisit ? unreadFailure.error : '';
   const unreadDivider = useRef<HTMLDivElement>(null);
   const initializedThread = useRef(threadId);
@@ -1117,9 +1116,9 @@ export function Chat({
     [persistedMessages],
   );
   const unreadBoundary =
-    visitUnreadBoundary && unreadVisit?.cursor && hiddenIds.has(visitUnreadBoundary)
-      ? (unreadChatMessageIds(persistedMessages, unreadVisit.cursor).values().next().value ?? null)
-      : visitUnreadBoundary;
+    visitUnreadIds === undefined
+      ? undefined
+      : (visitUnreadIds.find((id) => !hiddenIds.has(id) && persistedIds.has(id)) ?? null);
   const targetValidation = useRef({
     capped: hiddenCount > (state.hiddenMessageIds?.length ?? 0),
     persistedIds,
@@ -1480,15 +1479,16 @@ export function Chat({
     wasForeground.current = foreground;
     if (!returned || !unreadVisit || unreadPositioned.current !== unreadVisit || !readCursor)
       return;
-    const first = unreadChatMessageIds(persistedMessages, readCursor).values().next().value;
+    const unreadIds = [...unreadChatMessageIds(persistedMessages, readCursor)];
+    const first = unreadIds[0];
     if (!first) return;
     readHeld.current = unreadVisit;
     if (
-      visitUnreadBoundary !== first &&
+      unreadBoundary !== first &&
       !hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)
     ) {
       lineAnchor.current = stickToBottom.current ? null : scrollPosition(scroll.current);
-      setUnreadHistory({ visit: unreadVisit, messageId: first });
+      setUnreadHistory({ visit: unreadVisit, messageIds: unreadIds });
     }
   }, [foreground]);
   useLayoutEffect(() => {
@@ -1498,7 +1498,7 @@ export function Chat({
     if (!position || !element) return;
     restoreScrollPosition(element, position);
     updateAway();
-  }, [visitUnreadBoundary]);
+  }, [unreadBoundary]);
   useLayoutEffect(() => {
     if (!foreground) return;
     if (unreadVisit && (readUnavailable || unreadPositioned.current === 'target')) {
@@ -2447,10 +2447,11 @@ export function Chat({
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
     const epoch = historyEpoch;
+    const cursor = unreadVisit.cursor;
     void loadUnreadChatBoundary(
       unreadVisit.messages,
       unreadVisit.hasEarlier,
-      unreadVisit.cursor,
+      cursor,
       (before, signal) => {
         const query = new URLSearchParams({
           threadId,
@@ -2485,7 +2486,10 @@ export function Chat({
                     : undefined,
             };
           });
-          setUnreadHistory({ visit: unreadVisit, messageId: result.messageId });
+          setUnreadHistory({
+            visit: unreadVisit,
+            messageIds: [...unreadChatMessageIds(result.messages, cursor)],
+          });
         });
       })
       .catch((cause) => {
@@ -2616,12 +2620,19 @@ export function Chat({
     requestAnimationFrame(reportRead);
   }
   function readingKey(event: ReactKeyboardEvent) {
-    return (
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !['Alt', 'Control', 'Meta', 'Shift', 'Tab', 'Escape'].includes(event.key)
-    );
+    return [
+      'ArrowDown',
+      'ArrowUp',
+      'ArrowLeft',
+      'ArrowRight',
+      'PageDown',
+      'PageUp',
+      'Home',
+      'End',
+      ' ',
+      'Spacebar',
+      'Enter',
+    ].includes(event.key);
   }
   function cancelReturn() {
     returning.current = false;

@@ -9949,6 +9949,72 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           assert.ok(reads > held, 'Expected a click after refocus to mark the chat read');
           await render();
         }
+
+        for (const [index, eventInit] of [
+          [12, { key: 'ArrowDown', metaKey: true }],
+          [13, { key: 'End', ctrlKey: true }],
+          [14, { key: 'PageDown' }],
+        ]) {
+          held = reads;
+          await away(message(index), message(index).id);
+          assert.equal(reads, held);
+          for (const ignored of [
+            { key: 'c', ctrlKey: true },
+            { key: 'Tab', metaKey: true },
+          ]) {
+            await act(async () => scroll.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...ignored })));
+          }
+          await wait();
+          assert.equal(reads, held, 'Expected non-reading shortcuts to keep background replies unread');
+          await act(async () => scroll.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...eventInit })));
+          await wait();
+          assert.ok(reads > held, 'Expected scroll key ' + eventInit.key + ' after refocus to mark the chat read');
+          await render();
+        }
+
+        visible = false;
+        await render();
+        const firstVisitUnread = message(15);
+        const secondVisitUnread = message(16);
+        state = { ...state, messages: [...state.messages, firstVisitUnread, secondVisitUnread] };
+        visible = true;
+        await render();
+        await wait();
+        assert.equal(firstUnread(), firstVisitUnread.id);
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await render();
+
+        state = {
+          ...state,
+          hiddenMessageCount: state.hiddenMessageCount + 1,
+          hiddenMessageIds: [...state.hiddenMessageIds, firstVisitUnread.id],
+        };
+        await render();
+        await wait();
+        assert.equal(
+          firstUnread(),
+          secondVisitUnread.id,
+          'Expected hiding the boundary to move to the next unread message from the visit',
+        );
+
+        state = {
+          ...state,
+          hiddenMessageCount: state.hiddenMessageCount + 1,
+          hiddenMessageIds: [...state.hiddenMessageIds, secondVisitUnread.id],
+        };
+        await render();
+        await wait();
+        assert.equal(firstUnread(), null);
+
+        state = { ...state, messages: [...state.messages, message(17)] };
+        await render();
+        await wait();
+        assert.equal(
+          firstUnread(),
+          null,
+          'Expected hiding the unread boundary not to move the divider to new live replies',
+        );
       } finally {
         await act(async () => root.unmount());
         dom.window.close();
