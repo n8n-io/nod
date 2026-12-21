@@ -978,6 +978,8 @@
       "point4Title": "Vous gardez le contrôle",
       "privacyPolicy": "Politique de confidentialité",
       "terms": "Conditions d’utilisation",
+      "termsLine": "En cliquant sur {action}, vous acceptez les <0>Conditions d’utilisation de Nod</0>. Notre <1>Politique de confidentialité</1> explique comment Nod utilise vos données.",
+      "usageKeep": "Merci de laisser les données d’utilisation activées pour que l’équipe de Nod voie où je bloque."
       "termsLine": "En cliquant sur {action}, vous acceptez les <0>Conditions d’utilisation de Nod</0>. Notre <1>Politique de confidentialité</1> explique <2>comment Nod utilise vos données</2>."
     }
   },

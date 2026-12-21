@@ -82,6 +82,44 @@ export function Welcome({
             </li>
           ))}
         </ul>
+        {usageShared && (
+          <p className="ob-welcome-usage">
+            {t('onboarding.welcome.usageKeep')}
+            <br />
+            <DataSharing className="ob-link" usage traces={traces?.enabled} />
+          </p>
+        )}
+        <div className="ob-welcome-start">
+          <p className="ob-welcome-terms">
+            <IcuTrans
+              i18nKey="onboarding.welcome.termsLine"
+              t={t}
+              values={{ action: actionLabel }}
+              defaultTranslation="By clicking {action}, you agree to the <0>Nod Terms of Use</0>. Our <1>Privacy Policy</1> explains how Nod uses data."
+              content={[
+                {
+                  type: 'a',
+                  props: {
+                    className: 'ob-link',
+                    href: legalLinks.terms,
+                    target: '_blank',
+                    rel: 'noreferrer',
+                  },
+                },
+                {
+                  type: 'a',
+                  props: {
+                    className: 'ob-link',
+                    href: legalLinks.privacy,
+                    target: '_blank',
+                    rel: 'noreferrer',
+                  },
+                },
+              ]}
+            />
+          </p>
+          <Button onClick={onNext}>{actionLabel}</Button>
+        </div>
         <Button onClick={onNext}>{actionLabel}</Button>
       </div>
       {note && <WelcomeNote actionLabel={actionLabel} />}
