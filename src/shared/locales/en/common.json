@@ -253,6 +253,11 @@
     "repeats": "Repeats",
     "replyChanged": "The reply changed while sending. Try again.",
     "replyUnavailable": "The reply is unavailable in this conversation.",
+    "resetBody": "Starts an empty chat and forgets every memory note and learned skill.",
+    "resetBody2": "Running work stops. Past tasks, files, connected accounts, schedules and settings stay. Dev mode only.",
+    "resetTitle": "Reset chat?",
+    "resetTooltip": "Reset chat",
+    "resetting": "Resetting…",
     "restart": "Restart chat",
     "restarted": "Chat restarted. Send your request again.",
     "restarting": "Restarting…",
@@ -329,7 +334,33 @@
     "waitingToUploadFile": "Waiting to upload {name}",
     "writeTo": "Message {name}"
   },
+  "computer": {
+    "chooseFolder": "Choose folder",
+    "chooseRuntime": "Choose Runtime pack",
+    "computerAria": "Private computer",
+    "installWsl": "Install WSL",
+    "keepWorking": "Chat, your apps and schedules keep working.",
+    "resetComputer": "Reset private computer…",
+    "unavailableTitle": "Nod's browser and workspace aren't available"
+  },
   "copy": "Copy",
+  "desktopUpdate": {
+    "changesAria": "Nod {version} changes",
+    "clickRestart": "Click to restart now ·",
+    "dismiss": "Dismiss",
+    "downloadManually": "Download manually",
+    "downloading": "Downloading…",
+    "failChecking": "Nod could not check for updates",
+    "failDownloading": "Nod could not download the update",
+    "failPreparing": "Nod could not prepare the update",
+    "failRestart": "Nod could not restart to update",
+    "preparing": "Preparing…",
+    "readyTitle": "Nod {version} is ready",
+    "releaseNotes": "Release notes",
+    "restartToUpdate": "Restart to update",
+    "restarting": "Restarting…",
+    "updateNote": "Nod will update when you quit, or click to restart now."
+  },
   "edit": "Edit",
   "emoji": {
     "categories": {
@@ -545,6 +576,20 @@
     "showInFolder": "Show in folder",
     "useInMessage": "Use {name} in message"
   },
+  "format": {
+    "bold": "Bold",
+    "bulletList": "Bulleted list",
+    "formattingAria": "Text formatting",
+    "heading1": "Heading 1",
+    "heading2": "Heading 2",
+    "heading3": "Heading 3",
+    "italic": "Italic",
+    "link": "Link",
+    "orderedList": "Numbered list",
+    "paragraph": "Text",
+    "textStyle": "Text style",
+    "underline": "Underline"
+  },
   "goTo": "Go to {name}",
   "liveLine": {
     "gotMessage": "Got your message. I’ll read it after this step.",
@@ -648,6 +693,8 @@
   "noCommands": "No commands found.",
   "noMessagesFound": "No matching messages",
   "nodHome": "Nod home",
+  "notNow": "Not now",
+  "ok": "OK",
   "onboarding": {
     "about": {
       "clearOther": "Clear something else",
@@ -901,6 +948,7 @@
     "show": "Show {name}",
     "viewAria": "Location view"
   },
+  "pleaseWait": "Please wait…",
   "prepared": {
     "dismissed": "You dismissed this matter.",
     "lastUpdated": "Last updated",
@@ -1010,6 +1058,14 @@
   "showAll": "Show all {count}",
   "sidebar": "Sidebar",
   "skipToContent": "Skip to content",
+  "sleep": {
+    "cantRunBody": "Nod can’t run them while it’s asleep or off.",
+    "keepAwakeBody": "Nod keeps it awake while it’s plugged in, but can’t run them while it’s asleep or off.",
+    "offerBody": "Nod can’t run them while it’s asleep or off. Let Nod open at login and keep this computer awake when plugged in?",
+    "schedulesAria": "Schedules",
+    "title": "Schedules run on this computer",
+    "turnOn": "Turn on"
+  },
   "sticker": {
     "failed": "Sticker preview unavailable",
     "loading": "Sticker",

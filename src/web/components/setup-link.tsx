@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { Tooltip } from '../ui/tooltip';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -301,14 +302,14 @@ export function SetupActions({
     try {
       if (popup) {
         popup.opener = null;
-        popup.document.title = 'Connect to Nod';
-        popup.document.body.textContent = 'Preparing secure sign-in…';
+        popup.document.title = i18n.t('settings:apps.connectToNod');
+        popup.document.body.textContent = i18n.t('settings:apps.preparingSignIn');
       }
     } catch {}
     const previous = apps.get(href);
     setSignIn({
       service: previous?.slug ?? '',
-      name: previous?.name ?? 'app',
+      name: previous?.name ?? i18n.t('settings:apps.appFallback'),
       logoUrl: previous?.logoUrl,
       url: href,
       opened: opened.current.has(href),
@@ -336,7 +337,7 @@ export function SetupActions({
         }
         const app = result.apps.get(href);
         if (!app || app.available === false) {
-          fail(app?.error ?? 'This sign-in link is no longer available. Ask Nod to connect again.');
+          fail(app?.error ?? i18n.t('settings:apps.linkUnavailable'));
           return;
         }
         if (app.pairingConfirmed === true) {
@@ -350,7 +351,7 @@ export function SetupActions({
         if (!current()) return;
       }
       if (Date.now() >= deadline) {
-        fail('The sign-in link expired. Ask Nod to connect again.');
+        fail(i18n.t('settings:apps.linkExpired'));
         return;
       }
       timer.current = window.setTimeout(() => void check(), 5000);
@@ -367,7 +368,7 @@ export function SetupActions({
       const app = result.apps.get(href);
       if (!app || app.available === false) {
         popup?.close();
-        fail(app?.error ?? 'This sign-in link could not be opened. Ask Nod to connect again.');
+        fail(app?.error ?? i18n.t('settings:apps.linkNotOpened'));
         return;
       }
       const pairingConfirmed = app.pairingConfirmed === true;
@@ -430,7 +431,7 @@ export function SetupActions({
     } catch {
       popup?.close();
       if (!current()) return;
-      fail('This sign-in link could not be opened. Ask Nod to connect again.');
+      fail(i18n.t('settings:apps.linkNotOpened'));
     }
   }
   const pending = actions.filter(

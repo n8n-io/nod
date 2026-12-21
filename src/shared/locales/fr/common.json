@@ -253,6 +253,11 @@
     "repeats": "Répété",
     "replyChanged": "La réponse a changé pendant l’envoi. Réessayez.",
     "replyUnavailable": "La réponse n’est pas disponible dans cette conversation.",
+    "resetBody": "Démarre une discussion vide et oublie chaque note de mémoire et compétence apprise.",
+    "resetBody2": "Le travail en cours s’arrête. Les tâches passées, fichiers, comptes connectés, planifications et réglages restent. Mode développeur uniquement.",
+    "resetTitle": "Réinitialiser la discussion ?",
+    "resetTooltip": "Réinitialiser la discussion",
+    "resetting": "Réinitialisation…",
     "restart": "Redémarrer la conversation",
     "restarted": "Conversation redémarrée. Renvoyez votre demande.",
     "restarting": "Redémarrage…",
@@ -329,7 +334,33 @@
     "waitingToUploadFile": "En attente d’envoi : {name}",
     "writeTo": "Écrire à {name}"
   },
+  "computer": {
+    "chooseFolder": "Choisir un dossier",
+    "chooseRuntime": "Choisir le pack Runtime",
+    "computerAria": "Ordinateur privé",
+    "installWsl": "Installer WSL",
+    "keepWorking": "La discussion, vos applications et vos planifications continuent de fonctionner.",
+    "resetComputer": "Réinitialiser l’ordinateur privé…",
+    "unavailableTitle": "Le navigateur et l’espace de travail de Nod ne sont pas disponibles"
+  },
   "copy": "Copier",
+  "desktopUpdate": {
+    "changesAria": "Nouveautés de Nod {version}",
+    "clickRestart": "Cliquez pour redémarrer maintenant ·",
+    "dismiss": "Ignorer",
+    "downloadManually": "Télécharger manuellement",
+    "downloading": "Téléchargement…",
+    "failChecking": "Nod n’a pas pu vérifier les mises à jour",
+    "failDownloading": "Nod n’a pas pu télécharger la mise à jour",
+    "failPreparing": "Nod n’a pas pu préparer la mise à jour",
+    "failRestart": "Nod n’a pas pu redémarrer pour la mise à jour",
+    "preparing": "Préparation…",
+    "readyTitle": "Nod {version} est prête",
+    "releaseNotes": "Notes de version",
+    "restartToUpdate": "Redémarrer pour mettre à jour",
+    "restarting": "Redémarrage…",
+    "updateNote": "Nod se mettra à jour à la fermeture, ou cliquez pour redémarrer maintenant."
+  },
   "edit": "Modifier",
   "emoji": {
     "categories": {
@@ -545,6 +576,20 @@
     "showInFolder": "Afficher dans le dossier",
     "useInMessage": "Utiliser {name} dans le message"
   },
+  "format": {
+    "bold": "Gras",
+    "bulletList": "Liste à puces",
+    "formattingAria": "Mise en forme du texte",
+    "heading1": "Titre 1",
+    "heading2": "Titre 2",
+    "heading3": "Titre 3",
+    "italic": "Italique",
+    "link": "Lien",
+    "orderedList": "Liste numérotée",
+    "paragraph": "Texte",
+    "textStyle": "Style de texte",
+    "underline": "Souligné"
+  },
   "goTo": "Aller à {name}",
   "liveLine": {
     "gotMessage": "Message reçu. Je le lirai après cette étape.",
@@ -648,6 +693,8 @@
   "noCommands": "Aucune commande trouvée.",
   "noMessagesFound": "Aucun message correspondant",
   "nodHome": "Accueil Nod",
+  "notNow": "Pas maintenant",
+  "ok": "OK",
   "onboarding": {
     "about": {
       "clearOther": "Effacer « Autre chose »",
@@ -901,6 +948,7 @@
     "show": "Afficher {name}",
     "viewAria": "Vue des emplacements"
   },
+  "pleaseWait": "Veuillez patienter…",
   "prepared": {
     "dismissed": "Vous avez écarté ce sujet.",
     "lastUpdated": "Dernière mise à jour",
@@ -1010,6 +1058,14 @@
   "showAll": "Tout afficher ({count})",
   "sidebar": "Barre latérale",
   "skipToContent": "Aller au contenu",
+  "sleep": {
+    "cantRunBody": "Nod ne peut pas les exécuter quand l’ordinateur est endormi ou éteint.",
+    "keepAwakeBody": "Nod garde l’ordinateur éveillé quand il est branché, mais ne peut pas les exécuter quand il est endormi ou éteint.",
+    "offerBody": "Nod ne peut pas les exécuter quand il est endormi ou éteint. Autorisez Nod à s’ouvrir à la session et à garder cet ordinateur éveillé quand il est branché ?",
+    "schedulesAria": "Planifications",
+    "title": "Les planifications s’exécutent sur cet ordinateur",
+    "turnOn": "Activer"
+  },
   "sticker": {
     "failed": "Aperçu du sticker indisponible",
     "loading": "Sticker",
