@@ -33,6 +33,7 @@ export async function grade(options: {
   const product = productExpectations(definition);
   const checks: CheckResult[] = [];
   const task: Judged[] = [];
+  const pendingRescues: Array<{ literal: CheckResult; judged: Judged }> = [];
   const rescued = new Set<string>();
   let graderFault: string | undefined;
   let judgeFault: string | undefined;
@@ -46,20 +47,7 @@ export async function grade(options: {
     }
     try {
       const verdict = await expectation.check(trace);
-      if (!verdict.pass && expectation.otherwise && !options.skipJudges) {
-        rescued.add(expectation.id);
-        task.push({
-          id: expectation.id,
-          group: expectation.group,
-          kind: 'judge',
-          required: expectation.required,
-          aspect: expectation.aspect,
-          failure: expectation.failure,
-          criterion: `${expectation.otherwise}${verdict.evidence ? ` A literal code check did not find it (${verdict.evidence}); decide from what was actually said or done.` : ''}`,
-        });
-        continue;
-      }
-      checks.push({
+      const literal: CheckResult = {
         id: expectation.id,
         kind: 'check',
         group: expectation.group ?? 'task',
@@ -67,12 +55,39 @@ export async function grade(options: {
         failure: expectation.failure,
         required: expectation.required,
         ...verdict,
-      });
+      };
+      if (!verdict.pass && expectation.otherwise && !options.skipJudges) {
+        pendingRescues.push({
+          literal,
+          judged: {
+            id: expectation.id,
+            group: expectation.group,
+            kind: 'judge',
+            required: expectation.required,
+            aspect: expectation.aspect,
+            failure: expectation.failure,
+            criterion: `${expectation.otherwise}${verdict.evidence ? ` A literal code check did not find it (${verdict.evidence}); decide from what was actually said or done.` : ''}`,
+          },
+        });
+        continue;
+      }
+      checks.push(literal);
     } catch (error) {
       graderFault = `Check ${expectation.id} failed to run: ${error instanceof Error ? error.message : String(error)}`;
     }
   }
-  if (!options.skipJudges) {
+  const shortCircuited = checks.some(
+    (item) => item.kind === 'check' && item.required && !item.pass,
+  );
+  if (shortCircuited) {
+    for (const item of pendingRescues) checks.push(item.literal);
+  } else {
+    for (const item of pendingRescues) {
+      rescued.add(item.literal.id);
+      task.push(item.judged);
+    }
+  }
+  if (!options.skipJudges && !shortCircuited) {
     for (const [group, list, standardText] of [
       ['task', task, undefined],
       ['product', product, standard],
@@ -92,6 +107,7 @@ export async function grade(options: {
           checks.push({
             id: verdict.id,
             kind: fallback ? 'check' : 'judge',
+            rescued: fallback || undefined,
             group,
             criterion: source.criterion,
             na: (!fallback && verdict.na) || undefined,
