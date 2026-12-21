@@ -14,7 +14,21 @@ import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import { Ellipsis, LayoutGrid, List, ListSort, Trash2 } from '../ui/icons';
+import {
+  Ellipsis,
+  File,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  LayoutGrid,
+  List,
+  ListSort,
+  Presentation,
+  Search,
+  Trash2,
+  type IconComponent,
+} from '../ui/icons';
 import { PageHeader } from '../components/page-title';
 import {
   AlertDialog,
@@ -45,6 +59,23 @@ const typeLabels: Record<ArtifactType, string> = {
   images: 'Images',
   files: 'Files',
 };
+const typeIcons: Record<ArtifactType, IconComponent> = {
+  docs: FileText,
+  slides: Presentation,
+  data: FileSpreadsheet,
+  images: FileImage,
+  files: File,
+};
+
+function EmptyState({ icon: Icon, children }: { icon: IconComponent; children: string }) {
+  return (
+    <div className="artifacts-empty">
+      <Icon size={32} />
+      <p>{children}</p>
+    </div>
+  );
+}
+
 const sortLabels: Record<ArtifactSort, string> = {
   newest: 'Newest first',
   oldest: 'Oldest first',
@@ -393,14 +424,16 @@ export function Artifacts({
               <div role="status">
                 <Loading label="Loading artifacts" />
               </div>
-            ) : !shown.length && (search || type) ? (
-              <p className="artifacts-no-results">
-                {search ? `Nothing matches “${search}”.` : `Nothing in ${typeLabels[type!]} yet.`}
-              </p>
+            ) : !shown.length && search ? (
+              <EmptyState icon={Search}>{`Nothing matches “${search}”.`}</EmptyState>
+            ) : !shown.length && type ? (
+              <EmptyState
+                icon={typeIcons[type]}
+              >{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
             ) : !shown.length ? (
-              <p className="artifacts-no-results">
+              <EmptyState icon={Folder}>
                 No artifacts yet. Every file Nod shares is kept here, with every version.
-              </p>
+              </EmptyState>
             ) : (
               <>
                 <ArtifactCards
