@@ -95,6 +95,7 @@ export interface RunManifest {
   scenarioIds?: string[];
   shard?: { index: number; total: number; scenarioIds: string[] };
   k: number;
+  optionalProductRate?: number;
   provenance: Record<string, string>;
 }
 
