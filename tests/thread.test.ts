@@ -4404,11 +4404,12 @@ test(
           await waitFor(settledThread);
           const created: string[] = [];
           const previousObserver = inspectObserver;
-          let activeScheduledPrompt = '';
+          const scheduledPrompts = new Map<string, string>();
           const scheduleRuntime = createAgentRuntime({
             agent: {
               open: async (input) => {
                 const sessionAbort = new AbortController();
+                const turnPrompt = scheduledPrompts.get(input.turnId) ?? '';
                 let briefingRun = false;
                 return {
                   resumed: false,
@@ -4417,9 +4418,9 @@ test(
                   },
                   dispose() {},
                   async prompt(instruction) {
-                    if (activeScheduledPrompt.startsWith('silent-brief-fixture')) {
+                    if (turnPrompt.startsWith('silent-brief-fixture')) {
                       if (instruction.includes('You ended this scheduled run')) {
-                        if (activeScheduledPrompt.includes('follow-up auth')) {
+                        if (turnPrompt.includes('follow-up auth')) {
                           input.onEvent({ type: 'message_start' });
                           input.onEvent({
                             type: 'error',
@@ -4428,7 +4429,7 @@ test(
                           });
                           return;
                         }
-                        if (activeScheduledPrompt.includes('follow-up limit'))
+                        if (turnPrompt.includes('follow-up limit'))
                           throw new Error(spendingLimitReached);
                       }
                       input.onEvent({ type: 'message_start' });
@@ -4591,8 +4592,12 @@ test(
                   "INSERT INTO tasks(id,owner_id,turn_id,title,done_when,now_text) VALUES($1,$2,$3,'Synthetic brief task','Synthetic result','Working')",
                   [randomUUID(), ownerId, context.turnId],
                 );
-              activeScheduledPrompt = context.prompt;
-              return scheduleRuntime.runTurn(context);
+              scheduledPrompts.set(context.turnId, context.prompt);
+              try {
+                return await scheduleRuntime.runTurn(context);
+              } finally {
+                scheduledPrompts.delete(context.turnId);
+              }
             }
             if (context.prompt === 'transient-schedule-retry-fixture') {
               transientAttempts++;
