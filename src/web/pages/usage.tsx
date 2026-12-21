@@ -57,14 +57,14 @@ import './usage.css';
 import '../components/vault-details.css';
 
 const day = 86_400_000;
-const sources: Record<TrustSource, { icon: typeof Zap; label: string }> = {
-  chat: { icon: MessageCircle, label: '' },
-  task: { icon: MessageCircle, label: 'Task' },
-  started: { icon: ScanSearch, label: 'Task Nod started' },
-  schedule: { icon: CalendarClock, label: 'Schedule' },
-  event: { icon: Zap, label: '' },
-  check: { icon: ScanSearch, label: 'Activity check' },
-  resume: { icon: Undo2, label: '' },
+const sources: Record<TrustSource, { icon: typeof Zap; labelKey: string | null }> = {
+  chat: { icon: MessageCircle, labelKey: null },
+  task: { icon: MessageCircle, labelKey: 'usage.sourceTask' },
+  started: { icon: ScanSearch, labelKey: 'usage.sourceStarted' },
+  schedule: { icon: CalendarClock, labelKey: 'usage.sourceSchedule' },
+  event: { icon: Zap, labelKey: null },
+  check: { icon: ScanSearch, labelKey: 'usage.sourceCheck' },
+  resume: { icon: Undo2, labelKey: null },
 };
 
 function date(ms: number, format: DateFormat, month: 'long' | 'short' = 'long') {
@@ -87,6 +87,7 @@ const centsFormat = new Intl.NumberFormat('en-US', {
 const cents = (value: number) => Number(centsFormat.format(value));
 
 function SpendingBar({ month, limit }: { month: TrustView['month']; limit: number | undefined }) {
+  const { t: tSettings } = useTranslation('settings');
   const total = Math.max(month.spentUsd, limit ?? 0);
   const requestsUsd =
     cents(cents(month.spentUsd) - cents(month.proactiveUsd)) ||
@@ -97,7 +98,7 @@ function SpendingBar({ month, limit }: { month: TrustView['month']; limit: numbe
       label: 'Your requests and schedules',
       usd: Math.max(requestsUsd, 0),
     },
-    { kind: 'proactive', label: 'Proactive work', usd: month.proactiveUsd },
+    { kind: 'proactive', label: tSettings('preparation.label'), usd: month.proactiveUsd },
   ];
   return (
     <>
@@ -122,6 +123,7 @@ function SpendingBar({ month, limit }: { month: TrustView['month']; limit: numbe
 }
 
 function Month({ view, children }: { view: TrustView; children: ReactNode }) {
+  const { t } = useTranslation('common');
   const { month, limit } = view;
   const id = useId();
   const format = useMonthFormat(month);
@@ -142,8 +144,10 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
       : undefined;
   const notes = [
     month.planUsd > 0
-      ? `Your ChatGPT plan covered about ${money(month.planUsd)}${month.spentUsd > 0 ? ' more' : ''} at API prices.`
-      : month.planUsage && 'Plan usage this month is separate from API spending.',
+      ? t(month.spentUsd > 0 ? 'usage.planCoveredMore' : 'usage.planCovered', {
+          cost: money(month.planUsd),
+        })
+      : month.planUsage && t('usage.planUsageSeparate'),
     month.unpriced &&
       'Doesn’t include usage Nod can’t price. Your provider may still charge for it.',
   ].filter((note): note is string => Boolean(note));
@@ -158,7 +162,7 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
         <div className="usage-summary">
           <p className="usage-total">
             <strong>{money(month.spentUsd)}</strong>{' '}
-            {limit ? `of ${money(limit.monthlyUsd)}` : 'spent'}
+            {limit ? `${t('usage.ofWord')} ${money(limit.monthlyUsd)}` : 'spent'}
           </p>
           {month.spentUsd > 0 && (
             <p className={crossing ? 'usage-forecast is-over' : 'usage-forecast'}>
@@ -202,6 +206,7 @@ function LimitForm({
   onSaved(): Promise<unknown>;
   onClose(): void;
 }) {
+  const { t } = useTranslation('common');
   const [draft, setDraft] = useState(saved);
   const [error, setError] = useState('');
   async function save(value: number | null) {
@@ -219,7 +224,7 @@ function LimitForm({
     }
   }
   function submit() {
-    if (draft === null || draft < 1) setError('Enter an amount of at least $1.');
+    if (draft === null || draft < 1) setError(t('usage.limitMin'));
     else void save(draft);
   }
   return (
@@ -264,10 +269,10 @@ function LimitForm({
             </Button>
           )}
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('cancel')}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
@@ -320,6 +325,8 @@ function UsageOverview({
   onSaved(): Promise<unknown>;
   onHistory(): void;
 }) {
+  const { t } = useTranslation('common');
+  const { t: tSettings } = useTranslation('settings');
   const { month, limit, preparation } = view;
   const id = useId();
   const format = useMonthFormat(month);
@@ -335,8 +342,8 @@ function UsageOverview({
       {limit?.reached && (
         <Notice kind="info">
           {plan
-            ? 'An existing API spending limit is pausing new requests. You can review it with an API model selected.'
-            : `Limit reached. New chat and background requests pause until ${resets}. Running turns can finish. Raise your limit to resume.`}
+            ? t('usage.planLimitNotice')
+            : t('usage.limitReached', { when: resets })}
         </Notice>
       )}
       {plan ? (
@@ -354,7 +361,7 @@ function UsageOverview({
             <LimitRow
               limit={{
                 setting: 'monthlyUsd',
-                label: 'Monthly limit',
+                label: t('usage.monthlyLimitLabel'),
                 description: `Covers all paid usage. New requests pause at this limit until ${resets}.`,
                 saved: limit?.monthlyUsd ?? null,
                 optional: true,
@@ -366,7 +373,7 @@ function UsageOverview({
             <LimitRow
               limit={{
                 setting: 'preparationUsd',
-                label: 'Proactive work',
+                label: tSettings('preparation.label'),
                 description: [
                   'Covers checking your email and apps for changes and preparing useful work before you ask.',
                   !plan && limit && 'Part of your monthly limit.',
@@ -377,7 +384,7 @@ function UsageOverview({
                     : preparation.reached &&
                       `Some work is paused until ${resets} because it doesn’t fit what’s left.`,
                   preparation.reservedUsd &&
-                    `${money(preparation.reservedUsd)} is held for requests without a final cost.`,
+                    t('usage.prepHeld', { cost: money(preparation.reservedUsd) }),
                 ]
                   .filter(Boolean)
                   .join(' '),
@@ -439,6 +446,7 @@ function TrustLog({
   showCosts: boolean;
   format: DateFormat;
 }) {
+  const { t } = useTranslation('common');
   const path = `/api/trust/entries/${entry.id}/steps`;
   const first = usePageData<StepPage>(path);
   const total = first.data?.total ?? 0;
@@ -521,9 +529,9 @@ function TrustLog({
       {first.error ? (
         <Notice>{first.error}</Notice>
       ) : !first.data ? (
-        <Loading label="Opening the log…" />
+        <Loading label={t('usage.openingLog')} />
       ) : !total ? (
-        <p className="statement-empty">No steps were recorded for this request.</p>
+        <p className="statement-empty">{t('usage.noSteps')}</p>
       ) : (
         <ol ref={list} className="usage-log-rows" style={{ height: total * stepHeight }}>
           {Array.from(
@@ -549,7 +557,7 @@ function TrustLog({
                       onCommand={setCommandId}
                     />
                   ) : (
-                    <span className="usage-log-pending" aria-label="Loading" />
+                    <span className="usage-log-pending" aria-label={t('loading')} />
                   )}
                 </li>
               );
@@ -561,7 +569,7 @@ function TrustLog({
         <Notice>
           {error}{' '}
           <button type="button" onClick={() => setError('')}>
-            Try again
+            {t('tryAgain')}
           </button>
         </Notice>
       )}
@@ -575,7 +583,7 @@ function TrustLog({
             )
           }
         >
-          Show in chat
+          {t('usage.showInChat')}
         </button>
       )}
       {commandId && <WorkspaceCommandDialog id={commandId} onClose={() => setCommandId(null)} />}
@@ -592,7 +600,8 @@ function TrustRow({
   showCosts: boolean;
   format: DateFormat;
 }) {
-  const { icon: Icon, label } = sources[entry.source];
+  const { t } = useTranslation('common');
+  const { icon: Icon, labelKey } = sources[entry.source];
   const changes = [
     ...new Set(entry.actions.filter((action) => !action.read).map((action) => action.label)),
   ];
@@ -603,7 +612,11 @@ function TrustRow({
         <span className="vault-use-text">
           <b>{entry.title}</b>
           <span className={entry.error ? 'is-error' : undefined}>
-            {[formatTime(entry.at, format), label, entry.error ?? changes.join(', ')]
+            {[
+              formatTime(entry.at, format),
+              labelKey ? t(labelKey) : '',
+              entry.error ?? changes.join(', '),
+            ]
               .filter(Boolean)
               .join(' · ')}
           </span>
@@ -619,9 +632,9 @@ function TrustRow({
               ? entry.models?.some(
                   (model) => model.billing === 'plan' && model.provider === 'anthropic',
                 )
-                ? 'Claude plan'
-                : 'ChatGPT plan'
-              : 'No price'}
+                ? t('usage.claudePlan')
+                : t('usage.chatgptPlan')
+              : t('usage.noPrice')}
           </span>
         ) : (
           <span />
@@ -677,6 +690,7 @@ function Statement({
   showCosts: boolean;
   hidden: boolean;
 }) {
+  const { t } = useTranslation('common');
   const format = useBrowserDateFormat();
   const [trust, setTrust] = useState<Stream<TrustEntry>>(view);
   const [uses, setUses] = useState<Stream<VaultActivityEntry>>({
@@ -759,14 +773,14 @@ function Statement({
     return () => observer.disconnect();
   }, [cutoff, error, hidden, load]);
   if (!rows.length && cutoff === -Infinity)
-    return <p className="statement-empty">Your activity and the models used will show up here.</p>;
+    return <p className="statement-empty">{t('usage.emptyStatement')}</p>;
   const days = new Map<string, typeof rows>();
   for (const row of rows) {
     const label = formatDayLabel(row.at, format);
     days.set(label, [...(days.get(label) ?? []), row]);
   }
   return (
-    <section className="vault-days" aria-label="Activity">
+    <section className="vault-days" aria-label={t('usage.activityAria')}>
       {[...days].map(([label, items]) => (
         <div key={label} className="vault-day">
           <h4>{label}</h4>
@@ -787,7 +801,7 @@ function Statement({
         <Notice>
           {error}{' '}
           <button type="button" onClick={() => void load()}>
-            Try again
+            {t('tryAgain')}
           </button>
         </Notice>
       ) : cutoff > -Infinity ? (
@@ -795,7 +809,7 @@ function Statement({
           {loading && (
             <>
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
-              <span>Loading activity…</span>
+              <span>{t('usage.loadingActivity')}</span>
             </>
           )}
         </div>
@@ -819,16 +833,17 @@ function SessionStatement({
   showCosts: boolean;
   hidden: boolean;
 }) {
+  const { t } = useTranslation('common');
   const page = usePageData<TrustPage>(`/api/trust/entries?session=${session}`);
   const none = useMemo(() => ({ ...vault, entries: [], next: undefined }), [vault]);
   if (page.error) return <Notice>{page.error}</Notice>;
-  if (!page.data) return <Loading label="Opening usage…" />;
+  if (!page.data) return <Loading label={t('usage.openingUsage')} />;
   return (
     <>
       <p className="usage-filter">
-        One task or run.{' '}
+        {t('usage.oneTaskOrRun')}{' '}
         <button type="button" onClick={onClear}>
-          Show all
+          {t('usage.showAll')}
         </button>
       </p>
       <Statement
@@ -852,6 +867,7 @@ function usageView() {
 }
 
 export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?: string }) {
+  const { t } = useTranslation('common');
   const [{ session, history }, setView] = useState(usageView);
   const page = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -930,7 +946,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
             }
           >
             <Download size={16} aria-hidden="true" />
-            Export
+            {t('usage.export')}
           </Button>
         </header>
       ) : (
@@ -972,7 +988,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
       ) : error ? (
         <Notice>{error}</Notice>
       ) : (
-        <Loading label="Opening usage…" />
+        <Loading label={t('usage.openingUsage')} />
       )}
     </div>
   );
