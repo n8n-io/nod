@@ -647,6 +647,7 @@
   "navigateKeys": "↑ ↓ Naviguer",
   "noCommands": "Aucune commande trouvée.",
   "noMessagesFound": "Aucun message correspondant",
+  "nodHome": "Accueil Nod",
   "onboarding": {
     "about": {
       "clearOther": "Effacer « Autre chose »",
@@ -867,6 +868,25 @@
   "openKey": "↵ Ouvrir",
   "openPage": "Ouvrir {name}",
   "pageNotFound": "Cette page n'existe pas.",
+  "payment": {
+    "approve": "Approuver le paiement",
+    "cardDetailsTo": "Les détails de la carte vont à {destinations}.",
+    "cardSubmitted": "Carte envoyée",
+    "continueNote": "Nod vérifiera le résultat et poursuivra votre tâche dans la même conversation.",
+    "expiredTitle": "Cette demande de paiement a expiré.",
+    "mayHaveReached": "La carte a peut-être atteint le site web. Demandez à Nod de vérifier la commande avant une nouvelle tentative.",
+    "noValues": "Aucune valeur n’a été saisie à cette étape. Revenez à la discussion si vous voulez commencer un nouveau paiement.",
+    "openingSecure": "Ouverture du paiement sécurisé…",
+    "payAmount": "Payer {amount}",
+    "paySummary": "{amount} chez {origin} avec {card}",
+    "resultUnknown": "Le résultat est inconnu.",
+    "returnToCheck": "Revenez à la discussion pour vérifier le paiement et demander une nouvelle approbation.",
+    "securityCode": "Code de sécurité",
+    "stoppedBeforeEntry": "Arrêté avant la saisie",
+    "submittingCard": "Envoi de votre carte…",
+    "unavailable": "Cette demande de paiement n’est pas disponible. Demandez à Nod de vérifier le paiement.",
+    "unconfirmed": "Le résultat n’est pas confirmé. Demandez à Nod de vérifier la commande avant une nouvelle tentative."
+  },
   "phoneOffer": {
     "notNow": "Pas maintenant",
     "titleFirst": "Écrire à Nod depuis votre téléphone aussi ?",
@@ -880,6 +900,15 @@
     "relativeAria": "Aperçu des emplacements relatifs",
     "show": "Afficher {name}",
     "viewAria": "Vue des emplacements"
+  },
+  "prepared": {
+    "dismissed": "Vous avez écarté ce sujet.",
+    "lastUpdated": "Dernière mise à jour",
+    "loadFailed": "Impossible de charger ce travail préparé. {error}",
+    "needsChecking": "À vérifier",
+    "resolved": "Ce sujet est résolu.",
+    "resultAria": "Résultat préparé",
+    "sources": "Sources"
   },
   "presentation": {
     "asOf": "Au {date}",
@@ -923,6 +952,13 @@
     "via": "via {places}"
   },
   "previewFile": "Aperçu de {name}",
+  "privacy": {
+    "back": "Retour à Nod",
+    "empty": "Aucun avis de confidentialité n’a encore été publié ici.",
+    "loadFailed": "L’avis de confidentialité n’a pas pu être chargé.",
+    "loading": "Chargement de l’avis de confidentialité…",
+    "title": "Confidentialité"
+  },
   "reactions": {
     "chooseReaction": "Choisir une réaction",
     "loadingEmoji": "Chargement des émojis…",

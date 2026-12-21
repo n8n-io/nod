@@ -647,6 +647,7 @@
   "navigateKeys": "↑ ↓ Navigate",
   "noCommands": "No commands found.",
   "noMessagesFound": "No matching messages",
+  "nodHome": "Nod home",
   "onboarding": {
     "about": {
       "clearOther": "Clear something else",
@@ -867,6 +868,25 @@
   "openKey": "↵ Open",
   "openPage": "Open {name}",
   "pageNotFound": "This page isn’t here.",
+  "payment": {
+    "approve": "Approve payment",
+    "cardDetailsTo": "Card details go to {destinations}.",
+    "cardSubmitted": "Card submitted",
+    "continueNote": "Nod will check the result and continue your task in the same conversation.",
+    "expiredTitle": "This payment request has expired.",
+    "mayHaveReached": "The card may have reached the website. Ask Nod to check the order before another attempt.",
+    "noValues": "No values were entered in this step. Return to chat if you want to start a new payment.",
+    "openingSecure": "Opening secure payment…",
+    "payAmount": "Pay {amount}",
+    "paySummary": "{amount} at {origin} with {card}",
+    "resultUnknown": "The result is unknown.",
+    "returnToCheck": "Return to chat to check the checkout and request a new approval.",
+    "securityCode": "Security code",
+    "stoppedBeforeEntry": "Stopped before entry",
+    "submittingCard": "Submitting your card…",
+    "unavailable": "This payment request is unavailable. Ask Nod to check the checkout.",
+    "unconfirmed": "The result is not confirmed. Ask Nod to check the order before another attempt."
+  },
   "phoneOffer": {
     "notNow": "Not now",
     "titleFirst": "Message Nod from your phone too?",
@@ -880,6 +900,15 @@
     "relativeAria": "Relative location overview",
     "show": "Show {name}",
     "viewAria": "Location view"
+  },
+  "prepared": {
+    "dismissed": "You dismissed this matter.",
+    "lastUpdated": "Last updated",
+    "loadFailed": "Could not load this prepared work. {error}",
+    "needsChecking": "Needs checking",
+    "resolved": "This matter is resolved.",
+    "resultAria": "Prepared result",
+    "sources": "Sources"
   },
   "presentation": {
     "asOf": "As of {date}",
@@ -923,6 +952,13 @@
     "via": "via {places}"
   },
   "previewFile": "Preview {name}",
+  "privacy": {
+    "back": "Back to Nod",
+    "empty": "A privacy notice has not been published here yet.",
+    "loadFailed": "The privacy notice could not be loaded.",
+    "loading": "Loading privacy notice…",
+    "title": "Privacy"
+  },
   "reactions": {
     "chooseReaction": "Choose a reaction",
     "loadingEmoji": "Loading emoji…",
