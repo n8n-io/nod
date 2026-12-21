@@ -80,6 +80,7 @@ test('channel observations require pairing or a live link and omit private accou
   assert.deepEqual(channelConnectionObservations([...channels]), [
     { channel: 'telegram', state: 'setup_pending' },
     { channel: 'whatsapp', state: 'configured_unverified' },
+    { channel: 'discord', state: 'disabled' },
   ]);
   const paired = channelConnectionObservations([
     { ...channels[0], pairingExpiresAt: undefined, allowedUserId: '123' },
@@ -88,6 +89,7 @@ test('channel observations require pairing or a live link and omit private accou
   assert.deepEqual(paired, [
     { channel: 'telegram', state: 'connected' },
     { channel: 'whatsapp', state: 'connected' },
+    { channel: 'discord', state: 'disabled' },
   ]);
   assert.equal(JSON.stringify(paired).includes('private'), false);
   assert.equal(JSON.stringify(paired).includes('123'), false);
@@ -471,6 +473,7 @@ test(
     assert.deepEqual(managedObservations.at(-1), [
       { channel: 'telegram', state: 'connected' },
       { channel: 'whatsapp', state: 'disabled' },
+      { channel: 'discord', state: 'disabled' },
     ]);
     for (const secret of [serverToken, 'synthetic-server-meta-token'])
       assert.equal(JSON.stringify(status).includes(secret), false);
@@ -3871,6 +3874,7 @@ test(
       assert.deepEqual(observedChannels.at(-1), [
         { channel: 'telegram', state: 'setup_pending' },
         { channel: 'whatsapp', state: 'disabled' },
+        { channel: 'discord', state: 'disabled' },
       ]);
       const firstCode = new URL(saved.json().pairingUrl).searchParams.get('start')!;
       assert.equal(

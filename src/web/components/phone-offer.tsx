@@ -6,7 +6,11 @@ import { navigate } from '../lib/navigation';
 import { ChoiceBadge, ChoiceCopy } from './choice';
 import { ChevronRight } from './common-icons';
 
-const names: Record<ChannelProvider, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
+const names: Record<ChannelProvider, string> = {
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  discord: 'Discord',
+};
 
 export function PhoneOfferCard({
   offer,
