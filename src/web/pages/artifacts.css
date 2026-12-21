@@ -172,23 +172,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.artifacts-empty {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  max-width: 56ch;
-  margin-top: 32px;
-}
-.artifacts-empty-icon {
-  color: var(--color-text-tertiary);
-}
-.artifacts-empty h2 {
-  font-size: var(--text-body);
-  font-weight: 600;
-}
-.artifacts-empty p {
-  color: var(--color-text-tertiary);
-}
 .artifacts-grid.is-list {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;

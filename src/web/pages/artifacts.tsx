@@ -14,7 +14,7 @@ import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import { Ellipsis, FileText, LayoutGrid, List, ListSort, Trash2 } from '../ui/icons';
+import { Ellipsis, LayoutGrid, List, ListSort, Trash2 } from '../ui/icons';
 import { PageHeader } from '../components/page-title';
 import {
   AlertDialog,
@@ -398,16 +398,9 @@ export function Artifacts({
                 {search ? `Nothing matches “${search}”.` : `Nothing in ${typeLabels[type!]} yet.`}
               </p>
             ) : !shown.length ? (
-              <section className="artifacts-empty" aria-labelledby="artifacts-empty-title">
-                <span className="artifacts-empty-icon" aria-hidden="true">
-                  <FileText size={32} />
-                </span>
-                <h2 id="artifacts-empty-title">No artifacts yet</h2>
-                <p>
-                  Every file Nod shares is kept here, with every version: pages, documents,
-                  presentations, spreadsheets and images.
-                </p>
-              </section>
+              <p className="artifacts-no-results">
+                No artifacts yet. Every file Nod shares is kept here, with every version.
+              </p>
             ) : (
               <>
                 <ArtifactCards
