@@ -14,6 +14,8 @@ import {
 
 export const areas = memoryAreas;
 export const maxBytes = 256 * 1024;
+export const profileChars = 2000;
+export const profileDigestChars = 400;
 
 const digitRun = /\d+(?:[\s-]+\d+)*/g;
 const keyOrLoginLink = new RegExp(
@@ -64,6 +66,7 @@ export const lines = (max = noteChars) =>
     .min(1)
     .max(max)
     .refine((value) => !/[^\P{Cc}\t\n]/u.test(value));
+export const profileText = lines(profileChars);
 const timestamp = z.iso.datetime({ offset: true });
 export const skillName = z
   .string()
@@ -154,6 +157,8 @@ export interface Tree {
   reflected: string | null;
   generation: number;
   retries: number;
+  profile: string;
+  profileUpdated: string | null;
   entries: Entry[];
   archive: Archived[];
   skills: Skill[];
@@ -166,6 +171,8 @@ export const emptyTree = (): Tree => ({
   reflected: null,
   generation: 0,
   retries: 0,
+  profile: '',
+  profileUpdated: null,
   entries: [],
   archive: [],
   skills: [],
@@ -175,12 +182,20 @@ export const isEmpty = (tree: Tree) =>
   tree.enabled &&
   !tree.sensitive &&
   !tree.reflected &&
+  !tree.profile &&
   !tree.entries.length &&
   !tree.archive.length &&
   !tree.skills.length &&
   !tree.skillArchive.length;
 
 export const pathOf = (entry: { area: Area; slug: string }) => `${entry.area}/${entry.slug}`;
+export function profileDigest(tree: Tree, max = profileDigestChars) {
+  const text = tree.profile.replace(/\s+/g, ' ').trim();
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const word = cut.lastIndexOf(' ');
+  return `${(word > max / 2 ? cut.slice(0, word) : cut).replace(/[\s,;:.!?-]+$/, '')}…`;
+}
 const bySlug = (a: Entry, b: Entry) => a.slug.localeCompare(b.slug);
 export const locate = (tree: Tree, target: string) =>
   tree.entries.find((entry) => pathOf(entry) === target);
@@ -269,6 +284,11 @@ export function parse(bytes?: Uint8Array): Tree {
     .catch(0)
     .parse(doc.generation);
   tree.retries = z.number().int().min(0).max(9).catch(0).parse(doc.retries);
+  const storedProfile = z.string().max(profileChars).catch('').parse(doc.profile);
+  tree.profile = unsafe(storedProfile) ? '' : storedProfile;
+  const storedProfileUpdated = timestamp.safeParse(doc.profileUpdated);
+  tree.profileUpdated =
+    tree.profile && storedProfileUpdated.success ? storedProfileUpdated.data : null;
   for (const raw of Array.isArray(doc.entries) ? doc.entries : []) {
     const entry = entrySchema.safeParse(raw);
     if (entry.success) keep(entry.data);
@@ -313,6 +333,7 @@ function write(tree: Tree, archive: Archived[], skillArchive: ArchivedSkill[]) {
         reflected: tree.reflected,
         generation: tree.generation,
         retries: tree.retries,
+        ...(tree.profile ? { profile: tree.profile, profileUpdated: tree.profileUpdated } : {}),
         entries: tree.entries.toSorted(
           (a, b) => areas.indexOf(a.area) - areas.indexOf(b.area) || bySlug(a, b),
         ),

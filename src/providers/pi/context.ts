@@ -22,7 +22,16 @@ const readActions = new Map([
   ['apps', ['SEARCH_TOOLS']],
   ['skills', ['list', 'read']],
   ['files', ['list', 'read']],
-  ['memory', ['memory_find', 'memory_read', 'history_search', 'notification_preferences_get']],
+  [
+    'memory',
+    [
+      'memory_find',
+      'memory_read',
+      'user_model_read',
+      'history_search',
+      'notification_preferences_get',
+    ],
+  ],
   [
     'nod',
     [
