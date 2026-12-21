@@ -4,10 +4,6 @@
 .model-overrides {
   margin-bottom: 28px;
 }
-.model-override-value {
-  color: var(--color-text-secondary);
-  font-size: var(--text-control);
-}
 .model-choices {
   margin-bottom: 28px;
 }

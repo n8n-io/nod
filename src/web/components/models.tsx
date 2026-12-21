@@ -4,6 +4,7 @@ import {
   Brain,
   Check,
   ChevronDown,
+  ChevronRight,
   CircleAlert,
   Ellipsis,
   ExternalLink,
@@ -67,6 +68,7 @@ import {
 import { usePageData } from '../hooks/use-page-data';
 import { SearchPicker } from '../ui/search-picker';
 import { SettingRow } from '../ui/setting-row';
+import { openWork } from '../lib/open-work';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { Tooltip } from '../ui/tooltip';
 import { useSettingsDraft } from './settings-drafts';
@@ -697,7 +699,8 @@ function ModelOverrides() {
       .map((schedule) => ({
         id: schedule.id,
         title: schedule.title,
-        kind: 'Schedule',
+        kind: 'schedule' as const,
+        botId: schedule.botId,
         model: schedule.model,
       })),
     ...(tasks.data ?? [])
@@ -710,7 +713,13 @@ function ModelOverrides() {
             routeModel(data, task.work!, { schedule: task.scheduleModel })?.selection,
           ),
       )
-      .map((task) => ({ id: task.id, title: task.title, kind: 'Task', model: task.model })),
+      .map((task) => ({
+        id: task.id,
+        title: task.title,
+        kind: 'task' as const,
+        botId: task.botId,
+        model: task.model,
+      })),
   ];
   if (!rows.length) return null;
   return (
@@ -719,10 +728,21 @@ function ModelOverrides() {
         <h3 id="model-overrides-heading">Schedule and task overrides</h3>
       </div>
       {rows.map((row) => (
-        <SettingRow key={row.id} label={row.title} description={row.kind}>
-          <span className="model-override-value">
+        <SettingRow
+          key={row.id}
+          label={row.title}
+          description={row.kind === 'task' ? 'Task' : 'Schedule'}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Open ${row.title}: ${modelOf(data, row.model)?.name ?? 'Model unavailable'}`}
+            onClick={() => openWork(row.kind, row.id, row.botId)}
+          >
             {modelOf(data, row.model)?.name ?? 'Model unavailable'}
-          </span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </Button>
         </SettingRow>
       ))}
     </section>
