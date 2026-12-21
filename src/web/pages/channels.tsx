@@ -927,10 +927,10 @@ export function Channels() {
             <>
               <DialogTitle className="channel-wizard-title">
                 <img src="/logos/whatsapp.svg" alt="" width={24} height={24} />
-                {whatsappSetupHeading[whatsappStep].title}
+                {whatsappSetupHeading(whatsappStep, t).title}
               </DialogTitle>
               <DialogDescription>
-                {whatsappSetupHeading[whatsappStep].description}
+                {whatsappSetupHeading(whatsappStep, t).description}
               </DialogDescription>
               <WhatsAppSetup
                 setup={channels.find((item) => item.provider.id === 'whatsapp')?.setup}
