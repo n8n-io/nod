@@ -12,6 +12,7 @@ import { Switch } from '../ui/check-controls';
 import { SettingRow } from '../ui/setting-row';
 import { Button, Notice } from '../ui/ui';
 import { analyticsForCurrentSession } from '../lib/analytics';
+import './account-region.css';
 
 export function useNotificationChoice(ownerId: string) {
   const [, refresh] = useState(0);

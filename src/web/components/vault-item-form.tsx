@@ -7,6 +7,7 @@ import { Button, Field, Input, Notice } from '../ui/ui';
 import { suggestLoginName } from '../lib/vault-name';
 import { VaultTitle } from './vault-surface';
 import { useSettingsDraft } from './settings-drafts';
+import './vault-details.css';
 
 function filled(form: HTMLFormElement | null) {
   return Boolean(form && [...new FormData(form).values()].some((value) => String(value).trim()));

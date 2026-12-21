@@ -287,8 +287,7 @@
 }
 
 @media (pointer: coarse) {
-  .file-actions > :is(.button, a, .tooltip-disabled-trigger, .action-menu-root),
-  .attachment-video-toolbar > .button {
+  .file-actions > :is(.button, a, .tooltip-disabled-trigger, .action-menu-root) {
     width: 44px;
     height: 44px;
   }

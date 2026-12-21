@@ -11,6 +11,7 @@ import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics'
 import { AlertCircle, Bug, Check, CircleAlert, Send } from '../ui/icons';
 import { NoticeDetails } from './model-failure';
 import { Button } from '../ui/ui';
+import './feedback.css';
 import './bug-report-card.css';
 
 type Draft = {

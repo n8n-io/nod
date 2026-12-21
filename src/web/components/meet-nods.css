@@ -145,3 +145,13 @@
   font-size: 12px;
   text-align: center;
 }
+@keyframes meet-nods-parade {
+  to {
+    transform: translateX(-576px);
+  }
+}
+@keyframes meet-nods-hop {
+  to {
+    transform: translateY(-6px);
+  }
+}

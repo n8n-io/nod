@@ -82,3 +82,9 @@
     animation: none;
   }
 }
+@keyframes bot-avatar-in {
+  from {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}

@@ -664,39 +664,10 @@
     flex-direction: row;
   }
 }
-@keyframes bot-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.6);
-  }
-}
 @keyframes bot-row-in {
   from {
     opacity: 0;
     transform: translateY(-6px);
-  }
-}
-@keyframes bot-rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-@keyframes bot-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-}
-@keyframes bot-avatar-in {
-  from {
-    opacity: 0.4;
-    transform: scale(0.8);
-  }
-}
-@keyframes bot-fade {
-  from {
-    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -724,23 +695,6 @@
   }
   .sidebar {
     transition: none;
-  }
-}
-@keyframes new-bot-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.96);
-  }
-}
-@keyframes new-bot-out {
-  to {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.98);
-  }
-}
-@keyframes new-bot-fade-out {
-  to {
-    opacity: 0;
   }
 }
 
@@ -962,16 +916,6 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-pill-work[data-needs] {
     animation: none;
-  }
-}
-@keyframes meet-nods-parade {
-  to {
-    transform: translateX(-576px);
-  }
-}
-@keyframes meet-nods-hop {
-  to {
-    transform: translateY(-6px);
   }
 }
 .bot-tone[data-tone='pink'] {

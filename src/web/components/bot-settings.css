@@ -331,3 +331,20 @@ button.panel-row-head {
     animation: none;
   }
 }
+@keyframes new-bot-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+@keyframes new-bot-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+}
+@keyframes new-bot-fade-out {
+  to {
+    opacity: 0;
+  }
+}

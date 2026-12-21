@@ -36,6 +36,7 @@ import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';
 
 import { isSettingsPage, settingsSections } from '../lib/settings-sections';
+import './account-region.css';
 import './account-settings.css';
 import '../pages/usage.css';
 

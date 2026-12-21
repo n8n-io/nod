@@ -34,12 +34,6 @@
 .chat-page .thinking > .av {
   margin: -2px 0;
 }
-@keyframes chat-message-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
 .composer-right {
   gap: var(--chat-action-gap);
 }

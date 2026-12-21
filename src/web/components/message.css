@@ -369,3 +369,25 @@ button.message-work:is(:hover, :focus-visible) {
   padding: 4px;
   border-radius: var(--radius-full);
 }
+@keyframes chat-message-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes reaction-pin-in {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes reaction-pin-out {
+  to {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
