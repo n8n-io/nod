@@ -1,0 +1,25 @@
+import i18next from 'i18next';
+import ICU from 'i18next-icu';
+import { fallbackLanguage, isLanguageCode, translations } from '../shared/locales/index.ts';
+
+const instance = i18next.use(ICU);
+
+void instance.init({
+  resources: translations,
+  lng: fallbackLanguage,
+  fallbackLng: fallbackLanguage,
+  supportedLngs: Object.keys(translations),
+  nonExplicitSupportedLngs: true,
+  defaultNS: 'common',
+  ns: Object.keys(translations.en),
+  interpolation: { escapeValue: false },
+  i18nFormat: { requiresOtherClause: true },
+});
+
+export type ServerText = ReturnType<typeof instance.getFixedT>;
+
+export function serverTexts(language: string | null | undefined): ServerText {
+  return instance.getFixedT(isLanguageCode(language) ? language : fallbackLanguage);
+}
+
+export default instance;
