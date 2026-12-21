@@ -54,6 +54,7 @@
     var(--page-inline),
     calc((100% - var(--page-width)) / 2 + var(--page-inline))
   );
+  padding-top: 24px;
   border-bottom: 0;
 }
 .page-header.is-large .chat-header-copy {
