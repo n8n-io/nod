@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ApprovalState, MessageApproval } from '../../shared/contracts';
 import type { AskReason } from '../../shared/trust';
 import { errorMessage } from '../lib/api';
@@ -53,6 +54,7 @@ export function ApprovalFields({
   body?: string;
   bodyCut?: boolean;
 }) {
+  const { t } = useTranslation('common');
   return (
     <>
       <dl className="action-card-fields">
@@ -64,9 +66,7 @@ export function ApprovalFields({
         ))}
       </dl>
       {body && <div className="action-card-content">{body}</div>}
-      {bodyCut && (
-        <p className="action-card-cut">Only the start is shown. The rest is included too.</p>
-      )}
+      {bodyCut && <p className="action-card-cut">{t('actionCard.bodyCut')}</p>}
     </>
   );
 }
@@ -103,6 +103,7 @@ function ApprovalReason({
 type Answer = (approved: boolean, label: string) => Promise<boolean | 'unavailable'>;
 
 function useApproval(approval: MessageApproval, disabled: boolean, onAnswer?: Answer) {
+  const { t } = useTranslation('common');
   const [answered, setAnswered] = useState<ApprovalState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -134,9 +135,9 @@ function useApproval(approval: MessageApproval, disabled: boolean, onAnswer?: An
       )
         message.focus({ preventScroll: true });
       if (!mounted.current) return;
-      if (sent === 'unavailable') setError('This can no longer be answered here.');
+      if (sent === 'unavailable') setError(t('actionCard.unavailableAnswer'));
       else if (sent) setAnswered(approved ? 'working' : 'declined');
-      else setError('Your answer could not be sent. Try again.');
+      else setError(t('actionCard.answerSendFailed'));
     } catch (cause) {
       if (mounted.current) setError(errorMessage(cause));
     } finally {
@@ -160,6 +161,7 @@ function ApprovalStatus({
   sends?: boolean;
   notRun?: boolean;
 }) {
+  const { t } = useTranslation('common');
   return (
     <span className="action-card-status" data-state={state} role="status">
       {state === 'working' && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
@@ -167,32 +169,30 @@ function ApprovalStatus({
       {state === 'declined' && <X size={16} aria-hidden="true" />}
       {state === 'working'
         ? sends
-          ? 'Sending…'
-          : 'Working…'
+          ? t('actionCard.sending')
+          : t('actionCard.working')
         : state === 'done'
           ? sends
-            ? 'Sent'
-            : 'Done'
+            ? t('actionCard.sent')
+            : t('actionCard.done')
           : state === 'declined'
-            ? 'Cancelled'
+            ? t('actionCard.cancelled')
             : notRun
-              ? 'Not run'
-              : 'Expired'}
+              ? t('actionCard.notRun')
+              : t('actionCard.expired')}
     </span>
   );
 }
 
 function UncertainNote({ app }: { app: string }) {
+  const { t } = useTranslation('common');
   return (
     <div className="action-card-note" role="status">
       <p className="action-card-note-title">
         <AlertCircle size={16} aria-hidden="true" />
-        May have run
+        {t('actionCard.mayHaveRun')}
       </p>
-      <p>
-        {app || 'The app'} didn’t confirm it, and Nod won’t retry it. Check {app || 'the app'}{' '}
-        before trying again.
-      </p>
+      <p>{app ? t('actionCard.uncertainBody', { app }) : t('actionCard.uncertainBodyNoApp')}</p>
     </div>
   );
 }
@@ -206,8 +206,8 @@ interface ApprovalProps {
   children: ReactNode;
 }
 
-function declineLabel(approval: MessageApproval) {
-  return approval.decline ?? (/^cancel\b/i.test(approval.title) ? 'No' : 'Cancel');
+function declineLabel(approval: MessageApproval, no: string, cancel: string) {
+  return approval.decline ?? (/^cancel\b/i.test(approval.title) ? no : cancel);
 }
 
 export function ApprovalChoiceCard({
@@ -219,14 +219,15 @@ export function ApprovalChoiceCard({
   children,
 }: ApprovalProps) {
   const id = useId();
+  const { t } = useTranslation('common');
   const { state, locked, error, answer } = useApproval(approval, disabled, onAnswer);
   const [stopping, setStopping] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [stopError, setStopError] = useState('');
   const task = Boolean(onStopTask);
   const rows = task
-    ? [approval.title, 'Skip this step', 'Stop the task']
-    : [approval.title, declineLabel(approval)];
+    ? [approval.title, t('actionCard.skipStep'), t('actionCard.stopTask')]
+    : [approval.title, declineLabel(approval, t('actionCard.no'), t('cancel'))];
   const ended =
     task &&
     (stopped || taskStopped) &&
@@ -273,22 +274,22 @@ export function ApprovalChoiceCard({
               }}
             >
               <ChoiceBadge index={index} />
-              <ChoiceCopy label={stopping && index === 2 ? 'Stopping…' : label} />
+              <ChoiceCopy label={stopping && index === 2 ? t('actionCard.stopping') : label} />
             </button>
           ))}
         </div>
       ) : (
-        <div className="choice-card-list" role="group" aria-label="Your answer">
+        <div className="choice-card-list" role="group" aria-label={t('actionCard.yourAnswer')}>
           <div className="choice-card-row choice-card-chosen">
             {(ended || state !== 'expired') && <ChoiceBadge index={chosen} on />}
             <ChoiceCopy
               label={
                 ended
-                  ? 'Task stopped'
+                  ? t('actionCard.taskStopped')
                   : state === 'expired'
                     ? approval.failure
-                      ? 'Not run'
-                      : 'Expired'
+                      ? t('actionCard.notRun')
+                      : t('actionCard.expired')
                     : rows[chosen]!
               }
             />
@@ -323,9 +324,10 @@ export function ApprovalChoiceCard({
 }
 
 export function ApprovalCard({ approval, disabled = false, onAnswer, children }: ApprovalProps) {
+  const { t } = useTranslation('common');
   const { state, locked, error, answer } = useApproval(approval, disabled, onAnswer);
-  const verb = approval.title.split(' ')[0] || 'Approve';
-  const refusal = declineLabel(approval);
+  const verb = approval.title.split(' ')[0] || t('actionCard.approve');
+  const refusal = declineLabel(approval, t('actionCard.no'), t('cancel'));
   return (
     <ActionCard
       label={approval.app ? `${approval.app}: ${approval.title}` : approval.title}
@@ -382,8 +384,9 @@ export function ApprovalCard({ approval, disabled = false, onAnswer, children }:
 }
 
 export function CodeRequestCard() {
+  const { t } = useTranslation('common');
   return (
-    <ActionCard label="Waiting for a security code" title="Card security code">
+    <ActionCard label={t('actionCard.waitingCode')} title={t('actionCard.cardCodeTitle')}>
       <div className="code-card-slots" aria-hidden="true">
         {Array.from({ length: 3 }, (_, index) => (
           <span key={index} />
@@ -391,7 +394,7 @@ export function CodeRequestCard() {
       </div>
       <p className="code-card-hint">
         <ArrowDown size={16} aria-hidden="true" />
-        Send the 3- or 4-digit code from your card by itself in the message box.
+        {t('actionCard.cardCodeHint')}
       </p>
     </ActionCard>
   );

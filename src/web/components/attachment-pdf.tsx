@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 import { FileText, Minus, Plus } from '../ui/icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
@@ -52,6 +54,7 @@ export function PdfPage({
   onError(): void;
   onRendered?(): void;
 }) {
+  const { t } = useTranslation('common');
   const element = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [page, setPage] = useState<{
@@ -155,7 +158,7 @@ export function PdfPage({
     >
       {loading && visible && (
         <span className="attachment-pdf-loading" role="status">
-          Loading page…
+          {t('attachmentPdf.loadingPage')}
         </span>
       )}
       <canvas
@@ -188,6 +191,7 @@ export default function PdfPreview({
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const { t } = useTranslation('common');
   const safe = ownedArtifactUrl(url) || localPreviewUrl(url);
   useEffect(() => {
     if (!safe) return;
@@ -209,7 +213,7 @@ export default function PdfPreview({
         const pdf = await loading.promise;
         if (controller.signal.aborted) return;
         setDocument(pdf);
-        onDetail(`${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}`);
+        onDetail(i18n.t('attachment.pages', { count: pdf.numPages }));
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       }
@@ -250,13 +254,13 @@ export default function PdfPreview({
     setFit(value);
     setZoom(1);
   }
-  if (!safe) return <div role="status">Preview unavailable</div>;
+  if (!safe) return <div role="status">{t('attachment.previewUnavailable')}</div>;
   return (
     <div className="attachment-pdf-preview">
       {failed ? (
         <div className="artifact-empty" role="status">
           <FileText size={32} aria-hidden="true" />
-          <span>PDF preview unavailable</span>
+          <span>{t('attachmentPdf.unavailable')}</span>
           <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
             Try again
           </Button>
@@ -268,7 +272,7 @@ export default function PdfPreview({
             ref={scroll}
             tabIndex={0}
             role="region"
-            aria-label="PDF document"
+            aria-label={t('attachmentPdf.documentAria')}
             data-artifact-scroll=""
           >
             <div className="attachment-pdf-pages">
@@ -286,25 +290,25 @@ export default function PdfPreview({
               ))}
             </div>
           </div>
-          <div className="artifact-zoom" role="group" aria-label="PDF view">
+          <div className="artifact-zoom" role="group" aria-label={t('attachmentPdf.viewAria')}>
             <ToggleGroup
               className="artifact-zoom-fit"
-              aria-label="Fit"
+              aria-label={t('attachmentPdf.fitAria')}
               value={zoom === 1 ? [fit] : []}
               onValueChange={([value]) => fitTo(value ?? fit)}
             >
               <Toggle value="page" render={<Button variant="ghost" size="sm" />}>
-                Fit page
+                {t('attachmentPdf.fitPage')}
               </Toggle>
               <Toggle value="width" render={<Button variant="ghost" size="sm" />}>
-                Fit width
+                {t('attachmentPdf.fitWidth')}
               </Toggle>
             </ToggleGroup>
             <span className="artifact-zoom-divider" aria-hidden="true" />
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Zoom out"
+              aria-label={t('attachmentPdf.zoomOut')}
               disabled={zoom <= 0.25}
               onClick={() => setZoom((value) => Math.max(0.25, value - 0.25))}
             >
@@ -314,7 +318,7 @@ export default function PdfPreview({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Zoom in"
+              aria-label={t('attachmentPdf.zoomIn')}
               disabled={zoom >= 4}
               onClick={() => setZoom((value) => Math.min(4, value + 0.25))}
             >

@@ -83,12 +83,15 @@ const limits: Record<DataKind, number> = {
 const WorkflowCanvas = lazy(() => import('./n8n-canvas'));
 const numberLike = /^[-+(]?[$€£¥]?\s?\d[\d,.\s]*%?\)?(?:\s?[$€£¥]|\s?[A-Z]{3})?$/;
 
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 import './artifact-preview.css';
 import './artifact-drawer.css';
 export { PreviewLoading, PreviewUnavailable };
 
 function SpreadsheetLink({ href }: { href: string }) {
+  const { t } = useTranslation('common');
   const url = new URL(href);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   const target = url.href;
@@ -99,7 +102,7 @@ function SpreadsheetLink({ href }: { href: string }) {
         href={target}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`Open ${url.hostname}`}
+        aria-label={t('attachmentData.openHost', { host: url.hostname })}
       >
         {url.hostname}
         <ExternalLink size={16} aria-hidden="true" />
@@ -215,6 +218,7 @@ function SheetView({
     addedCols: ReadonlyMap<number, number>,
   ): Promise<void>;
 }) {
+  const { t } = useTranslation('common');
   const tabsId = useId();
   const [selected, setSelected] = useState(0);
   const [edits, setEdits] = useState<Map<string, string>>(() => new Map());
@@ -383,7 +387,10 @@ function SheetView({
       className: `artifact-sheet-input${isNumber ? ' is-number' : ''}${multiline ? ' is-multiline' : ''}`,
       value: current.value,
       autoFocus: true,
-      'aria-label': `Row ${current.row + 1}, Column ${columnName(current.col)}`,
+      'aria-label': t('attachmentData.cellAria', {
+        row: current.row + 1,
+        column: columnName(current.col),
+      }),
       onBlur: () => finishEdit(current),
     };
     if (multiline) {
@@ -442,22 +449,22 @@ function SheetView({
           <div className="artifact-sheet-toolbar-group">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addRow}>
               <Plus size={14} />
-              Row
+              {t('attachmentData.row')}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addColumn}>
               <Plus size={14} />
-              Column
+              {t('attachmentData.column')}
             </Button>
             {dirtyCount > 0 && (
               <span className="artifact-sheet-dirty" role="status">
-                {dirtyCount} {dirtyCount === 1 ? 'change' : 'changes'}
+                {t('attachmentData.changes', { count: dirtyCount })}
               </span>
             )}
           </div>
           {dirtyCount > 0 && (
             <div className="artifact-sheet-toolbar-group">
               <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={discard}>
-                Discard
+                {t('settings:dialog.discard')}
               </Button>
               <Button
                 type="button"
@@ -466,7 +473,7 @@ function SheetView({
                 disabled={saving}
                 onClick={() => void save()}
               >
-                {saving ? 'Saving…' : 'Save version'}
+                {saving ? t('settings:dialog.saving') : t('attachmentData.saveVersion')}
               </Button>
             </div>
           )}
@@ -490,7 +497,7 @@ function SheetView({
           <table>
             <thead>
               <tr>
-                <th aria-label="Row number" />
+                <th aria-label={t('attachmentData.rowNumber')} />
                 {colIndices.map((rawCol, index) => {
                   const heading = headings[index];
                   const canEdit = editable && sheet.header && !isCellReadOnly(0, rawCol);
@@ -583,7 +590,7 @@ function SheetView({
           aria-labelledby={multiple ? `${tabsId}-${selected}` : undefined}
           tabIndex={multiple ? 0 : undefined}
         >
-          <span role="status">This sheet is empty.</span>
+          <span role="status">{t('attachmentData.sheetEmpty')}</span>
         </div>
       )}
       {multiple && (
@@ -592,7 +599,7 @@ function SheetView({
           panelId={`${tabsId}-content`}
           className="artifact-sheet-tabs"
           size="compact"
-          label="Sheets"
+          label={t('attachmentData.sheets')}
           value={String(selected)}
           items={sheets.map((item, index) => ({ value: String(index), label: item.name }))}
           onValueChange={(value) => {
@@ -849,6 +856,7 @@ export default function AttachmentData({
   onDetail(detail: string): void;
   onSaved?(artifact: Artifact): void;
 }) {
+  const { t } = useTranslation('common');
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [content, setContent] = useState<
     | { kind: 'text'; text: string; utf8: boolean }
@@ -875,14 +883,14 @@ export default function AttachmentData({
           signal: controller.signal,
           credentials: 'same-origin',
         });
-        if (!response.ok) throw new Error('File unavailable');
+        if (!response.ok) throw new Error(i18n.t('attachmentData.fileUnavailable'));
         const data = await response.arrayBuffer();
-        if (data.byteLength > limits[kind]) throw new Error('File too large');
+        if (data.byteLength > limits[kind]) throw new Error(i18n.t('attachmentData.fileTooLarge'));
         if (
           ['spreadsheet', 'document', 'presentation'].includes(kind) &&
           (await expandedSize(data)) > expandedBytes
         )
-          throw new Error('File too large');
+          throw new Error(i18n.t('attachmentData.fileTooLarge'));
         const next =
           kind === 'spreadsheet'
             ? {
@@ -988,7 +996,7 @@ export default function AttachmentData({
           : buffer
             ? await applyWorkbookEdits(buffer, edits, addedRows, addedCols)
             : null;
-      if (!bytes) throw new Error('The file is not ready to save.');
+      if (!bytes) throw new Error(i18n.t('attachmentData.notReadyToSave'));
       const saved = await saveEditedArtifact(item.id, item.name, item.mimeType ?? '', bytes);
       onSaved?.(saved);
     },
@@ -1000,9 +1008,9 @@ export default function AttachmentData({
         item={item}
         message={
           left
-            ? 'This page tried to open a website'
+            ? t('attachmentData.linkBlocked')
             : item.size > limits[kind]
-              ? 'This file is too large to preview'
+              ? t('attachmentData.tooLarge')
               : undefined
         }
       />

@@ -1,4 +1,5 @@
 import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { appPagePath, appPages } from '../../shared/app-links';
 import {
   compareColumn,
@@ -26,7 +27,7 @@ export function pickLinks(visual: Presentation) {
 }
 
 export function CardPickSend({
-  placeholder = 'Type your own answer',
+  placeholder,
   action,
   links,
   children,
@@ -36,6 +37,8 @@ export function CardPickSend({
   links?: (string | undefined)[];
   children?: ReactNode;
 }) {
+  const { t } = useTranslation('common');
+  placeholder ??= t('presentation.typeOwnAnswer');
   const pick = useContext(CardPickContext);
   const link = pick?.chosen.length === 1 ? links?.[pick.chosen[0]!] : undefined;
   const extra =
@@ -48,7 +51,7 @@ export function CardPickSend({
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
       >
-        Open on {hostLabel(link)}
+        {t('presentation.openOn', { host: hostLabel(link) })}
         <ExternalLink size={14} aria-hidden="true" />
       </a>
     ));
@@ -94,7 +97,9 @@ export function CardPickSend({
         {extra}
         {open && pick.multiple && (
           <p className="card-pick-hint" aria-live="polite">
-            {selectedCount ? `${selectedCount} selected` : 'Pick one or more'}
+            {selectedCount
+              ? t('presentation.selectedCount', { count: selectedCount })
+              : t('presentation.pickOneOrMore')}
           </p>
         )}
         {open && (
@@ -105,7 +110,7 @@ export function CardPickSend({
               aria-disabled={pick.disabled || undefined}
               onClick={skip}
             >
-              Dismiss
+              {t('presentation.dismiss')}
             </button>
             <button
               type="button"
@@ -119,9 +124,9 @@ export function CardPickSend({
                   {action.label}
                 </>
               ) : pick.multiple && selectedCount > 0 ? (
-                `Send (${selectedCount})`
+                t('presentation.sendCount', { count: selectedCount })
               ) : (
-                'Send'
+                t('send')
               )}
             </button>
           </div>
@@ -367,6 +372,7 @@ export function Items({
 }
 
 function List({ visual }: { visual: Visual<'items'> }) {
+  const { t } = useTranslation('common');
   const located = visual.items.every((item) => item.location) ? (visual.items as Located[]) : null;
   const [open, setOpen] = useState<number | null>(null);
   const [selected, setSelected] = useState(0);
@@ -458,7 +464,9 @@ function List({ visual }: { visual: Visual<'items'> }) {
               type="button"
               className="card-toggle"
               aria-expanded={open === index}
-              aria-label={open === index ? 'Hide details' : 'Show details'}
+              aria-label={
+                open === index ? t('presentation.hideDetails') : t('presentation.showDetails')
+              }
               onClick={() => setOpen(open === index ? null : index)}
             >
               <ChevronDown size={14} aria-hidden="true" />
@@ -543,12 +551,16 @@ function mostCommon(values: Array<string | undefined>) {
 }
 
 function RouteLine({ item, usualDate }: { item: Item; usualDate?: string }) {
+  const { t } = useTranslation('common');
   const route = item.route!;
   const timed = Boolean(route.from.time && route.to.time);
   const nextDay = Boolean(route.to.note && route.from.note && route.to.note !== route.from.note);
   const otherDate = route.from.note && route.from.note !== usualDate ? route.from.note : undefined;
   const places = `${route.from.place} → ${route.to.place}`;
-  const via = route.middle && !item.valueSub ? `via ${route.middle.join(', ')}` : undefined;
+  const via =
+    route.middle && !item.valueSub
+      ? t('presentation.via', { places: route.middle.join(', ') })
+      : undefined;
   return (
     <>
       <span className="card-title-line">
@@ -592,6 +604,7 @@ function Pins({
   selected: number;
   onSelect: (index: number) => void;
 }) {
+  const { t } = useTranslation('common');
   const [broken, setBroken] = useState(false);
   if (map && !broken) {
     const rows = Math.ceil(map.tiles.length / map.columns);
@@ -620,7 +633,7 @@ function Pins({
               key={index}
               type="button"
               className="card-map-pin"
-              aria-label={`Show ${item.title}`}
+              aria-label={t('presentation.showTitle', { title: item.title })}
               aria-pressed={selected === index}
               style={{
                 left: `${((point.x - map.x * mapTileSize) / width) * 100}%`,
@@ -669,7 +682,7 @@ function Pins({
             <button
               type="button"
               className="place-pin"
-              aria-label={`Show ${item.title}`}
+              aria-label={t('presentation.showTitle', { title: item.title })}
               aria-pressed={selected === index}
               onClick={() => onSelect(index)}
             >
@@ -678,7 +691,7 @@ function Pins({
           </div>
         ))}
       </div>
-      <span className="places-map-label">Relative locations</span>
+      <span className="places-map-label">{t('presentation.relativeLocations')}</span>
     </div>
   );
 }
@@ -779,13 +792,14 @@ function useCopyState() {
 }
 
 function CopyValueButton({ value, label }: { value: string; label: string }) {
+  const { t } = useTranslation('common');
   const { state, copy } = useCopyState();
   const statusText =
     state === 'copied'
-      ? `Copied ${label}`
+      ? t('presentation.copiedLabel', { label })
       : state === 'failed'
-        ? `Could not copy ${label}`
-        : `Copy ${label}`;
+        ? t('presentation.copyFailedLabel', { label })
+        : t('presentation.copyLabel', { label });
   return (
     <button
       type="button"
@@ -852,13 +866,14 @@ function Stats({ items }: { items: NonNullable<Visual<'facts'>['stats']> }) {
 }
 
 function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['reference']> }) {
+  const { t } = useTranslation('common');
   const { state, copy } = useCopyState();
   const ariaLabel =
     state === 'copied'
-      ? `Copied ${reference.label}`
+      ? t('presentation.copiedLabel', { label: reference.label })
       : state === 'failed'
-        ? `Could not copy ${reference.label}`
-        : `Copy ${reference.label}`;
+        ? t('presentation.copyFailedLabel', { label: reference.label })
+        : t('presentation.copyLabel', { label: reference.label });
   return (
     <div className="card-band card-reference">
       <div className="card-reference-meta">
@@ -875,17 +890,17 @@ function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['
         {state === 'copied' ? (
           <>
             <Check size={13} aria-hidden="true" />
-            Copied
+            {t('message.copied')}
           </>
         ) : state === 'failed' ? (
           <>
             <Copy size={13} aria-hidden="true" />
-            Could not copy
+            {t('presentation.couldNotCopy')}
           </>
         ) : (
           <>
             <Copy size={13} aria-hidden="true" />
-            Copy
+            {t('copy')}
           </>
         )}
       </button>
@@ -894,6 +909,7 @@ function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['
 }
 
 export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
+  const { t } = useTranslation('common');
   if (!action) return null;
   const appPath = appPagePath(action.url);
   if (appPath) {
@@ -903,7 +919,9 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
     return (
       <div className="card-band card-action-bar">
         <a className="button button-outline button-sm card-action-link" href={appPath}>
-          <span className="card-action-label">{action.label ?? `Open ${pageName}`}</span>
+          <span className="card-action-label">
+            {action.label ?? t('presentation.openApp', { name: pageName })}
+          </span>
         </a>
       </div>
     );
@@ -918,7 +936,9 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
       >
-        <span className="card-action-label">{action.label ?? `Open on ${host}`}</span>
+        <span className="card-action-label">
+          {action.label ?? t('presentation.openOn', { host })}
+        </span>
         <ExternalLink size={13} aria-hidden="true" />
       </a>
       <span className="card-action-host">{host}</span>
@@ -1055,14 +1075,18 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
   );
 }
 
-const draftStatus = { draft: 'Draft · not sent', sent: 'Sent', scheduled: 'Scheduled' } as const;
-
 export function Draft({ visual }: { visual: Visual<'draft'> }) {
-  const people = [
-    ['From', visual.from ? [visual.from] : undefined],
-    ['To', visual.to],
-    ['Cc', visual.cc],
-  ] as const;
+  const { t } = useTranslation('common');
+  const draftStatus = {
+    draft: t('presentation.draftNotSent'),
+    sent: t('presentation.draftSent'),
+    scheduled: t('presentation.draftScheduled'),
+  } as const;
+  const people: [string, string[] | undefined][] = [
+    [t('presentation.draftFrom'), visual.from ? [visual.from] : undefined],
+    [t('presentation.draftTo'), visual.to],
+    [t('presentation.draftCc'), visual.cc],
+  ];
   return (
     <>
       <header className="card-head card-draft-head">
@@ -1086,7 +1110,7 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
         </div>
       )}
       <CardPickSend
-        placeholder="Ask for a change"
+        placeholder={t('presentation.askForChange')}
         action={{ label: draftSendLabel, icon: <Send size={14} aria-hidden="true" /> }}
       >
         {visual.open && (
@@ -1097,7 +1121,7 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
           >
-            Open{visual.via ? ` in ${visual.via}` : ''}
+            {visual.via ? t('presentation.openIn', { via: visual.via }) : t('taskCard.open')}
             <ExternalLink size={14} aria-hidden="true" />
           </a>
         )}

@@ -371,7 +371,7 @@ export function BotNav({
       </div>
       <Tooltip
         content={rail ? 'Nod' : undefined}
-        detail={nodLine || 'Ask me anything'}
+        detail={nodLine || t('chat.askAnything')}
         side="right"
       >
         <a

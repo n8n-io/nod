@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { QuestionAnswer } from '../../shared/answer-choices';
 import { splitQuestion } from '../../shared/answer-text';
 import type { Message, Task } from '../../shared/contracts';
@@ -20,6 +21,7 @@ export function TaskNeedsYou({
   onAnswered?(): void;
   onStopTask?(): Promise<void>;
 }) {
+  const { t } = useTranslation('common');
   const [message, setMessage] = useState<Message | null | undefined>(
     active && task.questionMessageId && !task.browserHandoff ? undefined : null,
   );
@@ -318,12 +320,12 @@ export function TaskNeedsYou({
                 void sendReply();
               }
             }}
-            placeholder={`Reply to ${speaker}…`}
-            aria-label={`Reply to ${speaker}`}
+            placeholder={t('taskReply.placeholder', { speaker })}
+            aria-label={t('taskReply.aria', { speaker })}
             disabled={sending}
           />
           <Button type="submit" variant="default" size="sm" disabled={sending || !reply.trim()}>
-            {sending ? 'Sending…' : 'Send'}
+            {sending ? t('actionCard.sending') : t('send')}
           </Button>
         </form>
       )}

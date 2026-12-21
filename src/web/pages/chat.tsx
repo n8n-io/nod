@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Tooltip } from '../ui/tooltip';
 const ResetChat = lazy(() =>
@@ -111,11 +112,9 @@ function verificationFailure(
   status: SubmitMessageResponse['verificationStatus'],
   ambiguous: boolean,
 ) {
-  if (ambiguous)
-    return 'More than one payment needs a security code. Reply to the payment request you want to complete.';
-  if (status === 'unavailable')
-    return 'The result could not be confirmed. Check the payment before trying again.';
-  return 'The security code could not be confirmed. Check the payment request and try again.';
+  if (ambiguous) return i18n.t('chat.paymentAmbiguous');
+  if (status === 'unavailable') return i18n.t('chat.paymentUnconfirmed');
+  return i18n.t('chat.codeUnconfirmed');
 }
 function scrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
@@ -162,13 +161,15 @@ function Welcome() {
   return (
     <div className="welcome">
       <NodAvatar size="xl" ground pokeable paused />
-      <h2>What’s on your mind?</h2>
+      <h2>{i18n.t('chat.skeletonWelcome')}</h2>
     </div>
   );
 }
 const asksYou = (task: Task) => task.status === 'needs_you' || task.status === 'failed';
 const askWords = (task: Task) =>
-  task.status === 'failed' ? `${task.title} failed` : `${task.title} needs you`;
+  task.status === 'failed'
+    ? i18n.t('chat.taskFailed', { title: task.title })
+    : i18n.t('chat.taskNeedsYou', { title: task.title });
 
 function openTask(task: Task, botId?: string) {
   const opened = !window.dispatchEvent(
@@ -188,15 +189,15 @@ function TaskBadge({ tasks }: { tasks: Task[] }) {
   const words = asking
     ? askWords(asking)
     : tasks.length === 1
-      ? `${tasks[0]!.title} is running`
-      : `${tasks.length} tasks running`;
+      ? i18n.t('chat.taskRunning', { title: tasks[0]!.title })
+      : i18n.t('chat.tasksRunning', { count: tasks.length });
   return (
     <Tooltip content={words}>
       <button
         type="button"
         className="working-badge"
         data-needs={asking ? true : undefined}
-        aria-label={`${words}. Show tasks`}
+        aria-label={i18n.t('chat.showTasksAria', { words })}
         aria-expanded={panel.shown}
         aria-controls="bot-panel"
         onClick={panel.toggle}
@@ -227,7 +228,7 @@ function TaskLine({ task, item, bot }: { task: Task; item?: Activity; bot?: Bot 
   const asking = asksYou(task);
   const step = asking ? headline(task) : item?.step || task.now;
   return (
-    <Tooltip content="Go to task">
+    <Tooltip content={i18n.t('chat.goToTask')}>
       <button
         type="button"
         className={`working-task${asking ? '' : ' live-line-current'}`}
@@ -262,7 +263,7 @@ function Working({
   const chat = found?.doing === 'queued' ? undefined : found;
   const thinking = !writing && (Boolean(found) || sending);
   const receipt = items.some((item) => !item.background && !item.taskId && item.received)
-    ? 'Got your message. I’ll read it after this step.'
+    ? i18n.t('liveLine.gotMessage')
     : null;
   const lead = tasks[0];
   if (!thinking && !label && !receipt && !writing && lead)
@@ -376,7 +377,7 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
   );
 }
 
-const helperQuestion = 'What should I help with most?';
+const helperQuestion = () => i18n.t('chat.helperQuestion');
 
 function HelperChoices({
   id,
@@ -411,8 +412,8 @@ function HelperChoices({
         {!answered && (
           <AnswerChoices
             choices={choices}
-            question={{ id, text: helperQuestion }}
-            title={helperQuestion}
+            question={{ id, text: helperQuestion() }}
+            title={helperQuestion()}
             disabled={disabled}
             track={false}
             onAnswer={(text, selection) =>
@@ -1784,7 +1785,7 @@ export function Chat({
       return;
     }
     setFocusTarget(null);
-    setError('Could not find that message in this chat.');
+    setError(i18n.t('chat.messageNotFound'));
   }, [focusTarget, loadingHistory, historyPage, hasEarlier, historyError, visible]);
   async function recover(selection?: ModelSelection) {
     setRecovering(true);
@@ -1828,7 +1829,7 @@ export function Chat({
   ): Promise<ComposerSendResult & { error?: string; questionUnavailable?: true }> {
     if (welcoming) return { sent: false, restoreText: true };
     if (value.trim().toLowerCase() === '/clear' && (attachments.length || recording)) {
-      setError('Send /clear as a text message without attachments or a recording.');
+      setError(i18n.t('chat.clearNeedsText'));
       return { sent: false, restoreText: true, restoreRecording: true };
     }
     unreadPositioned.current = currentUnreadVisit.current;
@@ -1867,7 +1868,7 @@ export function Chat({
         ? verificationRequests[0].id
         : undefined;
     let verificationStatus: SubmitMessageResponse['verificationStatus'];
-    const masked = 'Security code sent securely.';
+    const masked = i18n.t('chat.codeSent');
     const recordingKey = recording && recordingSource(recording);
     if (recordingKey && !recordingIds.current.has(recordingKey))
       recordingIds.current.set(recordingKey, crypto.randomUUID());
@@ -1901,9 +1902,7 @@ export function Chat({
         retry.current = null;
       else {
         retry.current = { ...unresolvedReply, warned: true };
-        setError(
-          'The previous reply may have been sent. Check this chat before sending a new message.',
-        );
+        setError(i18n.t('chat.previousMayBeSent'));
         return { sent: false, restoreText: true, restoreRecording: true };
       }
     }
@@ -1999,7 +1998,7 @@ export function Chat({
         retry.current = null;
         if (recordingKey) recordingIds.current.delete(recordingKey);
         setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setError('This message was cancelled when the chat was cleared.');
+        setError(i18n.t('chat.cancelledByClear'));
         return { sent: false, restoreText: true, restoreRecording: true };
       }
       if (replyId && (hiddenMessageIds.current.has(replyId) || replyRetired())) {
@@ -2008,7 +2007,7 @@ export function Chat({
           ? { ...previousAttempt, replyId: undefined, body: undefined, retired: true }
           : null;
         setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setError('The reply is unavailable in this conversation.');
+        setError(i18n.t('chat.replyUnavailable'));
         return {
           sent: false,
           restoreText: !privateVerification || !explicitVerification,
@@ -2026,7 +2025,7 @@ export function Chat({
           if (hiddenHistory.current.epoch !== expectedEpoch) {
             failed = true;
             setOptimistic((current) => current.filter((item) => item.message.id !== id));
-            setError('The reply changed while sending. Try again.');
+            setError(i18n.t('chat.replyChanged'));
             return { sent: false, restoreText: true, restoreRecording: true };
           }
           if (!nearby.some((message) => message.id === replyId)) {
@@ -2041,13 +2040,13 @@ export function Chat({
           } else setError(errorMessage(cause));
           failed = true;
           setOptimistic((current) => current.filter((item) => item.message.id !== id));
-          if (replyUnavailable) setError('The reply is unavailable in this conversation.');
+          if (replyUnavailable) setError(i18n.t('chat.replyUnavailable'));
           return { sent: false, restoreText: true, restoreRecording: true };
         }
         if (replyUnavailable) {
           failed = true;
           setOptimistic((current) => current.filter((item) => item.message.id !== id));
-          setError('The reply is unavailable in this conversation.');
+          setError(i18n.t('chat.replyUnavailable'));
           return { sent: false, restoreText: true, restoreRecording: true };
         }
       }
@@ -2117,7 +2116,7 @@ export function Chat({
       }
       if (threadRef.current !== sentThread) return { sent: true };
       if (result.messageId !== id || typeof result.turnId !== 'string')
-        throw new Error('The message could not be confirmed. Try sending it again.');
+        throw new Error(i18n.t('chat.messageUnconfirmed'));
       const turnId = result.turnId;
       if (!privateVerification)
         captureAnalytics('chat_message_sent', {
@@ -2231,7 +2230,7 @@ export function Chat({
       setOptimistic((current) => current.filter((item) => item.message.id !== id));
       const failure = privateVerification
         ? attachments.length
-          ? 'Send the security code by itself, without attachments.'
+          ? i18n.t('chat.codeNoAttachments')
           : verificationFailure(verificationStatus, verificationRequests.length > 1)
         : errorMessage(cause);
       if (!silentError) setError(failure);
@@ -2755,7 +2754,7 @@ export function Chat({
   const ensureNoReplyDraft = (messageId: string) => {
     if (replyTo?.id === messageId && composer.current?.hasDraft()) {
       composer.current.focus();
-      throw new Error('Send your answer from the composer to include your edits.');
+      throw new Error(i18n.t('chat.answerFromComposer'));
     }
   };
   const clearUneditedReply = (messageId: string) => {
@@ -2773,7 +2772,7 @@ export function Chat({
     },
     retry(message) {
       void send(
-        'Continue',
+        i18n.t('chat.continueAgain'),
         [],
         { id: message.id, role: 'assistant', text: message.text },
         'composer',
@@ -3184,11 +3183,11 @@ export function Chat({
         botId={chat?.id}
       />
       {turnTraces && (
-        <Tooltip content={tracing ? 'Hide trace' : 'Show trace'}>
+        <Tooltip content={tracing ? i18n.t('trace.hide') : i18n.t('trace.show')}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label={tracing ? 'Hide trace' : 'Show trace'}
+            aria-label={tracing ? i18n.t('trace.hide') : i18n.t('trace.show')}
             aria-pressed={tracing}
             onClick={() => toggleTrace(!tracing)}
           >
@@ -3331,7 +3330,7 @@ export function Chat({
             <div
               className="messages"
               role="log"
-              aria-label="Conversation"
+              aria-label={i18n.t('chat.conversationAria')}
               aria-live="polite"
               aria-relevant="additions"
             >
@@ -3371,11 +3370,7 @@ export function Chat({
               {planning ? (
                 <Working
                   bot={chat}
-                  label={
-                    connected
-                      ? state.planningStep || 'Pulling together a few ideas to get started'
-                      : undefined
-                  }
+                  label={connected ? state.planningStep || i18n.t('chat.planningIdeas') : undefined}
                 />
               ) : (
                 <Working
@@ -3465,7 +3460,7 @@ export function Chat({
           {state.chatRecovery && (
             <Notice kind="info">
               <div className="chat-recovery">
-                <span>This chat needs a restart. Your messages, files and tasks stay.</span>
+                <span>{i18n.t('chat.recoveryNotice')}</span>
                 <Button
                   variant="outline"
                   size="sm"
@@ -3482,7 +3477,7 @@ export function Chat({
                       await refresh();
                       if (threadRef.current === expectedThread) {
                         setReplyTo(null);
-                        setReplyNotice('Chat restarted. Send your request again.');
+                        setReplyNotice(i18n.t('chat.restarted'));
                         composer.current?.focus();
                       }
                     } catch (cause) {
@@ -3492,7 +3487,7 @@ export function Chat({
                     }
                   }}
                 >
-                  {recovering ? 'Restarting…' : 'Restart chat'}
+                  {recovering ? i18n.t('chat.restarting') : i18n.t('chat.restart')}
                 </Button>
               </div>
             </Notice>
@@ -3560,8 +3555,8 @@ export function Chat({
             })()}
           {spendingPaused && trust?.limit && (
             <Notice kind="info">
-              You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or
-              remove it in <a href="/usage">Usage</a>, or ask Nod here.
+              {i18n.t('chat.spendingLimit', { limit: money(trust.limit.monthlyUsd) })}{' '}
+              <a href="/usage">{i18n.t('nav:usage')}</a> {i18n.t('chat.spendingLimitAfter')}
             </Notice>
           )}
           <div
@@ -3575,7 +3570,7 @@ export function Chat({
               key={`${ownerId}.${threadId}.${chat?.id ?? ''}`}
               active={visible}
               name={chat?.name ?? 'Nod'}
-              placeholder={chat ? `Message ${chat.name}` : undefined}
+              placeholder={chat ? i18n.t('chat.messageUser', { name: chat.name }) : undefined}
               ref={composer}
               draftKey={`nod.chat-draft.${ownerId}.${threadId}${chat ? `.${chat.id}` : ''}`}
               privateReply={Boolean(state.verificationRequests?.length)}

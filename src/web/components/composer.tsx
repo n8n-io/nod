@@ -566,7 +566,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             const artifact = available.get(value.artifact!.id);
             return artifact
               ? { ...value, artifact, state: 'ready', error: undefined }
-              : { ...value, state: 'failed', error: 'An attachment is unavailable.' };
+              : { ...value, state: 'failed', error: t('composer.attachmentUnavailable') };
           }),
         );
     } catch (cause) {

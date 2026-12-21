@@ -1,5 +1,6 @@
 import { Maximize2, Play } from '../ui/icons';
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import type { Artifact } from '../../shared/contracts';
 import type { Presentation } from '../../shared/presentation';
@@ -95,6 +96,7 @@ function StickerVideo({ item }: { item: ImagePreview }) {
 }
 
 export function ImageGallery({ images }: { images: ImagePreview[] }) {
+  const { t } = useTranslation('common');
   images = images.filter(
     (image) =>
       ownedArtifactUrl(image.url) && attachmentKind(image.mimeType ?? 'image/png', image.name),
@@ -134,8 +136,8 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={`Open ${image.name} in gallery`}
-                  title="Open in gallery"
+                  aria-label={t('attachmentImages.openInGallery', { name: image.name })}
+                  title={t('attachmentImages.gallery')}
                   onClick={(event) =>
                     drawer.open(image.id, {
                       element: event.currentTarget,

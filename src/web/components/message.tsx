@@ -1165,7 +1165,7 @@ export const MessageBubble = memo(function MessageBubble({
                   {shownText}
                 </div>
               )}
-              <Notice kind="error">Nod could not load the visual. Reload Nod to try again.</Notice>
+              <Notice kind="error">{i18n.t('message.visualFailed')}</Notice>
             </>
           ) : (
             <Loading />

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useContext, useEffect, useId, useRef, useState, type Ref } from 'react';
+import { useTranslation } from 'react-i18next';
 import { parseClayAvatar } from '../../shared/clay-avatar';
 import { ApiError, errorMessage } from '../lib/api';
 import { botPath, ChatBots } from '../lib/bots';
@@ -78,6 +79,7 @@ function PassCard({
   disabled?: boolean;
   onPass?(): Promise<{ botId: string; alreadySent: boolean }>;
 }) {
+  const { t } = useTranslation('common');
   const bot = useContext(ChatBots).find((item) => item.id === visual.botId);
   const [sending, setSending] = useState(false);
   const [localSent, setLocalSent] = useState(false);
@@ -147,7 +149,7 @@ function PassCard({
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
               <Check size={14} aria-hidden="true" />
-              Sent to {bot.name}
+              {t('presentation.sentTo', { name: bot.name })}
             </a>
           </div>
         ) : onPass ? (
@@ -165,16 +167,18 @@ function PassCard({
               {sending ? (
                 <>
                   <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  Sending…
+                  {t('presentation.sending')}
                 </>
               ) : (
-                `Send to ${bot.name}`
+                t('presentation.sendTo', { name: bot.name })
               )}
             </button>
           </div>
         ) : null
       ) : sent || onPass ? (
-        <p className="pass-gone">{sent ? 'Sent to a removed bot.' : 'This bot was removed.'}</p>
+        <p className="pass-gone">
+          {sent ? t('presentation.sentRemoved') : t('presentation.botRemoved')}
+        </p>
       ) : null}
       {issue && (
         <Notice kind={issue.waiting ? 'info' : 'error'}>
@@ -183,7 +187,7 @@ function PassCard({
             <>
               {' '}
               <Button type="button" variant="ghost" size="sm" onClick={openBot}>
-                Open {bot.name}
+                {t('presentation.openBot', { name: bot.name })}
               </Button>
             </>
           )}
@@ -210,6 +214,7 @@ export function MessagePresentation({
   passDisabled?: boolean;
   onPass?(): Promise<{ botId: string; alreadySent: boolean }>;
 }) {
+  const { t } = useTranslation('common');
   const parsed = presentationSchema.safeParse(value);
   const drawer = useArtifactDrawer();
   const titleId = useId();
@@ -222,7 +227,7 @@ export function MessagePresentation({
   if (!parsed.success)
     return (
       <p className="presentation-unavailable" role="status">
-        This visual is unavailable. The answer is still available above.
+        {t('presentation.unavailable')}
       </p>
     );
   const visual = parsed.data;
@@ -248,8 +253,8 @@ export function MessagePresentation({
         variant="ghost"
         size="icon"
         className="presentation-expand"
-        aria-label={`Open ${visual.title}`}
-        title="Open visual"
+        aria-label={t('presentation.openVisualAria', { title: visual.title })}
+        title={t('presentation.openVisual')}
         onClick={(event) => {
           drawer.open(`presentation:${messageId}`, {
             element: event.currentTarget,
@@ -295,11 +300,11 @@ export function MessagePresentation({
       {visual.type !== 'flights' && (visual.asOf || visual.sources.length > 0) && (
         <details className="presentation-sources">
           <summary>
-            {visual.sources.length ? 'Sources' : 'Data details'}
+            {visual.sources.length ? t('presentation.sources') : t('presentation.dataDetails')}
             <ChevronDown size={14} aria-hidden="true" />
           </summary>
           <div>
-            {visual.asOf && <p>As of {visual.asOf}</p>}
+            {visual.asOf && <p>{t('presentation.asOf', { date: visual.asOf })}</p>}
             {visual.sources.length > 0 && (
               <ul>
                 {visual.sources.map((source, index) => (
@@ -325,19 +330,20 @@ export function MessagePresentation({
 }
 
 function PresentedImage({ visual }: { visual: Visual<'image'> }) {
+  const { t } = useTranslation('common');
   const drawer = useArtifactDrawer();
   const [failed, setFailed] = useState(false);
   return failed ? (
     <p className="presentation-empty">
       {visual.alt}
       <br />
-      The image could not be loaded.
+      {t('presentation.imageFailed')}
     </p>
   ) : (
     <button
       type="button"
       className="presentation-image-button"
-      aria-label={`Open image: ${visual.alt}`}
+      aria-label={t('presentation.openImage', { alt: visual.alt })}
       onClick={(event) => {
         drawer.open(visual.artifactId, {
           element: event.currentTarget,
