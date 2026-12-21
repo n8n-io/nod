@@ -1,12 +1,12 @@
 import type { Pool } from 'pg';
-import { ownerText, ownerTextLanguage } from './texts.ts';
+import { ownerFormatLocale, ownerText } from './texts.ts';
 import type { ScheduleLabelWords } from '../shared/schedule-timing.ts';
 
 const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
 function scheduleWords(): ScheduleLabelWords {
   const t = ownerText();
-  const lister = new Intl.ListFormat(ownerTextLanguage(), { type: 'conjunction' });
+  const lister = new Intl.ListFormat(ownerFormatLocale(), { type: 'conjunction' });
   return {
     everyDay: t('settings:schedules.everyDay'),
     everyWeekday: t('settings:schedules.everyWeekday'),
@@ -220,7 +220,7 @@ function scheduleConfirmation(data: unknown, ownerZone?: string | null) {
         : label;
   } else if (definition.kind === 'once' && typeof definition.runAt === 'string') {
     timing = t('server.approvals.onceOn', {
-      date: new Intl.DateTimeFormat(ownerTextLanguage(), {
+      date: new Intl.DateTimeFormat(ownerFormatLocale(), {
         dateStyle: 'long',
         timeStyle: 'short',
         timeZone: definition.timeZone,

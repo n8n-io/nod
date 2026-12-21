@@ -37,6 +37,11 @@ export function ownerTextLanguage(): LanguageCode {
   return isLanguageCode(ownerLanguage) ? ownerLanguage : fallbackLanguage;
 }
 
+export function ownerFormatLocale(): string {
+  const language = ownerTextLanguage();
+  return language === 'en' ? 'en-GB' : language;
+}
+
 export function ownerText(): ServerText {
   return serverTexts(ownerLanguage);
 }
