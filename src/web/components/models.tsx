@@ -1,4 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import {
   Brain,
@@ -237,34 +239,34 @@ export function ModelKeyHelp({
   );
 }
 
-function providerDescription(provider: ModelProvider) {
+function providerDescription(provider: ModelProvider, t: TFunction<'settings'>) {
   switch (provider) {
     case 'openai':
-      return 'ChatGPT Plus or Pro plan, or an API key';
+      return t('models.descOpenai');
     case 'anthropic':
       return offersSignIn('anthropic')
-        ? 'Claude Pro or Max plan through Claude Code, or an API key'
-        : 'Claude with an Anthropic API key';
+        ? t('models.descAnthropicSignedIn')
+        : t('models.descAnthropic');
     case 'google':
-      return 'Gemini with an AI Studio key · Free tier available';
+      return t('models.descGemini');
     case 'openrouter':
-      return 'Many models with one API key';
+      return t('models.descOpenrouter');
     case 'amazon-bedrock':
-      return 'Models in your AWS account';
+      return t('models.descBedrock');
     case 'google-vertex':
-      return 'Gemini with a Google Cloud API key';
+      return t('models.descVertex');
     case 'azure':
-      return 'A deployment in your Azure resource';
+      return t('models.descAzure');
     case 'cloudflare-workers-ai':
-      return 'Models in your Cloudflare account';
+      return t('models.descCloudflareWorkers');
     case 'cloudflare-ai-gateway':
-      return 'Models through your Cloudflare gateway';
+      return t('models.descCloudflareGateway');
     case 'compatible':
-      return 'Ollama, LM Studio, vLLM or any other server';
+      return t('models.descCompatible');
     case 'bifrost':
-      return 'Models through your Bifrost gateway, with prices';
+      return t('models.descBifrost');
     default:
-      return `Models with a ${modelProviderNames[provider]} API key`;
+      return t('models.descByKey', { provider: modelProviderNames[provider] });
   }
 }
 
@@ -291,6 +293,7 @@ export function CloudKeyFields({
   workspaces?: ModelWorkspace[];
   showWorkspace?: boolean;
 }) {
+  const { t } = useTranslation('settings');
   const [workspaceFallback, setWorkspaceFallback] = useState(false);
   useEffect(() => setWorkspaceFallback(false), [provider]);
   useEffect(() => {
@@ -298,7 +301,7 @@ export function CloudKeyFields({
   }, [showWorkspace, provider]);
   if (provider === 'openai')
     return (
-      <Field label="API region" hint="Match the region of your OpenAI API project.">
+      <Field label={t('models.apiRegionLabel')} hint={t('models.apiRegionHint')}>
         <Select
           className="input"
           options={Object.entries(openAIRegions).map(([region, label]) => ({
@@ -315,7 +318,7 @@ export function CloudKeyFields({
     return showWorkspace || workspaceFallback || workspaces.length > 0 ? (
       <>
         {workspaces.length > 0 && (
-          <Field label="Workspace" hint="Choose the workspace Nod should use.">
+          <Field label={t('models.workspaceLabel')} hint={t('models.workspaceHint')}>
             <Select
               className="input"
               options={workspaces.map((workspace) => ({
@@ -325,18 +328,15 @@ export function CloudKeyFields({
               value={
                 workspaces.some((item) => item.id === value.workspaceId) ? value.workspaceId : ''
               }
-              placeholder="Choose a workspace"
+              placeholder={t('models.workspacePlaceholder')}
               disabled={disabled}
               onValueChange={(workspaceId) => onChange({ ...value, workspaceId })}
             />
           </Field>
         )}
         <details className="model-details">
-          <summary>Enter workspace ID manually</summary>
-          <Field
-            label="Workspace ID (optional)"
-            hint="Leave empty to find the workspace automatically."
-          >
+          <summary>{t('models.manualWorkspace')}</summary>
+          <Field label={t('models.workspaceIdLabel')} hint={t('models.workspaceIdHint')}>
             <Input
               value={value.workspaceId}
               maxLength={100}
@@ -352,7 +352,7 @@ export function CloudKeyFields({
     ) : null;
   if (provider === 'amazon-bedrock')
     return (
-      <Field label="Region">
+      <Field label={t('models.regionLabel')}>
         <Input
           value={value.region}
           required
@@ -370,7 +370,7 @@ export function CloudKeyFields({
   if (provider === 'cloudflare-workers-ai' || provider === 'cloudflare-ai-gateway')
     return (
       <>
-        <Field label="Account ID">
+        <Field label={t('models.accountIdLabel')}>
           <Input
             value={value.accountId}
             required
@@ -383,7 +383,7 @@ export function CloudKeyFields({
           />
         </Field>
         {provider === 'cloudflare-ai-gateway' && (
-          <Field label="Gateway ID">
+          <Field label={t('models.gatewayIdLabel')}>
             <Input
               value={value.gatewayId}
               required
@@ -409,11 +409,12 @@ function AzureKeyFields({
   onChange(value: KeySettings): void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation('settings');
   const catalog = usePageData<{ models: { id: string; name: string }[] }>('/api/models/azure');
   const models = catalog.data?.models ?? [];
   return (
     <>
-      <Field label="Endpoint">
+      <Field label={t('models.endpointLabel')}>
         <Input
           inputMode="url"
           value={value.url}
@@ -427,7 +428,7 @@ function AzureKeyFields({
           onChange={(event) => onChange({ ...value, url: event.target.value })}
         />
       </Field>
-      <Field label="Deployment name">
+      <Field label={t('models.deploymentLabel')}>
         <Input
           value={value.deployment}
           required
@@ -442,12 +443,12 @@ function AzureKeyFields({
           }}
         />
       </Field>
-      <Field label="Model">
+      <Field label={t('models.modelLabel')}>
         <Select
           className="input"
           options={models.map((model) => ({ value: model.id, label: model.name }))}
           value={value.model}
-          placeholder={catalog.error ? 'Models couldn’t load' : 'Choose the model it runs'}
+          placeholder={catalog.error ? t('models.modelsCouldNotLoad') : t('models.chooseModelRuns')}
           required
           disabled={disabled || !models.length}
           onValueChange={(model) => onChange({ ...value, model })}
@@ -807,7 +808,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   async function saveKey() {
     if (!keyProvider || busy) return false;
     if (!canSaveKey) {
-      models.setError(keyFormatError || 'Complete the connection details before saving.');
+      models.setError(keyFormatError || t('models.completeDetails'));
       return false;
     }
     const saved = await models.change(
@@ -828,9 +829,11 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       formDirty && keyProvider
         ? [
             {
-              label: `${modelProviderNames[keyProvider]} connection`,
-              before: 'Not saved',
-              after: 'Connection details entered',
+              label: t('models.connectionDraftLabel', {
+                provider: modelProviderNames[keyProvider],
+              }),
+              before: t('models.draftNotSaved'),
+              after: t('models.draftEntered'),
             },
           ]
         : [],
@@ -865,7 +868,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     (connection) => connection.status === 'connected' && connection.models.length > 0,
   );
   const listedProviders = modelProviders.filter((provider) =>
-    `${modelProviderNames[provider]} ${providerDescription(provider)} ${provider}`
+    `${modelProviderNames[provider]} ${providerDescription(provider, t)} ${provider}`
       .toLowerCase()
       .includes(providerSearch.trim().toLowerCase()),
   );
@@ -1123,7 +1126,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     <ModelProviderLogo provider={provider} size={22} />
                     <span>
                       <strong>{modelProviderNames[provider]}</strong>
-                      <span>{providerDescription(provider)}</span>
+                      <span>{providerDescription(provider, t)}</span>
                     </span>
                     <Plus size={16} />
                   </button>
@@ -1148,7 +1151,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
             <>
               {!keyForm && offersSignIn(panel.provider) ? (
                 <div className="model-connect-methods">
-                  <p>{providerDescription(panel.provider)}</p>
+                  <p>{providerDescription(panel.provider, t)}</p>
                   <Button
                     type="button"
                     disabled={busy}
@@ -1157,12 +1160,14 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     }
                   >
                     {panel.connectionId
-                      ? 'Reconnect'
-                      : panel.provider === 'openai'
-                        ? 'Sign in with ChatGPT'
-                        : panel.provider === 'anthropic'
-                          ? 'Sign in with Claude'
-                          : 'Sign in with OpenRouter'}
+                      ? t('models.reconnect')
+                      : t(
+                          panel.provider === 'openai'
+                            ? 'common:onboarding.brain.signInChatgpt'
+                            : panel.provider === 'anthropic'
+                              ? 'common:onboarding.brain.signInClaude'
+                              : 'common:onboarding.brain.signInOpenrouter',
+                        )}
                   </Button>
                   <Button
                     type="button"
@@ -1171,7 +1176,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     onClick={() => setKeyForm(true)}
                   >
                     <KeyRound size={16} />
-                    Use an API key
+                    {t('models.useApiKey')}
                   </Button>
                 </div>
               ) : (
@@ -1183,7 +1188,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   }}
                 >
                   {usesServerAddress(panel.provider) && (
-                    <Field label="Server address">
+                    <Field label={t('common:onboarding.brain.serverAddress')}>
                       <Input
                         inputMode="url"
                         value={url}
@@ -1242,21 +1247,18 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   )}
                   {!usesServerAddress(panel.provider) && <ModelKeyHelp provider={panel.provider} />}
                   {usesServerAddress(panel.provider) && (
-                    <p className="model-key-note">
-                      Nod also uses this model to check actions. Smaller models decide less
-                      reliably.
-                    </p>
+                    <p className="model-key-note">{t('models.trustModelNote')}</p>
                   )}
                   <div className="model-dialog-actions">
                     <Button type="button" variant="ghost" disabled={busy} onClick={closePanel}>
-                      Cancel
+                      {t('common:cancel')}
                     </Button>
                     <Button type="submit" disabled={busy || !canSaveKey}>
                       {models.busy
-                        ? 'Saving…'
+                        ? t('dialog.saving')
                         : modelProviderInfo[panel.provider].catalog === 'bundled'
-                          ? 'Save key'
-                          : 'Connect'}
+                          ? t('common:onboarding.brain.saveKey')
+                          : t('models.connect')}
                     </Button>
                   </div>
                 </form>
@@ -1267,13 +1269,13 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
             <div className="model-sign-in">
               <p>
                 {flow.signIn.url
-                  ? 'Finish sign-in in your browser.'
-                  : 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then return here.'}
+                  ? t('models.finishSignInBrowser')
+                  : t('common:onboarding.brain.waitingClaudeCode')}
               </p>
               <div className="model-service-actions">
                 {flow.signIn.url && (
                   <Button type="button" variant="secondary" size="sm" onClick={flow.reopen}>
-                    Open sign-in
+                    {t('models.openSignIn')}
                     <ExternalLink size={16} />
                   </Button>
                 )}
@@ -1288,19 +1290,19 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     })
                   }
                 >
-                  Cancel sign-in
+                  {t('common:voiceConnections.cancelSignIn')}
                 </Button>
               </div>
               {flow.signIn.url && flow.signIn.provider !== 'anthropic' && (
                 <details className="model-details">
-                  <summary>Browser didn’t return to Nod?</summary>
+                  <summary>{t('models.browserNotReturned')}</summary>
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
                       void flow.complete(callback);
                     }}
                   >
-                    <Field label="Callback URL">
+                    <Field label={t('common:voiceConnections.callbackLabel')}>
                       <Input
                         value={callback}
                         autoComplete="off"
@@ -1311,7 +1313,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       />
                     </Field>
                     <Button type="submit" size="sm" disabled={models.busy || !callback.trim()}>
-                      Complete sign-in
+                      {t('models.completeSignIn')}
                     </Button>
                   </form>
                 </details>
