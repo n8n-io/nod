@@ -91,6 +91,7 @@ const skillSchema = z.object({
   overlayFor: skillName.optional(),
   version: z.number().int().positive().optional(),
   history: z.array(skillVersionSchema).max(5).optional(),
+  uses: z.number().int().nonnegative().optional(),
   failures: z.number().int().nonnegative().optional(),
   stale: z.boolean().optional(),
 });
