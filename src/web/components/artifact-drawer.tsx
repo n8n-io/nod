@@ -45,6 +45,7 @@ import './artifact-drawer.css';
 
 const minimumWidth = 360;
 const minimumChat = 360;
+const minimumList = 120;
 
 function duration(seconds: number) {
   if (!Number.isFinite(seconds)) return '';
@@ -282,7 +283,7 @@ export default function ArtifactDrawer({
   const [width, setWidth] = useState<number | null>(storedWidth);
   const [expanded, setExpanded] = useState(fullView);
   useEffect(() => {
-    if (visible) setExpanded(fullView);
+    if (visible && fullView) setExpanded(true);
   }, [visible, fullView]);
   const [mode, setMode] = useState<'preview' | 'code'>('preview');
   const [details, setDetails] = useState<Record<string, string>>({});
@@ -328,11 +329,27 @@ export default function ArtifactDrawer({
     (['markdown', 'html', 'csv', 'text', 'n8n-workflow'].includes(kind ?? '') &&
       (ownedArtifactUrl(current.url) || localPreviewUrl(current.url)));
 
-  const overlay = expanded || (pageWidth > 0 && pageWidth < minimumWidth + minimumChat + 40);
+  const reserve = fullView ? minimumList : minimumChat;
+  const dockable = pageWidth === 0 || pageWidth >= minimumWidth + reserve + 40;
+  const overlay = expanded || !dockable;
   const docked = Math.min(
     Math.max(width ?? Math.round(pageWidth * 0.5), minimumWidth),
-    Math.max(minimumWidth, pageWidth - minimumChat),
+    Math.max(minimumWidth, pageWidth - reserve),
   );
+  const release = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const element = root.current;
+    if (!element?.parentElement || !overlay || !visible || closing) return;
+    const covered = [...element.parentElement.children].filter(
+      (sibling): sibling is HTMLElement => sibling !== element && sibling instanceof HTMLElement,
+    );
+    for (const sibling of covered) sibling.inert = true;
+    release.current = () => {
+      for (const sibling of covered) sibling.inert = false;
+      release.current = null;
+    };
+    return () => release.current?.();
+  }, [overlay, visible, closing]);
   useLayoutEffect(() => {
     const page = root.current?.parentElement;
     if (!page) return;
@@ -395,8 +412,10 @@ export default function ArtifactDrawer({
     return () => clearTimeout(timer);
   }, [copied]);
   const close = useCallback(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) onClose();
-    else setClosing(true);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      release.current?.();
+      onClose();
+    } else setClosing(true);
   }, [onClose]);
   useEffect(() => {
     const forward = (event: MessageEvent) => {
@@ -464,7 +483,7 @@ export default function ArtifactDrawer({
     page.classList.add('is-resizing-artifact');
     const follow = (move: PointerEvent) => {
       latest = Math.round(
-        Math.min(Math.max(right - move.clientX, minimumWidth), page.clientWidth - minimumChat),
+        Math.min(Math.max(right - move.clientX, minimumWidth), page.clientWidth - reserve),
       );
       setWidth(latest);
     };
@@ -519,7 +538,7 @@ export default function ArtifactDrawer({
           aria-orientation="vertical"
           aria-label="Resize preview"
           aria-valuemin={minimumWidth}
-          aria-valuemax={Math.max(minimumWidth, pageWidth - minimumChat)}
+          aria-valuemax={Math.max(minimumWidth, pageWidth - reserve)}
           aria-valuenow={docked}
           tabIndex={0}
           onPointerDown={resize}
@@ -532,7 +551,7 @@ export default function ArtifactDrawer({
             event.preventDefault();
             const next = Math.min(
               Math.max(docked + (event.key === 'ArrowLeft' ? 24 : -24), minimumWidth),
-              pageWidth - minimumChat,
+              pageWidth - reserve,
             );
             setWidth(next);
             writeUiPreference('nod.artifact-width', String(next));
@@ -630,17 +649,19 @@ export default function ArtifactDrawer({
               </Button>
             )}
             {!current.presentation && <FileActions item={current} location="drawer" />}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="artifact-drawer-expand"
-              aria-label={expanded ? besideLabel : 'Full width'}
-              aria-pressed={expanded}
-              title={expanded ? besideLabel : 'Full width'}
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </Button>
+            {dockable && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="artifact-drawer-expand"
+                aria-label={expanded ? besideLabel : 'Full width'}
+                aria-pressed={expanded}
+                title={expanded ? besideLabel : 'Full width'}
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
