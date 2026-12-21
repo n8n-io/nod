@@ -3,5 +3,8 @@
   "previousTag": "nod-v0.11.1",
   "source": "ae5da92fa5ad132b4ca21eb9f58a52571fafd57e",
   "highlights": "## 🤝 Hand off work to your Nods from main chat\n\nMention a Nod like `@Scout` in your main chat to delegate a task without repeating the conversation. You can run multiple tasks in parallel and answer approvals or follow-up questions right inside main chat instead of switching tabs.\n\n## 📊 Edit spreadsheets inline and open Markdown files\n\nEdit CSV and Excel files directly inside Nod without leaving the chat. Markdown attachments now open reliably on desktop, falling back to TextEdit on Mac when no default app is set.\n\n## ✨ Review updates from the sidebar\n\nWhen a desktop update is ready, a **Restart to update** button appears in the bottom-left sidebar. Hover over it to see what changed before you restart. Automatic updates also wait until you are away from your computer so Nod does not steal focus.\n\n## Also in this release\n\n- **Scheduled tasks** now show as failed when a delivery sends nothing, explain when an action is blocked, and retry brief connection hiccups.\n- **Browsing** reduces blocks on stricter websites and adds support for using your personal Chrome browser.\n- **Connected apps** now revoke access tokens on disconnect when the service supports it, and handle app actions more reliably.\n- **Windows startup** gives a clearer error message and bug report if the local database fails to start.",
-  "video": null
+  "video": {
+    "url": "https://github.com/user-attachments/assets/b56d7d26-5473-457c-ab8a-975782ff2ec1",
+    "releaseSha256": "afaf018c43b30fece5ffbf01013f559191e1bf338efaf22fb76596bf349a1c8e"
+  }
 }
