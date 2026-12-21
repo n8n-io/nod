@@ -14,18 +14,8 @@ import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import {
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Filter,
-  Folder,
-  LayoutGrid,
-  List,
-  Presentation,
-  Trash2,
-  type IconComponent,
-} from '../components/icons';
+import { Ellipsis, FileText, LayoutGrid, List, ListSort, Trash2 } from '../components/icons';
+import { PageHeader } from '../components/page-title';
 import {
   AlertDialog,
   Button,
@@ -59,13 +49,6 @@ const sortLabels: Record<ArtifactSort, string> = {
   newest: 'Newest first',
   oldest: 'Oldest first',
   title: 'Title, A to Z',
-};
-const typeIcons: Record<ArtifactType, IconComponent> = {
-  docs: FileText,
-  slides: Presentation,
-  data: FileSpreadsheet,
-  images: FileImage,
-  files: Folder,
 };
 
 interface ArtifactList {
@@ -148,16 +131,28 @@ function ArtifactCards({
                   </span>
                 </span>
               </button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="artifacts-card-delete"
-                aria-label={`Delete ${entry.title}`}
-                title="Delete"
-                onClick={() => onDelete(entry)}
+              <ActionMenu
+                label={`Options for ${entry.title}`}
+                className="artifacts-card-menu"
+                trigger={
+                  <Button variant="ghost" size="icon" title="Options">
+                    <Ellipsis size={18} aria-hidden="true" />
+                  </Button>
+                }
               >
-                <Trash2 size={15} />
-              </Button>
+                {(close) => (
+                  <ActionMenuItem
+                    destructive
+                    onClick={() => {
+                      close();
+                      onDelete(entry);
+                    }}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    Delete
+                  </ActionMenuItem>
+                )}
+              </ActionMenu>
             </div>
             {failed === entry.id && <Notice>This artifact could not be opened. Try again.</Notice>}
           </li>
@@ -308,24 +303,46 @@ export function Artifacts({
     <ArtifactWorkspace
       files={files}
       className="artifacts-workspace"
+      fullView
+      besideLabel="Show artifacts"
       onArtifactSaved={handleArtifactSaved}
     >
       <div className="artifacts-scroll">
+        <PageHeader path="/artifacts" large>
+          <SearchField
+            className="page-header-search"
+            type="search"
+            value={query}
+            placeholder="Search"
+            aria-label="Search by title"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </PageHeader>
         <div className="content-page secondary-page artifacts-page">
           <div className="artifacts-toolbar">
-            <SearchField
-              className="artifacts-search"
-              type="search"
-              value={query}
-              placeholder="Search"
-              aria-label="Search by title"
-              onChange={(event) => setQuery(event.target.value)}
-            />
+            <ToggleGroup
+              className="artifacts-types"
+              aria-label="Show one type"
+              value={[type ?? 'all']}
+              onValueChange={([value]) => {
+                if (value) setType(value === 'all' ? null : (value as ArtifactType));
+              }}
+            >
+              <Toggle value="all" className="artifacts-type">
+                All
+              </Toggle>
+              <span className="artifacts-types-divider" aria-hidden="true" />
+              {artifactTypes.map((item) => (
+                <Toggle key={item} value={item} className="artifacts-type">
+                  {typeLabels[item]}
+                </Toggle>
+              ))}
+            </ToggleGroup>
             <ActionMenu
               label="Sort"
               trigger={
                 <Button variant="ghost" size="icon" title={`Sort: ${sortLabels[sort]}`}>
-                  <Filter size={16} />
+                  <ListSort size={18} />
                 </Button>
               }
             >
@@ -345,37 +362,25 @@ export function Artifacts({
                 ))
               }
             </ActionMenu>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={list ? 'Show as grid' : 'Show as list'}
-              title={list ? 'Show as grid' : 'Show as list'}
-              onClick={() => {
-                setList(!list);
-                writeUiPreference('nod.artifacts-view', list ? 'grid' : 'list');
+            <span className="artifacts-toolbar-divider" aria-hidden="true" />
+            <ToggleGroup
+              className="artifacts-views"
+              aria-label="View"
+              value={[list ? 'list' : 'grid']}
+              onValueChange={([value]) => {
+                if (!value) return;
+                setList(value === 'list');
+                writeUiPreference('nod.artifacts-view', value);
               }}
             >
-              {list ? <LayoutGrid size={16} /> : <List size={16} />}
-            </Button>
+              <Toggle value="grid" className="artifacts-view" aria-label="Grid" title="Grid">
+                <LayoutGrid size={18} />
+              </Toggle>
+              <Toggle value="list" className="artifacts-view" aria-label="List" title="List">
+                <List size={18} />
+              </Toggle>
+            </ToggleGroup>
           </div>
-          <ToggleGroup
-            className="artifacts-types"
-            aria-label="Show one type"
-            value={type ? [type] : []}
-            onValueChange={([value]) => setType(value ?? null)}
-          >
-            {artifactTypes.map((item) => {
-              const Icon = typeIcons[item];
-              return (
-                <Toggle key={item} value={item} className="artifacts-type" data-type={item}>
-                  <span className="artifacts-type-tile" aria-hidden="true">
-                    <Icon size={20} strokeWidth={1.75} />
-                  </span>
-                  {typeLabels[item]}
-                </Toggle>
-              );
-            })}
-          </ToggleGroup>
           <div data-analytics-private>
             {error ? (
               <>

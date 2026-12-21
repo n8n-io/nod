@@ -263,8 +263,12 @@ export default function ArtifactDrawer({
   onClose,
   onSaved,
   visible = true,
+  fullView = false,
+  besideLabel = 'Show chat',
 }: {
   visible?: boolean;
+  fullView?: boolean;
+  besideLabel?: string;
   items: ImagePreview[];
   current: ImagePreview;
   onSelect(id: string): void;
@@ -275,7 +279,10 @@ export default function ArtifactDrawer({
   const mounted = useRef(false);
   const [pageWidth, setPageWidth] = useState(0);
   const [width, setWidth] = useState<number | null>(storedWidth);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(fullView);
+  useEffect(() => {
+    if (visible) setExpanded(fullView);
+  }, [visible, fullView]);
   const [mode, setMode] = useState<'preview' | 'code'>('preview');
   const [details, setDetails] = useState<Record<string, string>>({});
   const detail = details[current.id] ?? '';
@@ -626,9 +633,9 @@ export default function ArtifactDrawer({
               variant="ghost"
               size="icon"
               className="artifact-drawer-expand"
-              aria-label={expanded ? 'Show chat' : 'Full width'}
+              aria-label={expanded ? besideLabel : 'Full width'}
               aria-pressed={expanded}
-              title={expanded ? 'Show chat' : 'Full width'}
+              title={expanded ? besideLabel : 'Full width'}
               onClick={() => setExpanded((value) => !value)}
             >
               {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}

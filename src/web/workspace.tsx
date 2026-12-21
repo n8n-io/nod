@@ -18,7 +18,7 @@ import { usePageData } from './hooks/use-page-data';
 import { Button, Notice } from './components/ui';
 import { ChatSkeleton } from './components/startup';
 import { Sidebar } from './components/sidebar';
-import { PageHeader } from './components/page-title';
+import { PageHeader, pagesWithOwnHeader } from './components/page-title';
 import { useSleepNotice } from './components/sleep-notice';
 import { navigate, replaceNavigation, sidebarItems } from './lib/navigation';
 import { preparedWorkId } from '../shared/app-links';
@@ -43,6 +43,7 @@ import './pages/plan-controls.css';
 import './components/emoji-picker.css';
 import './components/audio-player.css';
 import './components/artifact-drawer.css';
+import './components/page-title.css';
 
 const Chat = lazy(() => import('./pages/chat').then((m) => ({ default: m.Chat })));
 const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.BotChat })));
@@ -353,7 +354,7 @@ export default function WorkspaceView({
           <div className="workspace-frame">
             <div className="workspace-body">
               <main id="workspace" className="main-workspace" tabIndex={-1}>
-                <PageHeader path={path} />
+                {!pagesWithOwnHeader.has(path) && <PageHeader path={path} />}
                 <Suspense fallback={<ChatSkeleton />}>
                   {(path === '/' || chatVisited) && (
                     <div className="chat-route chat-surface" hidden={path !== '/'}>

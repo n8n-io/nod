@@ -1,0 +1,30 @@
+.page-header.is-large {
+  padding-inline: max(
+    var(--page-inline),
+    calc((100% - var(--page-width)) / 2 + var(--page-inline))
+  );
+  border-bottom: 0;
+}
+.page-header.is-large .chat-header-copy {
+  flex: 1 0 auto;
+}
+.page-header.is-large h1 {
+  font-size: 24px;
+  font-weight: 550;
+  letter-spacing: -0.65px;
+}
+.page-header.is-large + .content-page {
+  padding-top: 4px;
+}
+.page-header-search {
+  flex: 0 1 320px;
+  min-width: 120px;
+}
+:root[data-desktop='true'] .main-workspace:has(.page-header.is-large) {
+  padding-top: 0;
+}
+@media (max-width: 640px) {
+  .page-header.is-large h1 {
+    font-size: 21px;
+  }
+}
