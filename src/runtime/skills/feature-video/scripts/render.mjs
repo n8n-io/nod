@@ -41,6 +41,13 @@ function findChrome() {
   }
   const system = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   if (existsSync(system)) return system;
+  for (const dir of (process.env.PATH ?? '').split(':')) {
+    if (!dir) continue;
+    for (const name of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']) {
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
   throw new Error('No Chrome found. Set CHROME to a Chrome or Chromium binary.');
 }
 
