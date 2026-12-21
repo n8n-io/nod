@@ -10,6 +10,7 @@ import {
 } from '../../shared/models';
 import { api, errorMessage } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
+import { saveModels } from '../hooks/use-models';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import type { ModelTarget } from './models';
 
@@ -51,6 +52,18 @@ async function saved<T>(path: string, body: unknown, update: (value: T) => void)
   }
 }
 
+async function savedModels(path: string, body: unknown) {
+  try {
+    await saveModels(() =>
+      api<ModelsResponse>(path, { method: 'PUT', body: JSON.stringify(body) }),
+    );
+    void pageDataCache.refresh(workUsagePath, true);
+    return true as const;
+  } catch (cause) {
+    return errorMessage(cause);
+  }
+}
+
 export function laneTarget(
   data: ModelsResponse,
   lane: ModelLane,
@@ -67,10 +80,7 @@ export function laneTarget(
         : []),
     ],
     usage,
-    save: (route) =>
-      saved<ModelsResponse>('/api/models/routes', { lane, route }, (result) =>
-        pageDataCache.update('/api/models', () => result),
-      ),
+    save: (route) => savedModels('/api/models/routes', { lane, route }),
   };
 }
 
@@ -84,9 +94,7 @@ export function backupTarget(data: ModelsResponse, index: number): ModelTarget {
       const next = [...list];
       if (choice && choice !== 'light') next[index] = choice;
       else next.splice(index, 1);
-      return saved<ModelsResponse>('/api/models/backups', { backups: next }, (result) =>
-        pageDataCache.update('/api/models', () => result),
-      );
+      return savedModels('/api/models/backups', { backups: next });
     },
   };
 }

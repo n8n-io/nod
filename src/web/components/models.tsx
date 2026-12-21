@@ -42,14 +42,7 @@ import {
 } from '../../shared/models';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { money } from '../lib/money';
-import {
-  backupTarget,
-  kept,
-  laneTarget,
-  modelOf,
-  sameModelSelection,
-  workUsagePath,
-} from './model-targets';
+import { backupTarget, kept, laneTarget, modelOf, workUsagePath } from './model-targets';
 import {
   keyConnection,
   keySettingsReady,
@@ -638,7 +631,8 @@ function ModelChoices() {
                 value={
                   !choice
                     ? 'None'
-                    : sameModelSelection(choice, data.selection)
+                    : choice.connectionId === data.selection?.connectionId &&
+                        choice.modelId === data.selection.modelId
                       ? `${name} (your chat model)`
                       : name
                 }
@@ -686,6 +680,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
   const [discard, setDiscard] = useState(false);
   const [callback, setCallback] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const flow = useModelSignIn(models, () => {
     resetForm(false);
     setPanel(null);
@@ -800,15 +795,24 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     setPanel({ type: 'connect', provider, connectionId });
   }
   const panelProvider = panel && 'provider' in panel ? panel.provider : null;
+  const refreshShown =
+    !panel &&
+    connections.some(
+      (connection) =>
+        models.errorPath === `/api/models/connections/${connection.id}/refresh` &&
+        connection.issue?.reason === models.error,
+    );
   return (
     <div className="model-settings">
       {available && <ModelChoices />}
       <div className="model-section-heading">
         <h3>Providers</h3>
         <Button
+          ref={addButton}
           type="button"
           variant="secondary"
           size="sm"
+          disabled={busy}
           onClick={(event) => {
             trigger.current = event.currentTarget;
             setProviderSearch('');
@@ -825,7 +829,13 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           const attention = accounts.some(connectionNeedsAttention);
           const reasons = accounts.flatMap((connection) =>
             connection.issue?.reason
-              ? [{ id: connection.id, reason: connection.issue.reason }]
+              ? [
+                  {
+                    id: connection.id,
+                    account: accounts.length > 1 ? connectionName(connection) : undefined,
+                    reason: connection.issue.reason,
+                  },
+                ]
               : [],
           );
           return (
@@ -838,10 +848,11 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     ? connectionName(accounts[0]!, true)
                     : `${accounts.length} connections`}
                 </span>
-                {reasons.map(({ id, reason }) => {
+                {reasons.map(({ id, account, reason }) => {
                   const failure = describeModelFailure(reason);
                   return (
                     <div className="model-connection-meta reconnect" key={id}>
+                      {account && <strong>{account}: </strong>}
                       {failure ? <ModelFailureInline failure={failure} /> : reason}
                     </div>
                   );
@@ -857,7 +868,6 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               </span>
               <ActionMenu
                 label={`Manage ${modelProviderNames[provider]}`}
-                disabled={busy}
                 trigger={
                   <Button
                     type="button"
@@ -949,10 +959,11 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                             label: 'Remove',
                             destructive: true,
                             run: () =>
-                              void models.change(
-                                `/api/models/connections/${connection.id}`,
-                                'DELETE',
-                              ),
+                              void models
+                                .change(`/api/models/connections/${connection.id}`, 'DELETE')
+                                .then((removed) => {
+                                  if (removed) addButton.current?.focus();
+                                }),
                           },
                     );
                     return actions.map((action) => (
@@ -984,7 +995,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           No providers yet. Use your plan, an API key or your own model server.
         </p>
       )}
-      {!panel && models.error && <Notice>{models.error}</Notice>}
+      {!panel && models.error && !refreshShown && <Notice>{models.error}</Notice>}
       <Dialog
         open={!!panel}
         onOpenChange={(open) => {
@@ -1436,10 +1447,15 @@ export function ModelPicker({
     );
     canChoose ? setOpen(true) : setManage(true);
   };
-  const modelLabel = model ? `${model.name}, ${sourceDescription}` : 'not available';
+  const shown = value ?? model?.name;
+  const modelLabel = shown
+    ? [shown, model && shown !== model.name ? model.name : undefined, sourceDescription]
+        .filter(Boolean)
+        .join(', ')
+    : 'not available';
   const triggerLabel = [
     label && label !== model?.name ? label : undefined,
-    target || model
+    target || shown
       ? `${target?.title ?? 'Choose model'}: ${modelLabel}`
       : canChoose
         ? 'Choose a model'
@@ -1472,11 +1488,14 @@ export function ModelPicker({
           </>
         )}
       </Button>
-      {surface === 'settings' && model && connection?.status === 'reconnect' && (
-        <a className="model-needs-reconnect" href="/settings/models">
-          Reconnect in {appPages['/settings/models']}
-        </a>
-      )}
+      {surface === 'settings' &&
+        model &&
+        connection?.status === 'reconnect' &&
+        window.location.pathname !== '/settings/models' && (
+          <a className="model-needs-reconnect" href="/settings/models">
+            Reconnect in {appPages['/settings/models']}
+          </a>
+        )}
       <Dialog
         open={open}
         onOpenChange={(value) => {
