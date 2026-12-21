@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import {
   Brain,
@@ -69,6 +69,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { SearchPicker } from '../ui/search-picker';
 import { SettingRow } from '../ui/setting-row';
 import { openWork } from '../lib/open-work';
+import { ChatBots } from '../lib/bots';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { Tooltip } from '../ui/tooltip';
 import { useSettingsDraft } from './settings-drafts';
@@ -684,16 +685,19 @@ function ModelOverrides() {
   const models = useModels();
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const tasks = usePageData<Task[]>('/api/tasks');
+  const bots = useContext(ChatBots);
   const data = models.data;
   if (!data) return null;
+  const botModel = (id?: string | null) =>
+    kept(data, id ? bots.find((bot) => bot.id === id)?.model : undefined) ?? undefined;
   const rows = [
     ...(schedules.data ?? [])
       .filter(
         (schedule) =>
           kept(data, schedule.model) &&
           !sameModelSelection(
-            routeModel(data, 'schedule', { schedule: schedule.model })?.selection,
-            routeModel(data, 'schedule')?.selection,
+            schedule.model,
+            routeModel(data, 'schedule', { task: botModel(schedule.botId) })?.selection,
           ),
       )
       .map((schedule) => ({
@@ -710,7 +714,10 @@ function ModelOverrides() {
           !task.closedAt &&
           !sameModelSelection(
             task.model,
-            routeModel(data, task.work!, { schedule: task.scheduleModel })?.selection,
+            routeModel(data, task.work!, {
+              task: task.scheduleModel ? undefined : botModel(task.botId),
+              schedule: task.scheduleModel,
+            })?.selection,
           ),
       )
       .map((task) => ({

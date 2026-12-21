@@ -14,11 +14,12 @@ export function openWork(kind: 'schedule' | 'task', id?: string, botId?: string 
     open();
     return;
   }
-  navigate(home);
-  let frames = 60;
-  const retry = () => {
-    if (window.location.pathname === home && open()) return;
-    if (--frames > 0) requestAnimationFrame(retry);
-  };
-  requestAnimationFrame(retry);
+  navigate(home, () => {
+    let frames = 60;
+    const retry = () => {
+      if (window.location.pathname !== home || open()) return;
+      if (--frames > 0) requestAnimationFrame(retry);
+    };
+    requestAnimationFrame(retry);
+  });
 }
