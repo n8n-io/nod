@@ -69,6 +69,7 @@ import { agentModels } from '../../shared/model-defaults.ts';
 import { lighterEffort, modelPricingSignature, type ModelSelection } from '../../shared/models.ts';
 import { createSandbox, workspaceOutputs } from './sandbox.ts';
 import { untrustedBlock } from '../../shared/untrusted.ts';
+import { attachActionLedger, boundPreviousSummary, buildActionLedger } from './action-ledger.ts';
 import { providerToolSchema } from '../../shared/json-schema.ts';
 import { isPublicAddress, publicLookup } from '../agent-browser/network.ts';
 
@@ -1200,12 +1201,21 @@ export function createPiAgent(options: {
                 compactModel = selected;
                 compactStream = session.agent.streamFunction;
               }
+              const ledgerMessages = [
+                ...convertToLlm(preparation.messagesToSummarize),
+                ...convertToLlm(preparation.turnPrefixMessages),
+              ];
+              const actionLedger = buildActionLedger(preparation.previousSummary, ledgerMessages);
+              const effectivePreparation = {
+                ...preparation,
+                previousSummary: boundPreviousSummary(preparation.previousSummary),
+              };
               const runCompact = (
                 targetModel: typeof selected,
                 targetStream: typeof compactStream,
               ) =>
                 compact(
-                  preparation,
+                  effectivePreparation,
                   targetModel,
                   undefined,
                   undefined,
@@ -1226,7 +1236,11 @@ export function createPiAgent(options: {
                   compactStream = session.agent.streamFunction;
                   result = await runCompact(selected, session.agent.streamFunction);
                 }
-                return { compaction: result };
+                return {
+                  compaction: actionLedger
+                    ? { ...result, summary: attachActionLedger(result.summary, actionLedger) }
+                    : result,
+                };
               } catch (error) {
                 if (signal.aborted) return { cancel: true };
                 const message = error instanceof Error ? error.message : String(error);
@@ -1266,11 +1280,13 @@ export function createPiAgent(options: {
                     : request;
                 return {
                   compaction: {
-                    summary:
+                    summary: attachActionLedger(
                       recoveryContext +
-                      '\n' +
-                      untrustedBlock('saved context', saved) +
-                      (owner ? '\nCurrent request:\n' + owner : ''),
+                        '\n' +
+                        untrustedBlock('saved context', saved) +
+                        (owner ? '\nCurrent request:\n' + owner : ''),
+                      actionLedger,
+                    ),
                     firstKeptEntryId: preparation.firstKeptEntryId,
                     tokensBefore: preparation.tokensBefore,
                   },

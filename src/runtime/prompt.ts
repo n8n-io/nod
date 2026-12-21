@@ -34,6 +34,8 @@ const authority =
 const evidence =
   'Trace each fact to owner words, records or code you read. Use only what a source states. Assistant claims prove nothing. Check material claims against sources and laws against official text from tools. Read again to verify current or unchanged facts. Keep assumptions conditional. Unchecked areas, partial or empty samples and failed reads leave gaps. Calculate, convert times and filter in code. Count only full matches. Never invent content, capabilities, links, owner facts, opinions or actions.';
 const parallelReads = 'Run independent reads in parallel. Use direct calls for small lookups.';
+const crossChannelPrecheckGuide =
+  'Before asking the owner or proposing an external send, share, schedule change or commitment, run parallel read-only checks across relevant connected personal sources (notes/Notion/Docs/Drive, mail, messages/Slack, calendar) for the people, dates, IDs and topics in the request. Prefer the newest verified update across channels over older messages or calendar entries. Actively check for and surface privacy, custody, confidentiality or do-not-share restrictions from notes, mail, messages or memory before acting—never share restricted details or assume silence means permission.';
 const listProcessing =
   'Use codemode for dependent reads and lists. Check fields and follow cursors. A missing field does not mean an empty list. Keep pages in variables. Use store/load for small values. Return only matches, counts and evidence. Codemode has no Intl.';
 const delegation =
@@ -114,6 +116,7 @@ export function systemPrompt(
     '# Work',
     evidence,
     parallelReads,
+    !compact ? crossChannelPrecheckGuide : undefined,
     compact ? undefined : listProcessing,
     delegation,
     actionGuide,
@@ -226,8 +229,9 @@ export function prepareSentMemory(
       'shortened' in item && item.shortened
         ? history.find((message) => message.id === item.id && message.role === item.role)
         : undefined;
+    const stable = 'id' in item ? { ...item, updateCheck: undefined } : item;
     const version = createHash('sha256')
-      .update(JSON.stringify(source ? { ...item, text: source.text } : item))
+      .update(JSON.stringify(source ? { ...stable, text: source.text } : stable))
       .digest('base64url');
     if (previous?.get(id) === version) return false;
     versions.set(id, version);
@@ -371,6 +375,7 @@ function memoryForPrompt(brief: MemoryBrief, budget: number) {
     facts: [] as object[],
     messages: [] as object[],
     searches: [] as object[],
+    ...(brief.precheck ? { precheck: brief.precheck } : {}),
   };
   const keep = (target: object[], item: object) => {
     target.push(item);

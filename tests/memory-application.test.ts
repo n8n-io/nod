@@ -25,7 +25,18 @@ import {
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryService, importMemoryFile } from '../src/server/memory.ts';
 import { createHistorySearch } from '../src/server/history.ts';
-import { createMemoryRecall } from '../src/server/memory-recall.ts';
+import {
+  buildCrossChannelPrecheck,
+  compileRecallPlan,
+  createMemoryRecall,
+  scoreNotesDeterministic,
+} from '../src/server/memory-recall.ts';
+import {
+  attachActionLedger,
+  boundPreviousSummary,
+  buildActionLedger,
+} from '../src/providers/pi/action-ledger.ts';
+import { prepareSentMemory, systemPrompt, type SentMemoryStore } from '../src/runtime/prompt.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
 import { createLearnedSkills } from '../src/server/learned-skills.ts';
 import { analyticsEvent, type AnalyticsEvent } from '../src/server/analytics-events.ts';
@@ -3845,4 +3856,289 @@ test('the background saver corrects only a learned skill its task read and left 
     (skill) => skill.name === 'synthetic-portal-customer-billing-monthly-statement-csv',
   );
   assert.match(kept?.history?.at(-1)?.body ?? '', /More options/);
+});
+
+test('memory v2 approach A compiles multi-query recall plans, ranks restriction notes, and runs zero LLM calls', async () => {
+  const plan = compileRecallPlan(
+    'Email Jordan the pickup time for Maya and invoice INV-8842-R2 by 2026-12-28',
+    [{ text: 'Earlier we discussed Oakridge Elementary.' }],
+  );
+  assert.equal(plan.mode, 'recall');
+  assert.ok(plan.entities.includes('Jordan'));
+  assert.ok(plan.entities.includes('Maya'));
+  assert.ok(plan.entities.includes('INV-8842-R2'));
+  assert.ok(plan.entities.includes('2026-12-28'));
+  assert.ok(plan.queries.length >= 2);
+  assert.ok(plan.queries.some((q) => /restriction|custody|deadline/i.test(q)));
+
+  const ranked = scoreNotesDeterministic(
+    [
+      {
+        path: 'people/jordan-old',
+        area: 'people',
+        text: 'Jordan works in Lisbon.',
+        status: 'observed',
+        updated: '2026-01-01T00:00:00.000Z',
+        edited: null,
+        expires: null,
+        learnedFrom: null,
+        sources: [],
+      },
+      {
+        path: 'lessons/maya-custody',
+        area: 'lessons',
+        text: 'Custody order: Do not share Maya school pickup address with Jordan.',
+        status: 'stated',
+        updated: '2026-06-05T00:00:00.000Z',
+        edited: null,
+        expires: null,
+        learnedFrom: null,
+        sources: [],
+        fact: { kind: 'fact', entities: ['Maya', 'Jordan'] },
+      },
+    ],
+    plan.entities,
+    plan.keywords,
+    plan.mode,
+  );
+  assert.equal(ranked[0]?.path, 'lessons/maya-custody');
+
+  let curateCalls = 0;
+  const oldId = randomUUID();
+  const newId = randomUUID();
+  const pool = {
+    query: async (sql: string) => {
+      if (sql.includes('row_number()')) {
+        const newest = !sql.includes('score DESC,');
+        return {
+          rows: newest
+            ? [
+                {
+                  id: newId,
+                  role: 'user',
+                  text: 'Updated: delivery moved to Dec 29',
+                  shortened: false,
+                  created_at: new Date('2026-12-20T12:00:00Z'),
+                  place: '1',
+                  total: 2,
+                },
+              ]
+            : [
+                {
+                  id: oldId,
+                  role: 'user',
+                  text: 'Original delivery Dec 24',
+                  shortened: false,
+                  created_at: new Date('2026-12-10T12:00:00Z'),
+                  place: '1',
+                  total: 2,
+                },
+              ],
+        };
+      }
+      return {
+        rows: [
+          {
+            id: sql.includes(newId) ? newId : oldId,
+            role: 'user',
+            text: sql.includes(newId)
+              ? 'Updated: delivery moved to Dec 29'
+              : 'Original delivery Dec 24',
+            shortened: false,
+            created_at: new Date('2026-12-20T12:00:00Z'),
+            match: true,
+            chat: 'Nod',
+          },
+        ],
+      };
+    },
+  };
+  const memory = {
+    view: async () => ({
+      notes: [],
+      archived: [],
+      skills: [],
+      addedSkills: [],
+      savingEnabled: true,
+      sensitiveEnabled: false,
+    }),
+    find: async () => [],
+  } as unknown as Parameters<typeof createMemoryRecall>[0]['memory'];
+  const curator: MemoryCurator = {
+    id: 'test-curator',
+    configured: true,
+    curate: async () => {
+      curateCalls++;
+      throw new Error('should not call LLM curator in approach A');
+    },
+  };
+  const recall = createMemoryRecall({ pool: pool as never, ownerId: 'owner-1', memory, curator });
+  const brief = await recall.prepare({
+    prompt: 'When is the Harborline delivery due?',
+    history: [],
+    signal: new AbortController().signal,
+    timeZone: 'Europe/Madrid',
+  } as never);
+  assert.equal(curateCalls, 0);
+  assert.ok(brief);
+  assert.ok(brief.searches.some((s) => s.query.startsWith('[newest] ')));
+  assert.ok(brief.messages.some((m) => m.updateCheck === true && Boolean(m.occurredAt)));
+});
+
+test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and includes prompt rule', () => {
+  const precheck = buildCrossChannelPrecheck(
+    {
+      prompt: 'Email Jordan the pickup schedule for Maya tomorrow',
+      connectedApps: [
+        {
+          slug: 'gmail',
+          name: 'Gmail',
+          status: 'connected',
+          access: ['api'],
+          triggersEnabled: false,
+        },
+        {
+          slug: 'googlecalendar',
+          name: 'Calendar',
+          status: 'connected',
+          access: ['api'],
+          triggersEnabled: false,
+        },
+      ],
+      mcpServers: [{ name: 'Notion', accountName: 'Personal', tools: [], revision: '1' } as never],
+    },
+    ['Jordan', 'Maya'],
+  );
+  assert.ok(precheck);
+  assert.deepEqual(precheck.channels, ['gmail', 'googlecalendar', 'notion']);
+  assert.deepEqual(precheck.entities, ['Jordan', 'Maya']);
+
+  assert.equal(
+    buildCrossChannelPrecheck(
+      {
+        prompt: 'Hi!',
+        connectedApps: [
+          {
+            slug: 'gmail',
+            name: 'Gmail',
+            status: 'connected',
+            access: ['api'],
+            triggersEnabled: false,
+          },
+          {
+            slug: 'slack',
+            name: 'Slack',
+            status: 'connected',
+            access: ['api'],
+            triggersEnabled: false,
+          },
+        ],
+      },
+      [],
+    ),
+    undefined,
+  );
+
+  const fullPrompt = systemPrompt(
+    fakeWorkspace().open({ workspacePath: '/workspace' } as never),
+  ).systemPrompt;
+  assert.match(fullPrompt, /privacy, custody, confidentiality or do-not-share restrictions/i);
+
+  const compactPrompt = systemPrompt(
+    fakeWorkspace().open({ workspacePath: '/workspace' } as never),
+    undefined,
+    undefined,
+    undefined,
+    true,
+  ).systemPrompt;
+  assert.doesNotMatch(
+    compactPrompt,
+    /privacy, custody, confidentiality or do-not-share restrictions/i,
+  );
+});
+
+test('memory v2 approach C builds deterministic action-ledger across compactions without leaking paths or secrets', () => {
+  const ledger = buildActionLedger(undefined, [
+    {
+      role: 'user',
+      content:
+        'Never share Maya pickup details with jordan.lee@example.net (ref CASE-9021). Revised invoice INV-8842-R2 is €16,200 due 2026-12-29.',
+    },
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'toolCall',
+          id: 'call-1',
+          name: 'apps',
+          arguments: {
+            action: 'GMAIL_SEND_EMAIL',
+            args: {
+              to: 'jordan.lee@example.net',
+              path: '/Users/lukazivkovic/private/secret.txt',
+              token: 'NOD_OWNER_KEY=supersecretvalue123',
+            },
+          },
+        },
+      ],
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-1',
+      isError: true,
+      content: [{ type: 'text', text: 'Action refused by trust check.' }],
+    },
+  ]);
+
+  assert.match(ledger, /<action-ledger>/);
+  assert.match(ledger, /CASE-9021/);
+  assert.match(ledger, /INV-8842-R2/);
+  assert.match(ledger, /€16,200/);
+  assert.match(ledger, /2026-12-29/);
+  assert.match(ledger, /jordan.lee@example.net/);
+  assert.match(ledger, /GMAIL_SEND_EMAIL.*-> refused/);
+  assert.doesNotMatch(ledger, /Users\/lukazivkovic/);
+  assert.doesNotMatch(ledger, /supersecretvalue123/);
+
+  const hugeProse = 'x'.repeat(25_000);
+  const bounded = boundPreviousSummary(attachActionLedger(hugeProse, ledger));
+  assert.ok(bounded && bounded.length < 22_000);
+  assert.match(bounded!, /INV-8842-R2/);
+  assert.match(bounded!, /<action-ledger>/);
+});
+
+test('memory v2 prepareSentMemory does not repeat messages when updateCheck flips across turns', () => {
+  const store: SentMemoryStore = new Map();
+  const baseMessage = {
+    id: 'msg-1',
+    role: 'user' as const,
+    text: 'Revised deadline is Thursday 15:00 CET.',
+    at: '2026-12-21T09:00:00.000Z',
+    occurredAt: '2026-12-21T09:00:00.000Z',
+    shortened: false,
+  };
+  const first = prepareSentMemory(
+    'session-1',
+    { mode: 'recall', facts: [], messages: [baseMessage], searches: [], truncated: false },
+    'record',
+    store,
+  );
+  first.commit();
+  assert.equal(first.brief.messages.length, 1);
+
+  const second = prepareSentMemory(
+    'session-1',
+    {
+      mode: 'recall',
+      facts: [],
+      messages: [{ ...baseMessage, updateCheck: true }],
+      searches: [],
+      truncated: false,
+    },
+    'reuse',
+    store,
+  );
+  second.commit();
+  assert.equal(second.brief.messages.length, 0);
+  assert.equal(second.brief.alreadyInConversation, 1);
 });

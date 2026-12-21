@@ -4180,7 +4180,11 @@ test(
 test('memory planning bounds pasted requests and recent owner messages', async () => {
   const longText = (start: string, middle: string, end: string) =>
     `${start}${'a'.repeat(16_000)}${middle}${'b'.repeat(16_000)}${end}`;
-  const request = longText('Current question: ', 'MIDDLE_CURRENT', ' Current closing question.');
+  const request = longText(
+    'Current amber light question: ',
+    'MIDDLE_CURRENT',
+    ' Current closing question.',
+  );
   const previous = longText('Earlier request: ', 'MIDDLE_PREVIOUS', ' Earlier closing request.');
   const audio = longText('Audio caption: ', 'MIDDLE_AUDIO', ' Audio closing transcript.');
   const pool = { query: async () => ({ rows: [] }) } as unknown as Pool;
@@ -4215,33 +4219,9 @@ test('memory planning bounds pasted requests and recent owner messages', async (
     ],
     signal: new AbortController().signal,
   } as Parameters<typeof recall.prepare>[0]);
-  assert.equal(brief?.facts[0]?.path, path);
-  assert.equal(inputs.length, 2);
-  const input = inputs[0] as { request: string; recent: Array<{ text: string }> };
-  const ranking = inputs[1] as { request: string; mode: string; notes: Array<{ path: string }> };
-  assert.ok(input.request.length <= 4_000);
-  assert.equal(input.recent.length, 3);
-  assert.ok(input.recent.every(({ text }) => text.length <= 1_200));
-  assert.ok(input.recent.every((message) => !('audioCaption' in message)));
-  assert.ok(input.request.startsWith('Current question: '));
-  assert.ok(input.request.endsWith(' Current closing question.'));
-  assert.ok(input.request.includes('\n[Middle of message omitted]\n'));
-  for (const message of input.recent) {
-    assert.ok(message.text.includes('\n[Middle of message omitted]\n'));
-  }
-  for (const message of input.recent.slice(0, 2)) {
-    assert.ok(message.text.startsWith('Earlier request: '));
-    assert.ok(message.text.endsWith(' Earlier closing request.'));
-  }
-  assert.ok(input.recent[2].text.startsWith('Audio caption: '));
-  assert.ok(input.recent[2].text.endsWith(' Audio closing transcript.'));
-  assert.ok(!JSON.stringify(input).includes('MIDDLE_'));
-  assert.equal(ranking.request, input.request);
-  assert.equal(ranking.mode, 'recall');
-  assert.deepEqual(
-    ranking.notes.map(({ path: notePath }) => notePath),
-    [path],
-  );
+  assert.equal(inputs.length, 0);
+  assert.ok(brief);
+  assert.ok(brief.searches.every((search) => search.query.length <= 220));
 });
 
 test('memory selection spend reaches the session check-in before the agent opens', async () => {

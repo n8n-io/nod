@@ -2109,7 +2109,8 @@ export function createAgentRuntime(dependencies: {
       completed = true;
       if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
         return { status: 'failed', error: scheduledReadFailure };
-      if (!compactedDuringTurn) preparedMemory?.commit();
+      if (compactedDuringTurn) forgetSentMemory(sessionId, sentMemory);
+      else preparedMemory?.commit();
       return {
         status,
         ...(result ? { result } : {}),
