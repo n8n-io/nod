@@ -42,24 +42,6 @@
   letter-spacing: -0.45px;
 }
 
-.ob-welcome-start {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.ob-welcome-terms {
-  max-width: 640px;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.ob .ob-welcome-terms a.ob-link,
-.ob .ob-welcome-terms a.ob-link:hover {
-  color: inherit;
-}
-
 .ob-welcome-note {
   grid-row: 4;
   color: var(--color-text-tertiary);
@@ -91,9 +73,6 @@
   .ob-welcome-copy {
     font-size: 20px;
     letter-spacing: -0.3px;
-  }
-  .ob-welcome-note {
-    max-width: 280px;
   }
 }
 

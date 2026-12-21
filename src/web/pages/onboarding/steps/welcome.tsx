@@ -1,5 +1,5 @@
 import { useEffect, type CSSProperties } from 'react';
-import { DataSharing } from '../../../components/data-sharing';
+import { DataSharing, dataSharingDetailsUrl } from '../../../components/data-sharing';
 import { LockKeyhole, MousePointerClick, ShieldCheck, Sparkles } from '../../../ui/icons';
 import { Button } from '../../../ui/ui';
 import { appPages } from '../../../../shared/app-links';
@@ -85,38 +85,29 @@ export function Welcome({
             <DataSharing className="ob-link" usage traces={traces?.enabled} />
           </p>
         )}
-        <div className="ob-welcome-start">
-          <p className="ob-welcome-terms">
-            By clicking {actionLabel}, you agree to the{' '}
-            <a className="ob-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
-              Nod Terms of Use
-            </a>
-            . Our{' '}
-            <a className="ob-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
-              Privacy Policy
-            </a>{' '}
-            explains how Nod uses data.
-          </p>
-          <Button onClick={onNext}>{actionLabel}</Button>
-        </div>
+        <Button onClick={onNext}>{actionLabel}</Button>
       </div>
-      {note && <WelcomeNote />}
+      {note && <WelcomeNote actionLabel={actionLabel} />}
     </section>
   );
 }
 
-export function WelcomeNote() {
+export function WelcomeNote({ actionLabel = 'Get started' }: { actionLabel?: string }) {
   return (
     <p className="ob-welcome-note">
-      This is a preview version of Nod, developed by n8n
-      <br />
+      By clicking {actionLabel}, you agree to the{' '}
       <a className="ob-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
-        Terms of Use
+        Nod Terms of Use
       </a>
-      {' · '}
+      . Our{' '}
       <a className="ob-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
-        Privacy policy
+        Privacy Policy
+      </a>{' '}
+      explains{' '}
+      <a className="ob-link" href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
+        how Nod uses your data
       </a>
+      .
     </p>
   );
 }
