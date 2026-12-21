@@ -60,11 +60,6 @@ const typeLabelKeys: Record<ArtifactType, string> = {
   images: 'typeImages',
   files: 'typeFiles',
 };
-const sortLabelKeys: Record<ArtifactSort, string> = {
-  newest: 'sortNewest',
-  oldest: 'sortOldest',
-  title: 'sortTitle',
-};
 const typeIcons: Record<ArtifactType, IconComponent> = {
   docs: FileText,
   slides: Presentation,
@@ -82,10 +77,10 @@ function EmptyState({ icon: Icon, children }: { icon: IconComponent; children: s
   );
 }
 
-const sortLabels: Record<ArtifactSort, string> = {
-  newest: 'Newest first',
-  oldest: 'Oldest first',
-  title: 'Title, A to Z',
+const sortLabelKeys: Record<ArtifactSort, string> = {
+  newest: 'sortNewest',
+  oldest: 'sortOldest',
+  title: 'sortTitle',
 };
 
 interface ArtifactList {
@@ -170,13 +165,6 @@ function ArtifactCards({
                   </span>
                 </span>
               </button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="artifacts-card-delete"
-                aria-label={t('artifacts.deleteAria', { title: entry.title })}
-                title={t('artifacts.delete')}
-                onClick={() => onDelete(entry)}
               <ActionMenu
                 label={`Options for ${entry.title}`}
                 className="artifacts-card-menu"
@@ -195,7 +183,7 @@ function ArtifactCards({
                     }}
                   >
                     <Trash2 size={16} aria-hidden="true" />
-                    Delete
+                    {t('artifacts.delete')}
                   </ActionMenuItem>
                 )}
               </ActionMenu>
@@ -360,24 +348,16 @@ export function Artifacts({
             className="page-header-search"
             type="search"
             value={query}
-            placeholder="Search"
-            aria-label="Search by title"
+            placeholder={t('artifacts.search')}
+            aria-label={t('artifacts.searchByTitle')}
             onChange={(event) => setQuery(event.target.value)}
           />
         </PageHeader>
         <div className="content-page secondary-page artifacts-page">
           <div className="artifacts-toolbar">
-            <SearchField
-              className="artifacts-search"
-              type="search"
-              value={query}
-              placeholder={t('artifacts.search')}
-              aria-label={t('artifacts.searchByTitle')}
-              onChange={(event) => setQuery(event.target.value)}
-            />
             <ToggleGroup
               className="artifacts-types"
-              aria-label="Show one type"
+              aria-label={t('artifacts.showOneType')}
               value={[type ?? 'all']}
               onValueChange={([value]) => {
                 if (value) setType(value === 'all' ? null : (value as ArtifactType));
@@ -389,7 +369,7 @@ export function Artifacts({
               <span className="artifacts-types-divider" aria-hidden="true" />
               {artifactTypes.map((item) => (
                 <Toggle key={item} value={item} className="artifacts-type">
-                  {typeLabels[item]}
+                  {t(`artifacts.${typeLabelKeys[item]}`)}
                 </Toggle>
               ))}
             </ToggleGroup>
@@ -401,8 +381,6 @@ export function Artifacts({
                   size="icon"
                   title={t('artifacts.sortTitle', { label: t(`artifacts.${sortLabelKeys[sort]}`) })}
                 >
-                  <Filter size={16} />
-                <Button variant="ghost" size="icon" title={`Sort: ${sortLabels[sort]}`}>
                   <ListSort size={18} />
                 </Button>
               }
@@ -423,18 +401,10 @@ export function Artifacts({
                 ))
               }
             </ActionMenu>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={list ? t('artifacts.showGrid') : t('artifacts.showList')}
-              title={list ? t('artifacts.showGrid') : t('artifacts.showList')}
-              onClick={() => {
-                setList(!list);
-                writeUiPreference('nod.artifacts-view', list ? 'grid' : 'list');
             <span className="artifacts-toolbar-divider" aria-hidden="true" />
             <ToggleGroup
               className="artifacts-views"
-              aria-label="View"
+              aria-label={t('artifacts.view')}
               value={[list ? 'list' : 'grid']}
               onValueChange={([value]) => {
                 if (!value) return;
@@ -450,24 +420,6 @@ export function Artifacts({
               </Toggle>
             </ToggleGroup>
           </div>
-          <ToggleGroup
-            className="artifacts-types"
-            aria-label={t('artifacts.showOneType')}
-            value={type ? [type] : []}
-            onValueChange={([value]) => setType(value ?? null)}
-          >
-            {artifactTypes.map((item) => {
-              const Icon = typeIcons[item];
-              return (
-                <Toggle key={item} value={item} className="artifacts-type" data-type={item}>
-                  <span className="artifacts-type-tile" aria-hidden="true">
-                    <Icon size={20} strokeWidth={1.75} />
-                  </span>
-                  {t(`artifacts.${typeLabelKeys[item]}`)}
-                </Toggle>
-              );
-            })}
-          </ToggleGroup>
           <div data-analytics-private>
             {error ? (
               <>
@@ -480,29 +432,15 @@ export function Artifacts({
               <div role="status">
                 <Loading label={t('artifacts.loading')} />
               </div>
-            ) : !shown.length && (search || type) ? (
-              <p className="artifacts-no-results">
-                {search
-                  ? t('artifacts.noMatches', { query: search })
-                  : t('artifacts.noneInType', { type: t(`artifacts.${typeLabelKeys[type!]}`) })}
-              </p>
-            ) : !shown.length ? (
-              <section className="artifacts-empty" aria-labelledby="artifacts-empty-title">
-                <span className="artifacts-empty-icon" aria-hidden="true">
-                  <FileText size={32} />
-                </span>
-                <h2 id="artifacts-empty-title">{t('artifacts.emptyTitle')}</h2>
-                <p>{t('artifacts.emptyBody')}</p>
-              </section>
             ) : !shown.length && search ? (
-              <EmptyState icon={Search}>{`Nothing matches “${search}”.`}</EmptyState>
+              <EmptyState icon={Search}>{t('artifacts.noMatches', { query: search })}</EmptyState>
             ) : !shown.length && type ? (
-              <EmptyState
-                icon={typeIcons[type]}
-              >{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
+              <EmptyState icon={typeIcons[type]}>
+                {t('artifacts.noneInType', { type: t(`artifacts.${typeLabelKeys[type]}`) })}
+              </EmptyState>
             ) : !shown.length ? (
               <EmptyState icon={Folder}>
-                No artifacts yet. Every file Nod shares is kept here, with every version.
+                {`${t('artifacts.emptyTitle')}. ${t('artifacts.emptyBody')}`}
               </EmptyState>
             ) : (
               <>

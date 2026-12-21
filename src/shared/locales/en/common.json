@@ -978,8 +978,6 @@
       "point4Title": "Keeps you in control",
       "privacyPolicy": "Privacy policy",
       "terms": "Terms of Use",
-      "termsLine": "By clicking {action}, you agree to the <0>Nod Terms of Use</0>. Our <1>Privacy Policy</1> explains how Nod uses data.",
-      "usageKeep": "Please keep usage data on so the Nod team can see where I get stuck."
       "termsLine": "By clicking {action}, you agree to the <0>Nod Terms of Use</0>. Our <1>Privacy Policy</1> explains <2>how Nod uses your data</2>."
     }
   },

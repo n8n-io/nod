@@ -851,7 +851,8 @@
     "typeFiles": "Fichiers",
     "typeImages": "Images",
     "typeSlides": "Présentations",
-    "version": "Version {version}"
+    "version": "Version {version}",
+    "view": "Vue"
   },
   "channels": {
     "accessTokenLabel": "Jeton d’accès professionnel",

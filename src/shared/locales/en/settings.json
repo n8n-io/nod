@@ -851,7 +851,8 @@
     "typeFiles": "Files",
     "typeImages": "Images",
     "typeSlides": "Slides",
-    "version": "Version {version}"
+    "version": "Version {version}",
+    "view": "View"
   },
   "channels": {
     "accessTokenLabel": "Business access token",
