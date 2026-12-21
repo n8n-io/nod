@@ -216,6 +216,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
 }
 
 function Rating({ rating }: { rating: NonNullable<Venue['rating']> }) {
+  const { t } = useTranslation('common');
   return (
     <div className="booking-review">
       <a href={rating.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
@@ -225,7 +226,7 @@ function Rating({ rating }: { rating: NonNullable<Venue['rating']> }) {
         </span>
         <span className="booking-rating-source">
           <strong>{rating.sourceLabel}</strong>
-          {rating.count !== undefined && <span>{reviewCount(rating.count)}</span>}
+          {rating.count !== undefined && <span>{reviewCount(rating.count, t)}</span>}
         </span>
         <ExternalLink size={14} aria-hidden="true" />
       </a>

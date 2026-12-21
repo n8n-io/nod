@@ -1082,6 +1082,7 @@
     "openVisualAria": "Open {title}",
     "pickOneOrMore": "Pick one or more",
     "relativeLocations": "Relative locations",
+    "reviewCount": "{count, plural, one {# review} other {# reviews}}",
     "selectedCount": "{count, plural, one {# selected} other {# selected}}",
     "sendCount": "Send ({count})",
     "sendTo": "Send to {name}",
