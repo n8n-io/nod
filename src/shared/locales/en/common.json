@@ -825,6 +825,13 @@
   "searching": "Searching…",
   "searchingMessages": "Searching messages",
   "send": "Send",
+  "senderApps": {
+    "emailFromLead": "You also get email from",
+    "joinAnd": " and ",
+    "joinComma": ", ",
+    "moreIdeas": "If you want more ideas, just ask me.",
+    "offerClose": "{count, plural, one {Connect it and I can help with what happens there too.} other {Connect them and I can help with what happens there too.}}"
+  },
   "settings": "Settings",
   "setupProgress": {
     "aboutLeft": "About {left} left",
@@ -972,6 +979,15 @@
     "viewBooking": "View booking",
     "viewFlight": "View flight"
   },
+  "trustBecause": {
+    "approved": "You approved it",
+    "message": "You said {quote}",
+    "messageWhole": "You asked for it",
+    "rule": "Your rule says {quote}",
+    "schedule": "Your schedule says {quote}",
+    "scheduleApproval": "You approved this schedule",
+    "standing": "Your standing instruction says {quote}"
+  },
   "tryAgain": "Try again",
   "tryAnotherPhrase": "Try another word or phrase.",
   "turnStatus": {
@@ -983,11 +999,51 @@
     "waiting": "Needs your input"
   },
   "useSelectedFile": "Use selected file in message",
+  "vaultActivity": {
+    "asked": "Asked to sign in to {where}",
+    "askedCard": "Asked to pay at {where}",
+    "askedCardAmount": "Asked to pay {amount} at {where}",
+    "card": "Submitted card at {where}",
+    "cardAmount": "Submitted card for {amount} at {where}",
+    "code": "Entered a code on {where}",
+    "held": "Didn’t sign in to {where}",
+    "heldCard": "Didn’t pay at {where}",
+    "login": "Submitted a login to {where}",
+    "notUsed": "Not used",
+    "permission": "Changed access to {where}",
+    "permissionCard": "Changed payment permission",
+    "pillHeld": "Held: {reason}",
+    "reveal": "Revealed a saved value for {where}",
+    "revealCard": "Revealed a saved card value",
+    "session": "Opened a saved session on {where}",
+    "showEarlier": "Show earlier",
+    "uncertain": "Result unknown at {where}",
+    "website": "Website"
+  },
   "vaultEntry": {
     "backToChat": "Back to chat",
     "cardSaved": "Card saved",
     "cardSavedBody": "Return to chat to continue. Each payment still needs your approval.",
     "closeAria": "Close private entry"
+  },
+  "vaultReason": {
+    "allowed": "You allowed it",
+    "always": "Always for this site",
+    "asked": "You asked",
+    "background": "Background work",
+    "code_typed": "You approved",
+    "entered": "You entered it",
+    "injection": "A page had instructions",
+    "mailbox": "From your email",
+    "owner": "You requested it",
+    "payment": "You approved",
+    "picked": "You chose it",
+    "readonly": "Read-only work",
+    "revoked": "You removed access",
+    "rule": "Your rule",
+    "said_yes": "You approved",
+    "schedule": "Schedule",
+    "unrequested": "You didn’t mention it"
   },
   "voiceRecorder": {
     "allowAccess": "Allow microphone access",

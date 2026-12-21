@@ -825,6 +825,13 @@
   "searching": "Recherche…",
   "searchingMessages": "Recherche des messages",
   "send": "Envoyer",
+  "senderApps": {
+    "emailFromLead": "Vous recevez aussi des e-mails de",
+    "joinAnd": " et ",
+    "joinComma": ", ",
+    "moreIdeas": "Si vous voulez plus d’idées, demandez-moi.",
+    "offerClose": "{count, plural, one {Connectez-le et je pourrai aussi m’occuper de ce qui s’y passe.} other {Connectez-les et je pourrai aussi m’occuper de ce qui s’y passe.}}"
+  },
   "settings": "Réglages",
   "setupProgress": {
     "aboutLeft": "environ {left} restantes",
@@ -972,6 +979,15 @@
     "viewBooking": "Voir la réservation",
     "viewFlight": "Voir le vol"
   },
+  "trustBecause": {
+    "approved": "Vous avez approuvé",
+    "message": "Vous avez dit {quote}",
+    "messageWhole": "Vous l’avez demandé",
+    "rule": "Votre règle indique {quote}",
+    "schedule": "Votre programmation indique {quote}",
+    "scheduleApproval": "Vous avez approuvé cette programmation",
+    "standing": "Votre instruction permanente indique {quote}"
+  },
   "tryAgain": "Réessayer",
   "tryAnotherPhrase": "Essayez un autre mot ou une autre expression.",
   "turnStatus": {
@@ -983,11 +999,51 @@
     "waiting": "Attend votre réponse"
   },
   "useSelectedFile": "Utiliser le fichier sélectionné dans le message",
+  "vaultActivity": {
+    "asked": "Demande de connexion à {where}",
+    "askedCard": "Demande de paiement sur {where}",
+    "askedCardAmount": "Demande de paiement de {amount} sur {where}",
+    "card": "Carte bancaire saisie sur {where}",
+    "cardAmount": "Carte bancaire saisie pour {amount} sur {where}",
+    "code": "Code saisi sur {where}",
+    "held": "Connexion non effectuée à {where}",
+    "heldCard": "Paiement non effectué sur {where}",
+    "login": "Identifiants envoyés pour {where}",
+    "notUsed": "Non utilisé",
+    "permission": "Accès modifié pour {where}",
+    "permissionCard": "Autorisation de paiement modifiée",
+    "pillHeld": "En attente : {reason}",
+    "reveal": "Valeur enregistrée révélée pour {where}",
+    "revealCard": "Valeur de carte enregistrée révélée",
+    "session": "Session enregistrée ouverte sur {where}",
+    "showEarlier": "Voir plus tôt",
+    "uncertain": "Résultat inconnu sur {where}",
+    "website": "Site web"
+  },
   "vaultEntry": {
     "backToChat": "Retour à la conversation",
     "cardSaved": "Carte enregistrée",
     "cardSavedBody": "Revenez à la conversation pour continuer. Chaque paiement nécessite toujours votre approbation.",
     "closeAria": "Fermer la saisie privée"
+  },
+  "vaultReason": {
+    "allowed": "Vous avez autorisé",
+    "always": "Toujours pour ce site",
+    "asked": "Vous avez demandé",
+    "background": "Travail en arrière-plan",
+    "code_typed": "Vous avez approuvé",
+    "entered": "Vous l’avez saisi",
+    "injection": "Une page contenait des instructions",
+    "mailbox": "Depuis votre e-mail",
+    "owner": "Vous l’avez demandé",
+    "payment": "Vous avez approuvé",
+    "picked": "Vous l’avez choisi",
+    "readonly": "Travail en lecture seule",
+    "revoked": "Vous avez retiré l’accès",
+    "rule": "Votre règle",
+    "said_yes": "Vous avez approuvé",
+    "schedule": "Programmation",
+    "unrequested": "Vous ne l’aviez pas mentionné"
   },
   "voiceRecorder": {
     "allowAccess": "Autoriser l’accès au micro",

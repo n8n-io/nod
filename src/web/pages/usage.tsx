@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
 import {
@@ -406,7 +407,8 @@ function StepLine({
   format: DateFormat;
   onCommand(id: string): void;
 }) {
-  const text = [step.title, step.detail, step.because && becauseText(step.because)]
+  const { t } = useTranslation('common');
+  const text = [step.title, step.detail, step.because && becauseText(step.because, t)]
     .filter(Boolean)
     .join(' · ');
   return (
@@ -418,7 +420,7 @@ function StepLine({
         <span className="usage-log-text" title={text}>
           <b>{step.title}</b>
           {step.detail && <span> · {step.detail}</span>}
-          {step.because && <small> · {becauseText(step.because)}</small>}
+          {step.because && <small> · {becauseText(step.because, t)}</small>}
         </span>
       )}
       {showCosts && step.costUsd !== undefined && (

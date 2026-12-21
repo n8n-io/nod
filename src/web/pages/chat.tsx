@@ -44,7 +44,7 @@ import { describeModelFailure } from '../../shared/model-quota';
 import { choiceAnswerText } from '../../shared/answer-text';
 import type { QuestionAnswer } from '../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
-import { moreIdeasLead, senderApps, senderOfferClose } from '../../shared/sender-apps';
+import { senderApps } from '../../shared/sender-apps';
 import { reconnectable } from '../../shared/onboarding';
 import { SignInActions, signInIssue } from '../components/connect-row';
 import { useAppSignIn } from '../hooks/use-app-sign-in';
@@ -303,6 +303,7 @@ function Working({
 }
 
 function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolean }) {
+  const { t } = useTranslation('common');
   const connections = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const signIn = useAppSignIn({
@@ -325,7 +326,8 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
         )
         .slice(0, 3)
     : [];
-  if (!offered.length) return standalone ? null : <p className="task-bubble">{moreIdeasLead}</p>;
+  if (!offered.length)
+    return standalone ? null : <p className="task-bubble">{t('senderApps.moreIdeas')}</p>;
   const start = (slug: string) =>
     void signIn.connect({
       service: slug,
@@ -336,14 +338,19 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
   const content = (
     <>
       <p className="task-bubble">
-        {!standalone && `${moreIdeasLead} `}You also get email from{' '}
+        {!standalone && `${t('senderApps.moreIdeas')} `}
+        {t('senderApps.emailFromLead')}{' '}
         {offered.map((slug, index) => (
           <Fragment key={slug}>
-            {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
+            {index > 0 &&
+              (index === offered.length - 1 ? t('senderApps.joinAnd') : t('senderApps.joinComma'))}
             <button
               type="button"
               className="sender-app"
-              aria-label={`Connect ${senderApps[slug]!.name}`}
+              aria-label={t('presentation.connectAria', {
+                action: t('settings:apps.connect'),
+                name: senderApps[slug]!.name,
+              })}
               disabled={Boolean(signIn.pending)}
               onClick={() => start(slug)}
             >
@@ -356,7 +363,7 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
             </button>
           </Fragment>
         ))}
-        . {senderOfferClose(offered.length)}
+        . {t('senderApps.offerClose', { count: offered.length })}
       </p>
       {signIn.pending && signIn.service && (
         <SignInActions signIn={signIn} onRestart={() => start(signIn.service!)} />
@@ -553,7 +560,7 @@ function TaskCards({
           {suggestions.apps?.length ? (
             <SenderOffer apps={suggestions.apps} />
           ) : (
-            <p className="task-bubble">{moreIdeasLead}</p>
+            <p className="task-bubble">{t('senderApps.moreIdeas')}</p>
           )}
         </Rise>
       </div>
