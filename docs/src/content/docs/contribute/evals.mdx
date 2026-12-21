@@ -55,6 +55,8 @@ The fake apps are hand-written approximations of Composio's responses, not recor
 
 1. Install Docker. Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in your environment or `.env`. Set `ANTHROPIC_API_KEY` as well to get the independent judge, `anthropic/claude-sonnet-5-5`.
 
+   To test a model on your own computer or any OpenAI-compatible server, set `LLM_PROVIDER=compatible`, `OPENAI_COMPATIBLE_BASE_URL` (such as `http://localhost:11434/v1`) and `LLM_MODEL`, and pass `--model compatible/<model>`. `OPENAI_COMPATIBLE_API_KEY` is optional. As in production, trust and email checks then use that model instead of a decision service.
+
 2. Check your setup and fix what's missing. If you have no test database, this starts a throwaway PostgreSQL for the eval's own `eval_*` schemas.
 
    ```sh title="Terminal"
