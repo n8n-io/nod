@@ -1,4 +1,5 @@
 import i18next from 'i18next';
+import { setWebTextFormatter } from './web-text';
 import ICU from 'i18next-icu';
 import { initReactI18next } from 'react-i18next';
 import {
@@ -103,5 +104,7 @@ export function syncUiLanguage(preference: string | null | undefined) {
   const target = code ?? resolveLanguage(browserLanguages()) ?? fallbackLanguage;
   if (target !== currentLanguage()) void instance.changeLanguage(target);
 }
+
+setWebTextFormatter((key) => instance.t(key));
 
 export default instance;

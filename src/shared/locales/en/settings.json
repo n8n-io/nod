@@ -496,7 +496,11 @@
     "workspaceIdHint": "Leave empty to find the workspace automatically.",
     "workspaceIdLabel": "Workspace ID (optional)",
     "workspaceLabel": "Workspace",
-    "workspacePlaceholder": "Choose a workspace"
+    "workspacePlaceholder": "Choose a workspace",
+    "changeNotSaved": "The change couldn’t be saved. Check your connection and try again.",
+    "signInAddressUnverified": "The sign-in address could not be verified.",
+    "signInExpired": "Sign-in expired. Start a new connection.",
+    "signInFailed": "Sign-in failed. Start a new connection."
   },
   "memory": {
     "addANote": "Add a note",
@@ -764,6 +768,7 @@
     "noConnectedYet": "No connected apps yet",
     "noMatchingCategories": "No matching categories.",
     "notNow": "Not now",
+    "notionAgain": "Connect Notion again",
     "openChannels": "Open Channels",
     "openChat": "Open chat",
     "openSetupGuide": "Open setup guide",
@@ -777,6 +782,7 @@
     "reconnectTitle": "Reconnect {label}",
     "reloadApps": "Reload apps",
     "reloading": "Reloading…",
+    "removalRetry": "Removal needs retry",
     "removeFilter": "Remove {label} filter",
     "rename": "Rename",
     "requestedAccess": "Requested access: {scope}",
@@ -798,7 +804,9 @@
       "outlook": "Read email and plan your calendar.",
       "slack": "Find conversations and keep up with your team."
     },
+    "signInCancelled": "Sign-in cancelled. You can try again.",
     "signInIssue": "Can’t check sign-in right now.",
+    "signInLinkInactive": "This sign-in link is no longer active. Try again with a new window.",
     "signInNotOpened": "The app sign-in could not be opened. Try again.",
     "signInUnavailable": "Sign-in unavailable",
     "startAgain": "Start again",

@@ -1,4 +1,5 @@
 import type { AccountUpdate, SessionResponse } from '../../shared/account';
+import { webText } from './web-text';
 import type { AppState } from '../../shared/contracts';
 import { shorten } from '../../shared/text.ts';
 import { api, ApiError, apiResponse, responseError, errorMessage, setRequestAccount } from './api';
@@ -150,7 +151,10 @@ function createSessionStore(
       });
       if (controller.signal.aborted || current !== version) return false;
       if (!validSession(data) || (snapshot.locked && !data.user)) {
-        invalidate('Your account could not be opened. Try again.', snapshot.locked);
+        invalidate(
+          webText('session.accountOpenFailed', 'Your account could not be opened. Try again.'),
+          snapshot.locked,
+        );
         return false;
       }
       const { initialState: state, ...session } = data;
@@ -175,8 +179,10 @@ function createSessionStore(
   }
   async function update(change: AccountUpdate) {
     const user = snapshot.session?.user;
-    if (!user) throw new Error('Sign in again to save your changes.');
-    if (mutation) throw new Error('Wait for your changes to finish saving.');
+    if (!user)
+      throw new Error(webText('session.signInAgain', 'Sign in again to save your changes.'));
+    if (mutation)
+      throw new Error(webText('session.waitChanges', 'Wait for your changes to finish saving.'));
     if (change.usageData === false) revokeUsageData(user.id);
     const controller = new AbortController();
     mutation = controller;
@@ -193,7 +199,7 @@ function createSessionStore(
       if (controller.signal.aborted || epoch !== snapshot.epoch) return;
       if (!validSession(session) || session.user?.id !== user.id) {
         invalidate();
-        throw new Error('Sign in again to save your changes.');
+        throw new Error(webText('session.signInAgain', 'Sign in again to save your changes.'));
       }
       read?.abort();
       version++;
@@ -277,15 +283,17 @@ export async function connectToServer(value: string, onConnected: () => Promise<
   try {
     const response = await requestAccess(key);
     if (!response.ok) {
-      if (response.status === 401) return 'Check your token and try again.';
+      if (response.status === 401)
+        return webText('session.checkToken', 'Check your token and try again.');
       const { message } = await responseError(response);
       return `Could not connect (HTTP ${response.status}): ${reason(message)}`;
     }
-    if (!(await onConnected())) return 'The server session could not be opened.';
+    if (!(await onConnected()))
+      return webText('session.serverSessionFailed', 'The server session could not be opened.');
     return '';
   } catch (cause) {
     return cause instanceof Error
       ? `Could not connect: ${reason(cause.message)}`
-      : 'Could not connect. Try again.';
+      : webText('session.couldNotConnect', 'Could not connect. Try again.');
   }
 }

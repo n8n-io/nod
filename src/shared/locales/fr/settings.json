@@ -496,7 +496,11 @@
     "workspaceIdHint": "Laissez vide pour trouver l’espace de travail automatiquement.",
     "workspaceIdLabel": "ID de l’espace de travail (facultatif)",
     "workspaceLabel": "Espace de travail",
-    "workspacePlaceholder": "Choisir un espace de travail"
+    "workspacePlaceholder": "Choisir un espace de travail",
+    "changeNotSaved": "La modification n’a pas pu être enregistrée. Vérifiez votre connexion et réessayez.",
+    "signInAddressUnverified": "L’adresse de connexion n’a pas pu être vérifiée.",
+    "signInExpired": "Connexion expirée. Démarrez une nouvelle connexion.",
+    "signInFailed": "Échec de la connexion. Démarrez une nouvelle connexion."
   },
   "memory": {
     "addANote": "Ajouter une note",
@@ -764,6 +768,7 @@
     "noConnectedYet": "Aucune application connectée pour l’instant",
     "noMatchingCategories": "Aucune catégorie correspondante.",
     "notNow": "Pas maintenant",
+    "notionAgain": "Reconnecter Notion",
     "openChannels": "Ouvrir les canaux",
     "openChat": "Ouvrir la discussion",
     "openSetupGuide": "Ouvrir le guide de configuration",
@@ -777,6 +782,7 @@
     "reconnectTitle": "Reconnecter {label}",
     "reloadApps": "Recharger les applications",
     "reloading": "Rechargement…",
+    "removalRetry": "La suppression doit être réessayée",
     "removeFilter": "Retirer le filtre {label}",
     "rename": "Renommer",
     "requestedAccess": "Accès demandé : {scope}",
@@ -798,7 +804,9 @@
       "outlook": "Lisez vos e‑mails et gérez votre calendrier.",
       "slack": "Retrouvez les conversations et suivez l’actualité de votre équipe."
     },
+    "signInCancelled": "Connexion annulée. Vous pouvez réessayer.",
     "signInIssue": "Impossible de vérifier la connexion pour le moment.",
+    "signInLinkInactive": "Ce lien de connexion n’est plus actif. Réessayez dans une nouvelle fenêtre.",
     "signInNotOpened": "La connexion à l’application n’a pas pu être ouverte. Réessayez.",
     "signInUnavailable": "Connexion indisponible",
     "startAgain": "Recommencer",

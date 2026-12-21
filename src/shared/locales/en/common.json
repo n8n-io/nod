@@ -39,6 +39,11 @@
     "updating": "Updating Nod…",
     "updatingNote": "Nod reopens when it’s done."
   },
+  "appState": {
+    "chatTimeout": "The chat update did not finish within 15 seconds.",
+    "restartFailed": "The conversation could not be restarted. Try again.",
+    "updateUnreadable": "An update could not be read. Refresh the page to reconnect."
+  },
   "artifactDrawer": {
     "chooseFile": "Choose a file",
     "closePreview": "Close preview",
@@ -155,6 +160,7 @@
     "disconnected": "Disconnected",
     "ended": "This browser handoff has ended. Continue in chat.",
     "enlarge": "Enlarge browser",
+    "frameInvalid": "Invalid browser frame.",
     "frameNotLoaded": "The browser frame did not load.",
     "keyboard": "Keyboard",
     "largerView": "Nod's browser is open in a larger view.",
@@ -178,6 +184,7 @@
     "savedToVault": "Saved to Vault",
     "shrink": "Shrink browser",
     "typeAria": "Type in Nod's browser",
+    "viewEnded": "The browser view ended.",
     "waitingBody": "Your task is waiting. Try to reconnect the view. Your last input will not run again.",
     "youHaveControl": "You have control"
   },
@@ -305,7 +312,18 @@
     "searchCommands": "Search commands",
     "searchMessages": "Search messages"
   },
+  "chatUnread": {
+    "historyStalled": "Message history did not advance.",
+    "positionInvalid": "The read position is invalid.",
+    "stateUnreadable": "The saved read state could not be read."
+  },
   "clearSearch": "Clear search",
+  "clipboard": {
+    "copyFailed": "The image could not be copied.",
+    "copyingUnavailable": "Image copying is unavailable.",
+    "downloadOriginal": "Download this image to use its original format.",
+    "imageUnavailable": "This image is unavailable."
+  },
   "close": "Close",
   "commands": "Commands",
   "commandsCount": "{count, plural, one {# command} other {# commands}}",
@@ -361,6 +379,17 @@
     "unavailableTitle": "Nod's browser and workspace aren't available"
   },
   "copy": "Copy",
+  "desktop": {
+    "connUnsupported": "This desktop connection is not supported. Update Nod, then try again.",
+    "deviceSetupFailed": "Nod could not finish device setup. Try again.",
+    "fileActionNeedsDesktop": "This file action needs the desktop app.",
+    "localSetupUnavailable": "Local setup is unavailable.",
+    "localSetupUpdate": "Local setup is unavailable. Update Nod, then try again.",
+    "restartSetup": "Restart Nod to try setting up your workspace again.",
+    "settingsUnavailable": "Desktop settings are unavailable.",
+    "updatesUnavailable": "Desktop updates are unavailable.",
+    "zoomUnavailable": "Desktop zoom is unavailable."
+  },
   "desktopUpdate": {
     "changesAria": "Nod {version} changes",
     "clickRestart": "Click to restart now ·",
@@ -392,6 +421,9 @@
       "travelPlaces": "Travel and places"
     },
     "search": "Search emoji"
+  },
+  "errors": {
+    "fallback": "Something went wrong. Try again."
   },
   "failure": {
     "addCredits": "Add credits",
@@ -525,6 +557,11 @@
     "canvasPan": "Drag image to pan. Arrow keys scroll the image.",
     "canvasPen": "Draw with pen.",
     "colorAria": "Annotation color",
+    "colorBlue": "Blue",
+    "colorGreen": "Green",
+    "colorInk": "Ink",
+    "colorPink": "Pink",
+    "colorYellow": "Yellow",
     "commentAdd": "Add comment",
     "commentEdit": "Edit comment",
     "commentPlaceholder": "Describe this detail…",
@@ -538,6 +575,8 @@
     "discardComment": "Your comment has unsaved changes.",
     "discardImage": "Your image has unsaved changes.",
     "discardTitle": "Discard changes?",
+    "draftRestore": "The saved draft could not be restored.",
+    "draftStorage": "Draft storage is unavailable.",
     "editCommentAria": "Edit comment: {text}",
     "exceedsTotal": "The edited image exceeds the 4 MB attachment total. Your edits are preserved.",
     "fit": "Fit",
@@ -581,12 +620,14 @@
     "downloadFile": "Download file",
     "downloadName": "Download {name}",
     "excelFile": "Excel file",
+    "fileKind": "File",
     "fileWord": "file",
     "htmlFile": "HTML file",
     "imageCopied": "Image copied",
     "markdownFile": "Markdown file",
     "more": "More file actions",
     "moreAria": "File actions for {name}",
+    "n8nWorkflow": "n8n workflow",
     "open": "Open",
     "openDocumentFile": "OpenDocument file",
     "saveAria": "Save {name}",
@@ -715,12 +756,24 @@
     "yourReaction": "Your reaction: {name}. Click to remove",
     "yourself": "yourself"
   },
+  "messageLinks": {
+    "connectApp": "Connect app",
+    "openVault": "Open Vault"
+  },
   "messagesCount": "{count, plural, one {# message} other {# messages}}",
   "navigateKeys": "↑ ↓ Navigate",
   "noCommands": "No commands found.",
   "noMessagesFound": "No matching messages",
   "nodHome": "Nod home",
   "notNow": "Not now",
+  "notifications": {
+    "allowInBrowser": "Allow notifications for this site in your browser settings to enable them.",
+    "browserUnsupported": "This browser cannot show notifications here. Use Nod’s desktop app.",
+    "newReply": "Nod has a new reply for you.",
+    "onBody": "Notifications are on.",
+    "remainOff": "Notifications remain off. You can enable them when you are ready.",
+    "unavailableHere": "Browser notifications are unavailable here."
+  },
   "ok": "OK",
   "onboarding": {
     "about": {
@@ -941,6 +994,12 @@
   },
   "openKey": "↵ Open",
   "openPage": "Open {name}",
+  "opening": {
+    "loadFailed": "The workspace could not load. Reload Nod.",
+    "openingChat": "Opening chat…",
+    "preparingFiles": "Preparing files…",
+    "waitingToSend": "Waiting to send…"
+  },
   "openingNod": "Opening Nod…",
   "pageNotFound": "This page isn’t here.",
   "passwordField": "password",
@@ -1069,6 +1128,15 @@
     "joinComma": ", ",
     "moreIdeas": "If you want more ideas, just ask me.",
     "offerClose": "{count, plural, one {Connect it and I can help with what happens there too.} other {Connect them and I can help with what happens there too.}}"
+  },
+  "session": {
+    "accountChanged": "The account changed.",
+    "accountOpenFailed": "Your account could not be opened. Try again.",
+    "checkToken": "Check your token and try again.",
+    "couldNotConnect": "Could not connect. Try again.",
+    "serverSessionFailed": "The server session could not be opened.",
+    "signInAgain": "Sign in again to save your changes.",
+    "waitChanges": "Wait for your changes to finish saving."
   },
   "settings": "Settings",
   "setupProgress": {
@@ -1498,7 +1566,8 @@
     "timeOf": "{current} of {total}",
     "tooLarge": "The recording is too large. Try a shorter message.",
     "waitingMic": "Waiting for microphone…",
-    "waitingPermission": "Waiting for permission…"
+    "waitingPermission": "Waiting for permission…",
+    "waveformUnavailable": "Waveform unavailable."
   },
   "whatsapp": {
     "allSetLead": "You’re all set. Keep chatting with Nod in",

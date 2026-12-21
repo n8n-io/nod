@@ -56,7 +56,7 @@ function discardCapture(capture: Capture) {
 async function waveRecording(file: File, context: AudioContext) {
   const decoded = await context.decodeAudioData(await file.arrayBuffer());
   const frames = Math.min(Math.ceil(decoded.duration * 16_000), durationLimit * 16);
-  if (!frames) throw new Error('No audio was recorded.');
+  if (!frames) throw new Error(i18n.t('voiceRecorder.noAudio'));
   const offline = new OfflineAudioContext(1, frames, 16_000);
   const source = offline.createBufferSource();
   source.buffer = decoded;

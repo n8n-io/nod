@@ -39,6 +39,11 @@
     "updating": "Mise à jour de Nod…",
     "updatingNote": "Nod se rouvrira une fois la mise à jour terminée."
   },
+  "appState": {
+    "chatTimeout": "La mise à jour de la discussion ne s’est pas terminée en 15 secondes.",
+    "restartFailed": "La conversation n’a pas pu être redémarrée. Réessayez.",
+    "updateUnreadable": "Une mise à jour n’a pas pu être lue. Rechargez la page pour vous reconnecter."
+  },
   "artifactDrawer": {
     "chooseFile": "Choisir un fichier",
     "closePreview": "Fermer l’aperçu",
@@ -155,6 +160,7 @@
     "disconnected": "Déconnecté",
     "ended": "Ce relais navigateur est terminé. Continuez dans la conversation.",
     "enlarge": "Agrandir le navigateur",
+    "frameInvalid": "Trame de navigateur invalide.",
     "frameNotLoaded": "La fenêtre du navigateur ne s’est pas chargée.",
     "keyboard": "Clavier",
     "largerView": "Le navigateur de Nod est ouvert dans une vue plus grande.",
@@ -178,6 +184,7 @@
     "savedToVault": "Enregistré dans le Coffre",
     "shrink": "Réduire le navigateur",
     "typeAria": "Saisir dans le navigateur de Nod",
+    "viewEnded": "La vue du navigateur s’est terminée.",
     "waitingBody": "Votre tâche attend. Essayez de reconnecter la vue. Votre dernière saisie ne sera pas relancée.",
     "youHaveControl": "Vous avez la main"
   },
@@ -305,7 +312,18 @@
     "searchCommands": "Rechercher des commandes",
     "searchMessages": "Rechercher dans les messages"
   },
+  "chatUnread": {
+    "historyStalled": "L’historique des messages n’a pas avancé.",
+    "positionInvalid": "La position de lecture est invalide.",
+    "stateUnreadable": "L’état de lecture enregistré n’a pas pu être lu."
+  },
   "clearSearch": "Effacer la recherche",
+  "clipboard": {
+    "copyFailed": "L’image n’a pas pu être copiée.",
+    "copyingUnavailable": "La copie d’images n’est pas disponible.",
+    "downloadOriginal": "Téléchargez cette image pour conserver son format d’origine.",
+    "imageUnavailable": "Cette image n’est pas disponible."
+  },
   "close": "Fermer",
   "commands": "Commandes",
   "commandsCount": "{count, plural, one {# commande} other {# commandes}}",
@@ -361,6 +379,17 @@
     "unavailableTitle": "Le navigateur et l’espace de travail de Nod ne sont pas disponibles"
   },
   "copy": "Copier",
+  "desktop": {
+    "connUnsupported": "Cette connexion de bureau n’est pas prise en charge. Mettez Nod à jour, puis réessayez.",
+    "deviceSetupFailed": "Nod n’a pas pu terminer la configuration de l’appareil. Réessayez.",
+    "fileActionNeedsDesktop": "Cette action sur un fichier nécessite l’application de bureau.",
+    "localSetupUnavailable": "La configuration locale n’est pas disponible.",
+    "localSetupUpdate": "La configuration locale n’est pas disponible. Mettez Nod à jour, puis réessayez.",
+    "restartSetup": "Redémarrez Nod pour réessayer de configurer votre espace de travail.",
+    "settingsUnavailable": "Les réglages de bureau ne sont pas disponibles.",
+    "updatesUnavailable": "Les mises à jour de bureau ne sont pas disponibles.",
+    "zoomUnavailable": "Le zoom de bureau n’est pas disponible."
+  },
   "desktopUpdate": {
     "changesAria": "Nouveautés de Nod {version}",
     "clickRestart": "Cliquez pour redémarrer maintenant ·",
@@ -392,6 +421,9 @@
       "travelPlaces": "Voyages et lieux"
     },
     "search": "Rechercher un émoji"
+  },
+  "errors": {
+    "fallback": "Une erreur s’est produite. Réessayez."
   },
   "failure": {
     "addCredits": "Ajouter des crédits",
@@ -525,6 +557,11 @@
     "canvasPan": "Faites glisser l’image pour la déplacer. Les flèches font défiler l’image.",
     "canvasPen": "Dessinez au stylo.",
     "colorAria": "Couleur d’annotation",
+    "colorBlue": "Bleu",
+    "colorGreen": "Vert",
+    "colorInk": "Encre",
+    "colorPink": "Rose",
+    "colorYellow": "Jaune",
     "commentAdd": "Ajouter un commentaire",
     "commentEdit": "Modifier le commentaire",
     "commentPlaceholder": "Décrivez ce détail…",
@@ -538,6 +575,8 @@
     "discardComment": "Votre commentaire a des modifications non enregistrées.",
     "discardImage": "Votre image a des modifications non enregistrées.",
     "discardTitle": "Écarter les modifications ?",
+    "draftRestore": "Le brouillon enregistré n’a pas pu être restauré.",
+    "draftStorage": "Le stockage des brouillons n’est pas disponible.",
     "editCommentAria": "Modifier le commentaire : {text}",
     "exceedsTotal": "L’image modifiée dépasse le total de 4 Mo des pièces jointes. Vos modifications sont conservées.",
     "fit": "Ajuster",
@@ -581,12 +620,14 @@
     "downloadFile": "Télécharger le fichier",
     "downloadName": "Télécharger {name}",
     "excelFile": "Fichier Excel",
+    "fileKind": "Fichier",
     "fileWord": "fichier",
     "htmlFile": "Fichier HTML",
     "imageCopied": "Image copiée",
     "markdownFile": "Fichier Markdown",
     "more": "Plus d’actions sur le fichier",
     "moreAria": "Actions sur le fichier {name}",
+    "n8nWorkflow": "workflow n8n",
     "open": "Ouvrir",
     "openDocumentFile": "Fichier OpenDocument",
     "saveAria": "Enregistrer {name}",
@@ -715,12 +756,24 @@
     "yourReaction": "Votre réaction : {name}. Cliquez pour retirer",
     "yourself": "vous-même"
   },
+  "messageLinks": {
+    "connectApp": "Connecter une application",
+    "openVault": "Ouvrir le coffre"
+  },
   "messagesCount": "{count, plural, one {# message} other {# messages}}",
   "navigateKeys": "↑ ↓ Naviguer",
   "noCommands": "Aucune commande trouvée.",
   "noMessagesFound": "Aucun message correspondant",
   "nodHome": "Accueil Nod",
   "notNow": "Pas maintenant",
+  "notifications": {
+    "allowInBrowser": "Autorisez les notifications pour ce site dans les réglages de votre navigateur pour les activer.",
+    "browserUnsupported": "Ce navigateur ne peut pas afficher de notifications ici. Utilisez l’application de bureau Nod.",
+    "newReply": "Nod a une nouvelle réponse pour vous.",
+    "onBody": "Les notifications sont activées.",
+    "remainOff": "Les notifications restent désactivées. Vous pourrez les activer quand vous le souhaiterez.",
+    "unavailableHere": "Les notifications du navigateur ne sont pas disponibles ici."
+  },
   "ok": "OK",
   "onboarding": {
     "about": {
@@ -941,6 +994,12 @@
   },
   "openKey": "↵ Ouvrir",
   "openPage": "Ouvrir {name}",
+  "opening": {
+    "loadFailed": "L’espace de travail n’a pas pu se charger. Rechargez Nod.",
+    "openingChat": "Ouverture de la discussion…",
+    "preparingFiles": "Préparation des fichiers…",
+    "waitingToSend": "En attente d’envoi…"
+  },
   "openingNod": "Ouverture de Nod…",
   "pageNotFound": "Cette page n'existe pas.",
   "passwordField": "le mot de passe",
@@ -1069,6 +1128,15 @@
     "joinComma": ", ",
     "moreIdeas": "Si vous voulez plus d’idées, demandez-moi.",
     "offerClose": "{count, plural, one {Connectez-le et je pourrai aussi m’occuper de ce qui s’y passe.} other {Connectez-les et je pourrai aussi m’occuper de ce qui s’y passe.}}"
+  },
+  "session": {
+    "accountChanged": "Le compte a changé.",
+    "accountOpenFailed": "Votre compte n’a pas pu être ouvert. Réessayez.",
+    "checkToken": "Vérifiez votre jeton et réessayez.",
+    "couldNotConnect": "Connexion impossible. Réessayez.",
+    "serverSessionFailed": "La session serveur n’a pas pu être ouverte.",
+    "signInAgain": "Reconnectez-vous pour enregistrer vos modifications.",
+    "waitChanges": "Attendez la fin de l’enregistrement de vos modifications."
   },
   "settings": "Réglages",
   "setupProgress": {
@@ -1498,7 +1566,8 @@
     "timeOf": "{current} sur {total}",
     "tooLarge": "L’enregistrement est trop volumineux. Essayez un message plus court.",
     "waitingMic": "En attente du micro…",
-    "waitingPermission": "En attente de l’autorisation…"
+    "waitingPermission": "En attente de l’autorisation…",
+    "waveformUnavailable": "Forme d’onde indisponible."
   },
   "whatsapp": {
     "allSetLead": "Tout est prêt. Continuez à discuter avec Nod dans",

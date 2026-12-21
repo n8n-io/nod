@@ -1152,7 +1152,7 @@ function AttachmentEditor({
                 <Toggle
                   key={option.name}
                   value={option.name}
-                  aria-label={option.name}
+                  aria-label={t(`feedbackEditor.color${option.name}`)}
                   style={{ backgroundColor: option.ink }}
                 />
               ))}
