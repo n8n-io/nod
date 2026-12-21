@@ -1,8 +1,6 @@
 import type { Schedule, Task } from '../../shared/contracts';
 import type { Bot } from '../../shared/bots';
 import {
-  canReuseWorkCost,
-  repriceUsd,
   routeModel,
   type ModelLane,
   type ModelSelection,
@@ -60,12 +58,12 @@ export function laneTarget(
 ): ModelTarget {
   const value = data.routes?.[lane] ?? null;
   return {
-    title: 'Model for schedules and work Nod starts on its own',
+    title: 'Model for schedules and tasks',
     value: value === 'light' ? value : kept(data, value),
     defaults: [
-      { value: null, label: 'The same model', model: data.selection },
+      { value: null, label: 'Same as chat', model: data.selection },
       ...(data.light
-        ? [{ value: 'light' as const, label: 'The light model', model: data.light }]
+        ? [{ value: 'light' as const, label: 'Light, picked by Nod', model: data.light }]
         : []),
     ],
     usage,
@@ -79,9 +77,9 @@ export function laneTarget(
 export function backupTarget(data: ModelsResponse, index: number): ModelTarget {
   const list = data.backups ?? [];
   return {
-    title: index < list.length ? `Backup model ${index + 1}` : 'Add a backup model',
+    title: ['Backup', 'Second backup', 'Third backup'][index] ?? 'Backup',
     value: list[index] ?? null,
-    defaults: index < list.length ? [{ value: null, label: 'No backup', model: null }] : [],
+    defaults: index < list.length ? [{ value: null, label: 'None', model: null }] : [],
     save: (choice) => {
       const next = [...list];
       if (choice && choice !== 'light') next[index] = choice;
@@ -169,27 +167,4 @@ export function botTarget(data: ModelsResponse, bot: Bot): ModelTarget {
       }
     },
   };
-}
-
-export function estimateModelChoices(
-  data: ModelsResponse,
-  parts: Array<{ usage: WorkUsage | undefined; model: ModelSelection | null | undefined }>,
-) {
-  let recorded = 0;
-  let projected = 0;
-  const unpriced = new Set<string>();
-  for (const { usage, model } of parts) {
-    const spent = usage ? usage.agentUsd + usage.otherUsd : 0;
-    if (!usage || spent <= 0) continue;
-    recorded += spent;
-    const choice = modelOf(data, model);
-    if (choice && canReuseWorkCost(usage, choice.id, choice.pricing)) {
-      projected += spent;
-      continue;
-    }
-    const value = choice && repriceUsd(usage, choice.pricing, choice.audio);
-    if (value === null || value === undefined) unpriced.add(choice?.name ?? unavailableLabel);
-    else projected += value;
-  }
-  return { recorded, projected, unpriced: [...unpriced] };
 }
