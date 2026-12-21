@@ -24,6 +24,11 @@ const unescape = (text: string) =>
         ? ' '
         : escape,
   );
+const unescapeAll = (text: string) => {
+  let current = text;
+  for (let next = unescape(current); next !== current; next = unescape(current)) current = next;
+  return current;
+};
 const flatten = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
 
 function providerSaid(value: unknown, email: Mail, known: Set<string>) {
@@ -31,7 +36,8 @@ function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   const decoded = flatten(unescape(value));
   const text = decoded.length > 600 ? decoded.slice(0, 601).replace(/\S+$/, '') : decoded;
   const raw = flatten([email.from, email.subject, email.text].join('\n')).toLowerCase();
-  const content = `${raw}\n${flatten(unescape(raw))}`;
+  const decodedRaw = flatten(unescape(raw));
+  const content = `${raw}\n${decodedRaw}\n${flatten(unescapeAll(decodedRaw))}`;
   const owned = new Set(words(content).filter((word) => !known.has(word)));
   const echoed = Array<boolean>(text.length).fill(false);
   const lower = text.toLowerCase();
@@ -40,7 +46,12 @@ function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   const said = redact(
     text
       .replace(/\S/gu, (character, at: number) => (echoed[at] ? '\0' : character))
-      .replace(/[\p{L}\p{N}]+/gu, (word) => (owned.has(word.toLowerCase()) ? '\0' : word)),
+      .replace(/[\p{L}\p{N}]*(?:\\+[\p{L}\p{N}]+)+|[\p{L}\p{N}]+/gu, (token) => {
+        const candidates = token.includes('\\')
+          ? [...words(token), ...words(unescapeAll(token))]
+          : [token.toLowerCase()];
+        return candidates.some((word) => owned.has(word)) ? '\0' : token;
+      }),
   )
     .replace(/\0(?:\s*\0)*/g, '[redacted]')
     .replace(/\b(?:[a-z][\w+.-]*:\/\/|www\.)\S+/gi, '[redacted]')
