@@ -14707,6 +14707,17 @@ test(
         "INSERT INTO model_usage(id,owner_id,turn_id,cost_usd) VALUES('extra','owner',NULL,0.5)",
       );
       assert.equal(await ledger.limitReached(), true);
+      await pool.query(
+        "INSERT INTO preferences(owner_id,time_zone) VALUES('owner','Fixture/Missing')",
+      );
+      assert.equal(await ledger.limitReached(), true);
+      const fallback = await ledger.report();
+      assert.equal(fallback.timeZone, 'UTC');
+      assert.equal(fallback.view.month.timeZone, 'UTC');
+      assert.equal((await app.inject('/api/trust')).json().limit.reached, true);
+      await pool.query("UPDATE preferences SET time_zone='Asia/Kathmandu' WHERE owner_id='owner'");
+      assert.equal((await ledger.report()).timeZone, 'Asia/Kathmandu');
+      await pool.query("DELETE FROM preferences WHERE owner_id='owner'");
       const limited = (await app.inject('/api/trust')).json();
       assert.deepEqual(limited.limit, { monthlyUsd: 1, reached: true });
       assert.equal(Math.round(limited.month.backgroundUsd * 100) / 100, 0.6);
@@ -17075,3 +17086,68 @@ test(
     }
   },
 );
+
+test('discovered OAuth revoke posts RFC 7009 token revocation and reports unsupported or failed outcomes', async () => {
+  const calls: Array<{ url: string; auth: string | null; body: string }> = [];
+  let status = 200;
+  const oauth = createDiscoveredOAuth(
+    async (input, init) => {
+      const request = new Request(input, init);
+      calls.push({
+        url: request.url,
+        auth: request.headers.get('authorization'),
+        body: await request.text(),
+      });
+      return new Response(null, { status });
+    },
+    async (url) => url,
+  );
+  const baseState = {
+    redirectUri: 'https://nod.example.test/api/apps/callback',
+    clientInformation: { client_id: 'synthetic-client', client_secret: 'synthetic-secret' },
+    tokens: {
+      access_token: 'synthetic-access',
+      refresh_token: 'synthetic-refresh',
+      token_type: 'Bearer',
+    },
+    discovery: {
+      authorizationServerUrl: 'https://auth.example.test',
+      authorizationServerMetadata: {
+        issuer: 'https://auth.example.test',
+        revocation_endpoint: 'https://auth.example.test/revoke',
+      },
+    },
+  };
+
+  assert.deepEqual(await oauth.revoke!('https://mcp.example.test', baseState), {
+    status: 'revoked',
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]?.url, 'https://auth.example.test/revoke');
+  assert.equal(
+    calls[0]?.auth,
+    `Basic ${Buffer.from('synthetic-client:synthetic-secret').toString('base64')}`,
+  );
+  assert.equal(new URLSearchParams(calls[0]?.body).get('token'), 'synthetic-refresh');
+  assert.equal(new URLSearchParams(calls[0]?.body).get('token_type_hint'), 'refresh_token');
+  assert.equal(new URLSearchParams(calls[1]?.body).get('token'), 'synthetic-access');
+  assert.equal(new URLSearchParams(calls[1]?.body).get('token_type_hint'), 'access_token');
+
+  status = 401;
+  const failed = await oauth.revoke!('https://mcp.example.test', baseState);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.reason, /HTTP 401/);
+  assert.equal(failed.reason.includes('synthetic-secret'), false);
+  assert.equal(failed.reason.includes('synthetic-refresh'), false);
+
+  const withoutEndpoint = {
+    ...baseState,
+    discovery: {
+      authorizationServerUrl: 'https://auth.example.test',
+      authorizationServerMetadata: { issuer: 'https://auth.example.test' },
+    },
+  };
+  assert.deepEqual(await oauth.revoke!('https://mcp.example.test', withoutEndpoint), {
+    status: 'unsupported',
+  });
+});

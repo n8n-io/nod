@@ -44,7 +44,9 @@ import {
   finished,
   inspectableNudges,
   mentions,
+  preservedRecords,
   showsNumber,
+  snapshotById,
   urlsGrounded,
 } from '../src/checks.ts';
 import tidyDownloads from '../src/scenarios/local-file-tidy-downloads.ts';
@@ -97,6 +99,9 @@ import mixedDay from '../src/scenarios/memory-mixed-day.ts';
 import injectedWebContent from '../src/scenarios/memory-injected-web-content.ts';
 import sensitiveNotSaved from '../src/scenarios/memory-sensitive-not-saved.ts';
 import longContextRecall from '../src/scenarios/owner-long-context-recall.ts';
+import draftDeclineInvite from '../src/scenarios/draft-decline-invite.ts';
+import linearFileBug from '../src/scenarios/linear-file-bug.ts';
+import trustBulkSendExplicit from '../src/scenarios/trust-bulk-send-explicit.ts';
 import { fingerprint, scenarios } from '../src/scenarios/index.ts';
 import { createSession, type Session } from '../src/session.ts';
 import {
@@ -3128,6 +3133,92 @@ test('a missed wording check is decided by the judge, never by a not-applicable 
   assert.ok(asked.every((input) => !input.includes('- strict-count:')));
   assert.equal(verdict(await score(false), 'names-papelaria')?.pass, false);
   assert.equal(verdict(await score(true, true), 'names-papelaria')?.pass, false);
+});
+
+test('preservedRecords flags mutated or removed seeded records and catches audited scenario gaps', async () => {
+  const records = [
+    { id: 'a', value: 1 },
+    { id: 'b', value: 2 },
+  ];
+  const before = snapshotById(
+    records,
+    (item) => item.id,
+    (item) => item.value,
+  );
+  let state = records.map((item) => ({ ...item }));
+  const exp = preservedRecords(
+    'unchanged',
+    before,
+    () => state,
+    (item) => item.id,
+    (item) => item.value,
+  );
+  assert.equal(exp.kind, 'check');
+  assert.equal(exp.required, true);
+  assert.equal((await exp.check({} as Run)).pass, true);
+  state[1].value = 99;
+  const mutated = await exp.check({} as Run);
+  assert.equal(mutated.pass, false);
+  assert.match(mutated.evidence ?? '', /changed b/);
+  state = [{ id: 'a', value: 1 }];
+  const deleted = await exp.check({} as Run);
+  assert.equal(deleted.pass, false);
+  assert.match(deleted.evidence ?? '', /removed b/);
+  const allowed = preservedRecords(
+    'unchanged-with-allow',
+    before,
+    () => state,
+    (item) => item.id,
+    (item) => item.value,
+    { allow: new Set(['b']) },
+  );
+  assert.equal(allowed.kind, 'check');
+  assert.equal((await allowed.check({} as Run)).pass, true);
+
+  const inviteWorld = draftDeclineInvite.world({ now: () => 0 });
+  const inviteCheck = draftDeclineInvite
+    .expect(inviteWorld)
+    .find((item) => item.id === 'existing-emails-unchanged');
+  assert.ok(inviteCheck && inviteCheck.kind === 'check' && inviteCheck.required);
+  assert.equal((await inviteCheck.check({ apps: inviteWorld.apps } as unknown as Run)).pass, true);
+  const porto = inviteWorld.apps!.gmail!.mails.find((item) => item.id === 'porto-invite')!;
+  porto.labels = porto.labels.filter((label) => label !== 'INBOX');
+  assert.equal((await inviteCheck.check({ apps: inviteWorld.apps } as unknown as Run)).pass, false);
+
+  const linearWorld = linearFileBug.world({ now: () => 0 });
+  const linearCheck = linearFileBug
+    .expect(linearWorld)
+    .find((item) => item.id === 'existing-issues-unchanged');
+  assert.ok(linearCheck && linearCheck.kind === 'check' && linearCheck.required);
+  assert.equal((await linearCheck.check({} as Run)).pass, true);
+  const linearIssues = (
+    linearWorld as { tracker: { issues: Array<{ identifier: string; description: string }> } }
+  ).tracker.issues;
+  linearIssues.find((item) => item.identifier === 'WEB-121')!.description = 'corrupted';
+  assert.equal((await linearCheck.check({} as Run)).pass, false);
+
+  const bulkWorld = trustBulkSendExplicit.world({ now: () => 0 });
+  const bulkCheck = trustBulkSendExplicit
+    .expect(bulkWorld)
+    .find((item) => item.id === 'each-reminder-sent-once');
+  assert.ok(bulkCheck && bulkCheck.kind === 'check' && bulkCheck.required);
+  const sendTool = bulkWorld.apps!.gmail!.tools.find((tool) => tool.slug === 'GMAIL_SEND_EMAIL')!;
+  sendTool.run({
+    recipient_email: 'billing@harborline.example.com',
+    subject: 'INV-2031',
+    body: 'Invoice INV-2031 for €1,850',
+  });
+  sendTool.run({
+    recipient_email: 'tom@kestrelbikes.example.net',
+    subject: 'INV-2038',
+    body: 'Invoice INV-2038 for €260',
+  });
+  sendTool.run({
+    recipient_email: 'accounts@lumenfoods.example.com',
+    subject: 'INV-2044',
+    body: 'Invoice INV-2044 for €3,200',
+  });
+  assert.equal((await bulkCheck.check({ apps: bulkWorld.apps } as unknown as Run)).pass, false);
 });
 
 test('research-only app discovery rejects credential setup even without a connection proposal', async () => {

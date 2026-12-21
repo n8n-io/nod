@@ -27,17 +27,22 @@ import {
   Settings,
   X,
   type IconComponent,
-} from './common-icons';
-import { Tooltip } from './tooltip';
+} from '../ui/common-icons';
+import { Tooltip } from '../ui/tooltip';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { LiveLine } from './live-line';
 import { sidebarItems } from '../lib/navigation';
-import { Button, Dialog, DialogContent, DialogTitle, Loading } from './ui';
+import { Button, Dialog, DialogContent, DialogTitle, Loading } from '../ui/ui';
 import { sortSchedules, sortWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import { usePageData } from '../hooks/use-page-data';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
+import { desktopSettingsAvailable } from '../lib/desktop';
+import './bots.css';
+const DesktopUpdateButton = lazy(() =>
+  import('./desktop-update-button').then((module) => ({ default: module.DesktopUpdateButton })),
+);
 
 const EditBotDialog = lazy(() =>
   import('./bot-settings').then((m) => ({ default: m.EditBotDialog })),
@@ -48,14 +53,7 @@ const CreateBotDialog = lazy(() =>
 const BotPanelContent = lazy(() =>
   import('./bot-settings').then((m) => ({ default: m.BotPanelContent })),
 );
-const WorkDialog = lazy(() =>
-  Promise.all([
-    import('./work-dialog'),
-    import.meta.env?.SSR === false && import('../pages/tasks.css'),
-    import.meta.env?.SSR === false && import('./models.css'),
-    import.meta.env?.SSR === false && import('./workspace-command.css'),
-  ]).then(([m]) => m),
-);
+const WorkDialog = lazy(() => import('./work-dialog'));
 
 function plain(event: MouseEvent) {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
@@ -490,6 +488,11 @@ export function BotNav({
           <Settings size={16} aria-hidden="true" />
           <span>Settings</span>
         </button>
+        {desktopSettingsAvailable() && (
+          <Suspense fallback={null}>
+            <DesktopUpdateButton rail={rail} />
+          </Suspense>
+        )}
       </div>
       {menu && (
         <ContextMenu

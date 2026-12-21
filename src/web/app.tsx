@@ -12,9 +12,10 @@ import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { prefetchPageData } from './hooks/use-page-data';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
-import { Button, Notice } from './components/controls';
+import { Button, Notice } from './ui/controls';
 import { SetupProgress } from './components/setup-progress';
 import { ServerAccess } from './components/server-access';
+import { ChromeActivityBanner } from './components/chrome-activity-banner';
 import { ComputerNotice } from './components/computer-notice';
 import { DesktopUpdateToast } from './components/desktop-update-toast';
 import { SleepNotice } from './components/sleep-notice';
@@ -60,9 +61,7 @@ const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.P
 const Onboarding = lazy(() => import('./pages/onboarding/entry'));
 const AccountSettings = lazy(() => import('./pages/settings'));
 const SurveyCard = lazy(() =>
-  Promise.all([import('./components/survey-card'), import('./components/survey-card.css')]).then(
-    ([m]) => ({ default: m.SurveyCard }),
-  ),
+  import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
 );
 
 function replayingOnboarding(path: string) {
@@ -276,6 +275,11 @@ function AuthenticatedApp({
         return;
       const url = new URL(link.href);
       if (url.origin !== window.location.origin || url.search || url.hash) return;
+      if (botIdOf(url.pathname)) {
+        event.preventDefault();
+        navigate(url.pathname);
+        return;
+      }
       const destination = appPagePath(url.pathname);
       if (!destination) return;
       event.preventDefault();
@@ -618,6 +622,7 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
       {desktopSettingsAvailable() && !updating && (
         <div className="desktop-toasts">
           {desktopRuntimeAvailable() && <ComputerNotice />}
+          {desktopRuntimeAvailable() && <ChromeActivityBanner />}
           {desktopRuntimeAvailable() && <SleepNotice />}
           <DesktopUpdateToast />
         </div>

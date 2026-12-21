@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ChannelSetupSummary } from '../../shared/contracts';
-import { Button, DialogTitle, DialogDescription, Field, Input, Notice } from './ui';
+import { Button, DialogTitle, DialogDescription, Field, Input, Notice } from '../ui/ui';
 import './discord-setup.css';
 
 export function DiscordSetup({

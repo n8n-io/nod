@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
-import { LoaderCircle, Pencil, Plus } from './icons';
+import { LoaderCircle, Pencil, Plus } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
-import { Switch } from './check-controls';
+import { Checkbox, Switch } from '../ui/check-controls';
 import {
   Button,
   Dialog,
@@ -12,10 +12,10 @@ import {
   Field,
   Input,
   Notice,
-} from './ui';
+} from '../ui/ui';
 import { PhoneOfferCard } from './phone-offer';
-import { SearchPicker, type PickerOption } from './search-picker';
-import { TimeZonePicker } from './time-zone-picker';
+import { SearchPicker, type PickerOption } from '../ui/search-picker';
+import { TimeZonePicker } from '../ui/time-zone-picker';
 import { api, ApiError, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
 import { navigate } from '../lib/navigation';
@@ -35,6 +35,8 @@ import {
   scheduleWeekDays,
   type ScheduleFrequency,
 } from '../lib/schedules';
+import '../pages/plan-controls.css';
+import './plan-controls.css';
 
 async function patchSchedule(id: string, body: Record<string, unknown>) {
   const saved = await api<Schedule>(`${schedulesPath}/${encodeURIComponent(id)}`, {
@@ -301,12 +303,14 @@ export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: 
       <Switch
         checked={schedule.enabled}
         aria-label={`${schedule.title} active`}
-        disabled={change.busy || change.uncertain}
+        disabled={
+          change.busy || change.uncertain || (!schedule.enabled && schedule.needsInstruction)
+        }
         onCheckedChange={() =>
           void change.apply(
             { enabled: !schedule.enabled, expectedRevision: schedule.revision },
             pauseNote(schedule.enabled, schedule.title),
-            { enabled: schedule.enabled },
+            schedule.needsInstruction ? undefined : { enabled: schedule.enabled },
           )
         }
       />
@@ -384,8 +388,14 @@ function ScheduleEditorForm({
     draft.day !== initial.day ||
     draft.date !== initial.date ||
     draft.timeZone !== initial.timeZone;
+  const [confirmed, setConfirmed] = useState(false);
+  const repeatPrompt = schedule.needsInstruction && draft.prompt.trim() === schedule.prompt;
+  const savePrompt = repeatPrompt && confirmed;
   const dirty =
-    timingDirty || draft.title.trim() !== schedule.title || draft.prompt.trim() !== schedule.prompt;
+    savePrompt ||
+    timingDirty ||
+    draft.title.trim() !== schedule.title ||
+    draft.prompt.trim() !== schedule.prompt;
   const locked = change.busy || change.uncertain;
   const timing = () => ({
     timeZone: draft.timeZone,
@@ -458,7 +468,8 @@ function ScheduleEditorForm({
           };
           const body = Object.fromEntries(
             Object.entries(values).filter(
-              ([key, value]) => value !== schedule[key as keyof Schedule],
+              ([key, value]) =>
+                (key === 'prompt' && savePrompt) || value !== schedule[key as keyof Schedule],
             ),
           );
           const undo = Object.fromEntries(
@@ -469,7 +480,7 @@ function ScheduleEditorForm({
             .apply(
               { ...body, expectedRevision: schedule.revision },
               `Updated ${draft.title.trim()}.`,
-              undo,
+              schedule.needsInstruction && 'prompt' in body ? undefined : undo,
             )
             .then((error) => {
               if (error) setError(error);
@@ -500,6 +511,12 @@ function ScheduleEditorForm({
             onChange={(event) => update({ prompt: event.target.value })}
           />
         </Field>
+        {repeatPrompt && (
+          <label className="field-hint">
+            <Checkbox checked={confirmed} disabled={locked} onCheckedChange={setConfirmed} /> Use
+            this text as my complete instruction for future runs.
+          </label>
+        )}
         <div className="schedule-editor-timing" role="group" aria-label="Timing">
           <div
             className="schedule-timing-fields"

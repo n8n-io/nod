@@ -42,6 +42,7 @@ import {
   findRuntimeAssets,
   installRuntimeArchive,
   openRuntimeAssets,
+  resumableDownload,
   runtimeCacheDirectory,
   seedRuntimeCache,
 } from '../runtime/assets.mjs';
@@ -2914,6 +2915,8 @@ test('runtime download keeps a slow connection going and resumes its saved bytes
       assert.ok(saved.includes(partial));
       assert.ok(saved.every((name) => [partial, stalled.release.id].includes(name)));
       assert.equal(await findRuntimeAssets(stalled), undefined);
+      if (server !== 'resumes')
+        await writeFile(join(stalled.cacheRoot, partial), Buffer.alloc(half));
       const ranges = [];
       const resumed = await openRuntimeAssets({
         ...stalled,
@@ -3102,6 +3105,78 @@ test('a saved archive still needs every file hash to pass before the runtime is 
   assert.equal(await findRuntimeAssets(options), undefined);
   await assert.rejects(stat(join(assets.root, '.ready.json')), { code: 'ENOENT' });
   await assert.rejects(stat(join(assets.root, options.release.files[1].path)), { code: 'ENOENT' });
+});
+
+test('a resumed download saves the response while extraction waits for the disk', async (t) => {
+  const options = await fixture(t);
+  const saved = Buffer.alloc(1024 * 1024, 1);
+  const tail = Buffer.from('end');
+  const path = join(options.cacheRoot, 'incomplete');
+  await mkdir(options.cacheRoot);
+  await writeFile(path, saved);
+  const bytes = saved.length + tail.length;
+  const { stream } = await resumableDownload(
+    'https://runtime.example.invalid/fixture.tar.gz',
+    path,
+    {
+      bytes,
+      fetch: async () =>
+        new Response(tail, {
+          status: 206,
+          headers: { 'content-range': `bytes ${saved.length}-${bytes - 1}/${bytes}` },
+        }),
+    },
+  );
+  const chunks = [];
+  for await (const chunk of stream({ signal: t.signal })) {
+    if (!chunks.length) {
+      for (let i = 0; i < 100 && (await stat(path)).size < bytes; i++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal((await stat(path)).size, bytes);
+    }
+    chunks.push(chunk);
+  }
+  assert.deepEqual(Buffer.concat(chunks), Buffer.concat([saved, tail]));
+});
+
+test('a runtime download discards a corrupt prefix when decoding fails during a resume', async (t) => {
+  for (const prefix of [1024 * 1024, 16]) {
+    const options = await fixture(t);
+    const archive = options.release.archive;
+    archive.bytes += prefix;
+    const partial = join(
+      options.cacheRoot,
+      `${options.release.id}.${archive.sha256.slice(0, 12)}.download`,
+    );
+    await mkdir(options.cacheRoot);
+    await writeFile(partial, Buffer.alloc(prefix));
+    let cancelled = false;
+    const download = await openRuntimeAssets({
+      ...options,
+      downloadUrl: 'https://runtime.example.invalid/fixture.tar.gz',
+      stallTimeout: 1000,
+      fetch: async (url, { headers, signal }) => {
+        assert.equal(headers.range, `bytes=${prefix}-`);
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              signal.addEventListener('abort', () => controller.error(signal.reason));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          {
+            status: 206,
+            headers: { 'content-range': `bytes ${prefix}-${archive.bytes - 1}/${archive.bytes}` },
+          },
+        );
+      },
+    });
+    await assert.rejects(download.done, (error) => error.cause?.code === 'Z_DATA_ERROR');
+    assert.equal(cancelled, true);
+    await assert.rejects(stat(partial), { code: 'ENOENT' });
+  }
 });
 
 test('a short saved download survives an offline lookup and resumes only on an explicit retry', async (t) => {
@@ -5268,6 +5343,13 @@ if (args[0] === '--import') {
   } else {
     state.registered = state.ready = [args[1]];
     state.imported = args[2];
+    state.importSource = args[3];
+    if (state.blockCleanup) {
+      const { unlinkSync, mkdirSync } = require('node:fs');
+      unlinkSync(args[3]);
+      mkdirSync(args[3]);
+    }
+    state.staging = JSON.parse(readFileSync(${JSON.stringify(join(profile, 'desktop-runtime', 'state.json'))}, 'utf8')).staging;
     writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic computer disk');
   }
 }
@@ -5358,6 +5440,7 @@ process.exit(code);
       assert.equal(error.wslCode, 'HCS_E_SERVICE_NOT_AVAILABLE');
       assert.match(error.message, /HCS_E_SERVICE_NOT_AVAILABLE/);
       assert.match(error.message, /une fonctionnalité requise n’est pas installée/);
+      assert.match(error.wslReason, /une fonctionnalité requise n’est pas installée/);
       assert.equal(error.message.includes('\0'), false);
       return true;
     });
@@ -5382,17 +5465,24 @@ process.exit(code);
     await writeFile(join(occupied, 'ext4.vhdx'), 'synthetic existing computer');
     await wsl({ ready: [], registered: [], broken: false });
     const space = 2 * 1024 ** 3 + expanded.length + 4;
+    const interrupted = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
+    const neighbor = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
+    await writeFile(join(interrupted, 'guest.tar'), expanded);
+    await writeFile(join(neighbor, 'guest.tar'), 'unrelated');
+    await writeFile(configPath, JSON.stringify({ ...(await saved()), staging: interrupted }));
     await assert.rejects(
       prepare(elsewhere, async () => ({ bavail: space, bsize: 1, dev: 1 })),
       { code: 'NOD_COMPUTER_STORAGE_FULL', step: 'assets' },
     );
+    await assert.rejects(stat(interrupted), { code: 'ENOENT' });
+    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
     assert.equal(downloads, 1);
     assert.ok(!(await wsl()).some((call) => call.startsWith('--import')));
     assert.equal(sha256(await readFile(kept)), sha256(archive));
     await wsl({ ready: [distribution], registered: [distribution], broken: false });
     await assert.rejects(
       prepare(elsewhere, async (path) => ({
-        bavail: space,
+        bavail: path === dirname(configPath) ? space - expanded.length : space + expanded.length,
         bsize: 1,
         dev: path === dirname(configPath) ? 1 : 2,
       })),
@@ -5416,7 +5506,15 @@ process.exit(code);
     assert.equal((await saved()).initializing, false);
     await assert.rejects(stat(failedComputer), { code: 'ENOENT' });
     await assert.rejects(stat(kept), { code: 'ENOENT' });
-    const computer = JSON.parse(await readFile(statePath, 'utf8')).imported;
+    const {
+      imported: computer,
+      importSource,
+      staging,
+    } = JSON.parse(await readFile(statePath, 'utf8'));
+    assert.equal(staging, dirname(importSource));
+    assert.equal((await saved()).staging, undefined);
+    assert.equal(dirname(dirname(importSource)), elsewhere);
+    await assert.rejects(stat(dirname(importSource)), { code: 'ENOENT' });
     assert.notEqual(computer, occupied);
     assert.equal(dirname(computer), elsewhere);
     assert.equal(
@@ -5435,6 +5533,36 @@ process.exit(code);
     assert.equal((await saved()).computerPath, computer);
     assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
     const original = await readFile(configPath, 'utf8');
+    await writeFile(configPath, JSON.stringify({ ...JSON.parse(original), guest: '1'.repeat(64) }));
+    await wsl({});
+    await assert.rejects(
+      prepare(undefined, async (path) => ({
+        bavail: path === computer ? 0 : 4 * space,
+        bsize: 1,
+        dev: path === computer ? 2 : 1,
+      })),
+      { step: 'assets' },
+    );
+    assert.equal(
+      (await wsl()).some((call) => call.startsWith('--distribution')),
+      false,
+    );
+    assert.equal((await saved()).computerPath, computer);
+    await writeFile(configPath, original);
+    await wsl({ ready: [], registered: [], blockCleanup: true });
+    await rm(configPath);
+    await assert.rejects(prepare(), { step: 'import' });
+    const imported = await saved();
+    assert.equal(imported.initializing, false);
+    const blocked = JSON.parse(await readFile(statePath, 'utf8')).importSource;
+    await rm(blocked, { recursive: true });
+    await wsl({ blockCleanup: false });
+    await assert.rejects(prepare(), { step: 'start', exitCode: 7 });
+    assert.equal((await saved()).computerPath, imported.computerPath);
+    assert.equal(
+      (await wsl()).some((call) => call.startsWith('--unregister')),
+      false,
+    );
     const { initializing, ...legacy } = JSON.parse(original);
     const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
     for (const scenario of [
@@ -5529,17 +5657,32 @@ process.exit(code);
     await assert.rejects(removeWindowsComputer(profile));
     assert.deepEqual(
       (await readdir(elsewhere)).sort(),
-      [distribution, relative(elsewhere, computer), 'keep.txt'].sort(),
+      [
+        distribution,
+        relative(elsewhere, computer),
+        relative(elsewhere, neighbor),
+        'keep.txt',
+      ].sort(),
     );
     await wsl({ offline: false });
     await removeWindowsComputer(profile);
-    assert.deepEqual((await readdir(elsewhere)).sort(), [distribution, 'keep.txt'].sort());
+    assert.deepEqual(
+      (await readdir(elsewhere)).sort(),
+      [distribution, relative(elsewhere, neighbor), 'keep.txt'].sort(),
+    );
+    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
     assert.deepEqual(await readdir(occupied), ['ext4.vhdx']);
     assert.equal(
       await readFile(join(occupied, 'ext4.vhdx'), 'utf8'),
       'synthetic existing computer',
     );
     await rm(configPath);
+    await wsl({ ready: [], registered: [], broken: 'ERROR_DISK_FULL' });
+    await assert.rejects(prepare(elsewhere), {
+      step: 'import',
+      wslCode: 'ERROR_DISK_FULL',
+      code: 'NOD_COMPUTER_STORAGE_FULL',
+    });
     let failedPath;
     for (const code of [
       'ERROR_FILE_EXISTS',
@@ -6703,40 +6846,97 @@ setInterval(() => {}, 1000);`,
   },
 );
 
-test('Windows database runtime checks bundled binaries, prepends tools to PATH, and keeps NSIS verification aligned', async (t) => {
-  const { WINDOWS_POSTGRES_REQUIRED_FILES, databaseFailure, toolEnvironment } =
+function windowsProgram(imports) {
+  const names = imports.map((name) => Buffer.from(`${name}\0`, 'latin1'));
+  const section = Buffer.alloc(
+    20 * (imports.length + 1) + names.reduce((sum, n) => sum + n.length, 0),
+  );
+  let at = 20 * (imports.length + 1);
+  names.forEach((name, index) => {
+    section.writeUInt32LE(0x1000 + at, index * 20 + 12);
+    name.copy(section, at);
+    at += name.length;
+  });
+  const header = Buffer.alloc(0x200);
+  header.write('MZ', 0, 'latin1');
+  header.writeUInt32LE(0x40, 0x3c);
+  header.writeUInt32LE(0x4550, 0x40);
+  header.writeUInt16LE(0x8664, 0x44);
+  header.writeUInt16LE(1, 0x46);
+  header.writeUInt16LE(240, 0x54);
+  header.writeUInt16LE(0x20b, 0x58);
+  header.writeUInt32LE(16, 0x58 + 108);
+  header.writeUInt32LE(0x1000, 0x58 + 120);
+  header.writeUInt32LE(section.length, 0x58 + 124);
+  const table = 0x58 + 240;
+  header.writeUInt32LE(section.length, table + 8);
+  header.writeUInt32LE(0x1000, table + 12);
+  header.writeUInt32LE(section.length, table + 16);
+  header.writeUInt32LE(0x200, table + 20);
+  return Buffer.concat([header, section]);
+}
+
+test('Windows database failures name the library Windows cannot load from the import tables', async (t) => {
+  const { databaseFailure, toolEnvironment, windowsDatabaseLibraries } =
     await import('../runtime/database.mjs');
   const { startupErrorFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
 
-  const envWithTools = toolEnvironment('C:\\Nod\\resources\\engine\\postgres\\bin', 'win32', {
-    SYSTEMROOT: 'C:\\Windows',
-  });
   assert.equal(
-    envWithTools.PATH,
+    toolEnvironment('C:\\Nod\\resources\\engine\\postgres\\bin', 'win32', {
+      SYSTEMROOT: 'C:\\Windows',
+    }).PATH,
     'C:\\Nod\\resources\\engine\\postgres\\bin;C:\\Windows\\System32',
   );
-  assert.equal(
-    toolEnvironment(undefined, 'win32', { SYSTEMROOT: 'C:\\Windows' }).PATH,
-    'C:\\Windows\\System32',
-  );
 
-  const tools = await mkdtemp(join(tmpdir(), 'nod-pg-bin-private-user-'));
-  t.after(() => rm(tools, { recursive: true, force: true }));
-  for (const file of WINDOWS_POSTGRES_REQUIRED_FILES) await writeFile(join(tools, file), '');
-
+  const root = await mkdtemp(join(tmpdir(), 'nod-pg-bin-private-user-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const tools = join(root, 'bin');
+  const system = join(root, 'System32');
+  await mkdir(tools);
+  await mkdir(system);
+  for (const name of ['KERNEL32.dll', 'ucrtbase.dll', 'msvcp140.dll'])
+    await writeFile(join(system, name), '');
+  const crt = ['VCRUNTIME140.dll', 'api-ms-win-crt-runtime-l1-1-0.dll', 'KERNEL32.dll'];
+  const bundle = {
+    'initdb.exe': ['libpq.dll', 'icuuc67.dll', ...crt],
+    'pg_ctl.exe': ['libpq.dll', ...crt],
+    'postgres.exe': ['liblz4.dll', 'api-ms-win-core-synch-l1-2-0.dll', ...crt],
+    'libpq.dll': ['libintl-9.dll', ...crt],
+    'libintl-9.dll': ['KERNEL32.dll'],
+    'icuuc67.dll': ['MSVCP140.dll', ...crt],
+    'liblz4.dll': crt,
+    'vcruntime140.dll': ['KERNEL32.dll'],
+    'testplug.dll': ['perl540.dll'],
+  };
+  for (const [file, imports] of Object.entries(bundle))
+    await writeFile(join(tools, file), windowsProgram(imports));
+  const windows = new Set(['kernel32.dll', 'ucrtbase.dll', 'msvcp140.dll']);
+  const options = { tools, system, platform: 'win32' };
   const dllCause = Object.assign(new Error('Nod runtime command failed (3221225781).'), {
     exitCode: 3221225781,
+  });
+
+  assert.deepEqual(await windowsDatabaseLibraries(tools, windows), {
+    files: [
+      'initdb.exe',
+      'pg_ctl.exe',
+      'postgres.exe',
+      'libpq.dll',
+      'icuuc67.dll',
+      'vcruntime140.dll',
+      'liblz4.dll',
+      'libintl-9.dll',
+    ],
+    missing: [],
   });
   const intactError = await databaseFailure(
     'NOD_DATABASE_SETUP_FAILED',
     'Nod could not create its database.',
     dllCause,
-    { tools, platform: 'win32' },
+    options,
   );
   assert.equal(intactError.code, 'NOD_DATABASE_SETUP_FAILED');
   assert.match(intactError.message, /0xC0000135/);
-  assert.match(intactError.message, /Reinstall Nod/);
-  assert.equal(intactError.message.includes('nod-pg-bin-private-user'), false);
   assert.deepEqual(startupErrorFacts(intactError), {
     detailsOmitted: true,
     class: 'Error',
@@ -6744,62 +6944,95 @@ test('Windows database runtime checks bundled binaries, prepends tools to PATH, 
     exitCode: 3221225781,
   });
 
-  await rm(join(tools, 'vcruntime140.dll'));
-  await rm(join(tools, 'msvcp140.dll'));
+  await rm(join(tools, 'libintl-9.dll'));
   const missingDllError = await databaseFailure(
     'NOD_DATABASE_SETUP_FAILED',
     'Nod could not create its database.',
     dllCause,
-    { tools, platform: 'win32' },
+    options,
   );
   assert.equal(missingDllError.code, 'NOD_DATABASE_RUNTIME_MISSING');
-  assert.match(missingDllError.message, /vcruntime140\.dll, msvcp140\.dll/);
+  assert.equal(missingDllError.cause, dllCause);
+  assert.match(missingDllError.message, /\(libintl-9\.dll\)/);
   assert.equal(missingDllError.message.includes('nod-pg-bin-private-user'), false);
   assert.deepEqual(startupErrorFacts(missingDllError), {
     detailsOmitted: true,
     class: 'Error',
     code: 'NOD_DATABASE_RUNTIME_MISSING',
     exitCode: 3221225781,
+    library: 'libintl-9.dll',
   });
+  await writeFile(join(tools, 'libintl-9.dll'), windowsProgram(['KERNEL32.dll']));
 
-  await writeFile(join(tools, 'vcruntime140.dll'), '');
-  await writeFile(join(tools, 'msvcp140.dll'), '');
-  await rm(join(tools, 'postgres.exe'));
-  const missingPostgresError = await databaseFailure(
+  await rm(join(tools, 'vcruntime140.dll'));
+  assert.deepEqual((await windowsDatabaseLibraries(tools, windows)).missing, ['vcruntime140.dll']);
+  assert.deepEqual(
+    (await windowsDatabaseLibraries(tools, new Set([...windows, 'vcruntime140.dll']))).missing,
+    [],
+  );
+  assert.deepEqual(
+    (await windowsDatabaseLibraries(tools, new Set(['kernel32.dll', 'msvcp140.dll']))).missing,
+    ['vcruntime140.dll', 'ucrtbase.dll'],
+  );
+  await writeFile(join(tools, 'vcruntime140.dll'), windowsProgram(['KERNEL32.dll']));
+
+  await writeFile(join(tools, 'liblz4.dll'), '');
+  const damagedStartError = await databaseFailure(
     'NOD_DATABASE_START_FAILED',
     'Nod could not start its database.',
     Object.assign(new Error('pg_ctl start failed (1).'), { exitCode: 1 }),
-    { tools, platform: 'win32' },
+    { ...options, details: 'postgres log tail' },
   );
-  assert.equal(missingPostgresError.code, 'NOD_DATABASE_RUNTIME_MISSING');
-  assert.match(missingPostgresError.message, /postgres\.exe/);
+  assert.equal(damagedStartError.code, 'NOD_DATABASE_RUNTIME_MISSING');
+  assert.match(damagedStartError.message, /\(liblz4\.dll\)/);
+  assert.match(damagedStartError.details, /postgres log tail/);
+  assert.equal(startupErrorFacts(damagedStartError).library, 'liblz4.dll');
+  await writeFile(join(tools, 'liblz4.dll'), windowsProgram(crt));
 
-  const notDirectory = join(tools, 'initdb.exe');
-  const unreadableError = await databaseFailure(
-    'NOD_DATABASE_SETUP_FAILED',
-    'Nod could not create its database.',
-    dllCause,
-    { tools: notDirectory, details: 'postgres log tail', platform: 'win32' },
-  );
-  assert.equal(unreadableError.code, 'NOD_DATABASE_SETUP_FAILED');
-  assert.equal(unreadableError.cause, dllCause);
-  assert.match(unreadableError.message, /0xC0000135/);
-  assert.match(unreadableError.details, /postgres log tail/);
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    await chmod(join(tools, 'libpq.dll'), 0o000);
+    try {
+      await assert.rejects(windowsDatabaseLibraries(tools, windows), { code: 'EACCES' });
+      const lockedError = await databaseFailure(
+        'NOD_DATABASE_SETUP_FAILED',
+        'Nod could not create its database.',
+        dllCause,
+        options,
+      );
+      assert.equal(lockedError.code, 'NOD_DATABASE_SETUP_FAILED');
+      assert.match(lockedError.message, /0xC0000135/);
+    } finally {
+      await chmod(join(tools, 'libpq.dll'), 0o600);
+    }
+  }
 
-  const repository = fileURLToPath(new URL('../../', import.meta.url));
-  const installer = await readFile(
-    join(repository, 'desktop/scripts/windows-installer.nsi'),
-    'utf8',
-  );
-  const verificationSection = installer.slice(
-    installer.indexOf('File /r "${APP_DIR}\\*"'),
-    installer.indexOf('install_verified:'),
-  );
-  for (const file of WINDOWS_POSTGRES_REQUIRED_FILES)
-    assert.ok(
-      verificationSection.includes(
-        `IfFileExists "$INSTDIR\\resources\\engine\\postgres\\bin\\${file}" 0 install_failed`,
-      ),
-      `Expected NSIS verification to check ${file}`,
+  for (const unreadable of [
+    { tools: join(tools, 'initdb.exe') },
+    { system: join(root, 'missing-system') },
+  ]) {
+    const error = await databaseFailure(
+      'NOD_DATABASE_SETUP_FAILED',
+      'Nod could not create its database.',
+      dllCause,
+      { ...options, ...unreadable },
+    );
+    assert.equal(error.code, 'NOD_DATABASE_SETUP_FAILED');
+    assert.match(error.message, /0xC0000135/);
+  }
+
+  assert.deepEqual((await windowsDatabaseLibraries(join(root, 'removed'), windows)).missing, [
+    'initdb.exe',
+    'pg_ctl.exe',
+    'postgres.exe',
+  ]);
+  for (const library of [
+    'C:\\Users\\private-user\\libintl-9.dll',
+    '../libintl-9.dll',
+    'private-user@example.test.dll',
+    'notes.txt',
+  ])
+    assert.equal(
+      startupErrorFacts({ code: 'NOD_DATABASE_RUNTIME_MISSING', library }).library,
+      undefined,
     );
 });

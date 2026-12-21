@@ -7,7 +7,7 @@ import {
   Play,
   Sparkles,
   Square,
-} from '../components/icons';
+} from '../ui/icons';
 import type { Activity, Schedule, ScheduleHistory, ScheduleRun } from '../../shared/contracts';
 import { StatusIcon, statusLabels } from '../components/turn-status';
 import { usePageData } from '../hooks/use-page-data';
@@ -22,9 +22,14 @@ import { describeModelFailure } from '../../shared/model-quota';
 import { ModelFailureInline } from '../components/model-failure';
 import { MessageText } from '../components/message';
 import { PauseSwitch, ScheduleEditor, useDirectChange } from '../components/plan-controls';
-import { Button, Loading, Notice } from '../components/ui';
+import { Button, Loading, Notice } from '../ui/ui';
 import { money } from '../lib/money';
 import { ScheduleCost, ScheduleModel } from '../components/model-choices';
+import './tasks.css';
+
+const instructionNotice = (
+  <Notice>Nod needs a complete instruction. Select Edit schedule to review and save it.</Notice>
+);
 
 const focusMessage = (messageId: string) =>
   window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
@@ -172,6 +177,7 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
         : schedule.kind === 'once'
           ? 'One time'
           : null,
+    schedule.needsInstruction ? 'Review instruction' : null,
     schedule.kind === 'once'
       ? schedule.runAt
         ? date(schedule.runAt)
@@ -340,6 +346,7 @@ export function ScheduleRow({
           <LiveLine item={live} quiet={false} />
         </div>
       )}
+      {schedule.needsInstruction && instructionNotice}
       {runError && <Notice>{runError}</Notice>}
       {!onOpen && (
         <div
@@ -503,6 +510,7 @@ export function ScheduleDetail({
           <LiveLine item={live} quiet={false} />
         </div>
       )}
+      {schedule.needsInstruction && instructionNotice}
       {runError && <Notice>{runError}</Notice>}
       <div className="schedule-detail-card">
         <div className="schedule-detail-row">

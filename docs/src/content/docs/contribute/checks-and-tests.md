@@ -11,11 +11,12 @@ Choose checks that match the files and behavior you change. This page explains t
 
 Start with focused checks. Run broader checks only when the change affects shared behavior or the focused checks cannot verify it.
 
-| If you change                              | Check                                                                                                                                   |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| README, contributor instructions, or media | Format the changed text files, check links, and review the rendered text and media. Application lint, tests, and builds are not needed. |
-| Docs site pages, configuration, or code    | Run `pnpm --dir docs build` and review the affected pages.                                                                              |
-| Application code                           | Run focused tests and the type, import, formatting, or build checks needed for the affected behavior.                                   |
+| If you change                              | Check                                                                                                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| README, contributor instructions, or media | Format the changed text files, check links, and review the rendered text and media. Application lint, tests, and builds are not needed.         |
+| Docs site pages, configuration, or code    | Run `pnpm --dir docs build` and review the affected pages.                                                                                      |
+| Web UI (`src/web/**`)                      | Run `pnpm run check:ui` along with the visual checks in [Interface design](/contribute/interface-design/#check-your-change-in-the-running-app). |
+| Application code                           | Run focused tests and the type, import, formatting, or build checks needed for the affected behavior.                                           |
 
 For example, check README formatting with:
 
@@ -42,7 +43,7 @@ pnpm run test:integration
 pnpm run build
 ```
 
-`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint and the import checks. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
+`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint and the import checks. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
 
 ### Check startup size
 
@@ -55,7 +56,7 @@ The build follows static imports and counts each generated script and style once
 - Chat can use 1,790,000 bytes before compression and 485,000 bytes with Brotli.
 - With usage sharing on, chat can use 2,200,000 bytes before compression and 590,000 bytes with Brotli.
 - With surveys enabled, chat can use 2,350,000 bytes before compression and 640,000 bytes with Brotli.
-- A regular desktop start can use 38,000 bytes before compression. Full setup can use 420,000 bytes, including the files for a regular start.
+- A regular desktop start can use 38,000 bytes before compression. Full setup can use 422,000 bytes, including the files for a regular start.
 
 The desktop build uses the React progress screen to make the initial HTML. Test a local start and a remote connection with a saved setup. Check that the progress screen and the server button work before `setup.js` loads. Check first setup, download progress, error recovery and the startup report form separately. These actions load the full controls. A status change during the load must reach the controls.
 
@@ -165,6 +166,8 @@ CodeQL checks JavaScript, TypeScript, and Python when the repository is public. 
 CI also runs Gitleaks on all fetched Git refs and the checkout. It downloads the pinned scanner through the authenticated GitHub API and checks its SHA-256 before extraction. The exceptions in `.gitleaks.toml` name exact public values, source hashes, or synthetic fixtures. Do not add an exception for a live credential.
 
 Windows CI downloads Electron through the authenticated GitHub API. The download, cached archives, native fixtures and release build use the checksums shipped with the pinned Electron package. The download token is scoped to its preparation step and is not passed to the test apps.
+
+Before the Windows database tests start, CI copies the Visual C++ runtime files into `postgres/bin`. The Windows installer build uses the same step.
 
 Windows CI and release builds download NSIS 3.13 from its publisher and check the pinned SHA-256 before installation. Every Windows job uses this compiler, so none of them needs the Chocolatey package feed.
 
@@ -350,7 +353,11 @@ A daily CI run at 03:17 UTC uses every check, including both Mac architectures a
 
 The daily and manual Windows startup job also tests WSL errors, unfinished registrations, occupied disk folders, and a computer that lost its WSL registration but kept its disk.
 
-After the restart, CI opens the installed app again with a disposable profile. It uses SwiftShader to run WebGL without a physical GPU. A temporary test module checks that the sidebar avatar draws, opens the avatar picker and checks its preview. Both canvases must still show pixels after the picker opens. A fallback icon or an empty canvas fails the check.
+On a restart with a disposable chat profile, Windows UI Automation opens chat search, types a digit and clears it repeatedly. It checks that the clear button appears and disappears and that focus returns to search. It never sends a message. The check runs for two minutes after an upgrade, or 30 seconds on a fresh installation for pull requests that change desktop startup, chat, avatars or the probe. A gap over two seconds fails the check. A separate watchdog stops the probe if Windows stops answering.
+
+In `windows-startup.json`, look under `launches[].responsiveness`. `firstInteractiveMs` measures launch to confirmed search focus, including probe setup. The probe starts alongside Nod, without waiting for the runtime log. `p95GapMs` and `maxGapMs` measure gaps between confirmed actions, including the 150 ms pause between actions. Compare the same runner and launch type. These numbers are not raw keystroke latency.
+
+CI then opens the installed app again. It uses SwiftShader to run WebGL without a physical GPU. A temporary test module checks that the sidebar avatar draws, opens the avatar picker and checks its preview. Both canvases must still show pixels after the picker opens. A fallback icon or an empty canvas fails the check.
 
 The `windows-startup` artifact includes `windows-startup.json`. Under `avatars`, `sidebarMs` and `previewMs` give the time in milliseconds from the start of page navigation to each result. The test checks the window every 50 milliseconds. It records the longest interval between checks as `maxGapMs` and fails if this interval exceeds 2 seconds. The test module runs only on the Windows runner.
 

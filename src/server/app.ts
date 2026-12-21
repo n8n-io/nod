@@ -59,6 +59,7 @@ import { VaultError } from './vault.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { accessKey, registerLocalAccess } from './access.ts';
+import { registerAuditLog, type AuditLogSink } from './audit-log.ts';
 import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { fileBytes } from '../shared/files.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
@@ -82,7 +83,7 @@ import { validateRequestText } from './request-text.ts';
 import { confirmationChangedEvent } from './approvals.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
-const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
+const messageFields = `m.id,m.mentions,m.speaker_bot_id AS "speakerBotId",(SELECT b.name FROM bots b WHERE b.owner_id=m.owner_id AND b.id=m.speaker_bot_id) AS "speakerName",m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
  (m.role='user' AND (m.approval_answer IS NOT NULL OR (m.question_answer IS NOT NULL AND m.text<>'' AND jsonb_array_length(m.attachments)=0))) AS "cardAnswer",
  (m.role='user' AND m.card_choice) AS "cardChoice",
  CASE WHEN m.role='assistant' AND m.answer_choices IS NOT NULL THEN (SELECT json_build_object('answer',a.question_answer,'text',a.text) FROM messages a
@@ -288,6 +289,7 @@ function messageView(row: MessageRow): Message {
 
 export interface AppDependencies {
   accountSession?: ReturnType<typeof createAccountSession>;
+  auditLog?: AuditLogSink;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
   admission?: WorkAdmission;
@@ -386,6 +388,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     stopEventFanout();
     for (const stream of streams) stream.end();
   });
+  registerAuditLog(app, dependencies.auditLog);
   registerLocalAccess(
     app,
     port,
@@ -645,8 +648,21 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   app.get('/api/messages/around/:id', async (request) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
-    const { botId } = z.object({ botId: z.uuid().optional() }).parse(request.query);
+    const { botId, limit } = z
+      .object({
+        botId: z.uuid().optional(),
+        limit: z.coerce.number().int().min(1).max(60).optional(),
+      })
+      .parse(request.query);
     const thread = await activeThread(pool);
+    if (limit === 1) {
+      const { rows } = await pool.query(
+        `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND ${chatScopeSql('$4')}`,
+        [id, ownerId, thread.id, botId ?? null],
+      );
+      if (!rows.length) throw Object.assign(new Error('Message not found.'), { statusCode: 404 });
+      return messageViews(rows);
+    }
     const hit = (
       await pool.query(
         `SELECT m.created_at FROM messages m WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND ${chatScopeSql('$4')}`,
@@ -655,8 +671,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
     ).rows[0];
     if (!hit) throw Object.assign(new Error('Message not found.'), { statusCode: 404 });
     const { rows } = await pool.query(
-      `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$5')} AND m.created_at BETWEEN $3::timestamptz-interval '1 day' AND $3::timestamptz+interval '1 day' ORDER BY (m.id=$4) DESC,abs(extract(epoch FROM m.created_at-$3::timestamptz)),m.id LIMIT 60`,
-      [ownerId, thread.id, hit.created_at, id, botId ?? null],
+      `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$5')} AND m.created_at BETWEEN $3::timestamptz-interval '1 day' AND $3::timestamptz+interval '1 day' ORDER BY (m.id=$4) DESC,abs(extract(epoch FROM m.created_at-$3::timestamptz)),m.id LIMIT $6`,
+      [ownerId, thread.id, hit.created_at, id, botId ?? null, limit ?? 60],
     );
     return messageViews(rows);
   });
@@ -1131,6 +1147,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       {
         channel: 'web',
         displayText: input.displayText,
+        mentions: input.mentions,
         replyToMessageId: input.replyToMessageId,
         replyQuote: input.replyQuote,
         seenMessageId: input.seenMessageId,
@@ -1178,7 +1195,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
             }
           : event.type === 'trace' && event.ownerId === ownerId
             ? { type: 'trace', turnId: event.turnId }
-            : undefined;
+            : event.type === 'chrome' && event.ownerId === ownerId
+              ? { type: 'chrome' }
+              : undefined;
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;
@@ -1186,7 +1205,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if (!eventStreams.size && !revision) return;
     const payload = clientEvent(event);
     if (!payload) return;
-    if (event.type !== 'trace') revision = undefined;
+    if (event.type !== 'trace' && event.type !== 'chrome') revision = undefined;
     if (!eventStreams.size) return;
     const frame = `data: ${JSON.stringify(payload)}\n\n`;
     for (const stream of eventStreams) {
@@ -1285,6 +1304,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const versions = await artifacts.readArtifactVersions(request.params.id);
     if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
     return { versions };
+  });
+  app.put<{ Params: { id: string } }>('/api/artifacts/:id', async (request) => {
+    const file = await request.file();
+    if (!file) throw Object.assign(new Error('Choose a file to save.'), { statusCode: 400 });
+    const saved = await artifacts.saveArtifactVersion(request.params.id, await file.toBuffer());
+    refresh();
+    return saved;
   });
   app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
     if (!(await artifacts.deleteArtifact(request.params.id)))

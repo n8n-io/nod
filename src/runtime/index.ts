@@ -2,6 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
+import { isQuietReply } from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -112,6 +113,8 @@ export function classifyToolFailure(
     )
   )
     return 'invalid_arguments';
+  if (/^The trust check |Trust could not verify|did not run because its Trust check/.test(text))
+    return 'trust_refused';
   if (
     /^browser_run timed out|timed out\b/i.test(text) &&
     (name !== 'browser_run' || /^browser_run timed out/.test(text))
@@ -135,8 +138,6 @@ export function classifyToolFailure(
   if (/^The page did not accept that browser action/.test(text)) return 'action_rejected';
   if (/^No page is open in the browser/.test(text)) return 'no_page';
   if (/^The browser wait needs/.test(text)) return 'wait_condition';
-  if (/^The trust check |Trust could not verify|did not run because its Trust check/.test(text))
-    return 'trust_refused';
   if (
     /^Nod[’']s private computer is unavailable|^The workspace browser (?:is unavailable|stopped answering|could not start|could not complete)|^Workspace (?:files|file delivery|file upload) (?:are|is) unavailable|^Local files are unavailable|^Discovered connections are unavailable|^The action review model is unavailable/.test(
       text,
@@ -260,6 +261,7 @@ const orderedTools = new Set([
   'apps',
   'files',
   'computer',
+  'chrome',
   'memory',
   'nod',
   'skills',
@@ -293,6 +295,7 @@ const delimitedTools = new Set([
   'apps',
   'files',
   'computer',
+  'chrome',
   'delegate',
   'browser',
   'browser_run',
@@ -333,6 +336,11 @@ export function webTarget(
         (input.action === 'read' && !guide(input.name.trim())))
       ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 64) }
       : {};
+  if (name === 'chrome') {
+    const url = first(input.url, undefined);
+    if (!url || !URL.canParse(url)) return {};
+    return { site: new URL(url).hostname.replace(/^www\./, '') };
+  }
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
   if (!url || !URL.canParse(url)) return {};
@@ -498,7 +506,12 @@ export function createAgentRuntime(dependencies: {
     let checkInStopped = false;
     const overBudget = () =>
       context.checkIn !== undefined && checkInSpent >= context.checkIn.budgetUsd;
+    const isProgressEvent = (event: AgentEvent) =>
+      event.type === 'provider_usage'
+        ? event.usage.operation === 'compaction'
+        : event.type !== 'model_usage' && event.type !== 'error';
     const countUsage = (event: AgentEvent) => {
+      if (isProgressEvent(event)) context.progress?.();
       const usage =
         event.type === 'model_usage'
           ? event
@@ -564,11 +577,8 @@ export function createAgentRuntime(dependencies: {
     let scheduleObserved = false;
     let screened = false;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
-    const isQuietScheduleSignal = (value: string) =>
-      /^\s*`?NO_REPLY`?(?!@)(?:\b|$)/i.test(value) ||
-      (value.trim().length <= 200 && /\bNO_REPLY\b(?!@)/i.test(value));
     const isQuietNudgeReply = (value: string) => {
-      if (isQuietScheduleSignal(value)) return true;
+      if (isQuietReply(value)) return true;
       const trimmed = value.trim();
       return (
         trimmed.length <= 160 &&
@@ -841,7 +851,8 @@ export function createAgentRuntime(dependencies: {
         const started = performance.now();
         const action = (params as { action?: unknown } | null)?.action;
         const eventLabel =
-          ((name === 'browser' || name === 'computer') && typeof action === 'string') ||
+          ((name === 'browser' || name === 'chrome' || name === 'computer') &&
+            typeof action === 'string') ||
           (name === 'skills' && (action === 'save' || action === 'patch'))
             ? `${label} ${String(action)}`
             : label;
@@ -862,9 +873,11 @@ export function createAgentRuntime(dependencies: {
               Boolean(skills?.catalog.some((item) => item.name === skill)),
           );
           const site =
-            browserTools.has(name) && sites.has(source.browserId)
-              ? sites.get(source.browserId)
-              : (appName(name, params) ?? web.site);
+            name === 'chrome'
+              ? (web.site ?? sites.get(`${source.browserId}:chrome`))
+              : browserTools.has(name) && sites.has(source.browserId)
+                ? sites.get(source.browserId)
+                : (appName(name, params) ?? web.site);
           return {
             execution: source,
             callId: id,
@@ -905,7 +918,7 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await context.emit(
             'tool_start',
-            name === 'skills' ? eventLabel : label,
+            name === 'skills' || name === 'chrome' ? eventLabel : label,
             event({ command }),
           );
           assertActive();
@@ -924,7 +937,11 @@ export function createAgentRuntime(dependencies: {
             throw new Error(
               'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
             );
-          const output = await untilAborted(nestedCalls.run(nested, execute), signal);
+          const runNested = () => untilAborted(nestedCalls.run(nested, execute), signal);
+          const output =
+            (name === 'bash' || name === 'apps') && context.holdProgress
+              ? await context.holdProgress(runNested)
+              : await runNested();
           signal.throwIfAborted();
           if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
@@ -955,6 +972,16 @@ export function createAgentRuntime(dependencies: {
           const { commandOutput: fullOutput, ...toolResult } = isToolResult(output)
             ? output
             : textResult(output);
+          if (name === 'chrome' && typeof output === 'object' && output !== null) {
+            const record = output as { url?: unknown; host?: unknown };
+            const chromeHost =
+              typeof record.host === 'string' && record.host
+                ? record.host.replace(/^www\./, '')
+                : typeof record.url === 'string' && URL.canParse(record.url)
+                  ? new URL(record.url).hostname.replace(/^www\./, '')
+                  : undefined;
+            if (chromeHost) sites.set(`${source.browserId}:chrome`, chromeHost);
+          }
           result = toolResult;
           const notSaved =
             name === 'skills' &&
@@ -999,6 +1026,7 @@ export function createAgentRuntime(dependencies: {
               result,
               name === 'apps' ||
                 name === 'computer' ||
+                name === 'chrome' ||
                 name === 'proactive_issue' ||
                 name === 'codemode' ||
                 name.startsWith('mcp__')
@@ -1942,7 +1970,7 @@ export function createAgentRuntime(dependencies: {
       const fallback =
         observer?.text ??
         scheduled?.text ??
-        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact));
+        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis));
       const audio = nativeAudio(context.attachments, fallback);
       const nativeContext = audio
         ? {
@@ -1982,15 +2010,16 @@ export function createAgentRuntime(dependencies: {
       };
       await session!.prompt(
         audio
-          ? instruct(
-              firstInstruction(nativeContext, resumed && !compact, omitted, analysis, compact),
-            )
+          ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
           : fallback,
         images,
         audio,
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
       await settlePrompt();
+      let silentSchedule = false;
+      let nudgeFailure: string | undefined;
+      let nudgeError: unknown;
       if (
         context.scheduledRun &&
         !context.proactivity &&
@@ -2000,15 +2029,16 @@ export function createAgentRuntime(dependencies: {
         !reported &&
         !scheduleObserved
       ) {
-        const undelivered = finalText;
-        if (undelivered && !isQuietScheduleSignal(undelivered)) {
+        const undelivered = stripToolMarkup(finalText);
+        const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
+        if (!quietEnding && (undelivered || (!taskRecorded && !scheduledReadFailure))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools. Do not repeat any action you already took in this run.',
               ),
               [],
               undefined,
@@ -2018,16 +2048,20 @@ export function createAgentRuntime(dependencies: {
             nudgeSucceeded = true;
           } catch (error) {
             if (stopped || signal.aborted) throw error;
+            nudgeError = error;
+            nudgeFailure = (dependencies.redactError ?? String)(
+              error instanceof Error ? error.message : String(error),
+            ).slice(0, 1000);
             modelError = undefined;
+            modelFailure = undefined;
             modelIncomplete = undefined;
             contextExhausted = false;
           }
           if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            if (!nudgeSucceeded) await deliverReply(undelivered);
-            else {
-              const retryText = finalText;
-              if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
-            }
+            const text = (nudgeSucceeded && stripToolMarkup(finalText)) || undelivered;
+            const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
+            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
+              silentSchedule = !taskRecorded;
           }
         }
       }
@@ -2076,13 +2110,22 @@ export function createAgentRuntime(dependencies: {
       const answer =
         context.taskContext && status === 'succeeded'
           ? finalDelivered
-            ? lastReply || context.taskContext.title
+            ? lastReply
             : finalText
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
       if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure };
+        return { status: 'failed', error: scheduledReadFailure, failure: 'connection_service' };
+      if (status === 'succeeded' && silentSchedule)
+        return {
+          status: 'failed',
+          error: nudgeFailure
+            ? `This run finished without sending a message: the model ended without one, and asking it again failed: ${nudgeFailure}`
+            : 'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
+          failure: 'no_message',
+          ...(nudgeError !== undefined ? { cause: nudgeError } : {}),
+        };
       if (!compactedDuringTurn) preparedMemory?.commit();
       return {
         status,

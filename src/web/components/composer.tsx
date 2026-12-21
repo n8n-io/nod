@@ -1,5 +1,7 @@
 import {
+  Suspense,
   forwardRef,
+  lazy,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -23,13 +25,13 @@ import {
   Mic,
   LoaderCircle,
   CircleAlert,
-} from './common-icons';
+} from '../ui/common-icons';
 import type { Artifact, Message } from '../../shared/contracts';
 import { fileBytes } from '../../shared/files';
 import { messageTextLimit, messageTooLongError } from '../../shared/message-limits';
 import { api, errorMessage } from '../lib/api';
 import { isEditingTarget, shortcutLabel } from '../lib/navigation';
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import { captureAnalytics } from '../lib/analytics';
 import { createChatEditor, subscribeTouchKeyboard, touchKeyboard } from '../lib/composer-editor';
 import {
@@ -38,7 +40,7 @@ import {
   parseComposerMarkdown,
 } from '../lib/composer-markdown';
 import { EditorFormatting } from './formatting';
-import { Button, Notice } from './ui';
+import { Button, Notice } from '../ui/ui';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
 import { attachmentKind, fileSize, localPreviewable } from '../lib/attachment-kind';
@@ -50,6 +52,10 @@ import { usePageData } from '../hooks/use-page-data';
 import { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
 import { MessageQuote } from './message';
+import './composer.css';
+const MentionPicker = lazy(() =>
+  import('./bot-mentions').then((module) => ({ default: module.MentionPicker })),
+);
 
 interface DraftAttachment {
   id: string;
@@ -76,6 +82,7 @@ export type ComposerSendResult =
   { sent: true } | { sent: false; restoreText: boolean; restoreRecording?: boolean };
 
 interface ComposerProps {
+  enableMentions?: boolean;
   active?: boolean;
   name?: string;
   placeholder?: string;
@@ -97,6 +104,7 @@ interface ComposerProps {
     attachments: Artifact[],
     recording?: File,
     displayText?: string,
+    mentions?: Message['mentions'],
   ): Promise<ComposerSendResult>;
   onStop?(): void;
   stopping?: boolean;
@@ -114,6 +122,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     busy = false,
     text: controlledText,
     setText: controlledSetText,
+    enableMentions,
     onEdit,
     replyTo,
     clearReply,
@@ -380,7 +389,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             : composerMarkdown(doc)
           : undefined;
         const content =
-          doc && currentMarkdown === text && composerDisplayMarkdown(doc) !== text
+          doc &&
+          currentMarkdown === text &&
+          ((enableMentions && text.includes('@')) || composerDisplayMarkdown(doc) !== text)
             ? doc.toJSON()
             : undefined;
         writeChatDraft(
@@ -399,7 +410,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       const timer = window.setTimeout(flushDraft, 400);
       return () => window.clearTimeout(timer);
     }
-  }, [draftKey, text, replyTo, attachments, privateReply, editor]);
+  }, [draftKey, text, replyTo, attachments, privateReply, editor, enableMentions]);
   useEffect(flushDraft, [draftKey, replyTo, attachments, privateReply, editor]);
   const handledAttachment = useRef<string | null>(null);
   useEffect(() => {
@@ -772,9 +783,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     )
       return;
     const sentContent = editor.state.doc.toJSON();
-    const serializedText = composerMarkdown(editor.state.doc);
+    const mentions: Message['mentions'] = enableMentions ? [] : undefined;
+    const serializedText = composerMarkdown(editor.state.doc, mentions);
     const sentText = serializedText.trim() ? serializedText : '';
-    const renderedText = sentText ? composerDisplayMarkdown(editor.state.doc) : '';
+    const renderedText = sentText ? composerDisplayMarkdown(editor.state.doc, mentions) : '';
     const displayText = renderedText === sentText ? undefined : renderedText;
     const sentAttachments = attachmentValues.current;
     const includesAudio = recorder.phase === 'recording' || Boolean(recorder.recording);
@@ -807,6 +819,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         sentAttachments.map((item) => item.artifact!),
         sentRecording,
         displayText,
+        mentions,
       );
     } catch (cause) {
       if (mounted.current && !(cause instanceof DOMException && cause.name === 'AbortError'))
@@ -1216,6 +1229,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           </div>
         )}
         <EditorContent editor={editor} />
+        {enableMentions && editor && (
+          <Suspense fallback={null}>
+            <MentionPicker editor={editor} />
+          </Suspense>
+        )}
         <EditorFormatting editor={editor} underlineShortcut={false} />
         <span className="sr-only" id="composer-keyboard-hint">
           {touch

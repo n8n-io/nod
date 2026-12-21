@@ -12,11 +12,12 @@ import {
 } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
+import { parseClayAvatar } from '../../shared/clay-avatar';
 import { TaskMark } from './task-mark';
-import { ChatBot, botIdOf, botPath, focusMessage } from '../lib/bots';
+import { ChatBot, ChatBots, botIdOf, botPath, focusMessage, type Bot } from '../lib/bots';
 import { navigate } from '../lib/navigation';
 import { createPortal } from 'react-dom';
-import { CalendarClock, Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from './common-icons';
+import { CalendarClock, Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from '../ui/common-icons';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type rehypeRaw from 'rehype-raw';
@@ -30,8 +31,8 @@ import { ModelFailureCard, type ModelRecovery } from './model-failure';
 import { LiveLine } from './live-line';
 import { reactionEmoji } from '../../shared/emoji';
 import { usePresentations } from '../hooks/use-presentations';
-import { Button, Loading, Notice, PopoverPositioner, PopoverRoot } from './ui';
-import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from './action-menu';
+import { Button, Loading, Notice, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
 import { errorMessage, post } from '../lib/api';
 import {
   analyticsForCurrentSession,
@@ -54,13 +55,7 @@ import {
   remarkLinkDestinations,
 } from '../lib/markdown';
 import { nextReaction, reactionName } from '../lib/reactions';
-const SetupActions = lazy(() =>
-  Promise.all([
-    import('./setup-link'),
-    import.meta.env?.SSR === false && import('./app-discovery-dialog.css'),
-    import.meta.env?.SSR === false && import('./app-connection-dialog.css'),
-  ]).then(([m]) => ({ default: m.SetupActions })),
-);
+const SetupActions = lazy(() => import('./setup-link').then((m) => ({ default: m.SetupActions })));
 import { TelegramChatLink, useTelegramChatUrl } from './telegram-chat-link';
 import { loadAttachmentStyles, messageFiles } from './attachment-files';
 
@@ -76,11 +71,13 @@ import {
   MessageLinkTooltip,
   useMessageLinkPreview,
 } from './message-link-tooltip';
-import { Tooltip, TooltipGroup, TooltipTrigger } from './tooltip';
+import { Tooltip, TooltipGroup, TooltipTrigger } from '../ui/tooltip';
 import type { ImagePreview } from './attachment-images';
 import { CardPickContext, type CardPick } from './card-pick-context';
 import { formatFullDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { copyContent, selectedText } from '../lib/clipboard';
+import './message-actions.css';
+import './message.css';
 
 const Choices = lazy(() =>
   import('./answer-choices').then(
@@ -340,6 +337,42 @@ function ScheduleActions({ scheduleId }: { scheduleId?: string }) {
   );
 }
 
+const BotAvatar = lazy(() =>
+  import('./bot-avatar').then((module) => ({ default: module.BotAvatar })),
+);
+
+function withMentions(text: string, message: Message, bots: Bot[]) {
+  if (!message.mentions?.length) return text;
+  const positions = new Map<number, number>();
+  if (message.displayText && message.mentions.some((pin) => pin.displayOffset === undefined)) {
+    const source = message.text.matchAll(/@/g);
+    for (const match of text.matchAll(/\]\([^)]*\)|@/g)) {
+      if (match[0] !== '@') continue;
+      const next = source.next();
+      if (next.done) break;
+      positions.set(next.value.index, match.index);
+    }
+  }
+  return message.mentions.reduceRight((value, pin) => {
+    const start = pin.displayOffset ?? positions.get(pin.offset) ?? pin.offset;
+    if (text[start] !== '@') return value;
+    let end = start + 1;
+    for (const char of pin.name) {
+      if (text[end] === '\\' && text.startsWith(char, end + 1)) end++;
+      if (!text.startsWith(char, end)) return value;
+      end += char.length;
+    }
+    const bot = bots.find((b) => b.id === pin.botId);
+    const label = (bot?.name ?? pin.name).replace(/([\\[\]*_`<>~&|])/g, '\\$1');
+    const href = bot ? botPath(bot.id) : `#mention-${pin.botId}`;
+    const prefix = value.slice(0, start);
+    const bang = /(?:^|[^\\])(?:\\\\)*!$/.test(prefix);
+    const slash = /(?:^|[^\\])(?:\\\\)*\\$/.test(prefix);
+    const safePrefix = bang ? `${prefix.slice(0, -1)}\\!` : slash ? `${prefix}\\` : prefix;
+    return `${safePrefix}[@${label}](${href})${value.slice(end)}`;
+  }, text);
+}
+
 export const MessageText = memo(function MessageText({
   text,
   connectedAppIds,
@@ -438,6 +471,14 @@ function FormattedMessage({
                 </CopyBlock>
               ),
               a: ({ href, children, node }) => {
+                if (href?.startsWith('#mention-'))
+                  return <span className="bot-mention">{children}</span>;
+                if (href && botIdOf(href))
+                  return (
+                    <a className="bot-mention" href={href}>
+                      {children}
+                    </a>
+                  );
                 const link = safeMessageLink(href ?? '', origin);
                 if (!link) return <span>{children}</span>;
                 if (href === telegramUrl) return <TelegramChatLink href={telegramUrl} />;
@@ -629,6 +670,9 @@ export const MessageBubble = memo(function MessageBubble({
 }) {
   const dateFormat = useDateFormat();
   const presentations = usePresentations(Boolean(message.presentation));
+  const bots = useContext(ChatBots);
+  const speaker = bots.find((b) => b.id === message.speakerBotId);
+  const speakerTone = speaker && parseClayAvatar(speaker.avatar)?.color;
   const run =
     message.role === 'assistant' && message.presentation?.type === 'schedule-run'
       ? message.presentation
@@ -1127,14 +1171,32 @@ export const MessageBubble = memo(function MessageBubble({
       ref={articleElement}
       className={`message message-${message.role}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
       aria-label={
-        streaming ? `${speakerName} is responding` : message.role === 'user' ? 'You' : speakerName
+        streaming
+          ? `${speakerName} is responding`
+          : message.role === 'user'
+            ? 'You'
+            : (message.speakerName ?? speakerName)
       }
       data-message-id={streaming ? undefined : message.id}
       onMouseUp={selectQuote}
       onKeyUp={selectQuote}
       tabIndex={-1}
     >
-      <div className="message-content">
+      <div
+        className={speakerTone ? 'message-content bot-tone' : 'message-content'}
+        data-tone={speakerTone}
+      >
+        {message.speakerBotId &&
+          (speaker ? (
+            <a className="delegated-speaker" href={botPath(speaker.id)}>
+              <Suspense fallback={null}>
+                <BotAvatar name={speaker.name} avatar={speaker.avatar} size="sm" paused />
+              </Suspense>
+              {speaker.name}
+            </a>
+          ) : (
+            <strong>{message.speakerName}</strong>
+          ))}
         {work && <WorkLabel work={work} />}
         {run && (
           <Suspense fallback={null}>
@@ -1269,7 +1331,7 @@ export const MessageBubble = memo(function MessageBubble({
               ) : (
                 shownText && (
                   <MessageText
-                    text={shownText}
+                    text={withMentions(shownText, message, bots)}
                     connectedAppIds={connectedAppIds}
                     handoff={!streaming && handoff}
                     handoffPaused={handoffPaused}

@@ -94,16 +94,16 @@ Desktop file actions prepare private copies in the system temporary folder, up t
 
 Native opening is limited to supported document and raster image types. Save other formats and open them from your file manager.
 
-| File                                    | How it opens                                                       |
-| --------------------------------------- | ------------------------------------------------------------------ |
-| Images, video and audio                 | At full size. Select an image to zoom; audio shows its waveform    |
-| PDF                                     | Every page, with zoom                                              |
-| Word (`.docx`) and PowerPoint (`.pptx`) | As a page or slides. The layout is close to, not exactly, Office's |
-| Excel, CSV and TSV                      | As a table with its sheets, up to the first 200 rows               |
-| Markdown, HTML and SVG                  | Rendered, with a **Code** view                                     |
-| n8n workflows (`.n8n.json`)             | As a canvas of nodes and connections, with a **Code** view         |
-| Code, JSON and text                     | With syntax highlighting                                           |
-| ZIP                                     | The list of files inside                                           |
+| File                                    | How it opens                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Images, video and audio                 | At full size. Select an image to zoom; audio shows its waveform                                                                            |
+| PDF                                     | Every page, with zoom                                                                                                                      |
+| Word (`.docx`) and PowerPoint (`.pptx`) | As a page or slides. The layout is close to, not exactly, Office's                                                                         |
+| Excel, CSV and TSV                      | As a table with its sheets, up to the first 200 rows. CSV, TSV and `.xlsx` artifacts can be edited in the panel and saved as a new version |
+| Markdown, HTML and SVG                  | Rendered, with a **Code** view                                                                                                             |
+| n8n workflows (`.n8n.json`)             | As a canvas of nodes and connections, with a **Code** view                                                                                 |
+| Code, JSON and text                     | With syntax highlighting                                                                                                                   |
+| ZIP                                     | The list of files inside                                                                                                                   |
 
 Ask for a page, a specification, a runbook, a reference page, a weekly update or meeting notes to view on screen, and Nod writes one HTML file that follows your light or dark theme and prints cleanly. Ask for PowerPoint, Word or PDF when you plan to edit or forward the file. Slides come as PowerPoint.
 
@@ -117,16 +117,16 @@ Files Nod saves along the way stay private in the workspace until it shares them
 
 ## Find an artifact again
 
-Every file Nod shares from its workspace is kept on **Artifacts**, outside the conversation it came from: pages, documents, presentations, spreadsheets, images and other files. Each one shows a small preview, its title, its type, its version and when it was last saved. Select one to open it in the panel. Type in **Search** to show only the ones whose title contains those words.
+Every file Nod shares from its workspace is kept on **Artifacts**, outside the conversation it came from: pages, documents, presentations, spreadsheets, images and other files. Each one shows a small preview, its title, its type, its version and when it was last saved. Select one to open it over the whole page. Select **Show artifacts** in its toolbar to keep it in a panel on the side instead, over the list. Type in **Search**, next to the page title, to show only the ones whose title contains those words.
 
-The buttons next to the search box change how the artifacts are shown. Nod remembers both choices in this browser.
+The buttons at the right end of the type filters change how the artifacts are shown. Nod remembers both choices in this browser.
 
-| Button           | What it does                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| **Sort**         | Orders artifacts by newest first, oldest first or title. Newest first is the default |
-| **Show as list** | Switches between a grid of previews and a compact list                               |
+| Button              | What it does                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| **Sort**            | Orders artifacts by newest first, oldest first or title. Newest first is the default |
+| **Grid** / **List** | Shows a grid of previews or a compact list                                           |
 
-Select a type under the search box to show only that type, and select it again to show everything.
+Select a type in the filters under the title to show only that type. **All** shows everything and is the default.
 
 | Type       | What it holds                                                     |
 | ---------- | ----------------------------------------------------------------- |
@@ -169,7 +169,7 @@ Artifacts are private to you. Nod has no link that another person can open. To g
 
 ### Delete an artifact
 
-An artifact keeps every version until you delete it. Select the bin on its card in **Artifacts**, then **Delete**. This removes every version and also takes the file out of the chat it was made in. It cannot be undone. The file Nod wrote in its workspace stays there, so Nod can share it again if you ask. [Remove all data](/trust/privacy/#delete-your-data) deletes every artifact.
+An artifact keeps every version until you delete it. In **Artifacts**, point at its card, select **⋯**, then **Delete**. This removes every version and also takes the file out of the chat it was made in. It cannot be undone. The file Nod wrote in its workspace stays there, so Nod can share it again if you ask. [Remove all data](/trust/privacy/#delete-your-data) deletes every artifact.
 
 ## One workspace for all tasks
 
