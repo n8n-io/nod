@@ -1,6 +1,11 @@
 import i18next from 'i18next';
 import ICU from 'i18next-icu';
-import { fallbackLanguage, isLanguageCode, translations } from '../shared/locales/index.ts';
+import {
+  fallbackLanguage,
+  isLanguageCode,
+  translations,
+  type LanguageCode,
+} from '../shared/locales/index.ts';
 
 const instance = i18next.use(ICU);
 
@@ -26,6 +31,10 @@ let ownerLanguage: string | null = null;
 
 export function setOwnerLanguage(language: string | null | undefined) {
   ownerLanguage = isLanguageCode(language) ? language : null;
+}
+
+export function ownerTextLanguage(): LanguageCode {
+  return isLanguageCode(ownerLanguage) ? ownerLanguage : fallbackLanguage;
 }
 
 export function ownerText(): ServerText {

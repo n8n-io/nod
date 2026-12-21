@@ -75,6 +75,8 @@ export interface MessageApproval {
   state: ApprovalState;
   failure?: string;
   title: string;
+  destructive?: boolean;
+  sends?: boolean;
   decline?: string;
   app: string;
   slug: string;

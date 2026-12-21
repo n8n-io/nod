@@ -352,7 +352,11 @@ export function ApprovalCard({ approval, disabled = false, onAnswer, children }:
             </Button>
             <Button
               type="button"
-              variant={/^(delete|remove|trash)\b/i.test(verb) ? 'destructive' : 'default'}
+              variant={
+                approval.destructive || /^(delete|remove|trash)\b/i.test(verb)
+                  ? 'destructive'
+                  : 'default'
+              }
               aria-disabled={locked}
               onClick={() => void answer(true, verb)}
             >
@@ -365,7 +369,7 @@ export function ApprovalCard({ approval, disabled = false, onAnswer, children }:
           <div className="action-card-footer">
             <ApprovalStatus
               state={state}
-              sends={verb === 'Send'}
+              sends={approval.sends ?? verb === 'Send'}
               notRun={Boolean(approval.failure)}
             />
           </div>

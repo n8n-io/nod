@@ -901,7 +901,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         for (const job of jobs) await dispatch(job);
       });
     if (dependencies.consumers) {
-      if (!dependencies.stopConsumer) throw invalid('Schedule consumer control is unavailable.');
+      if (!dependencies.stopConsumer)
+        throw invalid(ownerText()('server.schedules.consumerControlUnavailable'));
       await dependencies.consumers.register({ start, stop: dependencies.stopConsumer });
     } else await start();
     workerStarted = true;

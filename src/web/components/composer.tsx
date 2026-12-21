@@ -29,7 +29,7 @@ import {
 } from '../ui/common-icons';
 import type { Artifact, Message } from '../../shared/contracts';
 import { fileBytes } from '../../shared/files';
-import { messageTextLimit, messageTooLongError } from '../../shared/message-limits';
+import { messageTextLimit } from '../../shared/message-limits';
 import { api, errorMessage } from '../lib/api';
 import { isEditingTarget, shortcutLabel } from '../lib/navigation';
 import { Tooltip } from '../ui/tooltip';
@@ -902,7 +902,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   );
   const { setDrafts } = drawer;
   const hasRecording = recorder.phase !== 'idle';
-  const lengthError = text.length > messageTextLimit ? messageTooLongError : '';
+  const lengthError =
+    text.length > messageTextLimit ? t('chat.messageTooLong', { limit: messageTextLimit }) : '';
   const showStop = Boolean(onStop && !text.trim() && !attachments.length && !hasRecording);
   function releaseRecording() {
     const press = recordingPress.current;

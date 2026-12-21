@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { setOwnerLanguage } from './texts.ts';
+import { ownerText, setOwnerLanguage } from './texts.ts';
 import type { Pool, PoolClient } from 'pg';
 import { isLanguageCode } from '../shared/locales/index.ts';
 import { isSpeechVoiceId } from '../shared/speech.ts';
@@ -103,14 +103,21 @@ export function ianaTimeZone(value: string) {
 export function validatePreferences(raw: unknown) {
   const patch = preferencesSchema.partial().parse(raw);
   if (typeof patch.timeZone === 'string' && !ianaTimeZone(patch.timeZone))
-    throw Object.assign(new Error('Choose a valid time zone.'), { statusCode: 400 });
+    throw Object.assign(new Error(ownerText()('server.validation.chooseValidTimeZone')), {
+      statusCode: 400,
+    });
   if (patch.locale !== undefined && patch.locale !== null) {
     const locale = canonicalLocale(patch.locale);
-    if (!locale) throw Object.assign(new Error('Choose a valid region.'), { statusCode: 400 });
+    if (!locale)
+      throw Object.assign(new Error(ownerText()('server.validation.chooseValidRegion')), {
+        statusCode: 400,
+      });
     patch.locale = locale;
   }
   if (patch.language !== undefined && patch.language !== null && !isLanguageCode(patch.language))
-    throw Object.assign(new Error('Choose a supported language.'), { statusCode: 400 });
+    throw Object.assign(new Error(ownerText()('server.validation.chooseSupportedLanguage')), {
+      statusCode: 400,
+    });
   return patch;
 }
 export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: CaptureAnalytics) {
@@ -179,13 +186,10 @@ export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: 
           ],
         );
         if (!result.rows[0])
-          throw Object.assign(
-            new Error('The saved owner instructions changed. Review them before asking again.'),
-            {
-              statusCode: 409,
-              notRun: true,
-            },
-          );
+          throw Object.assign(new Error(ownerText()('server.validation.instructionsChanged')), {
+            statusCode: 409,
+            notRun: true,
+          });
         if (patch.language !== undefined) setOwnerLanguage(result.rows[0]?.language);
         return result.rows[0] as Preferences;
       };
