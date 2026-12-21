@@ -415,24 +415,27 @@ for (const [file, data] of cssData) {
   }
 }
 
-const foundationKeyframes = new Set();
-for (const sheet of foundationCss) {
-  for (const name of cssData.get(sheet)?.keyframes ?? []) foundationKeyframes.add(name);
-}
-
-for (const [file, data] of cssData) {
-  if (file.startsWith('src/web/style-guide/')) continue;
-  const localKeyframes = new Set(foundationKeyframes);
-  for (const sheet of expandCss([file])) {
-    for (const name of cssData.get(sheet)?.keyframes ?? []) localKeyframes.add(name);
+const seenKeyframeIssues = new Set();
+for (const [entry, availCss] of guaranteedCss) {
+  const availableKeyframes = new Set();
+  for (const sheet of availCss) {
+    for (const name of cssData.get(sheet)?.keyframes ?? []) availableKeyframes.add(name);
   }
-  for (const name of data.animRefs) {
-    if (localKeyframes.has(name)) continue;
-    const defs = keyframeDefs.get(name);
-    if (!defs || defs.size === 0) continue;
-    failures.push(
-      `${file}: references @keyframes ${name} (defined in ${[...defs].sort().join(', ')}) without importing it.`,
-    );
+  for (const sheet of availCss) {
+    if (sheet.startsWith('src/web/style-guide/')) continue;
+    const data = cssData.get(sheet);
+    if (!data) continue;
+    for (const name of data.animRefs) {
+      if (availableKeyframes.has(name)) continue;
+      const defs = keyframeDefs.get(name);
+      if (!defs || defs.size === 0) continue;
+      const key = `${sheet}::${name}`;
+      if (seenKeyframeIssues.has(key)) continue;
+      seenKeyframeIssues.add(key);
+      failures.push(
+        `${sheet}: references @keyframes ${name} (defined in ${[...defs].sort().join(', ')}) without importing it along the ${entry} path.`,
+      );
+    }
   }
 }
 
