@@ -85,7 +85,7 @@ function SpendingBar({ month, limit }: { month: TrustView['month']; limit: numbe
     {
       kind: 'requests',
       label: 'Your requests and schedules',
-      usd: Math.max(month.spentUsd - month.proactiveUsd, 0),
+      usd: Math.max(Math.round((month.spentUsd - month.proactiveUsd) * 1e6) / 1e6, 0),
     },
     { kind: 'proactive', label: 'Proactive work', usd: month.proactiveUsd },
   ];
@@ -359,9 +359,9 @@ function UsageOverview({
                 label: 'Proactive work',
                 description: [
                   'Covers checking your email and apps for changes and preparing useful work before you ask.',
-                  !plan && 'Part of your monthly limit.',
+                  !plan && limit && 'Part of your monthly limit.',
                   (plan || Math.abs(preparation.spentUsd - month.proactiveUsd) >= 0.005) &&
-                    `${money(preparation.spentUsd)} used this month, counting ChatGPT plan usage at API prices.`,
+                    `${money(preparation.spentUsd)} used this month, counting plan usage at API prices.`,
                   preparation.reached && `Paused until ${resets}.`,
                   preparation.reservedUsd &&
                     `${money(preparation.reservedUsd)} is held for requests without a final cost.`,
