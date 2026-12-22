@@ -72,6 +72,13 @@
     "writeTo": "Žinutė {name}"
   },
   "send": "Siųsti",
+  "senderApps": {
+    "emailFromLead": "Taip pat el. laiškai gaunami iš šių programų:",
+    "joinAnd": " ir ",
+    "joinComma": ", ",
+    "moreIdeas": "Jei norite daugiau idėjų, tiesiog paklauskite.",
+    "offerClose": "{count, plural, one {Prijunkite programą, o aš padėsiu jums ir su tuo, kas ten vyksta.} other {Prijunkite programas, o aš padėsiu jums ir su tuo, kas ten vyksta.}}"
+  },
   "cancel": "Atšaukti",
   "save": "Išsaugoti",
   "edit": "Redaguoti",
@@ -197,6 +204,78 @@
     "searchChat": "Ieškoti pokalbyje",
     "searchCommands": "Ieškoti komandų",
     "searchMessages": "Ieškoti žinučių"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Pasirenku kelias idėjas",
+      "fallbackIntro": "Dabar galiu iš karto atlikti vieną užduotį ir tęsti dvi kitas jūsų labui. Pasirinkite vieną, o aš pradėsiu veikti.",
+      "greeting": "Sveiki! Aš esu Nod. **Parašykite, ką norėtumėte, kad aš padaryčiau už jus**, arba pradėkite nuo vienos iš žemiau pateiktų idėjų. Prieš ką nors išsiųsdamas, pirkdamas ar ištrindamas, ko jūs neprašėte, pasitarsiu su jumis.",
+      "greetingNamed": "Sveiki, {name}! Aš esu Nod. **Parašykite, ką norėtumėte, kad aš padaryčiau už jus**, arba pradėkite nuo vienos iš žemiau pateiktų idėjų. Prieš ką nors išsiųsdamas, pirkdamas ar ištrindamas, ko jūs neprašėte, pasitarsiu su jumis.",
+      "learnedIntro": "Peržiūrėjau jūsų naujausius duomenis ({sources}) ir pasirinkau pirmas dvi idėjas pagal tai, ką mačiau. Pasirinkite vieną, o aš pradėsiu veikti.",
+      "reading": "Skaitau {apps}",
+      "askNow": "Ar pradėti?",
+      "askOngoing": "Ar sukonfigūruoti?",
+      "closingSeveral": "Atsakykite numeriu, ir aš pradėsiu veikti.",
+      "closingSeveralConnected": "Atsakykite numeriu arba {more}",
+      "closingSingleConnected": "Arba {more}",
+      "introSeveral": "Štai {count, select, 2 {du} other {trys}} dalykai, kuriuos galiu padaryti:",
+      "introSeveralOpening": "{opening} štai {count, select, 2 {du} other {trys}} dalykai, kuriuos galiu padaryti:",
+      "introSingle": "Taip pat galiu {pitch}. {ask}",
+      "introSingleOpening": "{opening} taip pat galiu {pitch}. {ask}",
+      "introSingleTitle": "Štai vienas dalykas, kurį galiu padaryti: „{title}“. {ask}",
+      "introSingleTitleOpening": "{opening} štai vienas dalykas, kurį galiu padaryti: „{title}“. {ask}",
+      "moreIdeas": "paprašykite, kad pasigilinčiau į temą ir pateikčiau daugiau idėjų.",
+      "openingConnected": "Baigta, prijungta prie {app}. Greitai peržiūrėjau ir",
+      "openingNamed": "Remdamasis tuo, ką mačiau programoje {app},",
+      "sourceCalendar": "kalendorius",
+      "sourceEmail": "el. paštas",
+      "tasks": {
+        "briefDay": {
+          "pitch": "informuoti jus apie jūsų dieną kiekvieną rytą",
+          "title": "Informuokite mane apie mano dieną kiekvieną rytą"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "informuoti jus apie naujus el. laiškus kiekvieną rytą",
+          "title": "Informuokite mane apie naujus el. laiškus kiekvieną rytą"
+        },
+        "checkBillsMonthly": {
+          "pitch": "kiekvieną mėnesį tikrinti jūsų sąskaitas ir ieškoti pigesnių planų",
+          "title": "Tikrinkite mano sąskaitas kiekvieną mėnesį ir ieškokite pigesnių planų"
+        },
+        "checkInFriday": {
+          "pitch": "susisiekti su jumis kiekvieną penktadienį",
+          "title": "Susisiekite su manimi kiekvieną penktadienį"
+        },
+        "draftReplies": {
+          "pitch": "parengti atsakymų projektus laiškams, į kuriuos reikia atsakyti",
+          "title": "Parenkite atsakymų projektus laiškams, į kuriuos turiu atsakyti"
+        },
+        "findCheaperPlan": {
+          "pitch": "rasti pigesnį planą sąskaitai, kurią apmokate",
+          "title": "Raskite pigesnį planą sąskaitai, kurią apmoku"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "suplanuoti jūsų kitas dvi savaites",
+          "title": "Suplanuokite mano kitas dvi savaites"
+        },
+        "planWeekMonday": {
+          "pitch": "suplanuoti jūsų savaitę kiekvieną pirmadienio rytą",
+          "title": "Suplanuokite mano savaitę kiekvieną pirmadienio rytą"
+        },
+        "recapFriday": {
+          "pitch": "kiekvieną penktadienį išsiųsti jums apžvalgą",
+          "title": "Išsiųskite man apžvalgą kiekvieną penktadienį"
+        },
+        "scanNewsMonday": {
+          "pitch": "kiekvieną pirmadienį tikrinti naujienas jūsų srityje",
+          "title": "Tikrinkite naujienas mano srityje kiekvieną pirmadienį"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "kiekvieną vakarą apibendrinti laiškus, į kuriuos reikia atsakyti",
+          "title": "Kiekvieną vakarą apibendrinkite laiškus, į kuriuos turiu atsakyti"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Žingsnis {current} iš {total}",

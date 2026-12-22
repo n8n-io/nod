@@ -72,6 +72,13 @@
     "writeTo": "Ziņa {name}"
   },
   "send": "Sūtīt",
+  "senderApps": {
+    "emailFromLead": "Jums arī tiek saņemti e-pasti no šīm programmām:",
+    "joinAnd": " un ",
+    "joinComma": ", ",
+    "moreIdeas": "Ja vēlaties vairāk ideju, vienkārši pajautājiet.",
+    "offerClose": "{count, plural, one {Pievienojiet programmu, un es varu palīdzēt arī ar to, kas tur notiek.} other {Pievienojiet programmas, un es varu palīdzēt arī ar to, kas tur notiek.}}"
+  },
   "cancel": "Atcelt",
   "save": "Saglabāt",
   "edit": "Rediģēt",
@@ -197,6 +204,78 @@
     "searchChat": "Meklēt sarunā",
     "searchCommands": "Meklēt komandas",
     "searchMessages": "Meklēt ziņas"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Izvēlos vairākas idejas",
+      "fallbackIntro": "Tagad varu nekavējoties izpildīt vienu uzdevumu un turpināt vēl divus jūsu labā. Izvēlieties vienu, un es sāku darboties.",
+      "greeting": "Sveiki! Es esmu Nod. **Pastāstiet, ko jūs vēlētos, lai es izdarītu jūsu vietā**, vai sāciet ar vienu no zemāk esošajām idejām. Pirms kaut ko nosūtīšu, iegādāšos vai dzēsīšu, ko neesat lūguši, ar jums saskaņošu.",
+      "greetingNamed": "Sveiki, {name}! Es esmu Nod. **Pastāstiet, ko jūs vēlētos, lai es izdarītu jūsu vietā**, vai sāciet ar vienu no zemāk esošajām idejām. Pirms kaut ko nosūtīšu, iegādāšos vai dzēsīšu, ko neesat lūguši, ar jums saskaņošu.",
+      "learnedIntro": "Pārskatīju jūsu jaunāko darbību ({sources}) un atlasīju pirmās divas idejas pēc tā, ko redzēju. Izvēlieties vienu, un es sāku darboties.",
+      "reading": "Lasu {apps}",
+      "askNow": "Vai sākt?",
+      "askOngoing": "Vai to iestatīt?",
+      "closingSeveral": "Atbildiet ar numuru, un es sāku darboties.",
+      "closingSeveralConnected": "Atbildiet ar numuru vai {more}",
+      "closingSingleConnected": "Vai {more}",
+      "introSeveral": "Šeit ir {count, select, 2 {divas} other {trīs}} lietas, kuras es varu izdarīt:",
+      "introSeveralOpening": "{opening} šeit ir {count, select, 2 {divas} other {trīs}} lietas, kuras es varu izdarīt:",
+      "introSingle": "Varu arī {pitch}. {ask}",
+      "introSingleOpening": "{opening} varu arī {pitch}. {ask}",
+      "introSingleTitle": "Šeit ir viena lieta, ko varu izdarīt: „{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} šeit ir viena lieta, ko varu izdarīt: „{title}”. {ask}",
+      "moreIdeas": "lūdziet man iedziļināties, lai iegūtu vairāk ideju.",
+      "openingConnected": "Gatavs, programma {app} ir pievienota. Īsi to apskatīju un",
+      "openingNamed": "Pamatojoties uz to, ko redzēju programmā {app},",
+      "sourceCalendar": "kalendārs",
+      "sourceEmail": "e-pasts",
+      "tasks": {
+        "briefDay": {
+          "pitch": "katru rītu informēt jūs par jūsu dienu",
+          "title": "Informējiet mani par manu dienu katru rītu"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "katru rītu informēt jūs par jaunām e-pasta vēstulēm",
+          "title": "Informējiet mani par jaunām e-pasta vēstulēm katru rītu"
+        },
+        "checkBillsMonthly": {
+          "pitch": "katru mēnesi pārbaudīt jūsu rēķinus un meklēt lētākus plānus",
+          "title": "Pārbaudiet manus rēķinus katru mēnesi un meklējiet lētākus plānus"
+        },
+        "checkInFriday": {
+          "pitch": "katru piektdienu sazināties ar jums",
+          "title": "Sazinieties ar mani katru piektdienu"
+        },
+        "draftReplies": {
+          "pitch": "sagatavot atbilžu melnrakstus vēstulēm, kurām jāatbild",
+          "title": "Sagatavojiet atbilžu melnrakstus vēstulēm, kurām man jāatbild"
+        },
+        "findCheaperPlan": {
+          "pitch": "atrast lētāku plānu rēķinam, kuru apmaksājat",
+          "title": "Atrodiet lētāku plānu rēķinam, kuru apmaksāju"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "plānot jūsu nākamās divas nedēļas",
+          "title": "Plānojiet manas nākamās divas nedēļas"
+        },
+        "planWeekMonday": {
+          "pitch": "katru pirmdienas rītā plānot jūsu nedēļu",
+          "title": "Plānojiet manu nedēļu katru pirmdienas rītu"
+        },
+        "recapFriday": {
+          "pitch": "katru piektdienu nosūtīt jums kopsavilkumu",
+          "title": "Nosūtiet man kopsavilkumu katru piektdienu"
+        },
+        "scanNewsMonday": {
+          "pitch": "katru pirmdienu pārbaudīt jaunumus jūsu jomā",
+          "title": "Pārbaudiet jaunumus manā jomā katru pirmdienu"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "katru vakaru apkopot vēstules, kurām jāatbild",
+          "title": "Katru vakaru apkopojiet vēstules, kurām man jāatbild"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Solis {current} no {total}",

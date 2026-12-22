@@ -198,6 +198,85 @@
     "searchCommands": "Pretraži naredbe",
     "searchMessages": "Pretraži poruke"
   },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Biram nekoliko ideja",
+      "fallbackIntro": "Evo jedne stvari koju mogu odmah učiniti i dvije koje mogu nastaviti raditi za vas. Dodirnite jednu i krenut ću.",
+      "greeting": "Pozdrav! Ja sam Nod. **Recite mi što biste željeli maknuti s popisa obaveza**, ili počnite s jednom od ideja u nastavku. Provjerit ću s vama prije nego što nešto pošaljem, kupim ili izbrišem što niste zatražili.",
+      "greetingNamed": "Pozdrav {name}! Ja sam Nod. **Recite mi što biste željeli maknuti s popisa obaveza**, ili počnite s jednom od ideja u nastavku. Provjerit ću s vama prije nego što nešto pošaljem, kupim ili izbrišem što niste zatražili.",
+      "learnedIntro": "Pogledao sam vaše nedavne {sources} i odabrao prve dvije ideje iz onoga što sam vidio. Dodirnite jednu i krenut ću.",
+      "reading": "Čitam {apps}",
+      "askNow": "Želite li da započnem?",
+      "askOngoing": "Želite li da to postavim?",
+      "closingSeveral": "Odgovorite brojem i krenut ću.",
+      "closingSeveralConnected": "Odgovorite brojem ili {more}",
+      "closingSingleConnected": "Ili {more}",
+      "introSeveral": "Evo {count, select, 2 {dvije} other {tri}} stvari koje mogu učiniti:",
+      "introSeveralOpening": "{opening} Evo {count, select, 2 {dvije} other {tri}} stvari koje mogu učiniti:",
+      "introSingle": "Također mogu {pitch}. {ask}",
+      "introSingleOpening": "{opening} Mogu {pitch}. {ask}",
+      "introSingleTitle": "Evo jedne stvari koju mogu učiniti: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} Evo jedne stvari koju mogu učiniti: “{title}”. {ask}",
+      "moreIdeas": "samo me zamolite da istražim dublje za još ideja.",
+      "openingConnected": "Gotovo, {app} je povezan. Brzo sam pogledao.",
+      "openingNamed": "Iz onoga što sam vidio u vašem {app}.",
+      "sourceCalendar": "kalendar",
+      "sourceEmail": "e-pošta",
+      "tasks": {
+        "briefDay": {
+          "pitch": "svakog jutra ukratko upoznati vas s vašim danom",
+          "title": "Upoznajte me svakog jutra ukratko s mojim danom"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "svakog jutra ukratko upoznati vas s novom e-poštom",
+          "title": "Upoznajte me svakog jutra ukratko s novom e-poštom"
+        },
+        "checkBillsMonthly": {
+          "pitch": "svakog mjeseca provjeriti vaše račune radi jeftinijih planova",
+          "title": "Provjerite moje račune svaki mjesec radi jeftinijih planova"
+        },
+        "checkInFriday": {
+          "pitch": "svakog petka javiti vam se",
+          "title": "Javite mi se svakog petka"
+        },
+        "draftReplies": {
+          "pitch": "nacrtati odgovore koji čekaju na vas",
+          "title": "Nacrtajte odgovore koji čekaju na mene"
+        },
+        "findCheaperPlan": {
+          "pitch": "pronaći jeftiniji plan za račun koji plaćate",
+          "title": "Pronađite jeftiniji plan za račun koji plaćam"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "isplanirati vaša sljedeća dva tjedna",
+          "title": "Isplanirajte mi sljedeća dva tjedna"
+        },
+        "planWeekMonday": {
+          "pitch": "svakog ponedjeljka ujutro isplanirati vaš tjedan",
+          "title": "Isplanirajte mi tjedan svakog ponedjeljka ujutro"
+        },
+        "recapFriday": {
+          "pitch": "svakog petka poslati vam sažetak",
+          "title": "Pošaljite mi sažetak svakog petka"
+        },
+        "scanNewsMonday": {
+          "pitch": "svakog ponedjeljka pregledati vijesti u vašem području",
+          "title": "Pregledajte vijesti u mom području svakog ponedjeljka"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "svake večeri sažeti što zahtijeva vaš odgovor",
+          "title": "Sažmite svake večeri što zahtijeva moj odgovor"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "Također primate e-poštu od",
+    "joinAnd": " i ",
+    "joinComma": ", ",
+    "moreIdeas": "Ako želite više ideja, samo me pitajte.",
+    "offerClose": "{count, plural, one {Povežite je i mogu pomoći i s onim što se tamo događa.} other {Povežite ih i mogu pomoći i s onim što se tamo događa.}}"
+  },
   "onboardingFrame": {
     "stepOf": "Korak {current} od {total}",
     "steps": {

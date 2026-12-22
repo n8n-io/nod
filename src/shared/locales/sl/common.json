@@ -72,6 +72,13 @@
     "writeTo": "Sporočilo za {name}"
   },
   "send": "Pošlji",
+  "senderApps": {
+    "emailFromLead": "Prav tako prejemate e-pošto od",
+    "joinAnd": " in ",
+    "joinComma": ", ",
+    "moreIdeas": "Če želite več idej, me samo vprašajte.",
+    "offerClose": "{count, plural, one {Povežite ga in lahko pomagam tudi pri tem, kar se tam dogaja.} other {Povežite jih in lahko pomagam tudi pri tem, kar se tam dogaja.}}"
+  },
   "cancel": "Prekliči",
   "save": "Shrani",
   "edit": "Uredi",
@@ -197,6 +204,78 @@
     "searchChat": "Išči po klepetu",
     "searchCommands": "Iskanje ukazov",
     "searchMessages": "Iskanje sporočil"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Izbiram nekaj idej",
+      "fallbackIntro": "Tukaj je ena stvar, ki jo lahko takoj naredim, in dve stvari, ki ju lahko še naprej opravljam za vas. Izberite eno in začnem.",
+      "greeting": "Zdravo! Jaz sem Nod. **Povejte mi, kaj bi radi odstranili z seznama obveznosti**, ali pa začnite z eno od spodnjih idej. Pred pošiljanjem, nakupom ali brisanjem česa, kar niste naročili, se bom posvetoval z vami.",
+      "greetingNamed": "Zdravo {name}! Jaz sem Nod. **Povejte mi, kaj bi radi odstranili z seznama obveznosti**, ali pa začnite z eno od spodnjih idej. Pred pošiljanjem, nakupom ali brisanjem česa, kar niste naročili, se bom posvetoval z vami.",
+      "learnedIntro": "Pregledal sem vaše nedavne aktivnosti v {sources} in izbral prve dve ideji na podlagi tega, kar sem videl. Izberite eno in začnem.",
+      "reading": "Berem {apps}",
+      "askNow": "Želite, da začnem?",
+      "askOngoing": "Želite, da to nastavim?",
+      "closingSeveral": "Odgovorite s številko in začnem.",
+      "closingSeveralConnected": "Odgovorite s številko ali {more}",
+      "closingSingleConnected": "Ali {more}",
+      "introSeveral": "Tukaj so {count, select, 2 {dve} other {tri}} stvari, ki jih lahko naredim:",
+      "introSeveralOpening": "{opening} {count, select, 2 {dve} other {tri}} stvari, ki jih lahko naredim:",
+      "introSingle": "Lahko tudi {pitch}. {ask}",
+      "introSingleOpening": "{opening} lahko {pitch}. {ask}",
+      "introSingleTitle": "Tukaj je ena stvar, ki jo lahko naredim: „{title}“. {ask}",
+      "introSingleTitleOpening": "{opening} ena stvar, ki jo lahko naredim: „{title}“. {ask}",
+      "moreIdeas": "mi poveste, naj poiščem še več idej?",
+      "openingConnected": "Končano, {app} je povezan. Hitro sem pregledal:",
+      "openingNamed": "Na podlagi tega, kar sem videl v vašem {app}:",
+      "sourceCalendar": "koledar",
+      "sourceEmail": "e-pošta",
+      "tasks": {
+        "briefDay": {
+          "pitch": "povzamem vam vsako jutro, kaj se dogaja v vašem dnevu",
+          "title": "Vsako jutro mi pošljite povzetek mojega dne"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "povzamem vam vsako jutro nova e-poštna sporočila",
+          "title": "Vsako jutro mi pošljite povzetek novih e-poštnih sporočil"
+        },
+        "checkBillsMonthly": {
+          "pitch": "vsak mesec preverim vaše račune za cenejše pakete",
+          "title": "Vsak mesec preverite moje račune za cenejše pakete"
+        },
+        "checkInFriday": {
+          "pitch": "vsak petek se oglasim pri vas",
+          "title": "Vsak petek se oglasite pri meni"
+        },
+        "draftReplies": {
+          "pitch": "pripravim osnutke odgovorov, ki čakajo na vas",
+          "title": "Pripravite osnutke odgovorov, ki čakajo na mene"
+        },
+        "findCheaperPlan": {
+          "pitch": "poiščem cenejši paket za račun, ki ga plačujete",
+          "title": "Poiščite cenejši paket za račun, ki ga plačujem"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "načrtujem naslednja dva tedna za vas",
+          "title": "Načrtujte mi naslednja dva tedna"
+        },
+        "planWeekMonday": {
+          "pitch": "vsak ponedeljek zjutraj načrtujem vaš teden",
+          "title": "Vsak ponedeljek zjutraj načrtujte moj teden"
+        },
+        "recapFriday": {
+          "pitch": "vsak petek vam pošljem povzetek",
+          "title": "Vsak petek mi pošljite povzetek"
+        },
+        "scanNewsMonday": {
+          "pitch": "vsak ponedeljek preverim novice na vašem področju",
+          "title": "Vsak ponedeljek preverite novice na mojem področju"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "vsak večer povzamem, kar zahteva vaš odgovor",
+          "title": "Vsak večer povzemite, kar zahteva moj odgovor"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Korak {current} od {total}",
