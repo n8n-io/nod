@@ -109,7 +109,7 @@ To change it, open **Settings > Usage**, select the amount next to **Proactive w
 
 The limit covers email privacy checks, source reviews, the observer, and tasks Nod starts from those changes. Plan usage counts toward this limit only at a known positive API-price estimate. A plan request without a known price does not start. Plan usage does not count toward the normal monthly spending limit. Your chat requests, schedules, and tasks keep their normal limits.
 
-Nod reserves an estimated maximum before each model request. Parallel requests share the same limit. A request that cannot fit does not start. Usage shows held funds when the final cost is not yet recorded.
+Nod reserves an estimated maximum before each model request. Parallel requests share the same limit. A request that cannot fit does not start. When a request doesn't fit but some of the limit is left, Usage says that some work is paused, and smaller requests can still run. When nothing is left, it says proactive work is paused. Usage shows held funds when the final cost is not yet recorded.
 
 Proactive work won't start if any model it needs has an unknown price. Nod treats automatic rates of all zeros as unknown. **Settings → Notifications** names the model. Choose a priced model in **Settings → Models** or [set the price for an OpenAI-compatible model](/connect/local-models/#set-a-models-price). **Custom** rates count toward the limit. Requests to a model you confirm as **Free / included** cost $0 and don't use the limit. Proactive work still stops while it is paused or after the limit is reached.
 

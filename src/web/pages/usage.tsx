@@ -79,13 +79,22 @@ function useMonthFormat(month: TrustView['month']) {
   return month.timeZone ? browserDateFormat(format, month.timeZone) : format;
 }
 
+const centsFormat = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+const cents = (value: number) => Number(centsFormat.format(value));
+
 function SpendingBar({ month, limit }: { month: TrustView['month']; limit: number | undefined }) {
   const total = Math.max(month.spentUsd, limit ?? 0);
+  const requestsUsd =
+    cents(cents(month.spentUsd) - cents(month.proactiveUsd)) ||
+    Number((month.spentUsd - month.proactiveUsd).toFixed(6));
   const parts = [
     {
       kind: 'requests',
       label: 'Your requests and schedules',
-      usd: Math.max(Math.round((month.spentUsd - month.proactiveUsd) * 1e6) / 1e6, 0),
+      usd: Math.max(requestsUsd, 0),
     },
     { kind: 'proactive', label: 'Proactive work', usd: month.proactiveUsd },
   ];
@@ -362,7 +371,10 @@ function UsageOverview({
                   !plan && limit && 'Part of your monthly limit.',
                   (plan || Math.abs(preparation.spentUsd - month.proactiveUsd) >= 0.005) &&
                     `${money(preparation.spentUsd)} used this month, counting plan usage at API prices.`,
-                  preparation.reached && `Paused until ${resets}.`,
+                  preparation.exhausted
+                    ? `Paused until ${resets}.`
+                    : preparation.reached &&
+                      `Some work is paused until ${resets} because it doesn’t fit what’s left.`,
                   preparation.reservedUsd &&
                     `${money(preparation.reservedUsd)} is held for requests without a final cost.`,
                 ]
