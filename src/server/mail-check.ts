@@ -30,6 +30,12 @@ const unescapeAll = (text: string) => {
   return current;
 };
 const flatten = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+const maskPattern = (text: string, pattern: RegExp, masked: boolean[]) => {
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index;
+    if (start !== undefined) masked.fill(true, start, start + match[0].length);
+  }
+};
 
 function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   if (typeof value !== 'string') return undefined;
@@ -39,24 +45,30 @@ function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   const decodedRaw = flatten(unescape(raw));
   const content = `${raw}\n${decodedRaw}\n${flatten(unescapeAll(decodedRaw))}`;
   const owned = new Set(words(content).filter((word) => !known.has(word)));
-  const echoed = Array<boolean>(text.length).fill(false);
+  const masked = Array<boolean>(text.length).fill(false);
   const lower = text.toLowerCase();
   for (let at = 0; at + 12 <= text.length; at++)
-    if (content.includes(lower.slice(at, at + 12))) echoed.fill(true, at, at + 12);
+    if (content.includes(lower.slice(at, at + 12))) masked.fill(true, at, at + 12);
+  maskPattern(
+    text,
+    /(?:\\+(?:u[\da-fA-F]{4}|[bfnrt])(?:[a-z][\w+.-]*:\/\/|www\.)|\b(?:[a-z][\w+.-]*:\/\/|www\.))\S+/gi,
+    masked,
+  );
+  maskPattern(text, /[^\s@"'<>()]+@[^\s@"'<>()]+/g, masked);
+  maskPattern(text, /\b(?=[\w-]*\d)[\w-]{16,}\b|\d{4,}/g, masked);
+  for (const match of text.matchAll(/[\p{L}\p{N}]*(?:\\+[\p{L}\p{N}]+)+|[\p{L}\p{N}]+/gu)) {
+    const start = match.index;
+    if (start === undefined) continue;
+    const token = match[0];
+    const candidates = token.includes('\\')
+      ? [...words(token), ...words(unescapeAll(token))]
+      : [token.toLowerCase()];
+    if (candidates.some((word) => owned.has(word))) masked.fill(true, start, start + token.length);
+  }
   const said = redact(
-    text
-      .replace(/\S/gu, (character, at: number) => (echoed[at] ? '\0' : character))
-      .replace(/[\p{L}\p{N}]*(?:\\+[\p{L}\p{N}]+)+|[\p{L}\p{N}]+/gu, (token) => {
-        const candidates = token.includes('\\')
-          ? [...words(token), ...words(unescapeAll(token))]
-          : [token.toLowerCase()];
-        return candidates.some((word) => owned.has(word)) ? '\0' : token;
-      }),
+    text.replace(/\S/gu, (character, at: number) => (masked[at] ? '\0' : character)),
   )
     .replace(/\0(?:\s*\0)*/g, '[redacted]')
-    .replace(/\b(?:[a-z][\w+.-]*:\/\/|www\.)\S+/gi, '[redacted]')
-    .replace(/[^\s@"'<>()]+@[^\s@"'<>()]+/g, '[redacted]')
-    .replace(/\b(?=[\w-]*\d)[\w-]{16,}\b|\d{4,}/g, '[redacted]')
     .replace(/(?:\[redacted\][^\w[]*){2,}/g, '[redacted] ')
     .replaceAll('"', "'")
     .trim();
