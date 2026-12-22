@@ -9506,7 +9506,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat keeps each chat draft when switching between the main chat and a bot chat', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
