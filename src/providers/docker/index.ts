@@ -209,9 +209,13 @@ export function createDockerWorkspace(options: {
       }),
     pruneToolOutputs: async (maxAgeMs, pruneOptions) => {
       if (ready) await ready(pruneOptions?.signal);
+      pruneOptions?.signal?.throwIfAborted();
+      const resolvedMaxAgeMs = typeof maxAgeMs === 'function' ? await maxAgeMs() : maxAgeMs;
+      if (resolvedMaxAgeMs <= 0) return 0;
+      pruneOptions?.signal?.throwIfAborted();
       return pruneWorkspaceToolOutputs({
         container: options.container,
-        maxAgeMs,
+        maxAgeMs: resolvedMaxAgeMs,
         signal: pruneOptions?.signal,
         keep: pruneOptions?.keep,
         spawn: options.spawn,
@@ -244,7 +248,7 @@ export function createCommandWorkspace(options: {
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
   pruneToolOutputs?(
-    maxAgeMs: number,
+    maxAgeMs: number | (() => Promise<number> | number),
     options?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
   ): Promise<number>;
   available?(): boolean;
@@ -370,7 +374,7 @@ export function createCommandWorkspace(options: {
     ...(options.pruneToolOutputs
       ? {
           pruneToolOutputs: async (
-            maxAgeMs: number,
+            maxAgeMs: number | (() => Promise<number> | number),
             pruneOptions?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
           ) => {
             if (disposed) return 0;

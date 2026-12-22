@@ -3489,15 +3489,17 @@ async function initializeApplication(
   adapters.models?.register(app, captureAnalytics);
   proactivity.registerRoutes(app);
 
-  outputRetention = startToolOutputRetention(
-    async (maxAgeMs) => {
-      const keep = await protectedLegacyRecoveryOutputs(join(dataRoot, 'sessions'));
-      return workspace.pruneToolOutputs
-        ? workspace.pruneToolOutputs(maxAgeMs, { signal: closing.signal, keep })
-        : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs, Date.now(), keep);
-    },
-    async () => toolOutputRetentionMs((await localAccounts.read(ownerId)).toolOutputRetentionDays),
-  );
+  const readRetentionMs = async () =>
+    toolOutputRetentionMs((await localAccounts.read(ownerId)).toolOutputRetentionDays);
+  outputRetention = startToolOutputRetention(async () => {
+    const keep = await protectedLegacyRecoveryOutputs(join(dataRoot, 'sessions'));
+    if (workspace.pruneToolOutputs)
+      return workspace.pruneToolOutputs(readRetentionMs, { signal: closing.signal, keep });
+    const maxAgeMs = await readRetentionMs();
+    return maxAgeMs > 0
+      ? pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs, Date.now(), keep)
+      : 0;
+  }, readRetentionMs);
   app.addHook('preClose', async () => {
     outputRetention?.stop();
     closing.abort();

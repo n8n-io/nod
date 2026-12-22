@@ -4526,3 +4526,86 @@ test('tool output retention ignores assistant tool calls reading saved outputs w
     await rm(pyRoot, { recursive: true, force: true });
   }
 });
+
+test('tool output retention re-reads retention setting after workspace becomes ready and skips deletion when disabled', async () => {
+  const { startToolOutputRetention, toolOutputRetentionMs } =
+    await import('../src/server/output-retention.ts');
+  let currentRetention: 0 | 7 | 30 | 90 = 7;
+  let markReady!: () => void;
+  let readyPromise = new Promise<void>((resolve) => {
+    markReady = resolve;
+  });
+  let readyCalls = 0;
+  let spawns = 0;
+  const payloads: Array<{ maxAgeMs: number }> = [];
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-retention-ready',
+    workspaceRoot: '/workspace',
+    ready: async () => {
+      readyCalls += 1;
+      await readyPromise;
+    },
+    spawn: () => {
+      spawns += 1;
+      const child = new EventEmitter() as ReturnType<WorkspaceCommandLauncher>;
+      let buffered = '';
+      const stdin = new PassThrough();
+      stdin.on('data', (chunk: Buffer) => {
+        buffered += chunk.toString('utf8');
+        const newline = buffered.indexOf('\n');
+        if (newline === -1) return;
+        const request = JSON.parse(buffered.slice(0, newline)) as { input?: string };
+        if (request.input) payloads.push(JSON.parse(request.input) as { maxAgeMs: number });
+        const out = Buffer.from(JSON.stringify({ removed: 0, bots: [] })).toString('base64');
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'stdout', data: out })}\n`);
+        child.stdout!.emit('data', `${JSON.stringify({ type: 'exit', code: 0, reason: null })}\n`);
+        child.emit('close', 0);
+      });
+      child.stdin = stdin as never;
+      child.stdout = new PassThrough() as never;
+      child.stderr = new PassThrough() as never;
+      child.kill = () => true;
+      setImmediate(() => {
+        child.stdout!.emit('data', '{"type":"ready"}\n');
+      });
+      return child;
+    },
+  });
+
+  const readRetentionMs = () => toolOutputRetentionMs(currentRetention);
+  const retention = startToolOutputRetention(
+    () => workspace.pruneToolOutputs!(readRetentionMs),
+    readRetentionMs,
+    60_000,
+  );
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(readyCalls, 1);
+    assert.equal(spawns, 0);
+
+    currentRetention = 0;
+    markReady();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(spawns, 0);
+    assert.equal(payloads.length, 0);
+
+    currentRetention = 7;
+    readyPromise = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+    retention.trigger();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(readyCalls, 2);
+    assert.equal(spawns, 0);
+
+    currentRetention = 30;
+    markReady();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(spawns, 1);
+    assert.equal(payloads.length, 1);
+    assert.equal(payloads[0]!.maxAgeMs, 30 * 86_400_000);
+  } finally {
+    retention.stop();
+    await workspace.dispose();
+  }
+});
