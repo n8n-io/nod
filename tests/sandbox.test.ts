@@ -4004,10 +4004,10 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     toolOutputRetentionMs,
   } = await import('../src/server/output-retention.ts');
   const { configuration } = await import('../src/server/config.ts');
-  assert.equal(toolOutputRetentionDays(undefined), 30);
+  assert.equal(toolOutputRetentionDays(undefined), 0);
   assert.equal(toolOutputRetentionDays('0'), 0);
   assert.equal(toolOutputRetentionDays('14'), 14);
-  assert.equal(toolOutputRetentionMs(undefined), 30 * 86_400_000);
+  assert.equal(toolOutputRetentionMs(undefined), 0);
   assert.equal(toolOutputRetentionMs('0'), 0);
   assert.equal(toolOutputRetentionMs('14'), 14 * 86_400_000);
   assert.throws(() => toolOutputRetentionMs('-1'));

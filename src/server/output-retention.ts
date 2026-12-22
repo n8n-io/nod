@@ -2,7 +2,7 @@ import { constants, type Dirent } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
-export const defaultToolOutputRetentionDays = 30;
+export const defaultToolOutputRetentionDays = 0;
 
 const legacyOutputPattern = /\.nod\/outputs\/([0-9a-f]{64})(?=[.-])/g;
 const serializedConversationStart =

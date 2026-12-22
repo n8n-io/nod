@@ -11053,7 +11053,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         '/api/models': { connections: [], selection: null },
         '/api/speech': { transcription: false, synthesis: false, voices: [], speechVoice: null, speechReply: 'auto' },
         '/api/memory': { saving: true, sensitive: false, notes: [], skills: [], archive: [], skillArchive: [], addedSkills: [] },
-        '/api/configuration': { toolOutputRetentionDays: 30 },
+        '/api/configuration': { toolOutputRetentionDays: 0 },
         '/api/apps': [], '/api/apps/catalog': [], '/api/schedules': [],
       };
       globalThis.fetch = async (path, options = {}) => {
@@ -11119,10 +11119,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual([...document.querySelectorAll('.settings-category:not([hidden]) > h2')].map(heading => heading.textContent), ['Privacy & data']);
         const privacyText = document.querySelector('.settings-privacy')?.textContent ?? '';
         assert.match(privacyText, /Saved tool outputs/);
-        assert.match(privacyText, /Saved workspace tool outputs expire after 30 days\./);
-        await act(async () => pageDataCache.update('/api/configuration', () => ({ toolOutputRetentionDays: 0 })));
+        assert.match(privacyText, /Automatic expiry is disabled\..*Disabled/);
+        await act(async () => pageDataCache.update('/api/configuration', () => ({ toolOutputRetentionDays: 30 })));
         await frames();
-        assert.match(document.querySelector('.settings-privacy')?.textContent ?? '', /Automatic expiry is disabled\..*Disabled/);
+        assert.match(document.querySelector('.settings-privacy')?.textContent ?? '', /Saved workspace tool outputs expire after 30 days\..*30 days/);
         const beforeDisabled = sent.length;
         consent(false);
         await show('Models');
