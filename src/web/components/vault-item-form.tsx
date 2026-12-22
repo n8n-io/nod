@@ -6,7 +6,12 @@ import { Checkbox } from '../ui/check-controls';
 import { Button, Field, Input, Notice } from '../ui/ui';
 import { suggestLoginName } from '../lib/vault-name';
 import { VaultTitle } from './vault-surface';
+import { useSettingsDraft } from './settings-drafts';
 import './vault-details.css';
+
+function filled(form: HTMLFormElement | null) {
+  return Boolean(form && [...new FormData(form).values()].some((value) => String(value).trim()));
+}
 
 export function formatCardExpiry(month: number, year: number) {
   return `${String(month).padStart(2, '0')} / ${year}`;
@@ -201,13 +206,30 @@ export function VaultItemForm({
   const [saving, setSaving] = useState(false);
   useEffect(() => onSavingChange?.(saving), [saving, onSavingChange]);
   const [error, setError] = useState('');
+  const [dirty, setDirty] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const active = useRef(false);
   const request = useRef<AbortController | null>(null);
+  useSettingsDraft(`vault-new-${kind}`, {
+    changes: dirty
+      ? [{ label: 'Vault', before: '', after: kind === 'card' ? 'New card' : 'New login' }]
+      : [],
+    busy: saving,
+    inline: true,
+    save: persist,
+    discard: () => {
+      form.current?.reset();
+      setDirty(false);
+      onCancel();
+    },
+  });
   useEffect(() => {
     active.current = true;
     form.current?.querySelector<HTMLInputElement>('input[name="label"]')?.focus();
-    const clear = () => clearVaultSecret(form.current);
+    const clear = () => {
+      clearVaultSecret(form.current);
+      setDirty(filled(form.current));
+    };
     const hidden = () => document.hidden && clear();
     window.addEventListener('blur', clear);
     document.addEventListener('visibilitychange', hidden);
@@ -287,6 +309,7 @@ export function VaultItemForm({
       if (!current()) return false;
       if (entry.kind !== kind) throw new Error('Unexpected item');
       form.current?.reset();
+      setDirty(false);
       onSaved(entry.kind === 'login' ? { ...entry, username } : entry);
       return true;
     } catch (error) {
@@ -320,6 +343,7 @@ export function VaultItemForm({
         id={formId}
         ref={form}
         onSubmit={(event) => void submit(event)}
+        onInput={(event) => setDirty(filled(event.currentTarget))}
         className="vault-inset vault-add-form"
         autoComplete="off"
       >

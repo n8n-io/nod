@@ -104,6 +104,7 @@ export function AccountSettings({
   current.current = { drafts, busy };
   const changed = drafts.filter((draft) => draft.changes.length);
   const changes = changed.flatMap((draft) => draft.changes);
+  const footerChanges = changed.filter((draft) => !draft.inline).flatMap((draft) => draft.changes);
   const recorded = useRef('');
   const runExit = useCallback((action: () => void) => {
     allowExit.current = true;
@@ -522,7 +523,7 @@ export function AccountSettings({
                 </section>
               </div>
             </div>
-            {(changes.length > 0 || error) && (
+            {(footerChanges.length > 0 || error) && (
               <footer className="settings-save-bar">
                 <div>
                   {error ? (
@@ -538,11 +539,12 @@ export function AccountSettings({
                         setReview(true);
                       }}
                     >
-                      {changes.length} unsaved {changes.length === 1 ? 'change' : 'changes'}
+                      {footerChanges.length} unsaved{' '}
+                      {footerChanges.length === 1 ? 'change' : 'changes'}
                     </Button>
                   )}
                 </div>
-                {changes.length > 0 && (
+                {footerChanges.length > 0 && (
                   <div className="settings-save-actions">
                     <Button variant="ghost" disabled={busy} onClick={() => discardAll(false)}>
                       Discard

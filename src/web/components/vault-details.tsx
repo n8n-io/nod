@@ -16,6 +16,7 @@ import {
   VaultFields,
   type VaultSecretName,
 } from './vault-item-form';
+import { useSettingsDraft } from './settings-drafts';
 import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
 import {
   AlertDialog,
@@ -193,6 +194,17 @@ export function VaultDetails({
     setDirty(false);
     setEditing(false);
   }
+
+  useSettingsDraft(`vault-edit-${entry.id}`, {
+    changes:
+      editing && dirty && details
+        ? [{ label: 'Vault', before: details.label, after: 'Unsaved edits' }]
+        : [],
+    busy: saving,
+    inline: true,
+    save: persist,
+    discard: discardChanges,
+  });
 
   async function saveChanges(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
