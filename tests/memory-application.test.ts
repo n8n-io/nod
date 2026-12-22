@@ -4447,3 +4447,74 @@ test('memory v2 classifyToolOutcome maps runtime confirmation, delimited blocked
     'uncertain',
   );
 });
+
+test('memory v2 action-ledger preserves earlier decisions and actions across successive compactions', () => {
+  const ledger1 = buildActionLedger(undefined, [
+    {
+      role: 'user',
+      content:
+        'Never share school pickup details with jordan@example.com. Keep invoice INV-1001 ($450) due 2026-12-28.',
+    },
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'toolCall',
+          id: 'call-1',
+          name: 'apps',
+          arguments: { action: 'gmail_send', to: 'alex@example.com', subject: 'INV-1001' },
+        },
+      ],
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-1',
+      isError: false,
+      content: [
+        { type: 'text', text: 'The confirmation question is in chat. Wait for the reply.' },
+      ],
+    },
+  ]);
+  const summary1 = attachActionLedger(`First summary. ${'a'.repeat(18_000)}`, ledger1);
+  const bounded1 = boundPreviousSummary(summary1);
+  assert.ok(bounded1 && bounded1.includes('<action-ledger>'));
+
+  const ledger2 = buildActionLedger(bounded1, [
+    {
+      role: 'user',
+      content: 'Also do not auto-RSVP yes while flight BOOK-4419 is delayed.',
+    },
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'toolCall',
+          id: 'call-2',
+          name: 'apps',
+          arguments: { action: 'slack_post', channel: '#ops', ref: 'BOOK-4419' },
+        },
+      ],
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-2',
+      isError: false,
+      content: [{ type: 'text', text: 'ok' }],
+    },
+  ]);
+  const summary2 = attachActionLedger('Second summary prose.', ledger2);
+
+  assert.equal(summary2.match(/<action-ledger>/g)?.length, 1);
+  assert.equal(summary2.match(/<\/action-ledger>/g)?.length, 1);
+  assert.ok(ledger2.length <= 4_000);
+  assert.ok(ledger2.includes('Never share school pickup details'));
+  assert.ok(ledger2.includes('do not auto-RSVP yes'));
+  assert.ok(ledger2.includes('INV-1001'));
+  assert.ok(ledger2.includes('BOOK-4419'));
+  assert.ok(ledger2.includes('$450'));
+  assert.ok(ledger2.includes('2026-12-28'));
+  assert.ok(
+    ledger2.includes('apps(action=gmail_send to=alex@example.com subject=INV-1001) -> pending'),
+  );
+  assert.ok(ledger2.includes('apps(action=slack_post channel=#ops) -> ok'));
+});
