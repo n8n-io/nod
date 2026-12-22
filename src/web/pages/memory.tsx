@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -296,6 +297,13 @@ function Back({ onBack, disabled }: { onBack?: () => void; disabled?: boolean })
   ) : null;
 }
 
+function scrollParent(element: HTMLElement | null) {
+  for (let node = element?.parentElement; node; node = node.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(node).overflowY)) return node;
+  }
+  return null;
+}
+
 function NoteDetail({
   note,
   history,
@@ -306,6 +314,7 @@ function NoteDetail({
   onDirtyChange,
   onOpenSource,
   detailsOpen,
+  startEditing,
 }: {
   note: MemoryNote;
   history: MemoryArchived[];
@@ -316,9 +325,10 @@ function NoteDetail({
   onDirtyChange?(dirty: boolean): void;
   onOpenSource(messageId: string, botId?: string): void;
   detailsOpen?: boolean;
+  startEditing?: boolean;
 }) {
   const format = useDateFormat();
-  const [mode, setMode] = useState<'view' | 'edit' | 'forget'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'forget'>(startEditing ? 'edit' : 'view');
   const [text, setText] = useState(note.text);
   const [expires, setExpires] = useState(note.expires ?? '');
   const [busy, setBusy] = useState(false);
@@ -1758,6 +1768,7 @@ export function Memory({
   const [restoredView] = useState(initialView);
   const [browsing, setBrowsing] = useState(Boolean(initialView));
   const [later, setLater] = useState<string[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage | null>(initialView?.stage ?? defaultStage);
   const [query, setQuery] = useState(initialView?.query ?? '');
   const [chosen, setChosen] = useState<Selection | undefined>(initialView?.selection);
@@ -1770,12 +1781,32 @@ export function Memory({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(0);
   const screen = `${browsing}:${stage}`;
-  const shownScreen = useRef(screen);
+  const depth = !browsing ? 0 : stage === 'archive' ? 2 : 1;
+  const shownScreen = useRef({ screen, depth });
+  const scrolled = useRef(0);
+  const scrollPositions = useRef(new Map<string, number>());
   useEffect(() => {
-    if (shownScreen.current === screen) return;
-    shownScreen.current = screen;
+    const scroller = scrollParent(panel);
+    if (!scroller) return;
+    const onScroll = () => {
+      scrolled.current = scroller.scrollTop;
+    };
+    onScroll();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [panel]);
+  useLayoutEffect(() => {
+    const shown = shownScreen.current;
+    if (shown.screen === screen) return;
+    shownScreen.current = { screen, depth };
+    scrollPositions.current.set(shown.screen, scrolled.current);
+    const scroller = scrollParent(panel);
+    if (scroller) {
+      scroller.scrollTop = depth < shown.depth ? (scrollPositions.current.get(screen) ?? 0) : 0;
+      scrolled.current = scroller.scrollTop;
+    }
     if (headingId) document.getElementById(headingId)?.focus({ preventScroll: true });
-  }, [screen, headingId]);
+  }, [screen, depth, headingId, panel]);
   const requests = useRef(new Set<AbortController>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -1913,6 +1944,7 @@ export function Memory({
               ? 'addedSkill' in item && item.addedSkill === value.addedSkill
               : 'skill' in item && item.skill === value.skill,
     );
+  if (view && chosen && !locked && !listed(chosen)) setChosen(undefined);
   const selection = chosen === undefined || (!locked && chosen && !listed(chosen)) ? null : chosen;
   const note =
     selection && 'note' in selection
@@ -1938,6 +1970,7 @@ export function Memory({
         : undefined;
   const onlyActiveSkills = skillsSection && stage === 'skills' && counts.archive === 0;
   const pageMode = Boolean(note || archived || skill || archivedSkill || addedSkill);
+  if (!pageMode && editing) setEditing(null);
   const back = () => setChosen(null);
   const unsure = (view?.notes ?? []).filter((item) => item.status === 'tentative');
   const queue = unsure.filter((item) => !later.includes(item.path));
@@ -1947,8 +1980,9 @@ export function Memory({
     const frame = requestAnimationFrame(() => {
       if (pageMode) {
         (
-          panel.querySelector<HTMLElement>('.memory-detail .memory-text') ??
-          panel.querySelector<HTMLElement>('.memory-detail .memory-back')
+          panel.querySelector<HTMLElement>(
+            '.memory-detail textarea, .memory-detail .memory-text',
+          ) ?? panel.querySelector<HTMLElement>('.memory-detail .memory-back')
         )?.focus({ preventScroll: true });
       } else if (openedRow.current >= 0) {
         panel
@@ -2078,6 +2112,7 @@ export function Memory({
       key={note.path}
       note={note}
       onOpenSource={openSource}
+      startEditing={editing === note.path}
       detailsOpen={Boolean(
         restoredView?.detailsOpen &&
         restoredView.selection &&
@@ -2256,7 +2291,7 @@ export function Memory({
             >
               <Switch
                 checked={view.sensitive}
-                disabled={saving > 0 || !view.saving}
+                disabled={saving > 0}
                 aria-label="Include sensitive topics"
                 onCheckedChange={(sensitive) => void setting({ sensitive })}
               />
@@ -2285,6 +2320,7 @@ export function Memory({
                   setStage(null);
                   setQuery('');
                   setChosen(undefined);
+                  setLater([]);
                 }}
               >
                 Open
@@ -2369,7 +2405,10 @@ export function Memory({
               onKeep={async () => {
                 await send(`/api/memory/notes/${reviewNote.path}`, 'PATCH', { confirm: true });
               }}
-              onEdit={() => setChosen({ note: reviewNote.path })}
+              onEdit={() => {
+                setEditing(reviewNote.path);
+                setChosen({ note: reviewNote.path });
+              }}
               onForget={async () => {
                 await send(`/api/memory/notes/${reviewNote.path}`, 'DELETE');
               }}
