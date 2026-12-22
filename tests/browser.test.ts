@@ -10159,6 +10159,120 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat does not restore cleared messages from a pending unread lookup after refocus', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const box = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+      HTMLElement.prototype.getBoundingClientRect = () => box;
+      HTMLElement.prototype.getClientRects = () => [box];
+      dom.window.Range.prototype.getBoundingClientRect = () => box;
+      dom.window.Range.prototype.getClientRects = () => [box];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(900 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic cleared ' + index, attachments: [],
+        turnId: 'synthetic-cleared-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const older = message(0);
+      const initial = [message(2), message(3)];
+      const readCursor = { createdAt: older.createdAt, messageIds: [older.id] };
+      const pendingFetches = [];
+      let historyFetches = 0;
+      globalThis.fetch = async (path, options = {}) => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        if (String(path).startsWith('/api/messages?')) {
+          historyFetches++;
+          if (historyFetches === 1) {
+            return new Promise((resolve, reject) => {
+              options.signal?.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+              pendingFetches.push(resolve);
+            });
+          }
+          return Response.json({ messages: [], hasMore: false });
+        }
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000990', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: initial, hasEarlierMessages: true, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor,
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const renderedIds = () => Array.from(document.querySelectorAll('[data-message-id]'))
+        .map(node => node.getAttribute('data-message-id'));
+      try {
+        await render();
+        for (let attempt = 0; attempt < 50 && historyFetches < 1; attempt++) await wait();
+        assert.equal(historyFetches, 1, 'Expected initial unread lookup to start');
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        await wait();
+
+        state = {
+          ...state,
+          messages: [],
+          hasEarlierMessages: false,
+          chatClearedAt: '2026-10-26T12:10:00.000000Z',
+        };
+        await render();
+        await wait();
+
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+
+        pendingFetches[0]?.(Response.json({ messages: [older], hasMore: false }));
+        await wait();
+
+        assert.deepEqual(
+          renderedIds(),
+          [],
+          'Expected cleared messages not to reappear after refocusing',
+        );
+        assert.equal(document.querySelector('.unread-divider'), null);
+        assert.equal(historyFetches, 1, 'Expected no stale unread lookup after chatClearedAt changed');
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat keeps the reading position when a hidden-history reload adds older messages', async () => {
     const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,

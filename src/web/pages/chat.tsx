@@ -101,6 +101,7 @@ type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; 
 type UnreadVisit = {
   ownerId: string;
   threadId: string;
+  chatClearedAt: string | null;
   cursor: ChatReadCursor | null;
   messages: Message[];
   hasEarlier: boolean;
@@ -925,22 +926,29 @@ export function Chat({
       document.removeEventListener('visibilitychange', update);
     };
   }, []);
+  const chatClearedAt = state.chatClearedAt ?? null;
   const retainedUnreadVisit = useRef<UnreadVisit | null>(null);
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (previous?.ownerId === ownerId && previous.threadId === threadId) return previous;
+    if (
+      previous?.ownerId === ownerId &&
+      previous.threadId === threadId &&
+      previous.chatClearedAt === chatClearedAt
+    )
+      return previous;
     const visit: UnreadVisit | null = foreground
       ? {
           ownerId,
           threadId,
+          chatClearedAt,
           cursor: readCursor,
           messages: state.messages,
           hasEarlier: state.hasEarlierMessages === true,
         }
       : null;
     return visit;
-  }, [ownerId, threadId, visible, foreground, readCursor !== undefined]);
+  }, [ownerId, threadId, chatClearedAt, visible, foreground, readCursor !== undefined]);
   retainedUnreadVisit.current = unreadVisit;
   if (unreadVisit && !unreadVisit.cursor && readCursor) unreadVisit.cursor = readCursor;
   const currentUnreadVisit = useRef(unreadVisit);
