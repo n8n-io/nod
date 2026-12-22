@@ -4000,19 +4000,37 @@ test('tool output retention prunes expired workspace outputs while preserving fr
   const {
     protectedLegacyRecoveryOutputs,
     pruneToolOutputs,
-    toolOutputRetentionDays,
+    startToolOutputRetention,
     toolOutputRetentionMs,
   } = await import('../src/server/output-retention.ts');
-  const { configuration } = await import('../src/server/config.ts');
-  assert.equal(toolOutputRetentionDays(undefined), 0);
-  assert.equal(toolOutputRetentionDays('0'), 0);
-  assert.equal(toolOutputRetentionDays('14'), 14);
-  assert.equal(toolOutputRetentionMs(undefined), 0);
-  assert.equal(toolOutputRetentionMs('0'), 0);
-  assert.equal(toolOutputRetentionMs('14'), 14 * 86_400_000);
-  assert.throws(() => toolOutputRetentionMs('-1'));
-  assert.throws(() => toolOutputRetentionMs('abc'));
-  assert.equal(configuration().toolOutputRetentionDays, toolOutputRetentionDays());
+  assert.equal(toolOutputRetentionMs(0), 0);
+  assert.equal(toolOutputRetentionMs(7), 7 * 86_400_000);
+  assert.equal(toolOutputRetentionMs(30), 30 * 86_400_000);
+  assert.equal(toolOutputRetentionMs(90), 90 * 86_400_000);
+  let currentRetention: 0 | 7 | 30 | 90 = 0;
+  const prunedAges: number[] = [];
+  const retention = startToolOutputRetention(
+    async (maxAgeMs) => {
+      prunedAges.push(maxAgeMs);
+      return 0;
+    },
+    async () => toolOutputRetentionMs(currentRetention),
+    60_000,
+  );
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(prunedAges, []);
+    currentRetention = 30;
+    retention.trigger();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(prunedAges, [30 * 86_400_000]);
+    currentRetention = 0;
+    retention.trigger();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(prunedAges, [30 * 86_400_000]);
+  } finally {
+    retention.stop();
+  }
 
   const root = await mkdtemp(join(tmpdir(), 'nod-output-retention-'));
   const sessions = await mkdtemp(join(tmpdir(), 'nod-output-sessions-'));

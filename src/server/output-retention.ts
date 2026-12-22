@@ -1,8 +1,7 @@
 import { constants, type Dirent } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-
-export const defaultToolOutputRetentionDays = 0;
+import type { ToolOutputRetentionDays } from '../shared/account.ts';
 
 const legacyOutputPattern = /\.nod\/outputs\/([0-9a-f]{64})(?=[.-])/g;
 const serializedConversationStart =
@@ -10,19 +9,8 @@ const serializedConversationStart =
 const maxRecoveryFileBytes = 16 * 1024 * 1024;
 const readChunkBytes = 64 * 1024;
 
-export function toolOutputRetentionDays(
-  value = process.env.NOD_TOOL_OUTPUT_RETENTION_DAYS,
-): number {
-  if (value === undefined || value.trim() === '') return defaultToolOutputRetentionDays;
-  const days = Number(value.trim());
-  if (!Number.isFinite(days) || days < 0)
-    throw new Error('NOD_TOOL_OUTPUT_RETENTION_DAYS must be 0 or a positive number of days.');
-  return days;
-}
-
-export function toolOutputRetentionMs(value = process.env.NOD_TOOL_OUTPUT_RETENTION_DAYS): number {
-  const days = toolOutputRetentionDays(value);
-  return days === 0 ? 0 : Math.floor(days * 86_400_000);
+export function toolOutputRetentionMs(days: ToolOutputRetentionDays): number {
+  return days === 0 ? 0 : days * 86_400_000;
 }
 
 function collectLegacyHashes(text: string, into: Set<string>, added?: string[]) {
@@ -354,15 +342,39 @@ export async function pruneToolOutputs(
 
 export function startToolOutputRetention(
   prune: (maxAgeMs: number) => Promise<number>,
-  maxAgeMs: number,
+  readRetentionMs: () => Promise<number> | number,
   intervalMs = 6 * 60 * 60 * 1000,
-): () => void {
-  if (maxAgeMs <= 0) return () => {};
+): { stop(): void; trigger(): void } {
+  let active = false;
+  let queued = false;
+  let stopped = false;
   const run = () => {
-    void prune(maxAgeMs).catch(() => {});
+    if (stopped) return;
+    if (active) {
+      queued = true;
+      return;
+    }
+    active = true;
+    void Promise.resolve()
+      .then(() => readRetentionMs())
+      .then((maxAgeMs) => (maxAgeMs > 0 ? prune(maxAgeMs) : 0))
+      .catch(() => {})
+      .finally(() => {
+        active = false;
+        if (queued && !stopped) {
+          queued = false;
+          run();
+        }
+      });
   };
   run();
   const timer = setInterval(run, intervalMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+    trigger: run,
+  };
 }

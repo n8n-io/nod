@@ -2389,6 +2389,7 @@ describe('account routes', () => {
       teamBotsNotified: false,
       teamBotsDismissed: false,
       botsIntroSeen: false,
+      toolOutputRetentionDays: 0,
     };
     let usageRevision = 0;
     const calls = { writes: 0, started: 0 };
@@ -2421,6 +2422,7 @@ describe('account routes', () => {
           teamBotsNotified: input.teamBotsNotified ?? saved.teamBotsNotified,
           teamBotsDismissed: input.teamBotsDismissed ?? saved.teamBotsDismissed,
           botsIntroSeen: input.botsIntroSeen ?? saved.botsIntroSeen,
+          toolOutputRetentionDays: input.toolOutputRetentionDays ?? saved.toolOutputRetentionDays,
         };
         return {
           ...record,
@@ -2450,6 +2452,38 @@ describe('account routes', () => {
     await app.ready();
     return { app, calls, activity, record: () => record };
   }
+
+  test('tool output retention setting defaults to 0, validates allowed values, and notifies on update', async (t) => {
+    const notified: number[] = [];
+    const f = await fixture(undefined, undefined, undefined, undefined, undefined, {
+      onToolOutputRetention: (days) => notified.push(days),
+    });
+    t.after(() => f.app.close());
+    const initial = await f.app.inject({ method: 'GET', url: '/api/session' });
+    assert.equal(initial.statusCode, 200);
+    assert.equal(initial.json().settings.toolOutputRetentionDays, 0);
+    for (const days of [7, 30, 90, 0] as const) {
+      const updated = await f.app.inject({
+        method: 'PATCH',
+        url: '/api/account',
+        headers: { origin },
+        payload: { toolOutputRetentionDays: days },
+      });
+      assert.equal(updated.statusCode, 200);
+      assert.equal(updated.json().settings.toolOutputRetentionDays, days);
+    }
+    assert.deepEqual(notified, [7, 30, 90, 0]);
+    for (const invalid of [14, -1, 365, '30']) {
+      const rejected = await f.app.inject({
+        method: 'PATCH',
+        url: '/api/account',
+        headers: { origin },
+        payload: { toolOutputRetentionDays: invalid },
+      });
+      assert.equal(rejected.statusCode, 400);
+    }
+    assert.equal(f.record().toolOutputRetentionDays, 0);
+  });
 
   test('first completion requires setup readiness without rechecking a completed profile', async (t) => {
     let ready = false;

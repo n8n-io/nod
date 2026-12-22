@@ -3421,6 +3421,7 @@ async function initializeApplication(
   };
   const developerIds = desktopMode ? new Set<string>() : new Set([ownerId]);
   const turnTraceIds = devTools ? developerIds : new Set<string>();
+  let outputRetention: ReturnType<typeof startToolOutputRetention> | undefined;
   const accountSession = createAccountSession({
     analytics,
     model: () => adapters.model,
@@ -3432,6 +3433,9 @@ async function initializeApplication(
     onboardingMissing: async () => (adapters.model.configured ? null : 'brain'),
     traces: adapters.traces?.available ?? false,
     onTraces: (enabled) => adapters.traces?.configure({ enabled }),
+    onToolOutputRetention: (days) => {
+      if (days > 0) outputRetention?.trigger();
+    },
     updatesEmail: onboardingProfile.available,
     usageContext: async () => {
       const count = async (sql: string) =>
@@ -3485,14 +3489,17 @@ async function initializeApplication(
   adapters.models?.register(app, captureAnalytics);
   proactivity.registerRoutes(app);
 
-  const stopOutputRetention = startToolOutputRetention(async (maxAgeMs) => {
-    const keep = await protectedLegacyRecoveryOutputs(join(dataRoot, 'sessions'));
-    return workspace.pruneToolOutputs
-      ? workspace.pruneToolOutputs(maxAgeMs, { signal: closing.signal, keep })
-      : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs, Date.now(), keep);
-  }, toolOutputRetentionMs());
+  outputRetention = startToolOutputRetention(
+    async (maxAgeMs) => {
+      const keep = await protectedLegacyRecoveryOutputs(join(dataRoot, 'sessions'));
+      return workspace.pruneToolOutputs
+        ? workspace.pruneToolOutputs(maxAgeMs, { signal: closing.signal, keep })
+        : pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs, Date.now(), keep);
+    },
+    async () => toolOutputRetentionMs((await localAccounts.read(ownerId)).toolOutputRetentionDays),
+  );
   app.addHook('preClose', async () => {
-    stopOutputRetention();
+    outputRetention?.stop();
     closing.abort();
     await adapters.models?.close();
   });
