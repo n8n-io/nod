@@ -1,4 +1,4 @@
-import type { TrustBecause } from '../shared/trust.ts';
+import type { TrustBecause, TrustRejection } from '../shared/trust.ts';
 import type { DecisionQuestion } from '../ports/decisions.ts';
 import type { OwnerInput } from './owner-instructions.ts';
 
@@ -99,14 +99,10 @@ const ownSettings = new Set([
   'NOD_bot_delete',
 ]);
 
-export type TrustBasisRejection =
-  | 'missing_source'
-  | 'invalid_source'
-  | 'out_of_range'
-  | 'not_authorizable'
-  | 'read_disallowed'
-  | 'source_unavailable'
-  | 'replacement_requires_message';
+export type TrustBasisRejection = Exclude<
+  TrustRejection,
+  'no_answer' | 'previous_instruction_unavailable'
+>;
 
 function isOpenAction(name: string, args: Record<string, unknown>) {
   const command = args.command;

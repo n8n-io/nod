@@ -12,7 +12,7 @@ import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { prefetchPageData } from './hooks/use-page-data';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
-import { Button, Notice } from './components/controls';
+import { Button, Notice } from './ui/controls';
 import { SetupProgress } from './components/setup-progress';
 import { ServerAccess } from './components/server-access';
 import { ChromeActivityBanner } from './components/chrome-activity-banner';
@@ -61,9 +61,7 @@ const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.P
 const Onboarding = lazy(() => import('./pages/onboarding/entry'));
 const AccountSettings = lazy(() => import('./pages/settings'));
 const SurveyCard = lazy(() =>
-  Promise.all([import('./components/survey-card'), import('./components/survey-card.css')]).then(
-    ([m]) => ({ default: m.SurveyCard }),
-  ),
+  import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
 );
 
 function replayingOnboarding(path: string) {
@@ -324,6 +322,7 @@ function AuthenticatedApp({
     teamBotsNotified: session.settings!.teamBotsNotified,
     teamBotsDismissed: session.settings!.teamBotsDismissed,
     botsIntroSeen: session.settings!.botsIntroSeen,
+    toolOutputRetentionDays: session.settings!.toolOutputRetentionDays ?? 0,
     saving,
     onSettings: openSettings,
     onTheme: (theme) => onAccountUpdate({ theme }),
@@ -332,6 +331,8 @@ function AuthenticatedApp({
     onTeamBotsNotify: () => onAccountUpdate({ teamBotsNotified: true }),
     onTeamBotsDismiss: () => onAccountUpdate({ teamBotsDismissed: true }),
     onBotsIntroSeen: () => onAccountUpdate({ botsIntroSeen: true }),
+    onToolOutputRetention: (toolOutputRetentionDays) =>
+      onAccountUpdate({ toolOutputRetentionDays }),
   };
   const allowed = path !== '/browser' || session.capabilities.developer;
   const payment = /^\/payments\/([^/]+)\/?$/.exec(path);

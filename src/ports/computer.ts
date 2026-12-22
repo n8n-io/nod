@@ -243,5 +243,9 @@ export interface Workspace {
     bot?: { id: string; uid: number };
   }): WorkspaceSession;
   retireBot?(threadId: string, bot: { id: string; uid: number }): Promise<void>;
+  pruneToolOutputs?(
+    maxAgeMs: number | (() => Promise<number> | number),
+    options?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+  ): Promise<number>;
   dispose(): void | Promise<void>;
 }

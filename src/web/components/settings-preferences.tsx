@@ -4,14 +4,14 @@ import type { ModelsResponse } from '../../shared/models';
 import type { HourCycle } from '../../shared/contracts';
 import type { AccountControls } from './account-menu';
 import type { useDesktopSettings } from './desktop-settings';
-import { Minus, Monitor, Moon, Plus, Sun } from './icons';
-import { Switch } from './check-controls';
-import { Button, Loading, Notice, Toggle, ToggleGroup } from './ui';
-import { SearchPicker } from './search-picker';
-import { TimeZonePicker } from './time-zone-picker';
-import { TimePicker } from './time-picker';
+import { Minus, Monitor, Moon, Plus, Sun } from '../ui/icons';
+import { Switch } from '../ui/check-controls';
+import { Button, Loading, Notice, Toggle, ToggleGroup } from '../ui/ui';
+import { SearchPicker } from '../ui/search-picker';
+import { TimeZonePicker } from '../ui/time-zone-picker';
+import { TimePicker } from '../ui/time-picker';
 import { useSettingsDraft } from './settings-drafts';
-import { SettingRow } from './setting-row';
+import { SettingRow } from '../ui/setting-row';
 import { usePageData } from '../hooks/use-page-data';
 import { errorMessage } from '../lib/api';
 import {
@@ -504,21 +504,20 @@ export function QuietHours() {
     <>
       <section className="account-region">
         <SettingRow
-          label="Automatic preparation"
-          labelId={`${id}-preparation`}
-          description="Prepare useful work from app changes. Spends from a $5 monthly allowance by default. Change it in Usage. Turning this off also pauses automatic email checks."
+          label="Proactive work"
+          labelId={`${id}-proactive`}
+          description="Nod checks your email and apps for changes and prepares useful work before you ask. It has its own monthly limit, $5 by default, which you can change in Usage. Turning this off also pauses automatic email checks."
         >
           <Switch
             checked={!draft.proactivePaused}
-            aria-labelledby={`${id}-preparation`}
+            aria-labelledby={`${id}-proactive`}
             onCheckedChange={(enabled) => change({ proactivePaused: !enabled })}
           />
         </SettingRow>
         {!draft.proactivePaused && unpriced && (
           <Notice kind="info">
-            {unpriced} has no price, so automatic preparation can't stay within its allowance and
-            doesn't run. In Models, choose a priced model or set a price for an OpenAI-compatible
-            connection.
+            {unpriced} has no price, so proactive work can't stay within its limit and doesn't run.
+            In Models, choose a priced model or set a price for an OpenAI-compatible connection.
           </Notice>
         )}
       </section>
@@ -526,7 +525,7 @@ export function QuietHours() {
         <SettingRow
           label="Quiet hours"
           labelId={`${id}-heading`}
-          description="Pause routine preparation and notifications during these hours."
+          description="Pause routine proactive work and notifications during these hours."
         >
           <Switch
             checked={draft.quietHoursEnabled}

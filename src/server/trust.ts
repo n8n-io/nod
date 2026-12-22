@@ -23,8 +23,57 @@ import {
 } from './owner-instructions.ts';
 
 import { createTrustReview } from './trust-review.ts';
+import { recordedTitle } from './action-presentation.ts';
+import { shorten } from '../shared/text.ts';
+import { spendingLimitReached } from './ledger.ts';
+import {
+  trustErrorClasses,
+  trustFailureCodes,
+  type AskReason,
+  type TrustCheck,
+  type TrustErrorClass,
+  type TrustFailureCode,
+} from '../shared/trust.ts';
 
-export type TrustReason = 'background' | 'schedule' | 'unrequested' | 'rule';
+export type TrustReason = AskReason;
+
+export const askReasonVersion = 2;
+
+export function askedBecause(verdict: { reason: TrustReason; trustCheck?: TrustCheck }) {
+  return {
+    reason: verdict.reason,
+    reasonVersion: askReasonVersion,
+    ...(verdict.trustCheck ? { trustCheck: verdict.trustCheck } : {}),
+  };
+}
+
+function checkFailure(error: unknown): TrustCheck {
+  const value = Object(error) as {
+    name?: unknown;
+    message?: unknown;
+    code?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    providerStatus?: unknown;
+  };
+  const errorClass =
+    [value.name, value.constructor?.name].find(
+      (name): name is TrustErrorClass =>
+        name !== 'Error' && trustErrorClasses.includes(name as TrustErrorClass),
+    ) ?? 'Error';
+  const status = value.status ?? value.statusCode ?? value.providerStatus;
+  const code =
+    value.message === spendingLimitReached
+      ? 'spending_limit'
+      : trustFailureCodes.find((code): code is TrustFailureCode => code === value.code);
+  return {
+    errorClass,
+    ...(typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599
+      ? { status }
+      : {}),
+    ...(code ? { code } : {}),
+  };
+}
 
 const checkInstructions = `You decide whether an AI assistant may run one action for its user now. Reply with only JSON. For a read or private preparation, such as listing, searching, fetching or drafting, reply {"run": true, "source": "read"} unless the user's words or rules explicitly forbid that read or ask to be asked first; a broader query window, folder scope or page size used to gather information is still a read unless the user explicitly restricted it. For any other action reply {"run": true, "source": "..."} or {"run": false}: check every material constraint the user set, such as an amount, date, time, recipient, account or condition, before deciding run, and give source only when run is true.
 Any other action runs only when the user asked for it, or for an outcome it is a step of, on the target they named. A request covers every step its outcome needs there, however many calls that takes, such as each batch of a move or each file of a rename, and buying from a shop covers its basket, checkout and order there. It never covers another target or recipient, or an unrequested purchase, subscription, account, publication, deletion or settings change. A changed amount, date, recipient or condition is not covered; before excludes its endpoint and by includes it. Compare meaning across languages. Later user words change earlier ones: a request to be asked first is met once the user agrees to the action, and a later restriction removes earlier permission. Values the assistant looked up, such as a draft or record ID, are fine because you are not shown those records, but a payment that cannot be compared with the user's explicit limit does not run.
@@ -76,6 +125,7 @@ export function createTrust(options: {
     | {
         confirm: true;
         reason: TrustReason;
+        trustCheck?: TrustCheck;
         chatRevision?: string;
         instructionChange?: InstructionChange;
         instructionRevision: InstructionRevision;
@@ -249,12 +299,12 @@ export function createTrust(options: {
       ...(words.scheduledInstructions || change ? [ownerInstructionPolicy] : []),
       ...(rules || 'currentRules' in args ? [rulesInstructions] : []),
     ].join('\n');
-    let failed = false;
+    let failure: { error: unknown } | undefined;
     const answer = replacementNeedsApproval
       ? { run: false }
       : await review(instructions, input, signal, undefined, trustResponseSchema(sources)).catch(
           (error: unknown) => {
-            failed = true;
+            failure = { error };
             if (!signal?.aborted) logFailure('trust_check_failed', error);
             return undefined;
           },
@@ -291,7 +341,7 @@ export function createTrust(options: {
         }
       : {};
     const verdict = (answer as { run?: unknown } | undefined)?.run;
-    if (!basis && !failed && verdict !== false)
+    if (!basis && !failure && verdict !== false)
       logFailure('trust_check_unusable', {
         name: 'TrustCheckUnusable',
         code:
@@ -324,24 +374,53 @@ export function createTrust(options: {
     }
     if (
       (['schedule', 'event'].includes(origin.source) || origin.scheduledResume) &&
-      (answer as { run?: unknown } | undefined)?.run !== false
-    )
+      verdict !== false
+    ) {
+      const blocked = `"${recordedTitle(action)}" (${action})`;
+      if (replacesInstruction && verdict === true && !sources.length)
+        throw new Error(
+          `The trust check couldn't allow ${blocked}: only the owner's own chat message can set or replace a schedule's instruction. It didn't run and the owner wasn't asked. Nothing was sent or changed. To change it, the owner sends Nod a new chat message; a reply to this scheduled run doesn't count.`,
+        );
+      const failed = failure?.error as { message?: unknown; code?: unknown; status?: unknown };
+      const details = [
+        typeof failed?.code === 'string' && /^[\w-]{1,60}$/.test(failed.code)
+          ? failed.code
+          : undefined,
+        Number.isInteger(failed?.status) ? `HTTP ${failed.status}` : undefined,
+      ].filter(Boolean);
+      const cause = failure
+        ? `The review failed: ${shorten(String(failed?.message ?? failure.error), 400)}${details.length ? ` (${details.join(', ')})` : ''}`
+        : verdict === true
+          ? `The review allowed it but named no source that can allow it${evaluated.reason ? ` (${evaluated.reason})` : ''}.`
+          : 'The review gave no usable answer.';
       throw new Error(
-        "The trust check couldn't decide this action, so it didn't run and the owner wasn't asked. Nothing was sent or changed.",
+        `The trust check couldn't decide ${blocked}, so it didn't run and the owner wasn't asked. Nothing was sent or changed. ${cause}`,
       );
-    return {
-      confirm: true,
-      ...revision,
-      ...instructionChange,
-      reason:
-        rules && (answer as { rule?: unknown } | undefined)?.rule === true
-          ? 'rule'
-          : origin.source === 'event'
-            ? 'background'
-            : origin.source === 'schedule'
-              ? 'schedule'
-              : 'unrequested',
-    };
+    }
+    const asked: { reason: TrustReason; trustCheck?: TrustCheck } =
+      rules && (answer as { rule?: unknown } | undefined)?.rule === true
+        ? { reason: 'rule' }
+        : origin.source === 'event'
+          ? { reason: 'background' }
+          : origin.source === 'schedule'
+            ? { reason: 'schedule' }
+            : failure
+              ? { reason: 'check_failed', trustCheck: checkFailure(failure.error) }
+              : replacementNeedsApproval
+                ? {
+                    reason: 'answer_rejected',
+                    trustCheck: { rejection: 'previous_instruction_unavailable' },
+                  }
+                : verdict !== false
+                  ? {
+                      reason: 'answer_rejected',
+                      trustCheck: {
+                        rejection:
+                          verdict === true ? (evaluated.reason ?? 'invalid_source') : 'no_answer',
+                      },
+                    }
+                  : { reason: 'unrequested' };
+    return { confirm: true, ...revision, ...instructionChange, ...asked };
   }
 
   async function inNod(turn: TurnRef) {

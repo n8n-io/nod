@@ -1,10 +1,45 @@
 import './page.css';
 import '../components/action-card.css';
 import '../components/bots.css';
+import '../components/desktop-update-toast.css';
 import '../components/integration-card.css';
 import '../components/account-settings.css';
-import '../components/time-picker.css';
+import '../ui/time-picker.css';
 import '../pages/chat.css';
+import '../components/answer-choices.css';
+import '../components/artifact-drawer.css';
+import '../components/bot-avatar.css';
+import '../components/bot-mentions.css';
+import '../components/bot-settings.css';
+import '../components/bot-work.css';
+import '../components/brand.css';
+import '../components/bug-report-card.css';
+import '../components/chat-search.css';
+import '../components/chat-tools.css';
+import '../components/choice.css';
+import '../components/clay-avatar-dialog.css';
+import '../components/composer.css';
+import '../components/desktop-update-button.css';
+import '../components/feedback-diagnostics.css';
+import '../components/feedback-discovery.css';
+import '../components/inline-name.css';
+import '../components/live-line.css';
+import '../components/media-players.css';
+import '../components/meet-nods.css';
+import '../components/message-actions.css';
+import '../components/message-link-tooltip.css';
+import '../components/message-presentation.css';
+import '../components/message.css';
+import '../components/model-choices.css';
+import '../components/recording-seek.css';
+import '../components/schedule-ideas.css';
+import '../components/service-logo.css';
+import '../components/sidebar.css';
+import '../components/task-mark.css';
+import '../components/task-stack.css';
+import '../components/voice-recorder.css';
+import '../components/work-dialog.css';
+import '../pages/tasks.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import {
@@ -26,22 +61,21 @@ import {
   Skeleton,
   Toggle,
   ToggleGroup,
-} from '../components/ui';
-import { Checkbox, Switch } from '../components/check-controls';
-import Select from '../components/select';
-import { Tabs } from '../components/tabs';
-import { Tooltip } from '../components/tooltip';
-import { ActionMenu, ActionMenuItem } from '../components/action-menu';
-import { SearchPicker } from '../components/search-picker';
-import { TimePicker } from '../components/time-picker';
+} from '../ui/ui';
+import { Checkbox, Switch } from '../ui/check-controls';
+import Select from '../ui/select';
+import { Tabs } from '../ui/tabs';
+import { Tooltip } from '../ui/tooltip';
+import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
+import { SearchPicker } from '../ui/search-picker';
+import { TimePicker } from '../ui/time-picker';
 import { InlineName } from '../components/inline-name';
-import { SettingRow } from '../components/setting-row';
-import { StatementValue } from '../components/statement-value';
+import { SettingRow } from '../ui/setting-row';
 import { ChoiceBadge } from '../components/choice';
 import { TaskMark } from '../components/task-mark';
 import { StatusIcon, statusLabels } from '../components/turn-status';
 import { BrandMark } from '../components/brand';
-import { NodGlyph } from '../components/motion';
+import { NodGlyph } from '../ui/motion';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { ActionCard } from '../components/action-card';
 import { IntegrationCard } from '../components/integration-card';
@@ -49,7 +83,8 @@ import { ConnectRow } from '../components/connect-row';
 import { ServiceLogo } from '../components/service-logo';
 import { FileGlyph } from '../components/attachment-glyph';
 import { SetupProgress } from '../components/setup-progress';
-import { Ellipsis, PenLine, Plus, Search, Settings, Trash2 } from '../components/common-icons';
+import { ArrowUp } from '../ui/core-icons';
+import { Ellipsis, PenLine, Plus, Search, Settings, Trash2 } from '../ui/common-icons';
 import { taskLabels } from '../../shared/task-status';
 import type { TaskStatus, TurnStatus } from '../../shared/contracts';
 
@@ -143,10 +178,11 @@ const sections = [
   ['tabs', 'Tabs'],
   ['toggles', 'ToggleGroup'],
   ['notices', 'Notice'],
+  ['desktop-toast', 'Desktop toast'],
   ['tooltips', 'Tooltip'],
   ['menus', 'ActionMenu'],
   ['dialogs', 'Dialog and AlertDialog'],
-  ['popovers', 'Popover and StatementValue'],
+  ['popovers', 'Popover'],
   ['pickers', 'SearchPicker'],
   ['time', 'TimePicker'],
   ['inline-name', 'InlineName'],
@@ -515,7 +551,6 @@ export function StyleGuide() {
   const [cities, setCities] = useState(['europe/berlin', 'asia/tokyo']);
   const [time, setTime] = useState('09:30');
   const [name, setName] = useState('Research helper');
-  const [period, setPeriod] = useState('every morning');
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
@@ -966,6 +1001,76 @@ export function StyleGuide() {
           </div>
         </Section>
 
+        <Section
+          id="desktop-toast"
+          title="Desktop update & notices"
+          source="desktop-update-toast.css · desktop-update-toast.tsx"
+        >
+          <Grid columns={2}>
+            <Cell label="Sidebar update button">
+              <div style={{ width: 236 }}>
+                <button type="button" className="bot-foot-update">
+                  <ArrowUp size={15} aria-hidden="true" />
+                  <span>Restart to update</span>
+                </button>
+              </div>
+            </Cell>
+            <Cell label="Update hover summary">
+              <div className="desktop-update-card" role="region" aria-label="Nod 1.4.0 changes">
+                <strong>Nod 1.4.0 is ready</strong>
+                <ul className="desktop-update-card-list">
+                  <li>Message Nod from your phone via WhatsApp or Telegram</li>
+                  <li>Remove a Nod from its Settings tab</li>
+                  <li>Schedules with incomplete instructions now pause.</li>
+                </ul>
+                <p className="desktop-update-card-foot">
+                  Click to restart now · <a href="#desktop-toast">Release notes</a>
+                </p>
+              </div>
+            </Cell>
+            <Cell label="Update failure">
+              <aside className="desktop-update-toast" role="status" aria-label="Nod update failure">
+                <span className="desktop-update-toast-icon" aria-hidden="true">
+                  <ArrowUp size={14} />
+                </span>
+                <div className="desktop-update-toast-content">
+                  <strong>Nod could not download the update</strong>
+                  <p role="alert">The download server returned 503 Service Unavailable.</p>
+                  <p>You can keep using Nod.</p>
+                  <div className="desktop-update-toast-actions">
+                    <Button type="button" size="sm">
+                      Try again
+                    </Button>
+                    <Button variant="outline" size="sm" render={<a href="#desktop-toast" />}>
+                      Download Nod
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm">
+                      Dismiss
+                    </Button>
+                  </div>
+                </div>
+              </aside>
+            </Cell>
+            <Cell label="Status notice (without icon)">
+              <aside
+                className="desktop-update-toast"
+                role="status"
+                aria-label="Your Chrome activity"
+              >
+                <div className="desktop-update-toast-content">
+                  <strong>Using your Chrome</strong>
+                  <p>docs.n8n.io · Default</p>
+                  <div className="desktop-update-toast-actions">
+                    <Button type="button" size="sm" variant="secondary">
+                      Stop
+                    </Button>
+                  </div>
+                </div>
+              </aside>
+            </Cell>
+          </Grid>
+        </Section>
+
         <Section id="tooltips" title="Tooltip" source="tooltip.tsx">
           <p className="gallery-note">Hover or focus each trigger.</p>
           <Grid>
@@ -1117,34 +1222,8 @@ export function StyleGuide() {
           </Grid>
         </Section>
 
-        <Section
-          id="popovers"
-          title="Popover and StatementValue"
-          source="ui.tsx · statement-value.tsx"
-        >
+        <Section id="popovers" title="Popover" source="ui.tsx">
           <Grid>
-            <Cell label="StatementValue" wide>
-              <p className="gallery-statement">
-                Check my inbox{' '}
-                <StatementValue text={period} label="When">
-                  {(close) =>
-                    ['every morning', 'every evening', 'on Fridays'].map((choice) => (
-                      <Button
-                        key={choice}
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setPeriod(choice);
-                          close();
-                        }}
-                      >
-                        {choice}
-                      </Button>
-                    ))
-                  }
-                </StatementValue>
-              </p>
-            </Cell>
             <Cell label="PopoverRoot + PopoverPositioner">
               <PopoverRoot>
                 <Popover.Trigger render={<Button variant="outline" size="sm" />}>
@@ -1266,6 +1345,15 @@ export function StyleGuide() {
         <Section id="setting-row" title="SettingRow" source="setting-row.tsx">
           <div className="gallery-stack">
             <SettingRow label="Label only" />
+            <SettingRow
+              compact
+              label="Compact"
+              description="Keeps a small control beside the text."
+            >
+              <Button variant="ghost" size="sm">
+                View
+              </Button>
+            </SettingRow>
             <SettingRow label="Sounds" description="Play a sound when Nod finishes work.">
               <Switch aria-label="Sounds" checked={switchOn} onCheckedChange={setSwitchOn} />
             </SettingRow>

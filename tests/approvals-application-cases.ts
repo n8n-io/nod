@@ -227,7 +227,7 @@ export const approvalCases = inParts(
     const readOnlySeenSchemas: Array<{ action: string; schema: Record<string, unknown> }> = [];
     let appOutage = false;
     let connectionWait: IntegrationBackoff | undefined;
-    let appRefusal: { status: 429 | 503; code?: string } | undefined;
+    let appRefusal: { status?: number; code?: string; reason?: string } | undefined;
     let scheduledReadRetryDelay = () => 150;
     let appSessions = 0;
     let unoffered: string | undefined;
@@ -412,6 +412,7 @@ export const approvalCases = inParts(
                   'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
                   'GMAIL_GET_DRAFT',
                   'GMAIL_UNCACHED_READ',
+                  'GMAIL_SCHEDULED_UNCACHED_READ',
                   'GMAIL_PARTIAL_SCHEMA_READ',
                   'GOOGLECALENDAR_EVENTS_GET',
                 ].includes(words.action?.name ?? '');
@@ -789,11 +790,12 @@ export const approvalCases = inParts(
               if (appRefusal)
                 throw Object.assign(
                   new Error(
-                    `${appRefusal.code ? `${appRefusal.code}, ` : ''}HTTP ${appRefusal.status}`,
+                    `${appRefusal.code ? `${appRefusal.code}, ` : ''}${appRefusal.status ? `HTTP ${appRefusal.status}` : 'Synthetic connection reset'}`,
                   ),
                   {
-                    status: appRefusal.status,
+                    ...(appRefusal.status ? { status: appRefusal.status } : {}),
                     ...(appRefusal.code ? { code: appRefusal.code } : {}),
+                    ...(appRefusal.reason ? { reason: appRefusal.reason } : {}),
                   },
                 );
               return toolSearch ? { tools: toolSearch, suggestions: [] } : search(...input);
@@ -805,11 +807,12 @@ export const approvalCases = inParts(
               if (appRefusal)
                 throw Object.assign(
                   new Error(
-                    `${appRefusal.code ? `${appRefusal.code}, ` : ''}HTTP ${appRefusal.status}`,
+                    `${appRefusal.code ? `${appRefusal.code}, ` : ''}${appRefusal.status ? `HTTP ${appRefusal.status}` : 'Synthetic connection reset'}`,
                   ),
                   {
-                    status: appRefusal.status,
+                    ...(appRefusal.status ? { status: appRefusal.status } : {}),
                     ...(appRefusal.code ? { code: appRefusal.code } : {}),
+                    ...(appRefusal.reason ? { reason: appRefusal.reason } : {}),
                   },
                 );
               if (appOutage) throw new Error('Synthetic provider outage.');
@@ -1731,6 +1734,7 @@ export const approvalCases = inParts(
               { label: 'Subject', value: 'Synthetic invoices' },
             ],
             body: 'Synthetic forwarded content.',
+            reason: 'unrequested',
           });
           const click = (approvalId: string) =>
             request('POST', '/api/messages', {
@@ -2679,9 +2683,11 @@ export const approvalCases = inParts(
         async (t) => {
           const schedule = await reminder({ prompt: 'Synthetic automatic parent' });
           const priorDelay = scheduledReadRetryDelay;
+          const priorToolSearch = toolSearch;
           scheduledReadRetryDelay = () => 30;
           appResult = { id: 'synthetic-draft', message: { id: 'synthetic-message' } };
           readOnlyActions.add('GMAIL_GET_DRAFT');
+          readOnlyActions.add('GMAIL_SCHEDULED_UNCACHED_READ');
           try {
             const started = await request('POST', `/api/schedules/${schedule.id}/run`, {
               requestId: randomUUID(),
@@ -2752,24 +2758,178 @@ export const approvalCases = inParts(
               },
             );
 
-            await t.test('a 503 without a connection-service code is not retried', async () => {
-              appRefusal = { status: 503 };
+            await t.test(
+              'an uncoded app failure without a cached schema fails closed and does not retry',
+              async () => {
+                appRefusal = { status: 502 };
+                const before = executedApps.filter(
+                  (value) => value === 'GMAIL_SCHEDULED_UNCACHED_READ',
+                ).length;
+                const prompt = `Synthetic scheduled uncoded uncached ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_SCHEDULED_UNCACHED_READ',
+                  args: { draft_id: 'synthetic-draft' },
+                });
+                try {
+                  const turn = await enqueueTurn(prompt, {
+                    source: 'task',
+                    parentTurnId: parent,
+                    background: true,
+                  });
+                  await waitFor(turn, 'failed');
+                  await delay(100);
+                  assert.equal(
+                    executedApps.filter((value) => value === 'GMAIL_SCHEDULED_UNCACHED_READ')
+                      .length,
+                    before + 1,
+                  );
+                } finally {
+                  appRefusal = undefined;
+                }
+              },
+            );
+
+            toolSearch = {
+              GMAIL_GET_DRAFT: {
+                description: 'Read one Gmail draft by ID.',
+                inputSchema: { type: 'object', properties: { draft_id: { type: 'string' } } },
+              },
+            };
+            const primeScheduledPrompt = `Synthetic scheduled prime schema ${randomUUID()}`;
+            plans.set(primeScheduledPrompt, {
+              tool: 'apps',
+              action: 'SEARCH_TOOLS',
+              args: { query: 'GMAIL_GET_DRAFT' },
+            });
+            const primeScheduledTurn = await enqueueTurn(primeScheduledPrompt, {
+              source: 'task',
+              parentTurnId: parent,
+              background: true,
+            });
+            await waitFor(primeScheduledTurn, 'succeeded');
+            toolSearch = undefined;
+
+            await t.test(
+              'an app 429, 5xx or connection reset without a connection-service code retries once',
+              async () => {
+                try {
+                  for (const refusal of [
+                    { status: 429 },
+                    { status: 502 },
+                    { status: 503 },
+                    { reason: 'unavailable' },
+                  ]) {
+                    appRefusal = refusal;
+                    const before = executedApps.length;
+                    const prompt = `Synthetic retry uncoded refusal ${randomUUID()}`;
+                    plans.set(prompt, {
+                      tool: 'apps',
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    });
+                    const turn = await enqueueTurn(prompt, {
+                      source: 'task',
+                      parentTurnId: parent,
+                      background: true,
+                    });
+                    for (
+                      let attempt = 0;
+                      attempt < 300 && executedApps.length === before;
+                      attempt++
+                    )
+                      await delay(10);
+                    assert.equal(executedApps.length, before + 1, JSON.stringify(refusal));
+                    appRefusal = undefined;
+                    await waitFor(turn, 'succeeded');
+                    assert.equal(executedApps.length, before + 2, JSON.stringify(refusal));
+                  }
+                } finally {
+                  appRefusal = undefined;
+                }
+              },
+            );
+
+            await t.test(
+              'an unresolved app 502 or connection reset fails the scheduled run after one retry',
+              async () => {
+                try {
+                  for (const refusal of [{ status: 502 }, { reason: 'unavailable' }]) {
+                    appRefusal = refusal;
+                    const before = executedApps.length;
+                    const prompt = `Synthetic retry unresolved transient ${randomUUID()}`;
+                    plans.set(prompt, {
+                      tool: 'apps',
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    });
+                    const turn = await enqueueTurn(prompt, {
+                      source: 'task',
+                      parentTurnId: parent,
+                      background: true,
+                    });
+                    await waitFor(turn, 'failed');
+                    assert.equal(executedApps.length, before + 2, JSON.stringify(refusal));
+                  }
+                } finally {
+                  appRefusal = undefined;
+                }
+              },
+            );
+
+            await t.test(
+              'a refusal without a connection-service code is not retried while the connection service is paused',
+              async () => {
+                appRefusal = { status: 503 };
+                scheduledReadRetryDelay = () => 300;
+                const before = executedApps.length;
+                const prompt = `Synthetic retry uncoded paused ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_GET_DRAFT',
+                  args: { draft_id: 'synthetic-draft' },
+                });
+                try {
+                  const turn = await enqueueTurn(prompt, {
+                    source: 'task',
+                    parentTurnId: parent,
+                    background: true,
+                  });
+                  for (let attempt = 0; attempt < 300 && executedApps.length === before; attempt++)
+                    await delay(10);
+                  connectionWait = { until: Date.now() + 120_000, status: 503 };
+                  await waitFor(turn, 'failed');
+                  await delay(100);
+                  assert.equal(executedApps.length, before + 1);
+                } finally {
+                  scheduledReadRetryDelay = () => 30;
+                  connectionWait = undefined;
+                  appRefusal = undefined;
+                }
+              },
+            );
+
+            await t.test('an app 400 is not retried', async () => {
+              appRefusal = { status: 400 };
               const before = executedApps.length;
-              const prompt = `Synthetic retry uncoded refusal ${randomUUID()}`;
+              const prompt = `Synthetic retry invalid request ${randomUUID()}`;
               plans.set(prompt, {
                 tool: 'apps',
                 action: 'GMAIL_GET_DRAFT',
                 args: { draft_id: 'synthetic-draft' },
               });
-              const turn = await enqueueTurn(prompt, {
-                source: 'task',
-                parentTurnId: parent,
-                background: true,
-              });
-              await waitFor(turn, 'failed');
-              await delay(100);
-              assert.equal(executedApps.length, before + 1);
-              appRefusal = undefined;
+              try {
+                const turn = await enqueueTurn(prompt, {
+                  source: 'task',
+                  parentTurnId: parent,
+                  background: true,
+                });
+                await waitFor(turn, 'succeeded|failed');
+                await delay(100);
+                assert.equal(executedApps.length, before + 1);
+              } finally {
+                appRefusal = undefined;
+              }
             });
 
             await t.test(
@@ -2932,6 +3092,7 @@ export const approvalCases = inParts(
             });
           } finally {
             scheduledReadRetryDelay = priorDelay;
+            toolSearch = priorToolSearch;
             appRefusal = undefined;
             appResult = undefined;
             readOnlyActions.clear();
@@ -2941,7 +3102,7 @@ export const approvalCases = inParts(
       );
 
       await inPart(
-        'an owner read-only app lookup gets at most one retry on uncoded 429/503 only with a cached schema and never retries writes, approvals, tasks, backoff, uploads, streamed replies, or after Stop',
+        'an owner read-only app lookup gets at most one retry on an uncoded 429, 5xx or connection failure only with a cached schema and never retries writes, approvals, tasks, backoff, uploads, streamed replies, or after Stop',
         async (t) => {
           const priorDelay = scheduledReadRetryDelay;
           const priorToolSearch = toolSearch;
@@ -3081,6 +3242,38 @@ export const approvalCases = inParts(
                 await delay(100);
                 assert.equal(executedApps.length, before + 2);
                 appRefusal = undefined;
+              },
+            );
+
+            await t.test(
+              'an uncoded 502 or connection reset retries once and a 404 is not retried',
+              async () => {
+                try {
+                  for (const [refusal, executions] of [
+                    [{ status: 502 }, 2],
+                    [{ reason: 'unavailable' }, 2],
+                    [{ status: 404 }, 1],
+                  ] as const) {
+                    appRefusal = refusal;
+                    const before = executedApps.length;
+                    const prompt = `Synthetic owner retry transient ${randomUUID()}`;
+                    plans.set(prompt, {
+                      tool: 'apps',
+                      action: 'GMAIL_GET_DRAFT',
+                      args: { draft_id: 'synthetic-draft' },
+                    });
+                    const response = await request('POST', '/api/messages', { text: prompt });
+                    assert.equal(response.statusCode, 200, response.body);
+                    const turn = response.json().turnId as string;
+                    ids.push(response.json().threadId as string);
+                    await waitFor(turn, 'succeeded|failed');
+                    await delay(100);
+                    assert.equal(executedApps.length, before + executions, JSON.stringify(refusal));
+                    appRefusal = undefined;
+                  }
+                } finally {
+                  appRefusal = undefined;
+                }
               },
             );
 
@@ -7766,6 +7959,43 @@ export const approvalCases = inParts(
               } finally {
                 unoffered = undefined;
               }
+            },
+          );
+          await t.test(
+            'a lower-case Calendar action name runs through the trust check as the connected action',
+            async () => {
+              const checked = calendarTrust.length;
+              const { turn: id, approval: card } = await submit('googlecalendar_events_get', {
+                connectionId,
+                calendar_id: 'primary',
+                event_id: event.id,
+              });
+              assert.equal(card, undefined);
+              assert.equal(await failure(id), null);
+              assert.deepEqual(
+                calls.map((call) => call.action),
+                ['GOOGLECALENDAR_EVENTS_GET'],
+              );
+              assert.ok(
+                calendarTrust
+                  .slice(checked)
+                  .some((input) => input.action?.name === 'GOOGLECALENDAR_EVENTS_GET'),
+              );
+              assert.equal(
+                (
+                  await pool.query('SELECT basis FROM app_actions WHERE turn_id=$1 AND action=$2', [
+                    id,
+                    'GOOGLECALENDAR_EVENTS_GET',
+                  ])
+                ).rows[0]?.basis.kind,
+                'read',
+              );
+              calls.length = 0;
+              const { turn: unknown } = await submit('unconnectedservice_list_events', {
+                connectionId,
+              });
+              assert.match(await failure(unknown), /exact name SEARCH_TOOLS returned/);
+              assert.equal(calls.length, 0);
             },
           );
           const before = calendarWording.length;

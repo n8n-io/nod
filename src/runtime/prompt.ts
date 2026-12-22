@@ -34,6 +34,8 @@ const authority =
 const evidence =
   'Trace each fact to owner words, records or code you read. Use only what a source states. Assistant claims prove nothing. Check material claims against sources and laws against official text from tools. Read again to verify current or unchanged facts. Keep assumptions conditional. Unchecked areas, partial or empty samples and failed reads leave gaps. Calculate, convert times and filter in code. Count only full matches. Never invent content, capabilities, links, owner facts, opinions or actions.';
 const parallelReads = 'Run independent reads in parallel. Use direct calls for small lookups.';
+const crossChannelPrecheckGuide =
+  'Before asking the owner or proposing an external send, share, schedule change or commitment, run parallel read-only checks across relevant connected personal sources (notes/Notion/Docs/Drive, mail, messages/Slack, calendar) for the people, dates, IDs and topics in the request. Prefer the newest verified update across channels over older messages or calendar entries. Actively check for and surface privacy, custody, confidentiality or do-not-share restrictions from notes, mail, messages or memory before acting—never share restricted details or assume silence means permission.';
 const listProcessing =
   'Use codemode for dependent reads and lists. Check fields and follow cursors. A missing field does not mean an empty list. Keep pages in variables. Use store/load for small values. Return only matches, counts and evidence. Codemode has no Intl.';
 const delegation =
@@ -114,6 +116,7 @@ export function systemPrompt(
     '# Work',
     evidence,
     parallelReads,
+    !compact ? crossChannelPrecheckGuide : undefined,
     compact ? undefined : listProcessing,
     delegation,
     actionGuide,
@@ -127,7 +130,7 @@ export function systemPrompt(
       ? undefined
       : 'Read and verify matching learned skills first. Unless savingEnabled is false, quietly save verified steps, options and checks with skills save when asked or before final delivery after multiple steps, a workaround or correction. Patch incorrect skills. Skip existing coverage.',
     'Load nod_browser via nod_tool_search. Prefer browser_run for multiple steps. Search legs separately for missing stopovers. Check saved login metadata first. Inspect before submission. Never submit private forms twice. After three CAPTCHA attempts or on block, rate limit or lockout use browser handoff, never a /browser link. If fetch_content fails or is incomplete for a named URL, try that page in the browser first. For failed public reads try fetch_content, web_search or other public sources. Never probe private endpoints or substitute sellers or sold-out items.',
-    `The Linux workspace and browser are separate from the owner's device. ${workspace.instructions} Deliver checked files with share_file. Link only these Nod paths with clear labels: ${Object.keys(appPages).join(', ')}.`,
+    `Nod's Linux workspace and browser run in isolated containers alongside Nod, separate from the owner's host OS and files. ${workspace.instructions} Deliver checked files with share_file. Link only these Nod paths with clear labels: ${Object.keys(appPages).join(', ')}.`,
     '',
     '# Context',
     `${compact ? 'Load memory via nod_tool_search.' : 'Call memory directly.'} Use memory_learn silently on the first step for lasting owner facts or preferences. Never save task details. Sensitive facts need opt-in or an explicit save request. Confirm explicit memory requests. For context alone use react_to_message once without a recap or second reply. Check memory and history before asking. Preserve existing rules in notification_preferences_update.`,
@@ -146,9 +149,9 @@ export function systemPrompt(
 
 function channelAvailability(context: RuntimeContext) {
   if (context.runtimeHost === 'desktop')
-    return 'Runtime availability: This assistant runs inside the local desktop app. Telegram and WhatsApp can reply only while Nod is running on an awake, online computer and the channel is connected. Closing the window keeps Nod running; quitting the app or sleeping the computer stops live replies. Messages sent while stopped may be delivered after Nod restarts, but do not promise that they will be processed; ask the owner to resend if no reply appears after reconnecting.';
+    return "Runtime availability: Nod runs locally on the owner's computer inside the desktop app, not in the cloud. Its Linux workspace and browser run in isolated local containers on this computer, separate from the owner's host OS and files (so bash commands run in that local container, not directly on the host). Telegram and WhatsApp can reply only while Nod is running on an awake, online computer and the channel is connected. Closing the window keeps Nod running; quitting the app or sleeping the computer stops live replies. Messages sent while stopped may be delivered after Nod restarts, but do not promise that they will be processed; ask the owner to resend if no reply appears after reconnecting.";
   if (context.runtimeHost === 'server')
-    return 'Runtime availability: This assistant runs in a server process separate from a web or desktop client. Closing a client does not stop the server. Telegram and WhatsApp can reply while the server is running, online, and the channel is connected. Do not assume cloud hosting or continuous uptime.';
+    return "Runtime availability: Nod runs in a local or self-hosted server process separate from a web or desktop client—do not assume cloud hosting or continuous uptime. Its Linux workspace and browser run in isolated containers on the host running Nod's server, separate from the owner's device. Closing a client does not stop the server. Telegram and WhatsApp can reply while the server is running, online, and the channel is connected.";
   return '';
 }
 
@@ -226,8 +229,9 @@ export function prepareSentMemory(
       'shortened' in item && item.shortened
         ? history.find((message) => message.id === item.id && message.role === item.role)
         : undefined;
+    const stable = 'id' in item ? { ...item, updateCheck: undefined } : item;
     const version = createHash('sha256')
-      .update(JSON.stringify(source ? { ...item, text: source.text } : item))
+      .update(JSON.stringify(source ? { ...stable, text: source.text } : stable))
       .digest('base64url');
     if (previous?.get(id) === version) return false;
     versions.set(id, version);
@@ -363,37 +367,103 @@ function unanswered(context: RuntimeContext) {
   return `The user has not answered your last ${sent} update${sent > 1 ? 's' : ''}${ago}. That never suppresses a requested scheduled delivery.`;
 }
 
-function memoryForPrompt(brief: MemoryBrief, budget: number) {
+export function memoryForPrompt(brief: MemoryBrief, budget: number) {
   if (JSON.stringify(brief).length <= budget) return brief;
-  const result = {
+  const result: {
+    mode: MemoryBrief['mode'];
+    shortened: true;
+    facts: object[];
+    messages: object[];
+    searches: object[];
+    precheck?: NonNullable<MemoryBrief['precheck']>;
+  } = {
     mode: brief.mode,
     shortened: true,
-    facts: [] as object[],
-    messages: [] as object[],
-    searches: [] as object[],
+    facts: [],
+    messages: [],
+    searches: [],
   };
-  const keep = (target: object[], item: object) => {
+  const hasEvidence = brief.facts.length > 0 || brief.messages.length > 0;
+  const precheckReserve = brief.precheck ? Math.min(Math.floor(budget * 0.35), 400) : 0;
+  const evidenceLimit = hasEvidence ? Math.max(0, budget - precheckReserve) : budget;
+  const keep = (target: object[], item: object, limit: number) => {
     target.push(item);
-    if (JSON.stringify(result).length > budget) target.pop();
+    if (JSON.stringify(result).length > limit) {
+      target.pop();
+      return false;
+    }
+    return true;
   };
-  for (const note of brief.facts) {
-    keep(result.facts, {
-      path: note.path,
-      text: note.text,
-      status: note.status,
-      fact: note.fact,
-      sources: note.sources.map(({ id, at, chat }) => ({ id, at, ...(chat ? { chat } : {}) })),
-      ...(note.bot ? { bot: note.bot } : {}),
-    });
+  const factItems = brief.facts.map((note) => ({
+    path: note.path,
+    text: note.text,
+    status: note.status,
+    fact: note.fact,
+    sources: note.sources.map(({ id, at, chat }) => ({ id, at, ...(chat ? { chat } : {}) })),
+    ...(note.bot ? { bot: note.bot } : {}),
+  }));
+  const messageItems = brief.messages.map((message) => ({
+    ...message,
+    text: message.text.slice(0, 400),
+    shortened: message.shortened || message.text.length > 400,
+  }));
+  const keptFacts = new Set<number>();
+  for (let i = 0; i < factItems.length; i++) {
+    if (keep(result.facts, factItems[i], evidenceLimit)) keptFacts.add(i);
   }
-  for (const message of brief.messages) {
-    keep(result.messages, {
-      ...message,
-      text: message.text.slice(0, 400),
-      shortened: message.shortened || message.text.length > 400,
-    });
+  const keptMessages = new Set<number>();
+  for (let i = 0; i < messageItems.length; i++) {
+    if (keep(result.messages, messageItems[i], evidenceLimit)) keptMessages.add(i);
   }
-  for (const search of brief.searches) keep(result.searches, search);
+  const keptSearches = new Set<number>();
+  for (let i = 0; i < brief.searches.length; i++) {
+    if (keep(result.searches, brief.searches[i], evidenceLimit)) keptSearches.add(i);
+  }
+  if (brief.precheck) {
+    const candidate: NonNullable<MemoryBrief['precheck']> = {
+      channels: [],
+      entities: [],
+      checkFor: [],
+    };
+    result.precheck = candidate;
+    if (JSON.stringify(result).length > budget) {
+      delete result.precheck;
+    } else {
+      for (const ch of brief.precheck.channels) {
+        candidate.channels.push(ch.slice(0, 64));
+        if (JSON.stringify(result).length > budget) {
+          candidate.channels.pop();
+          continue;
+        }
+      }
+      for (const entity of brief.precheck.entities) {
+        candidate.entities.push(entity.slice(0, 64));
+        if (JSON.stringify(result).length > budget) {
+          candidate.entities.pop();
+          continue;
+        }
+      }
+      for (const item of brief.precheck.checkFor) {
+        candidate.checkFor.push(item);
+        if (JSON.stringify(result).length > budget) {
+          candidate.checkFor.pop();
+          continue;
+        }
+      }
+      if (!candidate.channels.length && !candidate.entities.length && !candidate.checkFor.length) {
+        delete result.precheck;
+      }
+    }
+  }
+  for (let i = 0; i < factItems.length; i++) {
+    if (!keptFacts.has(i)) keep(result.facts, factItems[i], budget);
+  }
+  for (let i = 0; i < messageItems.length; i++) {
+    if (!keptMessages.has(i)) keep(result.messages, messageItems[i], budget);
+  }
+  for (let i = 0; i < brief.searches.length; i++) {
+    if (!keptSearches.has(i)) keep(result.searches, brief.searches[i], budget);
+  }
   return result;
 }
 

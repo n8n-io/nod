@@ -11297,11 +11297,18 @@ test('the update notice shows failure recovery and keeps newer status after a la
     stdin: {
       contents: `import {createRoot} from 'react-dom/client';
         import {flushSync} from 'react-dom';
-        import {createElement} from 'react';
+        import {createElement, Fragment} from 'react';
         import {DesktopUpdateToast} from './src/web/components/desktop-update-toast';
-        export {flushSync};
+        import {DesktopUpdateButton, summarizeUpdateHighlights} from './src/web/components/desktop-update-button';
+        export {flushSync, summarizeUpdateHighlights};
         const root = createRoot(document.getElementById('root'));
-        export function mount() { flushSync(() => root.render(createElement(DesktopUpdateToast))); }
+        export function mount() {
+          flushSync(() =>
+            root.render(
+              createElement(Fragment, null, createElement(DesktopUpdateButton), createElement(DesktopUpdateToast)),
+            ),
+          );
+        }
         export function close() { flushSync(() => root.unmount()); }`,
       resolveDir: fileURLToPath(new URL('../..', import.meta.url)),
     },
@@ -11310,6 +11317,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
     globalName: 'updateNotice',
     write: false,
     jsx: 'automatic',
+    loader: { '.css': 'empty' },
   });
   const page = new JSDOM('<!doctype html><div id="root"></div>', {
     url: 'https://app.example.invalid',
@@ -11318,16 +11326,21 @@ test('the update notice shows failure recovery and keeps newer status after a la
   t.after(() => page.window.close());
   const initial = deferred();
   const retried = deferred();
+  const restarted = deferred();
   const retries = [];
   const dismissals = [];
   let downloads = 0;
-  let listener;
+  let restarts = 0;
+  const listeners = new Set();
+  const listener = (value) => {
+    for (const receive of listeners) receive(value);
+  };
   page.window.nodDesktop = {
     updateStatus: () => initial.promise,
     onUpdateStatus: (receive) => {
-      listener = receive;
+      listeners.add(receive);
       return () => {
-        listener = undefined;
+        listeners.delete(receive);
       };
     },
     retryUpdate: async (id) => {
@@ -11340,6 +11353,10 @@ test('the update notice shows failure recovery and keeps newer status after a la
     downloadUpdate: async () => {
       downloads++;
       return true;
+    },
+    restartUpdate: async () => {
+      restarts++;
+      await restarted.promise;
     },
   };
   page.window.eval(bundled.outputFiles[0].text);
@@ -11360,7 +11377,9 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
   view.flushSync(() => listener({ ...failed, checking: true }));
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
+  assert.equal(document.querySelector('aside button').disabled, true);
   view.flushSync(() => listener(failed));
+  assert.equal(document.querySelector('aside button').disabled, false);
   assert.equal(
     document.querySelector('a').href,
     'https://nod.n8n.io/docs/get-started/install-desktop/',
@@ -11373,25 +11392,43 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.deepEqual(retries, [1]);
   assert.equal(button('Please wait…').disabled, true);
   assert.equal(button('Dismiss').disabled, false);
+  view.flushSync(() => button('Dismiss').click());
   retried.reject(new Error('The update failure has changed. Check the update notice.'));
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.match(document.body.textContent, /failure has changed/);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
-  assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
+  assert.equal(document.querySelector('aside.desktop-update-toast'), null);
   assert.equal(document.body.textContent.includes('failure has changed'), false);
-  view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
-  assert.equal(document.body.textContent.includes('failure has changed'), false);
+  assert.equal(button('Restart to update').disabled, true);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, id: 2 } }));
   view.flushSync(() => button('Dismiss').click());
   assert.deepEqual(dismissals, [1, 2]);
-  view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
-  assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
-  view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
-  assert.match(document.body.textContent, /Nod 0.5.2 is ready/);
-  assert.equal(document.body.textContent.includes('failure has changed'), false);
+  view.flushSync(() =>
+    listener({
+      phase: 'ready',
+      checking: false,
+      readyVersion: '0.5.2',
+      readyHighlights:
+        '## Faster replies\n\nReplies stream sooner.\n\n## Also in this release\n\n- **Schedules** pause when incomplete.',
+    }),
+  );
+  assert.equal(document.querySelector('aside.desktop-update-toast'), null);
   assert.equal(button('Restart to update').disabled, false);
-  view.flushSync(() => button('Later').click());
-  assert.deepEqual(dismissals, [1, 2, '0.5.2']);
+  assert.deepEqual(
+    [
+      ...view.summarizeUpdateHighlights(
+        '## Faster replies\n\nReplies stream sooner.\n\n## Also in this release\n\n- **Schedules** pause when incomplete.',
+      ),
+    ],
+    ['Faster replies', 'Schedules pause when incomplete.'],
+  );
+  view.flushSync(() => button('Restart to update').click());
+  assert.equal(restarts, 1);
+  assert.equal(button('Restarting…').disabled, true);
+  restarted.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  view.flushSync(() => listener({ phase: 'idle', checking: false }));
+  assert.equal(document.querySelector('button.bot-foot-update'), null);
 });
 
 test('ready desktop updates share Later across engine windows and reopen for a new version', async (t) => {
@@ -11400,7 +11437,7 @@ test('ready desktop updates share Later across engine windows and reopen for a n
   const updater = {
     ready: undefined,
     async check() {
-      this.ready = { version };
+      this.ready = { version, highlights: '## Faster startup\n\nStarts quicker.' };
       return this.ready;
     },
     async restart() {
@@ -11424,6 +11461,7 @@ test('ready desktop updates share Later across engine windows and reopen for a n
   await f.checkUpdates(updater, false);
   assert.equal(f.notifications.length, 0);
   assert.equal(status(event).readyVersion, version);
+  assert.equal(status(event).readyHighlights, '## Faster startup\n\nStarts quicker.');
   assert.equal(status(event).checking, false);
   assert.ok(
     window.sent.some(
@@ -11826,17 +11864,18 @@ process.stdout.write(JSON.stringify(answer));
     platform: 'darwin',
     ...options,
   });
+  const allCalls = async () =>
+    (await readFile(log, 'utf8').catch(() => ''))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line).args.join(' '));
   return {
     helper,
     presence,
     events,
     clipboard: () => clipboard,
-    calls: async () =>
-      (await readFile(log, 'utf8').catch(() => ''))
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line).args.join(' '))
-        .filter((call) => !call.startsWith('list-windows')),
+    calls: async () => (await allCalls()).filter((call) => !call.startsWith('list-windows')),
+    windowCalls: async () => (await allCalls()).filter((call) => call.startsWith('list-windows')),
   };
 }
 
@@ -13089,8 +13128,9 @@ test('computer use reports macOS permissions and bounded details on window inven
     (error) => {
       assert.match(
         error.message,
-        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+        /^TIMEOUT: Global application window inventory did not stabilize/,
       );
+      assert.match(error.message, /Grant Screen Recording/);
       assert.match(error.message, /permissions: accessibility=granted, screen_recording=denied/);
       assert.match(
         error.message,
@@ -13110,7 +13150,7 @@ test('computer use reports macOS permissions and bounded details on window inven
     (error) => {
       assert.match(
         error.message,
-        /^TIMEOUT: Global application window inventory did not stabilize before deadline /,
+        /^TIMEOUT: Global application window inventory did not stabilize/,
       );
       assert.match(
         error.message,
@@ -13252,6 +13292,84 @@ test('computer use fails fast on macOS screenshot when Screen Recording is denie
       return true;
     },
   );
+});
+
+test('computer use gives a macOS single-window lookup the full read deadline and retries a screenshot once on an unstable window inventory', async (t) => {
+  const unstable = {
+    ok: false,
+    error: {
+      code: 'TIMEOUT',
+      message: 'Global application window inventory did not stabilize before deadline',
+      details: { kind: 'global_window_inventory_unstable', attempts: 0 },
+    },
+  };
+  const granted = {
+    ok: true,
+    data: {
+      permissions: {
+        accessibility: { state: 'granted' },
+        screen_recording: { state: 'granted' },
+      },
+      supported_surfaces: ['window', 'menubar'],
+    },
+  };
+  const preview = { op: 'screenshot', app: 'Preview', window: 'w-1', noSecureFocus: true };
+
+  const listed = await fakeDesktop(t, {
+    status: granted,
+    'list-windows': [{ ok: true, data: [{ id: 'w-1', pid: 7, title: 'Report.pdf' }] }],
+  });
+  await listed.helper.request({ op: 'windows', app: 'Preview', pid: 7 });
+  await listed.helper.request({ op: 'windows', app: 'Preview', pid: 7, read: true });
+  await listed.helper.request({ op: 'inspect', app: 'Preview', window: 'w-1', focus: true });
+  assert.deepEqual(
+    (await listed.windowCalls()).filter((call) => call.startsWith('list-windows --app')),
+    [
+      'list-windows --app Preview',
+      'list-windows --app Preview --timeout-ms 25000',
+      'list-windows --app Preview --timeout-ms 25000',
+    ],
+  );
+
+  const recovers = await fakeDesktop(t, {
+    status: granted,
+    screenshot: [unstable, { ok: true, data: {} }],
+  });
+  const captured = await recovers.helper.request(preview);
+  assert.equal(captured.image, Buffer.from('png').toString('base64'));
+  assert.deepEqual(
+    (await recovers.calls())
+      .filter((call) => call.startsWith('screenshot') || call.includes('--state focused'))
+      .map((call) => call.split(' ')[0]),
+    ['find', 'screenshot', 'find', 'screenshot'],
+  );
+
+  const secured = await fakeDesktop(t, {
+    status: granted,
+    screenshot: unstable,
+    'find --app Preview --window-id w-1 --state focused': [
+      { ok: true, data: { matches: [] } },
+      { ok: true, data: { matches: [{ role: 'textfield', states: ['secure', 'focused'] }] } },
+    ],
+  });
+  await assert.rejects(secured.helper.request(preview), /POLICY_DENIED/);
+  assert.equal((await secured.calls()).filter((call) => call.startsWith('screenshot')).length, 1);
+
+  const stays = await fakeDesktop(t, { status: granted, screenshot: unstable });
+  await assert.rejects(stays.helper.request(preview), (error) => {
+    assert.match(error.message, /^TIMEOUT: Global application window inventory did not stabilize/);
+    assert.match(error.message, /, twice/);
+    assert.match(error.message, /details: attempts=0/);
+    return true;
+  });
+  assert.equal((await stays.calls()).filter((call) => call.startsWith('screenshot')).length, 2);
+
+  const other = await fakeDesktop(t, {
+    status: granted,
+    screenshot: refused('WINDOW_NOT_FOUND', "Window 'w-1' was not found"),
+  });
+  await assert.rejects(other.helper.request(preview), /WINDOW_NOT_FOUND/);
+  assert.equal((await other.calls()).filter((call) => call.startsWith('screenshot')).length, 1);
 });
 
 test('computer use resolves macOS bundle_id for main executable only and handles pid reuse', async (t) => {

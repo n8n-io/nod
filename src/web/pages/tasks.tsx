@@ -14,7 +14,7 @@ import {
   LockKeyhole,
   MessageCircle,
   MessageSquare,
-} from '../components/icons';
+} from '../ui/icons';
 import type {
   Activity,
   Schedule,
@@ -28,7 +28,8 @@ import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/work
 import { pageDataCache } from '../lib/page-data-cache';
 import { api } from '../lib/api';
 import { NewPlan, PlanToast, ScheduleTask } from '../components/plan-controls';
-import { Button, Loading, Notice } from '../components/ui';
+import { TaskNeedsYou } from '../components/task-reply';
+import { Button, Loading, Notice } from '../ui/ui';
 import { MessageText } from '../components/message';
 import { focusMessage, botPath } from '../lib/bots';
 import { usePageData } from '../hooks/use-page-data';
@@ -39,6 +40,7 @@ import { post, errorMessage } from '../lib/api';
 import { ScheduleRow } from './schedule';
 import { ScheduleIdeas } from '../components/schedule-ideas';
 import { WorkModel } from '../components/model-choices';
+import './tasks.css';
 
 const icons = {
   queued: Clock,
@@ -137,7 +139,15 @@ function TaskCommands({ id }: { id: string }) {
   );
 }
 
-export function TaskCard({ task, open }: { task: Task; open?: boolean }) {
+export function TaskCard({
+  task,
+  open,
+  onAnswered,
+}: {
+  task: Task;
+  open?: boolean;
+  onAnswered?(): void;
+}) {
   const headingId = useId();
   const [toggled, setExpanded] = useState(false);
   const expanded = open || toggled;
@@ -222,10 +232,17 @@ export function TaskCard({ task, open }: { task: Task; open?: boolean }) {
                 await pageDataCache.refresh('/api/tasks', true);
               }}
             />
-            {task.status === 'needs_you' && task.question && (
-              <div className="task-preview-question">
-                <MessageText text={task.question} />
-              </div>
+            {task.status === 'needs_you' && (task.question || task.questionMessageId) && (
+              <TaskNeedsYou
+                task={task}
+                active={expanded}
+                onAnswered={onAnswered}
+                onStopTask={async () => {
+                  captureAnalytics('task_action', { action: 'stop' });
+                  await post(`/api/tasks/${task.id}/stop`);
+                  onAnswered?.();
+                }}
+              />
             )}
             {closed(task) && task.result && (
               <div className="task-preview-result">

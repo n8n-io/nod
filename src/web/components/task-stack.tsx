@@ -4,6 +4,7 @@ import { BotAvatar } from './bot-avatar';
 import { ArrowDown } from 'lucide-react';
 import { parseClayAvatar } from '../../shared/clay-avatar';
 import type { Task } from '../../shared/contracts';
+import './task-stack.css';
 
 const started = (task: Task) => task.status === 'queued' || task.status === 'working';
 
@@ -50,7 +51,9 @@ export function TaskChip({
   const action =
     delegated && task.status !== 'done'
       ? task.status === 'needs_you'
-        ? 'Open'
+        ? task.browserHandoff
+          ? 'Open'
+          : 'Reply'
         : 'Details'
       : inStack
         ? task.status === 'needs_you'
@@ -108,8 +111,14 @@ export function TaskChip({
       onBlur={() => link(null)}
       onClick={() => {
         link(null);
-        if (delegated && assigned && task.status === 'needs_you' && task.questionMessageId)
-          return focusMessage(task.questionMessageId, assigned.id);
+        if (delegated && assigned && task.status === 'needs_you' && task.questionMessageId) {
+          if (task.browserHandoff) return focusMessage(task.questionMessageId, assigned.id);
+          const opened = !window.dispatchEvent(
+            new CustomEvent('nod:open-task', { detail: { taskId: task.id }, cancelable: true }),
+          );
+          if (!opened) focusMessage(task.questionMessageId, assigned.id);
+          return;
+        }
         if (inStack || (delegated && task.status !== 'done')) {
           window.dispatchEvent(
             new CustomEvent('nod:open-task', { detail: { taskId: task.id }, cancelable: true }),

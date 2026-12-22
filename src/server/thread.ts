@@ -29,6 +29,7 @@ import { cancelTurnOperations } from './turn-cancellation.ts';
 import { modelFailureAdvice, modelFailureReason } from '../shared/model-quota.ts';
 import { appPages } from '../shared/app-links.ts';
 import { errorCode } from '../shared/error-code.ts';
+import { isQuietReply } from '../shared/quiet-reply.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -61,6 +62,7 @@ import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
 import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import { integrationResultSucceeded } from '../ports/integrations.ts';
 import {
   appConfirmation,
   ContextLimitError,
@@ -480,6 +482,19 @@ function httpError(message: string, statusCode = 409) {
 const turnStopped = () => httpError('This turn is no longer active.');
 const messageIdInUse = () =>
   httpError('This message ID is already in use. Send this as a new message.');
+const sameQuestionAnswer = (
+  left: QuestionAnswer | null | undefined,
+  right: QuestionAnswer | null | undefined,
+) => {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  if (Boolean(left.custom) !== Boolean(right.custom)) return false;
+  const leftIds = 'choiceIds' in left ? left.choiceIds : undefined;
+  const rightIds = 'choiceIds' in right ? right.choiceIds : undefined;
+  if (!leftIds && !rightIds) return true;
+  if (!leftIds || !rightIds || leftIds.length !== rightIds.length) return false;
+  return leftIds.every((id, index) => id === rightIds[index]);
+};
 
 export async function withTurnLock<T>(
   turn: string | { turnId: string; signal: AbortSignal; fenceToken?: number },
@@ -1056,8 +1071,7 @@ export async function submitUserMessage(
           previous.audio_caption !== (options.audioCaption ?? null) ||
           previous.reply_to_message_id !== (options.replyToMessageId ?? null) ||
           previous.reply_quote !== (options.replyQuote ?? null) ||
-          JSON.stringify(previous.question_answer) !==
-            JSON.stringify(options.questionAnswer ?? null) ||
+          !sameQuestionAnswer(previous.question_answer, options.questionAnswer) ||
           Boolean(previous.card_choice) !== Boolean(options.cardChoice) ||
           previous.approval_answer !== (options.approvalAnswer?.approved ?? null) ||
           (options.approvalAnswer && previous.approval_id !== options.approvalAnswer.approvalId) ||
@@ -1894,6 +1908,22 @@ async function scheduleRunNotice(
   });
 }
 
+async function tookOutsideAction(turnId: string, threadId: string) {
+  return Boolean(
+    (
+      await pool.query(
+        `${turnChainSql()} SELECT 1 FROM chain c JOIN turns x ON x.id=c.id AND x.owner_id=$2
+         WHERE x.outside_action_at IS NOT NULL
+           OR EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=$2 AND c.id IN (a.turn_id,a.execution_turn_id)
+             AND a.status IN ('executing','uncertain','completed'))
+           OR EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id=$2 AND t.turn_id=c.id)
+         LIMIT 1`,
+        [turnId, ownerId, threadId],
+      )
+    ).rowCount,
+  );
+}
+
 function failureText(error: unknown) {
   let text = error instanceof Error ? error.message || error.name : String(error);
   if (error instanceof ModelRequestError) text = modelFailureReason(text);
@@ -2226,7 +2256,7 @@ export async function sweepTurns({
   await reconcileQueuedTurns().catch((error) => logFailure('thread_drain_failed', error));
 }
 
-async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
+export async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
   return transaction(async (client) => {
     const thread = await lockThread(client);
     const { rows } = await client.query(
@@ -2743,6 +2773,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
     };
   const replies: Array<{ id: string; text: string; source: string }> = [];
+  const filed: Array<{ id: string; name: string }> = [];
   let replyCommitted = false;
   let taskStarted = false;
   let assignmentResult: string | undefined;
@@ -2847,6 +2878,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const created = new Map<string, Artifact>();
     const cleanup: Array<() => Promise<void>> = [];
     let rolledBack = false;
+    let posted: string | undefined;
     const assets = await fetchPresentationAssets(presentation);
     const references = replyFileReferences(text);
     const stagedFiles = new Map<
@@ -2943,12 +2975,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       if (spoken.trim()) replies.push({ id, text: spoken, source });
       if (plain && spoken.trim())
         plainReplies.push({ id, text: spoken, sourceMessageId: postedFor, handoff });
+      posted = id;
     } catch (error) {
       if (rolledBack) await Promise.allSettled(cleanup.map((remove) => remove()));
       throw error;
     }
     for (const [path, artifact] of created) published.set(path, artifact);
     refresh();
+    return posted!;
   };
   const shared: Artifact[] = [];
   try {
@@ -3172,25 +3206,27 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       publish = true,
       source?: Artifact['source'],
     ) => {
-      const artifact = await current(async (client) => {
+      const { artifact, messageId } = await current(async (client) => {
         const artifact = {
           ...(await artifacts.storeArtifact(Buffer.from(bytes), name, mimeType, threadId, client)),
           ...(source ? { source } : {}),
         };
-        if (publish)
-          await insertAssistantMessage(
-            client,
-            ref,
-            text,
-            [artifact],
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            dependencies.analytics,
-          );
-        return artifact;
+        const messageId = publish
+          ? await insertAssistantMessage(
+              client,
+              ref,
+              text,
+              [artifact],
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              dependencies.analytics,
+            )
+          : undefined;
+        return { artifact, messageId };
       });
+      if (messageId && !source) filed.push({ id: messageId, name });
       if (publish) replyCommitted = true;
       refresh();
       return artifact;
@@ -3252,7 +3288,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               ).rowCount,
             )));
     if (routeError) throw routeError;
-    const result = await dependencies.runTurn({
+    const ran = await dependencies.runTurn({
       threadId,
       turnId,
       sessionId: turn.session_id,
@@ -3367,23 +3403,26 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             ),
           }
         : {}),
-      integration: fenced(async (action, args, callSignal?: AbortSignal, admit?, nested?) => {
-        const operation = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
-        operation.throwIfAborted();
-        const result = await dependencies.integration(ref, action, args, {
-          signal: operation,
-          admit,
-        });
-        operation.throwIfAborted();
-        if (result && typeof result === 'object' && appConfirmation in result) return result;
-        const saved = await saveIntegrationFiles(result, async (file) =>
-          workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
-        );
-        const value = await inline(action, saved.value, operation, nested);
-        return saved.images.length
-          ? { content: [{ type: 'text', text: JSON.stringify(value) }, ...saved.images] }
-          : value;
-      }),
+      integration: fenced(
+        async (action, args, callSignal?: AbortSignal, admit?, nested?, onReadResult?) => {
+          const operation = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
+          operation.throwIfAborted();
+          const result = await dependencies.integration(ref, action, args, {
+            signal: operation,
+            admit,
+          });
+          operation.throwIfAborted();
+          if (result && typeof result === 'object' && appConfirmation in result) return result;
+          onReadResult?.(integrationResultSucceeded(action, result));
+          const saved = await saveIntegrationFiles(result, async (file) =>
+            workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
+          );
+          const value = await inline(action, saved.value, operation, nested);
+          return saved.images.length
+            ? { content: [{ type: 'text', text: JSON.stringify(value) }, ...saved.images] }
+            : value;
+        },
+      ),
       manage: fenced((action, args, admit) =>
         dependencies.manage(ref, action, args, { sourceMessageId, signal, admit }),
       ),
@@ -3564,6 +3603,19 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       },
       publishBrowserFile: attachFile,
     });
+    const result: RuntimeResult =
+      ran.failure === 'no_message' && (await tookOutsideAction(turnId, threadId))
+        ? { status: 'succeeded' }
+        : ran;
+    if (
+      result.status === 'failed' &&
+      result.failure === 'no_message' &&
+      result.cause !== undefined &&
+      (result.cause instanceof ModelRequestError ||
+        (result.cause instanceof Error && result.cause.message === spendingLimitReached) ||
+        Boolean(offlineFailure(result.cause, selectedModel?.provider)))
+    )
+      throw result.cause;
     if (!['succeeded', 'failed', 'waiting_credentials', 'waiting_user'].includes(result.status))
       throw new Error('Invalid turn result.');
     if (taskContext && result.status === 'succeeded' && result.result)
@@ -3575,23 +3627,24 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       (assignmentResult || result.completed)
     )
       await post(assignmentResult || result.completed!, shared.splice(0));
-    const finishMessageId = replies.at(-1)?.id;
-    if (taskContext && result.completed)
-      await dependencies.settleTask?.(ref, result.completed, finishMessageId);
-    else if (taskContext && result.status === 'succeeded' && finishMessageId)
-      await dependencies.settleTask?.(ref, '', finishMessageId);
-    const opened =
-      !taskContext && result.status === 'succeeded'
-        ? await dependencies.taskContext?.(ref)
-        : undefined;
-    if (opened)
-      await dependencies.settleTask?.(
-        ref,
-        replies.at(-1)?.text.trim() || opened.title,
-        finishMessageId,
-      );
-    if (shared.length && (result.status === 'succeeded' || !result.message))
-      await post('', shared.splice(0));
+    if (shared.length && (result.status === 'succeeded' || !result.message)) {
+      const files = shared.splice(0);
+      filed.push({ id: await post('', files), name: files.map(({ name }) => name).join(', ') });
+    }
+    const finish = replies.findLast(({ text }) => !isQuietReply(text));
+    const finishMessageId = finish?.id ?? filed.at(-1)?.id;
+    const delivered =
+      [result.completed, finish?.text]
+        .map((text) => text?.trim())
+        .find((text) => text && !isQuietReply(text)) ??
+      filed.at(-1)?.name ??
+      '';
+    if (
+      taskContext
+        ? result.completed || result.status === 'succeeded'
+        : result.status === 'succeeded' && (await dependencies.taskContext?.(ref))
+    )
+      await dependencies.settleTask?.(ref, delivered, finishMessageId);
     const finalReply = result.spokenReply
       ? replies.findLast(({ source }) => source.trim() === result.spokenReply!.trim())
       : replies.at(-1);
@@ -3769,22 +3822,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
-      failure = 'connection_service';
-      await failTurn(
-        turnId,
-        dependencies.present,
-        result.error ?? 'The connection service refused a scheduled app read.',
-        {
-          expected: true,
-          failure,
-          cause: {
-            reason: (result.error ?? 'The connection service refused a scheduled app read.').slice(
-              0,
-              2_000,
-            ),
-          },
-        },
-      );
+      failure = result.failure === 'connection_service' ? 'connection_service' : 'unknown';
+      const error = result.error ?? 'A scheduled app read failed.';
+      await failTurn(turnId, dependencies.present, error, {
+        expected: true,
+        failure,
+        cause: { reason: error.slice(0, 2_000) },
+      });
       return;
     }
     outcome = signal.aborted ? 'cancelled' : result.status;

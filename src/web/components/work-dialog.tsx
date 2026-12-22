@@ -7,8 +7,8 @@ import { ScheduleDetail, ScheduleRow } from '../pages/schedule';
 import { TaskCard } from '../pages/tasks';
 import { NewPlan } from './plan-controls';
 import { ScheduleIdeas } from './schedule-ideas';
-import { ChevronDown, ChevronLeft } from './icons';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from './ui';
+import { ChevronDown, ChevronLeft } from '../ui/icons';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from '../ui/ui';
 import {
   StatusPill,
   WorkRow,
@@ -18,6 +18,8 @@ import {
   type WorkView,
 } from './bot-work';
 import { useDateFormat } from '../lib/date-format';
+import './work-dialog.css';
+import '../pages/tasks.css';
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -149,7 +151,7 @@ export default function WorkDialog({
           <StatusPill task={task} />,
         )}
         <div className="work-dialog-body work-dialog-task">
-          <TaskCard key={task.id} task={task} open />
+          <TaskCard key={task.id} task={task} open onAnswered={onClose} />
         </div>
       </>
     ) : (
