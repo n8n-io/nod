@@ -5,6 +5,10 @@ import { join, sep } from 'node:path';
 export const defaultToolOutputRetentionDays = 7;
 
 const legacyOutputPattern = /\.nod\/outputs\/([0-9a-f]{64})(?=[.-])/g;
+const serializedConversationStart =
+  /(?:^|\n\n)\[(?:User|Assistant|Assistant tool calls|Tool result)\]: /;
+const maxRecoveryFileBytes = 16 * 1024 * 1024;
+const readChunkBytes = 64 * 1024;
 
 export function toolOutputRetentionMs(value = process.env.NOD_TOOL_OUTPUT_RETENTION_DAYS): number {
   if (value === undefined || value.trim() === '')
@@ -27,13 +31,28 @@ function collectLegacyHashes(text: string, into: Set<string>, added?: string[]) 
   }
 }
 
+function recoverySummaryPrefix(text: string): string {
+  const match = serializedConversationStart.exec(text);
+  return match ? text.slice(0, match.index) : text;
+}
+
 async function readSafeTextFile(path: string): Promise<string> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     const info = await handle.stat();
-    if (!info.isFile()) return '';
-    return await handle.readFile('utf8');
+    if (!info.isFile() || info.size <= 0 || info.size > maxRecoveryFileBytes) return '';
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const buffer = Buffer.allocUnsafe(Math.min(readChunkBytes, info.size));
+    while (total < maxRecoveryFileBytes) {
+      const limit = Math.min(buffer.length, maxRecoveryFileBytes - total);
+      const { bytesRead } = await handle.read(buffer, 0, limit, null);
+      if (bytesRead <= 0) break;
+      chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
+      total += bytesRead;
+    }
+    return Buffer.concat(chunks, total).toString('utf8');
   } catch {
     return '';
   } finally {
@@ -145,7 +164,7 @@ async function expandProtectedOutputs(
     for (const entry of recoveryEntries) {
       if (!entry.isFile() || entry.isSymbolicLink()) continue;
       const text = await readSafeTextFile(join(recoveryDirectory, entry.name));
-      collectLegacyHashes(text, protectedStems);
+      collectLegacyHashes(recoverySummaryPrefix(text), protectedStems);
     }
   }
   if (!protectedStems.size) return protectedStems;
@@ -168,7 +187,7 @@ async function expandProtectedOutputs(
     if (!names) continue;
     for (const name of names) {
       const text = await readSafeTextFile(join(outputsDirectory, name));
-      collectLegacyHashes(text, protectedStems, queue);
+      collectLegacyHashes(recoverySummaryPrefix(text), protectedStems, queue);
     }
   }
   return protectedStems;

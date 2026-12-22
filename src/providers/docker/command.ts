@@ -432,11 +432,14 @@ export async function runWorkspaceCommand(options: {
   }
 }
 
-const pruneToolOutputsProgram = `import json,os,re,stat,sys,time
+export const pruneToolOutputsProgram = `import json,os,re,stat,sys,time
 r=json.load(sys.stdin)
 cutoff=time.time()-float(r['maxAgeMs'])/1000.0
 keep=set(r.get('keep') or [])
 legacy_re=re.compile(r'\\.nod/outputs/([0-9a-f]{64})(?=[.-])')
+serialized_re=re.compile(r'(?:^|\\n\\n)\\[(?:User|Assistant|Assistant tool calls|Tool result)\\]: ')
+max_read_bytes=16*1024*1024
+chunk_bytes=65536
 removed=0
 bots=[]
 def open_dir(parent_fd,name):
@@ -460,13 +463,24 @@ def read_text(dir_fd,name):
  fd=None
  try:
   fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=dir_fd)
-  if not stat.S_ISREG(os.fstat(fd).st_mode): return ''
+  info=os.fstat(fd)
+  if not stat.S_ISREG(info.st_mode) or info.st_size<=0 or info.st_size>max_read_bytes: return ''
+  chunks=[]
+  total=0
   with os.fdopen(fd,'rb') as f:
    fd=None
-   return f.read().decode('utf-8','ignore')
- except OSError: return ''
+   while total<max_read_bytes:
+    chunk=f.read(min(chunk_bytes,max_read_bytes-total))
+    if not chunk: break
+    chunks.append(chunk)
+    total+=len(chunk)
+  return b''.join(chunks).decode('utf-8','ignore')
+ except (OSError,MemoryError): return ''
  finally:
   if fd is not None: os.close(fd)
+def recovery_prefix(text):
+ m=serialized_re.search(text)
+ return text[:m.start()] if m else text
 def collect_hashes(text,into,queue=None):
  if '.nod/outputs/' not in text: return
  for m in legacy_re.finditer(text):
@@ -486,7 +500,7 @@ def prune_outputs(nod_fd):
     with os.scandir(rec_fd) as it:
      for entry in it:
       try:
-       if entry.is_file(follow_symlinks=False): collect_hashes(read_text(rec_fd,entry.name),local_keep)
+       if entry.is_file(follow_symlinks=False): collect_hashes(recovery_prefix(read_text(rec_fd,entry.name)),local_keep)
       except OSError: pass
    finally: os.close(rec_fd)
   names=[]
@@ -507,7 +521,7 @@ def prune_outputs(nod_fd):
     if s in scanned: continue
     scanned.add(s)
     for name in by_stem.get(s,()):
-     collect_hashes(read_text(out_fd,name),local_keep,queue)
+     collect_hashes(recovery_prefix(read_text(out_fd,name)),local_keep,queue)
   for name in names:
    try:
     s=stem_of(name)

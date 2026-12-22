@@ -4211,3 +4211,156 @@ test('tool output retention prunes expired workspace outputs while preserving fr
     await rm(external, { recursive: true, force: true });
   }
 });
+
+test('tool output retention ignores serialized tool results in recovery transcripts and skips huge sandbox files in host and container pruners', async () => {
+  const { pruneToolOutputs } = await import('../src/server/output-retention.ts');
+  const { pruneToolOutputsProgram } = await import('../src/providers/docker/command.ts');
+
+  const summaryRefHash = '1'.repeat(64);
+  const serializedToolHash = '2'.repeat(64);
+  const emptySummaryToolHash = '3'.repeat(64);
+  const legacyCompactionHash = '4'.repeat(64);
+  const legacySummaryRefHash = '5'.repeat(64);
+  const legacySerializedToolHash = '6'.repeat(64);
+  const hugeProtectedHash = '7'.repeat(64);
+
+  const setupWorkspace = async (root: string) => {
+    const outputs = join(root, 'thread-1', '.nod', 'outputs');
+    const recovery = join(root, 'thread-1', '.nod', 'recovery');
+    const otherOutputs = join(root, 'thread-2', '.nod', 'outputs');
+    await mkdir(outputs, { recursive: true });
+    await mkdir(recovery, { recursive: true });
+    await mkdir(otherOutputs, { recursive: true });
+
+    const summaryRef = join(outputs, `${summaryRefHash}.txt`);
+    const serializedTool = join(outputs, `${serializedToolHash}.txt`);
+    const emptySummaryTool = join(outputs, `${emptySummaryToolHash}.txt`);
+    const legacyCompaction = join(outputs, `${legacyCompactionHash}.txt`);
+    const legacySummaryRef = join(outputs, `${legacySummaryRefHash}.txt`);
+    const legacySerializedTool = join(outputs, `${legacySerializedToolHash}.txt`);
+    const hugeProtected = join(outputs, `${hugeProtectedHash}.txt`);
+    const otherExpired = join(otherOutputs, 'expired.txt');
+    const recoveryWithSummary = join(recovery, 'with-summary.txt');
+    const recoveryWithoutSummary = join(recovery, 'without-summary.txt');
+    const hugeRecovery = join(recovery, 'huge.txt');
+
+    await writeFile(summaryRef, 'keep-summary-ref');
+    await writeFile(serializedTool, 'expire-serialized-tool');
+    await writeFile(emptySummaryTool, 'expire-empty-summary-tool');
+    await writeFile(
+      legacyCompaction,
+      [
+        `Earlier context: {"workspaceFile":".nod/outputs/${legacySummaryRefHash}.txt"}`,
+        `[User]: check this\n\n[Tool result]: {"workspaceFile":".nod/outputs/${legacySerializedToolHash}.txt"}`,
+        '',
+      ].join('\n\n'),
+    );
+    await writeFile(legacySummaryRef, 'keep-legacy-summary-ref');
+    await writeFile(legacySerializedTool, 'expire-legacy-serialized-tool');
+    await writeFile(hugeProtected, '');
+    await truncate(hugeProtected, 100 * 1024 * 1024 * 1024);
+    await writeFile(otherExpired, 'expire-other-workspace');
+    await writeFile(
+      recoveryWithSummary,
+      [
+        `Earlier context: {"workspaceFile":".nod/outputs/${summaryRefHash}.txt"}`,
+        `[User]: run tool\n\n[Tool result]: {"workspaceFile":".nod/outputs/${serializedToolHash}.txt"}`,
+        '[User]: follow up',
+      ].join('\n\n'),
+    );
+    await writeFile(
+      recoveryWithoutSummary,
+      ['', `[Tool result]: {"workspaceFile":".nod/outputs/${emptySummaryToolHash}.txt"}`, ''].join(
+        '\n\n',
+      ),
+    );
+    await writeFile(hugeRecovery, '');
+    await truncate(hugeRecovery, 100 * 1024 * 1024 * 1024);
+
+    const now = Date.now();
+    const tenDaysAgo = new Date(now - 10 * 86_400_000);
+    for (const file of [
+      summaryRef,
+      serializedTool,
+      emptySummaryTool,
+      legacyCompaction,
+      legacySummaryRef,
+      legacySerializedTool,
+      hugeProtected,
+      otherExpired,
+      recoveryWithSummary,
+      recoveryWithoutSummary,
+      hugeRecovery,
+    ])
+      await utimes(file, tenDaysAgo, tenDaysAgo);
+
+    return {
+      now,
+      summaryRef,
+      serializedTool,
+      emptySummaryTool,
+      legacyCompaction,
+      legacySummaryRef,
+      legacySerializedTool,
+      hugeProtected,
+      otherExpired,
+    };
+  };
+
+  const hostRoot = await mkdtemp(join(tmpdir(), 'nod-retention-host-'));
+  const pyRoot = await mkdtemp(join(tmpdir(), 'nod-retention-py-'));
+  try {
+    const keep = new Set([legacyCompactionHash, hugeProtectedHash]);
+    const host = await setupWorkspace(hostRoot);
+    const hostRemoved = await pruneToolOutputs(hostRoot, 7 * 86_400_000, host.now, keep);
+    assert.equal(hostRemoved, 4);
+    assert.equal(existsSync(host.summaryRef), true);
+    assert.equal(existsSync(host.legacyCompaction), true);
+    assert.equal(existsSync(host.legacySummaryRef), true);
+    assert.equal(existsSync(host.hugeProtected), true);
+    assert.equal(existsSync(host.serializedTool), false);
+    assert.equal(existsSync(host.emptySummaryTool), false);
+    assert.equal(existsSync(host.legacySerializedTool), false);
+    assert.equal(existsSync(host.otherExpired), false);
+
+    const py = await setupWorkspace(pyRoot);
+    const runPythonPruner = async (target: string) => {
+      const child = spawn('python3', ['-I', '-c', pruneToolOutputsProgram], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+      child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
+      child.stdin.end(
+        JSON.stringify({
+          maxAgeMs: 7 * 86_400_000,
+          keep: [...keep],
+          bot: target,
+        }),
+      );
+      const code = await new Promise<number | null>((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', resolve);
+      });
+      assert.equal(code, 0, Buffer.concat(err).toString('utf8'));
+      return JSON.parse(Buffer.concat(out).toString('utf8')) as { removed: number };
+    };
+
+    const pyFirst = await runPythonPruner(join(pyRoot, 'thread-1'));
+    const pySecond = await runPythonPruner(join(pyRoot, 'thread-2'));
+    assert.equal(pyFirst.removed, 3);
+    assert.equal(pySecond.removed, 1);
+    assert.equal(existsSync(py.summaryRef), true);
+    assert.equal(existsSync(py.legacyCompaction), true);
+    assert.equal(existsSync(py.legacySummaryRef), true);
+    assert.equal(existsSync(py.hugeProtected), true);
+    assert.equal(existsSync(py.serializedTool), false);
+    assert.equal(existsSync(py.emptySummaryTool), false);
+    assert.equal(existsSync(py.legacySerializedTool), false);
+    assert.equal(existsSync(py.otherExpired), false);
+  } finally {
+    await rm(hostRoot, { recursive: true, force: true });
+    await rm(pyRoot, { recursive: true, force: true });
+  }
+});
