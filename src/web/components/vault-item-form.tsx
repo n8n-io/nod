@@ -217,6 +217,7 @@ export function VaultItemForm({
       ? [{ label: t('vault'), before: '', after: kind === 'card' ? t('newCard') : t('newLogin') }]
       : [],
     busy: saving,
+    inline: true,
     save: persist,
     discard: () => {
       form.current?.reset();

@@ -4,6 +4,7 @@ import type { settingsSections } from '../lib/settings-sections';
 export type AccountTab = (typeof settingsSections)[number]['id'];
 export interface AccountControls {
   user: AccountUser;
+  analyticsId?: string;
   theme: AccountTheme;
   usageData: boolean;
   traces?: boolean;

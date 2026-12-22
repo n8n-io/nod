@@ -25,6 +25,7 @@ export interface AccountSettings {
 
 export interface SessionResponse {
   analytics?: AnalyticsConfiguration;
+  analyticsId?: string;
   user: AccountUser | null;
   settings: (AccountSettings & { usageDataRevision?: string }) | null;
   capabilities: {

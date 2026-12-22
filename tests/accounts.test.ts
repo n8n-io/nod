@@ -1467,6 +1467,7 @@ test('pure decision checks bind the evaluated model, preserve target checks and 
   let omit = '';
   let probabilities: Record<string, number> = {};
   let source = 'message:0';
+  let offered: string[] = [];
   const events: ProviderUsageEvent[] = [];
   const model = createDecisionModel({
     resolve: async () => ({
@@ -1480,6 +1481,7 @@ test('pure decision checks bind the evaluated model, preserve target checks and 
       assert.deepEqual(request.state.action, input.action);
       assert.deepEqual(request.state.userMessages, input.userMessages);
       assert.equal(request.provider.allow_fallbacks, false);
+      offered = Object.keys(request.questions.trust.criteria);
       const answers: Record<string, object> = {
         trust: {
           type: 'choice',
@@ -1531,6 +1533,10 @@ test('pure decision checks bind the evaluated model, preserve target checks and 
   source = 'read';
   assert.equal((await allowed())?.kind, 'read');
   input.action.name = 'NOD_sign_in';
+  source = 'message:0';
+  assert.equal((await allowed())?.kind, 'message');
+  assert.equal(offered.includes('read'), false);
+  source = 'ask';
   assert.equal(await allowed(), undefined);
   input.action.name = 'send_email';
   source = 'message:0';
@@ -2698,6 +2704,7 @@ describe('account routes', () => {
     assert.equal(response.json().settings.usageData, false);
     assert.equal(response.json().analytics.enabled, false);
     assert.equal(response.json().analytics.distinctId, null);
+    assert.equal(response.json().analyticsId, analytics.distinctId);
     assert.notEqual(response.json().analytics.surveys, true);
   });
 

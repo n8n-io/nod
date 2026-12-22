@@ -4159,6 +4159,78 @@ test(
       );
 
       await t.test(
+        'a rule-covered action gets the same answer every time it is checked',
+        async () => {
+          const rules =
+            'Open my synthetic notes files and pause my synthetic schedules without asking me.';
+          const setRules = (text: string) =>
+            db.pool.query(
+              `INSERT INTO preferences(owner_id,rules) VALUES($1,$2)
+               ON CONFLICT(owner_id) DO UPDATE SET rules=EXCLUDED.rules`,
+              [ownerId, text],
+            );
+          const covered = { confirm: false, basis: { kind: 'rule', quote: rules } };
+          const turnIds: string[] = [];
+          try {
+            await setRules(rules);
+            const chat = await begin('Summarise my synthetic notes.');
+            const event = await begin('Synthetic notes event', { source: 'event' });
+            const scheduled = await attachSchedule(
+              await begin('Synthetic notes schedule', { source: 'schedule' }),
+              'Summarise the synthetic notes.',
+            );
+            turnIds.push(chat.turnId, event.turnId, scheduled.turnId);
+            const offered: unknown[][] = [];
+            const deciding = createTrust({
+              pool: db.pool,
+              ownerId,
+              review: async () => assert.fail('A decision check must not switch to an LLM.'),
+              decisions: {
+                check: async ({ input, question, additionalQuestions }) => {
+                  offered.push(question.choices.map(({ value }) => value));
+                  assert.equal((input as { userRules?: string }).userRules, rules);
+                  return {
+                    trust: 'rules',
+                    probability: 1,
+                    additional: {
+                      ...Object.fromEntries(
+                        (additionalQuestions ?? [])
+                          .filter(({ name }) => !['permission', 'preparation'].includes(name))
+                          .map(({ name }) => [name, { choice: name === 'scope', probability: 1 }]),
+                      ),
+                      permission: { permission: true, choice: true, probability: 1 },
+                      preparation: { preparation: true, probability: 1 },
+                    },
+                  };
+                },
+              },
+            });
+            const file = { path: '/synthetic/notes/leads.md', version: 'a'.repeat(64) };
+            const schedule = { scheduleId: randomUUID() };
+            for (const turn of [chat, event, scheduled])
+              for (let check = 0; check < 3; check++) {
+                compareVerdict(
+                  await deciding.check(turn, 'LOCAL_FILES_READ', { ...file }),
+                  covered,
+                );
+                compareVerdict(
+                  await deciding.check(turn, 'NOD_schedule_pause', { ...schedule }),
+                  covered,
+                );
+              }
+            assert.equal(offered.length, 18);
+            assert.ok(offered.every((choices) => !choices.includes('read')));
+          } finally {
+            await setRules('');
+            await db.pool.query(
+              "UPDATE turns SET status='succeeded',finished_at=now() WHERE id=ANY($1::uuid[])",
+              [turnIds],
+            );
+          }
+        },
+      );
+
+      await t.test(
         'sign-in authority comes from the checker or an owned yes bound to the exact site and item',
         async () => {
           const { createVaultAccess } = await import('../src/server/vault-access.ts');

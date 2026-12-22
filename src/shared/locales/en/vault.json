@@ -26,7 +26,7 @@
   "deleteThisLogin": "Delete this login?",
   "edit": "Edit",
   "editField": "Edit {field}",
-  "empty": "Nod has <0>no logins</0> and <1>no cards</1> yet.",
+  "empty": "Nod has <0>no logins</0> and <1>no cards</1> yet. Add one so Nod can sign in or pay when a task needs it.",
   "expiryDate": "Expiry date",
   "expiryHint": "Enter an expiry date as MM / YYYY.",
   "fieldAuthenticator": "authenticator key",

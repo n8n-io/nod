@@ -25,15 +25,13 @@ export function VaultCardPayments({ cardId }: { cardId: string }) {
   return (
     <>
       {error && <Notice>{error}</Notice>}
-      <section className="vault-site-activity" aria-label={t('payments')}>
-        {!activity ? null : activity.entries.length ? (
+      {activity?.entries.length ? (
+        <section className="vault-site-activity" aria-label={t('payments')}>
           <div className="statement">
             <VaultActivityPages activity={activity} item={cardId} />
           </div>
-        ) : (
-          <p className="statement-empty">{t('neverUsedCard')}</p>
-        )}
-      </section>
+        </section>
+      ) : null}
     </>
   );
 }

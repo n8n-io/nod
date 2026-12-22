@@ -159,6 +159,7 @@ export function createAccountSession(options: {
       if (accountVersion !== version || pending) continue;
       return {
         user,
+        ...(options.analytics?.distinctId ? { analyticsId: options.analytics.distinctId } : {}),
         settings: {
           theme: account.theme,
           onboardingCompleted: account.onboardingCompleted,

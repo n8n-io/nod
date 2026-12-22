@@ -36,7 +36,7 @@ Opt-out drops unsent events. Turning sharing back on doesn't revive events from 
 
 ### Stop sharing or delete past data
 
-Turning sharing off stops new analytics events and person-profile updates. It doesn't delete past PostHog or Customer.io data, including About you answers and an email address already stored on a profile. An email submission already in flight may still reach either service when sharing is turned off. Write to privacy@n8n.io to request deletion from the Nod team.
+Turning sharing off stops new analytics events and person-profile updates. It doesn't delete past PostHog or Customer.io data, including About you answers and an email address already stored on a profile. An email submission already in flight may still reach either service when sharing is turned off. Copy your **Analytics ID** from **Settings → Privacy & data** and include it when you write to privacy@n8n.io (and your email, if used) to request deletion from the Nod team. If the desktop app is connected to a remote server, also include your Desktop Analytics ID from **Nod → Copy Desktop Analytics ID** in the menu bar. Copy your local Analytics ID before running **Remove all data**, which erases it (the confirmation dialog also lets you copy it).
 
 ## Identity and environments
 

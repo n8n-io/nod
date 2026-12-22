@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowUpRight } from '../ui/icons';
+import { ArrowUpRight, Check, Copy } from '../ui/icons';
 import type { AccountControls, AccountTab } from './account-menu';
 import { Switch } from '../ui/check-controls';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
@@ -24,10 +24,15 @@ import { ModelSettings } from './models';
 import { VoiceSettings } from './voice-settings';
 import { Memory, type MemoryNavigationState } from '../pages/memory';
 import { GeneralPreferences, QuietHours } from './settings-preferences';
-import { SettingsDraftContext, useSettingsDrafts } from './settings-drafts';
+import {
+  SettingsDraftContext,
+  useSettingsDrafts,
+  type RegisteredSettingsDraft,
+} from './settings-drafts';
 import { BrowserNotificationSettings } from './browser-notifications';
 import { useDesktopSettings } from './desktop-settings';
 import {
+  clientPlatform,
   desktopRuntimeAvailable,
   desktopSettingsAvailable,
   removeDesktopData,
@@ -75,6 +80,7 @@ export function AccountSettings({
   const { t } = useTranslation('settings');
   const id = useId();
   const desktop = desktopSettingsAvailable();
+  const remoteDesktop = clientPlatform().kind === 'desktop-remote';
   const native = useDesktopSettings(desktop && open);
   const { drafts, register } = useSettingsDrafts();
   const selected =
@@ -83,12 +89,19 @@ export function AccountSettings({
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState('');
   const [privacyError, setPrivacyError] = useState('');
+  const [analyticsIdCopied, setAnalyticsIdCopied] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [skillImport, setSkillImport] = useState(0);
   const [pagesVisited, setPagesVisited] = useState(false);
   if (!pagesVisited && (section === 'usage' || section === 'vault')) setPagesVisited(true);
+  useEffect(() => {
+    if (!analyticsIdCopied) return;
+    const timer = setTimeout(() => setAnalyticsIdCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [analyticsIdCopied]);
   const content = useRef<HTMLDivElement | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const exitAction = useRef<(() => void) | null>(null);
@@ -106,6 +119,7 @@ export function AccountSettings({
   current.current = { drafts, busy };
   const changed = drafts.filter((draft) => draft.changes.length);
   const changes = changed.flatMap((draft) => draft.changes);
+  const footerChanges = changed.filter((draft) => !draft.inline).flatMap((draft) => draft.changes);
   const recorded = useRef('');
   const runExit = useCallback((action: () => void) => {
     allowExit.current = true;
@@ -122,6 +136,7 @@ export function AccountSettings({
       }
       if (current.current.drafts.some((draft) => draft.changes.length)) {
         exitAction.current = action;
+        setLeaving(true);
         setReview(true);
         return false;
       }
@@ -161,13 +176,18 @@ export function AccountSettings({
     if (!open) {
       setReview(false);
       exitAction.current = null;
+      setLeaving(false);
       return;
     }
     setError('');
     memorySourceView.current = null;
     const frame = requestAnimationFrame(() => {
       content.current?.scrollTo({ top: 0 });
-      document.getElementById(`${id}-${selected.id}`)?.focus({ preventScroll: true });
+      const heading = document.getElementById(`${id}-${selected.id}`);
+      const target = heading?.checkVisibility()
+        ? heading
+        : heading?.parentElement?.querySelector<HTMLElement>('[data-vault-title]');
+      target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [open, selected.id, openRequest]);
@@ -182,7 +202,9 @@ export function AccountSettings({
   }, [open, openRequest, section]);
   async function saveAll(leave: boolean) {
     if (current.current.busy) return;
-    const pending = current.current.drafts.filter((draft) => draft.changes.length);
+    const scoped = (drafts: RegisteredSettingsDraft[]) =>
+      drafts.filter((draft) => leave || !draft.inline);
+    const pending = scoped(current.current.drafts).filter((draft) => draft.changes.length);
     setSaving(true);
     setError('');
     let success = true;
@@ -202,7 +224,7 @@ export function AccountSettings({
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     if (!active.current) return;
     setSaving(false);
-    if (!success || current.current.drafts.some((draft) => draft.changes.length)) {
+    if (!success || scoped(current.current.drafts).some((draft) => draft.changes.length)) {
       setError(t('dialog.someChangesFail'));
       return;
     }
@@ -210,17 +232,19 @@ export function AccountSettings({
     if (leave && exitAction.current) {
       const action = exitAction.current;
       exitAction.current = null;
+      setLeaving(false);
       runExit(action);
     }
   }
   function discardAll(leave: boolean) {
     if (current.current.busy) return;
-    for (const draft of current.current.drafts) draft.discard();
+    for (const draft of current.current.drafts) if (leave || !draft.inline) draft.discard();
     setError('');
     setReview(false);
     if (leave && exitAction.current) {
       const action = exitAction.current;
       exitAction.current = null;
+      setLeaving(false);
       runExit(action);
     }
   }
@@ -466,6 +490,65 @@ export function AccountSettings({
                       </SettingRow>
                     </section>
                   )}
+                  {account.analyticsId && (
+                    <section className="account-region">
+                      <SettingRow
+                        className="settings-analytics-id-row"
+                        label={remoteDesktop ? 'Server Analytics ID' : 'Analytics ID'}
+                        description={
+                          <>
+                            Include this ID when you write to{' '}
+                            {desktop ? (
+                              <code>privacy@n8n.io</code>
+                            ) : (
+                              <a href="mailto:privacy@n8n.io">privacy@n8n.io</a>
+                            )}{' '}
+                            (and your email, if used) to delete your usage data or conversation
+                            traces.{' '}
+                            {remoteDesktop
+                              ? 'Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.'
+                              : 'Removing local data erases this ID, so copy it first.'}
+                          </>
+                        }
+                      >
+                        <div className="settings-analytics-id">
+                          <code>{account.analyticsId}</code>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setPrivacyError('');
+                              const copy = navigator.clipboard?.writeText(account.analyticsId!);
+                              if (!copy) {
+                                setPrivacyError(
+                                  'Copy is not available here. Select the ID to copy it.',
+                                );
+                                return;
+                              }
+                              void copy.then(
+                                () => {
+                                  if (active.current) setAnalyticsIdCopied(true);
+                                },
+                                () => {
+                                  if (active.current)
+                                    setPrivacyError(
+                                      'Could not copy Analytics ID. Select the ID to copy it.',
+                                    );
+                                },
+                              );
+                            }}
+                          >
+                            {analyticsIdCopied ? (
+                              <Check size={14} aria-hidden="true" />
+                            ) : (
+                              <Copy size={14} aria-hidden="true" />
+                            )}
+                            {analyticsIdCopied ? 'Copied' : 'Copy'}
+                          </Button>
+                        </div>
+                      </SettingRow>
+                    </section>
+                  )}
                   <LocalFilesSettings />
                   <section className="account-region">
                     <SettingRow
@@ -520,7 +603,7 @@ export function AccountSettings({
                 </section>
               </div>
             </div>
-            {(changes.length > 0 || error) && (
+            {(footerChanges.length > 0 || error) && (
               <footer className="settings-save-bar">
                 <div>
                   {error ? (
@@ -533,14 +616,15 @@ export function AccountSettings({
                       size="sm"
                       onClick={() => {
                         exitAction.current = null;
+                        setLeaving(false);
                         setReview(true);
                       }}
                     >
-                      {t('dialog.unsavedCount', { count: changes.length })}
+                      {t('dialog.unsavedCount', { count: footerChanges.length })}
                     </Button>
                   )}
                 </div>
-                {changes.length > 0 && (
+                {footerChanges.length > 0 && (
                   <div className="settings-save-actions">
                     <Button variant="ghost" disabled={busy} onClick={() => discardAll(false)}>
                       {t('dialog.discard')}
@@ -559,18 +643,19 @@ export function AccountSettings({
               if (!saving) {
                 setReview(next);
                 if (!next) exitAction.current = null;
+                setLeaving(false);
               }
             }}
           >
             <DialogContent className="settings-review-dialog" initialFocus={reviewTitle}>
               <DialogTitle ref={reviewTitle} tabIndex={-1}>
-                {exitAction.current ? t('dialog.reviewTitle') : t('dialog.unsavedTitle')}
+                {leaving ? t('dialog.reviewTitle') : t('dialog.unsavedTitle')}
               </DialogTitle>
               <DialogDescription>
-                {exitAction.current ? t('dialog.reviewBody') : t('dialog.unsavedBody')}
+                {leaving ? t('dialog.reviewBody') : t('dialog.unsavedBody')}
               </DialogDescription>
               <dl className="settings-change-list">
-                {changes.map((change, index) => (
+                {(leaving ? changes : footerChanges).map((change, index) => (
                   <div key={`${change.label}-${index}`}>
                     <dt>{change.label}</dt>
                     <dd>
@@ -589,21 +674,18 @@ export function AccountSettings({
                   onClick={() => {
                     setReview(false);
                     exitAction.current = null;
+                    setLeaving(false);
                   }}
                 >
                   {t('dialog.keepEditing')}
                 </Button>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => discardAll(Boolean(exitAction.current))}
-                >
+                <Button variant="secondary" disabled={busy} onClick={() => discardAll(leaving)}>
                   {t('dialog.discard')}
                 </Button>
-                <Button disabled={busy} onClick={() => void saveAll(Boolean(exitAction.current))}>
+                <Button disabled={busy} onClick={() => void saveAll(leaving)}>
                   {saving
                     ? t('dialog.saving')
-                    : exitAction.current
+                    : leaving
                       ? t('dialog.saveAndContinue')
                       : t('dialog.saveChanges')}
                 </Button>

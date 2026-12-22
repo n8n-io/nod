@@ -29,15 +29,13 @@ export function VaultSiteAccess({ origin }: { origin: string }) {
   return (
     <>
       {error && <Notice>{error}</Notice>}
-      <section className="vault-site-activity" aria-label={t('usageActivity')}>
-        {!activity ? null : activity.entries.length ? (
+      {activity?.entries.length ? (
+        <section className="vault-site-activity" aria-label={t('usageActivity')}>
           <div className="statement">
             <VaultActivityPages activity={activity} origin={origin} />
           </div>
-        ) : (
-          <p className="statement-empty">{t('neverUsed')}</p>
-        )}
-      </section>
+        </section>
+      ) : null}
     </>
   );
 }

@@ -26,7 +26,7 @@
   "deleteThisLogin": "Supprimer cet identifiant ?",
   "edit": "Modifier",
   "editField": "Modifier {field}",
-  "empty": "Nod n’a <0>aucun identifiant</0> et <1>aucune carte</1> pour le moment.",
+  "empty": "Nod n’a <0>aucun identifiant</0> et <1>aucune carte</1> pour le moment. Ajoutez-en un pour que Nod se connecte ou paie quand une tâche en a besoin.",
   "expiryDate": "Date d’expiration",
   "expiryHint": "Saisissez une date d’expiration au format MM / AAAA.",
   "fieldAuthenticator": "la clé d’authentification",
