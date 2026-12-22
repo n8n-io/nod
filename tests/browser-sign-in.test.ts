@@ -593,7 +593,7 @@ test(
   { timeout: 60_000 },
   async () => {
     let submissions = 0;
-    let mode: 'disabled' | 'early' | 'moving' | 'missing' = 'disabled';
+    let mode: 'disabled' | 'typing' | 'early' | 'moving' | 'missing' = 'disabled';
     let interrupted = false;
     let failedQuery: unknown;
     let queries = 0;
@@ -607,7 +607,7 @@ test(
         response.end('<h1>Changed page</h1>');
       } else {
         response.end(`<h1>Private entry fixture</h1><form action="/submit" method="post"><input id="password" type="password"><button id="submit" disabled>Continue</button></form><script>
-          document.querySelector('input').oninput=()=>{${request.url === '/early' ? "if (!window.moving) { window.moving=true; setTimeout(()=>location.assign('/changed'),500); }" : ''}};
+          document.querySelector('input').oninput=()=>{${request.url === '/early' || request.url === '/typing' ? `if (!window.moving) { window.moving=true; setTimeout(()=>location.assign('/changed'),${request.url === '/early' ? 500 : 0}); }` : ''}};
         </script>`);
       }
     });
@@ -667,7 +667,7 @@ test(
       },
     });
     try {
-      for (const value of ['disabled', 'early', 'moving', 'missing'] as const) {
+      for (const value of ['disabled', 'typing', 'early', 'moving', 'missing'] as const) {
         mode = value;
         interrupted = false;
         failedQuery = undefined;
@@ -678,7 +678,7 @@ test(
             threadId: 'disabled',
             origin,
             kind: 'password',
-            password: secret,
+            password: mode === 'typing' ? secret.repeat(20) : secret,
             passwordSelector: '#password',
             submitSelector: '#submit',
           }),
@@ -702,7 +702,7 @@ test(
         );
         assert.equal(submissions, 0);
         if (mode === 'moving' || mode === 'missing') assert.equal(queries, 1);
-        if (mode === 'early' || mode === 'moving') {
+        if (mode === 'typing' || mode === 'early' || mode === 'moving') {
           const page = await computer.act('disabled', { action: 'snapshot' });
           assert.match(page.text, /Changed page/);
           assert.equal(page.text.includes(secret), false);

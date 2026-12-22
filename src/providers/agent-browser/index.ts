@@ -1880,7 +1880,20 @@ export function createAgentBrowserComputer(options: {
           state.saved.sensitive = true;
           await saveState(state);
           assertOpen();
-          const result = await operation(devtools, document);
+          const refuseChanged = async (error: unknown): Promise<never> => {
+            signal?.throwIfAborted();
+            const changed = await devtools.document().then(
+              (current) => current !== document,
+              () => false,
+            );
+            signal?.throwIfAborted();
+            if (changed) throw new BrowserActionError('browser_card_changed');
+            throw error;
+          };
+          const result = await operation(devtools, document).catch((error: unknown) => {
+            if (error instanceof BrowserActionError) throw error;
+            return refuseChanged(error);
+          });
           if (submitSelector && (await devtools.document()) !== document)
             throw new BrowserActionError('browser_card_changed');
           if ((await devtools.document()) === document) {
@@ -1898,16 +1911,10 @@ export function createAgentBrowserComputer(options: {
                     state,
                     { action: 'isenabled', selector: control },
                     { signal },
-                  ).catch(async (error) => {
+                  ).catch((error: unknown) => {
                     signal?.throwIfAborted();
                     if (!(error instanceof DaemonCommandError)) throw error;
-                    const changed = await devtools.document().then(
-                      (current) => current !== document,
-                      () => false,
-                    );
-                    signal?.throwIfAborted();
-                    if (changed) throw new BrowserActionError('browser_card_changed');
-                    throw error;
+                    return refuseChanged(error);
                   }),
                 );
                 if (enabled) break;
