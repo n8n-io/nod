@@ -1021,6 +1021,7 @@ export const approvalCases = inParts(
       inPart(
         'an iCloud calendar retry checks the app and saves the requested event once (LAB-1467)',
         async (t) => {
+          await pool.query('UPDATE turns SET private_data_read=false WHERE owner_id=$1', [ownerId]);
           const origin = 'https://calendar.example.test';
           const title = 'Studio planning';
           const time = 'November 24, 2030, 9:00–9:30 AM';

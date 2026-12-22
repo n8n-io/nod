@@ -49,11 +49,31 @@ export type RuntimeObservation = (
 ) & { execution?: ExecutionScope };
 
 export interface BrowserStep {
-  step: BrowserAction | { action: 'upload'; selector: string; path: string };
+  step:
+    | BrowserAction
+    | { action: 'upload'; selector: string; path: string }
+    | { action: 'download'; url: string; name?: string; selector?: string };
   page: BrowserPage;
   typed: string[];
   subagent: boolean;
+  privateDataInContext?: boolean;
 }
+
+export type EgressStep =
+  | {
+      kind: 'web_fetch';
+      urls: string[];
+      prompt?: string;
+      params?: Record<string, unknown>;
+      subagent: boolean;
+    }
+  | {
+      kind: 'workspace_command';
+      command: string;
+      cwd: string;
+      timeout?: number;
+      subagent: boolean;
+    };
 
 interface MessageAttachment {
   name: string;
@@ -110,6 +130,7 @@ export interface RuntimeContext {
   turnId: string;
   sessionId: string;
   resumed?: boolean;
+  privateDataInContext?: boolean;
   contextRestart?: string;
   prompt: string;
   audioCaption?: string;
@@ -225,6 +246,16 @@ export interface RuntimeContext {
   ): Promise<unknown>;
   browserStep?(
     request: BrowserStep,
+    admit?: (asks: boolean, read?: boolean) => Promise<void>,
+  ): Promise<
+    | 'run'
+    | 'refused'
+    | { record(): Promise<void> }
+    | { [appConfirmation]: string }
+    | { result: unknown }
+  >;
+  checkEgress?(
+    request: EgressStep,
     admit?: (asks: boolean, read?: boolean) => Promise<void>,
   ): Promise<
     | 'run'
@@ -434,6 +465,10 @@ export interface AgentSession {
 }
 export interface Agent {
   open(options: AgentSessionOptions): Promise<AgentSession>;
+  fetchContent?(
+    params: Record<string, unknown>,
+    options: { workspace: WorkspaceSession; signal?: AbortSignal },
+  ): Promise<unknown>;
   dispose(): void | Promise<void>;
 }
 export interface ModelFailure {

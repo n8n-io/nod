@@ -52,7 +52,7 @@ Automatic memory learning reads only your own messages of up to 4,000 characters
 | An email can't change a standing instruction                                     | An email that matches a standing instruction triggers it, even from a spoofed sender |
 
 :::caution
-The checker sees a browser step's website, control, the form it sends and typed values, never the page text Nod read, and it doesn't check the links Nod opens or fetches. Text that fools the model could still use those paths.
+The checker sees a browser step's website, control, the form it sends and typed values, never the page text Nod read. Once a session has read private app data, opening a URL, fetching a web page, typing or filling in the browser, and running workspace commands also pass the trust check and require owner words or confirmation—though the checker is still an AI model and can make mistakes.
 :::
 
 ## Where this is enforced

@@ -35,6 +35,8 @@ export function actionTitle(action: string) {
 
 const nodActions: Array<[string, string]> = [
   ['NOD_browser', 'Continue in Nod’s browser'],
+  ['NOD_web_fetch', 'Fetch a web page'],
+  ['NOD_workspace_command', 'Run a workspace command'],
   ['NOD_vault_allow', 'Use a saved sign-in'],
   ['NOD_limits_update', 'Change spending limits'],
   ['NOD_skill_add', 'Add a skill'],
@@ -367,14 +369,31 @@ export function approvalContent(
   body?: string;
   bodyCut?: true;
 } {
-  if (
-    /^(NOD_|CONNECTED_|mcp__)/.test(action) ||
-    !args ||
-    typeof args !== 'object' ||
-    Array.isArray(args)
-  )
-    return {};
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return {};
   const input = args as Record<string, unknown>;
+  if (action === 'NOD_web_fetch') {
+    const urls = Array.isArray(input.urls)
+      ? input.urls.filter(
+          (entry): entry is string => typeof entry === 'string' && Boolean(entry.trim()),
+        )
+      : typeof input.url === 'string' && input.url.trim()
+        ? [input.url]
+        : [];
+    const hosts = [...new Set(urls.map((entry) => host(entry) || entry).filter(Boolean))];
+    if (!hosts.length) return {};
+    return { fields: [{ label: hosts.length === 1 ? 'Site' : 'Sites', value: listed(hosts) }] };
+  }
+  if (action === 'NOD_workspace_command') {
+    const command = typeof input.command === 'string' ? input.command.trim() : '';
+    if (!command) return {};
+    const cut = command.length > 4000;
+    return {
+      fields: [{ label: 'Command', value: shorten(command, 300) }],
+      ...(command.length > 300 ? { body: command.slice(0, 4000) } : {}),
+      ...(cut ? { bodyCut: true as const } : {}),
+    };
+  }
+  if (/^(NOD_|CONNECTED_|mcp__)/.test(action)) return {};
   const fields = fieldKeys.flatMap(([label, keys]) => {
     const value = listed(keys.flatMap((key) => words(input[key])));
     return value ? [{ label, value }] : [];
@@ -475,8 +494,11 @@ export function toolTitle(summary: string) {
 
 const browserVerbs: Record<string, string> = {
   accept_dialog: 'accept a dialog',
+  download: 'download a file',
   evaluate: 'run a page script',
-  type: 'type and press Enter',
+  fill: 'fill a field',
+  open: 'open a page',
+  type: 'type text',
 };
 
 const settingNames: Record<string, string> = {
@@ -523,6 +545,7 @@ export function objectIds(value: unknown, key = 'id') {
 
 export function recordedTitle(action: string) {
   if (action === 'NOD_browser') return 'Nod’s browser';
+  if (action === 'NOD_web_fetch') return 'Fetch a web page';
   if (action === 'NOD_workspace_command') return 'Run a workspace command';
   if (action === 'NOD_notification_preferences_update') return 'Change settings';
   if (action.startsWith('NOD_') && action !== 'NOD_read_source') return approvalTitle(action).title;
@@ -544,6 +567,14 @@ export function actionTarget(
     if (action === 'NOD_bug_report_send')
       return args.includeReport === true ? 'with a diagnostic report' : 'summary only';
     if (action === 'NOD_skill_add') return words(args.name)[0];
+    if (action === 'NOD_web_fetch') {
+      const urls = Array.isArray(args.urls)
+        ? args.urls.filter((entry): entry is string => typeof entry === 'string')
+        : [];
+      const hosts = [...new Set(urls.map((entry) => host(entry) ?? entry).filter(Boolean))];
+      return hosts.slice(0, 3).join(', ');
+    }
+    if (action === 'NOD_workspace_command') return words(args.command)[0];
     if (action === 'NOD_browser') {
       const step = String(args.step ?? '');
       const control = Array.isArray(args.control)

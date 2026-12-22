@@ -104,13 +104,14 @@ export type TrustBasisRejection = Exclude<
   'no_answer' | 'previous_instruction_unavailable'
 >;
 
-function isOpenAction(name: string, args: Record<string, unknown>) {
+export function isOpenAction(name: string, args: Record<string, unknown>) {
   const command = args.command;
   return (
     opensContent(name) ||
-    ['NOD_sign_in', 'NOD_vault_allow'].includes(name) ||
+    ['NOD_sign_in', 'NOD_vault_allow', 'NOD_web_fetch', 'NOD_workspace_command'].includes(name) ||
     (name === 'NOD_browser' &&
-      (args.step === 'upload' ||
+      (args.privateDataInContext === true ||
+        args.step === 'upload' ||
         (command &&
           typeof command === 'object' &&
           'action' in command &&

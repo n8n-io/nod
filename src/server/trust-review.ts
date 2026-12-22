@@ -4,7 +4,7 @@ import type {
   DecisionSelection,
   ModelReview,
 } from '../ports/decisions.ts';
-import { trustDecision, type TrustWords } from './trust-basis.ts';
+import { isOpenAction, trustDecision, type TrustWords } from './trust-basis.ts';
 import { trustDimensions } from './trust-dimensions.ts';
 import { trustFacts } from './trust-facts.ts';
 import { checkJevEffects, checkJevModel, checkJevTrust, isJev, jevRequest } from './trust-jev.ts';
@@ -173,7 +173,10 @@ export function createTrustReview(options: {
       typeof preparation?.preparation !== 'boolean'
     )
       return undefined;
-    const prepared = preparation.preparation === true && preparationCertainty >= 0.99;
+    const action = (input as { action?: { name?: string; arguments?: Record<string, unknown> } })
+      .action;
+    const nonRead = Boolean(action?.name && isOpenAction(action.name, action.arguments ?? {}));
+    const prepared = !nonRead && preparation.preparation === true && preparationCertainty >= 0.99;
     const source = gate.result({ trust: details?.trust }) as
       { run?: boolean; because?: string; rule?: boolean } | undefined;
     if (source?.rule || (details?.choice === 'rule' && (input as TrustWords).userRules))

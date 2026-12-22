@@ -6,7 +6,6 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { neutralised } from '../../shared/untrusted.ts';
 import {
   InMemoryCredentialStore,
   isContextOverflow,
@@ -40,7 +39,7 @@ import {
 import { createPiModelRuntime } from './models.ts';
 import { createTurnFallback, modelKey } from './fallback.ts';
 import { largeResultSize, modelContext, toolResultView } from './context.ts';
-import { createContextOutput, toolOutputReference } from './context-output.ts';
+import { boundToolOutput, createContextOutput, defaultToolOutputLimits } from './context-output.ts';
 import { audioContext, audioEntries, audioMessage, readsNativeAudio } from './audio.ts';
 import { modelFailure, modelRequestError, piModelTrace, recordPiModelCall } from './traces.ts';
 import type { ModelTraces } from '../../ports/traces.ts';
@@ -519,46 +518,6 @@ function recentImages(pi: ExtensionAPI, keepScreens: boolean) {
 
 const maxToolCallDeltaBytes = 256_000;
 const maxToolCallWhitespaceRun = 4_096;
-const preserveFormattingTools = new Set([
-  'read',
-  'bash',
-  'edit',
-  'write',
-  'grep',
-  'find',
-  'ls',
-  'files',
-  'computer',
-]);
-
-function minifyJsonString(body: string) {
-  if (body.length < 180 || !body.includes('\n') || /\b\d{16,}\b/.test(body)) return body;
-  const trimmed = body.trim();
-  if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return body;
-  try {
-    const compact = JSON.stringify(JSON.parse(trimmed));
-    return compact.length < body.length ? compact : body;
-  } catch {
-    return body;
-  }
-}
-
-function compactToolText(text: string) {
-  const close = '</untrusted_tool_result>';
-  if (text.startsWith('<untrusted_tool_result ') && text.endsWith(close)) {
-    const split = text.indexOf('\n\n');
-    if (split < 0) return text;
-    const bodyStart = split + 2;
-    const bodyEnd = text.length - close.length - 1;
-    if (bodyEnd <= bodyStart || text[bodyEnd] !== '\n') return text;
-    const body = text.slice(bodyStart, bodyEnd);
-    const compacted = minifyJsonString(body);
-    return compacted === body
-      ? text
-      : text.slice(0, bodyStart) + neutralised(compacted) + '\n' + close;
-  }
-  return minifyJsonString(text);
-}
 
 function repairToolArgs(args: unknown, parameters: Record<string, unknown>) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
@@ -805,44 +764,20 @@ export function createPiAgent(options: {
       ) => {
         const raw = await run();
         if (nested) return raw;
-        const content = preserveFormattingTools.has(name)
-          ? raw.content
-          : raw.content.map((part) =>
-              part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
-            );
-        const result = { ...raw, content };
-        const text = result.content
-          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-          .join('\n');
         const room = contextUsed
           ? Math.max(0, model.contextWindow - budget.margin - contextUsed)
           : Infinity;
-        const previewCharacters = Math.floor(budget.toolOutput.previewCharacters / toolCallCount);
-        if (
-          (result.content.every((part) => part.type === 'text') &&
-            text.length <= previewCharacters) ||
-          (Buffer.byteLength(text) <= budget.toolOutput.maxBytes / toolCallCount &&
-            estimateTokens({
-              role: 'toolResult',
-              toolCallId: '',
-              toolName: name,
-              content: result.content,
-              isError: result.isError ?? false,
-              timestamp: 0,
-            }) <=
-              Math.min(budget.toolOutput.maxTokens, room) / toolCallCount)
-        )
-          return result;
-        const saved = await output.save(result.content, previewCharacters, signal);
-        return {
-          ...result,
-          content: [
-            {
-              type: 'text' as const,
-              text: result.isError ? saved : toolOutputReference(name, result.content, saved),
-            },
-          ],
-        };
+        return boundToolOutput(
+          name,
+          raw,
+          output,
+          {
+            maxBytes: budget.toolOutput.maxBytes / toolCallCount,
+            maxTokens: Math.min(budget.toolOutput.maxTokens, room) / toolCallCount,
+            previewCharacters: Math.floor(budget.toolOutput.previewCharacters / toolCallCount),
+          },
+          signal,
+        );
       };
       let idle = false;
       let settle: (() => void) | undefined;
@@ -1919,6 +1854,74 @@ export function createPiAgent(options: {
         },
         dispose,
       };
+    },
+    async fetchContent(params, fetchOptions) {
+      const extensionLoader = new DefaultResourceLoader({
+        cwd: fetchOptions.workspace.path,
+        agentDir: options.sessionRoot,
+        settingsManager: SettingsManager.inMemory({}, { projectTrusted: false }),
+        additionalExtensionPaths: [webExtension],
+        noExtensions: true,
+        noSkills: true,
+        noPromptTemplates: true,
+        noThemes: true,
+        noContextFiles: true,
+      });
+      await extensionLoader.reload();
+      const extensions = extensionLoader.getExtensions();
+      if (extensions.errors.length) throw new Error('The Pi web extension could not be loaded.');
+      const fetchTool = extensions.extensions
+        .find((extension) => extension.path === webExtension)
+        ?.tools.get('fetch_content');
+      if (!fetchTool) throw new Error('The web fetch tool is unavailable.');
+      let extensionContext: { model?: unknown; modelRegistry?: unknown } | undefined;
+      try {
+        const resolved = options.resolve ? await options.resolve() : undefined;
+        const access = Array.isArray(resolved) ? resolved[0] : resolved;
+        if (access || options.apiKey) {
+          const connection = access ? await createPiModelRuntime(access, {}) : undefined;
+          const runtime = connection
+            ? connection.runtime
+            : await ModelRuntime.create({
+                credentials: new InMemoryCredentialStore(),
+                modelsPath: null,
+                refreshOnCreate: false,
+                allowModelNetwork: false,
+              });
+          if (!access) await runtime.setRuntimeApiKey(options.provider, options.apiKey!);
+          const modelId =
+            access?.definition.choice.id ||
+            options.model ||
+            agentModels[options.provider as keyof typeof agentModels];
+          const selectedModel =
+            connection?.model ??
+            (modelId ? runtime.getModel(options.provider, modelId) : undefined);
+          if (selectedModel) extensionContext = { model: selectedModel, modelRegistry: runtime };
+        }
+      } catch {}
+      const args = visibleWebParameters(params);
+      const connections = publicWebRequests();
+      const raw = await workspaceOutputs(
+        () =>
+          webRequests.run(connections, () =>
+            fetchTool.definition.execute(
+              randomUUID(),
+              args,
+              fetchOptions.signal,
+              undefined,
+              extensionContext as never,
+            ),
+          ),
+        fetchOptions.workspace,
+        fetchOptions.signal,
+      );
+      return boundToolOutput(
+        'fetch_content',
+        raw,
+        createContextOutput(fetchOptions.workspace),
+        defaultToolOutputLimits,
+        fetchOptions.signal,
+      );
     },
     async dispose() {
       disposed = true;

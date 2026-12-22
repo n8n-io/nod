@@ -2,8 +2,105 @@ import { createHash } from 'node:crypto';
 import { estimateTokens } from '@earendil-works/pi-coding-agent';
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import type { WorkspaceSession } from '../../ports/computer.ts';
-import { untrustedBlock, untrustedParts } from '../../shared/untrusted.ts';
+import { neutralised, untrustedBlock, untrustedParts } from '../../shared/untrusted.ts';
 import { writeWorkspaceFile } from './sandbox.ts';
+
+const preserveFormattingTools = new Set([
+  'read',
+  'bash',
+  'edit',
+  'write',
+  'grep',
+  'find',
+  'ls',
+  'files',
+  'computer',
+]);
+
+function minifyJsonString(body: string) {
+  if (body.length < 180 || !body.includes('\n') || /\b\d{16,}\b/.test(body)) return body;
+  const trimmed = body.trim();
+  if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return body;
+  try {
+    const compact = JSON.stringify(JSON.parse(trimmed));
+    return compact.length < body.length ? compact : body;
+  } catch {
+    return body;
+  }
+}
+
+function compactToolText(text: string) {
+  const close = '</untrusted_tool_result>';
+  if (text.startsWith('<untrusted_tool_result ') && text.endsWith(close)) {
+    const split = text.indexOf('\n\n');
+    if (split < 0) return text;
+    const bodyStart = split + 2;
+    const bodyEnd = text.length - close.length - 1;
+    if (bodyEnd <= bodyStart || text[bodyEnd] !== '\n') return text;
+    const body = text.slice(bodyStart, bodyEnd);
+    const compacted = minifyJsonString(body);
+    return compacted === body
+      ? text
+      : text.slice(0, bodyStart) + neutralised(compacted) + '\n' + close;
+  }
+  return minifyJsonString(text);
+}
+
+export const defaultToolOutputLimits = {
+  maxBytes: 64_000,
+  maxTokens: 16_000,
+  previewCharacters: 1000,
+};
+
+export async function boundToolOutput<
+  T extends { content: Array<TextContent | ImageContent>; isError?: boolean },
+>(
+  name: string,
+  raw: T,
+  output: ReturnType<typeof createContextOutput>,
+  limits: {
+    maxBytes: number;
+    maxTokens: number;
+    previewCharacters: number;
+  } = defaultToolOutputLimits,
+  signal?: AbortSignal,
+): Promise<T> {
+  const content = raw.content.map((part) => {
+    if (part.type !== 'text') return part;
+    const clean = part.text.replaceAll('\0', '\uFFFD');
+    return preserveFormattingTools.has(name)
+      ? { ...part, text: clean }
+      : { ...part, text: compactToolText(clean) };
+  });
+  const result = { ...raw, content };
+  const text = result.content
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('\n');
+  if (
+    (result.content.every((part) => part.type === 'text') &&
+      text.length <= limits.previewCharacters) ||
+    (Buffer.byteLength(text) <= limits.maxBytes &&
+      estimateTokens({
+        role: 'toolResult',
+        toolCallId: '',
+        toolName: name,
+        content: result.content,
+        isError: result.isError ?? false,
+        timestamp: 0,
+      }) <= limits.maxTokens)
+  )
+    return result;
+  const saved = await output.save(result.content, limits.previewCharacters, signal);
+  return {
+    ...result,
+    content: [
+      {
+        type: 'text' as const,
+        text: result.isError ? saved : toolOutputReference(name, result.content, saved),
+      },
+    ],
+  };
+}
 
 const imageExtensions: Record<string, string> = {
   'image/png': 'png',

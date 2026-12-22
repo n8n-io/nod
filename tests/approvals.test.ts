@@ -6060,6 +6060,44 @@ test(
       );
 
       await t.test(
+        'completed approvals sanitize NUL bytes before saving to PostgreSQL JSONB',
+        async (t) => {
+          const nulTurn = await begin('Run find -print0', { channel: 'web' });
+          const turnIds = [nulTurn.turnId];
+          t.after(async () => {
+            await db.pool.query(
+              "UPDATE turns SET status='cancelled',finished_at=now() WHERE id=ANY($1::uuid[]) AND status IN ('queued','running','waiting')",
+              [turnIds],
+            );
+          });
+          await approvals.request(nulTurn, 'NOD_workspace_command', {
+            command: 'find . -print0',
+            cwd: '/workspace',
+          });
+          await finish(nulTurn.turnId);
+          const nulAccepted = await messages.submit('Yes.', [], {
+            channel: 'web',
+            replyToMessageId: (await proposal(nulTurn.turnId)).confirmation_message_id,
+            clientMessageId: randomUUID(),
+          });
+          turnIds.push(nulAccepted.turnId);
+          await running(nulAccepted.turnId);
+          executionResult = () => ({ exitCode: 0, output: './a\0./b\0' });
+          try {
+            assert.ok(
+              await approvals.executeConfirmed(nulAccepted.turnId, new AbortController().signal),
+            );
+          } finally {
+            executionResult = undefined;
+          }
+          const nulProposal = await proposal(nulTurn.turnId);
+          assert.equal(nulProposal.status, 'completed');
+          assert.deepEqual(nulProposal.result, { exitCode: 0, output: './a\uFFFD./b\uFFFD' });
+          await finish(nulAccepted.turnId, 'succeeded');
+        },
+      );
+
+      await t.test(
         'web chat answers a pending external-channel scheduled approval unless a later visible message intervenes',
         async (t) => {
           const scheduled = await begin('Synthetic morning brief', {

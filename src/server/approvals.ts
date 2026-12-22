@@ -1141,7 +1141,11 @@ export async function createApprovals(
         })
           .then((result) => ({
             status: 'completed' as const,
-            result: JSON.parse(JSON.stringify(result ?? null)),
+            result: JSON.parse(
+              JSON.stringify(result ?? null, (_key, value) =>
+                typeof value === 'string' ? toUSVString(value).replaceAll('\0', '\uFFFD') : value,
+              ),
+            ),
           }))
           .catch((error: unknown) => ({
             status: notRun(error) ? ('expired' as const) : ('uncertain' as const),

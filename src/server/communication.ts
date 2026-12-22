@@ -13,7 +13,7 @@ import {
   conversationStyle,
   sourceWording,
 } from '../shared/conversation-style.ts';
-import { approvalTitle } from './action-presentation.ts';
+import { actionTarget, approvalTitle } from './action-presentation.ts';
 import { scheduleLabel } from '../shared/schedule-timing.ts';
 import { channelText } from './channel-text.ts';
 
@@ -621,12 +621,18 @@ export function createCommunication(options: {
       .flat()
       .filter((item) => typeof item === 'string')
       .join(', ');
+    const fallbackTarget =
+      proposal.action === 'NOD_web_fetch' || proposal.action === 'NOD_workspace_command'
+        ? actionTarget(proposal.action, args)
+        : undefined;
     const where =
       proposal.action === 'NOD_browser' && typeof args.website === 'string'
         ? ` (${control ? `${control} on ` : ''}${args.website})`
         : isChromeAction(proposal.action) && typeof args.host === 'string'
           ? ` in your signed-in Chrome (${args.host})`
-          : '';
+          : fallbackTarget
+            ? ` (${fallbackTarget})`
+            : '';
     return {
       question: confirmationQuestion(`Can Nod go ahead: ${title}${where}?`, proposal.args),
       action: confirmationText(title),

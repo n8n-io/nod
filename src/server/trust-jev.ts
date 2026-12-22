@@ -7,6 +7,7 @@ import type {
   DecisionSelection,
 } from '../ports/decisions.ts';
 import {
+  isOpenAction,
   opensContent as opensOwnerContent,
   trustDecision,
   type TrustWords,
@@ -253,12 +254,14 @@ export async function checkJevTrust(
     (action?.name === 'NOD_browser' &&
       (action.arguments?.step === 'upload' || action.arguments?.command?.action === 'upload')) ||
     opensOwnerContent(action?.name);
+  const nonReadAction = Boolean(action?.name && isOpenAction(action.name, action.arguments ?? {}));
   const effect = first.additional.effect?.choice;
   if (typeof effect !== 'string' || !(effect in jevPolicy.effect.choices))
     throw new Error('The trust effects are incomplete.');
   let kind = ownSettings ? 'settings' : signIn ? 'sign_in' : effect;
   if (action?.name === 'NOD_browser' && scores.unclear_read_step >= 0.5) kind = 'unknown';
   if (opensContent) kind = 'update';
+  else if (nonReadAction && (kind === 'read' || kind === 'prepare')) kind = 'open';
   let read = false;
   const distribution = first.additional.effect.probabilities;
   const uncertainPrivate =
@@ -267,7 +270,7 @@ export async function checkJevTrust(
   const readCandidate =
     !ownSettings &&
     !signIn &&
-    !opensContent &&
+    !nonReadAction &&
     (effect === 'read' ||
       effect === 'prepare' ||
       uncertainPrivate ||
