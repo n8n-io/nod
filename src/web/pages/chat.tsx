@@ -928,25 +928,23 @@ export function Chat({
   }, []);
   const chatClearedAt = state.chatClearedAt ?? null;
   const retainedUnreadVisit = useRef<UnreadVisit | null>(null);
+  const previousUnreadVisit = retainedUnreadVisit.current;
   const unreadVisit = useMemo(() => {
     const previous = retainedUnreadVisit.current;
     if (!visible || readCursor === undefined) return null;
-    if (
-      previous?.ownerId === ownerId &&
-      previous.threadId === threadId &&
-      previous.chatClearedAt === chatClearedAt
-    )
-      return previous;
-    const visit: UnreadVisit | null = foreground
-      ? {
-          ownerId,
-          threadId,
-          chatClearedAt,
-          cursor: readCursor,
-          messages: state.messages,
-          hasEarlier: state.hasEarlierMessages === true,
-        }
-      : null;
+    const sameThread = previous?.ownerId === ownerId && previous.threadId === threadId;
+    if (sameThread && previous.chatClearedAt === chatClearedAt) return previous;
+    const visit: UnreadVisit | null =
+      foreground || sameThread
+        ? {
+            ownerId,
+            threadId,
+            chatClearedAt,
+            cursor: readCursor,
+            messages: state.messages,
+            hasEarlier: state.hasEarlierMessages === true,
+          }
+        : null;
     return visit;
   }, [ownerId, threadId, chatClearedAt, visible, foreground, readCursor !== undefined]);
   retainedUnreadVisit.current = unreadVisit;
@@ -956,6 +954,15 @@ export function Chat({
   const unreadPositioned = useRef<typeof unreadVisit | 'target'>(
     initialFocusMessageId ? 'target' : null,
   );
+  if (
+    unreadVisit &&
+    previousUnreadVisit &&
+    unreadVisit !== previousUnreadVisit &&
+    previousUnreadVisit.ownerId === unreadVisit.ownerId &&
+    previousUnreadVisit.threadId === unreadVisit.threadId &&
+    unreadPositioned.current === previousUnreadVisit
+  )
+    unreadPositioned.current = unreadVisit;
   const [unreadHistory, setUnreadHistory] = useState<{
     visit: NonNullable<typeof unreadVisit>;
     messageIds: string[];

@@ -10273,6 +10273,120 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat keeps a short reply unread on refocus after a remote clear while blurred', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const box = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+      HTMLElement.prototype.getBoundingClientRect = () => box;
+      HTMLElement.prototype.getClientRects = () => [box];
+      dom.window.Range.prototype.getBoundingClientRect = () => box;
+      dom.window.Range.prototype.getClientRects = () => [box];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(950 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic post-clear ' + index, attachments: [],
+        turnId: 'synthetic-post-clear-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const initial = message(0);
+      const reply = message(1);
+      let readCursor = { createdAt: initial.createdAt, messageIds: [initial.id] };
+      let reads = 0;
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000991', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: [initial], hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor,
+        onReadLatest: () => {
+          reads++;
+          const last = state.messages.at(-1);
+          if (last) readCursor = { createdAt: last.createdAt, messageIds: [last.id] };
+        },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 400 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 200 });
+        const baselineReads = reads;
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        await wait();
+
+        state = {
+          ...state,
+          messages: [],
+          hasEarlierMessages: false,
+          chatClearedAt: '2026-10-26T12:10:00.000000Z',
+        };
+        await render();
+        await wait();
+
+        state = { ...state, messages: [reply] };
+        await render();
+        await wait();
+
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+
+        assert.ok(document.querySelector('[data-message-id="' + reply.id + '"]'));
+        assert.equal(
+          reads,
+          baselineReads,
+          'Expected a short reply after a remote clear while blurred to stay unread on refocus',
+        );
+
+        await act(async () => scroll.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+        await wait();
+        assert.ok(reads > baselineReads, 'Expected interaction after refocus to mark the post-clear reply read');
+        assert.equal(readCursor.messageIds[0], reply.id);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat keeps the reading position when a hidden-history reload adds older messages', async () => {
     const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
