@@ -272,6 +272,7 @@ export interface Configuration {
   modelAlternative?: ModelSelection & { label: string };
   integrationsReady: boolean;
   conversationResetEnabled: boolean;
+  toolOutputRetentionDays?: number;
 }
 export interface AppState {
   eventRevision?: string;

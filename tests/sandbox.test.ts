@@ -3997,13 +3997,22 @@ test('docker workspace polls through transient daemon or container restarts with
 
 test('tool output retention prunes expired workspace outputs while preserving fresh files, legacy recovery files, and symlinks', async () => {
   const { utimes } = await import('node:fs/promises');
-  const { protectedLegacyRecoveryOutputs, pruneToolOutputs, toolOutputRetentionMs } =
-    await import('../src/server/output-retention.ts');
-  assert.equal(toolOutputRetentionMs(undefined), 7 * 86_400_000);
+  const {
+    protectedLegacyRecoveryOutputs,
+    pruneToolOutputs,
+    toolOutputRetentionDays,
+    toolOutputRetentionMs,
+  } = await import('../src/server/output-retention.ts');
+  const { configuration } = await import('../src/server/config.ts');
+  assert.equal(toolOutputRetentionDays(undefined), 30);
+  assert.equal(toolOutputRetentionDays('0'), 0);
+  assert.equal(toolOutputRetentionDays('14'), 14);
+  assert.equal(toolOutputRetentionMs(undefined), 30 * 86_400_000);
   assert.equal(toolOutputRetentionMs('0'), 0);
   assert.equal(toolOutputRetentionMs('14'), 14 * 86_400_000);
   assert.throws(() => toolOutputRetentionMs('-1'));
   assert.throws(() => toolOutputRetentionMs('abc'));
+  assert.equal(configuration().toolOutputRetentionDays, toolOutputRetentionDays());
 
   const root = await mkdtemp(join(tmpdir(), 'nod-output-retention-'));
   const sessions = await mkdtemp(join(tmpdir(), 'nod-output-sessions-'));

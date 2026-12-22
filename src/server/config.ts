@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from 'node:path';
 import type { Configuration } from '../shared/contracts.ts';
 import { z } from 'zod';
 import { serverNetwork } from './network.ts';
+import { toolOutputRetentionDays } from './output-retention.ts';
 
 export const { port, host, publicOrigin, authToken, accessOrigin } = serverNetwork(process.env);
 export const desktopMode = process.env.NOD_DESKTOP === 'true';
@@ -36,6 +37,7 @@ export function configuration(overrides: Partial<Configuration> = {}): Configura
     integrationsReady: false,
     conversationResetEnabled:
       runtimeEnvironment === 'development' && process.env.NODE_ENV !== 'production',
+    toolOutputRetentionDays: toolOutputRetentionDays(),
     ...overrides,
   };
 }

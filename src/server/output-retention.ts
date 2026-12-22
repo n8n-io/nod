@@ -2,7 +2,7 @@ import { constants, type Dirent } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
-export const defaultToolOutputRetentionDays = 7;
+export const defaultToolOutputRetentionDays = 30;
 
 const legacyOutputPattern = /\.nod\/outputs\/([0-9a-f]{64})(?=[.-])/g;
 const serializedConversationStart =
@@ -10,12 +10,18 @@ const serializedConversationStart =
 const maxRecoveryFileBytes = 16 * 1024 * 1024;
 const readChunkBytes = 64 * 1024;
 
-export function toolOutputRetentionMs(value = process.env.NOD_TOOL_OUTPUT_RETENTION_DAYS): number {
-  if (value === undefined || value.trim() === '')
-    return defaultToolOutputRetentionDays * 86_400_000;
+export function toolOutputRetentionDays(
+  value = process.env.NOD_TOOL_OUTPUT_RETENTION_DAYS,
+): number {
+  if (value === undefined || value.trim() === '') return defaultToolOutputRetentionDays;
   const days = Number(value.trim());
   if (!Number.isFinite(days) || days < 0)
     throw new Error('NOD_TOOL_OUTPUT_RETENTION_DAYS must be 0 or a positive number of days.');
+  return days;
+}
+
+export function toolOutputRetentionMs(value = process.env.NOD_TOOL_OUTPUT_RETENTION_DAYS): number {
+  const days = toolOutputRetentionDays(value);
   return days === 0 ? 0 : Math.floor(days * 86_400_000);
 }
 
