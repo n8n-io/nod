@@ -14750,10 +14750,10 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
       );
     if (url.pathname === '/v1/models') {
       assert.equal(init?.redirect, 'error');
-      return Response.json({ data: [{ id: 'claude-sonnet-5-5' }] });
+      return Response.json({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-sonnet-5-6' }] });
     }
     assert.equal(url.pathname, '/v1/messages');
-    assert.equal(JSON.parse(String(init?.body)).model, 'claude-sonnet-5-5');
+    assert.equal(JSON.parse(String(init?.body)).model, 'claude-sonnet-5-6');
     const events = [
       {
         type: 'message_start',
@@ -14761,7 +14761,7 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
           id: 'msg_fixture',
           type: 'message',
           role: 'assistant',
-          model: 'claude-sonnet-5-5',
+          model: 'claude-sonnet-5-6',
           content: [],
           stop_reason: null,
           stop_sequence: null,
@@ -14824,7 +14824,7 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
     );
     assert.deepEqual(
       models.map(({ choice }) => choice.id),
-      ['claude-sonnet-5-5'],
+      ['claude-sonnet-5-6', 'claude-sonnet-5-5'],
     );
     assert.ok(!JSON.stringify(models).includes('wrkspc_'));
     const result = await runtime.completeSimple(

@@ -139,6 +139,19 @@ export function openAIModels(region: OpenAIRegion = 'global'): Model<'openai-res
   }));
 }
 
+const claudeSuccessors: Record<string, { id: string; name: string }> = {
+  'claude-opus-5-5': { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+  'claude-sonnet-5-5': { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' },
+};
+
+export function anthropicModels(models: Model<Api>[]): Model<Api>[] {
+  const known = new Set(models.map(({ id }) => id));
+  return models.flatMap((model) => {
+    const successor = claudeSuccessors[model.id];
+    return successor && !known.has(successor.id) ? [{ ...model, ...successor }, model] : [model];
+  });
+}
+
 export const nativeAudioModel: Model<'openai-completions'> = {
   id: 'gpt-audio-1.5',
   name: 'GPT Audio 1.5',
