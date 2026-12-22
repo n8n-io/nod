@@ -26,6 +26,7 @@ import { SettingsDraftContext, useSettingsDrafts } from './settings-drafts';
 import { BrowserNotificationSettings } from './browser-notifications';
 import { useDesktopSettings } from './desktop-settings';
 import {
+  clientPlatform,
   desktopRuntimeAvailable,
   desktopSettingsAvailable,
   removeDesktopData,
@@ -64,6 +65,7 @@ export function AccountSettings({
 }) {
   const id = useId();
   const desktop = desktopSettingsAvailable();
+  const remoteDesktop = clientPlatform().kind === 'desktop-remote';
   const native = useDesktopSettings(desktop && open);
   const { drafts, register } = useSettingsDrafts();
   const selected =
@@ -465,13 +467,20 @@ export function AccountSettings({
                     <section className="account-region">
                       <SettingRow
                         className="settings-analytics-id-row"
-                        label="Analytics ID"
+                        label={remoteDesktop ? 'Server Analytics ID' : 'Analytics ID'}
                         description={
                           <>
                             Include this ID when you write to{' '}
-                            <a href="mailto:privacy@n8n.io">privacy@n8n.io</a> (and your email, if
-                            used) to delete your usage data or conversation traces. Removing local
-                            data erases this ID, so copy it first.
+                            {desktop ? (
+                              <code>privacy@n8n.io</code>
+                            ) : (
+                              <a href="mailto:privacy@n8n.io">privacy@n8n.io</a>
+                            )}{' '}
+                            (and your email, if used) to delete your usage data or conversation
+                            traces.{' '}
+                            {remoteDesktop
+                              ? 'Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.'
+                              : 'Removing local data erases this ID, so copy it first.'}
                           </>
                         }
                       >
