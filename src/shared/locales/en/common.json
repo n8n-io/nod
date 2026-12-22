@@ -964,6 +964,76 @@
     "skip": "Skip for now",
     "startChatting": "Start chatting",
     "typing": "Nod is typing",
+    "suggestions": {
+      "choosing": "Choosing a few ideas",
+      "fallbackIntro": "Here’s one thing I can do right now and two I can keep doing for you. Tap one and I’ll get going.",
+      "greeting": "Hi! I’m Nod. **Tell me what you’d like off your plate**, or start with one of the ideas below. I’ll check with you before I send, buy or delete anything you didn’t ask for.",
+      "greetingNamed": "Hi {name}! I’m Nod. **Tell me what you’d like off your plate**, or start with one of the ideas below. I’ll check with you before I send, buy or delete anything you didn’t ask for.",
+      "learnedIntro": "I looked at your recent {sources} and picked the first two ideas from what I saw. Tap one and I’ll get started.",
+      "reading": "Reading {apps}",
+      "askNow": "Want me to start?",
+      "askOngoing": "Want me to set it up?",
+      "closingSeveral": "Reply with a number and I’ll get started.",
+      "closingSeveralConnected": "Reply with a number, or {more}",
+      "closingSingleConnected": "Or {more}",
+      "introSeveral": "Here are {count, select, 2 {two} other {three}} things I can do:",
+      "introSeveralOpening": "{opening} here are {count, select, 2 {two} other {three}} things I can do:",
+      "introSingle": "I can also {pitch}. {ask}",
+      "introSingleOpening": "{opening} I can {pitch}. {ask}",
+      "introSingleTitle": "Here’s one thing I can do: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} here’s one thing I can do: “{title}”. {ask}",
+      "moreIdeas": "tell me to dig deeper for more ideas.",
+      "openingConnected": "Done, {app} is connected. I took a quick look and",
+      "openingNamed": "From what I saw in your {app},",
+      "sourceCalendar": "calendar",
+      "sourceEmail": "email",
+      "tasks": {
+        "briefDay": {
+          "pitch": "brief you on your day every morning",
+          "title": "Brief me on my day every morning"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "brief you on new email every morning",
+          "title": "Brief me on new email every morning"
+        },
+        "checkBillsMonthly": {
+          "pitch": "check your bills for cheaper plans every month",
+          "title": "Check my bills for cheaper plans every month"
+        },
+        "checkInFriday": {
+          "pitch": "check in with you every Friday",
+          "title": "Check in with me every Friday"
+        },
+        "draftReplies": {
+          "pitch": "draft the replies waiting on you",
+          "title": "Draft replies waiting on me"
+        },
+        "findCheaperPlan": {
+          "pitch": "find a cheaper plan for a bill you pay",
+          "title": "Find a cheaper plan for a bill I pay"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "plan your next two weeks",
+          "title": "Plan my next two weeks"
+        },
+        "planWeekMonday": {
+          "pitch": "plan your week every Monday morning",
+          "title": "Plan my week every Monday morning"
+        },
+        "recapFriday": {
+          "pitch": "send you a recap every Friday",
+          "title": "Send me a recap every Friday"
+        },
+        "scanNewsMonday": {
+          "pitch": "scan news in your field every Monday",
+          "title": "Scan news in my field every Monday"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "summarize what needs your reply every evening",
+          "title": "Summarize what needs my reply every evening"
+        }
+      }
+    },
     "welcome": {
       "copy": "An assistant that takes work off your plate.",
       "getStarted": "Get started",

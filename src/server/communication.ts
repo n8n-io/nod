@@ -239,9 +239,10 @@ function scheduleConfirmation(data: unknown, ownerZone?: string | null) {
   );
 }
 
-type LanguageRow = { text: string; created_at: string } | null;
+type LanguageMessage = { id?: string; text: string; created_at: Date | string };
+type LanguageRow = LanguageMessage | null;
 
-function languageSample(row?: LanguageRow | { text: string; created_at: Date | string }) {
+function languageSample(row?: LanguageRow) {
   return row
     ? {
         at: new Date(row.created_at).toISOString(),
@@ -282,9 +283,10 @@ export async function loadConversationLanguage(
   pool: Pick<Pool, 'query'>,
   ownerId: string,
   threadId: string,
-  owner?: { text: string; created_at: Date | string },
+  owner?: LanguageMessage,
   background?: { turnId: string; sessionId: string },
   botId: string | null = null,
+  includeOwnerId = false,
 ) {
   const receipts = owner
     ? undefined
@@ -299,7 +301,7 @@ export async function loadConversationLanguage(
       `${boundaryCte}SELECT ${
         owner
           ? 'NULL::json'
-          : `(SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
+          : `(SELECT json_build_object('id',m.id,'text',m.text,'created_at',m.created_at) FROM messages m
          ${boundaryJoin}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.bot_id IS NOT DISTINCT FROM ${botParam}
@@ -309,7 +311,7 @@ export async function loadConversationLanguage(
            ${boundaryFilter}
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1)`
       } AS owner,
-        (SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
+        (SELECT json_build_object('id',m.id,'text',m.text,'created_at',m.created_at) FROM messages m
          ${boundaryJoin}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.bot_id IS NOT DISTINCT FROM ${botParam}
@@ -328,6 +330,7 @@ export async function loadConversationLanguage(
   return {
     ...(sample.owner ? { owner: sample.owner } : {}),
     ...(sample.nod ? { nod: sample.nod } : {}),
+    ...(includeOwnerId ? { ownerId: (owner ?? latest?.owner)?.id ?? null } : {}),
   };
 }
 

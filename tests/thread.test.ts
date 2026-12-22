@@ -436,11 +436,18 @@ test(
     });
     const discarded: string[] = [];
     const planInputs: Array<{ owner: string; input: object }> = [];
+    const planInstructions: string[] = [];
     let planAnswer: (owner: string) => unknown = () => null;
     let followAnswer: unknown = { offer: null };
     const followInputs: object[] = [];
-    let languageAnswer: unknown = null;
+    let languageAnswer: unknown = undefined;
     const languageInputs: object[] = [];
+    let languageGate: Promise<void> | undefined;
+    let connectableGate: Promise<void> | undefined;
+    let connectableGateEntered = false;
+    let connectableResult: string[] = [];
+    let discoveryGate: Promise<void> | undefined;
+    let discoveryGateEntered = false;
     let planGate: Promise<void> | undefined;
     const suggestionApps = new Map<string, Connection[]>();
     const onboardingFor = (
@@ -457,10 +464,34 @@ test(
           get configured() {
             return configured();
           },
-          curate: async ({ task, input }) => {
+          curate: async ({ task, instructions, input }) => {
+            if (task === 'plan') planInstructions.push(instructions);
             if (task === 'ideas' && 'conversationLanguage' in input) {
               languageInputs.push(structuredClone(input));
-              return languageAnswer;
+              const gate = languageGate;
+              languageGate = undefined;
+              if (gate) await gate;
+              if (languageAnswer === undefined) {
+                const draft = (
+                  input as unknown as {
+                    draftLanguage?: string;
+                    offer: {
+                      intro: string;
+                      items: string[];
+                      closing?: string | null;
+                      titles: string[];
+                    };
+                  }
+                ).offer;
+                if ((input as { draftLanguage?: string }).draftLanguage === 'English')
+                  return {
+                    intro: draft.intro,
+                    items: draft.items,
+                    closing: draft.closing ?? null,
+                    titles: draft.titles,
+                  };
+              }
+              return languageAnswer ?? null;
             }
             if (task === 'ideas') {
               followInputs.push(structuredClone(input));
@@ -496,18 +527,29 @@ test(
           read: async () => {
             throw new Error('Unused fixture read.');
           },
-          current: async (accounts) =>
-            accounts.every((account) =>
+          current: async (accounts) => {
+            if (discoveryGate && !discoveryGateEntered) {
+              discoveryGateEntered = true;
+              await discoveryGate;
+            }
+            return accounts.every((account) =>
               (suggestionApps.get(owner) ?? (currentApps as Connection[])).some(
                 (app) =>
                   app.connectionId === account.connectionId &&
                   app.status === 'connected' &&
                   !app.disconnectPending,
               ),
-            ),
+            );
+          },
         },
         telegram: async () => false,
-        connectable: async () => [],
+        connectable: async () => {
+          if (connectableGate && !connectableGateEntered) {
+            connectableGateEntered = true;
+            await connectableGate;
+          }
+          return connectableResult;
+        },
         mailCheck: async (emails) =>
           emails.map((email) => /verification code/i.test(`${email.subject}\n${email.text}`)),
       });
@@ -9830,6 +9872,260 @@ test(
       );
 
       await t.test(
+        'onboarding uses the selected interface language for initial messages and fallbacks',
+        async (t) => {
+          const owner = 'synthetic-language-owner';
+          const { ownerTextLanguage, serverTexts, setOwnerLanguage } =
+            await import('../src/server/texts.ts');
+          const { languages } = await import('../src/shared/locales/index.ts');
+          const previousLanguage = ownerTextLanguage();
+          setOwnerLanguage(null);
+          t.after(async () => {
+            setOwnerLanguage(previousLanguage);
+            planAnswer = () => null;
+            planGate = undefined;
+            suggestionApps.delete(owner);
+            await db.pool.query('DELETE FROM messages WHERE owner_id=$1', [owner]);
+            await db.pool.query('DELETE FROM onboarding_suggestions WHERE owner_id=$1', [owner]);
+          });
+          suggestionApps.set(owner, []);
+          let selectedLanguage = 'fr';
+          const localized = onboardingFor(owner, () => true, {
+            language: async () => selectedLanguage,
+          });
+          await localized.initialize();
+          const french = serverTexts('fr');
+          const modelIntro = 'Voici trois premières idées.';
+          const modelTitles = [
+            'Préparer ma semaine',
+            'Relire mes messages chaque matin',
+            'Suivre les nouvelles chaque lundi',
+          ];
+          planAnswer = () => ({
+            intro: modelIntro,
+            tasks: modelTitles.map((title, index) => ({
+              kind: index ? 'ongoing' : 'now',
+              title,
+              source: 'web',
+            })),
+          });
+          const model = await localized.prepare(true);
+          assert.equal(model.intro, modelIntro);
+          assert.deepEqual(
+            model.tasks.map((task) => task.title),
+            modelTitles,
+          );
+          assert.ok(planInstructions.at(-1)?.includes(languages.fr.name));
+          planAnswer = () => null;
+          const prepared = await localized.prepare(true);
+          assert.equal(prepared.intro, french('onboarding.suggestions.fallbackIntro'));
+          assert.equal(prepared.interfaceLanguage, 'fr');
+          assert.equal(
+            prepared.tasks[0]?.title,
+            french('onboarding.suggestions.tasks.planNextTwoWeeks.title'),
+          );
+          assert.equal(prepared.tasks[0]?.request, 'Plan my next two weeks');
+          selectedLanguage = 'de';
+          const german = await localized.prepare();
+          assert.equal(german.interfaceLanguage, 'de');
+          assert.equal(german.intro, serverTexts('de')('onboarding.suggestions.fallbackIntro'));
+          selectedLanguage = 'fr';
+          await localized.complete('Alex');
+          await localized.delivered();
+          const greeting = (
+            await db.pool.query(
+              'SELECT text FROM messages WHERE owner_id=$1 AND turn_id IS NULL AND suggestions IS NULL ORDER BY created_at,id',
+              [owner],
+            )
+          ).rows[0];
+          const posted = (
+            await db.pool.query(
+              'SELECT text,suggestions FROM messages WHERE owner_id=$1 AND turn_id IS NULL AND suggestions IS NOT NULL ORDER BY created_at,id',
+              [owner],
+            )
+          ).rows[0];
+          assert.equal(
+            greeting.text,
+            french('onboarding.suggestions.greetingNamed', { name: 'Alex' }),
+          );
+          assert.equal(posted.suggestions.intro, prepared.intro);
+          assert.equal(posted.suggestions.interfaceLanguage, 'fr');
+          assert.ok(posted.text.endsWith(french('senderApps.moreIdeas')));
+          assert.equal(
+            moreIdeasLine(['slack', 'linear'], (key, options) =>
+              options ? french(key, options) : french(key),
+            ),
+            `${french('senderApps.moreIdeas')} ${french('senderApps.emailFromLead')} Slack et Linear. ${french('senderApps.offerClose', { count: 2 })}`,
+          );
+        },
+      );
+
+      await t.test(
+        'onboarding retries an unfinished cache when the interface language changes',
+        async (t) => {
+          const { serverTexts } = await import('../src/server/texts.ts');
+          const owner = 'synthetic-language-race-owner';
+          let selectedLanguage = 'fr';
+          suggestionApps.set(owner, []);
+          t.after(async () => {
+            planAnswer = () => null;
+            planGate = undefined;
+            suggestionApps.delete(owner);
+            await db.pool.query('DELETE FROM messages WHERE owner_id=$1', [owner]);
+            await db.pool.query('DELETE FROM onboarding_suggestions WHERE owner_id=$1', [owner]);
+          });
+          const localized = onboardingFor(owner, () => true, {
+            language: async () => selectedLanguage,
+          });
+          await localized.initialize();
+          const before = planInputs.length;
+          let release!: () => void;
+          planGate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          planAnswer = () => null;
+          const preparing = localized.prepare(true);
+          await waitFor(() => planInputs.length > before);
+          selectedLanguage = 'de';
+          release();
+          planGate = undefined;
+          const prepared = await preparing;
+          assert.equal(prepared.interfaceLanguage, 'de');
+          assert.equal(
+            prepared.tasks[0]?.title,
+            serverTexts('de')('onboarding.suggestions.tasks.planNextTwoWeeks.title'),
+          );
+          const saved = await db.pool.query(
+            'SELECT suggestions FROM onboarding_suggestions WHERE owner_id=$1',
+            [owner],
+          );
+          assert.equal(saved.rows[0]?.suggestions.interfaceLanguage, 'de');
+        },
+      );
+
+      await t.test(
+        'onboarding reuses safe legacy caches and keeps delivery on the current snapshot',
+        async (t) => {
+          const { serverTexts } = await import('../src/server/texts.ts');
+          const legacyOwner = 'synthetic-legacy-cache-owner';
+          const deliveryOwner = 'synthetic-delivery-cache-owner';
+          t.after(async () => {
+            planAnswer = () => null;
+            planGate = undefined;
+            connectableGate = undefined;
+            connectableGateEntered = false;
+            connectableResult = [];
+            for (const owner of [legacyOwner, deliveryOwner]) {
+              suggestionApps.delete(owner);
+              await db.pool.query('DELETE FROM messages WHERE owner_id=$1', [owner]);
+              await db.pool.query('DELETE FROM onboarding_suggestions WHERE owner_id=$1', [owner]);
+            }
+          });
+          suggestionApps.set(legacyOwner, []);
+          const legacy = onboardingFor(legacyOwner, () => true, {
+            language: async () => 'fr',
+          });
+          await legacy.initialize();
+          planAnswer = () => null;
+          await db.pool.query(
+            'INSERT INTO onboarding_suggestions(owner_id,suggestions) VALUES($1,$2)',
+            [
+              legacyOwner,
+              JSON.stringify({
+                intro: serverTexts('en')('onboarding.suggestions.fallbackIntro'),
+                tasks: [
+                  {
+                    kind: 'now',
+                    title: 'Plan my next two weeks',
+                    source: 'web',
+                    origin: 'fixed',
+                  },
+                ],
+                accounts: [],
+                read: ['slack'],
+                seen: ['slack'],
+              }),
+            ],
+          );
+          const cached = await legacy.prepare();
+          assert.equal(cached.interfaceLanguage, 'fr');
+          assert.equal(cached.intro, serverTexts('fr')('onboarding.suggestions.fallbackIntro'));
+          assert.equal(
+            cached.tasks[0]?.title,
+            serverTexts('fr')('onboarding.suggestions.tasks.planNextTwoWeeks.title'),
+          );
+          assert.deepEqual(cached.read, ['slack']);
+          assert.deepEqual(cached.seen, ['slack']);
+
+          suggestionApps.set(deliveryOwner, []);
+          const delivery = onboardingFor(deliveryOwner, () => true, {
+            language: async () => 'en',
+          });
+          await delivery.initialize();
+          planAnswer = () => null;
+          await delivery.prepare(true);
+          await db.pool.query(
+            `UPDATE onboarding_suggestions SET greeted_at=now(),
+               suggestions=jsonb_set(suggestions,'{seen}','["slack"]'::jsonb,true)
+             WHERE owner_id=$1`,
+            [deliveryOwner],
+          );
+          planAnswer = () => ({
+            intro: 'Newer synthetic cache',
+            tasks: [
+              { kind: 'now', title: 'Prepare the newer synthetic plan', source: 'web' },
+              {
+                kind: 'ongoing',
+                title: 'Review the newer synthetic plan every Monday',
+                source: 'web',
+              },
+              {
+                kind: 'ongoing',
+                title: 'Send the newer synthetic recap every Friday',
+                source: 'web',
+              },
+            ],
+          });
+          let releaseDelivery!: () => void;
+          connectableGateEntered = false;
+          connectableResult = ['slack'];
+          connectableGate = new Promise<void>((resolve) => {
+            releaseDelivery = resolve;
+          });
+          await delivery.complete();
+          const delivering = delivery.delivered();
+          try {
+            await waitFor(() => connectableGateEntered);
+            const newer = await delivery.prepare(true);
+            assert.equal(newer.intro, 'Newer synthetic cache');
+            releaseDelivery();
+            await delivering;
+          } finally {
+            releaseDelivery();
+            await delivering.catch(() => {});
+            connectableGate = undefined;
+            connectableGateEntered = false;
+            connectableResult = [];
+          }
+          const saved = await db.pool.query(
+            'SELECT suggestions,posted_at FROM onboarding_suggestions WHERE owner_id=$1',
+            [deliveryOwner],
+          );
+          assert.equal(saved.rows[0]?.suggestions.intro, 'Newer synthetic cache');
+          assert.equal(saved.rows[0]?.posted_at, null);
+          assert.equal(
+            (
+              await db.pool.query(
+                'SELECT 1 FROM messages WHERE owner_id=$1 AND suggestions IS NOT NULL',
+                [deliveryOwner],
+              )
+            ).rowCount,
+            0,
+          );
+        },
+      );
+
+      await t.test(
         'connected onboarding discovery binds mixed accounts, rejects unknown schemas and drops revoked evidence',
         async (t) => {
           const instant = new Date('2026-10-24T00:15:00Z');
@@ -10568,7 +10864,7 @@ test(
               titles: ['Fais-moi un point sur ma journée chaque matin'],
             };
             await offers.offer();
-            languageAnswer = null;
+            languageAnswer = undefined;
             const [translated] = await offerMessages();
             assert.equal(translated.text, pitchFr);
             assert.equal(translated.suggestions.intro, pitchFr);
@@ -10584,6 +10880,10 @@ test(
                 ],
               ],
             );
+            assert.equal(
+              (languageInputs.at(-1) as { draftLanguage?: string }).draftLanguage,
+              'English',
+            );
             assert.match(JSON.stringify(languageInputs.at(-1)), /Parle-moi toujours en français/);
             const again = await thread.submitUserMessage('Merci, je regarde ça plus tard');
             await waitFor(settled(again.turnId));
@@ -10594,8 +10894,11 @@ test(
             );
             await offers.offer();
             assert.equal((await offerMessages()).length, 1);
-            const withLink = await fresh(generic, 'Parle-moi toujours en français, s’il te plaît');
-            await quietFor(withLink.turnId);
+            const ownerWrittenFallback = await fresh(
+              generic,
+              'Parle-moi toujours en français, s’il te plaît',
+            );
+            await quietFor(ownerWrittenFallback.turnId);
             languageAnswer = {
               intro: 'Je peux aussi te faire un point chaque matin sur nod.example. Tu veux ?',
               items: [],
@@ -10603,11 +10906,74 @@ test(
               titles: ['Fais-moi un point sur ma journée chaque matin'],
             };
             await offers.offer();
-            languageAnswer = null;
-            assert.equal(
-              (await offerMessages())[0].text,
-              'I can also brief you on your day every morning. Want me to set it up?',
+            languageAnswer = undefined;
+            assert.deepEqual(
+              await offerMessages(),
+              [],
+              'an owner-written conversation must not fall back to English',
             );
+            assert.equal(
+              (
+                await db.pool.query(
+                  'SELECT offered_at FROM onboarding_suggestions WHERE owner_id=$1',
+                  [ownerId],
+                )
+              ).rows[0]?.offered_at,
+              null,
+            );
+            const unresolvedEnglish = await fresh(generic);
+            await quietFor(unresolvedEnglish.turnId);
+            languageAnswer = null;
+            await offers.offer();
+            assert.deepEqual(
+              await offerMessages(),
+              [],
+              'an unresolved owner-written translation must not fall back to English',
+            );
+            languageAnswer = undefined;
+            const unsafe = await fresh({
+              ...cards([
+                {
+                  kind: 'now',
+                  title: 'constructor',
+                  pitch: 'constructor',
+                  source: 'slack',
+                  origin: 'learned',
+                },
+              ]),
+              interfaceLanguage: 'fr',
+            });
+            await db.pool.query(
+              'UPDATE messages SET hidden_at=now() WHERE owner_id=$1 AND thread_id=$2 AND turn_id IS NOT NULL',
+              [ownerId, unsafe.threadId],
+            );
+            await quietFor(unsafe.turnId);
+            await db.pool.query(
+              `UPDATE onboarding_suggestions SET suggestions=jsonb_set(
+                 jsonb_set(suggestions,'{freshAt}',to_jsonb(now()-interval '3 minutes'),true),
+                 '{fresh}','["slack"]'::jsonb,true)
+               WHERE owner_id=$1`,
+              [ownerId],
+            );
+            const beforeUnsafe = await db.pool.query(
+              'SELECT suggestions FROM onboarding_suggestions WHERE owner_id=$1',
+              [ownerId],
+            );
+            languageAnswer = null;
+            await offers.offer();
+            languageAnswer = undefined;
+            assert.equal(
+              (languageInputs.at(-1) as { draftLanguage?: string }).draftLanguage,
+              'Français',
+            );
+            assert.deepEqual(await offerMessages(), [], 'unsafe non-English fallback');
+            const afterUnsafe = await db.pool.query(
+              'SELECT suggestions,offered_at,offer_message_id FROM onboarding_suggestions WHERE owner_id=$1',
+              [ownerId],
+            );
+            assert.deepEqual(afterUnsafe.rows[0]?.suggestions, beforeUnsafe.rows[0]?.suggestions);
+            assert.equal(afterUnsafe.rows[0]?.offered_at, null);
+            assert.equal(afterUnsafe.rows[0]?.offer_message_id, null);
             for (const mode of [
               'cleared',
               'unread_source',
@@ -10790,6 +11156,9 @@ test(
             } as Connection;
             const inbox = { ...gmail, connectionId: randomUUID() } as Connection;
             const reads: string[] = [];
+            const latePlanInstructions: string[] = [];
+            let selectedInterfaceLanguage = 'en';
+            let ownerConversationLanguage = 'English';
             const account = (app: Connection) => ({
               connectionId: app.connectionId!,
               binding: app.connectionId!,
@@ -10804,11 +11173,31 @@ test(
               connectable: async () => ['notion'],
               mailCheck: async (emails) => emails.map(() => false),
               analytics: captureAnalytics,
+              language: async () => selectedInterfaceLanguage,
               curator: {
                 id: 'fixture',
                 configured: true,
-                curate: async ({ input }) =>
-                  'tools' in input
+                curate: async ({ input, instructions }) => {
+                  if ('conversationLanguage' in input) {
+                    const draft = (
+                      input as unknown as {
+                        offer: {
+                          intro: string;
+                          items: string[];
+                          closing?: string | null;
+                          titles: string[];
+                        };
+                      }
+                    ).offer;
+                    return {
+                      intro: draft.intro,
+                      items: draft.items,
+                      closing: draft.closing ?? null,
+                      titles: draft.titles,
+                    };
+                  }
+                  if (!('tools' in input)) latePlanInstructions.push(instructions);
+                  return 'tools' in input
                     ? {
                         reads: [
                           {
@@ -10819,28 +11208,52 @@ test(
                       }
                     : {
                         intro: 'Choose a task.',
-                        tasks: [
-                          {
-                            kind: 'now',
-                            title: 'Triage the Juniper backlog',
-                            pitch: 'triage your Juniper backlog.',
-                            source: 'gmail',
-                          },
-                          {
-                            kind: 'ongoing',
-                            title: 'Review new Juniper issues every Monday',
-                            pitch: 'review your new Juniper issues every Monday',
-                            source: 'gmail',
-                          },
-                          {
-                            kind: 'ongoing',
-                            title: 'Brief me on Juniper mail every morning',
-                            pitch: 'brief you on Juniper mail every morning',
-                            source: 'gmail',
-                            daily: true,
-                          },
-                        ],
-                      },
+                        tasks:
+                          ownerConversationLanguage === 'French'
+                            ? [
+                                {
+                                  kind: 'now',
+                                  title: 'Traiter l’arriéré Juniper',
+                                  pitch: 'traiter votre arriéré Juniper.',
+                                  source: 'gmail',
+                                },
+                                {
+                                  kind: 'ongoing',
+                                  title: 'Examiner les nouveaux problèmes Juniper chaque lundi',
+                                  pitch: 'examiner vos nouveaux problèmes Juniper chaque lundi',
+                                  source: 'gmail',
+                                },
+                                {
+                                  kind: 'ongoing',
+                                  title: 'Fais-moi un point sur les e-mails Juniper chaque matin',
+                                  pitch: 'vous faire un point sur les e-mails Juniper chaque matin',
+                                  source: 'gmail',
+                                  daily: true,
+                                },
+                              ]
+                            : [
+                                {
+                                  kind: 'now',
+                                  title: 'Triage the Juniper backlog',
+                                  pitch: 'triage your Juniper backlog.',
+                                  source: 'gmail',
+                                },
+                                {
+                                  kind: 'ongoing',
+                                  title: 'Review new Juniper issues every Monday',
+                                  pitch: 'review your new Juniper issues every Monday',
+                                  source: 'gmail',
+                                },
+                                {
+                                  kind: 'ongoing',
+                                  title: 'Brief me on Juniper mail every morning',
+                                  pitch: 'brief you on Juniper mail every morning',
+                                  source: 'gmail',
+                                  daily: true,
+                                },
+                              ],
+                      };
+                },
               },
               discovery: {
                 accounts: async () => (suggestionApps.get(ownerId) ?? []).map(account),
@@ -10983,6 +11396,377 @@ test(
             );
             assert.doesNotMatch(JSON.stringify(followEvents), /Juniper/);
             followAnswer = { offer: null };
+
+            const frenchFollow = async (translation: unknown) => {
+              const first = await fresh(learned, 'Parle-moi toujours en français, s’il te plaît');
+              await quietFor(first.turnId);
+              followAnswer = {
+                offer: 'I can check the synthetic Juniper result again. Want me to do that?',
+                title: 'Check the synthetic Juniper result again',
+                kind: 'now',
+              };
+              languageAnswer = translation;
+              await offers.offer();
+              return offerMessages();
+            };
+            try {
+              const translated = await frenchFollow({
+                intro: 'Je peux vérifier à nouveau le résultat synthétique Juniper. Je le fais ?',
+                items: [],
+                closing: null,
+                titles: ['Vérifier à nouveau le résultat synthétique Juniper'],
+              });
+              assert.equal(translated.length, 1);
+              assert.equal(
+                translated[0].text,
+                'Je peux vérifier à nouveau le résultat synthétique Juniper. Je le fais ?',
+              );
+              assert.deepEqual(
+                translated[0].suggestions.tasks.map((task: { title: string; request?: string }) => [
+                  task.title,
+                  task.request,
+                ]),
+                [
+                  [
+                    'Vérifier à nouveau le résultat synthétique Juniper',
+                    'Check the synthetic Juniper result again',
+                  ],
+                ],
+              );
+              assert.equal(
+                (languageInputs.at(-1) as { draftLanguage?: string }).draftLanguage,
+                'English',
+              );
+              assert.deepEqual(await frenchFollow(null), []);
+              const rejectedClaim = (
+                await db.pool.query(
+                  'SELECT offered_at,offer_message_id FROM onboarding_suggestions WHERE owner_id=$1',
+                  [ownerId],
+                )
+              ).rows[0];
+              assert.equal(rejectedClaim.offered_at, null);
+              assert.equal(rejectedClaim.offer_message_id, null);
+            } finally {
+              followAnswer = { offer: null };
+              languageAnswer = undefined;
+            }
+
+            const filtered = await fresh(learned);
+            await quietFor(filtered.turnId);
+            const withdrawnMessage = randomUUID();
+            const withdrawnTurn = randomUUID();
+            const verificationMessage = randomUUID();
+            const inputsBeforeFilteredFollow = followInputs.length;
+            followAnswer = { offer: null };
+            languageAnswer = null;
+            try {
+              await db.pool.query(
+                `INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,channel,finished_at,withdrawn,message_id)
+                 VALUES($1,$2,$3,'user','Synthetic withdrawn follow-up','succeeded',false,'web',now()-interval '3 minutes',true,$4)`,
+                [withdrawnTurn, ownerId, filtered.threadId, withdrawnMessage],
+              );
+              await db.pool.query(
+                `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+                 VALUES($1,$2,'user','Synthetic withdrawn follow-up text',$3,$4)`,
+                [withdrawnMessage, ownerId, filtered.threadId, withdrawnTurn],
+              );
+              await db.pool.query(
+                `INSERT INTO messages(id,owner_id,role,text,thread_id)
+                 VALUES($1,$2,'user','Synthetic verification follow-up text',$3)`,
+                [verificationMessage, ownerId, filtered.threadId],
+              );
+              await db.pool.query(
+                `INSERT INTO chat_verification_submissions(message_id,request_id,code_fingerprint)
+                 VALUES($1,'synthetic-request','synthetic-fingerprint')`,
+                [verificationMessage],
+              );
+              await offers.offer();
+              assert.ok(followInputs.length > inputsBeforeFilteredFollow);
+              const input = followInputs.at(-1) as {
+                messages: Array<{ text: string }>;
+                offered: string[];
+              };
+              const texts = input.messages.map(({ text }) => text);
+              assert.equal(
+                texts.some((text) => text.includes('Synthetic withdrawn follow-up text')),
+                false,
+              );
+              assert.equal(
+                texts.some((text) => text.includes('Synthetic verification follow-up text')),
+                false,
+              );
+              assert.equal(input.offered.includes('synthetic withdrawn follow-up text'), false);
+              assert.equal(input.offered.includes('synthetic verification follow-up text'), false);
+
+              await db.pool.query("UPDATE turns SET channel='telegram' WHERE id=$1", [
+                filtered.turnId,
+              ]);
+              await db.pool.query(
+                "UPDATE onboarding_suggestions SET suggestions=suggestions-'fresh'-'freshAt' WHERE owner_id=$1",
+                [ownerId],
+              );
+              suggestionApps.set(ownerId, []);
+              const quietOffers = onboardingFor(ownerId, () => true, {
+                quiet: async () => quiet,
+                paused: async () => paused,
+                analytics: captureAnalytics,
+              });
+              const inputsBeforeQuiet = followInputs.length;
+              await quietOffers.offer();
+              assert.equal(followInputs.length, inputsBeforeQuiet);
+            } finally {
+              suggestionApps.set(ownerId, [slack, gmail]);
+              followAnswer = { offer: null };
+              languageAnswer = undefined;
+              await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [
+                [withdrawnMessage, verificationMessage],
+              ]);
+              await db.pool.query('DELETE FROM turns WHERE id=$1', [withdrawnTurn]);
+            }
+
+            const secondInbox = { ...gmail, connectionId: randomUUID() } as Connection;
+            ownerConversationLanguage = 'French';
+            await fresh(
+              { ...learned, interfaceLanguage: 'fr' },
+              'Parle-moi toujours en français, s’il te plaît',
+            );
+            await db.pool.query(
+              `UPDATE onboarding_suggestions SET suggestions=jsonb_set(suggestions,'{interfaceLanguage}','"fr"'::jsonb)
+               WHERE owner_id=$1`,
+              [ownerId],
+            );
+            suggestionApps.set(ownerId, [slack, gmail, secondInbox]);
+            selectedInterfaceLanguage = 'de';
+            const readsBeforeLanguageChange = reads.length;
+            const plansBeforeLanguageChange = latePlanInstructions.length;
+            await late.offer();
+            assert.ok(reads.length > readsBeforeLanguageChange);
+            assert.equal(latePlanInstructions.length, plansBeforeLanguageChange + 1);
+            assert.match(
+              latePlanInstructions.at(-1)!,
+              /Only the owner's own words set the language/,
+            );
+            assert.doesNotMatch(latePlanInstructions.at(-1)!, /selected interface language/);
+            assert.match(latePlanInstructions.at(-1)!, /Français/);
+            assert.doesNotMatch(latePlanInstructions.at(-1)!, /Deutsch/);
+            const languageRaceSaved = await db.pool.query(
+              'SELECT suggestions FROM onboarding_suggestions WHERE owner_id=$1',
+              [ownerId],
+            );
+            assert.equal(languageRaceSaved.rows[0]?.suggestions.interfaceLanguage, 'fr');
+            assert.ok(
+              languageRaceSaved.rows[0]?.suggestions.tasks.some(
+                (task: { title: string }) => task.title === 'Traiter l’arriéré Juniper',
+              ),
+            );
+
+            suggestionApps.set(ownerId, [slack, gmail]);
+            const staleOffer = await fresh(learned);
+            await quietFor(staleOffer.turnId, '3 minutes');
+            const active = await thread.activeThread();
+            await db.pool.query(
+              `UPDATE onboarding_suggestions SET suggestions=jsonb_set(
+                 jsonb_set(suggestions,'{freshAt}',to_jsonb(now()-interval '3 minutes'),true),
+                 '{fresh}','["slack"]'::jsonb,true)
+               WHERE owner_id=$1`,
+              [ownerId],
+            );
+            const priorOffer = randomUUID();
+            await db.pool.query(
+              `INSERT INTO messages(id,owner_id,role,text,thread_id,suggestions,created_at)
+               VALUES($1,$2,'assistant','Prior offer',$3,$4,now()+interval '1 minute')`,
+              [
+                priorOffer,
+                ownerId,
+                active.id,
+                JSON.stringify({ intro: 'Prior', tasks: [], offer: true, connected: true }),
+              ],
+            );
+            const languageInputsBeforeStaleOffer = languageInputs.length;
+            let releaseLocalization!: () => void;
+            languageGate = new Promise<void>((resolve) => {
+              releaseLocalization = resolve;
+            });
+            let newerTurn: string | undefined;
+            let newerMessage: string | undefined;
+            const offering = offers.offer();
+            try {
+              await waitFor(() => languageInputs.length > languageInputsBeforeStaleOffer);
+              newerTurn = randomUUID();
+              newerMessage = randomUUID();
+              await db.pool.query(
+                `INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,channel,finished_at)
+                 VALUES($1,$2,$3,'user','Synthetic newer owner message','succeeded',false,'web',now()-interval '3 minutes')`,
+                [newerTurn, ownerId, active.id],
+              );
+              await db.pool.query(
+                `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+                 VALUES($1,$2,'user','Nouvelle demande synthetic',$3,$4)`,
+                [newerMessage, ownerId, active.id, newerTurn],
+              );
+              releaseLocalization();
+              await offering;
+            } finally {
+              releaseLocalization();
+              await offering.catch(() => {});
+              if (newerMessage)
+                await db.pool.query('DELETE FROM messages WHERE id=$1', [newerMessage]);
+              if (newerTurn) await db.pool.query('DELETE FROM turns WHERE id=$1', [newerTurn]);
+              await db.pool.query('DELETE FROM messages WHERE id=$1', [priorOffer]);
+            }
+            assert.deepEqual(await offerMessages(), []);
+            const claim = (
+              await db.pool.query(
+                'SELECT offered_at,offer_message_id FROM onboarding_suggestions WHERE owner_id=$1',
+                [ownerId],
+              )
+            ).rows[0];
+            assert.equal(claim.offered_at, null);
+            assert.equal(claim.offer_message_id, null);
+
+            const abaOffer = await fresh(learned);
+            await quietFor(abaOffer.turnId, '3 minutes');
+            const abaActive = await thread.activeThread();
+            await db.pool.query(
+              `UPDATE onboarding_suggestions SET suggestions=jsonb_set(
+                 jsonb_set(suggestions,'{freshAt}',to_jsonb(now()-interval '3 minutes'),true),
+                 '{fresh}','["slack"]'::jsonb,true)
+               WHERE owner_id=$1`,
+              [ownerId],
+            );
+            const abaPriorOffer = randomUUID();
+            await db.pool.query(
+              `INSERT INTO messages(id,owner_id,role,text,thread_id,suggestions,created_at)
+               VALUES($1,$2,'assistant','Prior offer',$3,$4,now()+interval '1 minute')`,
+              [
+                abaPriorOffer,
+                ownerId,
+                abaActive.id,
+                JSON.stringify({ intro: 'Prior', tasks: [], offer: true, connected: true }),
+              ],
+            );
+            const languageInputsBeforeAba = languageInputs.length;
+            let releaseDiscovery!: () => void;
+            let releaseAbaLocalization!: () => void;
+            discoveryGateEntered = false;
+            discoveryGate = new Promise<void>((resolve) => {
+              releaseDiscovery = resolve;
+            });
+            languageGate = new Promise<void>((resolve) => {
+              releaseAbaLocalization = resolve;
+            });
+            let abaTurn: string | undefined;
+            let abaMessage: string | undefined;
+            const abaOffering = offers.offer();
+            try {
+              await waitFor(() => discoveryGateEntered);
+              abaTurn = randomUUID();
+              abaMessage = randomUUID();
+              await db.pool.query(
+                `INSERT INTO turns(id,owner_id,thread_id,source,prompt,status,background,channel,finished_at)
+                 VALUES($1,$2,$3,'user','Synthetic hidden owner message','succeeded',false,'web',now()-interval '3 minutes')`,
+                [abaTurn, ownerId, abaActive.id],
+              );
+              await db.pool.query(
+                `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+                 VALUES($1,$2,'user','Nouvelle demande cachée',$3,$4)`,
+                [abaMessage, ownerId, abaActive.id, abaTurn],
+              );
+              releaseDiscovery();
+              await waitFor(() => languageInputs.length > languageInputsBeforeAba);
+              await db.pool.query('UPDATE messages SET hidden_at=now() WHERE id=$1', [abaMessage]);
+              releaseAbaLocalization();
+              await abaOffering;
+            } finally {
+              discoveryGate = undefined;
+              releaseDiscovery();
+              releaseAbaLocalization();
+              await abaOffering.catch(() => {});
+              if (abaMessage) await db.pool.query('DELETE FROM messages WHERE id=$1', [abaMessage]);
+              if (abaTurn) await db.pool.query('DELETE FROM turns WHERE id=$1', [abaTurn]);
+              await db.pool.query('DELETE FROM messages WHERE id=$1', [abaPriorOffer]);
+            }
+            assert.deepEqual(await offerMessages(), []);
+            const abaClaim = (
+              await db.pool.query(
+                'SELECT offered_at,offer_message_id FROM onboarding_suggestions WHERE owner_id=$1',
+                [ownerId],
+              )
+            ).rows[0];
+            assert.equal(abaClaim.offered_at, null);
+            assert.equal(abaClaim.offer_message_id, null);
+
+            const artifactThread = await fresh(learned);
+            await quietFor(artifactThread.turnId);
+            const artifactGroup = randomUUID();
+            const artifact = await localArtifacts.storeArtifact(
+              Buffer.from('synthetic artifact'),
+              'synthetic.txt',
+              'text/plain',
+              artifactThread.threadId,
+              undefined,
+              undefined,
+              false,
+              {
+                id: artifactGroup,
+                version: 1,
+                title: 'Synthetic artifact',
+                sourcePath: '',
+                type: 'docs',
+              },
+            );
+            const artifactOwnerMessage = (
+              await db.pool.query<{ id: string; text: string }>(
+                `SELECT id,text FROM messages WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND role='user'
+                 ORDER BY created_at DESC,id DESC LIMIT 1`,
+                [ownerId, artifactThread.threadId, artifactThread.turnId],
+              )
+            ).rows[0]!;
+            await db.pool.query('UPDATE messages SET text=$2,attachments=$3 WHERE id=$1', [
+              artifactOwnerMessage.id,
+              `${artifactOwnerMessage.text} [synthetic](/api/artifacts/${artifact.id})`,
+              JSON.stringify([{ id: artifact.id, name: artifact.name, url: artifact.url }]),
+            ]);
+            const inputsBeforeArtifactDeletion = languageInputs.length;
+            let releaseArtifactLocalization!: () => void;
+            languageGate = new Promise<void>((resolve) => {
+              releaseArtifactLocalization = resolve;
+            });
+            const artifactOffering = offers.offer();
+            try {
+              await waitFor(() => languageInputs.length > inputsBeforeArtifactDeletion);
+              await localArtifacts.deleteArtifact(artifactGroup);
+              const rewritten = (
+                await db.pool.query<{
+                  text: string;
+                  attachments: unknown[];
+                  hidden_at: Date | null;
+                }>('SELECT text,attachments,hidden_at FROM messages WHERE id=$1', [
+                  artifactOwnerMessage.id,
+                ])
+              ).rows[0]!;
+              assert.equal(rewritten.hidden_at, null);
+              assert.deepEqual(rewritten.attachments, []);
+              assert.doesNotMatch(rewritten.text, /api\/artifacts|synthetic\.txt/);
+              releaseArtifactLocalization();
+              await artifactOffering;
+            } finally {
+              releaseArtifactLocalization();
+              await artifactOffering.catch(() => {});
+              languageGate = undefined;
+              await db.pool.query('DELETE FROM artifacts WHERE artifact_group_id=$1', [
+                artifactGroup,
+              ]);
+            }
+            assert.deepEqual(await offerMessages(), []);
+            const artifactClaim = (
+              await db.pool.query(
+                'SELECT offered_at,offer_message_id FROM onboarding_suggestions WHERE owner_id=$1',
+                [ownerId],
+              )
+            ).rows[0];
+            assert.equal(artifactClaim.offered_at, null);
+            assert.equal(artifactClaim.offer_message_id, null);
           } finally {
             suggestionApps.delete(ownerId);
             await waitFor(settledThread);

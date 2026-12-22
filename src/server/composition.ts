@@ -2260,6 +2260,7 @@ async function initializeApplication(
     observe: (run) => analytics.withSystemWork(ownerId, 'onboarding', run),
     curator: onboardingCurator,
     timeZone: async () => (await getPreferences()).timeZone,
+    language: async () => (await getPreferences()).language,
     quiet: async () => isQuietTime(await getPreferences()),
     paused: async () => Boolean(await ledger.reachedLimit()),
     analytics: captureAnalytics,

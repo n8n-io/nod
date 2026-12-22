@@ -964,6 +964,76 @@
     "skip": "Pas maintenant",
     "startChatting": "Commencer la discussion",
     "typing": "Nod est en train d’écrire",
+    "suggestions": {
+      "choosing": "Je choisis quelques idées",
+      "fallbackIntro": "Je peux m’occuper d’une chose tout de suite et de deux autres pour vous. Touche-en une et je me mets en route.",
+      "greeting": "Bonjour ! Je suis Nod. **Dites-moi ce que vous aimeriez me confier**, ou commencez par l’une des idées ci-dessous. Je vous demanderai votre accord avant d’envoyer, d’acheter ou de supprimer quoi que ce soit que vous n’avez pas demandé.",
+      "greetingNamed": "Bonjour {name} ! Je suis Nod. **Dites-moi ce que vous aimeriez me confier**, ou commencez par l’une des idées ci-dessous. Je vous demanderai votre accord avant d’envoyer, d’acheter ou de supprimer quoi que ce soit que vous n’avez pas demandé.",
+      "learnedIntro": "J’ai consulté récemment {sources} et choisi les deux premières idées d’après ce que j’ai vu. Touche-en une et je me mets en route.",
+      "reading": "Lecture de {apps}",
+      "askNow": "Souhaitez-vous que je commence ?",
+      "askOngoing": "Souhaitez-vous que je le mette en place ?",
+      "closingSeveral": "Répondez avec un numéro et je me mettrai au travail.",
+      "closingSeveralConnected": "Répondez avec un numéro, ou {more}",
+      "closingSingleConnected": "Ou {more}",
+      "introSeveral": "Voici {count, select, 2 {deux} other {trois}} choses que je peux faire :",
+      "introSeveralOpening": "{opening} voici {count, select, 2 {deux} other {trois}} choses que je peux faire :",
+      "introSingle": "Je peux aussi {pitch}. {ask}",
+      "introSingleOpening": "{opening} je peux {pitch}. {ask}",
+      "introSingleTitle": "Voici une chose que je peux faire : « {title} ». {ask}",
+      "introSingleTitleOpening": "{opening} voici une chose que je peux faire : « {title} ». {ask}",
+      "moreIdeas": "demandez-moi d’approfondir pour plus d’idées.",
+      "openingConnected": "C’est fait, {app} est connecté. J’ai jeté un rapide coup d’œil et",
+      "openingNamed": "D’après ce que j’ai vu dans {app},",
+      "sourceCalendar": "agenda",
+      "sourceEmail": "e-mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "te faire un point sur ta journée chaque matin",
+          "title": "Fais-moi un point sur ma journée chaque matin"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "te faire un point sur les nouveaux e-mails chaque matin",
+          "title": "Fais-moi un point sur les nouveaux e-mails chaque matin"
+        },
+        "checkBillsMonthly": {
+          "pitch": "vérifier tes factures pour trouver des forfaits moins chers chaque mois",
+          "title": "Vérifie mes factures pour trouver des forfaits moins chers chaque mois"
+        },
+        "checkInFriday": {
+          "pitch": "faire un point avec toi chaque vendredi",
+          "title": "Fais un point avec moi chaque vendredi"
+        },
+        "draftReplies": {
+          "pitch": "rédiger les réponses qui t’attendent",
+          "title": "Rédige les réponses qui m’attendent"
+        },
+        "findCheaperPlan": {
+          "pitch": "trouver un forfait moins cher pour une facture que tu paies",
+          "title": "Trouve un forfait moins cher pour une facture que je paie"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "planifier tes deux prochaines semaines",
+          "title": "Planifie mes deux prochaines semaines"
+        },
+        "planWeekMonday": {
+          "pitch": "planifier ta semaine chaque lundi matin",
+          "title": "Planifie ma semaine chaque lundi matin"
+        },
+        "recapFriday": {
+          "pitch": "t’envoyer un récapitulatif chaque vendredi",
+          "title": "Envoie-moi un récapitulatif chaque vendredi"
+        },
+        "scanNewsMonday": {
+          "pitch": "repérer les actualités de ton domaine chaque lundi",
+          "title": "Repère les actualités de mon domaine chaque lundi"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "résumer ce qui attend ta réponse chaque soir",
+          "title": "Résume ce qui attend ma réponse chaque soir"
+        }
+      }
+    },
     "welcome": {
       "copy": "Un assistant qui vous décharge du travail.",
       "getStarted": "Commencer",
