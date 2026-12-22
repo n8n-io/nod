@@ -12923,6 +12923,140 @@ test('account-bound Composio sessions search only owned toolkits without waiting
   });
 });
 
+test('a connected Google Sheets search keeps its own tools when Composio also returns one named for another app', async (t) => {
+  const client = new Composio({
+    apiKey: 'fixture-key-never-live',
+    baseURL: 'https://proxy.fixture.invalid',
+    allowTracking: false,
+    disableVersionCheck: true,
+    fileUploadDirs: false,
+  });
+  t.mock.method(client.sessions, 'create', async () => ({
+    sessionId: 'fixture-session',
+    search: async () => ({
+      success: true,
+      error: null,
+      toolSchemas: {
+        GOOGLESHEETS_BATCH_GET: {
+          toolSlug: 'GOOGLESHEETS_BATCH_GET',
+          toolkit: 'googlesheets',
+          inputSchema: { type: 'object' },
+        },
+        GOOGLEDRIVE_FIND_FILE: {
+          toolSlug: 'GOOGLEDRIVE_FIND_FILE',
+          toolkit: 'googlesheets',
+          inputSchema: { type: 'object' },
+        },
+      },
+      results: [{ useCase: 'Read a spreadsheet', primaryToolSlugs: ['GOOGLESHEETS_BATCH_GET'] }],
+    }),
+  }));
+  const provider = createComposioProvider({ proxy: composioProxyFixture(client) });
+  const session = await provider.createSession(
+    'fixture-owner',
+    { googlesheets: ['owned-sheets-account'] },
+    AbortSignal.timeout(1000),
+  );
+  const found = await session.search('Read a spreadsheet');
+  assert.deepEqual(Object.keys(found.tools as object), ['GOOGLESHEETS_BATCH_GET']);
+  assert.deepEqual(found.suggestions, [
+    { useCase: 'Read a spreadsheet', primaryToolSlugs: ['GOOGLESHEETS_BATCH_GET'] },
+  ]);
+});
+
+test(
+  'a connected Google Sheets action runs after search and an unconnected app is named in its refusal',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected external request.'));
+    const database = await hostedDatabase();
+    const pool = database.pool;
+    t.after(() => database.close());
+    const client = new Composio({
+      apiKey: 'fixture-key-never-live',
+      baseURL: 'https://proxy.fixture.invalid',
+      allowTracking: false,
+      disableVersionCheck: true,
+      fileUploadDirs: false,
+    });
+    t.mock.method(client.getClient().toolkits, 'list', async () => ({
+      items: [],
+      next_cursor: null,
+    }));
+    t.mock.method(client.sessions, 'delete', async () => {});
+    const execution = t.mock.fn(
+      async (_action: string, _args: unknown, _selected: { account: string }) => ({
+        data: { valueRanges: [] },
+        error: null,
+        resultType: 'completed',
+      }),
+    );
+    const create = t.mock.method(
+      client.sessions,
+      'create',
+      async (_owner: string, _config: { toolkits: string[] }) => ({
+        sessionId: 'sheets-session',
+        search: async () => ({
+          success: true,
+          error: null,
+          toolSchemas: {
+            GOOGLESHEETS_BATCH_GET: {
+              toolSlug: 'GOOGLESHEETS_BATCH_GET',
+              toolkit: 'googlesheets',
+              inputSchema: { type: 'object' },
+            },
+            GOOGLEDRIVE_FIND_FILE: {
+              toolSlug: 'GOOGLEDRIVE_FIND_FILE',
+              toolkit: 'googlesheets',
+              inputSchema: { type: 'object' },
+            },
+          },
+          results: [],
+        }),
+        execute: execution,
+      }),
+    );
+    const provider = createComposioProvider({
+      proxy: composioProxyFixture(client, 'local-development'),
+    });
+    const integrations = await createIntegrations(pool, {
+      ownerId: 'local-development',
+      provider,
+      baseUrl: 'http://localhost:4310',
+      wake: async () => {},
+    });
+    const sheets = await pool.query<{ id: string }>(
+      `INSERT INTO app_connections(owner_id,slug,account_id,provider_id,account_active,account_checked_at,configuration_id)
+       VALUES('local-development','googlesheets','sheets-account','composio',true,now(),$1) RETURNING id`,
+      [provider.configurationId],
+    );
+    const search = (await integrations.execute('local-development', 'SEARCH_TOOLS', {
+      query: 'Read a spreadsheet',
+    })) as { tools: Record<string, unknown> };
+    assert.deepEqual(Object.keys(search.tools), ['GOOGLESHEETS_BATCH_GET']);
+    await integrations.execute('local-development', 'GOOGLESHEETS_BATCH_GET', {
+      connectionId: sheets.rows[0]!.id,
+      spreadsheet_id: 'synthetic-sheet',
+    });
+    assert.equal(execution.mock.callCount(), 1);
+    assert.deepEqual(execution.mock.calls[0]!.arguments.slice(0, 3), [
+      'GOOGLESHEETS_BATCH_GET',
+      { spreadsheet_id: 'synthetic-sheet' },
+      { account: 'sheets-account' },
+    ]);
+    assert.deepEqual(
+      create.mock.calls.map((call) => (call.arguments[1] as { toolkits: string[] }).toolkits),
+      [['googlesheets'], ['googlesheets']],
+    );
+    await assert.rejects(
+      integrations.prepare('local-development', 'GOOGLEDRIVE_FIND_FILE', {}),
+      (error: Error & { statusCode?: number }) =>
+        error.message === 'Connect Google Drive in Apps first.' && error.statusCode === 409,
+    );
+    assert.equal(execution.mock.callCount(), 1);
+  },
+);
+
 test('large Gmail searches hydrate visible schemas and exact names without loading the rest', async (t) => {
   const client = new Composio({
     apiKey: 'fixture-key-never-live',

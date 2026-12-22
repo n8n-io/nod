@@ -545,12 +545,9 @@ export function createComposioProvider(options: {
   function session(value: ManagedSession, selectedToolkits: string[]): IntegrationSession {
     const enabled = new Set(selectedToolkits);
     function actionToolkit(action: string) {
-      toolSlug.parse(action);
-      const toolkit = [...enabled]
+      return [...enabled]
         .sort((left, right) => right.length - left.length)
         .find((slug) => action.startsWith(`${slug.toUpperCase()}_`));
-      if (!toolkit) throw new Error('This action is outside the connected apps.');
-      return toolkit;
     }
     return {
       id: value.sessionId,
@@ -570,20 +567,16 @@ export function createComposioProvider(options: {
           const result = await value.search({ query, toolkits: [...enabled] }, { signal });
           signal?.throwIfAborted();
           if (!result.success || result.error != null) throw new Error();
-          const entries = Object.entries(result.toolSchemas).map(
+          const returned = Object.entries(result.toolSchemas).map(
             ([slug, tool]) =>
               [slug, { ...tool, toolkit: schemaToolkit.parse(tool.toolkit) }] as const,
           );
-          const advertised = new Set(entries.map(([slug]) => slug));
-          for (const [slug, tool] of entries) {
+          for (const [slug, tool] of returned) {
             toolSlug.parse(slug);
-            if (
-              !enabled.has(tool.toolkit) ||
-              tool.toolSlug !== slug ||
-              actionToolkit(slug) !== tool.toolkit
-            )
-              throw new Error();
+            if (!enabled.has(tool.toolkit) || tool.toolSlug !== slug) throw new Error();
           }
+          const advertised = new Set(returned.map(([slug]) => slug));
+          const entries = returned.filter(([slug, tool]) => actionToolkit(slug) === tool.toolkit);
           const missing = entries.filter(
             ([, tool]) =>
               tool.hasFullSchema === false || !schemaFields.safeParse(tool.inputSchema).success,
@@ -674,7 +667,7 @@ export function createComposioProvider(options: {
         }
       },
       async offers(action, signal) {
-        actionToolkit(action);
+        toolSlug.parse(action);
         const response = await client
           .getClient()
           .toolRouter.session.executeMeta(
@@ -710,6 +703,7 @@ export function createComposioProvider(options: {
       },
       async execute(action, args, accountId, signal) {
         signal?.throwIfAborted();
+        toolSlug.parse(action);
         const toolkit = actionToolkit(action);
         const result = await value
           .execute(action, args, accountId ? { account: accountId } : undefined, {
@@ -761,7 +755,7 @@ export function createComposioProvider(options: {
         return files(result, signal ?? new AbortController().signal);
       },
       async upload(action, file, signal, accountId) {
-        actionToolkit(action);
+        toolSlug.parse(action);
         if (!accountId) throw new Error('Select an account before uploading a file.');
         return options.proxy.upload(value.sessionId, action, file, accountId, signal);
       },
