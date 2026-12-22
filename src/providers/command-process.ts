@@ -1,6 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 
 export interface CommandProcess {
+  pid?: number;
   stdin: Writable;
   stdout: Readable;
   stderr: Readable;

@@ -334,8 +334,48 @@ const byteSize = (bytes: number) =>
       ? `${bytes / 1024} KB`
       : `${bytes}-byte`;
 
+const runtimeErrorLimit = 500;
+const runtimePrivateKey =
+  /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g;
+const runtimeSecretHeader =
+  /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)\s*:\s*[^,;)\r\n]+/gi;
+const runtimeBearer = /\b(Bearer|Basic)\s+[A-Za-z0-9+/_.=:~-]+/gi;
+const runtimeTokenShape =
+  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g;
+const runtimeSecretPair =
+  /(\b[\w-]*(?:token|(?:api|access)[_-]?key|secret|password|passwd|pwd|signature|sig|credentials?)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&"'<>(),;]+)/gi;
+const runtimeNetworkUrl = /\b(?:https?|wss?|ssh|tcp|fd):\/\/[^\s"'<>(),;]+/gi;
+const runtimeQuotedPath = /(["'])(?:[a-z]:[\\/]|\\\\|~?\/|(?:unix|npipe):\/\/)[^\r\n]*?\1/gi;
+const runtimePath =
+  /(?:\b(?:unix|npipe):\/\/|[A-Za-z]:[\\/]|\\\\|(?<![A-Za-z0-9_.])~?\/)[^"'<>(),;:\r\n]*?(?=["'<>(),;:\r\n]|$|\.\s|\s(?:E[A-Z]{3,}\b|i\/o timeout|connection (?:refused|reset)|failed\b|is not\b|request returned\b|5\d\d\b))/g;
+const execStartFailure =
+  /(?:OCI runtime exec failed:|unable to start container process:|cannot setuid to unmapped uid|chdir to cwd .* failed:|unable to find user |no matching entries in passwd file|exec: "\/usr\/bin\/python3":)/i;
+
+function replaceKeepingTrailingPunctuation(value: string, pattern: RegExp, placeholder: string) {
+  return value.replace(pattern, (match) => {
+    const trailing = /[.,:;]+$/.exec(match)?.[0] ?? '';
+    return `${placeholder}${trailing}`;
+  });
+}
+
+export function sanitizeRuntimeError(value: string): string {
+  let text = value.trim();
+  if (!text) return '';
+  text = text.replace(runtimePrivateKey, '[redacted]');
+  text = text.replace(runtimeSecretHeader, '$1: [redacted]');
+  text = text.replace(runtimeBearer, '$1 [redacted]');
+  text = text.replace(runtimeTokenShape, '[redacted]');
+  text = replaceKeepingTrailingPunctuation(text, runtimeNetworkUrl, '[url]');
+  text = text.replace(runtimeSecretPair, '$1[redacted]');
+  text = text.replace(runtimeQuotedPath, '$1[path]$1');
+  text = replaceKeepingTrailingPunctuation(text, runtimePath, '[path]').replace(/\s+/g, ' ');
+  return text.length > runtimeErrorLimit ? `${text.slice(0, runtimeErrorLimit - 1)}…` : text;
+}
+
 export class WorkspaceCommandError extends Error {
   stop?: (signal?: AbortSignal) => Promise<void>;
+  recheck?: (signal?: AbortSignal) => Promise<void>;
+  stopKey?: string;
   constructor(
     readonly uncertain: boolean,
     message: string,
@@ -361,18 +401,19 @@ function launcher(options: {
     throw new Error('WORKSPACE_CONTAINER must identify a Nod workspace.');
   const id = threadIdentity(options.threadId);
   const bot = !options.cli && options.bot ? botAccount(options.bot) : undefined;
-  return (workdir: string) => () =>
+  const user = options.cli
+    ? `${connectedUser(options.cli)}:1002`
+    : bot
+      ? `${bot.uid}:${botGroup}`
+      : 'node';
+  const open = (workdir: string) => () =>
     (options.spawn ?? spawn)(
       'docker',
       [
         'exec',
         '-i',
         '--user',
-        options.cli
-          ? `${connectedUser(options.cli)}:1002`
-          : bot
-            ? `${bot.uid}:${botGroup}`
-            : 'node',
+        user,
         ...(bot ? botEnvironment(`/workspace/${id}/bots/${bot.id}/.home`) : []),
         '--workdir',
         workdir,
@@ -385,6 +426,7 @@ function launcher(options: {
       ],
       { env: serviceEnvironment(), shell: false },
     );
+  return { user, open };
 }
 
 async function stopUser(launch: () => CommandProcess, signal?: AbortSignal) {
@@ -397,7 +439,8 @@ async function stopUser(launch: () => CommandProcess, signal?: AbortSignal) {
   });
   if (result.exitCode)
     throw new Error(
-      result.stderr.toString().trim() || `The process check exited with code ${result.exitCode}.`,
+      sanitizeRuntimeError(result.stderr.toString()) ||
+        `The process check exited with code ${result.exitCode}.`,
     );
 }
 
@@ -417,15 +460,17 @@ export async function runWorkspaceCommand(options: {
   drainTimeoutMs?: number;
   transportGraceMs?: number;
 }): Promise<{ stdout: Buffer; stderr: Buffer; exitCode: number }> {
-  const launch = launcher(options);
+  const { user, open } = launcher(options);
   try {
     return await runSupervisedCommand({
       ...options,
-      launch: launch(options.cli ? '/var/tmp' : `/workspace/${threadIdentity(options.threadId)}`),
+      launch: open(options.cli ? '/var/tmp' : `/workspace/${threadIdentity(options.threadId)}`),
     });
   } catch (error) {
-    if (error instanceof WorkspaceCommandError && error.uncertain)
-      error.stop = (signal) => stopUser(launch('/var/tmp'), signal);
+    if (error instanceof WorkspaceCommandError && error.uncertain) {
+      error.stop = (signal) => stopUser(open('/var/tmp'), signal);
+      error.stopKey = user;
+    }
     throw error;
   }
 }
@@ -437,7 +482,7 @@ export async function retireWorkspaceBot(options: {
   spawn?: WorkspaceCommandLauncher;
 }) {
   const bot = botAccount(options.bot);
-  await stopUser(launcher(options)('/var/tmp'));
+  await stopUser(launcher(options).open('/var/tmp'));
   const removed = await runSupervisedCommand({
     args: [
       '/bin/rm',
@@ -447,11 +492,11 @@ export async function retireWorkspaceBot(options: {
     ],
     timeoutMs: 30_000,
     maxBytes: 4096,
-    launch: launcher({ ...options, bot: undefined })('/var/tmp'),
+    launch: launcher({ ...options, bot: undefined }).open('/var/tmp'),
   });
   if (removed.exitCode)
     throw new Error(
-      `The bot's team note could not be removed: ${removed.stderr.toString().trim() || `exit code ${removed.exitCode}`}.`,
+      `The bot's team note could not be removed: ${sanitizeRuntimeError(removed.stderr.toString()) || `exit code ${removed.exitCode}`}.`,
     );
 }
 
@@ -489,11 +534,15 @@ function runSupervisedCommand(options: {
     let child: CommandProcess;
     try {
       child = options.launch();
-    } catch {
+    } catch (error) {
+      const detail = sanitizeRuntimeError(error instanceof Error ? error.message : String(error));
+      logFailure('workspace_command_failed', new Error(detail || 'launch_failed'));
       return reject(
         new WorkspaceCommandError(
-          true,
-          'The workspace is unavailable. Start its container and restart Nod.',
+          false,
+          detail
+            ? `The workspace command could not start: ${detail.endsWith('.') ? detail : `${detail}.`}`
+            : 'The workspace command could not start.',
         ),
       );
     }
@@ -503,8 +552,11 @@ function runSupervisedCommand(options: {
     let size = 0;
     let settled = false;
     let cancelling = false;
+    let receivedFrame = false;
     let response: { code: number; reason: string | null } | undefined;
     let drain: ReturnType<typeof setTimeout> | undefined;
+    let stdinTimer: ReturnType<typeof setTimeout> | undefined;
+    let startFailureTimer: ReturnType<typeof setTimeout> | undefined;
     let exceeded: 'timeout' | 'limit' | undefined;
     const timer = setTimeout(
       () => {
@@ -519,9 +571,29 @@ function runSupervisedCommand(options: {
     const cleanup = () => {
       clearTimeout(timer);
       clearTimeout(drain);
+      clearTimeout(stdinTimer);
+      clearTimeout(startFailureTimer);
       options.signal?.removeEventListener('abort', cancel);
     };
     let transportError = '';
+    let startFailure = '';
+    let stdinError = '';
+    const failStart = (detail: string) => {
+      if (settled) return;
+      settled = true;
+      logFailure('workspace_command_failed', new Error(detail || 'start_failed'));
+      cleanup();
+      child.stdin.destroy();
+      child.kill('SIGKILL');
+      reject(
+        new WorkspaceCommandError(
+          false,
+          detail
+            ? `The workspace command could not start: ${detail.endsWith('.') ? detail : `${detail}.`}`
+            : 'The workspace command could not start.',
+        ),
+      );
+    };
     const unavailable = (reason: string) => {
       if (settled) return;
       settled = true;
@@ -537,21 +609,33 @@ function runSupervisedCommand(options: {
       if (settled || cancelling) return;
       cancelling = true;
       clearTimeout(timer);
-      if (!response) child.stdin.write('{"type":"cancel"}\n');
+      if (!response && !child.stdin.destroyed && child.stdin.writable)
+        child.stdin.write('{"type":"cancel"}\n');
       const drainMs = options.drainTimeoutMs ?? 8000;
       drain = setTimeout(() => {
-        const detail = transportError.trim();
+        const detail = sanitizeRuntimeError(transportError);
         unavailable(
           `it did not confirm it stopped within ${drainMs / 1000} seconds${detail ? ` (${detail})` : ''}`,
         );
       }, drainMs);
     }
     options.signal?.addEventListener('abort', cancel, { once: true });
-    child.on('error', (error) => unavailable(`its command stream failed (${error.message})`));
-    child.stdin.on('error', (error) => unavailable(`its command stream failed (${error.message})`));
+    child.on('error', (error) => {
+      if (settled) return;
+      const detail = sanitizeRuntimeError(error.message);
+      if (!receivedFrame && 'pid' in child && child.pid === undefined) return failStart(detail);
+      unavailable(`its command stream failed${detail ? ` (${detail})` : ''}`);
+    });
+    child.stdin.on('error', (error) => {
+      if (settled) return;
+      stdinError = sanitizeRuntimeError(error.message);
+      stdinTimer ??= setTimeout(() => {
+        unavailable(`its command stream failed${stdinError ? ` (${stdinError})` : ''}`);
+      }, 100);
+    });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
-      transportError = (transportError + chunk).slice(-500);
+      transportError = (transportError + chunk).slice(-2000);
     });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -567,6 +651,7 @@ function runSupervisedCommand(options: {
             typeof frame.reason === 'string' &&
             ['invalid_request', 'stop_timeout'].includes(frame.reason)
           ) {
+            receivedFrame = true;
             const detail =
               typeof frame.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(frame.detail)
                 ? `: ${frame.detail}`
@@ -582,6 +667,7 @@ function runSupervisedCommand(options: {
             (frame.reason === null ||
               ['cancelled', 'timeout', 'install', 'limit', 'connection'].includes(frame.reason))
           ) {
+            receivedFrame = true;
             response = { code: frame.code, reason: frame.reason };
           } else if (
             ['stdout', 'stderr'].includes(frame.type) &&
@@ -589,6 +675,7 @@ function runSupervisedCommand(options: {
             /^[A-Za-z0-9+/]*={0,2}$/.test(frame.data) &&
             frame.data.length <= 22000
           ) {
+            receivedFrame = true;
             const bytes = Buffer.from(frame.data, 'base64');
             size += bytes.length;
             if (size > maxBytes) {
@@ -598,19 +685,44 @@ function runSupervisedCommand(options: {
             else (frame.type === 'stdout' ? output : errors).push(bytes);
           } else throw new Error();
         } catch {
-          const detail = transportError.trim();
+          if (!receivedFrame && execStartFailure.test(line)) {
+            startFailure = (startFailure + (startFailure ? '\n' : '') + line).slice(-2000);
+            startFailureTimer ??= setTimeout(() => {
+              const detail = sanitizeRuntimeError(
+                [startFailure, transportError].filter(Boolean).join('\n'),
+              );
+              unavailable(detail || 'its supervisor sent an invalid response');
+            }, 500);
+            continue;
+          }
+          const detail = sanitizeRuntimeError(transportError);
           return unavailable(
             `its supervisor sent an invalid response${detail ? ` (${detail})` : ''}`,
           );
         }
       }
-      if (Buffer.byteLength(incoming) > 32768)
-        unavailable('its supervisor sent an invalid response');
+      if (Buffer.byteLength(incoming) > 32768) {
+        const detail = sanitizeRuntimeError(transportError);
+        unavailable(`its supervisor sent an invalid response${detail ? ` (${detail})` : ''}`);
+      }
     });
     child.on('close', (code) => {
       if (settled) return;
-      if (code !== 0 || !response || incoming) {
-        const detail = [code === null ? '' : `exit code ${code}`, transportError.trim()]
+      if (code !== 0 || !response || incoming || startFailure) {
+        const cleanStdout = sanitizeRuntimeError(startFailure);
+        const cleanStderr = sanitizeRuntimeError(transportError);
+        const cleanCombined =
+          cleanStdout && cleanStderr && cleanStdout !== cleanStderr
+            ? `${cleanStdout}; ${cleanStderr}`
+            : cleanStdout || cleanStderr;
+        if (
+          !receivedFrame &&
+          !incoming &&
+          (code === 125 || code === 126 || code === 127) &&
+          (startFailure || execStartFailure.test(transportError))
+        )
+          return failStart(cleanCombined);
+        const detail = [code === null ? '' : `exit code ${code}`, cleanCombined || stdinError]
           .filter(Boolean)
           .join(': ');
         return unavailable(
