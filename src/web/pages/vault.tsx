@@ -96,10 +96,17 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         .map((entry) => entry.item),
     [indexed, search, kind],
   );
+  const [shownId, setShownId] = useState<string>();
   const selected =
     items.find((item) => item.id === selectedId) ??
-    (selectedId === undefined && split && !adding ? visible[0] : undefined);
+    (selectedId === undefined && split && !adding
+      ? (items.find((item) => item.id === shownId) ?? visible[0])
+      : undefined);
   const pageMode = Boolean(adding || selected) && !split;
+
+  useEffect(() => {
+    if (selectedId === undefined && selected) setShownId(selected.id);
+  }, [selectedId, selected]);
   const backToUsage = Boolean(fromUsage) && selected?.id === fromUsage;
 
   useEffect(() => {

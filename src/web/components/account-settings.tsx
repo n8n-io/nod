@@ -165,7 +165,11 @@ export function AccountSettings({
     memorySourceView.current = null;
     const frame = requestAnimationFrame(() => {
       content.current?.scrollTo({ top: 0 });
-      document.getElementById(`${id}-${selected.id}`)?.focus({ preventScroll: true });
+      const heading = document.getElementById(`${id}-${selected.id}`);
+      const target = heading?.checkVisibility()
+        ? heading
+        : heading?.parentElement?.querySelector<HTMLElement>('[data-vault-title]');
+      target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [open, selected.id, openRequest]);

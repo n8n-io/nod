@@ -283,14 +283,24 @@
 .vault-page.is-split .vault-back {
   display: none;
 }
-.vault-page.is-split .vault-bar {
-  position: absolute;
-  top: 6px;
-  right: 0;
-  min-height: 0;
+.vault-page.is-split .vault-surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 16px;
+}
+.vault-page.is-split .vault-surface > * {
+  grid-column: 1 / -1;
 }
 .vault-page.is-split .vault-hero {
-  padding-right: 160px;
+  grid-row: 1;
+  grid-column: 1;
+}
+.vault-page.is-split .vault-bar {
+  grid-row: 1;
+  grid-column: 2;
+  min-height: 0;
+  margin-top: 6px;
 }
 .vault-page.is-detail .vault-detail-column {
   max-width: 560px;
