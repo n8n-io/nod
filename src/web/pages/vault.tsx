@@ -3,7 +3,6 @@ import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { ChevronRight, CreditCard, Globe, Import, Plus, Vault as VaultIcon } from '../ui/icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
-import { usePhone } from '../hooks/use-phone';
 import { VaultDetails } from '../components/vault-details';
 import { VaultSiteAccess } from '../components/vault-site';
 import { VaultEntryIcon, VaultSurface } from '../components/vault-surface';
@@ -40,7 +39,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
     refresh,
     update,
   } = usePageData<VaultListEntry[]>('/api/vault');
-  const phone = usePhone();
   const [request] = useState(requested);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<VaultListEntry['kind'] | null>(null);
@@ -57,17 +55,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const returnFromImportMenu = useRef(false);
   const items = entries ?? [];
   const empty = Boolean(entries) && !items.length;
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    if (!root || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width) setNarrow(entry.contentRect.width < 640);
-    });
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [root]);
-  const split = !phone && !narrow && !empty;
   const deferredQuery = useDeferredValue(query);
   const indexed = useMemo(
     () =>
@@ -96,18 +83,8 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         .map((entry) => entry.item),
     [indexed, search, kind],
   );
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const chosenItem = items.find((item) => item.id === selectedId);
-  const pinned = items.find((item) => item.id === editingId);
-  const selected = !split
-    ? chosenItem
-    : (pinned ??
-      (chosenItem && visible.includes(chosenItem)
-        ? chosenItem
-        : selectedId === null || adding
-          ? undefined
-          : visible[0]));
-  const pageMode = Boolean(adding || selected) && !split;
+  const selected = items.find((item) => item.id === selectedId);
+  const pageMode = Boolean(adding || selected);
   const backToUsage = Boolean(fromUsage) && selected?.id === fromUsage;
 
   useEffect(() => {
@@ -149,14 +126,12 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   }
 
   function open(item: VaultListEntry) {
-    setEditingId(null);
     setAdding(null);
     setChosen(true);
     setSelectedId(item.id);
   }
 
   function closeDetail() {
-    if (split) return false;
     if (backToUsage) {
       setChosen(false);
       setSelectedId(null);
@@ -199,14 +174,12 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   }
 
   function row(item: VaultListEntry) {
-    const current = split && selected?.id === item.id;
     return (
       <button
         key={item.id}
         type="button"
-        className={cn('button vault-item', current ? 'button-secondary' : 'button-ghost')}
+        className="button button-ghost vault-item"
         data-vault-item={item.id}
-        aria-current={current ? 'true' : undefined}
         onClick={() => open(item)}
       >
         <span className="vault-item-icon" aria-hidden="true">
@@ -216,7 +189,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
           <strong>{item.label}</strong>
           <span>{subtitle(item)}</span>
         </span>
-        {!split && <ChevronRight className="vault-item-chevron" size={16} aria-hidden="true" />}
+        <ChevronRight className="vault-item-chevron" size={16} aria-hidden="true" />
       </button>
     );
   }
@@ -248,11 +221,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
       autoFocus={chosen && selectedId === selected.id}
       backLabel={backToUsage ? 'Usage' : 'Vault'}
       onClose={closeDetail}
-      onEditingChange={(editing) =>
-        setEditingId((current) =>
-          editing ? selected.id : current === selected.id ? null : current,
-        )
-      }
       onSaved={(entry) => {
         save(entry);
         setSelectedId(entry.id);
@@ -270,12 +238,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
 
   return (
     <div
-      ref={setRoot}
-      className={cn(
-        'content-page secondary-page vault-page',
-        split && 'is-split',
-        pageMode && 'is-detail',
-      )}
+      className={cn('content-page secondary-page vault-page', pageMode && 'is-detail')}
       hidden={hidden}
     >
       {!pageMode && (

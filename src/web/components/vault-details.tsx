@@ -17,7 +17,6 @@ import {
   type VaultSecretName,
 } from './vault-item-form';
 import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
-import { useSettingsDraft } from './settings-drafts';
 import {
   AlertDialog,
   Button,
@@ -53,7 +52,6 @@ export function VaultDetails({
   autoFocus,
   backLabel,
   onClose,
-  onEditingChange,
   onSaved,
   onDeleted,
   visible = true,
@@ -64,7 +62,6 @@ export function VaultDetails({
   autoFocus?: boolean;
   backLabel: string;
   onClose(): boolean | void;
-  onEditingChange?(editing: boolean): void;
   onSaved(entry: VaultListEntry): void;
   onDeleted(id: string): void;
   children?: React.ReactNode | ((details: VaultEntryDetails) => React.ReactNode);
@@ -135,12 +132,6 @@ export function VaultDetails({
     if (!visible) hideRevealed();
   }, [visible]);
 
-  useEffect(() => {
-    onEditingChange?.(editing);
-  }, [editing]);
-
-  useEffect(() => () => onEditingChange?.(false), []);
-
   async function loadDetails() {
     detailsRequest.current?.abort();
     const request = new AbortController();
@@ -202,16 +193,6 @@ export function VaultDetails({
     setDirty(false);
     setEditing(false);
   }
-
-  useSettingsDraft(`vault-edit-${entry.id}`, {
-    changes:
-      editing && dirty && details
-        ? [{ label: 'Vault', before: details.label, after: 'Unsaved edits' }]
-        : [],
-    busy: saving,
-    save: persist,
-    discard: discardChanges,
-  });
 
   async function saveChanges(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
