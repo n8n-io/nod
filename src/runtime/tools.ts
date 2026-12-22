@@ -1,4 +1,4 @@
-import { isEnterKey } from '../shared/browser-keys.ts';
+import { isEnterKey, isTabKey } from '../shared/browser-keys.ts';
 import {
   Kind,
   Type,
@@ -1375,7 +1375,10 @@ export function nodTools(
     const address = pageAddress(page.url);
     const left = moves.has(step.action)
       ? address !== typedAddress
-      : leftFrom !== undefined && address !== leftFrom && !['type', 'fill'].includes(step.action);
+      : leftFrom !== undefined &&
+        address !== leftFrom &&
+        !['type', 'fill'].includes(step.action) &&
+        !(step.action === 'press' && isTabKey(step.key));
     leftFrom = undefined;
     typedAddress = address;
     const same = !typedPage || (typedPage === key && !left);
@@ -1440,7 +1443,7 @@ export function nodTools(
     checkSignal.throwIfAborted();
     const [first, ...wrappers] = page.controls ?? [];
     const control = (
-      step.action === 'press'
+      step.action === 'press' || step.action === 'select'
         ? !wrappers.length
         : wrappers.every((wrapper) => areaRoles.has(wrapper.role))
     )

@@ -2983,6 +2983,131 @@ test('wrapped switches, checkboxes and radios still go through browserStep while
   assert.deepEqual(seen, ['@switch', '@checkbox', '@radio']);
 });
 
+test('wrapped select controls go through browserStep while unwrapped select and wrapped combobox clicks skip it', async () => {
+  const url = 'https://mail.example.test/settings';
+  const seen: Array<{ action: string; selector?: string; text?: string }> = [];
+  const page = { role: 'RootWebArea', name: 'Settings - Mail' };
+  const controls = new Map([
+    [
+      '@retention',
+      [{ role: 'combobox', name: 'Retention period' }, { role: 'region', name: 'Retention' }, page],
+    ],
+    [
+      '@role',
+      [{ role: 'listbox', name: 'Member role' }, { role: 'dialog', name: 'Permissions' }, page],
+    ],
+    ['@unwrapped-sort', [{ role: 'combobox', name: 'Sort by' }]],
+    [
+      '@to',
+      [{ role: 'combobox', name: 'To recipients' }, { role: 'dialog', name: 'New Message' }, page],
+    ],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'select', selector: '@retention', text: '30 days' });
+      await call(tools, 'browser', { action: 'select', selector: '@role', text: 'Admin' });
+      await call(tools, 'browser', {
+        action: 'select',
+        selector: '@unwrapped-sort',
+        text: 'Newest',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@to' });
+    },
+    {
+      browserStep: async ({ step }) => {
+        seen.push({
+          action: step.action,
+          selector: step.selector,
+          text: 'text' in step ? step.text : undefined,
+        });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? ''),
+        }),
+        act: async () => ({ url, text: 'Synthetic settings' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { action: 'select', selector: '@retention', text: '30 days' },
+    { action: 'select', selector: '@role', text: 'Admin' },
+  ]);
+});
+
+test('Tab preserves typed text when draft save rewrites the URL hash on the same path, but navigation still clears it', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox?compose=new';
+  const seen: Array<{ action: string; selector?: string; typed: string[] }> = [];
+  const page = { role: 'RootWebArea', name: 'Inbox - Mail' };
+  const draft = [{ role: 'dialog', name: 'New Message' }, page];
+  const controls = new Map([
+    ['@to', [{ role: 'combobox', name: 'To recipients' }, ...draft]],
+    ['@subject', [{ role: 'textbox', name: 'Subject' }, ...draft]],
+    ['@send', [{ role: 'button', name: 'Send' }, ...draft]],
+    ['@other-draft', [{ role: 'link', name: 'Other draft' }, page]],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'sam@example.test' });
+      await call(tools, 'browser', { action: 'press', selector: '@to', key: 'Tab' });
+      await call(tools, 'browser', {
+        action: 'fill',
+        selector: '@subject',
+        text: 'Quarterly update',
+      });
+      await call(tools, 'browser', { action: 'press', selector: '@subject', key: 'Shift+Tab' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'alex@example.test' });
+      await call(tools, 'browser', { action: 'click', selector: '@other-draft' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'pat@example.test' });
+      await call(tools, 'browser', { action: 'press', selector: '@subject', key: 'Tab' });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+    },
+    {
+      browserStep: async ({ step, typed }) => {
+        seen.push({ action: step.action, selector: step.selector, typed: [...typed] });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? ''),
+        }),
+        act: async (_id, step) => {
+          if (step.action === 'press' && step.key === 'Tab' && step.selector === '@to')
+            url = 'https://mail.example.test/mail/u/0/#inbox?compose=draft-1';
+          else if (step.action === 'press' && step.key === 'Shift+Tab')
+            url = 'https://mail.example.test/mail/u/0/#inbox?compose=draft-2';
+          else if (step.action === 'click' && step.selector === '@other-draft')
+            url = 'https://mail.example.test/mail/u/0/#drafts?compose=other';
+          else if (step.action === 'press' && step.key === 'Tab' && step.selector === '@subject')
+            url = 'https://mail.example.test/mail/u/1/#inbox';
+          return { url, text: 'Synthetic mail' };
+        },
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { action: 'press', selector: '@to', typed: ['sam@example.test'] },
+    { action: 'press', selector: '@subject', typed: ['sam@example.test', 'Quarterly update'] },
+    { action: 'click', selector: '@send', typed: ['sam@example.test', 'Quarterly update'] },
+    { action: 'click', selector: '@send', typed: [] },
+    { action: 'press', selector: '@subject', typed: ['pat@example.test'] },
+    { action: 'click', selector: '@send', typed: [] },
+  ]);
+});
+
 test('accept_dialog keeps typed text on a page with query and hash after a checked click opens a dialog', async () => {
   const url = 'https://shop.example.test/checkout?cart=9#confirm';
   const seen: Array<{ action: string; typed: string[]; dialog?: string }> = [];
