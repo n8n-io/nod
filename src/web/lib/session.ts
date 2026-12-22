@@ -1,4 +1,5 @@
 import type { AccountUpdate, SessionResponse } from '../../shared/account';
+import type { LanguageCode } from '../../shared/locales';
 import { webText } from './web-text';
 import type { AppState } from '../../shared/contracts';
 import { shorten } from '../../shared/text.ts';
@@ -257,11 +258,16 @@ export const sessionStore = createSessionStore(
   },
 );
 
-function requestAccess(key: string) {
+export type AccessLanguage = { code: LanguageCode; changed: boolean };
+
+function requestAccess(key: string, language?: AccessLanguage) {
   return apiResponse('/api/access', {
     method: 'POST',
     redirect: 'error',
-    body: JSON.stringify({ key }),
+    body: JSON.stringify({
+      key,
+      ...(language ? { language: language.code, languageChanged: language.changed } : {}),
+    }),
   });
 }
 
@@ -277,11 +283,15 @@ export async function claimAccess() {
   return Boolean(response?.ok);
 }
 
-export async function connectToServer(value: string, onConnected: () => Promise<boolean>) {
+export async function connectToServer(
+  value: string,
+  onConnected: () => Promise<boolean>,
+  language?: AccessLanguage,
+) {
   const key = value.trim();
   const reason = (message: string) => shorten(message.replaceAll(key, '[redacted]'), 200);
   try {
-    const response = await requestAccess(key);
+    const response = await requestAccess(key, language);
     if (!response.ok) {
       if (response.status === 401)
         return webText('session.checkToken', 'Check your token and try again.');

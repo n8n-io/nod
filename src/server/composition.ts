@@ -3483,6 +3483,10 @@ async function initializeApplication(
   });
   const app = await createApp({
     accountSession,
+    saveLanguage: (language, initializeOnly) =>
+      triage.updatePreferences({ language }, initializeOnly ? 'system' : 'owner', {
+        initializeLanguage: initializeOnly,
+      }),
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
     analytics: captureAnalytics,

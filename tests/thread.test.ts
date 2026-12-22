@@ -1953,6 +1953,32 @@ test(
         },
       );
 
+      await t.test('language initialization preserves an explicit preference', async () => {
+        const owner = 'language-initialization-owner';
+        const { createPreferencesStore } = await import('../src/server/preferences.ts');
+        const { ownerTextLanguage, setOwnerLanguage } = await import('../src/server/texts.ts');
+        const preferences = createPreferencesStore(db.pool, owner);
+        const previousLanguage = ownerTextLanguage();
+        try {
+          await db.pool.query('DELETE FROM preferences WHERE owner_id=$1', [owner]);
+          const initialized = await preferences.update({ language: 'fr' }, 'owner', {
+            initializeLanguage: true,
+          });
+          assert.equal(initialized.language, 'fr');
+          const preserved = await preferences.update({ language: 'de' }, 'owner', {
+            initializeLanguage: true,
+          });
+          assert.equal(preserved.language, 'fr');
+          const changed = await preferences.update({ language: 'de' }, 'owner', {
+            initializeLanguage: false,
+          });
+          assert.equal(changed.language, 'de');
+        } finally {
+          await db.pool.query('DELETE FROM preferences WHERE owner_id=$1', [owner]);
+          setOwnerLanguage(previousLanguage);
+        }
+      });
+
       await t.test(
         'browser preference requests preserve automatic attribution and reject an owner change before delivery',
         async () => {

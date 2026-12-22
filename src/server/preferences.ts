@@ -138,9 +138,15 @@ export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: 
         expectedRules?: string;
         expectedNotificationRule?: string;
         client?: PoolClient;
+        initializeLanguage?: boolean;
       } = {},
     ): Promise<Preferences> {
-      const { expectedRules, expectedNotificationRule, client: shared } = options;
+      const {
+        expectedRules,
+        expectedNotificationRule,
+        client: shared,
+        initializeLanguage = false,
+      } = options;
       const patch = validate(raw);
       const capture = snapshotAnalytics(analytics);
       const save = async (connection: Pick<Pool, 'query'>) => {
@@ -153,7 +159,7 @@ export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: 
         hour_cycle=COALESCE($12,preferences.hour_cycle),speech_reply=COALESCE($18,preferences.speech_reply),
         speech_voice=CASE WHEN $19 THEN $17 ELSE preferences.speech_voice END,
         proactive_paused=COALESCE($20,preferences.proactive_paused),local_files_enabled=COALESCE($24,preferences.local_files_enabled),
-        language=CASE WHEN $26 THEN $25 ELSE preferences.language END
+        language=CASE WHEN $26 AND ($27::boolean IS FALSE OR preferences.language IS NULL) THEN $25 ELSE preferences.language END
         WHERE ($22::text IS NULL OR preferences.rules=$22) AND ($23::text IS NULL OR preferences.notification_rule=$23)
         RETURNING ${columns}`,
           [
@@ -183,6 +189,7 @@ export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: 
             patch.localFilesEnabled ?? null,
             patch.language ?? null,
             patch.language !== undefined,
+            initializeLanguage,
           ],
         );
         if (!result.rows[0])

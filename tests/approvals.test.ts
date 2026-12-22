@@ -1218,6 +1218,61 @@ test('remote access authenticates cookies and bearer clients only on the configu
     assert.equal((await rotated.inject({ url: '/api/fixture', headers })).statusCode, 401);
 });
 
+test('access language is saved only after token validation', async (t) => {
+  const key = randomBytes(32).toString('base64url');
+  const app = Fastify();
+  t.after(() => app.close());
+  const writes: Array<{ language: string; initializeOnly: boolean }> = [];
+  registerLocalAccess(app, 4310, {
+    key,
+    saveLanguage: async (language, initializeOnly) => {
+      writes.push({ language, initializeOnly });
+    },
+  });
+  const exchange = (payload: object) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/access',
+      headers: { host: 'localhost:4310', origin: 'http://localhost:4310' },
+      payload,
+    });
+  const rejected = await exchange({ key: 'wrong', language: 'fr', languageChanged: false });
+  assert.equal(rejected.statusCode, 401);
+  assert.deepEqual(writes, []);
+  const invalidLanguage = await exchange({ key, language: 'not-a-language' });
+  assert.equal(invalidLanguage.statusCode, 400);
+  assert.deepEqual(writes, []);
+  const initialized = await exchange({ key, language: 'fr', languageChanged: false });
+  assert.equal(initialized.statusCode, 204);
+  assert.deepEqual(writes, [{ language: 'fr', initializeOnly: true }]);
+  const changed = await exchange({ key, language: 'de', languageChanged: true });
+  assert.equal(changed.statusCode, 204);
+  assert.deepEqual(writes, [
+    { language: 'fr', initializeOnly: true },
+    { language: 'de', initializeOnly: false },
+  ]);
+});
+
+test('server access submits the selected language with the token', async (t) => {
+  const { connectToServer } = await import('../src/web/lib/session.ts');
+  const bodies: unknown[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string | URL | Request, options?: RequestInit) => {
+      assert.equal(path, '/api/access');
+      bodies.push(JSON.parse(String(options?.body)));
+      return new Response(null, { status: 204 });
+    },
+  );
+  const failure = await connectToServer(' synthetic-token ', async () => true, {
+    code: 'fr',
+    changed: false,
+  });
+  assert.equal(failure, '');
+  assert.deepEqual(bodies, [{ key: 'synthetic-token', language: 'fr', languageChanged: false }]);
+});
+
 test('a server token alone keeps every local address and still refuses a foreign Host', async (t) => {
   const key = randomBytes(32).toString('base64url');
   const network = serverNetwork({ NOD_AUTH_TOKEN: key });
