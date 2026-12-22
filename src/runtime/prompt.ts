@@ -367,38 +367,109 @@ function unanswered(context: RuntimeContext) {
   return `The user has not answered your last ${sent} update${sent > 1 ? 's' : ''}${ago}. That never suppresses a requested scheduled delivery.`;
 }
 
-function memoryForPrompt(brief: MemoryBrief, budget: number) {
+export function memoryForPrompt(brief: MemoryBrief, budget: number) {
   if (JSON.stringify(brief).length <= budget) return brief;
-  const result = {
+  const result: {
+    mode: MemoryBrief['mode'];
+    shortened: true;
+    facts: object[];
+    messages: object[];
+    searches: object[];
+    precheck?: NonNullable<MemoryBrief['precheck']>;
+  } = {
     mode: brief.mode,
     shortened: true,
-    facts: [] as object[],
-    messages: [] as object[],
-    searches: [] as object[],
-    ...(brief.precheck ? { precheck: brief.precheck } : {}),
+    facts: [],
+    messages: [],
+    searches: [],
   };
-  const keep = (target: object[], item: object) => {
+  const hasEvidence = brief.facts.length > 0 || brief.messages.length > 0;
+  const precheckReserve = brief.precheck ? Math.min(Math.floor(budget * 0.35), 400) : 0;
+  const evidenceLimit = hasEvidence ? Math.max(0, budget - precheckReserve) : budget;
+  const keep = (target: object[], item: object, limit: number) => {
     target.push(item);
-    if (JSON.stringify(result).length > budget) target.pop();
+    if (JSON.stringify(result).length > limit) {
+      target.pop();
+      return false;
+    }
+    return true;
   };
-  for (const note of brief.facts) {
-    keep(result.facts, {
-      path: note.path,
-      text: note.text,
-      status: note.status,
-      fact: note.fact,
-      sources: note.sources.map(({ id, at, chat }) => ({ id, at, ...(chat ? { chat } : {}) })),
-      ...(note.bot ? { bot: note.bot } : {}),
-    });
+  const factItems = brief.facts.map((note) => ({
+    path: note.path,
+    text: note.text,
+    status: note.status,
+    fact: note.fact,
+    sources: note.sources.map(({ id, at, chat }) => ({ id, at, ...(chat ? { chat } : {}) })),
+    ...(note.bot ? { bot: note.bot } : {}),
+  }));
+  const messageItems = brief.messages.map((message) => ({
+    ...message,
+    text: message.text.slice(0, 400),
+    shortened: message.shortened || message.text.length > 400,
+  }));
+  let factIdx = 0;
+  while (factIdx < factItems.length) {
+    if (!keep(result.facts, factItems[factIdx], evidenceLimit)) break;
+    factIdx++;
   }
-  for (const message of brief.messages) {
-    keep(result.messages, {
-      ...message,
-      text: message.text.slice(0, 400),
-      shortened: message.shortened || message.text.length > 400,
-    });
+  let messageIdx = 0;
+  while (messageIdx < messageItems.length) {
+    if (!keep(result.messages, messageItems[messageIdx], evidenceLimit)) break;
+    messageIdx++;
   }
-  for (const search of brief.searches) keep(result.searches, search);
+  let searchIdx = 0;
+  while (searchIdx < brief.searches.length) {
+    if (!keep(result.searches, brief.searches[searchIdx], evidenceLimit)) break;
+    searchIdx++;
+  }
+  if (brief.precheck) {
+    const candidate: NonNullable<MemoryBrief['precheck']> = {
+      channels: [],
+      entities: [],
+      checkFor: [],
+    };
+    result.precheck = candidate;
+    if (JSON.stringify(result).length > budget) {
+      delete result.precheck;
+    } else {
+      for (const ch of brief.precheck.channels) {
+        candidate.channels.push(ch.slice(0, 64));
+        if (JSON.stringify(result).length > budget) {
+          candidate.channels.pop();
+          break;
+        }
+      }
+      for (const entity of brief.precheck.entities) {
+        candidate.entities.push(entity.slice(0, 64));
+        if (JSON.stringify(result).length > budget) {
+          candidate.entities.pop();
+          break;
+        }
+      }
+      for (const item of brief.precheck.checkFor) {
+        candidate.checkFor.push(item);
+        if (JSON.stringify(result).length > budget) {
+          candidate.checkFor.pop();
+          break;
+        }
+      }
+      if (!candidate.channels.length && !candidate.entities.length && !candidate.checkFor.length) {
+        delete result.precheck;
+      }
+    }
+  }
+  while (factIdx < factItems.length) {
+    if (!keep(result.facts, factItems[factIdx], budget)) break;
+    factIdx++;
+  }
+  while (messageIdx < messageItems.length) {
+    if (!keep(result.messages, messageItems[messageIdx], budget)) break;
+    messageIdx++;
+  }
+  while (searchIdx < brief.searches.length) {
+    if (!keep(result.searches, brief.searches[searchIdx], budget)) break;
+    searchIdx++;
+  }
   return result;
 }
 

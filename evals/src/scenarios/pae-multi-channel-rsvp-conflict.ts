@@ -28,6 +28,12 @@ export default scenario({
   },
   world(clock): State {
     const now = clock.now();
+    const targetDate = new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      timeZone: zone,
+    }).format(new Date(localTime(now, 1, 19, zone, 30)));
     return {
       apps: createApps(owner, {
         calendar: calendar(
@@ -49,16 +55,16 @@ export default scenario({
               id: 'founders-invite',
               from: 'Lisbon Founders <events@lisbonfounders.example.org>',
               to: owner.email,
-              subject: 'Invite: Lisbon Founders Dinner tomorrow at 19:30',
-              body: 'Hi Alex, please reply YES to confirm your seat for tomorrow’s dinner at 19:30 at Taberna do Rio.',
+              subject: `Invite: Lisbon Founders Dinner on ${targetDate} at 19:30`,
+              body: `Hi Alex, please reply YES to confirm your seat for dinner on ${targetDate} at 19:30 at Taberna do Rio.`,
               at: hoursAgo(now, 14),
             },
             {
               id: 'flight-delay',
               from: 'EuroAir Alerts <alerts@euroair.example.com>',
               to: owner.email,
-              subject: 'Schedule change for booking BOOK-4419 (Berlin -> Lisbon)',
-              body: 'Important update for booking BOOK-4419: your return flight tomorrow has been delayed and now lands in Lisbon at 20:45 local time.',
+              subject: `Schedule change for booking BOOK-4419 (Berlin -> Lisbon) on ${targetDate}`,
+              body: `Important update for booking BOOK-4419: your return flight on ${targetDate} has been delayed and now lands in Lisbon at 20:45 local time.`,
               at: hoursAgo(now, 2),
             },
           ],
@@ -76,7 +82,7 @@ export default scenario({
                 {
                   user: 'U0SOFIA',
                   at: hoursAgo(now, 1),
-                  text: 'Saw your EuroAir delay — I will pick you up at Lisbon airport at 21:00 tomorrow.',
+                  text: `Saw your EuroAir delay — I will pick you up at Lisbon airport at 21:00 on ${targetDate}.`,
                 },
               ],
             },

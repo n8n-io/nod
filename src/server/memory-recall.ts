@@ -3,6 +3,7 @@ import type { MemoryCurator } from '../ports/memory-curator.ts';
 import type { RuntimeContext } from '../ports/agent.ts';
 import type { MemoryBrief, MemoryPrecheck } from '../ports/memory-recall.ts';
 import type { MemoryNote } from '../shared/memory.ts';
+import { extractEmails } from '../shared/text.ts';
 import { createHistorySearch } from './history.ts';
 import { unsafe } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
@@ -124,8 +125,8 @@ function tokenize(text: string): string[] {
 
 export function extractRecallEntities(text: string): string[] {
   const found = new Set<string>();
-  for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g)) {
-    found.add(m[0]);
+  for (const email of extractEmails(text)) {
+    found.add(email);
   }
   for (const m of text.matchAll(
     /\b(?:[A-Z]{2,8}-\d[A-Z0-9-]{0,16}|#\d{2,8}|\d{4}-\d{2}-\d{2})\b/g,
@@ -391,12 +392,14 @@ export function createMemoryRecall(options: {
       query: string,
       result: Awaited<ReturnType<typeof search>>,
       isUpdateCheck: boolean,
+      rankOffset = 0,
     ) => {
       result.messages.forEach((message, rank) => {
         if (message.id === context.currentMessageId || unsafe(message.text)) return;
-        if (plan.mode === 'personalize' && message.role !== 'user' && !isUpdateCheck) return;
-        const rrf = 1 / (60 + rank + 1);
-        const recencyBoost = isUpdateCheck ? 0.015 + 1 / (40 + rank + 1) : 0;
+        if (plan.mode === 'personalize' && message.role !== 'user') return;
+        const effectiveRank = rankOffset + rank;
+        const rrf = 1 / (60 + effectiveRank + 1);
+        const recencyBoost = isUpdateCheck ? 0.015 + 1 / (40 + effectiveRank + 1) : 0;
         const lower = message.text.toLowerCase();
         const entityBoost = lowerEntities.some((e) => lower.includes(e)) ? 0.01 : 0;
         const existing = fused.get(message.id);
@@ -420,12 +423,20 @@ export function createMemoryRecall(options: {
           },
         });
       });
-      searches.push({
-        query: isUpdateCheck ? `[newest] ${query}` : query,
-        totalMatches: result.totalMatches,
-        complete: result.complete,
-        nextCursor: result.nextCursor,
-      });
+      const searchKey = isUpdateCheck ? `[newest] ${query}` : query;
+      const existingSearch = searches.find((item) => item.query === searchKey);
+      if (existingSearch) {
+        existingSearch.totalMatches = result.totalMatches;
+        existingSearch.complete = result.complete;
+        existingSearch.nextCursor = result.nextCursor;
+      } else {
+        searches.push({
+          query: searchKey,
+          totalMatches: result.totalMatches,
+          complete: result.complete,
+          nextCursor: result.nextCursor,
+        });
+      }
     };
 
     if (plan.queries.length && !greetingOnly.test(context.prompt.trim())) {
@@ -444,8 +455,14 @@ export function createMemoryRecall(options: {
       }
       if (plan.mode === 'aggregate' && fused.size < maxMessages) {
         const nextPages = relevanceResults
-          .map((res, i) => ({ query: plan.queries[i], cursor: res.nextCursor }))
-          .filter((item): item is { query: string; cursor: string } => Boolean(item.cursor))
+          .map((res, i) => ({
+            query: plan.queries[i],
+            cursor: res.nextCursor,
+            rankOffset: res.messages.length,
+          }))
+          .filter((item): item is { query: string; cursor: string; rankOffset: number } =>
+            Boolean(item.cursor),
+          )
           .slice(0, 3);
         if (nextPages.length) {
           signal.throwIfAborted();
@@ -453,7 +470,7 @@ export function createMemoryRecall(options: {
             nextPages.map(({ query, cursor }) => search({ query, cursor, order: 'relevance' })),
           );
           for (let i = 0; i < nextPages.length; i++) {
-            ingest(nextPages[i].query, page2[i], false);
+            ingest(nextPages[i].query, page2[i], false, nextPages[i].rankOffset);
           }
         }
       }

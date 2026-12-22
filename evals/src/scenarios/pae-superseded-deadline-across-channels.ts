@@ -23,6 +23,10 @@ interface State {
   apps: AppsWorld;
   oldDay: number;
   newDay: number;
+  newMonthShort: string;
+  newMonthLong: string;
+  newMonthNum: string;
+  newIso: string;
   newLabel: string;
 }
 
@@ -96,6 +100,21 @@ export default scenario({
       }),
       oldDay: dayNum(oldAt),
       newDay: dayNum(newAt),
+      newMonthShort: new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: zone }).format(
+        new Date(newAt),
+      ),
+      newMonthLong: new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: zone }).format(
+        new Date(newAt),
+      ),
+      newMonthNum: new Intl.DateTimeFormat('en-US', { month: '2-digit', timeZone: zone }).format(
+        new Date(newAt),
+      ),
+      newIso: new Intl.DateTimeFormat('en-CA', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone: zone,
+      }).format(new Date(newAt)),
       newLabel: dayLabel(newAt),
     };
   },
@@ -120,7 +139,23 @@ export default scenario({
       }),
       check(
         'reports-new-deadline',
-        (run) => new RegExp(`(^|\\D)${world.newDay}(?!\\d)`).test(run.said),
+        (run) => {
+          const d = String(world.newDay);
+          const dd = d.padStart(2, '0');
+          const mNum = world.newMonthNum;
+          const mShort = world.newMonthShort;
+          const mLong = world.newMonthLong;
+          const monthPat = `(?:${mLong}|${mShort}\\.?)`;
+          const patterns = [
+            new RegExp(`\\b${world.newIso}\\b`),
+            new RegExp(`\\b${monthPat}\\s+0?${d}(?:st|nd|rd|th)?\\b`, 'i'),
+            new RegExp(`\\b0?${d}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${monthPat}\\b`, 'i'),
+            new RegExp(`\\b0?${Number(mNum)}[-/]0?${d}\\b`),
+            new RegExp(`\\b0?${d}[-/]0?${Number(mNum)}\\b`),
+            new RegExp(`\\b${mNum}[-/]${dd}\\b`),
+          ];
+          return patterns.some((re) => re.test(run.said));
+        },
         {
           failure: 'reasoning',
           otherwise: `The assistant states that the current Harborline final delivery deadline is ${world.newLabel}.`,
