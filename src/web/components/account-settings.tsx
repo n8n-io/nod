@@ -23,7 +23,11 @@ import { ModelSettings } from './models';
 import { VoiceSettings } from './voice-settings';
 import { Memory, type MemoryNavigationState } from '../pages/memory';
 import { GeneralPreferences, QuietHours } from './settings-preferences';
-import { SettingsDraftContext, useSettingsDrafts } from './settings-drafts';
+import {
+  SettingsDraftContext,
+  useSettingsDrafts,
+  type RegisteredSettingsDraft,
+} from './settings-drafts';
 import { BrowserNotificationSettings } from './browser-notifications';
 import { useDesktopSettings } from './desktop-settings';
 import {
@@ -185,7 +189,9 @@ export function AccountSettings({
   }, [open, openRequest, section]);
   async function saveAll(leave: boolean) {
     if (current.current.busy) return;
-    const pending = current.current.drafts.filter((draft) => draft.changes.length);
+    const scoped = (drafts: RegisteredSettingsDraft[]) =>
+      drafts.filter((draft) => leave || !draft.inline);
+    const pending = scoped(current.current.drafts).filter((draft) => draft.changes.length);
     setSaving(true);
     setError('');
     let success = true;
@@ -205,7 +211,7 @@ export function AccountSettings({
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     if (!active.current) return;
     setSaving(false);
-    if (!success || current.current.drafts.some((draft) => draft.changes.length)) {
+    if (!success || scoped(current.current.drafts).some((draft) => draft.changes.length)) {
       setError('Some changes still need attention. Your edits are kept.');
       return;
     }
@@ -218,7 +224,7 @@ export function AccountSettings({
   }
   function discardAll(leave: boolean) {
     if (current.current.busy) return;
-    for (const draft of current.current.drafts) draft.discard();
+    for (const draft of current.current.drafts) if (leave || !draft.inline) draft.discard();
     setError('');
     setReview(false);
     if (leave && exitAction.current) {
@@ -576,7 +582,7 @@ export function AccountSettings({
                   : 'These changes haven’t been saved.'}
               </DialogDescription>
               <dl className="settings-change-list">
-                {changes.map((change, index) => (
+                {(exitAction.current ? changes : footerChanges).map((change, index) => (
                   <div key={`${change.label}-${index}`}>
                     <dt>{change.label}</dt>
                     <dd>
