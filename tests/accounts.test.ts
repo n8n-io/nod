@@ -2664,6 +2664,7 @@ describe('account routes', () => {
     assert.equal(response.json().settings.usageData, false);
     assert.equal(response.json().analytics.enabled, false);
     assert.equal(response.json().analytics.distinctId, null);
+    assert.equal(response.json().analyticsId, analytics.distinctId);
     assert.notEqual(response.json().analytics.surveys, true);
   });
 

@@ -13,6 +13,7 @@ export type AccountTab =
   | 'Vault';
 export interface AccountControls {
   user: AccountUser;
+  analyticsId?: string;
   theme: AccountTheme;
   usageData: boolean;
   traces?: boolean;

@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowUpRight } from '../ui/icons';
+import { ArrowUpRight, Check, Copy } from '../ui/icons';
 import type { AccountControls, AccountTab } from './account-menu';
 import { Switch } from '../ui/check-controls';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
@@ -74,10 +74,16 @@ export function AccountSettings({
   const [review, setReview] = useState(false);
   const [error, setError] = useState('');
   const [privacyError, setPrivacyError] = useState('');
+  const [analyticsIdCopied, setAnalyticsIdCopied] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [skillImport, setSkillImport] = useState(0);
   const [pagesVisited, setPagesVisited] = useState(false);
   if (!pagesVisited && (section === 'usage' || section === 'vault')) setPagesVisited(true);
+  useEffect(() => {
+    if (!analyticsIdCopied) return;
+    const timer = setTimeout(() => setAnalyticsIdCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [analyticsIdCopied]);
   const content = useRef<HTMLDivElement | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const exitAction = useRef<(() => void) | null>(null);
@@ -455,12 +461,64 @@ export function AccountSettings({
                       </SettingRow>
                     </section>
                   )}
+                  {account.analyticsId && (
+                    <section className="account-region">
+                      <SettingRow
+                        className="settings-analytics-id-row"
+                        label="Analytics ID"
+                        description={
+                          <>
+                            Include this ID when you write to{' '}
+                            <a href="mailto:privacy@n8n.io">privacy@n8n.io</a> (and your email, if
+                            used) to delete your usage data or conversation traces. Removing local
+                            data erases this ID, so copy it first.
+                          </>
+                        }
+                      >
+                        <div className="settings-analytics-id">
+                          <code>{account.analyticsId}</code>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setPrivacyError('');
+                              const copy = navigator.clipboard?.writeText(account.analyticsId!);
+                              if (!copy) {
+                                setPrivacyError(
+                                  'Copy is not available here. Select the ID to copy it.',
+                                );
+                                return;
+                              }
+                              void copy.then(
+                                () => {
+                                  if (active.current) setAnalyticsIdCopied(true);
+                                },
+                                () => {
+                                  if (active.current)
+                                    setPrivacyError(
+                                      'Could not copy Analytics ID. Select the ID to copy it.',
+                                    );
+                                },
+                              );
+                            }}
+                          >
+                            {analyticsIdCopied ? (
+                              <Check size={14} aria-hidden="true" />
+                            ) : (
+                              <Copy size={14} aria-hidden="true" />
+                            )}
+                            {analyticsIdCopied ? 'Copied' : 'Copy'}
+                          </Button>
+                        </div>
+                      </SettingRow>
+                    </section>
+                  )}
                   <LocalFilesSettings />
                   {desktopRuntimeAvailable() && (
                     <section className="account-region">
                       <SettingRow
                         label="Remove all data"
-                        description="Erase the data on this computer and start setup again."
+                        description="Erase the data on this computer, including your Analytics ID, and start setup again."
                       >
                         <Button
                           variant="destructive"

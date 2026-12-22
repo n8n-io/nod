@@ -152,6 +152,35 @@
 .settings-data-sharing:hover {
   color: var(--link-hover);
 }
+.settings-analytics-id-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.settings-analytics-id-row .setting-row-control {
+  max-width: 100%;
+  justify-content: flex-start;
+}
+.settings-analytics-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.settings-analytics-id code {
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 6px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: all;
+  overflow-x: auto;
+  white-space: nowrap;
+}
 .account-settings-body .search-picker-trigger {
   width: 260px;
 }

@@ -3563,7 +3563,7 @@ async function removeAllData() {
     type: 'warning',
     message: 'Remove all data and start over?',
     detail:
-      'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
+      'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nIt also erases your Analytics ID. If you want n8n to delete your usage data or conversation traces, copy your Analytics ID in Settings → Privacy & data before continuing.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
     buttons: ['Remove all data', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
