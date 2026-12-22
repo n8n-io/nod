@@ -3,7 +3,7 @@ import type { MemoryCurator } from '../ports/memory-curator.ts';
 import type { Mail, MailCheck } from './integration-result.ts';
 import { spendingLimitReached } from './ledger.ts';
 import { logFailure } from './failure-log.ts';
-import { createTextRedactor } from './redaction.ts';
+import { secretTextSpans } from './redaction.ts';
 
 const decisionFailures: Record<string, string> = {
   decision_http: 'the check model request failed',
@@ -12,7 +12,6 @@ const decisionFailures: Record<string, string> = {
   decision_json: 'the check model returned invalid JSON',
   decision_validation: 'the check model returned an invalid response',
 };
-const redact = createTextRedactor([]);
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -36,6 +35,17 @@ const maskPattern = (text: string, pattern: RegExp, masked: boolean[]) => {
     if (start !== undefined) masked.fill(true, start, start + match[0].length);
   }
 };
+const maskOwnedWords = (source: string, owned: Set<string>, masked: boolean[]) => {
+  for (const match of source.matchAll(/[\p{L}\p{N}]*(?:\\+[\p{L}\p{N}]+)+|[\p{L}\p{N}]+/gu)) {
+    const start = match.index;
+    if (start === undefined) continue;
+    const token = match[0];
+    const candidates = token.includes('\\')
+      ? [...words(token), ...words(unescapeAll(token))]
+      : [token.toLowerCase()];
+    if (candidates.some((word) => owned.has(word))) masked.fill(true, start, start + token.length);
+  }
+};
 
 function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   if (typeof value !== 'string') return undefined;
@@ -49,6 +59,7 @@ function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   const lower = text.toLowerCase();
   for (let at = 0; at + 12 <= text.length; at++)
     if (content.includes(lower.slice(at, at + 12))) masked.fill(true, at, at + 12);
+  for (const span of secretTextSpans(text)) masked.fill(true, span.start, span.end);
   maskPattern(
     text,
     /(?:\\+(?:u[\da-fA-F]{4}|[bfnrt])(?:[a-z][\w+.-]*:\/\/|www\.)|\b(?:[a-z][\w+.-]*:\/\/|www\.))\S+/gi,
@@ -56,18 +67,13 @@ function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   );
   maskPattern(text, /[^\s@"'<>()]+@[^\s@"'<>()]+/g, masked);
   maskPattern(text, /\b(?=[\w-]*\d)[\w-]{16,}\b|\d{4,}/g, masked);
-  for (const match of text.matchAll(/[\p{L}\p{N}]*(?:\\+[\p{L}\p{N}]+)+|[\p{L}\p{N}]+/gu)) {
-    const start = match.index;
-    if (start === undefined) continue;
-    const token = match[0];
-    const candidates = token.includes('\\')
-      ? [...words(token), ...words(unescapeAll(token))]
-      : [token.toLowerCase()];
-    if (candidates.some((word) => owned.has(word))) masked.fill(true, start, start + token.length);
-  }
-  const said = redact(
-    text.replace(/\S/gu, (character, at: number) => (masked[at] ? '\0' : character)),
-  )
+  const unmasked = text.replace(/[\s\S]/g, (character, at: number) =>
+    masked[at] ? ' ' : character,
+  );
+  maskOwnedWords(text, owned, masked);
+  maskOwnedWords(unmasked, owned, masked);
+  const said = text
+    .replace(/\S/gu, (character, at: number) => (masked[at] ? '\0' : character))
     .replace(/\0(?:\s*\0)*/g, '[redacted]')
     .replace(/(?:\[redacted\][^\w[]*){2,}/g, '[redacted] ')
     .replaceAll('"', "'")
