@@ -85,6 +85,7 @@ export function AccountSettings({
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState('');
   const [privacyError, setPrivacyError] = useState('');
   const [removing, setRemoving] = useState(false);
@@ -125,6 +126,7 @@ export function AccountSettings({
       }
       if (current.current.drafts.some((draft) => draft.changes.length)) {
         exitAction.current = action;
+        setLeaving(true);
         setReview(true);
         return false;
       }
@@ -164,6 +166,7 @@ export function AccountSettings({
     if (!open) {
       setReview(false);
       exitAction.current = null;
+      setLeaving(false);
       return;
     }
     setError('');
@@ -219,6 +222,7 @@ export function AccountSettings({
     if (leave && exitAction.current) {
       const action = exitAction.current;
       exitAction.current = null;
+      setLeaving(false);
       runExit(action);
     }
   }
@@ -230,6 +234,7 @@ export function AccountSettings({
     if (leave && exitAction.current) {
       const action = exitAction.current;
       exitAction.current = null;
+      setLeaving(false);
       runExit(action);
     }
   }
@@ -542,6 +547,7 @@ export function AccountSettings({
                       size="sm"
                       onClick={() => {
                         exitAction.current = null;
+                        setLeaving(false);
                         setReview(true);
                       }}
                     >
@@ -569,20 +575,21 @@ export function AccountSettings({
               if (!saving) {
                 setReview(next);
                 if (!next) exitAction.current = null;
+                setLeaving(false);
               }
             }}
           >
             <DialogContent className="settings-review-dialog" initialFocus={reviewTitle}>
               <DialogTitle ref={reviewTitle} tabIndex={-1}>
-                {exitAction.current ? 'Save your changes?' : 'Unsaved changes'}
+                {leaving ? 'Save your changes?' : 'Unsaved changes'}
               </DialogTitle>
               <DialogDescription>
-                {exitAction.current
+                {leaving
                   ? 'Review your edits before leaving Settings.'
                   : 'These changes haven’t been saved.'}
               </DialogDescription>
               <dl className="settings-change-list">
-                {(exitAction.current ? changes : footerChanges).map((change, index) => (
+                {(leaving ? changes : footerChanges).map((change, index) => (
                   <div key={`${change.label}-${index}`}>
                     <dt>{change.label}</dt>
                     <dd>
@@ -601,19 +608,16 @@ export function AccountSettings({
                   onClick={() => {
                     setReview(false);
                     exitAction.current = null;
+                    setLeaving(false);
                   }}
                 >
                   Keep editing
                 </Button>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => discardAll(Boolean(exitAction.current))}
-                >
+                <Button variant="secondary" disabled={busy} onClick={() => discardAll(leaving)}>
                   Discard
                 </Button>
-                <Button disabled={busy} onClick={() => void saveAll(Boolean(exitAction.current))}>
-                  {saving ? 'Saving…' : exitAction.current ? 'Save and continue' : 'Save changes'}
+                <Button disabled={busy} onClick={() => void saveAll(leaving)}>
+                  {saving ? 'Saving…' : leaving ? 'Save and continue' : 'Save changes'}
                 </Button>
               </div>
             </DialogContent>
