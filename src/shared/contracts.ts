@@ -413,6 +413,7 @@ export interface ScheduleRun {
   createdAt: string;
   status: TurnStatus;
   error: string | null;
+  modelFailed?: boolean;
   observation: ScheduleObservation | null;
   messageId: string | null;
   messagePreview: string | null;

@@ -39,7 +39,7 @@ import {
 } from '../ports/agent.ts';
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
-import { ScheduledAppReadError } from '../ports/integrations.ts';
+import { integrationResultSucceeded, ScheduledAppReadError } from '../ports/integrations.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
   compactHistory,
@@ -1087,10 +1087,13 @@ export function createAgentRuntime(dependencies: {
             error instanceof ScheduledAppReadError &&
             (error.refused || context.scheduledRun)
           ) {
-            if (error.refused) scheduledReadFailure ??= failure;
-            else appReadFailure ??= failure;
-            fallbackSucceeded = false;
-            scheduleCompleted = false;
+            if (error.refused) {
+              scheduledReadFailure = failure;
+              otherToolSucceeded = false;
+              scheduleCompleted = false;
+            } else {
+              appReadFailure ??= failure;
+            }
             throw new Error(
               `${failure}\n${error.refused ? 'Continue with any available fallback.' : 'Correct the call or read another source; the run fails only if no app read succeeds.'} If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this failure still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
             );
@@ -1394,6 +1397,7 @@ export function createAgentRuntime(dependencies: {
           ) => {
             const gate = admissions.getStore()?.admit;
             let ranAsRead = false;
+            let reportedReadResult: boolean | undefined;
             const result = await context.integration(
               action,
               args,
@@ -1404,8 +1408,12 @@ export function createAgentRuntime(dependencies: {
                 await gate?.(asks, read);
               },
               nestedCalls.getStore(),
+              (succeeded: boolean) => {
+                reportedReadResult = succeeded;
+              },
             );
-            if (ranAsRead) appReadSucceeded = true;
+            if (ranAsRead && (reportedReadResult ?? integrationResultSucceeded(action, result)))
+              appReadSucceeded = true;
             return result;
           },
           manage: async (action: string, args: Record<string, unknown>) => {

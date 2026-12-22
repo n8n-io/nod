@@ -4469,6 +4469,68 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
   assert.equal(refused.result.status, 'failed');
   assert.equal(refused.result.failure, 'connection_service');
   assert.deepEqual(refused.replies, []);
+
+  for (const failedRead of [
+    { action: 'CONNECTED_CLI', result: { exitCode: 1, output: 'Synthetic CLI auth error.' } },
+    { action: 'CONNECTED_HTTP', result: { status: 401, body: 'Synthetic HTTP auth error.' } },
+    { action: 'CONNECTED_MCP_CALL', result: { isError: true, content: [] } },
+    { action: 'CONNECTED_CLI', result: { summary: 'inlined' }, reported: false },
+  ]) {
+    const cliUnread = await fixture(
+      async (tools, emit) => {
+        await call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }).catch(() => {});
+        await call(tools, 'apps', { action: failedRead.action, args: {} }).catch(() => {});
+        await call(tools, 'send_message', {
+          text: 'Synthetic briefing.',
+          intent: 'final',
+        }).catch(() => {});
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: '' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        background: true,
+        scheduledRun: true,
+        integration: async (action, _args, _signal, admit, _nested, onReadResult) => {
+          await admit?.(false, true);
+          if (action === 'GMAIL_FETCH_EMAILS')
+            throw new ScheduledAppReadError('HTTP 401: Synthetic Gmail sign-in expired.', false);
+          if (failedRead.reported !== undefined) onReadResult?.(failedRead.reported);
+          return failedRead.result;
+        },
+      },
+    );
+    assert.equal(cliUnread.result.status, 'failed');
+    assert.equal(cliUnread.result.failure, 'unknown');
+    assert.deepEqual(cliUnread.replies, []);
+  }
+
+  const cliSucceeded = await fixture(
+    async (tools, emit) => {
+      await call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }).catch(() => {});
+      await call(tools, 'apps', { action: 'CONNECTED_CLI', args: {} }).catch(() => {});
+      await call(tools, 'send_message', {
+        text: 'Synthetic briefing.',
+        intent: 'final',
+      }).catch(() => {});
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: '' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      integration: async (action, _args, _signal, admit, _nested, onReadResult) => {
+        await admit?.(false, true);
+        if (action === 'GMAIL_FETCH_EMAILS')
+          throw new ScheduledAppReadError('HTTP 401: Synthetic Gmail sign-in expired.', false);
+        onReadResult?.(true);
+        return { exitCode: 0, output: 'ok' };
+      },
+    },
+  );
+  assert.equal(cliSucceeded.result.status, 'succeeded');
+  assert.deepEqual(cliSucceeded.replies, ['Synthetic briefing.']);
 });
 
 test('scheduled runs never drop substantive plain text and keep conditional watch checks quiet', async () => {

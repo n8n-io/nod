@@ -3258,12 +3258,19 @@ async function initializeApplication(
               options.signal,
             );
             const scheduledFence = runningTurnFence(turn.turnId);
+            let retryStopped: ScheduledAppReadError | undefined;
             const verifyBeforeScheduledRetry = async () => {
-              if (scheduledFence === undefined) throw unresolved;
+              if (scheduledFence === undefined) {
+                retryStopped = unresolved;
+                throw unresolved;
+              }
               await withTurnLock(
                 { turnId: turn.turnId, signal: options.signal, fenceToken: scheduledFence },
                 async () => {
-                  if (await scheduledRunActed()) throw unresolved;
+                  if (await scheduledRunActed()) {
+                    retryStopped = unresolved;
+                    throw unresolved;
+                  }
                 },
               );
             };
@@ -3281,6 +3288,7 @@ async function initializeApplication(
                 verifyBeforeScheduledRetry,
               );
             } catch (retried) {
+              if (retryStopped) throw retryStopped;
               throw options.signal?.aborted || retried instanceof ScheduledAppReadError
                 ? retried
                 : appReadRefusal(retried)

@@ -13,6 +13,7 @@ import {
   IntegrationInboxCursorExpired,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  ScheduledAppReadError,
   connectionCode,
   type ConnectedApp,
   type IntegrationProvider,
@@ -1772,7 +1773,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       );
     } catch (error) {
       const failed =
-        error instanceof IntegrationError
+        error instanceof IntegrationError || error instanceof ScheduledAppReadError
           ? error
           : error instanceof IntegrationPermissionError && known
             ? new IntegrationError(

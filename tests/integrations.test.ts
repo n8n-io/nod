@@ -49,6 +49,7 @@ import {
   IntegrationConnectionError,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  ScheduledAppReadError,
   awaitScheduledReadRetry,
   randomScheduledReadRetryDelayMs,
   scheduledReadRetryDelayMaxMs,
@@ -16138,6 +16139,29 @@ test(
           assert.match(error.message, /Synthetic retry blocked before dispatch/);
           assert.equal(error.notRun, true);
           assert.equal(error.upstreamStatus, 429);
+          return true;
+        },
+      );
+      const refused = new ScheduledAppReadError(
+        'The connection service refused the scheduled read.',
+      );
+      await assert.rejects(
+        f.service.executeApproved(
+          owner,
+          'GITHUB_LIST_REPOSITORIES',
+          prepared,
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            throw refused;
+          },
+        ),
+        (error: unknown) => {
+          assert.equal(error, refused);
+          assert.equal(error instanceof ScheduledAppReadError, true);
+          assert.equal((error as ScheduledAppReadError).refused, true);
+          assert.equal((error as { notRun?: boolean }).notRun, true);
           return true;
         },
       );

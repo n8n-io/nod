@@ -272,6 +272,7 @@ export interface RuntimeContext {
     signal?: AbortSignal,
     admit?: (asks: boolean, read?: boolean) => Promise<void>,
     nested?: boolean,
+    onReadResult?: (succeeded: boolean) => void,
   ): Promise<unknown>;
 
   manage(
