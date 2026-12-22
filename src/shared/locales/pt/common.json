@@ -198,6 +198,85 @@
     "searchCommands": "Pesquisar comandos",
     "searchMessages": "Pesquisar mensagens"
   },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "A escolher algumas ideias",
+      "fallbackIntro": "Posso fazer uma coisa agora e outras duas que posso continuar a fazer para si. Escolha uma e começo.",
+      "greeting": "Olá! Sou o Nod. **Diga-me o que gostaria de delegar**, ou começe por uma das ideias abaixo. Antes de enviar, comprar ou eliminar algo que não pediu, vou confirmar consigo.",
+      "greetingNamed": "Olá {name}! Sou o Nod. **Diga-me o que gostaria de delegar**, ou começe por uma das ideias abaixo. Antes de enviar, comprar ou eliminar algo que não pediu, vou confirmar consigo.",
+      "learnedIntro": "Analisei recentemente {sources} e escolhi as duas primeiras ideias do que vi. Escolha uma e começo.",
+      "reading": "A ler {apps}",
+      "askNow": "Quer que înce?",
+      "askOngoing": "Quer que o configure?",
+      "closingSeveral": "Responda com um número e começo.",
+      "closingSeveralConnected": "Responda com um número ou {more}",
+      "closingSingleConnected": "Ou {more}",
+      "introSeveral": "Aqui estão {count, select, 2 {duas} other {três}} coisas que posso fazer:",
+      "introSeveralOpening": "{opening} aqui estão {count, select, 2 {duas} other {três}} coisas que posso fazer:",
+      "introSingle": "Também posso {pitch}. {ask}",
+      "introSingleOpening": "{opening} posso {pitch}. {ask}",
+      "introSingleTitle": "Aqui está uma coisa que posso fazer: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} aqui está uma coisa que posso fazer: “{title}”. {ask}",
+      "moreIdeas": "peça-me para investigar mais a fundo e obter mais ideias.",
+      "openingConnected": "Concluído, {app} está ligado. Analisei rapidamente e",
+      "openingNamed": "Pelo que vi no seu {app},",
+      "sourceCalendar": "calendário",
+      "sourceEmail": "e-mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "dar-lhe um resumo do seu dia todas as manhãs",
+          "title": "Dê-me um resumo do meu dia todas as manhãs"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "dar-lhe um resumo de novos e-mails todas as manhãs",
+          "title": "Dê-me um resumo de novos e-mails todas as manhãs"
+        },
+        "checkBillsMonthly": {
+          "pitch": "verificar as suas faturas mensalmente para encontrar planos mais baratos",
+          "title": "Verifique as minhas faturas mensalmente para encontrar planos mais baratos"
+        },
+        "checkInFriday": {
+          "pitch": "entrar em contacto consigo todas as sextas-feiras",
+          "title": "Entre em contacto comigo todas as sextas-feiras"
+        },
+        "draftReplies": {
+          "pitch": "redigir as respostas que estão a aguardar a sua resposta",
+          "title": "Redija as respostas que estão a aguardar a minha resposta"
+        },
+        "findCheaperPlan": {
+          "pitch": "encontrar um plano mais barato para uma fatura que paga",
+          "title": "Encontre um plano mais barato para uma fatura que pago"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "planear as suas próximas duas semanas",
+          "title": "Planeie as minhas próximas duas semanas"
+        },
+        "planWeekMonday": {
+          "pitch": "planear a sua semana todas as segundas-feiras de manhã",
+          "title": "Planeie a minha semana todas as segundas-feiras de manhã"
+        },
+        "recapFriday": {
+          "pitch": "enviar-lhe um resumo todas as sextas-feiras",
+          "title": "Envie-me um resumo todas as sextas-feiras"
+        },
+        "scanNewsMonday": {
+          "pitch": "ver as notícias da sua área todas as segundas-feiras",
+          "title": "Veja as notícias da minha área todas as segundas-feiras"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "resumir-lhe o que precisa da sua resposta todas as noites",
+          "title": "Resuma-me o que precisa da minha resposta todas as noites"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "Também recebe e-mail de",
+    "joinAnd": " e ",
+    "joinComma": ", ",
+    "moreIdeas": "Se quiser mais ideias, é só pedir-me.",
+    "offerClose": "{count, plural, one {Ligue-o e também posso ajudar com o que aconteça lá.} other {Ligue-os e também posso ajudar com o que aconteça lá.}}"
+  },
   "onboardingFrame": {
     "stepOf": "Passo {current} de {total}",
     "steps": {

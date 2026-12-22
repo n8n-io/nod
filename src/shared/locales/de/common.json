@@ -72,6 +72,13 @@
     "writeTo": "{name} schreiben"
   },
   "send": "Senden",
+  "senderApps": {
+    "emailFromLead": "Du erhältst auch E-Mails von",
+    "joinAnd": " und ",
+    "joinComma": ", ",
+    "moreIdeas": "Wenn du mehr Ideen möchtest, frag einfach nach.",
+    "offerClose": "{count, plural, one {Verbinde die App, und ich kann dir auch bei dem helfen, was dort passiert.} other {Verbinde die Apps, und ich kann dir auch bei dem helfen, was dort passiert.}}"
+  },
   "cancel": "Abbrechen",
   "save": "Speichern",
   "edit": "Bearbeiten",
@@ -197,6 +204,78 @@
     "searchChat": "Chat durchsuchen",
     "searchCommands": "Befehle suchen",
     "searchMessages": "Nachrichten suchen"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Wähle einige Ideen aus",
+      "fallbackIntro": "Hier ist eine Sache, die ich jetzt sofort für dich tun kann, und zwei Dinge, die ich weiterhin für dich erledigen kann. Tippe auf eine, dann lege ich los.",
+      "greeting": "Hallo! Ich bin Nod. **Sag mir, wofür ich dir die Arbeit abnehmen soll**, oder beginne mit einer der Ideen unten. Ich frage dich, bevor ich etwas versende, kaufe oder lösche, das du nicht angefordert hast.",
+      "greetingNamed": "Hallo {name}! Ich bin Nod. **Sag mir, wofür ich dir die Arbeit abnehmen soll**, oder beginne mit einer der Ideen unten. Ich frage dich, bevor ich etwas versende, kaufe oder lösche, das du nicht angefordert hast.",
+      "learnedIntro": "Ich habe deine letzten {sources} angesehen und die ersten beiden Ideen ausgewählt, die mir dabei aufgefallen sind. Tippe auf eine, dann lege ich los.",
+      "reading": "{apps} werden gelesen",
+      "askNow": "Soll ich loslegen?",
+      "askOngoing": "Soll ich das einrichten?",
+      "closingSeveral": "Antworte mit einer Nummer, dann lege ich los.",
+      "closingSeveralConnected": "Antworte mit einer Nummer, oder {more}",
+      "closingSingleConnected": "Oder {more}",
+      "introSeveral": "Hier sind {count, select, 2 {zwei} other {drei}} Dinge, die ich für dich tun kann:",
+      "introSeveralOpening": "{opening} hier sind {count, select, 2 {zwei} other {drei}} Dinge, die ich für dich tun kann:",
+      "introSingle": "Ich kann {pitch}. {ask}",
+      "introSingleOpening": "{opening} ich kann {pitch}. {ask}",
+      "introSingleTitle": "Hier ist eine Sache, die ich für dich tun kann: „{title}“. {ask}",
+      "introSingleTitleOpening": "{opening} hier ist eine Sache, die ich für dich tun kann: „{title}“. {ask}",
+      "moreIdeas": "sage mir, wenn ich tiefer nach mehr Ideen graben soll.",
+      "openingConnected": "Fertig, {app} ist verbunden. Ich habe kurz nachgeschaut und",
+      "openingNamed": "Ich habe in {app} nachgeschaut und",
+      "sourceCalendar": "Kalender",
+      "sourceEmail": "E-Mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "dir auch jeden Morgen eine Übersicht über deinen Tag geben",
+          "title": "Gib mir jeden Morgen eine Übersicht über meinen Tag"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "dir auch jeden Morgen eine Übersicht über neue E-Mails geben",
+          "title": "Gib mir jeden Morgen eine Übersicht über neue E-Mails"
+        },
+        "checkBillsMonthly": {
+          "pitch": "deine Rechnungen auch monatlich auf günstigere Tarife prüfen",
+          "title": "Prüfe meine Rechnungen jeden Monat auf günstigere Tarife"
+        },
+        "checkInFriday": {
+          "pitch": "dich auch jeden Freitag bei dir melden",
+          "title": "Melde dich jeden Freitag bei mir"
+        },
+        "draftReplies": {
+          "pitch": "auch die Entwürfe für deine ausstehenden Antworten erstellen",
+          "title": "Erstelle die Entwürfe für meine ausstehenden Antworten"
+        },
+        "findCheaperPlan": {
+          "pitch": "auch einen günstigeren Tarif für eine deiner Rechnungen finden",
+          "title": "Finde einen günstigeren Tarif für eine meiner Rechnungen"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "auch deine nächsten zwei Wochen planen",
+          "title": "Plane meine nächsten zwei Wochen"
+        },
+        "planWeekMonday": {
+          "pitch": "deine Woche auch jeden Montagmorgen planen",
+          "title": "Plane meine Woche jeden Montagmorgen"
+        },
+        "recapFriday": {
+          "pitch": "dir auch jeden Freitag eine Zusammenfassung senden",
+          "title": "Sende mir jeden Freitag eine Zusammenfassung"
+        },
+        "scanNewsMonday": {
+          "pitch": "auch jeden Montag Nachrichten aus deinem Bereich durchsehen",
+          "title": "Schaue jeden Montag Nachrichten aus meinem Bereich durch"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "dir auch jeden Abend zusammenfassen, was eine Antwort von dir erfordert",
+          "title": "Fasse mir jeden Abend zusammen, was eine Antwort von mir erfordert"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Schritt {current} von {total}",

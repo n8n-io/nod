@@ -209,5 +209,84 @@
       "privacy": "Ayuda a mejorar Nod",
       "welcome": "Bienvenido a Nod"
     }
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Eligiendo algunas ideas",
+      "fallbackIntro": "Puedo hacer una cosa ahora y otras dos para ti. Elige una y me pongo en marcha.",
+      "greeting": "¡Hola! Soy Nod. **Dime qué te gustaría delegar**, o empieza con una de las ideas de abajo. Te consultaré antes de enviar, comprar o eliminar algo que no hayas pedido.",
+      "greetingNamed": "¡Hola, {name}! Soy Nod. **Dime qué te gustaría delegar**, o empieza con una de las ideas de abajo. Te consultaré antes de enviar, comprar o eliminar algo que no hayas pedido.",
+      "learnedIntro": "Revisé lo reciente de {sources} y elegí las dos primeras ideas de lo que vi. Elige una y me pongo en marcha.",
+      "reading": "Leyendo {apps}",
+      "askNow": "¿Quieres que empiece?",
+      "askOngoing": "¿Quieres que lo configure?",
+      "closingSeveral": "Responde con un número y me pongo en marcha.",
+      "closingSeveralConnected": "Responde con un número o {more}",
+      "closingSingleConnected": "O {more}",
+      "introSeveral": "Aquí tienes {count, select, 2 {dos} other {tres}} cosas que puedo hacer:",
+      "introSeveralOpening": "{opening} aquí tienes {count, select, 2 {dos} other {tres}} cosas que puedo hacer:",
+      "introSingle": "También puedo {pitch}. {ask}",
+      "introSingleOpening": "{opening} puedo {pitch}. {ask}",
+      "introSingleTitle": "Puedo hacer una cosa: «{title}». {ask}",
+      "introSingleTitleOpening": "{opening} puedo hacer una cosa: «{title}». {ask}",
+      "moreIdeas": "pídeme que profundice para darte más ideas.",
+      "openingConnected": "Listo, {app} está conectado. He echado un vistazo y",
+      "openingNamed": "De lo que vi en tu {app},",
+      "sourceCalendar": "calendario",
+      "sourceEmail": "correo",
+      "tasks": {
+        "briefDay": {
+          "pitch": "informarte sobre tu día cada mañana",
+          "title": "Infórmame sobre mi día cada mañana"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "informarte sobre nuevos correos cada mañana",
+          "title": "Infórmame sobre nuevos correos cada mañana"
+        },
+        "checkBillsMonthly": {
+          "pitch": "revisar tus facturas para encontrar planes más baratos cada mes",
+          "title": "Revisa mis facturas para encontrar planes más baratos cada mes"
+        },
+        "checkInFriday": {
+          "pitch": "comunicarme contigo cada viernes",
+          "title": "Comunícate conmigo cada viernes"
+        },
+        "draftReplies": {
+          "pitch": "redactar las respuestas que te esperan",
+          "title": "Redacta las respuestas que me esperan"
+        },
+        "findCheaperPlan": {
+          "pitch": "encontrar un plan más barato para una factura que pagas",
+          "title": "Encuentra un plan más barato para una factura que pago"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "planificar tus próximas dos semanas",
+          "title": "Planifica mis próximas dos semanas"
+        },
+        "planWeekMonday": {
+          "pitch": "planificar tu semana cada lunes por la mañana",
+          "title": "Planifica mi semana cada lunes por la mañana"
+        },
+        "recapFriday": {
+          "pitch": "enviarte un resumen cada viernes",
+          "title": "Envíame un resumen cada viernes"
+        },
+        "scanNewsMonday": {
+          "pitch": "revisar las noticias de tu área cada lunes",
+          "title": "Revisa las noticias de mi área cada lunes"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "resumir lo que necesita tu respuesta cada noche",
+          "title": "Resume lo que necesita mi respuesta cada noche"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "También recibes correo de",
+    "joinAnd": " y ",
+    "joinComma": ", ",
+    "moreIdeas": "Si quieres más ideas, solo pídemelas.",
+    "offerClose": "{count, plural, one {Conéctalo y puedo ayudarte también con lo que ocurra allí.} other {Conéctalos y puedo ayudarte también con lo que ocurra allí.}}"
   }
 }
