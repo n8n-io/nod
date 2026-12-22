@@ -294,6 +294,21 @@
   "ignorePatterns": ["docs/dist/**", "desktop/dist/**", "src/web/lib/clay/**"],
   "overrides": [
     {
+      "files": ["tests/ui/**/*.ts"],
+      "jsPlugins": [{ "name": "playwright", "specifier": "eslint-plugin-playwright" }],
+      "rules": {
+        "playwright/missing-playwright-await": ["error", { "includePageLocatorMethods": true }],
+        "playwright/no-networkidle": "error",
+        "playwright/no-nth-methods": "error",
+        "playwright/no-raw-locators": [
+          "error",
+          { "allowed": ["[data-status]", "header [data-status]"] }
+        ],
+        "playwright/no-wait-for-timeout": "error",
+        "playwright/prefer-web-first-assertions": "error"
+      }
+    },
+    {
       "files": ["docs/src/scripts/nod-avatars/**"],
       "rules": {
         "capitalized-comments": "off",
