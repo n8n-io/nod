@@ -2321,6 +2321,7 @@ test(
           const shown = await shownApproval(record.id);
           await finish(turn.turnId, 'cancelled');
           assert.doesNotMatch(JSON.stringify(record.details), /PRIVATE_TRUST|ana@example/);
+          assert.equal(record.details.reasonVersion, 2);
           assert.deepEqual(
             { reason: shown.reason, trustCheck: shown.trustCheck },
             { reason: record.details.reason, trustCheck: record.details.trustCheck },
@@ -2405,6 +2406,32 @@ test(
           trustCheck: { rejection: 'invalid_source' },
         });
         assert.deepEqual(await asked(false), { reason: 'unrequested', trustCheck: undefined });
+
+        const legacyUnrequestedTurn = await begin('Email ana@example.test the legacy invoice.');
+        await approvals.request(
+          legacyUnrequestedTurn,
+          'GMAIL_SEND_EMAIL',
+          email('ana@example.test'),
+          { allowed: false, details: { reason: 'unrequested' } },
+        );
+        const legacyUnrequestedRecord = await proposal(legacyUnrequestedTurn.turnId);
+        const legacyUnrequestedShown = await shownApproval(legacyUnrequestedRecord.id);
+        await finish(legacyUnrequestedTurn.turnId, 'cancelled');
+        assert.equal(legacyUnrequestedRecord.details.reason, 'unrequested');
+        assert.equal(legacyUnrequestedRecord.details.reasonVersion, undefined);
+        assert.equal(legacyUnrequestedShown.reason, undefined);
+        assert.equal(legacyUnrequestedShown.trustCheck, undefined);
+
+        const legacyRuleTurn = await begin('Email ana@example.test the rule invoice.');
+        await approvals.request(legacyRuleTurn, 'GMAIL_SEND_EMAIL', email('ana@example.test'), {
+          allowed: false,
+          details: { reason: 'rule' },
+        });
+        const legacyRuleRecord = await proposal(legacyRuleTurn.turnId);
+        const legacyRuleShown = await shownApproval(legacyRuleRecord.id);
+        await finish(legacyRuleTurn.turnId, 'cancelled');
+        assert.equal(legacyRuleShown.reason, 'rule');
+        assert.equal(legacyRuleShown.trustCheck, undefined);
       });
 
       await t.test(

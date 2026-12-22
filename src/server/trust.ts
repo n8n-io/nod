@@ -37,9 +37,12 @@ import {
 
 export type TrustReason = AskReason;
 
+export const askReasonVersion = 2;
+
 export function askedBecause(verdict: { reason: TrustReason; trustCheck?: TrustCheck }) {
   return {
     reason: verdict.reason,
+    reasonVersion: askReasonVersion,
     ...(verdict.trustCheck ? { trustCheck: verdict.trustCheck } : {}),
   };
 }
