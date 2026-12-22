@@ -28,6 +28,7 @@ import {
   BrowserActionError,
   type BrowserAction,
   type BrowserViewFrame,
+  type BrowserPage,
   type Computer,
   type TypedLogin,
 } from '../src/ports/computer.ts';
@@ -991,6 +992,34 @@ async function transportFixture() {
     },
   };
 }
+
+test('every page detail for the trust check crosses the browser bridge', async () => {
+  const controls = Array.from({ length: 6 }, (_, index) => ({
+    role: index ? 'group' : 'link',
+    name: `Synthetic control ${index}`,
+  }));
+  const page: Required<BrowserPage> = {
+    origin: 'https://example.test',
+    url: 'https://example.test/compose?draft=1',
+    target: 'a'.repeat(64),
+    document: 'loader-1',
+    controls,
+    navigates: true,
+    submits: { method: 'POST', to: 'https://example.test/send' },
+    dropTarget: controls,
+    dialog: 'Send now?',
+  };
+  const fixture = await harness({ computer: fakeComputer({ currentPage: async () => page }) });
+  try {
+    const computer = fixture.client('/synthetic/page-details');
+    assert.deepEqual(
+      await computer.currentPage('task', { action: 'click', selector: '#send' }),
+      page,
+    );
+  } finally {
+    await fixture.close();
+  }
+});
 
 test('browser files larger than one protocol message stream through the bridge both ways', async () => {
   const file = Buffer.alloc(13 * 1024 * 1024 + 7);

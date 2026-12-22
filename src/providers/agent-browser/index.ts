@@ -2306,7 +2306,7 @@ export function createAgentBrowserComputer(options: {
     try {
       const resolved = await devtools?.target(target).catch(() => undefined);
       return {
-        controls: (resolved?.controls ?? []).map((control) => ({
+        controls: (resolved?.controls ?? []).slice(0, 100).map((control) => ({
           role: control.role,
           name: redactBrowserText(control.name, state.secrets).slice(0, 300),
         })),
