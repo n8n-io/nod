@@ -198,6 +198,85 @@
     "searchCommands": "Fittex komandi",
     "searchMessages": "Fittex messaġġi"
   },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Qed nagħżlu ftit ideat",
+      "fallbackIntro": "Hemm ħaġa waħda li nista’ nagħmel issa u żewġ ħwejjeġ li nista’ nkompli nagħmel għalik. Agħżel waħda u nbda.",
+      "greeting": "Merħba! Jien Nod. **Għidli x’tixtieq tiddelega**, jew ibda b’waħda mill-ideat hawn taħt. Qabel ma nibgħat, nixtri jew inħassar xi ħaġa li ma talbtx, se nikkonferma miegħek.",
+      "greetingNamed": "Merħba {name}! Jien Nod. **Għidli x’tixtieq tiddelega**, jew ibda b’waħda mill-ideat hawn taħt. Qabel ma nibgħat, nixtri jew inħassar xi ħaġa li ma talbtx, se nikkonferma miegħek.",
+      "learnedIntro": "Rajt {sources} riċenti tiegħek u għażilt l-ewwel żewġ ideat minn dak li rajt. Agħżel waħda u nbda.",
+      "reading": "Qed naqra {apps}",
+      "askNow": "Tixtieq li nibda?",
+      "askOngoing": "Tixtieq li nistabbilixxih?",
+      "closingSeveral": "Irrispondi b’numru u nbda.",
+      "closingSeveralConnected": "Irrispondi b’numru, jew {more}",
+      "closingSingleConnected": "Jew {more}",
+      "introSeveral": "Hawn hemm {count, select, 2 {żewġ} other {tliet}} affarijiet li nista’ nagħmel:",
+      "introSeveralOpening": "{opening} hawn hemm {count, select, 2 {żewġ} other {tliet}} affarijiet li nista’ nagħmel:",
+      "introSingle": "Jien nista’ wkoll {pitch}. {ask}",
+      "introSingleOpening": "{opening} jien nista’ {pitch}. {ask}",
+      "introSingleTitle": "Hawn hemm ħaġa waħda li nista’ nagħmel: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} hawn hemm ħaġa waħda li nista’ nagħmel: “{title}”. {ask}",
+      "moreIdeas": "għidli nsaħħaħ ir-riċerka għal aktar ideat.",
+      "openingConnected": "Lesta, {app} huwa konness. Rajtha malajr u",
+      "openingNamed": "Minn dak li rajt fil-{app} tiegħek,",
+      "sourceCalendar": "kalendarju",
+      "sourceEmail": "email",
+      "tasks": {
+        "briefDay": {
+          "pitch": "nibgħatlek sommarju dwar il-jum tiegħek kull filgħodu",
+          "title": "Ibgħatli sommarju dwar il-jum tiegħi kull filgħodu"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "nibgħatlek sommarju dwar l-email ġdida tiegħek kull filgħodu",
+          "title": "Ibgħatli sommarju dwar l-email ġdida tiegħi kull filgħodu"
+        },
+        "checkBillsMonthly": {
+          "pitch": "niċċekkja l-kontijiet tiegħek għal pjanijiet irħas kull xahar",
+          "title": "Iċċekkja l-kontijiet tiegħi għal pjanijiet irħas kull xahar"
+        },
+        "checkInFriday": {
+          "pitch": "nikkuntattjak kuljum il-Ġimgħa",
+          "title": "Kuntattja miegħi kuljum il-Ġimgħa"
+        },
+        "draftReplies": {
+          "pitch": "niktub il-bozza tat-tweġibiet li qed jistenniek",
+          "title": "Iktub il-bozza tat-tweġibiet li qed jistednewni"
+        },
+        "findCheaperPlan": {
+          "pitch": "insib pjan irħas għal kont li tħallas int",
+          "title": "Isib pjan irħas għal kont li nħallas"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "nippjana l-ġimgħat tnejn li ġejjin għalik",
+          "title": "Ippjana l-ġimgħat tnejn li ġejjin tiegħi"
+        },
+        "planWeekMonday": {
+          "pitch": "nippjana l-ġimgħa tiegħek kull it-Tnejn filgħodu",
+          "title": "Ippjana l-ġimgħa tiegħi kull it-Tnejn filgħodu"
+        },
+        "recapFriday": {
+          "pitch": "nibgħatlek sommarju kuljum il-Ġimgħa",
+          "title": "Ibgħatli sommarju kuljum il-Ġimgħa"
+        },
+        "scanNewsMonday": {
+          "pitch": "nikkontrolla l-aħbarijiet fil-qasam tax-xogħol tiegħek kull it-Tnejn",
+          "title": "Ixerqa l-aħbarijiet fil-qasam tax-xogħol tiegħi kull it-Tnejn"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "nagħmel sommarju ta’ dak li teħtieġ tweġiba tiegħek kull filgħaxija",
+          "title": "Agħmel sommarju ta’ dak li teħtieġ tweġiba tiegħi kull filgħaxija"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "tiġik ukoll email minn",
+    "joinAnd": " u ",
+    "joinComma": ", ",
+    "moreIdeas": "Jekk tixtieq aktar ideat, sempliċement staqsini.",
+    "offerClose": "{count, plural, one {Qabbelha u nista’ ngħinek b’dak li jsir hemm ukoll.} other {Qabbilhom u nista’ ngħinek b’dak li jsir hemm ukoll.}}"
+  },
   "onboardingFrame": {
     "stepOf": "Pass {current} minn {total}",
     "steps": {

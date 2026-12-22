@@ -72,6 +72,13 @@
     "writeTo": "Teachtaireacht go {name}"
   },
   "send": "Seol",
+  "senderApps": {
+    "emailFromLead": "Faigheann tú ríomhphost freisin ó",
+    "joinAnd": " agus ",
+    "joinComma": ", ",
+    "moreIdeas": "Má theastaíonn tuilleadh smaointe uait, iarr orm.",
+    "offerClose": "{count, plural, one {Ceangail leis agus is féidir liom cabhrú leis an méid a tharlaíonn ann freisin.} other {Ceangail leo agus is féidir liom cabhrú leis na rudaí a tharlaíonn ann.}}"
+  },
   "cancel": "Cealaigh",
   "save": "Sábháil",
   "edit": "Cuir in eagar",
@@ -197,6 +204,78 @@
     "searchChat": "Cuardaigh sa chomhrá",
     "searchCommands": "Cuardaigh orduithe",
     "searchMessages": "Cuardaigh teachtaireachtaí"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Ag roghnú roinnt smaointe",
+      "fallbackIntro": "Seo rud amháin is féidir liom a dhéanamh anois, agus dhá cheann eile is féidir liom a dhéanamh duit go leanúnach. Brúigh ceann acu agus tosóidh mé.",
+      "greeting": "Haigh! Is mise Nod. **Inis dom cad is mian leat a fhágaint liom**, nó tosú le ceann de na smaointe thíos. Seiceálfaidh mé leat sular seol mé, sular cheannaím nó sular scrios mé rud ar bith nach iarr tú.",
+      "greetingNamed": "Haigh {name}! Is mise Nod. **Inis dom cad is mian leat a fhágaint liom**, nó tosú le ceann de na smaointe thíos. Seiceálfaidh mé leat sular seol mé, sular cheannaím nó sular scrios mé rud ar bith nach iarr tú.",
+      "learnedIntro": "Rinne mé breathnú ar do {sources} is déanaí agus roghnaigh mé na chéad dhá smaoine a chonaic mé. Brúigh ceann acu agus tosóidh mé.",
+      "reading": "Ag léamh {apps}",
+      "askNow": "Ar mhaith leat go dtosóinn?",
+      "askOngoing": "Ar mhaith leat go socraím é?",
+      "closingSeveral": "Freagair le huimhir agus tosóidh mé.",
+      "closingSeveralConnected": "Freagair le huimhir, nó {more}",
+      "closingSingleConnected": "Nó {more}",
+      "introSeveral": "Anseo tá {count, select, 2 {dhá} other {trí}} rud is féidir liom a dhéanamh:",
+      "introSeveralOpening": "{opening} anseo tá {count, select, 2 {dhá} other {trí}} rud is féidir liom a dhéanamh:",
+      "introSingle": "Is féidir liom freisin {pitch}. {ask}",
+      "introSingleOpening": "{opening} is féidir liom {pitch}. {ask}",
+      "introSingleTitle": "Seo rud amháin is féidir liom a dhéanamh: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} seo rud amháin is féidir liom a dhéanamh: “{title}”. {ask}",
+      "moreIdeas": "iarr orm gráfaáil níos doimhne le haghaidh tuilleadh smaointe.",
+      "openingConnected": "Déanta, tá {app} nasctha. Rinne mé breathnú tapa air agus",
+      "openingNamed": "Óna chonaic mé i do {app},",
+      "sourceCalendar": "féilire",
+      "sourceEmail": "ríomhphost",
+      "tasks": {
+        "briefDay": {
+          "pitch": "tábhair eolas dom ar mo lá gach maidin",
+          "title": "Tábhair eolas dom ar mo lá gach maidin"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "tábhair eolas dom ar ríomhphost nua gach maidin",
+          "title": "Tábhair eolas dom ar ríomhphost nua gach maidin"
+        },
+        "checkBillsMonthly": {
+          "pitch": "seiceáil do bhillí le haghaidh pleananna níos saoire gach mí",
+          "title": "Seiceáil mo bhillí le haghaidh pleananna níos saoire gach mí"
+        },
+        "checkInFriday": {
+          "pitch": "déan teagmháil liom gach Dé hAoine",
+          "title": "Déan teagmháil liom gach Dé hAoine"
+        },
+        "draftReplies": {
+          "pitch": "scríobh dréach na freagraí atá ag fanacht ort",
+          "title": "Scrígh dréach na freagraí atá ag fanacht orm"
+        },
+        "findCheaperPlan": {
+          "pitch": "faigh plean níos saoire do bhille a íocann tú",
+          "title": "Faigh plean níos saoire do bhille a íocann mé"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "pleanáil do dhá sheachtain amach romhat",
+          "title": "Pleanáil mo dhá sheachtain amach romham"
+        },
+        "planWeekMonday": {
+          "pitch": "pleanáil do sheachtain gach maidin Dé Luain",
+          "title": "Pleanáil mo sheachtain gach maidin Dé Luain"
+        },
+        "recapFriday": {
+          "pitch": "seol achoimre chugat gach Dé hAoine",
+          "title": "Seol achoimre chugam gach Dé hAoine"
+        },
+        "scanNewsMonday": {
+          "pitch": "déan iniúchadh ar nuacht i do réimse gach maidin Dé Luain",
+          "title": "Déan iniúchadh ar nuacht i mo réimse gach maidin Dé Luain"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "déan achomair ar an méid a theastaíonn freagra uaidh gach tráthnóna",
+          "title": "Déan achomair ar an méid a theastaíonn freagra uaim gach tráthnóna"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Céim {current} as {total}",
