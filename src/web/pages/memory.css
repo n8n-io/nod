@@ -655,7 +655,7 @@ textarea.memory-skill-body {
   gap: 12px 16px;
   margin-bottom: 20px;
 }
-.memory-title > .memory-heading {
+.memory-title > .settings-page-title {
   margin: 0;
 }
 .memory-title-actions {

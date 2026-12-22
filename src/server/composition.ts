@@ -1685,13 +1685,14 @@ async function initializeApplication(
   const preparationBlocked = async (checkIns = false) => {
     const limit = await ledger.preparationLimit();
     if (checkIns ? limit.reached : limit.exhausted)
-      return 'the monthly preparation allowance is reached';
+      return 'the monthly limit for proactive work is reached';
     const unpriced = adapters.models?.unpricedPreparationModel();
-    if (unpriced) return `${unpriced} has no price, so the preparation allowance cannot bound it`;
+    if (unpriced)
+      return `${unpriced} has no price, so the limit for proactive work cannot bound it`;
   };
   const preparationPause = async () => {
     const prefs = await speechPreferences.get();
-    if (prefs.proactivePaused) return 'automatic preparation is paused';
+    if (prefs.proactivePaused) return 'proactive work is paused';
     if (isQuietTime(prefs)) return 'it is quiet hours';
     return preparationBlocked();
   };
@@ -2511,8 +2512,8 @@ async function initializeApplication(
         throw Object.assign(
           new Error(
             verdict.reason === 'rule'
-              ? "The owner's rules ask before reading this source, so private preparation skips it."
-              : 'The trust check did not allow this read. Private preparation will try again later.',
+              ? "The owner's rules ask before reading this source, so proactive work skips it."
+              : 'The trust check did not allow this read. Proactive work will try again later.',
           ),
           { blocked: verdict.reason === 'rule' },
         );

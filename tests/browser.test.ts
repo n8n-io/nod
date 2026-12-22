@@ -11524,7 +11524,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         })));
         await settle();
         const preparation = () => [...document.querySelectorAll('[role="switch"]')]
-          .find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic preparation');
+          .find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Proactive work');
         assert.equal(preparation().getAttribute('aria-checked'), 'false');
         await click(preparation());
         await save();

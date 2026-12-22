@@ -2,11 +2,6 @@ import type { WorkspaceCommand } from './contracts.ts';
 
 export type TrustSource = 'chat' | 'task' | 'started' | 'schedule' | 'event' | 'check' | 'resume';
 
-export interface TrustOutside {
-  kind: 'email' | 'memory' | 'style' | 'ideas' | 'other';
-  costUsd: number;
-}
-
 export type TrustBecause =
   | { kind: 'message'; text: string; whole?: true }
   | { kind: 'schedule' | 'standing' | 'rule'; text: string }
@@ -135,10 +130,15 @@ export interface TrustView extends TrustPage {
     daily: number[];
     unpriced: boolean;
     planUsage: boolean;
-    backgroundUsd: number;
-    outside: TrustOutside[];
+    proactiveUsd: number;
   };
   limit: { monthlyUsd: number; reached: boolean } | null;
   taskUsd: number | null;
-  preparation?: { monthlyUsd: number; spentUsd: number; reservedUsd?: number; reached: boolean };
+  preparation?: {
+    monthlyUsd: number;
+    spentUsd: number;
+    reservedUsd?: number;
+    reached: boolean;
+    exhausted: boolean;
+  };
 }

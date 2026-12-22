@@ -91,7 +91,7 @@
   display: none;
 }
 .settings-category > h2,
-.memory-heading {
+.settings-page-title {
   margin: 0 0 28px;
   font-size: 24px;
   font-weight: 550;
@@ -379,7 +379,7 @@
     padding: 24px 20px 28px;
   }
   .settings-category > h2,
-  .memory-heading {
+  .settings-page-title {
     font-size: 21px;
     margin-bottom: 20px;
   }

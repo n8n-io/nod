@@ -2171,7 +2171,7 @@ export function Memory({
   const reviewNote = queue[0];
   const notesScreen = !browsing ? (
     <>
-      <h2 id={headingId} tabIndex={-1} className="memory-heading">
+      <h2 id={headingId} tabIndex={-1} className="settings-page-title">
         Memory
       </h2>
       {settingError && <Notice>{settingError}</Notice>}
@@ -2287,7 +2287,7 @@ export function Memory({
         {inArchive ? 'Nod’s memory' : 'Memory'}
       </Button>
       <div className="memory-title">
-        <h2 id={headingId} tabIndex={-1} className="memory-heading">
+        <h2 id={headingId} tabIndex={-1} className="settings-page-title">
           {listTitle}
         </h2>
         <div className="memory-title-actions">
@@ -2359,7 +2359,7 @@ export function Memory({
             notesScreen
           ) : (
             <>
-              <h2 id={headingId} tabIndex={-1} className="memory-heading">
+              <h2 id={headingId} tabIndex={-1} className="settings-page-title">
                 Memory
               </h2>
               {loadError && <Notice>Could not load your memory. {loadError}</Notice>}
