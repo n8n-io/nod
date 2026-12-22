@@ -1109,7 +1109,7 @@ test('server configuration refuses remote exposure without a valid token and an 
   assert.equal(serverNetwork({ NOD_DESKTOP: 'true', NOD_AUTH_TOKEN: '' }).authToken, undefined);
 });
 
-test('remote access authenticates cookies and bearer clients only on the configured origin and host', async (t) => {
+test('remote access authenticates cookies and bearer clients on the configured origin and loopback tunnel hosts', async (t) => {
   const key = randomBytes(32).toString('base64url');
   const app = Fastify({ trustProxy: false });
   t.after(() => app.close());
@@ -1130,7 +1130,6 @@ test('remote access authenticates cookies and bearer clients only on the configu
     );
   }
   for (const headers of [
-    { ...authorized, host: 'localhost:4310' },
     { ...authorized, host: 'attacker.example', 'x-forwarded-host': 'nod.example' },
     { ...authorized, origin: 'http://nod.example' },
     { ...authorized, origin: 'https://attacker.example' },
@@ -1143,6 +1142,59 @@ test('remote access authenticates cookies and bearer clients only on the configu
       (await app.inject({ method: 'POST', url: '/api/fixture', headers })).statusCode,
       403,
     );
+  for (const host of ['localhost:4310', '127.0.0.1:4310', '[::1]:4310']) {
+    assert.equal(
+      (await app.inject({ method: 'GET', url: '/api/fixture', headers: { ...authorized, host } }))
+        .statusCode,
+      200,
+    );
+    assert.equal(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/fixture',
+          headers: { ...authorized, host, origin: `http://${host}` },
+        })
+      ).statusCode,
+      200,
+    );
+  }
+  for (const headers of [
+    { ...authorized, host: 'localhost:4311' },
+    { ...authorized, host: 'localhost' },
+    { ...authorized, host: '127.0.0.2:4310' },
+    { ...authorized, host: 'localhost:4310', origin: 'http://localhost:4311' },
+    { ...authorized, host: 'localhost:4310', origin: 'http://127.0.0.1:4310' },
+    { ...authorized, host: 'nod.example', origin: 'http://localhost:4310' },
+    { ...authorized, host: 'localhost:4310', origin: 'https://localhost:4310' },
+    { ...authorized, host: 'localhost:4310', origin: 'http://localhost:4310/' },
+  ])
+    assert.equal(
+      (await app.inject({ method: 'POST', url: '/api/fixture', headers })).statusCode,
+      403,
+    );
+  for (const host of ['localhost:4310', '127.0.0.1:4310', '[::1]:4310']) {
+    const signedInLoopback = await app.inject({
+      method: 'POST',
+      url: '/api/access',
+      headers: { host, origin: `http://${host}` },
+      payload: { key },
+    });
+    assert.equal(signedInLoopback.statusCode, 204);
+    const loopbackCookie = String(signedInLoopback.headers['set-cookie']);
+    assert.match(loopbackCookie, /; HttpOnly(?:;|$)/);
+    assert.match(loopbackCookie, /; SameSite=Strict(?:;|$)/);
+    assert.doesNotMatch(loopbackCookie, /; Secure(?:;|$)/);
+    assert.equal(
+      (
+        await app.inject({
+          url: '/api/fixture',
+          headers: { host, cookie: loopbackCookie.split(';')[0]! },
+        })
+      ).statusCode,
+      200,
+    );
+  }
   for (const authorization of ['Bearer wrong', `Basic ${key}`, `Bearer ${key} trailing`])
     assert.equal(
       (

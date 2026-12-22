@@ -36,6 +36,12 @@ export function registerLocalAccess(
 ) {
   const desktop = access.desktop === true;
   const origin = access.origin ? new URL(access.origin) : undefined;
+  const loopbackHosts = ['localhost', '127.0.0.1', '[::1]'].map(
+    (name) => new URL(`http://${name}:${port}`).host,
+  );
+  const loopbackTunnel = (request: FastifyRequest) =>
+    loopbackHosts.includes(request.headers.host || '') &&
+    request.headers.origin === `http://${request.headers.host}`;
   const loopbackOrigin =
     !desktop &&
     origin?.protocol === 'http:' &&
@@ -50,10 +56,8 @@ export function registerLocalAccess(
             return url.host;
           })
         : origin
-          ? [origin.host]
-          : ['localhost', '127.0.0.1', '[::1]'].map(
-              (name) => new URL(`http://${name}:${port}`).host,
-            ),
+          ? [origin.host, ...loopbackHosts]
+          : loopbackHosts,
   );
   const expected = Buffer.from(access.key);
   const cookie = accessCookie(port);
@@ -117,7 +121,7 @@ export function registerLocalAccess(
       }
       if (
         (origin && !loopbackOrigin
-          ? request.headers.origin !== origin.origin
+          ? request.headers.origin !== origin.origin && !loopbackTunnel(request)
           : requested.protocol !== 'http:' ||
             request.headers.origin !== requested.origin ||
             !hosts.has(requested.host)) ||
@@ -189,7 +193,7 @@ export function registerLocalAccess(
       return reply
         .header(
           'Set-Cookie',
-          `${cookie}=${access.key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${origin?.protocol === 'https:' ? '; Secure' : ''}`,
+          `${cookie}=${access.key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${origin?.protocol === 'https:' && !loopbackTunnel(request) ? '; Secure' : ''}`,
         )
         .code(204)
         .send();
