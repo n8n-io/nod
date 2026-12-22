@@ -4364,3 +4364,138 @@ test('tool output retention ignores serialized tool results in recovery transcri
     await rm(pyRoot, { recursive: true, force: true });
   }
 });
+
+test('tool output retention ignores assistant tool calls reading saved outputs while preserving assistant text recovery references', async () => {
+  const { protectedLegacyRecoveryOutputs, pruneToolOutputs } =
+    await import('../src/server/output-retention.ts');
+  const { pruneToolOutputsProgram } = await import('../src/providers/docker/command.ts');
+
+  const toolCallReadHash = 'a'.repeat(64);
+  const toolUseReadHash = 'b'.repeat(64);
+  const editedToolCallReadHash = 'c'.repeat(64);
+  const assistantTextRefHash = 'd'.repeat(64);
+  const editedAssistantTextRefHash = 'e'.repeat(64);
+
+  const sessions = await mkdtemp(join(tmpdir(), 'nod-retention-assistant-sessions-'));
+  const hostRoot = await mkdtemp(join(tmpdir(), 'nod-retention-assistant-host-'));
+  const pyRoot = await mkdtemp(join(tmpdir(), 'nod-retention-assistant-py-'));
+  try {
+    const sessionDir = join(sessions, 'thread-1');
+    await mkdir(sessionDir, { recursive: true });
+    await writeFile(
+      join(sessionDir, 'session.jsonl'),
+      [
+        JSON.stringify({ type: 'session', id: 's1', cwd: sessionDir }),
+        JSON.stringify({
+          type: 'message',
+          id: 'a1',
+          parentId: null,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'toolCall',
+                id: 'tc1',
+                name: 'read',
+                arguments: { path: `.nod/outputs/${toolCallReadHash}.txt` },
+              },
+              {
+                type: 'tool_use',
+                id: 'tu1',
+                name: 'bash',
+                input: { command: `cat .nod/outputs/${toolUseReadHash}.txt` },
+              },
+              {
+                type: 'text',
+                text: JSON.stringify({ workspaceFile: `.nod/outputs/${assistantTextRefHash}.txt` }),
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'context_edit',
+          id: 'ce1',
+          parentId: 'a1',
+          targetId: 'a1',
+          content: [
+            {
+              type: 'toolCall',
+              id: 'tc2',
+              name: 'read',
+              arguments: { path: `.nod/outputs/${editedToolCallReadHash}.txt` },
+            },
+            {
+              type: 'text',
+              text: JSON.stringify({
+                workspaceFile: `.nod/outputs/${editedAssistantTextRefHash}.txt`,
+              }),
+            },
+          ],
+        }),
+      ].join('\n') + '\n',
+    );
+
+    const keep = await protectedLegacyRecoveryOutputs(sessions);
+    assert.deepEqual([...keep].sort(), [assistantTextRefHash, editedAssistantTextRefHash]);
+
+    const setup = async (root: string) => {
+      const outputs = join(root, 'thread-1', '.nod', 'outputs');
+      await mkdir(outputs, { recursive: true });
+      const files = {
+        toolCallRead: join(outputs, `${toolCallReadHash}.txt`),
+        toolUseRead: join(outputs, `${toolUseReadHash}.txt`),
+        editedToolCallRead: join(outputs, `${editedToolCallReadHash}.txt`),
+        assistantTextRef: join(outputs, `${assistantTextRefHash}.txt`),
+        editedAssistantTextRef: join(outputs, `${editedAssistantTextRefHash}.txt`),
+      };
+      const now = Date.now();
+      const tenDaysAgo = new Date(now - 10 * 86_400_000);
+      for (const file of Object.values(files)) {
+        await writeFile(file, 'data');
+        await utimes(file, tenDaysAgo, tenDaysAgo);
+      }
+      return { now, files };
+    };
+
+    const host = await setup(hostRoot);
+    const hostRemoved = await pruneToolOutputs(hostRoot, 7 * 86_400_000, host.now, keep);
+    assert.equal(hostRemoved, 3);
+    assert.equal(existsSync(host.files.toolCallRead), false);
+    assert.equal(existsSync(host.files.toolUseRead), false);
+    assert.equal(existsSync(host.files.editedToolCallRead), false);
+    assert.equal(existsSync(host.files.assistantTextRef), true);
+    assert.equal(existsSync(host.files.editedAssistantTextRef), true);
+
+    const py = await setup(pyRoot);
+    const child = spawn('python3', ['-I', '-c', pruneToolOutputsProgram], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
+    child.stdin.end(
+      JSON.stringify({
+        maxAgeMs: 7 * 86_400_000,
+        keep: [...keep],
+        bot: join(pyRoot, 'thread-1'),
+      }),
+    );
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    assert.equal(code, 0, Buffer.concat(err).toString('utf8'));
+    const parsed = JSON.parse(Buffer.concat(out).toString('utf8')) as { removed: number };
+    assert.equal(parsed.removed, 3);
+    assert.equal(existsSync(py.files.toolCallRead), false);
+    assert.equal(existsSync(py.files.toolUseRead), false);
+    assert.equal(existsSync(py.files.editedToolCallRead), false);
+    assert.equal(existsSync(py.files.assistantTextRef), true);
+    assert.equal(existsSync(py.files.editedAssistantTextRef), true);
+  } finally {
+    await rm(sessions, { recursive: true, force: true });
+    await rm(hostRoot, { recursive: true, force: true });
+    await rm(pyRoot, { recursive: true, force: true });
+  }
+});

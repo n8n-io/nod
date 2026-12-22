@@ -31,6 +31,23 @@ function collectLegacyHashes(text: string, into: Set<string>, added?: string[]) 
   }
 }
 
+function collectTextContentHashes(content: unknown, into: Set<string>) {
+  if (typeof content === 'string') {
+    collectLegacyHashes(content, into);
+    return;
+  }
+  if (!Array.isArray(content)) return;
+  for (const part of content) {
+    if (
+      part &&
+      typeof part === 'object' &&
+      (part as { type?: unknown }).type === 'text' &&
+      typeof (part as { text?: unknown }).text === 'string'
+    )
+      collectLegacyHashes((part as { text: string }).text, into);
+  }
+}
+
 function recoverySummaryPrefix(text: string): string {
   const match = serializedConversationStart.exec(text);
   return match ? text.slice(0, match.index) : text;
@@ -108,14 +125,16 @@ export async function protectedLegacyRecoveryOutputs(sessionRoot: string): Promi
       if (row.type === 'compaction') {
         if (typeof row.summary === 'string') collectLegacyHashes(row.summary, keep);
       } else if (row.type === 'message') {
-        const message = row.message as { role?: unknown } | undefined;
-        if (message?.role !== 'toolResult') collectLegacyHashes(JSON.stringify(message), keep);
+        const message = row.message as { role?: unknown; content?: unknown } | undefined;
+        if (message?.role === 'assistant') collectTextContentHashes(message.content, keep);
+        else if (message?.role !== 'toolResult') collectLegacyHashes(JSON.stringify(message), keep);
       } else if (row.type === 'custom_message') {
         collectLegacyHashes(JSON.stringify(row), keep);
       } else if (row.type === 'context_edit') {
         const targetId = typeof row.targetId === 'string' ? row.targetId : undefined;
-        if (!targetId || roles.get(targetId) !== 'toolResult')
-          collectLegacyHashes(JSON.stringify(row), keep);
+        const role = targetId ? roles.get(targetId) : undefined;
+        if (role === 'assistant') collectTextContentHashes(row.content, keep);
+        else if (role !== 'toolResult') collectLegacyHashes(JSON.stringify(row), keep);
       }
     }
   }
