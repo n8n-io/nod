@@ -198,6 +198,85 @@
     "searchCommands": "Parancsok keresése",
     "searchMessages": "Üzenetek keresése"
   },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Néhány ötlet kiválasztása",
+      "fallbackIntro": "Íme egy dolog, amit most megtehetek, és kettő, amit továbbra is elvégezhetek Önnek. Koppintson az egyikre, és nekikezdek.",
+      "greeting": "Szia! Én vagyok a Nod. **Mondja el, mit vegyek le a válláról**, vagy kezdje az egyik alábbi ötlettel. Mielőtt elküldenék, vásárolnék vagy törölnék valamit, amit nem kért, egyeztetek Önnel.",
+      "greetingNamed": "Szia {name}! Én vagyok a Nod. **Mondja el, mit vegyek le a válláról**, vagy kezdje az egyik alábbi ötlettel. Mielőtt elküldenék, vásárolnék vagy törölnék valamit, amit nem kért, egyeztetek Önnel.",
+      "learnedIntro": "Átnéztem az Ön legutóbbi {sources} adatait, és a látottak alapján kiválasztottam az első két ötletet. Koppintson az egyikre, és nekikezdek.",
+      "reading": "Olvasom: {apps}",
+      "askNow": "Szeretné, ha elkezdeném?",
+      "askOngoing": "Szeretné, ha beállítanám?",
+      "closingSeveral": "Válaszoljon számmal, és nekikezdek.",
+      "closingSeveralConnected": "Válaszoljon számmal, vagy {more}",
+      "closingSingleConnected": "Vagy {more}",
+      "introSeveral": "Íme {count, select, 2 {két} other {három}} dolog, amit megtehetek:",
+      "introSeveralOpening": "{opening} Íme {count, select, 2 {két} other {három}} dolog, amit megtehetek:",
+      "introSingle": "Emellett tudok {pitch}. {ask}",
+      "introSingleOpening": "{opening} Tudok {pitch}. {ask}",
+      "introSingleTitle": "Íme egy dolog, amit megtehetek: „{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} Íme egy dolog, amit megtehetek: „{title}”. {ask}",
+      "moreIdeas": "kérje, hogy mélyebben keressek további ötleteket.",
+      "openingConnected": "Kész, {app} csatlakoztatva. Gyorsan átnéztem.",
+      "openingNamed": "A {app} adataiból láttam.",
+      "sourceCalendar": "naptár",
+      "sourceEmail": "e-mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "minden reggel tájékoztatni Önt a napjáról",
+          "title": "Tájékoztasson engem minden reggel a napomról"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "minden reggel tájékoztatni Önt az új e-mailekről",
+          "title": "Tájékoztasson engem minden reggel az új e-mailekről"
+        },
+        "checkBillsMonthly": {
+          "pitch": "minden hónapban ellenőrizni az Ön számláit olcsóbb csomagokért",
+          "title": "Ellenőrizze minden hónapban a számláimat olcsóbb csomagokért"
+        },
+        "checkInFriday": {
+          "pitch": "minden pénteken jelentkezni Önnél",
+          "title": "Írjon nekem minden pénteken"
+        },
+        "draftReplies": {
+          "pitch": "megfogalmazni a válaszokat, amelyek Önre várnak",
+          "title": "Fogalmazzon meg nekem válaszokat, amelyek rám várnak"
+        },
+        "findCheaperPlan": {
+          "pitch": "olcsóbb csomagot találni az Ön által fizetett számlához",
+          "title": "Találjon olcsóbb csomagot a fizetett számlámhoz"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "megtervezni az Ön következő két hetét",
+          "title": "Tervezze meg nekem a következő két hetet"
+        },
+        "planWeekMonday": {
+          "pitch": "minden hétfő reggel megtervezni az Ön hetét",
+          "title": "Tervezze meg nekem a hetet minden hétfő reggel"
+        },
+        "recapFriday": {
+          "pitch": "minden pénteken összefoglalót küldeni Önnek",
+          "title": "Küldjön nekem összefoglalót minden pénteken"
+        },
+        "scanNewsMonday": {
+          "pitch": "minden hétfőn átnézni a területével kapcsolatos híreket",
+          "title": "Nézze át minden hétfőn a területemmel kapcsolatos híreket"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "minden este összefoglalni, mi igényel választ Öntől",
+          "title": "Összefoglaljon minden este, mi igényel választ tőlem"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "Emellett e-mailt is kap innen: ",
+    "joinAnd": " és ",
+    "joinComma": ", ",
+    "moreIdeas": "Ha további ötleteket szeretne, csak kérje tőlem.",
+    "offerClose": "{count, plural, one {Csatlakoztassa, és segíthetek abban is, ami ott történik.} other {Csatlakoztassa őket, és segíthetek abban is, ami ott történik.}}"
+  },
   "onboardingFrame": {
     "stepOf": "{current}. lépés {total} közül",
     "steps": {

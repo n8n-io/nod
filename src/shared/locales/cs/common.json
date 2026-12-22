@@ -72,6 +72,13 @@
     "writeTo": "Napsat {name}"
   },
   "send": "Odeslat",
+  "senderApps": {
+    "emailFromLead": "Také dostáváte e-maily od",
+    "joinAnd": " a ",
+    "joinComma": ", ",
+    "moreIdeas": "Chcete-li více nápadů, stačí se zeptat.",
+    "offerClose": "{count, plural, one {Připojte jej a pomohu vám i s tím, co se tam děje.} other {Připojte je a pomohu vám i s tím, co se tam děje.}}"
+  },
   "cancel": "Zrušit",
   "save": "Uložit",
   "edit": "Upravit",
@@ -197,6 +204,78 @@
     "searchChat": "Hledat v chatu",
     "searchCommands": "Hledat příkazy",
     "searchMessages": "Hledat zprávy"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Vybirám několik nápadů",
+      "fallbackIntro": "Tady je jedna věc, kterou mohu udělat hned teď, a dvě, ve kterých vám mohu dál pomáhat. Klepněte na jednu z nich a pustím se do toho.",
+      "greeting": "Ahoj! Jsem Nod. **Řekněte mi, co byste chtěli delegovat**, nebo začněte jedním z nápadů níže. Než něco odešlu, koupím nebo smažu, co jste nepožadovali, ověřím si to u vás.",
+      "greetingNamed": "Ahoj, {name}! Jsem Nod. **Řekněte mi, co byste chtěli delegovat**, nebo začněte jedním z nápadů níže. Než něco odešlu, koupím nebo smažu, co jste nepožadovali, ověřím si to u vás.",
+      "learnedIntro": "Prošel jsem vaši nedávnou aktivitu v {sources} a vybral první dva nápady z toho, co jsem viděl. Klepněte na jeden a pustím se do toho.",
+      "reading": "Čtu {apps}",
+      "askNow": "Chcete, abych začal?",
+      "askOngoing": "Chcete, abych to zařídil?",
+      "closingSeveral": "Odpovězte číslem a pustím se do toho.",
+      "closingSeveralConnected": "Odpovězte číslem, nebo {more}",
+      "closingSingleConnected": "Nebo {more}",
+      "introSeveral": "Tady je {count, select, 2 {dvě} other {tři}} věci, které mohu udělat:",
+      "introSeveralOpening": "{opening} tady je {count, select, 2 {dvě} other {tři}} věci, které mohu udělat:",
+      "introSingle": "Můžu také {pitch}. {ask}",
+      "introSingleOpening": "{opening} můžu také {pitch}. {ask}",
+      "introSingleTitle": "Tady je jedna věc, kterou mohu udělat: „{title}“. {ask}",
+      "introSingleTitleOpening": "{opening} tady je jedna věc, kterou mohu udělat: „{title}“. {ask}",
+      "moreIdeas": "řekněte mi, ať se podívám hlouběji pro další nápady.",
+      "openingConnected": "Hotovo, připojili jste {app}. Rychle jsem se podíval a",
+      "openingNamed": "Z toho, co jsem viděl v {app},",
+      "sourceCalendar": "kalendář",
+      "sourceEmail": "e-mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "připravit vám každý den ráno přehled o vašem dni",
+          "title": "Dejte mi každý den ráno přehled o mém dni"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "připravit vám každý den ráno přehled o nových e-mailech",
+          "title": "Dejte mi každý den ráno přehled o nových e-mailech"
+        },
+        "checkBillsMonthly": {
+          "pitch": "zkontrolovat každý měsíc vaše účty, zda neexistují levnější tarify",
+          "title": "Každý měsíc zkontrolujte mé účty, zda neexistují levnější tarify"
+        },
+        "checkInFriday": {
+          "pitch": "spojit se s vámi každý pátek",
+          "title": "Spojte se se mnou každý pátek"
+        },
+        "draftReplies": {
+          "pitch": "připravit koncepty odpovědí, na které čekáte",
+          "title": "Připravte koncepty odpovědí, na které čekám"
+        },
+        "findCheaperPlan": {
+          "pitch": "najít levnější tarif k účtu, který platíte",
+          "title": "Najděte levnější tarif k účtu, který platím"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "naplánovat vaše další dva týdny",
+          "title": "Naplánujte mé další dva týdny"
+        },
+        "planWeekMonday": {
+          "pitch": "naplánovat váš týden každé pondělí ráno",
+          "title": "Naplánujte můj týden každé pondělí ráno"
+        },
+        "recapFriday": {
+          "pitch": "poslat vám každý pátek souhrn",
+          "title": "Pošlete mi každý pátek souhrn"
+        },
+        "scanNewsMonday": {
+          "pitch": "prohledat každé pondělí zprávy z vašeho oboru",
+          "title": "Prohledávejte každé pondělí zprávy z mého oboru"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "shrnout každý večer, co vyžaduje vaši odpověď",
+          "title": "Shrňte každý večer, co vyžaduje mou odpověď"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Krok {current} z {total}",

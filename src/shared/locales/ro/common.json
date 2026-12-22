@@ -198,6 +198,85 @@
     "searchCommands": "Caută comenzi",
     "searchMessages": "Caută mesaje"
   },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Aleg câteva idei",
+      "fallbackIntro": "Pot face acum un lucru și încă două lucruri pe care le pot continua pentru tine. Alege una și încep.",
+      "greeting": "Bună! Sunt Nod. **Spune-mi ce ai vrea să deleg** sau începe cu una dintre ideile de mai jos. Îți voi cere confirmarea înainte să trimit, să cumpăr sau să șterg ceva ce nu ai cerut.",
+      "greetingNamed": "Bună {name}! Sunt Nod. **Spune-mi ce ai vrea să deleg** sau începe cu una dintre ideile de mai jos. Îți voi cere confirmarea înainte să trimit, să cumpăr sau să șterg ceva ce nu ai cerut.",
+      "learnedIntro": "Am consultat recent {sources} și am ales primele două idei din ceea ce am văzut. Alege una și încep.",
+      "reading": "Citesc {apps}",
+      "askNow": "Vrei să încep?",
+      "askOngoing": "Vrei să îl configurez?",
+      "closingSeveral": "Răspunde cu un număr și încep.",
+      "closingSeveralConnected": "Răspunde cu un număr sau {more}",
+      "closingSingleConnected": "Sau {more}",
+      "introSeveral": "Iată {count, select, 2 {două} other {trei}} lucruri pe care le pot face:",
+      "introSeveralOpening": "{opening} iată {count, select, 2 {două} other {trei}} lucruri pe care le pot face:",
+      "introSingle": "Pot și {pitch}. {ask}",
+      "introSingleOpening": "{opening} pot {pitch}. {ask}",
+      "introSingleTitle": "Iată un lucru pe care îl pot face: „{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} iată un lucru pe care îl pot face: „{title}”. {ask}",
+      "moreIdeas": "spune-mi să investighez mai în detaliu pentru mai multe idei.",
+      "openingConnected": "Gata, {app} este conectat. Am aruncat o privire rapidă și",
+      "openingNamed": "Din ceea ce am văzut în {app},",
+      "sourceCalendar": "calendar",
+      "sourceEmail": "e-mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "să-ți fac un rezumat despre ziua ta în fiecare dimineață",
+          "title": "Fă-mi un rezumat despre ziua mea în fiecare dimineață"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "să-ți fac un rezumat despre e-mailurile noi în fiecare dimineață",
+          "title": "Fă-mi un rezumat despre e-mailurile noi în fiecare dimineață"
+        },
+        "checkBillsMonthly": {
+          "pitch": "să-ți verific facturile lunar pentru planuri mai ieftine",
+          "title": "Verifică-mi facturile lunar pentru planuri mai ieftine"
+        },
+        "checkInFriday": {
+          "pitch": "să intru în contact cu tine în fiecare vineri",
+          "title": "Intră în contact cu mine în fiecare vineri"
+        },
+        "draftReplies": {
+          "pitch": "să redactez răspunsurile care așteaptă răspunsul tău",
+          "title": "Redactează răspunsurile care așteaptă răspunsul meu"
+        },
+        "findCheaperPlan": {
+          "pitch": "să găsesc un plan mai ieftin pentru o factură pe care o plătești",
+          "title": "Găsește un plan mai ieftin pentru o factură pe care o plătesc"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "să-ți planific următoarele două săptămâni",
+          "title": "Planifică-mi următoarele două săptămâni"
+        },
+        "planWeekMonday": {
+          "pitch": "să-ți planific săptămâna în fiecare luni dimineața",
+          "title": "Planifică-mi săptămâna în fiecare luni dimineața"
+        },
+        "recapFriday": {
+          "pitch": "să-ți trimit un rezumat în fiecare vineri",
+          "title": "Trimite-mi un rezumat în fiecare vineri"
+        },
+        "scanNewsMonday": {
+          "pitch": "să verific știrile din domeniul tău în fiecare luni",
+          "title": "Verifică știrile din domeniul meu în fiecare luni"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "să-ți fac un rezumat al celor care necesită răspunsul tău în fiecare seară",
+          "title": "Fă-mi un rezumat al celor care necesită răspunsul meu în fiecare seară"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "De asemenea, primești e-mail de la",
+    "joinAnd": " și ",
+    "joinComma": ", ",
+    "moreIdeas": "Dacă vrei mai multe idei, cere-mi pur și simplu.",
+    "offerClose": "{count, plural, one {Conecteaz-o și pot ajuta și cu ce se întâmplă acolo.} other {Conectează-le și pot ajuta și cu ce se întâmplă acolo.}}"
+  },
   "onboardingFrame": {
     "stepOf": "Pasul {current} din {total}",
     "steps": {
