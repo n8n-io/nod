@@ -1082,7 +1082,9 @@ export function createAgentRuntime(dependencies: {
             ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
           if (!signal.aborted && error instanceof ScheduledAppReadError) {
-            scheduledReadFailure ??= failure;
+            scheduledReadFailure = failure;
+            fallbackSucceeded = false;
+            scheduleCompleted = false;
             throw new Error(
               `${failure}\nContinue with any available fallback. If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this refusal still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
             );

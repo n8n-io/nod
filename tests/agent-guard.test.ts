@@ -4891,6 +4891,37 @@ test('a scheduled run never sends a placeholder-only reply', async () => {
   assert.equal(completed.result.status, 'succeeded');
   assert.deepEqual(completed.replies, []);
 
+  let readCalls = 0;
+  const failedAfterWithheld = await fixture(
+    async (tools, emit) => {
+      await assert.rejects(call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }));
+      await call(tools, 'nod', { action: 'schedule_list', args: {} });
+      const sent = await call(tools, 'send_message', {
+        text: '✅',
+        intent: 'final',
+        scheduleCompleted: true,
+      });
+      assert.match(JSON.stringify(sent), /Not sent/);
+      await assert.rejects(call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} }));
+      emit({ type: 'message_start' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    {
+      background: true,
+      scheduledRun: true,
+      integration: async () => {
+        readCalls++;
+        throw new ScheduledAppReadError(
+          readCalls === 1 ? 'Gmail refused the read.' : 'Calendar refused the read.',
+        );
+      },
+    },
+  );
+  assert.equal(failedAfterWithheld.result.status, 'failed');
+  assert.equal(failedAfterWithheld.result.failure, 'connection_service');
+  assert.equal(failedAfterWithheld.result.error, 'Calendar refused the read.');
+  assert.deepEqual(failedAfterWithheld.replies, []);
+
   const card: Presentation = {
     version: 1,
     type: 'diagram',
