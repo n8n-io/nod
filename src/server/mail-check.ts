@@ -70,6 +70,7 @@ function providerSaid(value: unknown, email: Mail, known: Set<string>) {
   const unmasked = text.replace(/[\s\S]/g, (character, at: number) =>
     masked[at] ? ' ' : character,
   );
+  for (const span of secretTextSpans(unmasked)) masked.fill(true, span.start, span.end);
   maskOwnedWords(text, owned, masked);
   maskOwnedWords(unmasked, owned, masked);
   const said = text

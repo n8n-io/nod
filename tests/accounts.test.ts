@@ -553,6 +553,56 @@ test('mail withholding keeps the decision provider reason without private values
     );
     for (const value of ['Your code', 'K7XP2QZ']) assert.ok(!message.includes(value), value);
   });
+  await t.test('bearer token immediately after numeric prefix', async () => {
+    const check = createMailCheck({
+      curator: {
+        id: 'unused',
+        configured: false,
+        async curate() {
+          assert.fail('No fallback is allowed.');
+        },
+      },
+      decisions: createDecisionModel({
+        resolve: async () => ({ provider: 'openrouter', key }),
+        fetch: async () =>
+          Response.json(
+            {
+              error: {
+                code: 400,
+                message:
+                  'Rejected 1234Bearer AbCdEfGh. Model typesafe/jev-1.13 does not support "choice".',
+              },
+            },
+            { status: 400 },
+          ),
+      }),
+    });
+    const result = await withFailureLog(
+      () => {},
+      () =>
+        privateEmailResult(
+          {
+            messages: [
+              {
+                id: 'synthetic-mail',
+                from: 'sender@example.test',
+                subject,
+                body,
+              },
+            ],
+          },
+          check,
+        ),
+    );
+    const message: string = Object(result).contentWithheld.message;
+    assert.ok(
+      message.includes(
+        `the check model request failed (HTTP 400, openrouter/typesafe/jev-1.13, the provider said "Rejected [redacted] Model typesafe/jev-1.13 does not support 'choice'.") (1)`,
+      ),
+      message,
+    );
+    for (const value of ['1234', 'Bearer', 'AbCdEfGh']) assert.ok(!message.includes(value), value);
+  });
 });
 
 test('mail checks retain the native curator HTTP status and provider reason without email content', async (t) => {
