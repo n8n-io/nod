@@ -96,17 +96,18 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         .map((entry) => entry.item),
     [indexed, search, kind],
   );
-  const [shownId, setShownId] = useState<string>();
-  const selected =
-    items.find((item) => item.id === selectedId) ??
-    (selectedId === undefined && split && !adding
-      ? (items.find((item) => item.id === shownId) ?? visible[0])
-      : undefined);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const chosenItem = items.find((item) => item.id === selectedId);
+  const pinned = items.find((item) => item.id === editingId);
+  const selected = !split
+    ? chosenItem
+    : (pinned ??
+      (chosenItem && visible.includes(chosenItem)
+        ? chosenItem
+        : selectedId === null || adding
+          ? undefined
+          : visible[0]));
   const pageMode = Boolean(adding || selected) && !split;
-
-  useEffect(() => {
-    if (selectedId === undefined && selected) setShownId(selected.id);
-  }, [selectedId, selected]);
   const backToUsage = Boolean(fromUsage) && selected?.id === fromUsage;
 
   useEffect(() => {
@@ -148,6 +149,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   }
 
   function open(item: VaultListEntry) {
+    setEditingId(null);
     setAdding(null);
     setChosen(true);
     setSelectedId(item.id);
@@ -246,6 +248,11 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
       autoFocus={chosen && selectedId === selected.id}
       backLabel={backToUsage ? 'Usage' : 'Vault'}
       onClose={closeDetail}
+      onEditingChange={(editing) =>
+        setEditingId((current) =>
+          editing ? selected.id : current === selected.id ? null : current,
+        )
+      }
       onSaved={(entry) => {
         save(entry);
         setSelectedId(entry.id);

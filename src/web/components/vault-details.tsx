@@ -53,6 +53,7 @@ export function VaultDetails({
   autoFocus,
   backLabel,
   onClose,
+  onEditingChange,
   onSaved,
   onDeleted,
   visible = true,
@@ -63,6 +64,7 @@ export function VaultDetails({
   autoFocus?: boolean;
   backLabel: string;
   onClose(): boolean | void;
+  onEditingChange?(editing: boolean): void;
   onSaved(entry: VaultListEntry): void;
   onDeleted(id: string): void;
   children?: React.ReactNode | ((details: VaultEntryDetails) => React.ReactNode);
@@ -132,6 +134,12 @@ export function VaultDetails({
   useEffect(() => {
     if (!visible) hideRevealed();
   }, [visible]);
+
+  useEffect(() => {
+    onEditingChange?.(editing);
+  }, [editing]);
+
+  useEffect(() => () => onEditingChange?.(false), []);
 
   async function loadDetails() {
     detailsRequest.current?.abort();
