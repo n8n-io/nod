@@ -5993,7 +5993,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     });
   });
 
-  test('automatic preparation names the model it cannot price until a priced model does the work', async (t) => {
+  test('proactive work names the model it cannot price until a priced model does the work', async (t) => {
     const f = await fixture(t);
     const original = await f.backend.catalog('openai', 'api_key', {
       type: 'api_key',

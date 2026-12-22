@@ -5833,11 +5833,7 @@ test('each model call yields one chat-format trace without image data', async ()
     ['The per-day endpoint returned too many requests. (HTTP 429)', 'rate_limit'],
     ['The free-tier model connection failed.', 'connection'],
     ['Unknown parameter: daily.', 'unknown'],
-    [
-      'Automatic preparation stopped because this model has no cost estimate.',
-      'model_config',
-      'prepare',
-    ],
+    ['Proactive work stopped because this model has no cost estimate.', 'model_config', 'prepare'],
     ['The selected model connection is unavailable.', 'model_config', 'prepare'],
     ['The provider gave no reason. (HTTP 402)', 'billing'],
     ['The request contains 401 tokens.', 'unknown'],

@@ -66,7 +66,7 @@ Up to two of the ideas on **Scheduled** can come from your own chat messages, su
 
 Nod reads the same messages memory learns from: your own words, at least 10 minutes old, without attachments, withdrawn requests or a task card you tapped. It never reads Nod's replies, app content or files, and leaves out messages with a password, code or card number. The model is asked to skip what your schedules already cover. Nod drops ideas for apps you haven't connected and ideas with the same title as one of your schedules, and hides an idea once you've sent it until the next check. Like memory, it leaves out ideas the model marks as about a [sensitive topic](/use/memory/#sensitive-topics), such as health, religion or politics, unless **Include sensitive details** is on.
 
-These checks are background work, like memory upkeep: they work from your first day, don't need **Automatic preparation** and don't use its allowance. They stop when you reach your monthly spending limit. When there's no new message, the limit is reached, or a check fails, Nod keeps the ideas it saved, or shows only the common ones. Turning off **Save new notes** in **Settings → Memory** stops the checks and hides saved ideas, and **Remove all data** deletes them. A request you withdraw after a check read it can still shape the saved ideas until the next check. The request is never sent with [conversation traces](/trust/conversation-traces/).
+These checks are background work, like memory upkeep: they work from your first day, don't need **Proactive work** and don't use its limit. They stop when you reach your monthly spending limit. When there's no new message, the limit is reached, or a check fails, Nod keeps the ideas it saved, or shows only the common ones. Turning off **Save new notes** in **Settings → Memory** stops the checks and hides saved ideas, and **Remove all data** deletes them. A request you withdraw after a check read it can still shape the saved ideas until the next check. The request is never sent with [conversation traces](/trust/conversation-traces/).
 
 ## Run a schedule now
 
@@ -114,7 +114,7 @@ Each run is one line with its time, status, the start of its result and its cost
 
 ## Work Nod starts on its own
 
-Nod watches Gmail and Google Calendar on its own, prepares useful work privately and messages you only when it's worth it. See [Nudges](/use/nudges/). Turn on **Automatic preparation** in **Settings → Notifications**. New profiles start with it off. It needs a model with a known price. See [Automatic preparation allowance](/use/spending/#automatic-preparation-allowance). At any time, you can say what's worth interrupting you for, such as "tell me when a client emails", and Nod uses it to choose what to flag.
+Nod watches Gmail and Google Calendar on its own, prepares useful work privately and messages you only when it's worth it. See [Nudges](/use/nudges/). Turn on **Proactive work** in **Settings → Notifications**. New profiles start with it off. It needs a model with a known price. See [Proactive work limit](/use/spending/#proactive-work-limit). At any time, you can say what's worth interrupting you for, such as "tell me when a client emails", and Nod uses it to choose what to flag.
 
 How Nod checks:
 
@@ -124,7 +124,7 @@ How Nod checks:
 
 Work Nod starts on its own reads and drafts. It sends, deletes or changes something only when you've told it to do that on its own, such as "whenever Ana sends an invoice, forward it to accounting@acme.com". Anything else waits for your yes. [Your rules](/trust/approvals/#your-rules) can change both: a rule to go ahead lets an action run without asking, and a rule to ask first makes Nod ask even when your standing instruction covers the action. See [Standing instructions](/trust/approvals/#standing-instructions). To change or stop it, tell Nod, for example "stop flagging Slack messages".
 
-The private preparation behind nudges can only read, prepare private work and nudge you. It can't send, delete, submit, book, buy or change connected apps. To stop it, tell Nod "Pause preparation".
+The proactive work behind nudges can only read, prepare private work and nudge you. It can't send, delete, submit, book, buy or change connected apps. To stop it, tell Nod "Pause proactive work".
 
 The first time Nod messages you about something on its own, such as a calendar change, it sends a short second message to say it will keep doing this. When that first message asks you something, the line goes in it, before the question, so a short reply still answers the question. Tell it to stop or to do less at any time. After a one-off job that will come up again, such as this week's top posts or a reply to a client, Nod offers once, in its own message, to keep doing it, unless a schedule already covers it. It sets nothing up until you say yes. When you act on something background work brought you, such as asking Nod to reply, and it will come up again, Nod offers once to do it without asking next time.
 
