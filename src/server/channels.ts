@@ -6,7 +6,6 @@ import {
   questionWithChoices,
 } from '../shared/answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import type { Artifact, ChannelBlockReason, SubmitMessageResponse } from '../shared/contracts.ts';
 import type { FastifyInstance } from 'fastify';
 import pg, { type Pool, type PoolClient } from 'pg';
@@ -267,28 +266,6 @@ export const channelBlockReasons = Object.keys({
 } satisfies Record<ChannelBlockReason, true>) as ChannelBlockReason[];
 
 const channelNames: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
-
-export function createOwnerChannelRoute(waitMs = 20_000) {
-  type Route = { ownerChannel(client: PoolClient): Promise<string>; paired(): boolean };
-  let route: Route | undefined;
-  let settled = false;
-  let resolve!: () => void;
-  const started = new Promise<void>((done) => (resolve = done));
-  return {
-    ready(channels?: Route) {
-      route = channels;
-      settled = true;
-      resolve();
-    },
-    async ownerChannel(client: PoolClient) {
-      if (!settled) await Promise.race([started, sleep(waitMs, undefined, { ref: false })]);
-      return (await route?.ownerChannel(client)) ?? 'web';
-    },
-    paired() {
-      return settled ? (route?.paired() ?? false) : null;
-    },
-  };
-}
 
 function conversationChannel(row: ChannelIdentity) {
   const identity = createHash('sha256')
@@ -1886,31 +1863,37 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       ).rowCount,
     );
     if (!scheduleRunsReady) return false;
-    await pool.query(
-      'UPDATE schedule_runs SET delivery_noticed=$2 WHERE owner_id=$1 AND delivery_noticed IS NULL',
-      [ownerId, !pairedChannels().length],
-    );
     const { rows } = await pool.query<{
       id: string;
       title: string;
+      blocked: boolean;
       provider: string | null;
       reason: string | null;
     }>(
       `SELECT r.id,r.title,
-         (array_agg(i.provider ORDER BY m.created_at DESC,m.id DESC) FILTER (WHERE o.state='blocked'))[1] AS provider,
-         (array_agg(o.reason ORDER BY m.created_at DESC,m.id DESC) FILTER (WHERE o.state='blocked'))[1] AS reason
+         COALESCE(o.state='blocked',false) AS blocked,
+         CASE WHEN o.state='blocked' THEN i.provider ELSE NULL END AS provider,
+         CASE WHEN o.state='blocked' THEN o.reason ELSE NULL END AS reason
        FROM schedule_runs r
        JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
-       JOIN turns st ON st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
-       JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
-       LEFT JOIN channel_outbox o ON o.message_id=m.id
+       JOIN LATERAL (
+         SELECT m.id
+         FROM turns st
+         JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
+         WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+         ORDER BY m.created_at DESC,m.id DESC
+         LIMIT 1
+       ) last_msg ON true
+       LEFT JOIN channel_outbox o ON o.message_id=last_msg.id
        LEFT JOIN channel_inbox i ON i.source_id=o.source_id
        WHERE r.owner_id=$1 AND NOT r.delivery_noticed AND r.created_at>now()-interval '1 day'
-       GROUP BY r.id,r.title,root.channel
-       HAVING bool_or(o.state='blocked') OR (root.channel='web' AND count(o.message_id)=0
-         AND NOT EXISTS (SELECT 1 FROM turns w WHERE w.owner_id=r.owner_id AND (w.id=r.turn_id OR w.session_id=r.turn_id)
-           AND w.status IN ('queued','running','waiting')))
-       ORDER BY min(r.created_at) LIMIT 10`,
+         AND NOT EXISTS (
+           SELECT 1 FROM turns w
+           WHERE w.owner_id=r.owner_id AND (w.id=r.turn_id OR w.session_id=r.turn_id)
+             AND w.status IN ('queued','running','waiting')
+         )
+         AND (o.state='blocked' OR (root.channel='web' AND o.message_id IS NULL))
+       ORDER BY r.created_at LIMIT 10`,
       [ownerId],
     );
     if (!rows.length) return false;
@@ -1940,13 +1923,13 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       logFailure(
         'schedule_result_not_delivered',
         {
-          code: row.provider
+          code: row.blocked
             ? (channelBlockReasons.find((reason) => reason === row.reason) ?? 'blocked')
             : 'not_routed',
         },
         {
           provider: channelNames[provider] ? provider : 'other',
-          result: row.provider ? 'blocked' : 'not_routed',
+          result: row.blocked ? 'blocked' : 'not_routed',
         },
       );
     }

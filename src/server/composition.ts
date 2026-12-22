@@ -163,7 +163,7 @@ import {
 } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
-import { channelReplyBot, createChannels, createOwnerChannelRoute } from './channels.ts';
+import { channelReplyBot, createChannels } from './channels.ts';
 import { channelConnected, createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
@@ -1262,7 +1262,6 @@ async function initializeApplication(
   });
   const writingStyle = createWritingStyleLearning({ memory, curator });
   let channels: Awaited<ReturnType<typeof createChannels>> | undefined;
-  const ownerChannelRoute = createOwnerChannelRoute();
   const phoneOffer = createPhoneOffer({
     pool,
     ownerId,
@@ -1334,8 +1333,8 @@ async function initializeApplication(
     scheduler: boss,
     enqueueTurn,
     refresh,
-    ownerChannel: ownerChannelRoute.ownerChannel,
-    channelPaired: ownerChannelRoute.paired,
+    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    channelPaired: () => channels?.paired() ?? false,
     firstBrief: {
       connected: async () =>
         (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
@@ -1405,7 +1404,7 @@ async function initializeApplication(
     watchable: (connectionIds, client) => integrations.watchable(connectionIds, client),
     watchState: async (connectionIds) => integrations.watchState(connectionIds),
   });
-  await personal.initialize({ workers: options.workers });
+  await personal.initialize({ workers: false });
   const tasks = createTasks({
     pool,
     ownerId,
@@ -2473,7 +2472,7 @@ async function initializeApplication(
         ? await adapters.models.automaticRequestsAllowed({ kind: 'background' }, true)
         : adapters.model.configured),
     redact: createTextRedactor(secrets),
-    ownerChannel: ownerChannelRoute.ownerChannel,
+    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
     sources: (client) => observations.sources(client),
     read: async (turn, input, signal) => {
       const source = (await observations.sources()).find(
@@ -2574,7 +2573,6 @@ async function initializeApplication(
   ) => reactToAssistantMessage(messageId, reaction, wake, userMessages, replyChannel);
   let startThreadConsumers: (() => Promise<void>) | undefined;
   if (options.workers !== false) {
-    if (options.heartbeat !== false) await triage.initializeHeartbeat();
     await initializeMemoryLearning({
       boss,
       consumers,
@@ -3747,7 +3745,10 @@ async function initializeApplication(
       void observeChannels();
     }
   }
-  ownerChannelRoute.ready(channels);
+  if (options.workers !== false) {
+    await personal.startWorkers();
+    if (options.heartbeat !== false) await triage.initializeHeartbeat();
+  }
   await startThreadConsumers?.();
   await onboardingSuggestions.initialize();
   if (adapters.model.configured)

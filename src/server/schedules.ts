@@ -146,7 +146,7 @@ export interface ScheduleDependencies {
   stopConsumer?: (id: string) => Promise<void>;
   enqueueTurn: typeof enqueueTurn;
   ownerChannel?(client: PoolClient): Promise<string>;
-  channelPaired?(): boolean | null;
+  channelPaired?(): boolean;
   refresh(): void;
   clearBrowser?(id: string): Promise<void>;
   retireScheduleConfirmations?(client: PoolClient, id: string, waitForSend: boolean): Promise<void>;
@@ -288,26 +288,23 @@ function scheduleAnalytics(row: ScheduleRow) {
 interface DeliveryRow {
   id: string;
   channel: string;
-  messages: number;
-  routed: number;
-  blocked: boolean | null;
+  hasMessage: boolean;
+  state: string | null;
   reason: string | null;
-  uncertain: boolean | null;
-  waiting: boolean | null;
 }
 
 function deliveryValue(row: DeliveryRow | undefined): ScheduleRunDelivery | null {
   if (!row) return null;
   const provider = row.channel.split(':')[0];
-  const result: ScheduleRunDelivery['result'] = !row.messages
+  const result: ScheduleRunDelivery['result'] = !row.hasMessage
     ? 'nothing_sent'
-    : row.blocked
+    : row.state === 'blocked'
       ? 'blocked'
-      : row.uncertain
+      : row.state === 'uncertain'
         ? 'not_confirmed'
-        : row.waiting
+        : row.state === 'pending' || row.state === 'preparing' || row.state === 'sending'
           ? 'waiting'
-          : row.routed
+          : row.state === 'sent'
             ? 'sent'
             : 'not_routed';
   return {
@@ -533,8 +530,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     missed: Date[] = [],
   ) {
     const channel = row.botId ? 'web' : ((await dependencies.ownerChannel?.(client)) ?? 'web');
-    const paired = channel === 'web' && !row.botId ? dependencies.channelPaired?.() : false;
-    const noticed = channel === 'web' && (paired === null ? null : !paired);
+    const paired =
+      channel === 'web' && !row.botId ? (dependencies.channelPaired?.() ?? false) : false;
+    const noticed = channel === 'web' && !paired;
     const turnId = await enqueueTurn(
       `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message (or ask_user when blocked on a necessary question), even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question, and otherwise reply with NO_REPLY.${note}`,
       {
@@ -853,7 +851,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         ADD COLUMN IF NOT EXISTS notice_shown boolean NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS model_failed boolean NOT NULL DEFAULT false;
       ALTER TABLE schedule_runs ALTER COLUMN notice_shown SET DEFAULT false;
-      ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS delivery_noticed boolean DEFAULT true;
+      ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS delivery_noticed boolean NOT NULL DEFAULT true;
       ALTER TABLE schedule_runs ALTER COLUMN delivery_noticed SET DEFAULT false;
       ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS baseline_observation jsonb,
         ADD COLUMN IF NOT EXISTS observation jsonb, ADD COLUMN IF NOT EXISTS observed_at timestamptz;
@@ -891,17 +889,20 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         await enqueue(client, row, row.enabled ? (row.nextRun ?? nextOccurrence(row)) : null);
       });
     }
-    if (options.workers !== false && !workerStarted) {
-      const start = () =>
-        scheduler.work<ScheduleJob>(queue, async (jobs) => {
-          for (const job of jobs) await dispatch(job);
-        });
-      if (dependencies.consumers) {
-        if (!dependencies.stopConsumer) throw invalid('Schedule consumer control is unavailable.');
-        await dependencies.consumers.register({ start, stop: dependencies.stopConsumer });
-      } else await start();
-      workerStarted = true;
-    }
+    if (options.workers !== false) await startWorkers();
+  }
+
+  async function startWorkers() {
+    if (workerStarted) return;
+    const start = () =>
+      scheduler.work<ScheduleJob>(queue, async (jobs) => {
+        for (const job of jobs) await dispatch(job);
+      });
+    if (dependencies.consumers) {
+      if (!dependencies.stopConsumer) throw invalid('Schedule consumer control is unavailable.');
+      await dependencies.consumers.register({ start, stop: dependencies.stopConsumer });
+    } else await start();
+    workerStarted = true;
   }
 
   async function deliveries(connection: Pick<Pool, 'query'>, runIds: string[]) {
@@ -910,19 +911,21 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       (await connection.query("SELECT to_regclass('channel_outbox') AS name")).rows[0]?.name,
     );
     const { rows } = await connection.query<DeliveryRow>(
-      `SELECT r.id,root.channel,count(m.id)::int AS messages,${
-        outbox
-          ? `count(o.message_id)::int AS routed,bool_or(o.state='blocked') AS blocked,
-         (array_agg(o.reason ORDER BY m.created_at DESC,m.id DESC) FILTER (WHERE o.state='blocked'))[1] AS reason,
-         bool_or(o.state='uncertain') AS uncertain,bool_or(o.state IN ('pending','preparing','sending')) AS waiting`
-          : '0 AS routed,false AS blocked,NULL AS reason,false AS uncertain,false AS waiting'
-      }
-       FROM schedule_runs r JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
-       LEFT JOIN turns st ON st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
-       LEFT JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
-       ${outbox ? 'LEFT JOIN channel_outbox o ON o.message_id=m.id' : ''}
-       WHERE r.owner_id=$1 AND r.id=ANY($2::uuid[])
-       GROUP BY r.id,root.channel`,
+      `SELECT r.id,COALESCE(last_msg.channel,root.channel) AS channel,
+         last_msg.id IS NOT NULL AS "hasMessage",
+         ${outbox ? 'o.state AS state,o.reason AS reason' : 'NULL::text AS state,NULL::text AS reason'}
+       FROM schedule_runs r
+       JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
+       LEFT JOIN LATERAL (
+         SELECT m.id,st.channel
+         FROM turns st
+         JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
+         WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+         ORDER BY m.created_at DESC,m.id DESC
+         LIMIT 1
+       ) last_msg ON true
+       ${outbox ? 'LEFT JOIN channel_outbox o ON o.message_id=last_msg.id' : ''}
+       WHERE r.owner_id=$1 AND r.id=ANY($2::uuid[])`,
       [ownerId, runIds],
     );
     return new Map(rows.map((row) => [row.id, row]));
@@ -1827,6 +1830,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
 
   return {
     initialize,
+    startWorkers,
     scheduleCache,
     list,
     get: async (id: string, shared?: PoolClient) =>
