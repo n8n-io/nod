@@ -219,11 +219,6 @@ def cancel(value):
 def input_data():
  try: p.stdin.write(r.get('input','').encode('utf-8'));p.stdin.close()
  except (BrokenPipeError,OSError): pass
-def group_running():
- if os.path.isdir('/proc'): return bool(members())
- try: os.killpg(p.pid,0);return True
- except ProcessLookupError: return False
- except PermissionError: return True
 if len(control)>1024 or b'\\n' in control: cancel('cancelled')
 for index,(args,child_env,seconds) in enumerate(steps):
  if reason: break
@@ -275,10 +270,8 @@ for index,(args,child_env,seconds) in enumerate(steps):
   if code is not None and not streams:
    if reason:
     if not members() and not descendants(): break
-   elif not group_running():
-    for pid in descendants():
-     try: os.kill(pid,signal.SIGKILL)
-     except OSError: pass
+   else:
+    kill(signal.SIGKILL)
     break
  p.wait()
  if reason or code: break

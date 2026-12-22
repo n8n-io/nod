@@ -1047,6 +1047,67 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
   test(
+    'a command ends when its shell exits and closes its output, stopping the background processes it left',
+    { timeout: 120_000 },
+    async (t) => {
+      const container = `nod-workspace-background-${randomUUID().slice(0, 8)}`;
+      const docker = async (...args: string[]) =>
+        (await promisify(execFile)('docker', args, { timeout: 30_000 })).stdout.trim();
+      t.after(() => docker('rm', '-f', container).catch(() => {}));
+      await docker(
+        'run',
+        '-d',
+        '--init',
+        '--network',
+        'none',
+        '--name',
+        container,
+        '--entrypoint',
+        '/usr/bin/sleep',
+        process.env.NOD_TEST_WORKSPACE_IMAGE!,
+        'infinity',
+      );
+      const threadId = randomUUID();
+      await docker('exec', '--user', 'node', container, 'mkdir', `/workspace/${threadId}`);
+      const run = (script: string) =>
+        runWorkspaceCommand({
+          container,
+          threadId,
+          args: ['bash', '-c', script],
+          timeoutMs: 30_000,
+        });
+      const started = performance.now();
+      const result = await run(
+        '(sleep 302 >/dev/null 2>&1 &); nohup sleep 303 >/dev/null 2>&1 & disown; echo done',
+      );
+      assert.ok(performance.now() - started < 10_000);
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.stdout.toString(), 'done\n');
+      assert.equal(
+        await docker(
+          'exec',
+          container,
+          'python3',
+          '-c',
+          [
+            'import os',
+            'def match(pid):',
+            ' try: return open(f"/proc/{pid}/cmdline","rb").read() in [b"sleep\\x00302\\x00",b"sleep\\x00303\\x00"]',
+            ' except OSError: return False',
+            'print(sum(match(pid) for pid in os.listdir("/proc") if pid.isdigit()))',
+          ].join('\n'),
+        ),
+        '0',
+      );
+      assert.equal(
+        (await run('(sleep 1; echo late) & echo early')).stdout.toString(),
+        'early\nlate\n',
+      );
+    },
+  );
+
+if (process.env.NOD_TEST_WORKSPACE_IMAGE)
+  test(
     'workspace command cancellation repeats SIGKILL to stop processes forking during teardown',
     { timeout: 120_000 },
     async (t) => {
