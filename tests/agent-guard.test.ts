@@ -3041,6 +3041,74 @@ test('wrapped select controls go through browserStep while unwrapped select and 
   ]);
 });
 
+test('wrapped select preserves typed text and selected value when autosave rewrites the URL hash or query on the same path, but clears on path change', async () => {
+  let url = 'https://mail.example.test/mail/u/0/#inbox?compose=new';
+  const seen: Array<{ action: string; selector?: string; typed: string[] }> = [];
+  const page = { role: 'RootWebArea', name: 'Inbox - Mail' };
+  const draft = [{ role: 'dialog', name: 'New Message' }, page];
+  const controls = new Map([
+    ['@to', [{ role: 'combobox', name: 'To recipients' }, ...draft]],
+    ['@from', [{ role: 'combobox', name: 'From' }, ...draft]],
+    ['@account', [{ role: 'combobox', name: 'Switch account' }, ...draft]],
+    ['@send', [{ role: 'button', name: 'Send' }, ...draft]],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'sam@example.test' });
+      await call(tools, 'browser', {
+        action: 'select',
+        selector: '@from',
+        text: 'billing@example.test',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+      await call(tools, 'browser', { action: 'fill', selector: '@to', text: 'pat@example.test' });
+      await call(tools, 'browser', {
+        action: 'select',
+        selector: '@account',
+        text: 'Secondary inbox',
+      });
+      await call(tools, 'browser', { action: 'click', selector: '@send' });
+    },
+    {
+      browserStep: async ({ step, typed }) => {
+        seen.push({ action: step.action, selector: step.selector, typed: [...typed] });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? ''),
+        }),
+        act: async (_id, step) => {
+          if (step.action === 'select' && step.selector === '@from')
+            url = 'https://mail.example.test/mail/u/0/?draft=42#inbox?compose=saved';
+          else if (step.action === 'select' && step.selector === '@account')
+            url = 'https://mail.example.test/mail/u/1/#inbox';
+          return { url, text: 'Synthetic mail' };
+        },
+      }),
+    },
+  );
+  assert.deepEqual(seen, [
+    { action: 'select', selector: '@from', typed: ['sam@example.test'] },
+    {
+      action: 'click',
+      selector: '@send',
+      typed: ['sam@example.test', 'billing@example.test'],
+    },
+    {
+      action: 'select',
+      selector: '@account',
+      typed: ['sam@example.test', 'billing@example.test', 'pat@example.test'],
+    },
+    { action: 'click', selector: '@send', typed: [] },
+  ]);
+});
+
 test('Tab preserves typed text when draft save rewrites the URL hash on the same path, but navigation still clears it', async () => {
   let url = 'https://mail.example.test/mail/u/0/#inbox?compose=new';
   const seen: Array<{ action: string; selector?: string; typed: string[] }> = [];

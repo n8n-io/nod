@@ -1377,7 +1377,7 @@ export function nodTools(
       ? address !== typedAddress
       : leftFrom !== undefined &&
         address !== leftFrom &&
-        !['type', 'fill'].includes(step.action) &&
+        !['type', 'fill', 'select'].includes(step.action) &&
         !(step.action === 'press' && isTabKey(step.key));
     leftFrom = undefined;
     typedAddress = address;
