@@ -2926,6 +2926,63 @@ test('a draft is checked with its own typing across address rewrites and named a
   ]);
 });
 
+test('wrapped switches, checkboxes and radios still go through browserStep while wrapped textboxes and comboboxes skip it', async () => {
+  const url = 'https://mail.example.test/settings';
+  const seen: string[] = [];
+  const page = { role: 'RootWebArea', name: 'Settings - Mail' };
+  const controls = new Map([
+    [
+      '@switch',
+      [{ role: 'switch', name: 'Auto-forwarding' }, { role: 'region', name: 'Forwarding' }, page],
+    ],
+    [
+      '@checkbox',
+      [{ role: 'checkbox', name: 'Allow external' }, { role: 'dialog', name: 'Permissions' }, page],
+    ],
+    [
+      '@radio',
+      [{ role: 'radio', name: 'Delete immediately' }, { role: 'group', name: 'Retention' }, page],
+    ],
+    ['@unwrapped-checkbox', [{ role: 'checkbox', name: 'Only unread' }]],
+    [
+      '@body',
+      [{ role: 'textbox', name: 'Message Body' }, { role: 'dialog', name: 'New Message' }, page],
+    ],
+    [
+      '@to',
+      [{ role: 'combobox', name: 'To recipients' }, { role: 'dialog', name: 'New Message' }, page],
+    ],
+  ]);
+  await taskFixture(
+    async (tools) => {
+      await call(tools, 'browser', { action: 'open', url });
+      await call(tools, 'browser', { action: 'click', selector: '@switch' });
+      await call(tools, 'browser', { action: 'check', selector: '@checkbox' });
+      await call(tools, 'browser', { action: 'click', selector: '@radio' });
+      await call(tools, 'browser', { action: 'check', selector: '@unwrapped-checkbox' });
+      await call(tools, 'browser', { action: 'click', selector: '@body' });
+      await call(tools, 'browser', { action: 'click', selector: '@to' });
+    },
+    {
+      browserStep: async ({ step }) => {
+        seen.push(step.selector ?? '');
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async (_id, step) => ({
+          origin: new URL(url).origin,
+          url,
+          controls: controls.get(step?.selector ?? ''),
+        }),
+        act: async () => ({ url, text: 'Synthetic settings' }),
+      }),
+    },
+  );
+  assert.deepEqual(seen, ['@switch', '@checkbox', '@radio']);
+});
+
 test('accept_dialog keeps typed text on a page with query and hash after a checked click opens a dialog', async () => {
   const url = 'https://shop.example.test/checkout?cart=9#confirm';
   const seen: Array<{ action: string; typed: string[]; dialog?: string }> = [];

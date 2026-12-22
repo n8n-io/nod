@@ -1124,6 +1124,8 @@ const inputRoles = new Set([
   'option',
 ]);
 
+const toggleRoles = new Set(['switch', 'checkbox', 'radio']);
+
 const areaRoles = new Set([
   'RootWebArea',
   'document',
@@ -1451,6 +1453,7 @@ export function nodTools(
     if (
       control &&
       inputRoles.has(control.role) &&
+      (!wrappers.length || !toggleRoles.has(control.role)) &&
       (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
       !page.dialog &&
       ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
