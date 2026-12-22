@@ -412,6 +412,7 @@ export const approvalCases = inParts(
                   'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
                   'GMAIL_GET_DRAFT',
                   'GMAIL_UNCACHED_READ',
+                  'GMAIL_SCHEDULED_UNCACHED_READ',
                   'GMAIL_PARTIAL_SCHEMA_READ',
                   'GOOGLECALENDAR_EVENTS_GET',
                 ].includes(words.action?.name ?? '');
