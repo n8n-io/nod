@@ -4785,7 +4785,8 @@ test('a scheduled run never sends a placeholder-only reply', async () => {
       { background: true, scheduledRun: true },
     );
     assert.equal(prompts, 2);
-    assert.equal(run.result.status, 'succeeded');
+    assert.equal(run.result.status, 'failed');
+    assert.equal(run.result.failure, 'no_message');
     assert.deepEqual(run.replies, []);
   }
 
