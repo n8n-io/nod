@@ -72,6 +72,13 @@
     "writeTo": "Viesti {name}"
   },
   "send": "Lähetä",
+  "senderApps": {
+    "emailFromLead": "Saat myös sähköpostia lähettäjältä",
+    "joinAnd": " ja ",
+    "joinComma": ", ",
+    "moreIdeas": "Jos haluat lisää ideoita, kysy vain minulta.",
+    "offerClose": "{count, plural, one {Yhdistä se, niin voin myös auttaa siinä, mitä siellä tapahtuu.} other {Yhdistä ne, niin voin myös auttaa siinä, mitä siellä tapahtuu.}}"
+  },
   "cancel": "Peruuta",
   "save": "Tallenna",
   "edit": "Muokkaa",
@@ -197,6 +204,78 @@
     "searchChat": "Hae keskustelusta",
     "searchCommands": "Etsi komentoja",
     "searchMessages": "Etsi viestejä"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Valitaan muutama idea",
+      "fallbackIntro": "Tässä on yksi asia, jonka voin tehdä heti nyt, ja kaksi asiaa, joita voin jatkaa puolestasi. Napauta yhtä, niin aloitan.",
+      "greeting": "Hei! Olen Nod. **Kerro, mistä haluaisit minun ottavan vastuun**, tai aloita alla olevasta ideasta. Tarkistan kanssasi ennen kuin lähetän, ostan tai poistan mitään, jota et ole pyytänyt.",
+      "greetingNamed": "Hei {name}! Olen Nod. **Kerro, mistä haluaisit minun ottavan vastuun**, tai aloita alla olevasta ideasta. Tarkistan kanssasi ennen kuin lähetän, ostan tai poistan mitään, jota et ole pyytänyt.",
+      "learnedIntro": "Katsoin viimeisimmät {sources} ja valitsin kaksi ensimmäistä ideaa näkemäni perusteella. Napauta yhtä, niin aloitan.",
+      "reading": "Luetaan {apps}",
+      "askNow": "Aloitetaanko?",
+      "askOngoing": "Asennetaanko tämä?",
+      "closingSeveral": "Vastaa numerolla, niin aloitan.",
+      "closingSeveralConnected": "Vastaa numerolla tai {more}",
+      "closingSingleConnected": "Tai {more}",
+      "introSeveral": "Tässä on {count, select, 2 {kaksi} other {kolme}} asiaa, joita voin tehdä:",
+      "introSeveralOpening": "{opening} tässä on {count, select, 2 {kaksi} other {kolme}} asiaa, joita voin tehdä:",
+      "introSingle": "Voin myös {pitch}. {ask}",
+      "introSingleOpening": "{opening} voin myös {pitch}. {ask}",
+      "introSingleTitle": "Tässä on yksi asia, jota voin tehdä: ”{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} tässä on yksi asia, jota voin tehdä: ”{title}”. {ask}",
+      "moreIdeas": "kerro, jos haluat minun kaivautuvan syvemmälle löytääkseni lisää ideoita.",
+      "openingConnected": "Valmis, {app} on yhdistetty. Katsoin sitä nopeasti ja",
+      "openingNamed": "Katsoin {app}-palvelua ja",
+      "sourceCalendar": "kalenteri",
+      "sourceEmail": "sähköposti",
+      "tasks": {
+        "briefDay": {
+          "pitch": "laatia sinulle joka aamu yhteenvedon päivästäsi",
+          "title": "Laadi minulle joka aamu yhteenveto päivästäni"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "laatia sinulle joka aamu yhteenvedon uusista sähköposteista",
+          "title": "Laadi minulle joka aamu yhteenveto uusista sähköposteista"
+        },
+        "checkBillsMonthly": {
+          "pitch": "tarkistaa laskusi joka kuukausi halvempien tarjousten varalta",
+          "title": "Tarkista laskuni joka kuukausi halvempien tarjousten varalta"
+        },
+        "checkInFriday": {
+          "pitch": "ottaa sinuun yhteyttä joka perjantai",
+          "title": "Ota minuun yhteyttä joka perjantai"
+        },
+        "draftReplies": {
+          "pitch": "laatia vastauksia, jotka odottavat sinua",
+          "title": "Laadi vastauksia, jotka odottavat minua"
+        },
+        "findCheaperPlan": {
+          "pitch": "etsiä halvemman tarjouksen laskullesi, jonka maksat",
+          "title": "Etsi halvempi tarjous laskulle, jonka maksan"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "suunnitella kaksi seuraavaa viikkoasi",
+          "title": "Suunnittele kaksi seuraavaa viikkoani"
+        },
+        "planWeekMonday": {
+          "pitch": "suunnitella viikkosi joka maanantaiaamu",
+          "title": "Suunnittele viikkoni joka maanantaiaamu"
+        },
+        "recapFriday": {
+          "pitch": "lähettää sinulle yhteenvedon joka perjantai",
+          "title": "Lähetä minulle yhteenveto joka perjantai"
+        },
+        "scanNewsMonday": {
+          "pitch": "tarkistaa alasi uutiset joka maanantai",
+          "title": "Tarkista alani uutiset joka maanantai"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "tiivistää joka ilta, mikä vaatii vastaustasi",
+          "title": "Tiivistä joka ilta, mikä vaatii vastaustani"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Vaihe {current} / {total}",

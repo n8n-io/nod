@@ -72,6 +72,13 @@
     "writeTo": "Meddelande till {name}"
   },
   "send": "Skicka",
+  "senderApps": {
+    "emailFromLead": "Du får också e-post från",
+    "joinAnd": " och ",
+    "joinComma": ", ",
+    "moreIdeas": "Vill du ha fler idéer? Be mig bara.",
+    "offerClose": "{count, plural, one {Anslut den och jag kan hjälpa till med vad som händer där också.} other {Anslut dem och jag kan hjälpa till med vad som händer där också.}}"
+  },
   "cancel": "Avbryt",
   "save": "Spara",
   "edit": "Redigera",
@@ -197,6 +204,78 @@
     "searchChat": "Sök i chatten",
     "searchCommands": "Sök kommandon",
     "searchMessages": "Sök meddelanden"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Väljer några förslag",
+      "fallbackIntro": "Här är en sak jag kan göra just nu och två saker jag kan fortsätta göra för dig. Tryck på ett förslag så börjar jag.",
+      "greeting": "Hej! Jag är Nod. **Berätta vad du vill slippa göra**, eller börja med ett av förslagen nedan. Jag kontrollerar med dig innan jag skickar, köper eller tar bort något som du inte har bett om.",
+      "greetingNamed": "Hej {name}! Jag är Nod. **Berätta vad du vill slippa göra**, eller börja med ett av förslagen nedan. Jag kontrollerar med dig innan jag skickar, köper eller tar bort något som du inte har bett om.",
+      "learnedIntro": "Jag tittade på dina senaste {sources} och valde de två första förslagen utifrån det jag såg. Tryck på ett så börjar jag.",
+      "reading": "Läser {apps}",
+      "askNow": "Vill du att jag börjar?",
+      "askOngoing": "Ska jag ställa in det?",
+      "closingSeveral": "Svara med ett nummer så börjar jag.",
+      "closingSeveralConnected": "Svara med ett nummer, eller {more}",
+      "closingSingleConnected": "Eller {more}",
+      "introSeveral": "Här är {count, select, 2 {två} other {tre}} saker jag kan göra:",
+      "introSeveralOpening": "{opening} Här är {count, select, 2 {två} other {tre}} saker jag kan göra:",
+      "introSingle": "Jag kan också {pitch}. {ask}",
+      "introSingleOpening": "{opening} Jag kan {pitch}. {ask}",
+      "introSingleTitle": "Här är en sak jag kan göra: ”{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} Här är en sak jag kan göra: ”{title}”. {ask}",
+      "moreIdeas": "be mig gräva djupare efter fler idéer.",
+      "openingConnected": "Klart, anslutningen till {app} fungerar. Jag tittade snabbt igenom.",
+      "openingNamed": "Jag utgick från det jag såg i {app}.",
+      "sourceCalendar": "kalender",
+      "sourceEmail": "e-post",
+      "tasks": {
+        "briefDay": {
+          "pitch": "ge dig en översikt över din dag varje morgon",
+          "title": "Ge mig en översikt över min dag varje morgon"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "ge dig en översikt över ny e-post varje morgon",
+          "title": "Ge mig en översikt över ny e-post varje morgon"
+        },
+        "checkBillsMonthly": {
+          "pitch": "kolla dina räkningar varje månad och hitta billigare abonnemang",
+          "title": "Kolla mina räkningar varje månad och hitta billigare abonnemang"
+        },
+        "checkInFriday": {
+          "pitch": "höra av mig till dig varje fredag",
+          "title": "Hör av dig till mig varje fredag"
+        },
+        "draftReplies": {
+          "pitch": "skriva utkast till de svar som väntar på dig",
+          "title": "Skriv utkast till svar som väntar på mig"
+        },
+        "findCheaperPlan": {
+          "pitch": "hitta ett billigare abonnemang för en räkning du betalar",
+          "title": "Hitta ett billigare abonnemang för en räkning jag betalar"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "planera dina kommande två veckor",
+          "title": "Planera mina kommande två veckor"
+        },
+        "planWeekMonday": {
+          "pitch": "planera din vecka varje måndag morgon",
+          "title": "Planera min vecka varje måndag morgon"
+        },
+        "recapFriday": {
+          "pitch": "skicka en sammanfattning till dig varje fredag",
+          "title": "Skicka en sammanfattning till mig varje fredag"
+        },
+        "scanNewsMonday": {
+          "pitch": "gå igenom nyheter inom ditt område varje måndag",
+          "title": "Gå igenom nyheter inom mitt område varje måndag"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "sammanfatta vad som väntar på ditt svar varje kväll",
+          "title": "Sammanfatta vad som väntar på mitt svar varje kväll"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Steg {current} av {total}",
