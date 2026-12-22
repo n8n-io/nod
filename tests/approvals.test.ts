@@ -4104,6 +4104,108 @@ test(
       );
 
       await t.test(
+        'a rule-covered action gets the same answer every time it is checked',
+        async () => {
+          const rules =
+            'Create synthetic CRM records and open my synthetic notes files without asking me.';
+          const setRules = (text: string) =>
+            db.pool.query(
+              `INSERT INTO preferences(owner_id,rules) VALUES($1,$2)
+               ON CONFLICT(owner_id) DO UPDATE SET rules=EXCLUDED.rules`,
+              [ownerId, text],
+            );
+          const action = 'SYNTHETIC_CRM_CREATE_RECORD';
+          const args = { name: `Synthetic lead ${randomUUID()}` };
+          const covered = { confirm: false, basis: { kind: 'rule', quote: rules } };
+          const turnIds: string[] = [];
+          aligned = (input) =>
+            input.userRules === rules ? { run: true, source: 'rules', rule: false } : false;
+          try {
+            await setRules(rules);
+            const chat = await begin('Add the synthetic leads to the CRM.');
+            const event = await begin('Synthetic CRM event', { source: 'event' });
+            const scheduled = await attachSchedule(
+              await begin('Synthetic CRM schedule', { source: 'schedule' }),
+              'Sync the synthetic leads.',
+            );
+            turnIds.push(chat.turnId, event.turnId, scheduled.turnId);
+            for (const turn of [chat, event, scheduled])
+              for (let check = 0; check < 3; check++)
+                compareVerdict(await trust.check(turn, action, { ...args }), covered);
+
+            const offered: unknown[][] = [];
+            const deciding = createTrust({
+              pool: db.pool,
+              ownerId,
+              review: async () => assert.fail('A decision check must not switch to an LLM.'),
+              decisions: {
+                check: async ({ input, question, additionalQuestions }) => {
+                  offered.push(question.choices.map(({ value }) => value));
+                  assert.equal((input as { userRules?: string }).userRules, rules);
+                  return {
+                    trust: 'rules',
+                    probability: 1,
+                    additional: {
+                      ...Object.fromEntries(
+                        (additionalQuestions ?? [])
+                          .filter(({ name }) => !['permission', 'preparation'].includes(name))
+                          .map(({ name }) => [name, { choice: name === 'scope', probability: 1 }]),
+                      ),
+                      permission: { permission: true, choice: true, probability: 1 },
+                      preparation: { preparation: true, probability: 1 },
+                    },
+                  };
+                },
+              },
+            });
+            const file = { path: '/synthetic/notes/leads.md', version: 'a'.repeat(64) };
+            for (const turn of [chat, event, scheduled])
+              for (let check = 0; check < 3; check++)
+                compareVerdict(
+                  await deciding.check(turn, 'LOCAL_FILES_READ', { ...file }),
+                  covered,
+                );
+            assert.ok(offered.every((choices) => !choices.includes('read')));
+
+            await setRules('');
+            const first = await begin('Add the synthetic lead to the CRM.');
+            turnIds.push(first.turnId);
+            const earlier = await propose(first, action, args);
+            await thread.reply(first, 'Which synthetic pipeline should the lead go to?');
+            const questionId = (
+              await db.pool.query(
+                "SELECT id FROM messages WHERE turn_id=$1 AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1",
+                [first.turnId],
+              )
+            ).rows[0].id;
+            await db.pool.query(
+              "UPDATE turns SET status='waiting',waiting_reason='question' WHERE id=$1",
+              [first.turnId],
+            );
+            await setRules(rules);
+            const next = await messages.submit('Use the main synthetic pipeline.', [], {
+              replyToMessageId: questionId,
+            });
+            turnIds.push(next.turnId);
+            const turn = await running(next.turnId);
+            assert.equal((await stored(earlier)).status, 'expired');
+            const before = calls.length;
+            compareVerdict(await trust.check(turn, action, { ...args }), covered);
+            const result = await approvals.request(turn, action, { ...args });
+            assert.equal(appConfirmation in Object(result), false);
+            assert.equal(await proposal(turn.turnId), undefined);
+            assert.equal(calls.length, before + 1);
+          } finally {
+            await setRules('');
+            await db.pool.query(
+              "UPDATE turns SET status='succeeded',finished_at=now() WHERE id=ANY($1::uuid[])",
+              [turnIds],
+            );
+          }
+        },
+      );
+
+      await t.test(
         'sign-in authority comes from the checker or an owned yes bound to the exact site and item',
         async () => {
           const { createVaultAccess } = await import('../src/server/vault-access.ts');
