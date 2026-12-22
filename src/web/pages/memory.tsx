@@ -265,7 +265,8 @@ function MemoryDetails({
           <div className="memory-history">
             {history.map((item) => (
               <p key={archivedKey(item)}>
-                {t(reasonLabels[item.reason])} “{item.text}” · {formatDayLabel(item.archived, format)}
+                {t(reasonLabels[item.reason])} “{item.text}” ·{' '}
+                {formatDayLabel(item.archived, format)}
               </p>
             ))}
           </div>
@@ -491,7 +492,10 @@ function NoteDetail({
               onChange={(event) => setText(event.target.value)}
             />
           </Field>
-          <Field label={t('memory.keepUntil')} hint="Optional. After this date, the note moves to Archived.">
+          <Field
+            label={t('memory.keepUntil')}
+            hint="Optional. After this date, the note moves to Archived."
+          >
             <input
               className="input memory-short-input"
               type="date"
@@ -1333,7 +1337,10 @@ function AddNote({
               onValueChange={setArea}
             />
           </Field>
-          <Field label={t('memory.keepUntil')} hint="Optional. After this date, the note moves to Archived.">
+          <Field
+            label={t('memory.keepUntil')}
+            hint="Optional. After this date, the note moves to Archived."
+          >
             <input
               className="input memory-short-input"
               type="date"
@@ -2025,9 +2032,7 @@ export function Memory({
           )),
         ]
       ) : (
-        <p className="memory-empty">
-          {search ? t('memory.nothingHere') : 'Nothing archived.'}
-        </p>
+        <p className="memory-empty">{search ? t('memory.nothingHere') : 'Nothing archived.'}</p>
       )
     ) : notes.length ? (
       memoryAreas.map((area) => {
@@ -2386,13 +2391,21 @@ export function Memory({
               <h2 id={headingId} tabIndex={-1} className="settings-page-title">
                 {t('sections.memory')}
               </h2>
-              {loadError && <Notice>{t('memory.loadErrorMemory')} {loadError}</Notice>}
+              {loadError && (
+                <Notice>
+                  {t('memory.loadErrorMemory')} {loadError}
+                </Notice>
+              )}
               {loading && <Loading label={t('memory.loadingMemory')} />}
             </>
           )
         ) : !view ? (
           <>
-            {loadError && <Notice>{t('memory.loadErrorSkills')} {loadError}</Notice>}
+            {loadError && (
+              <Notice>
+                {t('memory.loadErrorSkills')} {loadError}
+              </Notice>
+            )}
             {loading && <Loading label={t('memory.loadingSkills')} />}
           </>
         ) : pageMode ? (

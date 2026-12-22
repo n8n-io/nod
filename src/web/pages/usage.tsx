@@ -341,9 +341,7 @@ function UsageOverview({
     <>
       {limit?.reached && (
         <Notice kind="info">
-          {plan
-            ? t('usage.planLimitNotice')
-            : t('usage.limitReached', { when: resets })}
+          {plan ? t('usage.planLimitNotice') : t('usage.limitReached', { when: resets })}
         </Notice>
       )}
       {plan ? (
