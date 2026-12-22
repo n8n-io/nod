@@ -1483,11 +1483,9 @@ export function Chat({
     const first = unreadIds[0];
     if (!first) return;
     readHeld.current = unreadVisit;
-    if (
-      unreadBoundary !== first &&
-      !hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)
-    ) {
-      lineAnchor.current = stickToBottom.current ? null : scrollPosition(scroll.current);
+    if (!hasUnreadHistory(persistedMessages, state.hasEarlierMessages === true, readCursor)) {
+      if (unreadBoundary !== first)
+        lineAnchor.current = stickToBottom.current ? null : scrollPosition(scroll.current);
       setUnreadHistory({ visit: unreadVisit, messageIds: unreadIds });
     }
   }, [foreground]);
@@ -2448,9 +2446,18 @@ export function Chat({
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
     const epoch = historyEpoch;
     const cursor = unreadVisit.cursor;
+    const capped = hiddenCount > (state.hiddenMessageIds?.length ?? 0);
+    const filteredSnapshot = unreadVisit.messages.filter(
+      (message) =>
+        !hiddenMessageIds.current.has(message.id) && (!capped || persistedIds.has(message.id)),
+    );
+    const seedMessages = filteredSnapshot.length ? filteredSnapshot : state.messages;
+    const seedHasEarlier = filteredSnapshot.length
+      ? unreadVisit.hasEarlier
+      : state.hasEarlierMessages === true;
     void loadUnreadChatBoundary(
-      unreadVisit.messages,
-      unreadVisit.hasEarlier,
+      seedMessages,
+      seedHasEarlier,
       cursor,
       (before, signal) => {
         const query = new URLSearchParams({

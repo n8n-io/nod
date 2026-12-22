@@ -9768,7 +9768,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat keeps its place across refocus and hidden-message changes and marks read when a dialog closes', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10015,6 +10015,27 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           null,
           'Expected hiding the unread boundary not to move the divider to new live replies',
         );
+
+        const firstReturnReply = message(18);
+        const secondReturnReply = message(19);
+        held = reads;
+        await away(firstReturnReply, firstReturnReply.id);
+        assert.equal(reads, held);
+        await away(secondReturnReply, firstReturnReply.id);
+        assert.equal(reads, held);
+
+        state = {
+          ...state,
+          hiddenMessageCount: state.hiddenMessageCount + 1,
+          hiddenMessageIds: [...state.hiddenMessageIds, firstReturnReply.id],
+        };
+        await render();
+        await wait();
+        assert.equal(
+          firstUnread(),
+          secondReturnReply.id,
+          'Expected hiding the first background reply after two returns to keep the divider on the second unread reply',
+        );
       } finally {
         await act(async () => root.unmount());
         dom.window.close();
@@ -10025,7 +10046,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat keeps the reading position when refocus moves the New messages line', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10139,7 +10160,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat keeps the reading position when a hidden-history reload adds older messages', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
