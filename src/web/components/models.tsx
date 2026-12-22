@@ -751,6 +751,7 @@ function ModelOverrides() {
 }
 
 export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean): void } = {}) {
+  const { t } = useTranslation('settings');
   const models = useModels();
   const keyErrorId = useId();
   const [panel, setPanel] = useState<ModelPanel | null>(null);
