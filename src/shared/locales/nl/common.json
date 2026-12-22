@@ -72,6 +72,13 @@
     "writeTo": "Bericht aan {name}"
   },
   "send": "Verzenden",
+  "senderApps": {
+    "emailFromLead": "Je krijgt ook e-mail van",
+    "joinAnd": " en ",
+    "joinComma": ", ",
+    "moreIdeas": "Als je meer ideeën wilt, vraag het me gewoon.",
+    "offerClose": "{count, plural, one {Koppel het en ik kan je ook helpen met wat er gebeurt.} other {Koppel ze en ik kan je ook helpen met wat er gebeurt.}}"
+  },
   "cancel": "Annuleren",
   "save": "Opslaan",
   "edit": "Bewerken",
@@ -197,6 +204,78 @@
     "searchChat": "Chat doorzoeken",
     "searchCommands": "Opdrachten zoeken",
     "searchMessages": "Berichten zoeken"
+  },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "Een paar ideeën uitkiezen",
+      "fallbackIntro": "Hier is één ding dat ik nu direct voor je kan doen, en twee dingen die ik voor je kan blijven doen. Tik er één aan en ik ga aan de slag.",
+      "greeting": "Hallo! Ik ben Nod. **Vertel me wat je van je bord wilt halen**, of begin met een van de ideeën hieronder. Ik vraag het je voordat ik iets verstuur, koop of verwijdert dat je niet hebt gevraagd.",
+      "greetingNamed": "Hallo {name}! Ik ben Nod. **Vertel me wat je van je bord wilt halen**, of begin met een van de ideeën hieronder. Ik vraag het je voordat ik iets verstuur, koop of verwijdert dat je niet hebt gevraagd.",
+      "learnedIntro": "Ik heb je recente {sources} bekeken en de eerste twee ideeën gekozen op basis van wat ik zag. Tik er één aan en ik ga aan de slag.",
+      "reading": "{apps} lezen",
+      "askNow": "Zal ik beginnen?",
+      "askOngoing": "Zal ik het instellen?",
+      "closingSeveral": "Antwoord met een nummer en ik ga aan de slag.",
+      "closingSeveralConnected": "Antwoord met een nummer, of {more}",
+      "closingSingleConnected": "Of {more}",
+      "introSeveral": "Hier zijn {count, select, 2 {twee} other {drie}} dingen die ik kan doen:",
+      "introSeveralOpening": "{opening} hier zijn {count, select, 2 {twee} other {drie}} dingen die ik kan doen:",
+      "introSingle": "Ik kan ook {pitch}. {ask}",
+      "introSingleOpening": "{opening} ik kan {pitch}. {ask}",
+      "introSingleTitle": "Hier is één ding dat ik kan doen: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} hier is één ding dat ik kan doen: “{title}”. {ask}",
+      "moreIdeas": "vraag me om verder uit te diepen voor meer ideeën.",
+      "openingConnected": "Klaar, {app} is gekoppeld. Ik heb even gekeken en",
+      "openingNamed": "Op basis van wat ik in je {app} zag,",
+      "sourceCalendar": "agenda",
+      "sourceEmail": "e-mail",
+      "tasks": {
+        "briefDay": {
+          "pitch": "je elke ochtend een overzicht van je dag geven",
+          "title": "Geef mij elke ochtend een overzicht van mijn dag"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "je elke ochtend een overzicht van nieuwe e-mails geven",
+          "title": "Geef mij elke ochtend een overzicht van nieuwe e-mails"
+        },
+        "checkBillsMonthly": {
+          "pitch": "je facturen elke maand controleren op goedkopere abonnementen",
+          "title": "Controleer mijn facturen elke maand op goedkopere abonnementen"
+        },
+        "checkInFriday": {
+          "pitch": "je elke vrijdag een update geven",
+          "title": "Geef mij elke vrijdag een update"
+        },
+        "draftReplies": {
+          "pitch": "concepten schrijven voor antwoorden die op jou wachten",
+          "title": "Schrijf concepten voor antwoorden die op mij wachten"
+        },
+        "findCheaperPlan": {
+          "pitch": "een goedkoper abonnement zoeken voor een factuur die je betaalt",
+          "title": "Zoek een goedkoper abonnement voor een factuur die ik betaal"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "je volgende twee weken plannen",
+          "title": "Plan mijn volgende twee weken"
+        },
+        "planWeekMonday": {
+          "pitch": "je week elke maandagochtend plannen",
+          "title": "Plan mijn week elke maandagochtend"
+        },
+        "recapFriday": {
+          "pitch": "je elke vrijdag een samenvatting sturen",
+          "title": "Stuur mij elke vrijdag een samenvatting"
+        },
+        "scanNewsMonday": {
+          "pitch": "het nieuws in jouw vakgebied elke maandag scannen",
+          "title": "Scan het nieuws in mijn vakgebied elke maandag"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "elke avond samenvatten wat jouw antwoord vraagt",
+          "title": "Vat elke avond samen wat mijn antwoord vraagt"
+        }
+      }
+    }
   },
   "onboardingFrame": {
     "stepOf": "Stap {current} van {total}",

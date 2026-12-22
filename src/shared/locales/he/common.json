@@ -198,6 +198,85 @@
     "searchCommands": "חיפוש פקודות",
     "searchMessages": "חיפוש הודעות"
   },
+  "onboarding": {
+    "suggestions": {
+      "choosing": "בוחר כמה רעיונות",
+      "fallbackIntro": "הנה דבר אחד שאני יכול לעשות עכשיו ושניים שאני יכול להמשיך לעשות בשבילך. הקש על אחד מהם ואני אתחיל.",
+      "greeting": "היי! אני Nod. **ספר לי מה היית רוצה להוריד מהצלחת**, או התחל עם אחד הרעיונות שלמטה. אבדוק איתך לפני שאני שולח, קונה או מוחק משהו שלא ביקשת.",
+      "greetingNamed": "היי {name}! אני Nod. **ספר לי מה היית רוצה להוריד מהצלחת**, או התחל עם אחד הרעיונות שלמטה. אבדוק איתך לפני שאני שולח, קונה או מוחק משהו שלא ביקשת.",
+      "learnedIntro": "עיינתי ב־{sources} שלך לאחרונה ובחרתי את שני הרעיונות הראשונים ממה שראיתי. הקש על אחד מהם ואני אתחיל.",
+      "reading": "קורא את {apps}",
+      "askNow": "רוצה שאני אתחיל?",
+      "askOngoing": "רוצה שאגדיר את זה?",
+      "closingSeveral": "ענה במספר ואני אתחיל.",
+      "closingSeveralConnected": "ענה במספר, או {more}",
+      "closingSingleConnected": "או {more}",
+      "introSeveral": "יש לי {count, select, 2 {שני} other {שלושה}} דברים שאני יכול לעשות:",
+      "introSeveralOpening": "{opening} יש לי {count, select, 2 {שני} other {שלושה}} דברים שאני יכול לעשות:",
+      "introSingle": "אני יכול גם {pitch}. {ask}",
+      "introSingleOpening": "{opening} אני יכול {pitch}. {ask}",
+      "introSingleTitle": "הנה דבר אחד שאני יכול לעשות: “{title}”. {ask}",
+      "introSingleTitleOpening": "{opening} הנה דבר אחד שאני יכול לעשות: “{title}”. {ask}",
+      "moreIdeas": "בקש ממני לחפור עמוק יותר כדי לקבל רעיונות נוספים.",
+      "openingConnected": "הושלם, {app} מחובר. הצצתי במהירות.",
+      "openingNamed": "ממה שראיתי ב{app},",
+      "sourceCalendar": "לוח שנה",
+      "sourceEmail": "דוא״ל",
+      "tasks": {
+        "briefDay": {
+          "pitch": "לתדרך אותך בכל בוקר לגבי היום שלך",
+          "title": "תדרוך אותי בכל בוקר לגבי היום שלי"
+        },
+        "briefNewEmailMorning": {
+          "pitch": "לתדרך אותך בכל בוקר לגבי דוא״ל חדש",
+          "title": "תדרוך אותי בכל בוקר לגבי דוא״ל חדש"
+        },
+        "checkBillsMonthly": {
+          "pitch": "לבדוק את החשבונות שלך בכל חודש כדי למצוא תוכניות זולות יותר",
+          "title": "בדוק את החשבונות שלי בכל חודש לתוכניות זולות יותר"
+        },
+        "checkInFriday": {
+          "pitch": "להתחבר אליך בכל יום שישי",
+          "title": "להתחבר אליי בכל יום שישי"
+        },
+        "draftReplies": {
+          "pitch": "לנסח תשובות שמחכות לך",
+          "title": "לנסח תשובות שמחכות לי"
+        },
+        "findCheaperPlan": {
+          "pitch": "למצוא תוכנית זולה יותר לחשבון שאתה משלם",
+          "title": "מצא תוכנית זולה יותר לחשבון שאני משלם"
+        },
+        "planNextTwoWeeks": {
+          "pitch": "לתכנן את השבועיים הבאים שלך",
+          "title": "תכנן לי את השבועיים הבאים"
+        },
+        "planWeekMonday": {
+          "pitch": "לתכנן את השבוע שלך בכל בוקר יום שני",
+          "title": "תכנן את השבוע שלי בכל בוקר יום שני"
+        },
+        "recapFriday": {
+          "pitch": "לשלוח לך סיכום בכל יום שישי",
+          "title": "שלח לי סיכום בכל יום שישי"
+        },
+        "scanNewsMonday": {
+          "pitch": "לסרוק חדשות בתחומך בכל יום שני",
+          "title": "סרוק חדשות בתחום שלי בכל יום שני"
+        },
+        "summarizeRepliesEvening": {
+          "pitch": "לסכם בכל ערב מה מצריך תגובה שלך",
+          "title": "סכם בכל ערב מה מצריך תגובה שלי"
+        }
+      }
+    }
+  },
+  "senderApps": {
+    "emailFromLead": "בנוסף, אתה מקבל דוא״ל מ־",
+    "joinAnd": " ו־",
+    "joinComma": ", ",
+    "moreIdeas": "אם תרצה רעיונות נוספים, פשוט בקש ממני.",
+    "offerClose": "{count, plural, one {חבר אותה ואני יכול לעזור גם במה שקורה שם.} other {חבר אותם ואני יכול לעזור גם במה שקורה שם.}}"
+  },
   "onboardingFrame": {
     "stepOf": "שלב {current} מתוך {total}",
     "steps": {
