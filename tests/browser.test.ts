@@ -10761,8 +10761,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle();
       };
       const editNote = async text => {
-        await click(document.querySelector('[aria-label="Note options"]'));
-        await click(button('Edit note'));
+        await click(button('Edit', document.querySelector('.memory-detail')));
         await input(document.querySelector('.memory-detail textarea'), text);
       };
       const save = () => click(button('Save changes', document.querySelector('.settings-save-bar')));
@@ -10814,8 +10813,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await click(document.querySelector('.memory-detail .memory-back'));
         await input(document.querySelector('.memory-search input'), 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));
-        await click(document.querySelector('.memory-provenance summary'));
-        assert.equal(document.querySelector('.memory-provenance').open, true);
         await click(button('View message'));
         assert.deepEqual(opened, ['synthetic-source-message']);
         assert.equal(document.querySelector('.memory-panel'), null);
@@ -10823,7 +10820,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => renderSettings());
         await settle();
         assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
-        assert.equal(document.querySelector('.memory-provenance').open, true);
         await click(document.querySelector('.memory-detail .memory-back'));
         assert.equal(document.querySelector('.memory-search input').value, 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));

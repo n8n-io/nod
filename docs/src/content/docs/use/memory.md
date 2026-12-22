@@ -54,7 +54,7 @@ stateDiagram-v2
   gone --> Confirmed: you bring it back
 ```
 
-Replaced and expired notes move to **Archived** instead of being deleted. You can also select **Archive note** in a note’s options menu to stop using it while keeping it available to restore. A plan or an older guess without fact details also moves there if Nod learned it automatically from only one message and it was not repeated for 60 days. Completed events and other notes with fact details stay until corrected or expired. When memory reaches its size limit, the oldest archived notes drop off first. To delete a note right away, select **Forget** or ask Nod to clear its memory.
+Replaced and expired notes move to **Archived** instead of being deleted. You can also open a note and select **Archive** to stop using it while keeping it available to restore. A plan or an older guess without fact details also moves there if Nod learned it automatically from only one message and it was not repeated for 60 days. Completed events and other notes with fact details stay until corrected or expired. When memory reaches its size limit, the oldest archived notes drop off first. To delete a note right away, select **Forget** or ask Nod to clear its memory.
 
 ## Sensitive topics
 
@@ -81,24 +81,24 @@ Imported notes are like notes you add yourself: they help Nod understand you and
 
 Open **Settings → Memory**. The **Save memories from chats** and **Include sensitive topics** switches are at the top. Select **Open** next to **Nod’s memory** to see your notes, grouped by kind, and search them.
 
-Notes Nod isn't sure about are marked **Not sure**. Nod asks about them one at a time above the list: select **Yes, keep it**, **Edit**, **Forget** or **Later**. **Later** skips a note until you open Memory again. The **Archived** row at the bottom lists the notes Nod no longer uses.
+Notes Nod isn't sure about are marked **Not sure**. Nod asks about them one at a time above the list: select **Yes, keep it**, **Edit**, **Forget** or **Later**. **Later** skips a note until you open Memory again. When Nod has archived notes, the **Archived** row at the bottom lists them.
 
-Open **Details** on a note to see its updated date and source. **View message** opens a note’s source in the current chat. **Back to Memory** restores the selected note, filters, search and open Details. A source from a reset conversation remains an excerpt instead of a link. Missing messages are marked unavailable.
+Open a note to see its status, when it was last updated and its source. **View message** opens a note’s source in the current chat. **Back to Memory** restores the selected note and search. A source from a reset conversation remains an excerpt instead of a link. Missing messages are marked unavailable.
 
 Note edits appear in the Settings save review. Save or discard them before selecting another memory item. Saving preserves any further edits you make while the request finishes.
 
-| To                           | Do this                                                              |
-| ---------------------------- | -------------------------------------------------------------------- |
-| Fix a note                   | Select **Edit**                                                      |
-| Tell Nod a guess is right    | Select **Yes, keep it**, or open note options, then **Confirm note** |
-| Keep a note only for a while | Open note options, then **Set end date**                             |
-| Stop using a note for now    | Open note options, then **Archive note**                             |
-| Remove a note for good       | Open note options, then **Forget note**                              |
-| Restore an older note        | Open it under **Archived**, then **Bring back**                      |
-| Add something yourself       | Select **Add**                                                       |
-| Bring notes from ChatGPT     | Select **Import**                                                    |
-| Download everything          | Select **Download** next to **Export memory** for a Markdown file    |
-| Stop saving new notes        | Turn off **Save memories from chats**                                |
+| To                           | Do this                                                           |
+| ---------------------------- | ----------------------------------------------------------------- |
+| Fix a note                   | Select **Edit**                                                   |
+| Tell Nod a guess is right    | Select **Yes, keep it**, or open the note, then **Confirm**       |
+| Keep a note only for a while | Open the note, select **Edit**, then set **Keep until**           |
+| Stop using a note for now    | Open the note, then **Archive**                                   |
+| Remove a note for good       | Open the note, then **Forget**                                    |
+| Restore an older note        | Open it under **Archived**, then **Bring back**                   |
+| Add something yourself       | Select **Add**                                                    |
+| Bring notes from ChatGPT     | Select **Import**                                                 |
+| Download everything          | Select **Download** next to **Export memory** for a Markdown file |
+| Stop saving new notes        | Turn off **Save memories from chats**                             |
 
 You can also tell Nod in chat, for example "forget my old address" or "stop remembering things".
 
