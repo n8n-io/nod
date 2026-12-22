@@ -468,7 +468,7 @@ export function AccountSettings({
                   <section className="account-region">
                     <SettingRow
                       label="Saved tool outputs"
-                      description="Automatically remove saved workspace tool outputs after this time. Conversations and memory are unaffected."
+                      description="Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
                     >
                       <Select
                         options={toolOutputRetentionChoices}
