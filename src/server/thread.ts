@@ -62,6 +62,7 @@ import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
 import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import { integrationResultSucceeded } from '../ports/integrations.ts';
 import {
   appConfirmation,
   ContextLimitError,
@@ -3402,23 +3403,26 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             ),
           }
         : {}),
-      integration: fenced(async (action, args, callSignal?: AbortSignal, admit?, nested?) => {
-        const operation = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
-        operation.throwIfAborted();
-        const result = await dependencies.integration(ref, action, args, {
-          signal: operation,
-          admit,
-        });
-        operation.throwIfAborted();
-        if (result && typeof result === 'object' && appConfirmation in result) return result;
-        const saved = await saveIntegrationFiles(result, async (file) =>
-          workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
-        );
-        const value = await inline(action, saved.value, operation, nested);
-        return saved.images.length
-          ? { content: [{ type: 'text', text: JSON.stringify(value) }, ...saved.images] }
-          : value;
-      }),
+      integration: fenced(
+        async (action, args, callSignal?: AbortSignal, admit?, nested?, onReadResult?) => {
+          const operation = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
+          operation.throwIfAborted();
+          const result = await dependencies.integration(ref, action, args, {
+            signal: operation,
+            admit,
+          });
+          operation.throwIfAborted();
+          if (result && typeof result === 'object' && appConfirmation in result) return result;
+          onReadResult?.(integrationResultSucceeded(action, result));
+          const saved = await saveIntegrationFiles(result, async (file) =>
+            workspaceReference(await stage(randomUUID(), file.name, file.bytes, operation)),
+          );
+          const value = await inline(action, saved.value, operation, nested);
+          return saved.images.length
+            ? { content: [{ type: 'text', text: JSON.stringify(value) }, ...saved.images] }
+            : value;
+        },
+      ),
       manage: fenced((action, args, admit) =>
         dependencies.manage(ref, action, args, { sourceMessageId, signal, admit }),
       ),
@@ -3818,22 +3822,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
-      failure = result.failure === 'no_message' ? 'unknown' : 'connection_service';
-      await failTurn(
-        turnId,
-        dependencies.present,
-        result.error ?? 'The connection service refused a scheduled app read.',
-        {
-          expected: true,
-          failure,
-          cause: {
-            reason: (result.error ?? 'The connection service refused a scheduled app read.').slice(
-              0,
-              2_000,
-            ),
-          },
-        },
-      );
+      failure = result.failure === 'connection_service' ? 'connection_service' : 'unknown';
+      const error = result.error ?? 'A scheduled app read failed.';
+      await failTurn(turnId, dependencies.present, error, {
+        expected: true,
+        failure,
+        cause: { reason: error.slice(0, 2_000) },
+      });
       return;
     }
     outcome = signal.aborted ? 'cancelled' : result.status;

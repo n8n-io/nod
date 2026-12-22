@@ -1,4 +1,4 @@
-import type { AccountTheme, AccountUser } from '../../shared/account';
+import type { AccountTheme, AccountUser, ToolOutputRetentionDays } from '../../shared/account';
 
 export type AccountTab =
   | 'General'
@@ -19,6 +19,7 @@ export interface AccountControls {
   teamBotsNotified: boolean;
   teamBotsDismissed: boolean;
   botsIntroSeen: boolean;
+  toolOutputRetentionDays?: ToolOutputRetentionDays;
   saving: boolean;
   onSettings(tab: AccountTab, trigger?: HTMLElement): void;
   onTheme(theme: AccountTheme): Promise<void>;
@@ -27,4 +28,5 @@ export interface AccountControls {
   onTeamBotsNotify(): Promise<void>;
   onTeamBotsDismiss(): Promise<void>;
   onBotsIntroSeen(): Promise<void>;
+  onToolOutputRetention?(days: ToolOutputRetentionDays): Promise<void>;
 }

@@ -4239,7 +4239,7 @@ test('decision routing uses the selected connection and never sends subscription
   assert.equal(reads, count);
   assert.deepEqual(requests, [
     { url: 'https://eu.api.openai.com/v1/decisions', key: 'Bearer fixture-owner-one-key' },
-    { url: 'https://openrouter.ai/api/alpha/decisions', key: 'Bearer fixture-owner-two-key' },
+    { url: 'https://openrouter.ai/api/v1/decisions', key: 'Bearer fixture-owner-two-key' },
     { url: 'https://api.openai.com/v1/decisions', key: 'Bearer fixture-rotated-key' },
   ]);
   const overridden = createDefaultAdapters({
@@ -5833,11 +5833,7 @@ test('each model call yields one chat-format trace without image data', async ()
     ['The per-day endpoint returned too many requests. (HTTP 429)', 'rate_limit'],
     ['The free-tier model connection failed.', 'connection'],
     ['Unknown parameter: daily.', 'unknown'],
-    [
-      'Automatic preparation stopped because this model has no cost estimate.',
-      'model_config',
-      'prepare',
-    ],
+    ['Proactive work stopped because this model has no cost estimate.', 'model_config', 'prepare'],
     ['The selected model connection is unavailable.', 'model_config', 'prepare'],
     ['The provider gave no reason. (HTTP 402)', 'billing'],
     ['The request contains 401 tokens.', 'unknown'],
@@ -8749,6 +8745,85 @@ test('inactive deferred tool schemas do not block a small-window pending request
       (tool) => !JSON.stringify(tool).includes('synthetic_deferred_schema'),
     ),
   );
+});
+
+test('tool results stay visible when the context has no room left', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-no-room-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const window = 131_072;
+  const access = smallContextAccess('compatible', 'fixture-full', window);
+  const calls: string[] = [];
+  const agent = createPiAgent({
+    provider: 'compatible',
+    sessionRoot: directory,
+    resolve: async () => access,
+    createSession: async (options) => {
+      const result = await createAgentSession(options);
+      result.session.agent.streamFunction = (_model, context) => {
+        calls.push(JSON.stringify(context.messages));
+        const step = calls.length;
+        const reply = fauxAssistantMessage(
+          step === 1
+            ? [
+                { type: 'toolCall', id: 'small', name: 'echo_fixture', arguments: {} },
+                { type: 'toolCall', id: 'large', name: 'large_fixture', arguments: {} },
+              ]
+            : 'Synthetic answer',
+          { stopReason: step === 1 ? 'toolUse' : 'stop' },
+        );
+        const message = {
+          ...reply,
+          usage: { ...reply.usage, input: window, totalTokens: window },
+        };
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: 'start', partial: message });
+        stream.push({ type: 'done', reason: step === 1 ? 'toolUse' : 'stop', message });
+        return stream;
+      };
+      return result;
+    },
+  });
+  t.after(() => agent.dispose());
+  const session = await agent.open({
+    ...fakeExecution(randomUUID()),
+    restricted: true,
+    systemPrompt: 'Synthetic fixture instructions.',
+    workspace: recordingWorkspace().workspace,
+    runTool: async (_name, _params, run) => run(),
+    tools: [
+      {
+        name: 'echo_fixture',
+        description: 'Echo a synthetic word.',
+        parameters: Type.Object({}),
+        execute: async () => ({ content: [{ type: 'text' as const, text: 'hello' }] }),
+      },
+      {
+        name: 'large_fixture',
+        description: 'Return a large synthetic result.',
+        parameters: Type.Object({}),
+        execute: async () => ({
+          content: [{ type: 'text' as const, text: 'Synthetic start ' + 'x'.repeat(50_000) }],
+        }),
+      },
+    ],
+    shouldStop: () => false,
+    onEvent: () => {},
+  });
+  await session.prompt('Run the synthetic fixtures.', []);
+  await session.dispose();
+  const results = (
+    JSON.parse(calls.find((call) => call.includes('"role":"toolResult"'))!) as Array<{
+      role: string;
+      toolName?: string;
+      content: unknown;
+    }>
+  ).filter((message) => message.role === 'toolResult');
+  const small = JSON.stringify(results.find((message) => message.toolName === 'echo_fixture'));
+  const large = JSON.stringify(results.find((message) => message.toolName === 'large_fixture'));
+  assert.ok(small.includes('hello'), small);
+  assert.ok(!small.includes('workspaceFile'), small);
+  assert.ok(large.includes('workspaceFile'), large);
+  assert.ok(large.includes('Synthetic start'), large);
 });
 
 test('a discovered tool schema reduces the room for its next result', async (t) => {
