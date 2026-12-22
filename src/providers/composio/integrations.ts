@@ -564,6 +564,7 @@ export function createComposioProvider(options: {
         return options.proxy.authorize(slug, callbackUrl, { app: serviceName(slug) });
       },
       async search(query, signal, schemaLimit = 3) {
+        let operation: AbortSignal | undefined;
         try {
           signal?.throwIfAborted();
           const result = await value.search({ query, toolkits: [...enabled] }, { signal });
@@ -614,7 +615,7 @@ export function createComposioProvider(options: {
               : missing;
           for (let start = 0; start < hydrate.length; start += 20) {
             const batch = hydrate.slice(start, start + 20);
-            const operation = signal
+            operation = signal
               ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
               : AbortSignal.timeout(15_000);
             const response = await client.getClient().toolRouter.session.executeMeta(
@@ -657,9 +658,10 @@ export function createComposioProvider(options: {
           };
         } catch (error) {
           signal?.throwIfAborted();
-          const refusal = connectionRefusal(error, signal);
+          const activeSignal = operation ?? signal;
+          const refusal = connectionRefusal(error, activeSignal);
           if (refusal) throw refusal;
-          const failure = proxyRequestFailure(error, signal);
+          const failure = proxyRequestFailure(error, activeSignal);
           throw Object.assign(
             new Error(
               `The app tool schemas could not be loaded: ${error instanceof Error ? error.message : String(error)}`,

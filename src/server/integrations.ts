@@ -1776,6 +1776,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         () => !abortedBeforeDispatch,
       );
     } catch (error) {
+      if (error instanceof ScheduledAppReadError) throw error;
       const failed =
         error instanceof IntegrationError || error instanceof ScheduledAppReadError
           ? error

@@ -3189,6 +3189,13 @@ async function initializeApplication(
             return false;
           }
         };
+        const isComposioAction =
+          !isLocalFilesAction(action) &&
+          action !== 'CONNECTED_HTTP' &&
+          action !== 'CONNECTED_MCP_CALL' &&
+          action !== 'CONNECTED_CLI';
+        const composioPaused = () =>
+          isComposioAction && Boolean(adapters.integrations.connectionBackoff?.());
         const turnAlreadyCommitted = async () =>
           turnStreamedReply(turn.turnId) || (await turnStartedSideEffect(turn.turnId));
         const scheduledRunActed = () => turnStartedSideEffect(turn.turnId, false);
@@ -3214,7 +3221,7 @@ async function initializeApplication(
               interactiveFailure &&
               !interactiveFailure.coded &&
               !hasWorkspaceFiles(input) &&
-              !adapters.integrations.connectionBackoff?.() &&
+              !composioPaused() &&
               !(await turnAlreadyCommitted()) &&
               (await confirmReadRetryIsReadOnly(input, options.signal, true))
             ) {
@@ -3223,7 +3230,7 @@ async function initializeApplication(
               const fenceToken = runningTurnFence(turn.turnId);
               if (fenceToken === undefined) throw error;
               const verifyBeforeRetryDispatch = async () => {
-                if (adapters.integrations.connectionBackoff?.()) throw error;
+                if (composioPaused()) throw error;
                 await withTurnLock(
                   { turnId: turn.turnId, signal: options.signal, fenceToken },
                   async () => {
@@ -3251,12 +3258,12 @@ async function initializeApplication(
                 ? new ScheduledAppReadError(safeIntegrationFailure(error, 2_000), false)
                 : error;
             const unresolved = new ScheduledAppReadError(safeIntegrationFailure(error));
-            const paused = () => !failure.coded && adapters.integrations.connectionBackoff?.();
+            const paused = () => !failure.coded && composioPaused();
             if (
               paused() ||
               hasWorkspaceFiles(input) ||
               (await scheduledRunActed()) ||
-              !(await confirmReadRetryIsReadOnly(input, options.signal, false))
+              !(await confirmReadRetryIsReadOnly(input, options.signal, !failure.coded))
             )
               throw unresolved;
             await awaitScheduledReadRetry(

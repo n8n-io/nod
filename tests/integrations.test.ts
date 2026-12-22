@@ -13973,6 +13973,57 @@ test('a refused tool search or app request names the connection service reason a
   }
 });
 
+test('SEARCH_TOOLS schema hydration batch timeout marks error with reason timeout even with a turn signal', async (t) => {
+  const client = new Composio({
+    apiKey: 'fixture-key-never-live',
+    baseURL: 'https://proxy.fixture.invalid',
+    allowTracking: false,
+    disableVersionCheck: true,
+    fileUploadDirs: false,
+  });
+  t.mock.method(client.getClient().toolkits, 'list', async () => ({
+    items: [],
+    next_cursor: null,
+  }));
+  t.mock.method(client.sessions, 'create', async () => ({
+    sessionId: 'fixture-session',
+    search: async () => ({
+      success: true,
+      error: null,
+      toolSchemas: {
+        GMAIL_SYNTHETIC_0: {
+          toolSlug: 'GMAIL_SYNTHETIC_0',
+          toolkit: 'gmail',
+          hasFullSchema: false,
+          schemaRef: {
+            tool: 'COMPOSIO_GET_TOOL_SCHEMAS',
+            args: { toolSlugs: ['GMAIL_SYNTHETIC_0'] },
+          },
+        },
+      },
+      results: [],
+    }),
+  }));
+  const batchTimeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => batchTimeout.signal);
+  t.mock.method(client.getClient().toolRouter.session, 'executeMeta', async () => {
+    batchTimeout.abort(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+    throw new APIUserAbortError();
+  });
+  const provider = createComposioProvider({ proxy: composioProxyFixture(client) });
+  const session = await provider.createSession('fixture-owner', { gmail: ['owned-gmail-account'] });
+  const turn = new AbortController();
+  await assert.rejects(
+    session.search('Find messages', turn.signal),
+    (error: Error & { reason?: string }) => {
+      assert.equal(error.reason, 'timeout');
+      return true;
+    },
+  );
+});
+
 test(
   'a connection service wait skips background reads across apps, refuses writes and lets an owner read try once',
   { skip: !process.env.TEST_DATABASE_URL },
@@ -16212,6 +16263,29 @@ test(
       );
       assert.equal(f.executed.length, beforeExecutions);
       assert.equal(captured.filter((event) => event.event === 'service_used').length, beforeEvents);
+    });
+    await t.test('beforeDispatch ScheduledAppReadError is rethrown unchanged', async () => {
+      const beforeExecutions = f.executed.length;
+      const unresolved = new ScheduledAppReadError('Synthetic scheduled read unresolved.');
+      await assert.rejects(
+        f.service.executeApproved(
+          owner,
+          'GITHUB_LIST_REPOSITORIES',
+          prepared,
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            throw unresolved;
+          },
+        ),
+        (error: unknown) => {
+          assert.equal(error, unresolved);
+          assert.ok(error instanceof ScheduledAppReadError);
+          return true;
+        },
+      );
+      assert.equal(f.executed.length, beforeExecutions);
     });
     const execute = f.session.execute;
     for (const status of [400, 429, 503]) {

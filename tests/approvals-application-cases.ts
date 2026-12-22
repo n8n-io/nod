@@ -2682,9 +2682,11 @@ export const approvalCases = inParts(
         async (t) => {
           const schedule = await reminder({ prompt: 'Synthetic automatic parent' });
           const priorDelay = scheduledReadRetryDelay;
+          const priorToolSearch = toolSearch;
           scheduledReadRetryDelay = () => 30;
           appResult = { id: 'synthetic-draft', message: { id: 'synthetic-message' } };
           readOnlyActions.add('GMAIL_GET_DRAFT');
+          readOnlyActions.add('GMAIL_SCHEDULED_UNCACHED_READ');
           try {
             const started = await request('POST', `/api/schedules/${schedule.id}/run`, {
               requestId: randomUUID(),
@@ -2754,6 +2756,58 @@ export const approvalCases = inParts(
                 assert.equal(executedApps.length, before + 2);
               },
             );
+
+            await t.test(
+              'an uncoded app failure without a cached schema fails closed and does not retry',
+              async () => {
+                appRefusal = { status: 502 };
+                const before = executedApps.filter(
+                  (value) => value === 'GMAIL_SCHEDULED_UNCACHED_READ',
+                ).length;
+                const prompt = `Synthetic scheduled uncoded uncached ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_SCHEDULED_UNCACHED_READ',
+                  args: { draft_id: 'synthetic-draft' },
+                });
+                try {
+                  const turn = await enqueueTurn(prompt, {
+                    source: 'task',
+                    parentTurnId: parent,
+                    background: true,
+                  });
+                  await waitFor(turn, 'failed');
+                  await delay(100);
+                  assert.equal(
+                    executedApps.filter((value) => value === 'GMAIL_SCHEDULED_UNCACHED_READ')
+                      .length,
+                    before + 1,
+                  );
+                } finally {
+                  appRefusal = undefined;
+                }
+              },
+            );
+
+            toolSearch = {
+              GMAIL_GET_DRAFT: {
+                description: 'Read one Gmail draft by ID.',
+                inputSchema: { type: 'object', properties: { draft_id: { type: 'string' } } },
+              },
+            };
+            const primeScheduledPrompt = `Synthetic scheduled prime schema ${randomUUID()}`;
+            plans.set(primeScheduledPrompt, {
+              tool: 'apps',
+              action: 'SEARCH_TOOLS',
+              args: { query: 'GMAIL_GET_DRAFT' },
+            });
+            const primeScheduledTurn = await enqueueTurn(primeScheduledPrompt, {
+              source: 'task',
+              parentTurnId: parent,
+              background: true,
+            });
+            await waitFor(primeScheduledTurn, 'succeeded');
+            toolSearch = undefined;
 
             await t.test(
               'an app 429, 5xx or connection reset without a connection-service code retries once',
@@ -3037,6 +3091,7 @@ export const approvalCases = inParts(
             });
           } finally {
             scheduledReadRetryDelay = priorDelay;
+            toolSearch = priorToolSearch;
             appRefusal = undefined;
             appResult = undefined;
             readOnlyActions.clear();
