@@ -1206,9 +1206,14 @@ export function createPiAgent(options: {
                 ...convertToLlm(preparation.turnPrefixMessages),
               ];
               const actionLedger = buildActionLedger(preparation.previousSummary, ledgerMessages);
+              const previousSummaryFitsWindow =
+                !preparation.previousSummary ||
+                Math.ceil(preparation.previousSummary.length / 4) < selected.contextWindow;
               const effectivePreparation = {
                 ...preparation,
-                previousSummary: boundPreviousSummary(preparation.previousSummary),
+                previousSummary: previousSummaryFitsWindow
+                  ? boundPreviousSummary(preparation.previousSummary)
+                  : preparation.previousSummary,
               };
               const runCompact = (
                 targetModel: typeof selected,

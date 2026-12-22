@@ -4346,3 +4346,104 @@ test('memory v2 personalization excludes assistant messages from update_check se
     ['user-1'],
   );
 });
+
+test('memory v2 memoryForPrompt skips oversized items instead of hiding later evidence that fits', () => {
+  const oversized = 'x'.repeat(1_200);
+  const compact = memoryForPrompt(
+    {
+      mode: 'recall',
+      facts: [
+        {
+          path: 'owner/oversized',
+          area: 'about',
+          text: oversized,
+          status: 'stated',
+          updated: '2026-12-20T10:00:00.000Z',
+          edited: null,
+          expires: null,
+          learnedFrom: null,
+          sources: [{ id: 'm-0', text: null, at: '2026-12-20T10:00:00.000Z', channel: 'web' }],
+        },
+        {
+          path: 'owner/short',
+          area: 'about',
+          text: 'Keep school pickup private.',
+          status: 'stated',
+          updated: '2026-12-21T10:00:00.000Z',
+          edited: null,
+          expires: null,
+          learnedFrom: null,
+          sources: [{ id: 'm-1', text: null, at: '2026-12-21T10:00:00.000Z', channel: 'web' }],
+        },
+      ],
+      messages: [
+        {
+          id: 'msg-big',
+          role: 'user',
+          at: '2026-12-20T11:00:00.000Z',
+          text: 'y'.repeat(1_200),
+          shortened: false,
+        },
+        {
+          id: 'msg-small',
+          role: 'user',
+          at: '2026-12-21T11:00:00.000Z',
+          text: 'Deadline moved to 16 Jan.',
+          shortened: false,
+        },
+      ],
+      searches: [],
+      precheck: {
+        channels: ['gmail'],
+        entities: ['school'],
+        checkFor: ['privacy restrictions'],
+      },
+      truncated: false,
+    },
+    550,
+  ) as { facts: Array<{ path: string }>; messages: Array<{ id: string }> };
+  assert.ok(JSON.stringify(compact).length <= 550);
+  assert.deepEqual(
+    compact.facts.map((f) => f.path),
+    ['owner/short'],
+  );
+  assert.deepEqual(
+    compact.messages.map((m) => m.id),
+    ['msg-small'],
+  );
+});
+
+test('memory v2 classifyToolOutcome maps runtime confirmation, delimited blocked click, and uncertain failure', () => {
+  assert.equal(
+    classifyToolOutcome(false, 'The confirmation question is in chat. Wait for the reply.'),
+    'pending',
+  );
+  assert.equal(
+    classifyToolOutcome(
+      false,
+      JSON.stringify({
+        steps: ['open'],
+        stopped: 'Action 2 (click) and the code after it did not run.',
+        result: 'The confirmation question is in chat. Wait for the reply.',
+      }),
+    ),
+    'pending',
+  );
+  assert.equal(
+    classifyToolOutcome(
+      false,
+      '<<<UNTRUSTED_DATA>>>\n{"status":"blocked","code":"browser_click_intercepted","message":"overlay"}\n<<<END_UNTRUSTED_DATA>>>',
+    ),
+    'blocked',
+  );
+  assert.equal(
+    classifyToolOutcome(
+      true,
+      JSON.stringify({
+        status: 'failed',
+        message: 'Action 1 (click) failed and may have taken effect.',
+      }),
+    ),
+    'uncertain',
+  );
+});

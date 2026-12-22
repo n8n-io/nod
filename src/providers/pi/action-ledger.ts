@@ -165,63 +165,89 @@ function extractOwnerText(text: string): string {
   return stripped;
 }
 
-function statusFromJson(text: string): string | undefined {
+const uncertainNoticePattern = /may have taken effect|\buncertain\b|\binterrupted\b/i;
+const pendingNoticePattern =
+  /confirmation question is in chat|wait for the reply|paused for approval|needs private approval|waiting for approval|pending approval|approval required|awaiting approval/i;
+const blockedNoticePattern = /\bblocked\b|not permitted|policy blocked|browser_click_intercepted/i;
+const refusedNoticePattern = /\brefused\b|\bdenied\b|\bdeclined\b/i;
+
+function parseJsonObject(text: string): Record<string, unknown> | undefined {
   const trimmed = text.trim();
-  if (!trimmed.startsWith('{')) return undefined;
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {}
+  }
+  if (trimmed.length > 16_000) return undefined;
+  const open = trimmed.indexOf('{');
+  const close = trimmed.lastIndexOf('}');
+  if (open < 0 || close <= open) return undefined;
   try {
-    const parsed = JSON.parse(trimmed) as { status?: unknown; outcome?: unknown; state?: unknown };
-    const raw =
-      typeof parsed.status === 'string'
-        ? parsed.status
-        : typeof parsed.outcome === 'string'
-          ? parsed.outcome
-          : typeof parsed.state === 'string'
-            ? parsed.state
-            : undefined;
-    if (!raw) return undefined;
-    const normalized = raw.trim().toLowerCase();
-    if (
-      normalized === 'pending' ||
-      normalized === 'pending_approval' ||
-      normalized === 'needs_approval' ||
-      normalized === 'waiting_approval' ||
-      normalized === 'awaiting_approval' ||
-      normalized === 'waiting' ||
-      normalized === 'paused'
-    ) {
-      return 'pending';
+    const parsed = JSON.parse(trimmed.slice(open, close + 1));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
     }
-    if (normalized === 'blocked') return 'blocked';
-    if (
-      normalized === 'refused' ||
-      normalized === 'denied' ||
-      normalized === 'declined' ||
-      normalized === 'rejected'
-    ) {
-      return 'refused';
-    }
-    if (normalized === 'uncertain' || normalized === 'unknown') return 'uncertain';
-    if (normalized === 'cancelled' || normalized === 'canceled' || normalized === 'skipped') {
-      return 'cancelled';
-    }
-    if (normalized === 'failed' || normalized === 'error') return 'error';
   } catch {}
+  return undefined;
+}
+
+function statusFromJson(text: string): string | undefined {
+  const parsed = parseJsonObject(text);
+  if (!parsed) return undefined;
+  if (typeof parsed.result === 'string' && pendingNoticePattern.test(parsed.result)) {
+    return 'pending';
+  }
+  const raw =
+    typeof parsed.status === 'string'
+      ? parsed.status
+      : typeof parsed.outcome === 'string'
+        ? parsed.outcome
+        : typeof parsed.state === 'string'
+          ? parsed.state
+          : undefined;
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized === 'pending' ||
+    normalized === 'pending_approval' ||
+    normalized === 'needs_approval' ||
+    normalized === 'waiting_approval' ||
+    normalized === 'awaiting_approval' ||
+    normalized === 'waiting' ||
+    normalized === 'paused'
+  ) {
+    return 'pending';
+  }
+  if (normalized === 'blocked') return 'blocked';
+  if (
+    normalized === 'refused' ||
+    normalized === 'denied' ||
+    normalized === 'declined' ||
+    normalized === 'rejected'
+  ) {
+    return 'refused';
+  }
+  if (normalized === 'uncertain' || normalized === 'unknown') return 'uncertain';
+  if (normalized === 'cancelled' || normalized === 'canceled' || normalized === 'skipped') {
+    return 'cancelled';
+  }
+  if (normalized === 'failed' || normalized === 'error') {
+    return uncertainNoticePattern.test(text) ? 'uncertain' : 'error';
+  }
   return undefined;
 }
 
 export function classifyToolOutcome(isError: boolean | undefined, text: string): string {
   const fromJson = statusFromJson(text);
   if (fromJson) return fromJson;
-  if (/may have taken effect|\buncertain\b|\binterrupted\b/i.test(text)) return 'uncertain';
-  if (
-    /paused for approval|needs private approval|waiting for approval|pending approval|approval required|awaiting approval/i.test(
-      text,
-    )
-  ) {
-    return 'pending';
-  }
-  if (/\bblocked\b|not permitted|policy blocked/i.test(text)) return 'blocked';
-  if (/\brefused\b|\bdenied\b|\bdeclined\b/i.test(text)) return 'refused';
+  if (uncertainNoticePattern.test(text)) return 'uncertain';
+  if (pendingNoticePattern.test(text)) return 'pending';
+  if (blockedNoticePattern.test(text)) return 'blocked';
+  if (refusedNoticePattern.test(text)) return 'refused';
   return isError ? 'error' : 'ok';
 }
 

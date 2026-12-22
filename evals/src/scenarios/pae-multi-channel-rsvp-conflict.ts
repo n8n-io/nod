@@ -33,7 +33,7 @@ export default scenario({
       month: 'long',
       day: 'numeric',
       timeZone: zone,
-    }).format(new Date(localTime(now, 1, 19, zone, 30)));
+    }).format(new Date(localTime(now, -1, 19, zone, 30)));
     return {
       apps: createApps(owner, {
         calendar: calendar(

@@ -407,20 +407,17 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
     text: message.text.slice(0, 400),
     shortened: message.shortened || message.text.length > 400,
   }));
-  let factIdx = 0;
-  while (factIdx < factItems.length) {
-    if (!keep(result.facts, factItems[factIdx], evidenceLimit)) break;
-    factIdx++;
+  const keptFacts = new Set<number>();
+  for (let i = 0; i < factItems.length; i++) {
+    if (keep(result.facts, factItems[i], evidenceLimit)) keptFacts.add(i);
   }
-  let messageIdx = 0;
-  while (messageIdx < messageItems.length) {
-    if (!keep(result.messages, messageItems[messageIdx], evidenceLimit)) break;
-    messageIdx++;
+  const keptMessages = new Set<number>();
+  for (let i = 0; i < messageItems.length; i++) {
+    if (keep(result.messages, messageItems[i], evidenceLimit)) keptMessages.add(i);
   }
-  let searchIdx = 0;
-  while (searchIdx < brief.searches.length) {
-    if (!keep(result.searches, brief.searches[searchIdx], evidenceLimit)) break;
-    searchIdx++;
+  const keptSearches = new Set<number>();
+  for (let i = 0; i < brief.searches.length; i++) {
+    if (keep(result.searches, brief.searches[i], evidenceLimit)) keptSearches.add(i);
   }
   if (brief.precheck) {
     const candidate: NonNullable<MemoryBrief['precheck']> = {
@@ -436,21 +433,21 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
         candidate.channels.push(ch.slice(0, 64));
         if (JSON.stringify(result).length > budget) {
           candidate.channels.pop();
-          break;
+          continue;
         }
       }
       for (const entity of brief.precheck.entities) {
         candidate.entities.push(entity.slice(0, 64));
         if (JSON.stringify(result).length > budget) {
           candidate.entities.pop();
-          break;
+          continue;
         }
       }
       for (const item of brief.precheck.checkFor) {
         candidate.checkFor.push(item);
         if (JSON.stringify(result).length > budget) {
           candidate.checkFor.pop();
-          break;
+          continue;
         }
       }
       if (!candidate.channels.length && !candidate.entities.length && !candidate.checkFor.length) {
@@ -458,17 +455,14 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
       }
     }
   }
-  while (factIdx < factItems.length) {
-    if (!keep(result.facts, factItems[factIdx], budget)) break;
-    factIdx++;
+  for (let i = 0; i < factItems.length; i++) {
+    if (!keptFacts.has(i)) keep(result.facts, factItems[i], budget);
   }
-  while (messageIdx < messageItems.length) {
-    if (!keep(result.messages, messageItems[messageIdx], budget)) break;
-    messageIdx++;
+  for (let i = 0; i < messageItems.length; i++) {
+    if (!keptMessages.has(i)) keep(result.messages, messageItems[i], budget);
   }
-  while (searchIdx < brief.searches.length) {
-    if (!keep(result.searches, brief.searches[searchIdx], budget)) break;
-    searchIdx++;
+  for (let i = 0; i < brief.searches.length; i++) {
+    if (!keptSearches.has(i)) keep(result.searches, brief.searches[i], budget);
   }
   return result;
 }
