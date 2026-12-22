@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
-import { ChevronRight, CreditCard, Globe, Import, KeyRound, Plus } from '../ui/icons';
+import { ChevronRight, CreditCard, Globe, Import, Plus, Vault as VaultIcon } from '../ui/icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
 import { usePhone } from '../hooks/use-phone';
@@ -12,7 +12,7 @@ import { VaultCardPayments } from '../components/vault-card';
 import { VaultImportDialog } from '../components/vault-import-dialog';
 import { originLabel } from '../lib/vault-name';
 import { clsx as cn } from 'clsx';
-import { Loading, Notice, SearchField } from '../ui/ui';
+import { Loading, Notice, SearchField, Toggle, ToggleGroup } from '../ui/ui';
 import './usage.css';
 import '../components/vault-details.css';
 
@@ -43,6 +43,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const phone = usePhone();
   const [request] = useState(requested);
   const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<VaultListEntry['kind'] | null>(null);
   const [menu, setMenu] = useState(false);
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<'login' | 'card' | null>(request.add);
@@ -87,10 +88,13 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const search = deferredQuery.trim().toLowerCase();
   const visible = useMemo(
     () =>
-      search
-        ? indexed.filter((entry) => entry.haystack.includes(search)).map((entry) => entry.item)
-        : indexed.map((entry) => entry.item),
-    [indexed, search],
+      indexed
+        .filter(
+          (entry) =>
+            (!kind || entry.item.kind === kind) && (!search || entry.haystack.includes(search)),
+        )
+        .map((entry) => entry.item),
+    [indexed, search, kind],
   );
   const selected =
     items.find((item) => item.id === selectedId) ??
@@ -305,42 +309,9 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
       {loadError && <Notice>{loadError}</Notice>}
       <div className="vault-layout">
         {!pageMode && empty && (
-          <div className="statement vault-start">
-            <p className="statement-summary">
-              Nod has <b>no logins</b> and <b>no cards</b> yet.
-            </p>
-            <div className="vault-doors">
-              {[
-                {
-                  icon: Import,
-                  label: 'Import passwords',
-                  detail: 'From Chrome, 1Password or another manager',
-                  run: () => setImporting(true),
-                },
-                {
-                  icon: KeyRound,
-                  label: 'Add a login',
-                  detail: 'Nod signs in when a task needs it',
-                  run: () => start('login'),
-                },
-                {
-                  icon: CreditCard,
-                  label: 'Add a card',
-                  detail: 'You approve each payment with its security code',
-                  run: () => start('card'),
-                },
-              ].map(({ icon: Icon, label, detail, run }) => (
-                <button key={label} type="button" className="vault-door" onClick={run}>
-                  <span className="vault-door-icon" aria-hidden="true">
-                    <Icon size={20} />
-                  </span>
-                  <span className="vault-door-text">
-                    <strong>{label}</strong>
-                    <span>{detail}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
+          <div className="vault-empty">
+            <VaultIcon size={32} aria-hidden="true" />
+            <p>No logins or cards yet. Add one so Nod can sign in or pay when a task needs it.</p>
           </div>
         )}
         {!pageMode && !empty && (
@@ -353,13 +324,38 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               aria-label="Search logins and cards"
               onChange={(event) => setQuery(event.target.value)}
             />
+            <ToggleGroup
+              className="filter-chips vault-kinds"
+              aria-label="Show one type"
+              value={[kind ?? 'all']}
+              onValueChange={([value]) => {
+                if (value) setKind(value === 'all' ? null : (value as VaultListEntry['kind']));
+              }}
+            >
+              <Toggle value="all" className="filter-chip">
+                All
+              </Toggle>
+              <span className="filter-chips-divider" aria-hidden="true" />
+              <Toggle value="login" className="filter-chip">
+                Logins
+              </Toggle>
+              <Toggle value="card" className="filter-chip">
+                Payments
+              </Toggle>
+            </ToggleGroup>
             {!entries ? (
               loading && <Loading label="Opening logins and cards…" />
             ) : visible.length ? (
               <div className="vault-items">{visible.map(row)}</div>
             ) : (
               items.length > 0 && (
-                <p className="vault-no-results">No items match “{query.trim()}”.</p>
+                <p className="vault-no-results">
+                  {search
+                    ? `No items match “${query.trim()}”.`
+                    : kind === 'card'
+                      ? 'No payment cards yet.'
+                      : 'No logins yet.'}
+                </p>
               )
             )}
           </div>
