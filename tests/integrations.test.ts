@@ -49,6 +49,7 @@ import {
   IntegrationConnectionError,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
+  ScheduledAppReadError,
   awaitScheduledReadRetry,
   randomScheduledReadRetryDelayMs,
   scheduledReadRetryDelayMaxMs,
@@ -61,6 +62,7 @@ import {
 import { createComposioProvider } from '../src/providers/composio/integrations.ts';
 import { createComposioProxy } from '../src/providers/composio/proxy.ts';
 import { logFailure, withFailureLog } from '../src/server/failure-log.ts';
+import { serviceFailureReason } from '../src/server/analytics-connections.ts';
 import { serviceEnvironment } from '../src/providers/process.ts';
 import { createIntegrationIdentityCheckpoint } from '../src/server/integration-identity.ts';
 import { createIntegrationBrowser } from '../src/server/integration-browser.ts';
@@ -13245,12 +13247,22 @@ test('Composio failure envelopes reject with the provider error', async (t) => {
         error: null,
         resultType: 'completed',
       },
-      undefined,
+      401,
     ],
     [
       'GMAIL_FETCH_EMAILS',
       {
         data: { successful: false, code: 500, error: 'Internal vendor error' },
+        error: null,
+        resultType: 'completed',
+      },
+      500,
+    ],
+    ['GMAIL_FETCH_EMAILS', { data: {}, error: 'HTTP 502: Bad gateway', resultType: 'failed' }, 502],
+    [
+      'GMAIL_FETCH_EMAILS',
+      {
+        data: { successful: false, code: 1001, error: 'Synthetic vendor code' },
         error: null,
         resultType: 'completed',
       },
@@ -13265,6 +13277,24 @@ test('Composio failure envelopes reject with the provider error', async (t) => {
         return true;
       },
     );
+  }
+  for (const [code, reason] of [
+    [401, 'authentication'],
+    [403, 'permission'],
+    [404, 'invalid_request'],
+    [429, 'rate_limited'],
+    [500, 'unavailable'],
+    [502, 'unavailable'],
+  ] as const) {
+    result = {
+      data: { successful: false, error: { code, message: 'Synthetic app failure' } },
+      error: null,
+      resultType: 'completed',
+    };
+    await assert.rejects(session.execute('GMAIL_FETCH_EMAILS', {}, 'fixture-account'), (error) => {
+      assert.equal(serviceFailureReason(error), reason);
+      return true;
+    });
   }
   for (const failure of [
     { error: 'HTTP 403: Permission denied.', data: {} },
@@ -13925,6 +13955,73 @@ test('a refused tool search or app request names the connection service reason a
       );
       return true;
     });
+  for (const [cause, expectedReason] of [
+    [new APIConnectionError({ message: 'synthetic reset' }), 'unavailable'],
+    [new APIConnectionTimeoutError(), 'timeout'],
+  ] as const) {
+    service.reply(() => {
+      throw cause;
+    });
+    for (const request of [
+      () => session.search('GMAIL_FETCH_EMAILS'),
+      () => session.execute('GMAIL_FETCH_EMAILS', {}, 'ca_fixture_wait'),
+    ])
+      await assert.rejects(request(), (error: Error & { reason?: string }) => {
+        assert.equal(error.reason, expectedReason);
+        return true;
+      });
+  }
+});
+
+test('SEARCH_TOOLS schema hydration batch timeout marks error with reason timeout even with a turn signal', async (t) => {
+  const client = new Composio({
+    apiKey: 'fixture-key-never-live',
+    baseURL: 'https://proxy.fixture.invalid',
+    allowTracking: false,
+    disableVersionCheck: true,
+    fileUploadDirs: false,
+  });
+  t.mock.method(client.getClient().toolkits, 'list', async () => ({
+    items: [],
+    next_cursor: null,
+  }));
+  t.mock.method(client.sessions, 'create', async () => ({
+    sessionId: 'fixture-session',
+    search: async () => ({
+      success: true,
+      error: null,
+      toolSchemas: {
+        GMAIL_SYNTHETIC_0: {
+          toolSlug: 'GMAIL_SYNTHETIC_0',
+          toolkit: 'gmail',
+          hasFullSchema: false,
+          schemaRef: {
+            tool: 'COMPOSIO_GET_TOOL_SCHEMAS',
+            args: { toolSlugs: ['GMAIL_SYNTHETIC_0'] },
+          },
+        },
+      },
+      results: [],
+    }),
+  }));
+  const batchTimeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => batchTimeout.signal);
+  t.mock.method(client.getClient().toolRouter.session, 'executeMeta', async () => {
+    batchTimeout.abort(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+    throw new APIUserAbortError();
+  });
+  const provider = createComposioProvider({ proxy: composioProxyFixture(client) });
+  const session = await provider.createSession('fixture-owner', { gmail: ['owned-gmail-account'] });
+  const turn = new AbortController();
+  await assert.rejects(
+    session.search('Find messages', turn.signal),
+    (error: Error & { reason?: string }) => {
+      assert.equal(error.reason, 'timeout');
+      return true;
+    },
+  );
 });
 
 test(
@@ -16141,9 +16238,103 @@ test(
           return true;
         },
       );
+      const refused = new ScheduledAppReadError(
+        'The connection service refused the scheduled read.',
+      );
+      await assert.rejects(
+        f.service.executeApproved(
+          owner,
+          'GITHUB_LIST_REPOSITORIES',
+          prepared,
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            throw refused;
+          },
+        ),
+        (error: unknown) => {
+          assert.equal(error, refused);
+          assert.equal(error instanceof ScheduledAppReadError, true);
+          assert.equal((error as ScheduledAppReadError).refused, true);
+          assert.equal((error as { notRun?: boolean }).notRun, true);
+          return true;
+        },
+      );
       assert.equal(f.executed.length, beforeExecutions);
       assert.equal(captured.filter((event) => event.event === 'service_used').length, beforeEvents);
     });
+    await t.test('beforeDispatch ScheduledAppReadError is rethrown unchanged', async () => {
+      const beforeExecutions = f.executed.length;
+      const unresolved = new ScheduledAppReadError('Synthetic scheduled read unresolved.');
+      await assert.rejects(
+        f.service.executeApproved(
+          owner,
+          'GITHUB_LIST_REPOSITORIES',
+          prepared,
+          undefined,
+          undefined,
+          undefined,
+          async () => {
+            throw unresolved;
+          },
+        ),
+        (error: unknown) => {
+          assert.equal(error, unresolved);
+          assert.ok(error instanceof ScheduledAppReadError);
+          return true;
+        },
+      );
+      assert.equal(f.executed.length, beforeExecutions);
+    });
+    await t.test(
+      'scheduled SEARCH_TOOLS retry calls beforeDispatch and stops without calling session.search when a Composio pause starts',
+      async () => {
+        const originalCreateSession = f.provider.createSession;
+        const originalSearch = f.session.search;
+        let paused = false;
+        let searchCalls = 0;
+        const unresolved = new ScheduledAppReadError(
+          'The connection service paused before the scheduled search retry.',
+        );
+        f.provider.createSession = async (...args) => {
+          const session = await originalCreateSession(...args);
+          paused = true;
+          return session;
+        };
+        f.session.search = async (...args) => {
+          searchCalls++;
+          return originalSearch(...args);
+        };
+        try {
+          await assert.rejects(
+            f.service.execute(
+              owner,
+              'SEARCH_TOOLS',
+              { query: 'GITHUB_LIST_REPOSITORIES' },
+              undefined,
+              undefined,
+              undefined,
+              'read',
+              false,
+              async () => {
+                if (paused) throw unresolved;
+              },
+            ),
+            (error: unknown) => {
+              assert.equal(error, unresolved);
+              assert.ok(error instanceof ScheduledAppReadError);
+              assert.equal((error as { notRun?: boolean }).notRun, true);
+              return true;
+            },
+          );
+          assert.equal(searchCalls, 0);
+        } finally {
+          f.provider.createSession = originalCreateSession;
+          f.session.search = originalSearch;
+        }
+      },
+    );
     const execute = f.session.execute;
     for (const status of [400, 429, 503]) {
       f.session.execute = async () => {

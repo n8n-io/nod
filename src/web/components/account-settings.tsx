@@ -15,6 +15,7 @@ import { Switch } from '../ui/check-controls';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
 import { DataSharing } from './data-sharing';
 import { SettingRow } from '../ui/setting-row';
+import Select, { type SelectOption } from '../ui/select';
 import { LocalFilesSettings } from './local-files-settings';
 import { ChromeBrowserSettings } from './chrome-browser-settings';
 import { ComputerUseSettings } from './computer-use-settings';
@@ -33,6 +34,7 @@ import {
 import { guardNavigation, navigate } from '../lib/navigation';
 import { SettingsNav } from './settings-nav';
 import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
+import type { ToolOutputRetentionDays } from '../../shared/account';
 import { errorMessage } from '../lib/api';
 
 import { isSettingsPage, settingsSections } from '../lib/settings-sections';
@@ -42,6 +44,13 @@ import '../pages/usage.css';
 
 const Usage = lazy(() => import('../pages/usage').then((m) => ({ default: m.Usage })));
 const Vault = lazy(() => import('../pages/vault').then((m) => ({ default: m.Vault })));
+
+const toolOutputRetentionChoices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
+  { value: '0', label: 'Never' },
+  { value: '7', label: '7 days' },
+  { value: '30', label: '30 days' },
+  { value: '90', label: '90 days' },
+];
 
 export function AccountSettings({
   account,
@@ -454,6 +463,27 @@ export function AccountSettings({
                     </section>
                   )}
                   <LocalFilesSettings />
+                  <section className="account-region">
+                    <SettingRow
+                      label="Saved tool outputs"
+                      description="Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
+                    >
+                      <Select
+                        options={toolOutputRetentionChoices}
+                        value={`${account.toolOutputRetentionDays ?? 0}`}
+                        disabled={account.saving}
+                        aria-label="Saved tool outputs"
+                        onValueChange={(value) => {
+                          setPrivacyError('');
+                          void account
+                            .onToolOutputRetention?.(Number(value) as ToolOutputRetentionDays)
+                            .catch((cause) => {
+                              if (active.current) setPrivacyError(errorMessage(cause));
+                            });
+                        }}
+                      />
+                    </SettingRow>
+                  </section>
                   {desktopRuntimeAvailable() && (
                     <section className="account-region">
                       <SettingRow

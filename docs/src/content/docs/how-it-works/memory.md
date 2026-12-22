@@ -46,7 +46,7 @@ flowchart TD
 - An **area** lists its entries.
 - An **entry** shows its full text, status, source messages and evidence count. Pi receives only the saved support quote, not the whole source message. An older note without a saved quote keeps its source reference. Settings → Memory offers a link only when the server verifies that the source belongs to the owner’s active conversation. Historical sources keep their saved support quote or available message excerpt. Missing sources remain unavailable; message lookup is never widened to make a link work.
 
-`memory_find` matches words in the slug, abstract and text. This direct tool uses no model or embeddings. Before an owner request, Nod also uses the memory model to select relevant facts and expand search terms.
+`memory_find` matches words in the slug, abstract and text. This direct tool uses no model or embeddings. Before an owner request, Nod also runs a deterministic zero-LLM recall pass to rank relevant notes, search conversation history, and flag cross-channel checks.
 
 ### Earlier conversation
 
@@ -66,13 +66,13 @@ flowchart TD
   rank --> answer[Pi answers, streaming as it writes]:::go
 ```
 
-The memory model selects existing notes. It can connect an indirect question to a preference or possession. It expands search terms with related concepts and source names, then ranks the returned messages. The server accepts only note paths and message IDs from the supplied records. Model-written facts do not enter this evidence packet or memory. When the memory model fails a request and you have [backup models](/connect/models/#backup-models), this selection moves to the next one.
-
-For this selection, Nod sends at most 4,000 characters of the current request and 1,200 characters from each of up to six recent owner messages to the memory model. Long messages keep their beginning and end with an omission marker between them. Full messages remain available through conversation search when the task needs their contents.
+Nod compiles a deterministic recall plan with no model calls. It extracts entities, IDs, dates and keywords from the current request and recent owner messages, scores existing notes (boosting confirmed entries and restriction or correction notes), and runs parallel relevance and newest-first update-check queries against conversation history using reciprocal rank fusion. Every recalled message carries its `occurredAt` timestamp, and messages surfaced by the recency pass are marked `updateCheck`. When a request touches people, dates, IDs or external actions across multiple connected personal channels, the packet also includes a read-only cross-channel `precheck` hint so Pi checks connected sources for newer updates or privacy, custody and do-not-share restrictions before proposing an external write.
 
 The full note index stays available. The selected evidence appears next to the current request, with sources and dates. A note marked **Not sure** can still have an exact source. That label records repetition; it does not prove the note is false.
 
-For totals and comparisons, Nod can select up to 100 facts. Other requests use up to 12 selected facts. Automatic retrieval follows up to five pages per search. It uses up to five searches and keeps at most 100 messages. A history excerpt has at most 1,200 characters. A saved support quote has at most 400 characters. Each model input is bounded at 256,000 characters. The packet marks omitted records when retrieval reaches its limit. A shortened message remains marked so Pi can read the full source. Ranking can select fewer records. Pi receives a smaller packet when its model has a small context window. A shortened packet keeps source references and requires further reads for complete evidence.
+For totals and comparisons, Nod can select up to 100 facts and 100 messages (following a second page of results when needed). Other requests use up to 12 selected facts and 30 messages. A history excerpt has at most 1,200 characters. A saved support quote has at most 400 characters. The packet marks omitted records when retrieval reaches its limit. A shortened message remains marked so Pi can read the full source. Pi receives a smaller packet when its model has a small context window. A shortened packet keeps source references and requires further reads for complete evidence.
+
+During long-session compaction, Nod builds a deterministic `<action-ledger>` block (capped at 4 KiB, with secrets and host paths scrubbed) that preserves exact IDs, amounts, dates, contacts, restrictions and tool outcomes across compactions alongside a bounded prose summary tail (capped at 16 KiB).
 
 On a resumed conversation turn, Nod skips unchanged facts and messages it already sent in that session and notes how many it left out. If a selected fact or message has changed since Nod last sent it, Nod sends it again. This includes a change back to a previous value. If the full message is in recent chat, Nod compares the full text. A search that finds another excerpt from that same message does not add the source again. Without the full message, Nod sends a new excerpt if it differs from the last one. Items cut by the 32,000-character packet budget stay queued for a later turn. Scheduled, proactive, and other automatic turns always carry the full packet and clear the session record, and compaction, a new session (such as after `/clear`) or a server restart resets it too.
 
@@ -84,11 +84,7 @@ Counts need all relevant searches, event dates, duplicate removal and the reques
 `complete` covers one search's matches, not every real event or change. Partial or unknown coverage cannot establish an exhaustive total or that nothing exists or changed outside the searched scope.
 :::
 
-Selection uses up to two model calls with a shared one-second deadline. When that deadline expires, Nod uses word matches and any evidence already found. These calls count in **Usage** and the session's spending check-in. Stop ends waiting at once, including when a provider ignores cancellation. A new owner message during the turn clears the old selection.
-
-:::caution[Model limits]
-Selection can make mistakes. If a call fails or returns invalid data, Nod keeps its word-search fallback.
-:::
+Recall uses zero model calls, adds no model cost to **Usage** or the session's spending check-in, and honors cancellation immediately when the owner stops a turn or sends a new message.
 
 ## How the model saves memory
 

@@ -39,7 +39,7 @@ import {
 } from '../ports/agent.ts';
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
-import { ScheduledAppReadError } from '../ports/integrations.ts';
+import { integrationResultSucceeded, ScheduledAppReadError } from '../ports/integrations.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
   compactHistory,
@@ -491,7 +491,11 @@ export function createAgentRuntime(dependencies: {
     let modelFailure: ModelFailure | undefined;
     let modelIncomplete: 'output' | 'context' | undefined;
     let scheduledReadFailure: string | undefined;
-    let fallbackSucceeded = false;
+    let appReadFailure: string | undefined;
+    let appReadSucceeded = false;
+    const scheduleBlocked = () =>
+      scheduledReadFailure ?? (appReadSucceeded ? undefined : appReadFailure);
+    let otherToolSucceeded = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
     let completed = false;
@@ -577,6 +581,8 @@ export function createAgentRuntime(dependencies: {
     let scheduleObserved = false;
     let screened = false;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
+    const isPlaceholder = (value: string) =>
+      Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
     const isQuietNudgeReply = (value: string) => {
       if (isQuietReply(value)) return true;
       const trimmed = value.trim();
@@ -618,6 +624,8 @@ export function createAgentRuntime(dependencies: {
       const visual = presentation ? JSON.stringify(presentation) : '';
       const outcome: ReplyDelivery['presentation'] = presentation ? 'original' : 'none';
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
+      if (trimmed && !visual && isPlaceholder(trimmed))
+        return { delivered: false, presentation: outcome, withheld: true };
       if (
         (!trimmed && !visual) ||
         (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
@@ -926,16 +934,13 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
-          if (
-            reply?.scheduleCompleted &&
-            (!scheduledReadFailure || !fallbackSucceeded || reply.intent !== 'final')
-          )
+          if (reply?.scheduleCompleted && (!otherToolSucceeded || reply.intent !== 'final'))
             throw new Error(
-              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a connection service refusal.',
+              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a failed app read.',
             );
-          if (scheduledReadFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
+          if (scheduleBlocked() && reply?.intent === 'final' && !reply.scheduleCompleted)
             throw new Error(
-              'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
+              'A failed app read blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
             );
           const runNested = () => untilAborted(nestedCalls.run(nested, execute), signal);
           const output =
@@ -943,15 +948,14 @@ export function createAgentRuntime(dependencies: {
               ? await context.holdProgress(runNested)
               : await runNested();
           signal.throwIfAborted();
-          if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
+          if (name !== 'send_message') otherToolSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
-          if (
-            reply?.intent === 'final' &&
-            (output as ReplyDelivery).delivered &&
-            revision === requestRevision
-          ) {
-            finalDelivered = true;
-            scheduleCompleted = reply.scheduleCompleted === true;
+          if (reply?.intent === 'final' && revision === requestRevision) {
+            if ((output as ReplyDelivery).delivered) {
+              finalDelivered = true;
+              scheduleCompleted = reply.scheduleCompleted === true;
+            } else if ((output as ReplyDelivery).withheld && reply.scheduleCompleted === true)
+              scheduleCompleted = true;
           }
           const taskAction =
             name === 'task' ? (params as { action?: unknown } | null)?.action : undefined;
@@ -962,7 +966,12 @@ export function createAgentRuntime(dependencies: {
             taskAction === 'update'
           )
             taskRecorded = true;
-          if (name === 'send_message' || name === 'create_audio') reported = true;
+          if (
+            (name === 'send_message' && !(output as ReplyDelivery).withheld) ||
+            name === 'create_audio'
+          )
+            reported = true;
+          if (name === 'send_message' && (output as ReplyDelivery).withheld) lastNote = '';
           if (taskAction === 'start' || taskAction === 'reply') {
             if (taskAction === 'reply' || !context.scheduledRun) reported = true;
             taskStartRevision = revision;
@@ -1073,10 +1082,20 @@ export function createAgentRuntime(dependencies: {
             error: failure,
             ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
-          if (!signal.aborted && error instanceof ScheduledAppReadError) {
-            scheduledReadFailure ??= failure;
+          if (
+            !signal.aborted &&
+            error instanceof ScheduledAppReadError &&
+            (error.refused || context.scheduledRun)
+          ) {
+            if (error.refused) {
+              scheduledReadFailure = failure;
+              otherToolSucceeded = false;
+              scheduleCompleted = false;
+            } else {
+              appReadFailure ??= failure;
+            }
             throw new Error(
-              `${failure}\nContinue with any available fallback. If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this refusal still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
+              `${failure}\n${error.refused ? 'Continue with any available fallback.' : 'Correct the call or read another source; the run fails only if no app read succeeds.'} If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this failure still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
             );
           }
           if (
@@ -1370,25 +1389,32 @@ export function createAgentRuntime(dependencies: {
                 requestPayment: (input: unknown) => context.requestPayment!(input, ownerGate()),
               }
             : {}),
-          integration: (
+          integration: async (
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
             admit?: (asks: boolean, read?: boolean) => Promise<void>,
           ) => {
             const gate = admissions.getStore()?.admit;
-            return context.integration(
+            let ranAsRead = false;
+            let reportedReadResult: boolean | undefined;
+            const result = await context.integration(
               action,
               args,
               callSignal,
-              admit
-                ? async (asks: boolean, read?: boolean) => {
-                    await admit(asks, read);
-                    await gate?.(asks, read);
-                  }
-                : gate,
+              async (asks: boolean, read?: boolean) => {
+                if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
+                await admit?.(asks, read);
+                await gate?.(asks, read);
+              },
               nestedCalls.getStore(),
+              (succeeded: boolean) => {
+                reportedReadResult = succeeded;
+              },
             );
+            if (ranAsRead && (reportedReadResult ?? integrationResultSucceeded(action, result)))
+              appReadSucceeded = true;
+            return result;
           },
           manage: async (action: string, args: Record<string, unknown>) => {
             const result = await context.manage(action, args, admissions.getStore()?.admit);
@@ -2031,14 +2057,14 @@ export function createAgentRuntime(dependencies: {
       ) {
         const undelivered = stripToolMarkup(finalText);
         const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
-        if (!quietEnding && (undelivered || (!taskRecorded && !scheduledReadFailure))) {
+        if (!quietEnding && (undelivered || (!taskRecorded && !scheduleBlocked()))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools. Do not repeat any action you already took in this run.',
+                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.',
               ),
               [],
               undefined,
@@ -2057,8 +2083,15 @@ export function createAgentRuntime(dependencies: {
             modelIncomplete = undefined;
             contextExhausted = false;
           }
-          if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            const text = (nudgeSucceeded && stripToolMarkup(finalText)) || undelivered;
+          if (
+            status === 'succeeded' &&
+            !stopped &&
+            !reported &&
+            !scheduleObserved &&
+            !scheduleBlocked()
+          ) {
+            const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
+            const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
             const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
             if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
               silentSchedule = !taskRecorded;
@@ -2103,7 +2136,11 @@ export function createAgentRuntime(dependencies: {
       )
         await deliverReply(lastNote);
       const result =
-        context.taskContext && finalText && !finalDelivered && finalText !== lastReply
+        context.taskContext &&
+        finalText &&
+        !finalDelivered &&
+        finalText !== lastReply &&
+        !isPlaceholder(finalText)
           ? finalText
           : undefined;
       const spokenReply = result || lastReply;
@@ -2115,8 +2152,13 @@ export function createAgentRuntime(dependencies: {
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
-      if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure, failure: 'connection_service' };
+      const blocked = scheduleBlocked();
+      if (status === 'succeeded' && blocked && !scheduleCompleted)
+        return {
+          status: 'failed',
+          error: blocked,
+          failure: scheduledReadFailure ? 'connection_service' : 'unknown',
+        };
       if (status === 'succeeded' && silentSchedule)
         return {
           status: 'failed',
@@ -2126,7 +2168,8 @@ export function createAgentRuntime(dependencies: {
           failure: 'no_message',
           ...(nudgeError !== undefined ? { cause: nudgeError } : {}),
         };
-      if (!compactedDuringTurn) preparedMemory?.commit();
+      if (compactedDuringTurn) forgetSentMemory(sessionId, sentMemory);
+      else preparedMemory?.commit();
       return {
         status,
         ...(result ? { result } : {}),
