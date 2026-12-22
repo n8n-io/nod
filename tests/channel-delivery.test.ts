@@ -5318,3 +5318,81 @@ test(
     }
   },
 );
+
+test(
+  'clearing chat before pending scheduled delivery suppresses notices in the new thread for both blocked and web-routed runs',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { pool, threadId, posts, receive, create, schedulesFor, run, notices } =
+      await scheduledRunFixture(t);
+    const channels = await create();
+    try {
+      receive('111', 'owner-wrote', 'private-chat-11125', 'Synthetic request');
+      await channels.drain();
+      const routed = await schedulesFor(channels.ownerChannel, channels.paired);
+      const blockedRun = await run(
+        routed,
+        'Synthetic cleared Telegram brief',
+        'Synthetic cleared Telegram result',
+      );
+      const midSendRun = await run(
+        routed,
+        'Synthetic mid-send cleared Telegram brief',
+        'Synthetic mid-send cleared Telegram result',
+      );
+      const midSendMessageId = (
+        await pool.query<{ id: string }>(
+          "SELECT id FROM messages WHERE turn_id=$1 AND role='assistant'",
+          [midSendRun.turnId],
+        )
+      ).rows[0]!.id;
+      const sourceId = (
+        await pool.query<{ source_id: string }>('SELECT source_id FROM channel_inbox LIMIT 1')
+      ).rows[0]!.source_id;
+      await pool.query(
+        "INSERT INTO channel_outbox(message_id,source_id,state,reason) VALUES($1,$2,'blocked','thread_changed')",
+        [midSendMessageId, sourceId],
+      );
+      const webRun = await run(
+        await schedulesFor(async () => 'web', channels.paired),
+        'Synthetic cleared web brief',
+        'Synthetic cleared web result',
+      );
+      const newThreadId = randomUUID();
+      await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [threadId]);
+      await pool.query(
+        "INSERT INTO threads(id,owner_id,created_at) VALUES($1,'local-development',now())",
+        [newThreadId],
+      );
+      await channels.drain();
+      assert.deepEqual(posts, []);
+      assert.deepEqual(await notices(), []);
+      assert.deepEqual(
+        (
+          await pool.query<{ state: string; reason: string | null }>(
+            'SELECT o.state,o.reason FROM channel_outbox o JOIN messages m ON m.id=o.message_id WHERE m.turn_id=$1',
+            [blockedRun.turnId],
+          )
+        ).rows,
+        [{ state: 'blocked', reason: 'message_changed' }],
+      );
+      assert.deepEqual(
+        (
+          await pool.query<{ turn_id: string; delivery_noticed: boolean }>(
+            'SELECT turn_id,delivery_noticed FROM schedule_runs WHERE turn_id=ANY($1::uuid[]) ORDER BY created_at',
+            [[blockedRun.turnId, midSendRun.turnId, webRun.turnId]],
+          )
+        ).rows,
+        [
+          { turn_id: blockedRun.turnId, delivery_noticed: true },
+          { turn_id: midSendRun.turnId, delivery_noticed: true },
+          { turn_id: webRun.turnId, delivery_noticed: true },
+        ],
+      );
+      await channels.drain();
+      assert.deepEqual(await notices(), []);
+    } finally {
+      await channels.close();
+    }
+  },
+);

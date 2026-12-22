@@ -1866,18 +1866,19 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const { rows } = await pool.query<{
       id: string;
       title: string;
+      thread_id: string;
       blocked: boolean;
       provider: string | null;
       reason: string | null;
     }>(
-      `SELECT r.id,r.title,
+      `SELECT r.id,r.title,last_msg.thread_id,
          COALESCE(o.state='blocked',false) AS blocked,
          CASE WHEN o.state='blocked' THEN i.provider ELSE NULL END AS provider,
          CASE WHEN o.state='blocked' THEN o.reason ELSE NULL END AS reason
        FROM schedule_runs r
        JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
        JOIN LATERAL (
-         SELECT m.id
+         SELECT m.id,m.thread_id
          FROM turns st
          JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
          WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
@@ -1906,7 +1907,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           'UPDATE schedule_runs SET delivery_noticed=true WHERE id=$1 AND owner_id=$2 AND NOT delivery_noticed',
           [row.id, ownerId],
         );
-        if (!thread || !marked.rowCount) return false;
+        if (!thread || thread !== row.thread_id || !marked.rowCount) return false;
         await client.query(
           "INSERT INTO messages(id,owner_id,role,text,thread_id,created_at) VALUES($1,$2,'assistant',$3,$4,clock_timestamp())",
           [
