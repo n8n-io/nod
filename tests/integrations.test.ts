@@ -16287,6 +16287,54 @@ test(
       );
       assert.equal(f.executed.length, beforeExecutions);
     });
+    await t.test(
+      'scheduled SEARCH_TOOLS retry calls beforeDispatch and stops without calling session.search when a Composio pause starts',
+      async () => {
+        const originalCreateSession = f.provider.createSession;
+        const originalSearch = f.session.search;
+        let paused = false;
+        let searchCalls = 0;
+        const unresolved = new ScheduledAppReadError(
+          'The connection service paused before the scheduled search retry.',
+        );
+        f.provider.createSession = async (...args) => {
+          const session = await originalCreateSession(...args);
+          paused = true;
+          return session;
+        };
+        f.session.search = async (...args) => {
+          searchCalls++;
+          return originalSearch(...args);
+        };
+        try {
+          await assert.rejects(
+            f.service.execute(
+              owner,
+              'SEARCH_TOOLS',
+              { query: 'GITHUB_LIST_REPOSITORIES' },
+              undefined,
+              undefined,
+              undefined,
+              'read',
+              false,
+              async () => {
+                if (paused) throw unresolved;
+              },
+            ),
+            (error: unknown) => {
+              assert.equal(error, unresolved);
+              assert.ok(error instanceof ScheduledAppReadError);
+              assert.equal((error as { notRun?: boolean }).notRun, true);
+              return true;
+            },
+          );
+          assert.equal(searchCalls, 0);
+        } finally {
+          f.provider.createSession = originalCreateSession;
+          f.session.search = originalSearch;
+        }
+      },
+    );
     const execute = f.session.execute;
     for (const status of [400, 429, 503]) {
       f.session.execute = async () => {

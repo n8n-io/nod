@@ -1820,6 +1820,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             'SEARCH_TOOLS requires a query of 1 to 1000 characters and accepts an optional UUID connectionId. No app request was sent. Correct the arguments before continuing.',
         };
       const { query, connectionId } = input.data;
+      let abortedBeforeDispatch = false;
       try {
         let ownerRows = await connectionRows(ownerId);
         let inventory = await connectedApps(ownerId);
@@ -1884,6 +1885,14 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         let failed: unknown;
         const searchManagedRows = async (targetRows: ConnectionRow[]) => {
           const found = await withAccountSession(ownerId, targetRows, signal, async (session) => {
+            if (beforeDispatch) {
+              try {
+                await beforeDispatch();
+              } catch (error) {
+                abortedBeforeDispatch = true;
+                throw error;
+              }
+            }
             signal?.throwIfAborted();
             return session.search(query, signal, schemaLimit);
           });
@@ -1915,6 +1924,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             suggestions = found.suggestions;
             searched = true;
           } catch (error) {
+            if (abortedBeforeDispatch) throw error;
             signal?.throwIfAborted();
             const bySlug = new Map<string, ConnectionRow[]>();
             for (const row of rows)
@@ -1937,6 +1947,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                   failed = outcome.reason;
                 }
               }
+              if (abortedBeforeDispatch && failed) throw failed;
             } else {
               failed = error;
             }
@@ -2050,6 +2061,13 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             : {}),
         };
       } catch (error) {
+        if (abortedBeforeDispatch) {
+          const failed =
+            error instanceof IntegrationError || error instanceof ScheduledAppReadError
+              ? error
+              : requestFailure('App tool search failed', error);
+          throw Object.assign(failed, { notRun: true });
+        }
         throw requestFailure('App tool search failed', error);
       }
     }
